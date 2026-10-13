@@ -9,7 +9,7 @@ import {
   setDesktopPreferences,
   useDesktopStyle
 } from './preferences';
-import { createSystemAppearanceTheme, mergeSystemComponents } from './tokens';
+import { createSystemAppearanceTheme, mergeSystemComponents } from '@keeco/components/basic/systemAppearanceTheme';
 import { useSystemAppearance } from './useSystemAppearance';
 
 let compact = false;

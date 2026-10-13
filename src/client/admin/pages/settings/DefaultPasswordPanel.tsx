@@ -1,7 +1,8 @@
-import { Alert, App, Button, Form, Input, Tag } from 'antd';
+import { SaveButton } from '@keeco/components/basic/Controls';
+import { Alert, App, Form, Input, Tag } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
-import { useDefaultInitialPasswordStatus, useSetDefaultInitialPassword } from '@tlaic/shared/hooks';
-import { FormActions, FormSection, QueryState } from '@tlaic/shared/ui';
+import { useDefaultInitialPasswordStatus, useSetDefaultInitialPassword } from '@keeco/shared/hooks';
+import { FormActions, FormSection, QueryState } from '@keeco/components/basic';
 
 export function DefaultPasswordPanel({
   tenantEnabled,
@@ -96,11 +97,11 @@ export function DefaultPasswordPanel({
               />
             </Form.Item>
             <FormActions>
-              <Button type="primary" htmlType="submit" loading={save.isPending}>
+              <SaveButton htmlType="submit" loading={save.isPending}>
                 {status.configured
                   ? t('settings.defaultInitialPassword.update')
                   : t('settings.defaultInitialPassword.save')}
-              </Button>
+              </SaveButton>
             </FormActions>
           </Form>
         </FormSection>

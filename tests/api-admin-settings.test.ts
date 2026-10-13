@@ -59,9 +59,16 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
   it('serves the user lifecycle and utility surfaces', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `admin_settings_${randomBytes(8).toString('hex')}`;
+    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
     const email = `it-admin-${runId}@keeco.local`;
@@ -71,9 +78,18 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       url: '/api/v1/users',
       payload: { email, displayName: 'IT Admin', password: 'it-password-123' }
     });
-    expect(created.statusCode).toBe(201);
-    const userId = created.json().id as string;
-    expect(created.json()).toMatchObject({ email, status: 'active' });
+    expect(created.statusCode).toBe(409);
+    expect(created.json().error.code).toBe('member_invitation_required');
+    const fixture = new IdentityService({
+      store: new PgIdentityStore(pool),
+      tenantId: 'local',
+      sessionTtlMs: 60000,
+      rememberMeTtlMs: 120000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 1000 })
+    });
+    const userId = (
+      await fixture.createUser({ email, displayName: 'IT Admin', password: 'it-password-123' })
+    ).id;
 
     const statusThrough = async (action: string, expected: string): Promise<void> => {
       const changed = await app.inject({
@@ -105,7 +121,7 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       url: '/api/v1/users',
       payload: { email, displayName: 'dup', password: 'it-password-123' }
     });
-    expect(duplicate.statusCode).toBe(400);
+    expect(duplicate.statusCode).toBe(409);
 
     await statusThrough('delete', 'deleted');
 
@@ -143,9 +159,16 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
   it('serves team CRUD with membership and the quota/billing/audit surfaces', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `admin_settings_${randomBytes(8).toString('hex')}`;
+    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
 
@@ -248,9 +271,16 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
   it('serves login-host CRUD with sealed secrets and per-host OAuth', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `admin_settings_${randomBytes(8).toString('hex')}`;
+    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
     const hostname = `it-host-${runId}.keeco.test`;
@@ -364,9 +394,16 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
   it('serves tenant SSO settings with sealed secrets and the platform Feishu surface', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `admin_settings_${randomBytes(8).toString('hex')}`;
+    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
 

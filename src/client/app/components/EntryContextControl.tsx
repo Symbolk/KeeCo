@@ -1,12 +1,13 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Modal, Select, Tag } from 'antd';
+import { Alert, Button, Modal, Select, Tag } from '@keeco/components/basic';
 import { BookOpen, Layers } from 'lucide-react';
 import {
   getEntryContextOptions,
   knowledgeBaseCanRetrieve,
   type EntryContextOption
-} from '@tlaic/shared/api';
-import { useKnowledgeBases } from '@tlaic/shared/hooks';
+} from '@keeco/shared/api';
+import { useKnowledgeBases } from '@keeco/shared/hooks';
 import './EntryModeControl.css';
 
 export function EntryContextControl({
@@ -60,8 +61,8 @@ export function EntryContextControl({
   const bases = [...(tenant.data ?? []), ...(self.data ?? [])];
   return (
     <>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="entry-toolbar-action"
         onClick={() => onOpenChange(true)}
         disabled={disabled}
@@ -69,7 +70,7 @@ export function EntryContextControl({
         <Layers size={15} aria-hidden />
         选择上下文
         {value.length + knowledgeIds.length ? ` · ${value.length + knowledgeIds.length}` : ''}
-      </button>
+      </ControlButton>
       {value.map((ref) => (
         <Tag
           key={key(ref)}
@@ -86,7 +87,7 @@ export function EntryContextControl({
         onOk={() => onOpenChange(false)}
         okText="完成"
         cancelButtonProps={{ style: { display: 'none' } }}
-        width={560}
+        overlaySize="standard"
       >
         <p className="entry-context-help">
           选择事项、会话或知识库作为参考。资料中的内容只用于本次需求；也可以在输入框添加文件。

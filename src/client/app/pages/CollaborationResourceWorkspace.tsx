@@ -1,5 +1,17 @@
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { App, Alert, Button, Form, Input, Modal, Select, Space, Spin } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Spin
+} from '@keeco/components/basic';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -16,7 +28,7 @@ import {
   type ResourceKind,
   type ResourceSource,
   type SaveResourceRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { CollaborationArtifactWorkspace } from './collaborationArtifactWorkspace';
 import { CollaborationMaterialWorkspace } from './collaborationKnowledgeWorkspaces';
 import {
@@ -343,7 +355,7 @@ function ResourceEditor({
     <Modal
       open
       title={resource ? '管理资源' : kind === 'artifact' ? '上传成果' : '上传资料'}
-      width={640}
+      overlaySize="standard"
       onCancel={onClose}
       destroyOnHidden
       footer={
@@ -359,28 +371,24 @@ function ResourceEditor({
             </Button>
           )}
           <Button onClick={onClose}>取消</Button>
-          <Button
-            type="primary"
-            loading={save.isPending || uploading}
-            onClick={() => void submit()}
-          >
+          <SaveButton loading={save.isPending || uploading} onClick={() => void submit()}>
             保存
-          </Button>
+          </SaveButton>
         </Space>
       }
     >
       {!resource && (
-        <label className="resource-file-input">
-          选择文件
-          <input
-            type="file"
+        <div className="resource-file-input">
+          <FilePicker
+            aria-label="选择文件"
+
             disabled={uploading || save.isPending}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void upload(f);
             }}
           />
-        </label>
+        </div>
       )}
       {source && (
         <p className="resource-source-caption">

@@ -1,0 +1,33 @@
+/* Component-owned appearance for the shared/pluginMarket/plugin-ui.css host. Page CSS contains layout only. */
+
+.lk-plugin .lk-community-search input:not([class*='ant-']):is([type='search'], [type='url']) {
+  width: 100%;
+  min-width: 0;
+}
+
+.lk-plugin
+  .lk-community-search
+  form
+  > label:has(input:not([class*='ant-']):is([type='search'], [type='url'])) {
+  flex: 0 1 480px;
+  min-width: 0;
+}
+
+.lk-plugin .lk-community-search form > label:has(input:not([class*='ant-'])[type='file']) {
+  display: grid;
+  flex-basis: 100%;
+  gap: 8px;
+}
+
+.lk-plugin .lk-community-search input:not([class*='ant-'])[type='file'] {
+  max-width: 100%;
+}
+
+.lk-plugin .lk-community-search input:not([class*='ant-'])[type='file']::file-selector-button {
+  margin-right: 12px;
+}
+
+.lk-plugin .lk-source-picker select {
+  min-width: 160px;
+  max-width: 100%;
+}

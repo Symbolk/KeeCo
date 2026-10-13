@@ -1,0 +1,57 @@
+.keeco-timeline-navigation--marker.ant-btn {
+  --navigation-growth: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 4px;
+  gap: 3px;
+  border-radius: 4px;
+  color: var(--ant-color-text);
+}
+.keeco-timeline-navigation--marker.ant-btn[aria-current] {
+  color: var(--ant-color-primary);
+}
+.keeco-timeline-navigation--marker.ant-btn:hover {
+  background: transparent;
+}
+.keeco-timeline-navigation--marker[aria-current] .sess-navigation-tick {
+  opacity: calc(0.7 + 0.3 * var(--navigation-proximity, 0));
+}
+.keeco-timeline-navigation--excerpt.ant-btn {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ant-color-text-secondary);
+}
+.keeco-timeline-navigation--excerpt strong,
+.keeco-timeline-navigation--excerpt > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.keeco-timeline-navigation--excerpt strong {
+  color: var(--ant-color-text);
+  -webkit-line-clamp: 1;
+  font-weight: 600;
+}
+.keeco-timeline-navigation--excerpt > span {
+  -webkit-line-clamp: 3;
+  margin-top: 5px;
+}
+@container (max-width: 540px) {
+  .keeco-timeline-navigation--marker.ant-btn {
+    --navigation-growth: 8px;
+    width: 24px;
+    height: 28px;
+    min-height: 28px;
+    padding-inline: 2px;
+  }
+}

@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import PluginsPage from './PluginsPage';
-import { markSessionAbsent, markSessionPresent, setActiveTenantScope } from '@tlaic/shared/api';
+import { markSessionAbsent, markSessionPresent, setActiveTenantScope } from '@keeco/shared/api';
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/auth')>()),
+vi.mock('@keeco/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/auth')>()),
   useCan: () => true
 }));
 
@@ -152,7 +152,8 @@ describe('PluginsPage', () => {
 
   it('keeps degraded offers inspectable without presenting discovery as selection', async () => {
     renderPage();
-    expect(screen.getByRole('button', { name: '安装到当前租户' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '插件目录' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('button', { name: '安装到当前租户' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: '能力合同' }));
     expect(await screen.findByText('Weather ledger')).toBeTruthy();
     expect(screen.getByText('状态异常')).toBeTruthy();
@@ -185,8 +186,10 @@ describe('PluginsPage', () => {
 
   it('installs an admitted release through the separate Package lifecycle', async () => {
     renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: '已安装' }));
     await screen.findByText('当前租户还没有安装插件');
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加插件' }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '选择插件' }));
     fireEvent.click(await screen.findByText('联网搜索'));
     fireEvent.click(screen.getByRole('button', { name: '安装到当前租户' }));
 

@@ -21,6 +21,7 @@
  */
 
 import type { HarnessBootstrap } from './bootstrap.js';
+import { ExecutionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import {
   AgentRunBridge,
   MissingSessionPersistenceError,
@@ -33,6 +34,11 @@ import type { RunLedgerPort } from '@keeco/harness';
 import { isRunInputAccepted, isRunInputProcessed } from '@keeco/harness';
 
 export interface RunOrchestratorOptions {
+  readonly executionSlots?: ExecutionCapacity;
+  readonly sessionPlugins?: (
+    binding: import('@keeco/agent-runtime').ExecutionBinding
+  ) =>
+    readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>;
   readonly bootstrap: HarnessBootstrap;
   readonly ledger: RunLedgerPort;
   /**
@@ -100,6 +106,11 @@ const MAX_SETTLEMENT_ATTEMPTS = 5;
  * listener — no `llm/stream` registration outlives its generation (R01.5).
  */
 export class AgentRunOrchestrator {
+  private closing = false;
+  private disposal: Promise<void> | undefined;
+  private readonly slots = new Map<string, () => void>();
+  private readonly starting = new Map<string, Promise<BridgedAgentRun>>();
+  private readonly fallbackCapacity = new ExecutionCapacity(4);
   private bridgeState: { generationId: string; bridge: AgentRunBridge } | null = null;
   /** Runs currently served by the bridge loop, by run id (I-12 audit). */
   private readonly bridged = new Map<string, BridgedAgentRun>();
@@ -134,6 +145,7 @@ export class AgentRunOrchestrator {
     input: AgentRunStartInput,
     onSettled?: RunSettlementCallback
   ): Promise<RunPathSelection> {
+    if (this.closing) throw new Error('run_orchestrator_closed');
     const active = this.ensureBridge();
     if (!active)
       return {
@@ -166,7 +178,28 @@ export class AgentRunOrchestrator {
         publicationId: generation.publicationId,
         generationId: generation.id
       };
-    const run = await bridge.start(input);
+    const runId = input.ownership.runId;
+    let pending = this.starting.get(runId);
+    if (!pending) {
+      const release = (this.options.executionSlots ?? this.fallbackCapacity).tryAcquire();
+      if (!release) throw new ExecutionCapacityExceededError();
+      this.slots.set(runId, release);
+      pending = bridge
+        .start(input)
+        .then((run) => {
+          this.bridged.set(runId, run);
+          return run;
+        })
+        .catch((error) => {
+          release();
+          this.slots.delete(runId);
+          throw error;
+        })
+        .finally(() => this.starting.delete(runId));
+      this.starting.set(runId, pending);
+    }
+    const run = await pending;
+    if (this.closing) throw new Error('run_orchestrator_closed');
     this.bridged.set(input.ownership.runId, run);
     if (onSettled) {
       this.settlementCallbacks.set(input.ownership.runId, onSettled);
@@ -335,8 +368,10 @@ export class AgentRunOrchestrator {
     if (!run) return;
     this.armedSettlement.delete(runId);
     this.settlementCallbacks.delete(runId);
-    this.bridged.delete(runId);
     await run.dispose();
+    this.bridged.delete(runId);
+    this.slots.get(runId)?.();
+    this.slots.delete(runId);
   }
 
   /** I-12 audit view: which runs this process advances on the bridge loop. */
@@ -345,14 +380,24 @@ export class AgentRunOrchestrator {
   }
 
   async dispose(): Promise<void> {
+    this.closing = true;
+    return (this.disposal ??= this.disposePass().finally(() => {
+      this.disposal = undefined;
+    }));
+  }
+
+  private async disposePass(): Promise<void> {
+    await Promise.allSettled([...this.starting.values()]);
     const failures: unknown[] = [];
     for (const [runId, run] of [...this.bridged]) {
       try {
         await run.dispose();
+        this.bridged.delete(runId);
+        this.slots.get(runId)?.();
+        this.slots.delete(runId);
       } catch (error) {
         failures.push(error);
       }
-      this.bridged.delete(runId);
     }
     this.armedSettlement.clear();
     this.settlementCallbacks.clear();
@@ -361,10 +406,10 @@ export class AgentRunOrchestrator {
     if (this.bridgeState) {
       try {
         await this.bridgeState.bridge.dispose();
+        this.bridgeState = null;
       } catch (error) {
         failures.push(error);
       }
-      this.bridgeState = null;
     }
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1) throw new AggregateError(failures, 'run orchestrator disposal failed');
@@ -385,7 +430,7 @@ export class AgentRunOrchestrator {
     if (!generation) return null;
     if (this.bridgeState?.generationId === generation.id)
       return { generation, bridge: this.bridgeState.bridge };
-    if (this.bridged.size > 0)
+    if (this.bridged.size > 0 || this.starting.size > 0)
       throw new Error(
         `harness generation switched to ${generation.id} while ${this.bridged.size} bridged runs remain; drain them before switching loops (I-07/I-12)`
       );
@@ -396,7 +441,8 @@ export class AgentRunOrchestrator {
         generation,
         this.options.ledger,
         this.options.approvals,
-        this.options.preview
+        this.options.preview,
+        this.options.sessionPlugins
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

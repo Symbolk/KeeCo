@@ -1,4 +1,4 @@
-import type { AvailableAgentGrant, Agent } from '@tlaic/shared/api';
+import type { AvailableAgentGrant, Agent } from '@keeco/shared/api';
 
 export type AgentSourceKind = NonNullable<Agent['sourceKind']>;
 export type AgentInspectionStatus = NonNullable<Agent['inspectionStatus']>;

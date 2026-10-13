@@ -1,0 +1,37 @@
+.keeco-disclosure {
+  min-width: 0;
+}
+.keeco-disclosure-summary {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--ant-border-radius, 6px);
+  color: var(--ant-color-text-secondary);
+  background: transparent;
+  font: inherit;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.keeco-disclosure-summary:hover {
+  color: var(--ant-color-text);
+  background: var(--ant-control-item-bg-hover);
+}
+.keeco-disclosure-summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+/* Rich headings already provide an icon and a layout; plain headings retain the native marker. */
+.keeco-disclosure-summary:has(> svg) {
+  list-style: none;
+}
+.keeco-disclosure-summary:has(> svg)::-webkit-details-marker {
+  display: none;
+}
+@media (max-width: 767px) {
+  .keeco-disclosure-summary {
+    min-height: 40px;
+  }
+}

@@ -1,4 +1,5 @@
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
+import { onlinePluginConfigurationKey } from './plugin-online-configuration.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
@@ -389,8 +390,9 @@ export function registerPluginMarketCatalog(
             ? {
                 found: true,
                 document: cordisDisplayDocument(document),
-                ...(namespace === 'bundled'
-                  ? { documentationFiles: bundledPluginDocumentation(packageKey) }
+                ...(onlinePluginConfigurationKey(document) ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) } : {}),
+                ...(document.documentationFiles || namespace === 'bundled'
+                  ? { documentationFiles: document.documentationFiles ?? bundledPluginDocumentation(packageKey) }
                   : {})
               }
             : { found: false }

@@ -1,22 +1,32 @@
-import { Alert, App, Button, Card, Input, Popconfirm, Space, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Input,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
 import {
   ApiError,
   type WorkflowHumanTaskView,
   type WorkflowNodeRunView,
   type WorkflowWaitSubscriptionView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useAnswerRuntimeWorkflowQuestion,
   useDecideRuntimeHumanTask,
   useSignalRuntimeExecution
-} from '@tlaic/shared/hooks';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/hooks';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   createEventSignalEvidence,
   createHumanTaskDecisionEvidence
-} from '@tlaic/shared/authoring/agentWorkflow/model/workflowRuntimeActions';
-import { buildWorkflowNodeRunDisplayLabels } from '@tlaic/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/shared/authoring/agentWorkflow/model/workflowRuntimeActions';
+import { buildWorkflowNodeRunDisplayLabels } from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
 
 const { Text } = Typography;
 
@@ -117,6 +127,7 @@ export function WorkflowPendingActions({
       message.success('事件已发送，工作流将继续运行');
     } catch (error) {
       setActionError(runtimeActionErrorMessage(error));
+      throw error;
     }
   };
 
@@ -138,6 +149,7 @@ export function WorkflowPendingActions({
       message.success(approved ? '已通过，工作流将继续运行' : '已提交拒绝决定，执行状态即将更新');
     } catch (error) {
       setActionError(runtimeActionErrorMessage(error));
+      throw error;
     }
   };
 
@@ -262,7 +274,7 @@ export function WorkflowPendingActions({
                       onChange={({ target: { value } }) =>
                         setAnswerDrafts((current) => ({ ...current, [wait.id]: value }))
                       }
-                      style={{ width: 260 }}
+                      style={{ width: 260, maxWidth: '100%' }}
                       onPressEnter={() => answerQuestion(wait)}
                     />
                     <Button type="primary" loading={answering} onClick={() => answerQuestion(wait)}>

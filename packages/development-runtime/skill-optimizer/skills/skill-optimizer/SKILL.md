@@ -15,3 +15,7 @@ metadata:
 Creator 的草稿失败可以在宿主既定预算内自动调用本策略，不要求第二条命令。
 
 需要解释流程时参考 [工作流程](references/workflow.md)；费用与权限见 [限制](references/limits.md)。
+
+### 开放基准评价
+
+目录中标记为 benchmark 的套件来自独立 Cordis bench 插件；仅选择适合目标 Skill 职责的计划。其执行、评分、预算和证据由共享宿主管理。提案可消费 `benchmarkFeedback` 中的开发失败检查，不请求最终题目、轨迹或诊断，也不把空产物 / oracle 校准当作 Skill 能力成绩。小样本和无显著增益时保留原版，不修改采用门槛来获得通过。

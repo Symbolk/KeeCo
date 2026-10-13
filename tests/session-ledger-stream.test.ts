@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import type { RunFacts } from '@keeco/execution-plane';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -18,6 +20,197 @@ import {
   SessionAdvance,
   readLegacySessionModelMessage
 } from '@keeco/execution-plane';
+
+it.each(['approved', 'rejected'] as const)(
+  'projects a pre-dispatch approval, then %s on the same item',
+  async (decision) => {
+    const core = createMemorySessionCore(),
+      store = new InMemorySessionStore(core);
+    const admission = new InMemorySessionAdmission(core);
+    const scope = { tenantId: newEntityId() },
+      sessionId = newEntityId(),
+      runId = newEntityId();
+    await store.createSession({
+      ...scope,
+      sessionId,
+      workspaceId: newEntityId(),
+      ownerType: 'human',
+      ownerId: newEntityId(),
+      title: '',
+      now: new Date()
+    });
+    await store.setMainRun(scope, sessionId, runId);
+    const facts: RunFacts = {
+      runId,
+      status: 'running',
+      executionKind: 'harness',
+      runRole: 'root',
+      output: null,
+      failure: null,
+      approvalMode: 'always_ask',
+      nativeCalls: [],
+      nativeApprovals: [
+        {
+          callId: 'runtime-call',
+          toolName: 'files.write',
+          argumentsJson: '{"path":"notes.md"}',
+          argumentsDigest: 'a'.repeat(64),
+          status: 'pending',
+          requestedAt: '2026-10-13T01:00:00.000Z',
+          decidedAt: null,
+          decidedBy: null
+        }
+      ]
+    };
+    const service = new SessionService({
+      store,
+      admission,
+      execution: {
+        preflight: async () => ({ ok: true }),
+        submitRun: async () => ({ outcome: 'refused', reason: 'unused' }),
+        cancelRun: async () => true
+      }
+    });
+    const refresh = async () => {
+      const advance = new SessionAdvance({
+        store,
+        admission,
+        service,
+        runs: { getRun: async () => facts }
+      });
+      await advance.refreshActivity(scope, sessionId);
+      await new SessionItemProjection({ store }).advance(scope, sessionId);
+      return (await store.listItems(scope, sessionId)).filter((item) =>
+        item.itemId.startsWith('native-call:')
+      );
+    };
+    const pending = await refresh();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.payload).toMatchObject({
+      callId: 'tool:runtime-call',
+      status: 'intended',
+      approval: { callId: 'runtime-call', status: 'pending', mode: 'always_ask' }
+    });
+    expect(
+      JSON.parse(String((pending[0]?.payload as Record<string, unknown>)['detail'])).parameters
+    ).toBe('{"path":"notes.md"}');
+    Object.assign(facts, {
+      nativeApprovals: [
+        {
+          ...facts.nativeApprovals![0],
+          status: decision,
+          decidedAt: '2026-10-13T01:00:01.000Z',
+          decidedBy: 'owner'
+        }
+      ]
+    });
+    if (decision === 'approved')
+      Object.assign(facts, {
+        nativeCalls: [
+          {
+            runId,
+            callId: 'tool:runtime-call',
+            attemptId: 'attempt',
+            providerOrTool: 'files.write',
+            kind: 'tool',
+            dispatchState: 'completed',
+            intentRecordedAt: '2026-10-13T01:00:02.000Z',
+            receiptRecordedAt: '2026-10-13T01:00:03.000Z',
+            intent: { arguments: { path: 'notes.md' }, sideEffect: 'idempotent' },
+            receipt: { outcome: 'succeeded', result: {} }
+          }
+        ]
+      });
+    const finished = await refresh();
+    expect(finished).toHaveLength(1);
+    expect(finished[0]?.itemId).toBe(pending[0]?.itemId);
+    expect(finished[0]?.payload).toMatchObject({
+      callId: 'tool:runtime-call',
+      status: decision === 'approved' ? 'succeeded' : 'canceled',
+      approval: { callId: 'runtime-call', status: decision }
+    });
+  }
+);
+
+it('projects bridged tool approval status onto native call items', async () => {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const scope = { tenantId: 'tenant' };
+  await store.createSession({
+    ...scope,
+    sessionId: 'session',
+    workspaceId: 'workspace',
+    ownerType: 'human',
+    ownerId: 'owner',
+    title: '',
+    now: new Date()
+  });
+  await store.setMainRun(scope, 'session', 'run-native');
+  const sessionService = new SessionService({
+    store,
+    admission,
+    execution: {
+      preflight: async () => ({ ok: true }),
+      submitRun: async () => ({ outcome: 'refused' as const, reason: 'not needed' }),
+      cancelRun: async () => true
+    }
+  });
+  const advance = new SessionAdvance({
+    store,
+    admission,
+    service: sessionService,
+    runs: {
+      getRun: async () => ({
+        runId: 'run-native',
+        runRole: 'root',
+        status: 'running',
+        executionKind: 'harness',
+        output: null,
+        failure: null,
+        nativeCalls: [
+          {
+            runId: 'run-native',
+            callId: 'call-native',
+            attemptId: 'attempt-native',
+            providerOrTool: 'workspace.write',
+            kind: 'tool',
+            dispatchState: 'in-flight',
+            intentRecordedAt: '2026-10-12T01:00:00.000Z',
+            intent: {
+              schemaDigest: 'schema',
+              arguments: { path: 'notes.md' },
+              sideEffect: 'idempotent'
+            }
+          }
+        ],
+        nativeApprovals: [
+          {
+            callId: 'call-native',
+            argumentsDigest: 'a'.repeat(64),
+            status: 'approved',
+            requestedAt: '2026-10-12T01:00:01.000Z',
+            decidedAt: '2026-10-12T01:00:02.000Z',
+            decidedBy: 'owner'
+          }
+        ]
+      })
+    }
+  });
+
+  await advance.refreshActivity(scope, 'session');
+  await new SessionItemProjection({ store }).advance(scope, 'session');
+  const item = (await store.listItems(scope, 'session')).find(
+    (candidate) => candidate.itemId === 'native-call:run-native:call-native'
+  );
+  expect(item?.payload).toMatchObject({
+    approval: {
+      status: 'approved',
+      requestDigest: 'a'.repeat(64),
+      decidedBy: 'owner'
+    }
+  });
+});
 
 it('coalesces a slow publication backlog without losing text, channels or tool arguments', async () => {
   const ledger = new InMemoryRunStore();

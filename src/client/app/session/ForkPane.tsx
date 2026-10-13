@@ -1,6 +1,8 @@
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { ApiError } from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '@tlaic/shared/auth';
-import { ApiError } from '@tlaic/shared/api';
 import {
   adoptSessionBranch,
   createSessionDraft,
@@ -164,7 +166,7 @@ export default function ForkPane({
       <p>选择要带入的上下文。队列、授权和正在执行的任务不会复制。</p>
       <label>
         名称
-        <input
+        <TextInput
           value={title}
           maxLength={200}
           disabled={busy || Boolean(pending.current)}
@@ -173,33 +175,37 @@ export default function ForkPane({
       </label>
       <label>
         上下文
-        <select
-          value={contextRef}
+        <AntSelect
+          aria-label="上下文"
+          value={String(contextRef)}
           disabled={busy || Boolean(pending.current)}
-          onChange={(event) => setContextRef(event.target.value)}
-        >
-          <option value="">不带入上下文</option>
-          {snapshots
-            .filter((snapshot) => snapshot.throughSeq <= throughSeq)
-            .map((snapshot) => (
-              <option
-                key={`${snapshot.throughSeq}:${snapshot.reference}`}
-                value={snapshot.reference}
-              >
-                执行快照 · {snapshot.sectionCount} 段 · #{snapshot.throughSeq}
-              </option>
-            ))}
-        </select>
+          onChange={(selectedValue) => setContextRef(selectedValue)}
+          options={[
+            { value: '', label: <>不带入上下文</> },
+            ...snapshots
+              .filter((snapshot) => snapshot.throughSeq <= throughSeq)
+              .map((snapshot) => ({
+                value: String(snapshot.reference),
+                label: (
+                  <>
+                    执行快照 · {snapshot.sectionCount} 段 · # {snapshot.throughSeq}
+                  </>
+                )
+              }))
+          ]}
+        />
       </label>
       {error ? <p role="alert">{error}</p> : null}
-      <button
-        type="button"
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
         className="sess-chip-button"
         disabled={busy}
         onClick={() => void create()}
+        type="text"
       >
         {busy ? '创建中…' : pending.current ? '重试原配置' : '建立分支'}
-      </button>
+      </TextButton>
       {branches.length ? (
         <div className="sess-branch-list">
           <h4>已有分支</h4>
@@ -208,13 +214,15 @@ export default function ForkPane({
               <li key={branch.sessionId} data-lifecycle={branch.lifecycle}>
                 <div className="sess-branch-main">
                   {onOpen ? (
-                    <button
-                      type="button"
+                    <TextButton
+                      autoInsertSpace={false}
+                      htmlType="button"
                       className="sess-branch-open"
                       onClick={() => onOpen(branch.sessionId)}
+                      type="text"
                     >
                       {branch.title}
-                    </button>
+                    </TextButton>
                   ) : (
                     <span>{branch.title}</span>
                   )}
@@ -225,14 +233,16 @@ export default function ForkPane({
                 {adoptedId === branch.sessionId ? (
                   <span className="sess-notice">已采纳</span>
                 ) : canAdopt ? (
-                  <button
-                    type="button"
+                  <TextButton
+                    autoInsertSpace={false}
+                    htmlType="button"
                     className="sess-chip-button"
                     disabled={adoptingId === branch.sessionId}
                     onClick={() => void adopt(branch.sessionId)}
+                    type="text"
                   >
                     {adoptingId === branch.sessionId ? '采纳中…' : '采纳'}
-                  </button>
+                  </TextButton>
                 ) : null}
               </li>
             ))}

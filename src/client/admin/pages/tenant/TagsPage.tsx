@@ -2,7 +2,9 @@ import {
   App,
   Button,
   ColorPicker,
+  CopyableText,
   Form,
+  GlobalTag,
   Grid,
   Input,
   Modal,
@@ -10,27 +12,25 @@ import {
   Space,
   Switch,
   Typography
-} from 'antd';
-import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { Copy, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
-import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { TableActionGroup, useRemoteTableState } from '@keeco/components';
 import {
   type CreateGlobalTagRequest,
   type GlobalTagStatus,
   type GlobalTagType,
   type GlobalTagView
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useCreateGlobalTag,
   useDeleteGlobalTag,
   useGlobalTagsTable,
   useUpdateGlobalTag
-} from '@tlaic/shared/hooks';
-import { CopyableText, GlobalTag, useResponsiveModalWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
 
 const { Text } = Typography;
 
@@ -83,7 +83,7 @@ const tagThemeHex: Record<string, string> = {
 export default function TagsPage() {
   const screens = Grid.useBreakpoint();
   const { message } = App.useApp();
-  const editorModalWidth = useResponsiveModalWidth('48vw');
+
   const queryFormRef = useRef<ProFormInstance<TagQueryForm> | undefined>(undefined);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
   const [filters, setFilters] = useState<TagQueryForm>(DEFAULT_TAG_FILTERS);
@@ -483,7 +483,7 @@ export default function TagsPage() {
         confirmLoading={createTag.isPending || updateTag.isPending}
         okText="保存"
         cancelText="取消"
-        width={editorModalWidth}
+        overlaySize="standard"
       >
         <Form form={form} layout="vertical" className="tag-editor-form">
           <div className="tag-editor-primary">
@@ -534,6 +534,7 @@ export default function TagsPage() {
                   rules={[{ required: true, message: '请输入标签文本' }]}
                 >
                   <Input
+                    aria-label="标签文本"
                     className="tag-editor-composer-input"
                     variant="borderless"
                     placeholder="例如：官方 / 多模态 / 1M 上下文"

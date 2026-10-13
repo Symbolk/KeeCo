@@ -106,7 +106,7 @@ test('standardized pages avoid decorative hero treatments and fixed business lay
       patterns: [/width:\s*min\([^;]*px/]
     },
     {
-      file: 'shared/ui/ModelCatalogForm.css',
+      file: 'components/advanced/ModelCatalogForm.css',
       patterns: [
         [/grid-template-columns:\s*86px/, 'fixed price label column'],
         [/max-width:\s*(?:100|120)px/, 'fixed asset label width'],
@@ -114,7 +114,7 @@ test('standardized pages avoid decorative hero treatments and fixed business lay
       ]
     },
     {
-      file: 'shared/ui/ModelCatalogForm.tsx',
+      file: 'components/advanced/ModelCatalogForm.tsx',
       patterns: [/\b(?:width|minWidth|maxWidth):\s*[1-9]\d*/]
     }
   ];

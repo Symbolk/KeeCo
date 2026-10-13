@@ -1,3 +1,4 @@
+import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import type { AppConfig } from '@keeco/config';
 import {
   AgentRunService,
@@ -23,6 +24,7 @@ import {
   assembleExecutionTargets,
   assembleModelClient,
   AgentRunOrchestrator,
+  createPgRunToolApprovalPolicy,
   HarnessBootstrap,
   QueuedRunClaimError,
   boundModelToAgentOptions,
@@ -335,9 +337,15 @@ export async function createAcpCliRuntime(
   const orchestrator =
     stores.pool && acpLedger
       ? new AgentRunOrchestrator({
+          executionSlots: executionCapacity(
+            config.runtime.authority,
+            config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
+          ),
           bootstrap: harness,
           ledger: acpLedger,
-          ...(acpToolApprovals ? { approvals: { port: acpToolApprovals } } : {})
+          ...(acpToolApprovals ? {
+            approvals: { port: acpToolApprovals, policy: createPgRunToolApprovalPolicy(stores.pool) }
+          } : {})
         })
       : null;
   // P11/V95 — governed model cascade, worker parity: with a pool and a
@@ -397,7 +405,7 @@ export async function createAcpCliRuntime(
       policy: modelPolicy,
       credentials: catalogCredentials,
       fallbackPrincipal: acpModelPrincipal,
-      resolveDefaultIdentifier,
+      resolveDefaultIdentifier: (store, principal) => resolveDefaultIdentifier(store, principal, modelPolicy),
       quotaGuard: budgetHost.quota,
       usageMeter: budgetHost.meter,
       traceSink: null,
@@ -464,6 +472,7 @@ export async function createAcpCliRuntime(
   const runService = new AgentRunService({
     store: stores.runStore,
     targets: assembleExecutionTargets({
+      ...(acpBudget?.host.quota.scheduler ? {scheduler: acpBudget.host.quota.scheduler} : {}),
       // P11/V95: the governed cascade above — never the direct YAML factory
       // (modelClientFromConfig stays exported for catalog-less dev
       // assembly and tests, but serving runs no longer bypass the catalog).
@@ -635,6 +644,7 @@ export async function createAcpCliRuntime(
           } catch (error) {
             // F02.1 typed refusals: the atomic claim already decided
             // ownership durably — branch on the reason, never message text.
+            if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
             if (error instanceof QueuedRunClaimError) {
               if (error.detail.reason === 'writer-conflict') {
                 warnRoute(

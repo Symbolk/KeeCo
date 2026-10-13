@@ -1,0 +1,12 @@
+/* Component-owned appearance for the app/pages/ProfileDevicesSection.css host. Page CSS contains layout only. */
+
+.devices-tabs button {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 40px;
+}
+.devices-tabs button span {
+  font-size: 11px;
+  color: var(--app-muted, #64748b);
+}

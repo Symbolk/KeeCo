@@ -1,4 +1,4 @@
-import type { CollaborationRunActivityView } from '@tlaic/shared/api';
+import type { CollaborationRunActivityView } from '@keeco/shared/api';
 
 const labels = {
   requested: '请求已受理',

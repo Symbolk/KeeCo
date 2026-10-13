@@ -12,7 +12,7 @@
 .instances-left {
   background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--ant-color-border-secondary);
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 190px);
@@ -22,8 +22,8 @@
   padding: 10px 12px;
   font-weight: 600;
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.88);
-  border-bottom: 1px solid #f0f0f0;
+  color: var(--ant-color-text);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
 .instances-left-list {
@@ -36,21 +36,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.2s;
   margin-bottom: 2px;
-}
-
-.instances-left-item:hover {
-  background: #f5f5f5;
-}
-
-.instances-left-item-selected,
-.instances-left-item-selected:hover {
-  background: #e6f4ff;
-  box-shadow: inset 2px 0 0 #1677ff;
 }
 
 .instances-left-item-dot {
@@ -76,7 +62,7 @@
 .instances-left-item-id {
   font-weight: 600;
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--ant-color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -85,7 +71,7 @@
 
 .instances-left-item-meta {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   margin-top: 3px;
 }
 
@@ -97,7 +83,7 @@
 .instances-right-empty {
   background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--ant-color-border-secondary);
   min-height: 320px;
   display: flex;
   align-items: center;
@@ -105,15 +91,11 @@
 }
 
 .services-right-node {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   font-size: 12px;
 }
 
 /* ---------- 监控卡 ---------- */
-.instances-card {
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-}
 
 .instances-monitor-toolbar {
   display: flex;
@@ -133,18 +115,6 @@
   }
 }
 
-.instances-monitor-card {
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  padding: 10px 12px;
-  cursor: zoom-in;
-  transition: box-shadow 0.2s;
-}
-
-.instances-monitor-card:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
 .instances-monitor-card-head {
   display: flex;
   justify-content: space-between;
@@ -153,17 +123,17 @@
 
 .instances-monitor-card-title {
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--ant-color-text-secondary);
 }
 
 .instances-monitor-zoom {
-  color: rgba(0, 0, 0, 0.35);
+  color: var(--ant-color-text-quaternary);
 }
 
 .instances-monitor-value {
   font-size: 26px;
   font-weight: 600;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--ant-color-text);
   margin: 4px 0 2px;
 }
 
@@ -193,7 +163,7 @@
 
 .services-meta-node {
   font-weight: 600;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--ant-color-text);
 }
 
 .services-meta-tags {
@@ -218,7 +188,7 @@
 
 /* ---------- 放大弹窗时间说明 ---------- */
 .services-modal-time {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   font-size: 12px;
 }
 
@@ -232,23 +202,23 @@
 }
 
 .services-meta-muted {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   font-size: 12px;
 }
 
 .services-meta-cmd {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--ant-color-text-secondary);
   word-break: break-all;
 }
 
 .services-meta-footer {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px dashed #f0f0f0;
+  border-top: 1px dashed var(--ant-color-border-secondary);
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
 }
 
 .services-meta-node-host {

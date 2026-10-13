@@ -4,8 +4,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CodingAgentPage from './CodingAgentPage';
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -29,8 +29,8 @@ const sharedMock = vi.hoisted(() => ({
   useSelfUsage: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,

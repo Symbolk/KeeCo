@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@tlaic/shared/api';
+import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@keeco/shared/api';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
 import {
   PluginConfigSection,
@@ -11,12 +11,12 @@ import {
   type PluginConfigSectionProps
 } from './PluginConfigSection';
 
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'test-user', tenantId: 'tenant-1' } })
 }));
 
-vi.mock('@tlaic/shared/api', async (original) => {
-  const actual = await original<typeof import('@tlaic/shared/api')>();
+vi.mock('@keeco/shared/api', async (original) => {
+  const actual = await original<typeof import('@keeco/shared/api')>();
   return { ...actual, agentLifecycleApi: { ...actual.agentLifecycleApi, listMcpTools: vi.fn() } };
 });
 
@@ -28,7 +28,7 @@ const hookState = vi.hoisted(() => ({
   workflowsOptions: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useWorkflows: (options?: { enabled?: boolean }) => {
     hookState.workflowsOptions(options);
     return {

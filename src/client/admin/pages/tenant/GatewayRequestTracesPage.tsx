@@ -1,5 +1,10 @@
-import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
-import { ProCard, StatisticCard } from '@ant-design/pro-components';
+import {
+  ChartCanvas as SharedChartCanvas,
+  type EChartsCoreOption
+} from '@keeco/components/advanced/ChartCanvas';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TreeRow } from '@keeco/components/basic/TreeRow';
+import { ProCard, StatisticCard } from '@keeco/components/advanced/ProControls';
 import {
   Alert,
   Button,
@@ -18,19 +23,10 @@ import {
   Timeline,
   Tooltip,
   Typography
-} from 'antd';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
-import { LineChart, PieChart } from 'echarts/charts';
-import {
-  AriaComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent
-} from 'echarts/components';
-import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAdminRouteQuery } from '../../routing';
@@ -46,7 +42,7 @@ import {
   type GatewayRequestTraceTrendPoint,
   type GatewayRouteDecision,
   type GatewayRoutingAttempt
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   CACHE_TOKEN_SERIES,
   buildTraceHighlightGraph,
@@ -58,26 +54,26 @@ import {
   protocolRouteStrategyLabel,
   protocolRouteSummary,
   resolveCacheTokenBuckets
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useGatewayLLMContext,
   useGatewayRequestTraceStatistics,
   useGatewayRequestTraces
-} from '@tlaic/shared/hooks';
-import { resolveThemeStyleRoot } from '@tlaic/shared/theme';
+} from '@keeco/shared/hooks';
+import { resolveThemeStyleRoot } from '@keeco/shared/theme';
+import { useThemeRevision } from '@keeco/components/basic';
 import {
   ProtocolRouteGraphView,
-  useThemeRevision,
   type ProtocolRouteEdgeVerifyView
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetailHeader,
   DataProSection
-} from '../../components/DataProDetail';
-import { DataProTable } from '@tlaic/shared/ui';
-import { useRemoteTableState, type RemoteTableState } from '../../components/DataTable';
+} from '@keeco/components/advanced/DataProDetail';
+import { DataProTable } from '@keeco/components/advanced';
+import { useRemoteTableState, type RemoteTableState } from '@keeco/components';
 import { modelDetailPath } from './modelDetailNavigation';
 import {
   DEFAULT_GATEWAY_TRACE_FILTERS,
@@ -89,16 +85,6 @@ import {
   traceDetailPath,
   type GatewayTraceQueryForm
 } from './gatewayRequestNavigation';
-
-use([
-  AriaComponent,
-  GridComponent,
-  LegendComponent,
-  LineChart,
-  PieChart,
-  TooltipComponent,
-  CanvasRenderer
-]);
 
 export type { GatewayTraceQueryForm } from './gatewayRequestNavigation';
 
@@ -1746,49 +1732,21 @@ function SpanGantt({
               const depth = Math.min(row.depth, 6);
               const expanded = expandedSet.has(row.spanId);
               return (
-                <button
+                <TreeRow
                   key={`tree-${row.spanKey}`}
-                  type="button"
-                  role="treeitem"
-                  aria-selected={active}
-                  aria-expanded={row.childCount > 0 ? expanded : undefined}
-                  className={[
-                    'gateway-span-tree-row',
-                    'gateway-span-tree-row-tree-only',
-                    active ? 'gateway-span-tree-row-active' : '',
-                    `gateway-span-tree-row-kind-${spanKindBarClass(row.span.kind)}`
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
+                  selected={active}
+                  expanded={row.childCount > 0 ? expanded : undefined}
+                  onToggle={row.childCount > 0 ? () => toggleExpand(row.spanId) : undefined}
+                  toggleLabel={expanded ? '折叠子 Span' : '展开子 Span'}
                   data-timeline-span={row.spanId}
                   data-span-depth={depth}
                   data-child-count={row.childCount}
-                  onClick={() => selectSpan(row.spanId)}
+                  onSelect={() => selectSpan(row.spanId)}
                 >
                   <div
                     className="gateway-span-tree-meta"
                     style={{ paddingInlineStart: `${depth * 16}px` }}
                   >
-                    {row.childCount > 0 ? (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        aria-label={expanded ? '折叠子 Span' : '展开子 Span'}
-                        aria-expanded={expanded}
-                        className="gateway-span-tree-toggle"
-                        onClick={(event) => toggleExpand(row.spanId, event)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            toggleExpand(row.spanId, event);
-                          }
-                        }}
-                      >
-                        {expanded ? <CaretDownOutlined /> : <CaretRightOutlined />}
-                      </span>
-                    ) : (
-                      <span className="gateway-span-tree-toggle gateway-span-tree-toggle-spacer" />
-                    )}
                     <Text strong ellipsis className="gateway-span-tree-name">
                       {spanDisplayName(row.span)}
                     </Text>
@@ -1806,7 +1764,7 @@ function SpanGantt({
                     ) : null}
                     {row.childCount > 0 ? <Text type="secondary">{row.childCount} 子</Text> : null}
                   </div>
-                </button>
+                </TreeRow>
               );
             })}
           </div>
@@ -1841,9 +1799,9 @@ function SpanGantt({
                           ? 'gateway-span-tree-bar-failed'
                           : `gateway-span-tree-bar-kind-${spanKindBarClass(row.span.kind)}`;
                       return (
-                        <button
+                        <ControlButton
                           key={`lane-${row.spanKey}`}
-                          type="button"
+                          htmlType="button"
                           className={[
                             'gateway-span-lane-row',
                             active ? 'gateway-span-lane-row-active' : ''
@@ -1862,7 +1820,7 @@ function SpanGantt({
                               }}
                             />
                           </div>
-                        </button>
+                        </ControlButton>
                       );
                     })}
                   </div>
@@ -2111,7 +2069,7 @@ function SpanWaterfallChart({
         const left = Math.min(100, Math.max(0, (row.startMs / totalMs) * 100));
         const width = Math.max(0.8, ((row.endMs - row.startMs) / totalMs) * 100);
         return (
-          <button
+          <ControlButton
             key={row.spanKey}
             className={[
               'gateway-span-waterfall-row',
@@ -2123,7 +2081,7 @@ function SpanWaterfallChart({
             data-range={`${row.startMs}:${row.endMs}`}
             onClick={() => onSelect(row.spanId)}
             title={`${row.spanLabel.trim()} · ${formatMillisecondsAsSeconds(row.durationMs)} · +${Math.round(row.offsetMs)}ms`}
-            type="button"
+            htmlType="button"
           >
             <span
               className="gateway-span-waterfall-label"
@@ -2137,7 +2095,7 @@ function SpanWaterfallChart({
                 style={{ insetInlineStart: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
               />
             </span>
-          </button>
+          </ControlButton>
         );
       })}
     </div>
@@ -3312,46 +3270,7 @@ function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCoun
   return <TraceEChartsCanvas ariaLabel="链路状态分布图" height={240} option={option} />;
 }
 
-function TraceEChartsCanvas({
-  ariaLabel,
-  height,
-  option
-}: {
-  ariaLabel: string;
-  height: number;
-  option: EChartsCoreOption;
-}) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<EChartsType | null>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return undefined;
-    const chart = init(container, undefined, { renderer: 'canvas' });
-    chartRef.current = chart;
-    const observer = new ResizeObserver(() => chart.resize());
-    observer.observe(container);
-    return () => {
-      observer.disconnect();
-      chart.dispose();
-      chartRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    chartRef.current?.setOption(option, true);
-  }, [option]);
-
-  return (
-    <div
-      aria-label={ariaLabel}
-      className="gateway-trace-echarts-canvas"
-      ref={containerRef}
-      role="img"
-      style={{ height }}
-    />
-  );
-}
+const TraceEChartsCanvas = SharedChartCanvas;
 
 function traceChartPalette() {
   const root = resolveThemeStyleRoot();

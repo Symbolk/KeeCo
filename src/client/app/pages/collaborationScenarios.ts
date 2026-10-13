@@ -1,6 +1,6 @@
 import { BookOpen, Workflow, AudioLines, ChartColumn, Factory, CalendarRange } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { AgentInputComposerThinkingMode } from '@tlaic/shared/ui/AgentInputComposer';
+import type { AgentInputComposerThinkingMode } from '@keeco/components/advanced/AgentInputComposer';
 
 export interface CollaborationScenario {
   id: string;

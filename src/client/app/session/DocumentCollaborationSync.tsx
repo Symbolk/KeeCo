@@ -1,8 +1,11 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode
@@ -24,13 +27,39 @@ type Sync = { ready: boolean; saveNow: () => Promise<void> };
 const SyncContext = createContext<Sync>({ ready: true, saveNow: async () => {} });
 export const useDocumentCollaborationSync = () => useContext(SyncContext);
 
-/** Serialized CAS writes; a lost response is reconciled before retrying. */
+/** Keep the conversation and all tab children mounted when the working document changes. */
 export function DocumentCollaborationSync({
   documentId,
   children
 }: {
   documentId?: string;
   children: ReactNode;
+}) {
+  const { officeCollaborationKey } = useOfficePreview();
+  const scope = officeCollaborationKey + ':' + (documentId || 'no-document');
+  const [status, setStatus] = useState<{ scope: string; sync: Sync }>();
+  const report = useCallback((sync: Sync) => setStatus({ scope, sync }), [scope]);
+  const pending = useCallback(
+    () => (documentId ? Promise.reject(new Error('请先恢复文档修改记录。')) : Promise.resolve()),
+    [documentId]
+  );
+  return (
+    <SyncContext.Provider
+      value={status?.scope === scope ? status.sync : { ready: !documentId, saveNow: pending }}
+    >
+      <DocumentSyncWorker key={scope} documentId={documentId} onSync={report} />
+      {children}
+    </SyncContext.Provider>
+  );
+}
+
+/** Serialized CAS writes; a lost response is reconciled before retrying. */
+function DocumentSyncWorker({
+  documentId,
+  onSync
+}: {
+  documentId?: string;
+  onSync: (sync: Sync) => void;
 }) {
   const {
     officeCollaborationKey,
@@ -207,20 +236,24 @@ export function DocumentCollaborationSync({
     return () => window.clearTimeout(timer);
   }, [documentId, ready, officeCollaborationState, saveNow, writeDraft]);
 
+  useLayoutEffect(() => {
+    onSync({ ready, saveNow });
+  }, [onSync, ready, saveNow]);
   return (
-    <SyncContext.Provider value={{ ready, saveNow }}>
+    <>
       {documentId && (!ready || saving || error) ? (
         <div className="sess-document-sync" role={error ? 'alert' : 'status'}>
           {error || (saving ? '正在保存文档修改记录…' : '正在恢复文档修改记录…')}
           {error ? (
             <>
-              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+              <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
                 重试
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!window.confirm('重新加载会替换当前未保存的批注，继续？')) return;
+              </ControlButton>
+              <ConfirmActionButton
+                htmlType="button"
+                confirmTitle="重新加载服务端记录？"
+                confirmContent="重新加载会替换当前未保存的批注。"
+                onConfirm={() => {
                   failedState.current = undefined;
                   baseline.current = undefined;
                   removeDraft();
@@ -228,12 +261,11 @@ export function DocumentCollaborationSync({
                 }}
               >
                 重新加载服务端记录
-              </button>
+              </ConfirmActionButton>
             </>
           ) : null}
         </div>
       ) : null}
-      {children}
-    </SyncContext.Provider>
+    </>
   );
 }

@@ -5,7 +5,7 @@ import {
   invocationAction,
   invocationPluginName
 } from './collaborationInvocationGroups';
-import type { PlatformJsonValue } from '@tlaic/shared/api';
+import type { PlatformJsonValue } from '@keeco/shared/api';
 import type { CollaborationRunInvocationItem } from './collaborationRunActivityItems';
 
 function item(

@@ -361,7 +361,11 @@ function parseNodes(
 }
 
 export function parseXml(bytes: Uint8Array): XmlElement {
-  const head = utf8Decode(bytes.subarray(0, Math.min(bytes.length, 400))).toLowerCase();
+  // The bounded prefix may end inside a multibyte character. Keep that last
+  // character buffered; parseNodes validates the complete text below.
+  const head = new TextDecoder('utf-8', { fatal: true })
+    .decode(bytes.subarray(0, 400), { stream: bytes.length > 400 })
+    .toLowerCase();
   if (head.includes('<!doctype') || head.includes('<!entity')) {
     throw new OfficeError('packageRejected', 'XML DTD and external entities are rejected.');
   }

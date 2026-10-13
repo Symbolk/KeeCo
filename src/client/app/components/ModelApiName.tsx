@@ -1,4 +1,4 @@
-import { Typography } from 'antd';
+import { Typography } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
 
 /**

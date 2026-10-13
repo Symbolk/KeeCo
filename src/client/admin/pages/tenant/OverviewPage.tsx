@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import type { ObservabilityHealthScore } from '@tlaic/shared/api';
-import { useObservabilitySummary, useTenantUsage } from '@tlaic/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
+import type { ObservabilityHealthScore } from '@keeco/shared/api';
+import { useObservabilitySummary, useTenantUsage } from '@keeco/shared/hooks';
 import { AnalysisDashboard } from '../shared/analysis/AnalysisDashboard';
 import { AnalysisRangeToolbar } from '../shared/analysis/AnalysisRangeToolbar';
 import { PartialDataStrip } from '../shared/analysis/PartialDataStrip';

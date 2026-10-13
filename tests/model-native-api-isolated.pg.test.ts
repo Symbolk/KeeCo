@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
+import { PgBudgetReservations } from '@keeco/quota';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -146,7 +147,8 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         headers,
         payload: { model: 'embedding', messages: [{ role: 'user', content: 'wrong route' }] }
       });
-      expect(wrongOperation.statusCode).toBe(503);
+      expect(wrongOperation.statusCode, wrongOperation.body).toBe(400);
+      expect(wrongOperation.json().error.code).toBe('model_protocol_mismatch');
       expect(received).toHaveLength(2);
       const available = await api.app.inject({
         url: '/api/self/v1/models?view=execution',
@@ -195,7 +197,16 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         [subject.tenant_id]
       );
       await pool.query(`UPDATE models SET pricing=$1 WHERE model_id='embedding'`, [
-        JSON.stringify({ currency: 'CNY', inputPer1k: '10', outputPer1k: '0' })
+        JSON.stringify({
+          currency: 'CNY',
+          inputPer1k: '1',
+          outputPer1k: '0',
+          timeOfDayPricing: {
+            version: 1,
+            timeZone: 'Asia/Shanghai',
+            bands: [{ start: '00:00', end: '24:00', prices: { inputPer1k: '10' } }]
+          }
+        })
       ]);
       const billable = await api.app.inject({
         method: 'POST',
@@ -205,6 +216,12 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       });
       expect(billable.statusCode, billable.body).toBe(200);
       expect(received).toHaveLength(3);
+      const pinnedPrice = (
+        await pool.query('SELECT pricing_snapshot FROM monthly_quota_reservations')
+      ).rows[0].pricing_snapshot;
+      expect(pinnedPrice.inputPer1k).toBe('10');
+      expect(pinnedPrice.timeOfDayPricing).toBeUndefined();
+      expect(pinnedPrice.pricingTimeZone).toBe('Asia/Shanghai');
       const quota = await api.app.inject({ url: '/api/self/v1/quota?period=billing', headers });
       expect(quota.statusCode, quota.body).toBe(200);
       expect(quota.json()).toMatchObject({
@@ -259,6 +276,44 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         { used_tokens: '2', reserved_tokens: '0' },
         { used_tokens: '2', reserved_tokens: '0' }
       ]);
+      await pool.query('UPDATE monthly_quotas SET token_limit=10000,cost_limit=1000');
+      await pool.query('UPDATE model_providers SET tpm_limit=60');
+      await pool.query(
+        "UPDATE models SET context_length=40,max_output_tokens=20,pricing=$1 WHERE model_id='vision'",
+        [JSON.stringify({ currency: 'CNY', inputPer1k: '1', outputPer1k: '1' })]
+      );
+      const providerRow = (await pool.query('SELECT id,tenant_id FROM model_providers')).rows[0];
+      const budgets = new PgBudgetReservations(pool),
+        hold = newEntityId();
+      await budgets.reserve({
+        id: hold,
+        tenantId: providerRow.tenant_id,
+        bucket: `provider:${providerRow.id}:tokens`,
+        amount: 60,
+        limit: 60,
+        windowMs: 60000
+      });
+      const boundedRequest = {
+        method: 'POST' as const,
+        url: '/api/self/v1/gateway/responses',
+        headers,
+        payload: { model: 'vision', input: 'bounded' }
+      };
+      const noSlot = await api.app.inject(boundedRequest);
+      expect(noSlot.statusCode, noSlot.body).toBe(429);
+      expect(received).toHaveLength(3);
+      await budgets.settle(hold, 0);
+      const admitted = await api.app.inject(boundedRequest);
+      expect(admitted.statusCode, admitted.body).toBe(200);
+      expect(received).toHaveLength(4);
+      expect(received[3]?.max_output_tokens).toBe(20);
+      expect(
+        (
+          await pool.query('SELECT actual,settled FROM resource_budget_reservations WHERE id<>$1', [
+            hold
+          ])
+        ).rows
+      ).toEqual([{ actual: '6', settled: true }]);
     } finally {
       try {
         await api?.app.close();

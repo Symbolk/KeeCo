@@ -8,7 +8,18 @@ import {
   type OfficeDocument
 } from '../api/office';
 import { useOfficeSession } from './useOfficeSession';
+import type { ReactNode } from 'react';
+import { EditorDraftScope, editorDraftKey } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
+
+const confirmClose = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('@keeco/components/basic', async (original) => {
+  const actual = await original<typeof import('@keeco/components/basic')>();
+  return {
+    ...actual,
+    App: { ...actual.App, useApp: () => ({ modal: { confirm: confirmClose } }) }
+  };
+});
 
 vi.mock('../api/office', () => ({
   invokeOffice: vi.fn(),
@@ -85,7 +96,9 @@ const pptVersion = (number: number, text: string): OfficeDocument => ({
 });
 let latest: OfficeDocument;
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
+  confirmClose.mockResolvedValue(true);
   latest = version(4);
   vi.mocked(listOfficeProposals).mockResolvedValue([]);
   vi.mocked(invokeOffice).mockImplementation(async (operation) =>
@@ -93,6 +106,38 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+
+it('clears abandoned drafts in a retained session and keeps them when closing is cancelled', async () => {
+  latest = sourceVersion(4);
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'page.html' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'source-window',
+      [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 6,
+          expectedText: 'source',
+          replacement: 'draft'
+        }
+      ],
+      'draft'
+    )
+  );
+  confirmClose.mockResolvedValueOnce(false);
+  await act(async () => expect(await result.current.canLeave()).toBe(false));
+  expect(result.current.dirty).toBe(true);
+  expect(result.current.values['source-window']).toBe('draft');
+  await act(async () => expect(await result.current.canLeave()).toBe(true));
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.values).toEqual({});
+  expect(result.current.document?.result?.inspect?.text).toBe('source');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
 
 it('keeps typing responsive during a DOCX save and commits the newer text afterward', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
@@ -451,11 +496,8 @@ it('pins a staged source patch to its original version after a concurrent refres
   await act(async () => {
     await result.current.save();
   });
-  expect(invokeOffice).toHaveBeenCalledWith(
-    'transact',
-    expect.objectContaining({ documentId: 'doc', baseVersion: 4, baseDigest: '4'.repeat(64) }),
-    expect.any(String)
-  );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+  expect(result.current.document?.version).toBe(4);
   expect(result.current.conflict).toBe(true);
   expect(result.current.values['source-window']).toBe('revised');
 });
@@ -567,7 +609,7 @@ it('automatically resolves a lost response using the same operation identity', a
   expect(result.current.uncertain).toBe(false);
 });
 
-it('retains object drafts while loading current agent changes', async () => {
+it('keeps the original baseline and requires review of concurrent agent changes', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
   await waitFor(() => expect(result.current.document?.version).toBe(4));
   act(() =>
@@ -577,13 +619,13 @@ it('retains object drafts while loading current agent changes', async () => {
   await act(async () => {
     await result.current.refresh();
   });
-  expect(result.current.conflict).toBe(false);
-  expect(result.current.document?.version).toBe(5);
+  expect(result.current.conflict).toBe(true);
+  expect(result.current.document?.version).toBe(4);
   expect(result.current.values.p1).toBe('未保存');
   await act(async () => {
     await result.current.save();
   });
-  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(true);
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
 });
 
 it('rejects a stale write without discarding drafts or retrying on a newer baseline', async () => {
@@ -912,4 +954,142 @@ it('saves range pastes and structural edits in their actual order', async () => 
     'freezePanes'
   ]);
   expect(result.current.dirty).toBe(false);
+});
+
+const recoveryWrapper = ({ children }: { children: ReactNode }) => (
+  <EditorDraftScope.Provider value="account:session-a">{children}</EditorDraftScope.Provider>
+);
+
+it.each(['docx', 'xlsx', 'pptx', 'markdown'] as const)(
+  'restores %s drafts after unmount and clears only confirmed saves',
+  async (format) => {
+    latest = { ...version(4), format };
+    const source = { documentId: 'doc', name: `draft.${format}` };
+    const first = renderHook(() => useOfficeSession(source), { wrapper: recoveryWrapper });
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    act(() =>
+      first.result.current.stage(
+        'p1',
+        [{ type: 'setTextBody', blockId: 'p1', text: 'recovery' }],
+        'recovery'
+      )
+    );
+    await act(async () => expect(await first.result.current.canLeave()).toBe(true));
+    expect(confirmClose).not.toHaveBeenCalled();
+    first.unmount();
+    const second = renderHook(() => useOfficeSession(source), { wrapper: recoveryWrapper });
+    await waitFor(() => expect(second.result.current.recovered).toBe(true));
+    expect(second.result.current.values.p1).toBe('recovery');
+    expect(second.result.current.dirty).toBe(true);
+    latest = { ...version(5), format };
+    await act(async () => expect(await second.result.current.save()).toBe(true));
+    expect(localStorage.getItem(editorDraftKey('account:session-a', 'office:doc'))).toBeNull();
+  }
+);
+
+it('restores the original baseline on a version conflict without replaying a write', async () => {
+  const first = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+    wrapper: recoveryWrapper
+  });
+  await waitFor(() => expect(first.result.current.loading).toBe(false));
+  act(() =>
+    first.result.current.stage(
+      'p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: 'local' }],
+      'local'
+    )
+  );
+  first.unmount();
+  latest = version(5);
+  const next = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+    wrapper: recoveryWrapper
+  });
+  await waitFor(() => expect(next.result.current.conflict).toBe(true));
+  expect(next.result.current.document?.version).toBe(4);
+  expect(next.result.current.values.p1).toBe('local');
+  await act(async () => expect(await next.result.current.save()).toBe(false));
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
+it('preserves failed-save receipt identity across refresh and retries exactly that operation', async () => {
+  const first = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+    wrapper: recoveryWrapper
+  });
+  await waitFor(() => expect(first.result.current.loading).toBe(false));
+  act(() =>
+    first.result.current.stage(
+      'p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: 'pending' }],
+      'pending'
+    )
+  );
+  vi.mocked(invokeOffice).mockImplementation(async (op) => {
+    if (op === 'transact') throw new ApiError(503, 'offline');
+    return latest;
+  });
+  await act(async () => expect(await first.result.current.save()).toBe(false));
+  const original = vi.mocked(invokeOffice).mock.calls.find(([op]) => op === 'transact');
+  first.unmount();
+  const next = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+    wrapper: recoveryWrapper
+  });
+  await waitFor(() => expect(next.result.current.uncertain).toBe(true));
+  expect(next.result.current.values.p1).toBe('pending');
+  vi.mocked(invokeOffice).mockImplementation(async () => latest);
+  await act(async () => expect(await next.result.current.retryPending()).toBe(true));
+  expect(
+    vi
+      .mocked(invokeOffice)
+      .mock.calls.filter(([op]) => op === 'transact')
+      .at(-1)
+  ).toEqual(original);
+  expect(localStorage.getItem(editorDraftKey('account:session-a', 'office:doc'))).toBeNull();
+});
+
+it('warns on unavailable recovery storage and still asks before losing the in-memory draft', async () => {
+  const hook = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'a.docx' }), {
+    wrapper: recoveryWrapper
+  });
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
+  const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('quota');
+  });
+  try {
+    act(() =>
+      hook.result.current.stage(
+        'p1',
+        [{ type: 'setTextBody', blockId: 'p1', text: 'keep' }],
+        'keep'
+      )
+    );
+    expect(hook.result.current.error).toContain('浏览器存储');
+    confirmClose.mockResolvedValue(false);
+    await act(async () => expect(await hook.result.current.canLeave()).toBe(false));
+    expect(hook.result.current.values.p1).toBe('keep');
+  } finally {
+    storage.mockRestore();
+  }
+});
+
+it('undoes and redoes a recovered draft locally without reverting a server revision', async () => {
+  const source = { documentId: 'doc', name: 'a.docx' };
+  const first = renderHook(() => useOfficeSession(source), { wrapper: recoveryWrapper });
+  await waitFor(() => expect(first.result.current.loading).toBe(false));
+  act(() =>
+    first.result.current.stage(
+      'p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: 'recover' }],
+      'recover'
+    )
+  );
+  first.unmount();
+  const next = renderHook(() => useOfficeSession(source), { wrapper: recoveryWrapper });
+  await waitFor(() => expect(next.result.current.recovered).toBe(true));
+  await act(async () => expect(await next.result.current.undo()).toBe(true));
+  expect(next.result.current.dirty).toBe(false);
+  await act(async () => expect(await next.result.current.redo()).toBe(true));
+  expect(next.result.current.values.p1).toBe('recover');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => ['undo', 'transact'].includes(op))).toBe(
+    false
+  );
 });

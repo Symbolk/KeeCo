@@ -26,7 +26,3 @@
   border: 1px solid var(--app-border-soft);
   border-radius: 6px;
 }
-
-.model-api-name .ant-typography-copy {
-  color: var(--app-muted);
-}

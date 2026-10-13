@@ -12,15 +12,10 @@ import {
   type StartAgentConstructionRequest,
   type TenantSkillView,
   type ValidationEvidence
-} from '@tlaic/shared/api';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/api';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 
-export type AgentPublishStage =
-  | 'saving'
-  | 'preparing'
-  | 'validating'
-  | 'publishing'
-  | 'activating';
+export type AgentPublishStage = 'saving' | 'preparing' | 'validating' | 'publishing' | 'activating';
 
 export interface AgentPublishProgress {
   stage: AgentPublishStage;
@@ -148,7 +143,10 @@ export async function executeAgentPersonalUseFlow({
   maxPollAttempts = 80,
   onProgress,
   onConstructionRun
-}: Omit<ExecuteAgentPublishFlowOptions, 'releaseNotes' | 'channel' | 'rolloutConstraints'>): Promise<AgentPersonalUseActivation> {
+}: Omit<
+  ExecuteAgentPublishFlowOptions,
+  'releaseNotes' | 'channel' | 'rolloutConstraints'
+>): Promise<AgentPersonalUseActivation> {
   if (!client.activatePersonalUse)
     throw new Error('用于会话流程需要提供 activatePersonalUse 客户端方法。');
   const { admission } = await admitDraftRevision({

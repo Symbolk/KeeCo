@@ -27,24 +27,6 @@
 .sess-navigation-rail::-webkit-scrollbar {
   display: none;
 }
-.sess-navigation button {
-  border: 0;
-  background: none;
-  color: var(--sess-muted);
-  cursor: pointer;
-}
-.sess-navigation-rail > button {
-  --navigation-growth: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 32px;
-  height: 22px;
-  padding: 0 4px;
-  gap: 3px;
-  border-radius: 4px;
-  color: var(--sess-text);
-}
 .sess-navigation-tick {
   width: calc(6px + var(--navigation-growth) * var(--navigation-proximity, 0));
   flex-shrink: 0;
@@ -55,12 +37,6 @@
   transition:
     width 160ms ease-out,
     opacity 160ms ease-out;
-}
-.sess-navigation-rail > button[aria-current] {
-  color: var(--sess-accent);
-}
-.sess-navigation-rail > button[aria-current] .sess-navigation-tick {
-  opacity: calc(0.7 + 0.3 * var(--navigation-proximity, 0));
 }
 .sess-navigation-dot {
   width: 3px;
@@ -84,68 +60,13 @@
   align-items: flex-start;
   gap: 6px;
 }
-.sess-navigation .sess-navigation-excerpt {
-  flex: 1;
-  min-width: 0;
-  text-align: start;
-  padding: 0;
-  line-height: 1.55;
-  font-size: 13px;
-}
-.sess-navigation-excerpt strong,
-.sess-navigation-excerpt span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.sess-navigation-excerpt strong {
-  color: var(--sess-text);
-  -webkit-line-clamp: 1;
-  font-weight: 600;
-}
-.sess-navigation-excerpt span {
-  -webkit-line-clamp: 3;
-  margin-top: 5px;
-}
-.sess-navigation-mark {
-  padding: 4px;
-  border-radius: 4px;
-  display: flex;
-  min-width: 28px;
-  min-height: 28px;
-  align-items: center;
-  justify-content: center;
-}
-.sess-navigation button:hover {
-  background: var(--sess-subtle);
-}
-.sess-navigation-rail > button:hover {
-  background: none;
-}
-.sess-navigation button:focus-visible {
-  outline: 2px solid var(--sess-accent);
-  outline-offset: -2px;
-}
-.sess-navigation button:disabled {
-  cursor: default;
-}
-.sess-navigation .sess-navigation-mark[aria-pressed='true'] {
-  color: var(--sess-accent);
-}
 @container (max-width: 540px) {
   .sess-navigation {
     left: 0;
     width: 24px;
   }
-  .sess-navigation-rail,
-  .sess-navigation-rail > button {
+  .sess-navigation-rail {
     width: 24px;
-  }
-  .sess-navigation-rail > button {
-    --navigation-growth: 8px;
-    height: 28px;
-    padding-inline: 2px;
   }
   .sess-navigation-preview {
     left: 24px;

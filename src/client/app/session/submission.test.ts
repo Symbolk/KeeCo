@@ -6,12 +6,12 @@ vi.mock('./sessionApi', () => ({
   getSessionSubmissionStatus: api.status,
   submitSessionInput: api.submit
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   ApiError: class extends Error {
     status = 0;
   }
 }));
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import {
   acknowledgeRecoveredSubmission,
   sendSessionInput,
@@ -37,6 +37,30 @@ it('presents rejected submissions without raw API codes or resource identities',
       })
     )
   ).toBe('当前执行流程无法在运行中接收补充。请改为下一轮发送，输入内容已保留。');
+});
+
+it.each(['model_not_authorized', 'model_parameters_invalid', 'model_parameter_profile_drift'])(
+  'presents the wrapped preflight refusal %s the same as its direct code',
+  (code) => {
+    const direct = Object.assign(new ApiError(422, code), {
+      status: 422,
+      body: { error: { code } }
+    });
+    const wrapped = Object.assign(new ApiError(422, code), {
+      status: 422,
+      body: { error: { code: 'model_admission_refused', message: code } }
+    });
+    expect(presentSessionSubmissionError(wrapped)).toBe(presentSessionSubmissionError(direct));
+    expect(presentSessionSubmissionError(wrapped)).not.toBe('发送失败，请稍后重试。');
+  }
+);
+
+it('does not expose an unknown preflight diagnostic', () => {
+  const error = Object.assign(new ApiError(422, 'private diagnostic'), {
+    status: 422,
+    body: { error: { code: 'model_admission_refused', message: 'private diagnostic' } }
+  });
+  expect(presentSessionSubmissionError(error)).toBe('发送失败，请稍后重试。');
 });
 
 it.each(['model_parameters_invalid', 'model_parameter_profile_drift'])(

@@ -1,0 +1,112 @@
+/* Component-owned appearance for the app/shells/AppWorkspaceAlignment.css host. Page CSS contains layout only. */
+
+.self-theme .profile-side-panel .profile-side-nav-item,
+.self-theme .usage-left-rail .usage-side-nav-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  justify-content: start;
+  justify-items: start;
+  width: 100%;
+  min-height: 42px;
+  gap: 12px;
+  padding: 6px 12px;
+  color: var(--app-text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  justify-content: start;
+  justify-items: start;
+  width: 100%;
+  min-height: 42px;
+  gap: 12px;
+  text-align: left;
+}
+
+.self-theme .profile-side-panel .profile-side-nav-item::before,
+.self-theme .usage-left-rail .usage-side-nav-item::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -1px;
+  width: 3px;
+  content: '';
+  background: transparent;
+  border-radius: 999px;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -1px;
+  width: 3px;
+  content: '';
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button svg,
+.self-theme .profile-side-panel .profile-side-nav-item svg,
+.self-theme .usage-left-rail .usage-side-nav-item svg {
+  width: 18px;
+  height: 18px;
+  color: currentColor;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button span,
+.self-theme .profile-side-panel .profile-side-nav-item span,
+.self-theme .usage-left-rail .usage-side-nav-item span {
+  justify-self: start;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section .core-module-rail-active,
+.self-theme .profile-side-panel .profile-side-nav-item:hover,
+.self-theme .profile-side-panel .profile-side-nav-item-active,
+.self-theme .usage-left-rail .usage-side-nav-item:hover,
+.self-theme .usage-left-rail .usage-side-nav-item-active {
+  color: var(--app-primary) !important;
+  background: var(--app-primary-soft) !important;
+  border-color: rgba(124, 58, 237, 0.2);
+  box-shadow: none;
+}
+
+.self-theme .core-module-filter-row button {
+  min-height: 24px;
+}
+
+@container app-content (max-width: 900px) {
+  .self-theme .profile-side-panel .profile-side-nav-item {
+    flex: 0 0 auto;
+    grid-template-columns: 24px max-content;
+    width: auto;
+    min-width: max-content;
+    min-height: 36px;
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
+  .self-theme .core-module-left-rail .core-module-rail-section button {
+    flex: 0 0 auto;
+    grid-template-columns: 24px max-content;
+    width: auto;
+    min-width: max-content;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+}

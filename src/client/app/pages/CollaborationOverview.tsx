@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   ArrowUpRight,
   BriefcaseBusiness,
@@ -8,7 +9,7 @@ import {
   FileText,
   UserPlus
 } from 'lucide-react';
-import type { CollaborationRunView, MatterView } from '@tlaic/shared/api';
+import type { CollaborationRunView, MatterView } from '@keeco/shared/api';
 import type { VisibleCollaborator } from './collaborationSideRail';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import {
@@ -77,11 +78,11 @@ export function CollaborationOverview({
               .filter((item) => item.kind === 'approval')
               .map((item) => (
                 <li key={item.id}>
-                  <button type="button" onClick={item.onSelect}>
+                  <ControlButton htmlType="button" onClick={item.onSelect}>
                     <ShieldAlert size={15} aria-hidden />
                     <span>{item.title}</span>
                     <ChevronRight size={12} aria-hidden />
-                  </button>
+                  </ControlButton>
                 </li>
               ))}
           </ul>
@@ -89,13 +90,18 @@ export function CollaborationOverview({
       ) : null}
       <section className="collaboration-overview-card">
         <header>
-          <button type="button" onClick={onCollaborators}>
+          <ControlButton htmlType="button" onClick={onCollaborators}>
             参与者 <small>（{collaborators.length}）</small>
-          </button>
-          <button type="button" onClick={onInvite} aria-label="邀请成员" disabled={!canInvite}>
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
+            onClick={onInvite}
+            aria-label="邀请成员"
+            disabled={!canInvite}
+          >
             <UserPlus size={13} aria-hidden />
             邀请
-          </button>
+          </ControlButton>
         </header>
         <ul className="collaboration-overview-people">
           {collaborators.slice(0, 4).map((person) => (
@@ -123,9 +129,13 @@ export function CollaborationOverview({
           ))}
         </ul>
         {collaborators.length > 4 ? (
-          <button className="collaboration-overview-link" type="button" onClick={onCollaborators}>
+          <ControlButton
+            className="collaboration-overview-link"
+            htmlType="button"
+            onClick={onCollaborators}
+          >
             查看全部成员 <ChevronRight size={12} aria-hidden />
-          </button>
+          </ControlButton>
         ) : null}
       </section>
       <section className="collaboration-overview-card" data-progress-run-id={run?.runId}>
@@ -180,11 +190,11 @@ export function CollaborationOverview({
               .filter((item) => item.kind !== 'approval')
               .map((item) => (
                 <li key={item.id}>
-                  <button type="button" onClick={item.onSelect}>
+                  <ControlButton htmlType="button" onClick={item.onSelect}>
                     <CircleHelp size={15} aria-hidden />
                     <span>{item.title}</span>
                     <ChevronRight size={12} aria-hidden />
-                  </button>
+                  </ControlButton>
                 </li>
               ))}
           </ul>
@@ -195,9 +205,9 @@ export function CollaborationOverview({
           <strong>
             关联事项 <small>{matters.length || ''}</small>
           </strong>
-          <button type="button" onClick={onMatters}>
+          <ControlButton htmlType="button" onClick={onMatters}>
             查看事项 <ChevronRight size={12} aria-hidden />
-          </button>
+          </ControlButton>
         </header>
         {mattersLoading || mattersError ? (
           <p className="collaboration-overview-empty">
@@ -207,8 +217,8 @@ export function CollaborationOverview({
           <ul className="collaboration-overview-files">
             {matters.slice(0, 2).map((matter) => (
               <li key={matter.matterId}>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   onClick={() => (onOpenMatter ? onOpenMatter(matter.matterId) : onMatters())}
                 >
                   <BriefcaseBusiness size={17} aria-hidden />
@@ -228,7 +238,7 @@ export function CollaborationOverview({
                     </small>
                   </span>
                   <ChevronRight size={12} aria-hidden />
-                </button>
+                </ControlButton>
               </li>
             ))}
           </ul>
@@ -241,9 +251,9 @@ export function CollaborationOverview({
           <strong>
             {runScopeLabel ? '本任务产物' : '最新产物'} <small>{artifacts.length || ''}</small>
           </strong>
-          <button type="button" onClick={onArtifacts}>
+          <ControlButton htmlType="button" onClick={onArtifacts}>
             查看全部 <ChevronRight size={12} aria-hidden />
-          </button>
+          </ControlButton>
         </header>
         {artifacts.length ? (
           <ul className="collaboration-overview-files">
@@ -252,14 +262,14 @@ export function CollaborationOverview({
               .reverse()
               .map((item) => (
                 <li key={item.id}>
-                  <button type="button" onClick={() => onPreview(item)}>
+                  <ControlButton htmlType="button" onClick={() => onPreview(item)}>
                     <FileText size={17} aria-hidden />
                     <span>
                       <strong>{item.title}</strong>
                       <small>{item.detail || item.summary || '任务成果'}</small>
                     </span>
                     <ArrowUpRight size={12} aria-hidden />
-                  </button>
+                  </ControlButton>
                 </li>
               ))}
           </ul>
@@ -267,9 +277,13 @@ export function CollaborationOverview({
           <p className="collaboration-overview-empty">产物生成后会显示在这里</p>
         )}
         {sources.length ? (
-          <button className="collaboration-overview-link" type="button" onClick={onSources}>
+          <ControlButton
+            className="collaboration-overview-link"
+            htmlType="button"
+            onClick={onSources}
+          >
             查看本次资料（{sources.length}）<ChevronRight size={12} aria-hidden />
-          </button>
+          </ControlButton>
         ) : null}
       </section>
     </div>

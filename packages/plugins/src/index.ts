@@ -25,6 +25,7 @@ export {
   assertLiteralCompositionConfig,
   openComposition,
   type Composition,
+  type SessionPluginDescription,
   type PluginRegistration
 } from './mount.js';
 export {
@@ -96,3 +97,5 @@ export {
   type ArchivedCodeSource,
   type PublishedCodeRecoveryOptions
 } from './published-recovery.js';
+
+export { desktopLiteStorageProfile, createDesktopLiteStoragePlugin } from './desktop-lite.js';

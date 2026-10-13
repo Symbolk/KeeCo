@@ -1,24 +1,25 @@
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import {
   Alert,
   App,
   Button,
   Checkbox,
-  Select,
   Drawer,
   Input,
   Modal,
   Popconfirm,
+  Select,
   Space
-} from 'antd';
+} from '@keeco/components/basic';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiCommand, apiGet } from '@tlaic/shared/api/client';
+import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import {
   createClientIdempotencyKey,
   pluginConfigurationsApi,
   type InstalledPluginPackage
-} from '@tlaic/shared/api';
-import { PluginConfigurationForm } from '@tlaic/shared/pluginMarket';
+} from '@keeco/shared/api';
+import { PluginConfigurationForm } from '@keeco/shared/pluginMarket';
 
 export function CordisInstallationControls({
   plugin,
@@ -75,6 +76,7 @@ export function CordisInstallationControls({
       setVersionTarget(undefined);
     } catch (error) {
       message.error(error instanceof Error ? error.message : '版本切换失败');
+      throw error;
     } finally {
       setBusy(false);
       await refresh();
@@ -116,6 +118,7 @@ export function CordisInstallationControls({
         );
     } catch (error) {
       message.error(error instanceof Error ? error.message : '插件操作失败');
+      if (action !== 'enable') throw error;
     } finally {
       setBusy(false);
       await refresh();
@@ -151,7 +154,9 @@ export function CordisInstallationControls({
           description="停止新调用并排空当前调用。"
           onConfirm={() => lifecycle('disable')}
         >
-          <Button disabled={busy || plugin.native?.desiredState === 'disabled'}>停用</Button>
+          <Button danger disabled={busy || plugin.native?.desiredState === 'disabled'}>
+            停用
+          </Button>
         </Popconfirm>
         <Popconfirm
           title="卸载此插件？"
@@ -167,7 +172,7 @@ export function CordisInstallationControls({
         title={`${plugin.name} · 租户配置`}
         open={open}
         onClose={() => setOpen(false)}
-        size="large"
+        overlaySize="wide"
       >
         <Space wrap style={{ marginBottom: 16 }}>
           <Select
@@ -284,8 +289,7 @@ export function CordisPackageImport({ onImported }: { onImported: () => void }) 
         <p>
           上传包含 package 注册信息及 files（path、contentBase64）的 JSON 包。导入后再安装和启用。
         </p>
-        <input
-          type="file"
+        <FilePicker
           accept="application/json,.json"
           aria-label="插件包文件"
           onChange={(event) => {

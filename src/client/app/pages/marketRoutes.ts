@@ -9,13 +9,14 @@ export const marketWorkflowEditorPath = '/market/workflow';
 export const marketSkillDetailPath = '/market/skill';
 export const marketPluginDetailPath = '/market/plugin';
 
-export type MarketplaceTab = 'agents' | 'models' | 'plugins' | 'skills' | 'workflows';
+export type MarketplaceTab = 'agents' | 'models' | 'plugins' | 'skills' | 'workflows' | 'genui';
 
 export const marketplaceTabs: Array<{ key: MarketplaceTab; label: string }> = [
   { key: 'agents', label: '智能体' },
   { key: 'models', label: '模型' },
   { key: 'plugins', label: '插件' },
   { key: 'skills', label: '技能' },
+  { key: 'genui', label: 'GenUI' },
   { key: 'workflows', label: '工作流' }
 ];
 
@@ -30,6 +31,7 @@ export function marketplaceTabFromKey(value: string | null | undefined): Marketp
     value === 'models' ||
     value === 'plugins' ||
     value === 'skills' ||
+    value === 'genui' ||
     value === 'workflows'
   ) {
     return value;
@@ -38,6 +40,7 @@ export function marketplaceTabFromKey(value: string | null | undefined): Marketp
 }
 
 export function marketPathForTab(tab: MarketplaceTab): string {
+  if (tab === 'genui') return '/market/genui';
   if (tab === 'models') return marketModelsPath;
   if (tab === 'plugins') return marketPluginsPath;
   if (tab === 'skills') return marketSkillsPath;
@@ -46,6 +49,7 @@ export function marketPathForTab(tab: MarketplaceTab): string {
 }
 
 export function marketplaceTabFromPath(pathname: string): MarketplaceTab {
+  if (pathname === '/market/genui') return 'genui';
   if (pathname === marketRootPath) return 'agents';
   if (pathname === marketModelsPath || pathname.startsWith(`${marketModelsPath}/`)) {
     return 'models';

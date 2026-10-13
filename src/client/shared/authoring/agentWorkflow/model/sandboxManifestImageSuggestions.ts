@@ -3,7 +3,7 @@ import type {
   SandboxPackageServiceProtocol,
   SandboxPackageServiceSpec,
   SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { composeImageRef, parseImageRef } from './sandboxManifestImage';
 
 const DIGEST_BODY = /^[a-f0-9]{64}$/i;

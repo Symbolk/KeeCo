@@ -32,7 +32,7 @@ const office: AgentPluginView = {
   protocol: 'builtin'
 };
 describe('Cordis plugin surfaces share ownership and preserve distinct execution facts', () => {
-  it('shows infrastructure without inventing an execution grant, and Office with its exact installed projection', () => {
+  it('does not make old Office projections selectable without a current session binding', () => {
     const items = cordisSessionItems(documents, [office]);
     expect(items[0]).toMatchObject({
       id: 'cordis:bundled:identity',
@@ -41,14 +41,14 @@ describe('Cordis plugin surfaces share ownership and preserve distinct execution
       abilities: []
     });
     expect(items[1]).toMatchObject({
-      id: OFFICE_PACKAGE_KEY,
+      id: 'cordis:bundled:office',
       cordisIdentity: 'cordis:bundled:office',
-      selectable: true,
-      installationHandle: office.installationHandle
+      selectable: false,
+      installationHandle: undefined
     });
     const agent = cordisAgentItems(documents, [office]);
     expect(agent[0]).toMatchObject({ selectable: false, projectionDigest: '', operations: [] });
-    expect(agent[1]).toMatchObject({ selectable: true, projectionDigest: office.projectionDigest });
+    expect(agent[1]).toMatchObject({ selectable: false, projectionDigest: '' });
   });
   it('does not advertise a protocol record as a Cordis plugin or executable core Fiber', () => {
     const mcp = { ...office, pluginKey: 'identity', protocol: 'mcp' as const };

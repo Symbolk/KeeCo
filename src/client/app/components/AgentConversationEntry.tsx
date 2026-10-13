@@ -1,9 +1,12 @@
+import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CollaborationRuntimeStatus } from '@tlaic/shared/api';
-import type { EntryContextOption } from '@tlaic/shared/api';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { useCollaborationRuntimeStatus, useSelfExecutionModels } from '@tlaic/shared/hooks';
+import type { CollaborationRuntimeStatus } from '@keeco/shared/api';
+import type { EntryContextOption } from '@keeco/shared/api';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useCollaborationRuntimeStatus, useSelfExecutionModels } from '@keeco/shared/hooks';
 import {
   AgentInputComposer,
   ATTACHMENT_ONLY_MESSAGE,
@@ -11,9 +14,9 @@ import {
   type AgentInputComposerAgent,
   type AgentInputComposerAttachment,
   type AgentInputComposerFeatures
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import type { ComposerParticipant } from '../pages/agentComposerContext';
-import { useCollaborationDefaults } from '../pages/collaborationDefaults';
+import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { EntryModeControl, type EntryMode } from './EntryModeControl';
 import { EntryContextControl } from './EntryContextControl';
 
@@ -48,8 +51,12 @@ export function AgentConversationEntry({
   const signedIn = status === 'authenticated';
   const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
   const runtimeStatus = useCollaborationRuntimeStatus(signedIn);
-  const [defaults, updateDefaults] = useCollaborationDefaults();
+  const [defaults, updateDefaults] = useUserTaskDefaults();
+  const defaultModel = useUserDefaultModel();
+  const [modelId, setModelId] = useState('auto');
   const [value, setValue] = useState('');
+  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [selectedParticipants, setSelectedParticipants] = useState<ComposerParticipant[]>([]);
   const [entryMode, setEntryMode] = useState<EntryMode>('smart');
   const [entryContext, setEntryContext] = useState<EntryContextOption[]>([]);
@@ -97,13 +104,11 @@ export function AgentConversationEntry({
       { pathname: '/agent', search: `?${params.toString()}` },
       {
         state: {
+          composerOptions: { ...defaults, modelId },
           files,
           participants: selectedParticipants,
           entryContext: entryMode === 'explicit' ? entryContext : [],
-          pluginCombination: {
-            collaborationPluginIds: defaults.pluginIds,
-            agentOverrides: []
-          },
+          sessionPlugins: sessionPlugins.current,
           sendOnArrival: true
         }
       }
@@ -116,6 +121,7 @@ export function AgentConversationEntry({
         className={className}
         value={value}
         onValueChange={setValue}
+        pluginControl={sessionPlugins.control}
         onSubmit={submit}
         headerActionsAlign="start"
         headerActions={
@@ -175,8 +181,10 @@ export function AgentConversationEntry({
         modelsLoading={models.isLoading}
         modelsError={models.error ? '模型列表加载失败，请重试。' : undefined}
         onModelsReload={() => void models.refetch()}
-        modelId={signedIn ? defaults.modelId : 'auto'}
-        onModelChange={(modelId) => updateDefaults({ modelId })}
+        modelId={signedIn ? modelId : 'auto'}
+        defaultModelLabel={defaultModel.label}
+        defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
+        onModelChange={setModelId}
         thinking={defaults.thinking}
         onThinkingChange={(thinking) => updateDefaults({ thinking })}
         speed={defaults.speed}

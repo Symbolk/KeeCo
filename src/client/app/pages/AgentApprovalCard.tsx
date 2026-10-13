@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChevronRight, LoaderCircle, ShieldCheck, ShieldAlert } from 'lucide-react';
 import type { AgentApprovalRequest, ApprovalDecisionAction } from './agentComposerContext';
 import {
@@ -110,17 +112,17 @@ export function AgentApprovalCard({
         </p>
       ) : null}
       {request.review?.preview ? (
-        <details className="agent-approval-card-preview">
-          <summary>
+        <Disclosure className="agent-approval-card-preview">
+          <Disclosure.Summary>
             <ChevronRight size={14} aria-hidden />
             查看本次调用内容
-          </summary>
+          </Disclosure.Summary>
           <p>
             以下内容来自待执行调用；凭据字段已隐藏。
             {request.review.previewTruncated ? '预览已截断。' : ''}
           </p>
           <pre>{request.review.preview}</pre>
-        </details>
+        </Disclosure>
       ) : null}
       {reviewUnavailable ? (
         <p className="agent-approval-card-error" role="alert">
@@ -135,16 +137,16 @@ export function AgentApprovalCard({
       <footer>
         <span className="agent-approval-card-wait-note">确认前，此操作保持暂停。</span>
         <div className="agent-approval-card-actions">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="agent-approval-card-reject"
             disabled={pending}
             onClick={() => onDecide(request.reject, false)}
           >
             {isRun ? '拒绝本轮规划' : '拒绝本次操作'}
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             className="agent-approval-card-approve"
             disabled={pending || reviewUnavailable}
             onClick={() => onDecide(request.approve, true)}
@@ -155,7 +157,7 @@ export function AgentApprovalCard({
               <ShieldCheck size={15} aria-hidden />
             )}
             {pending ? '正在提交决定…' : isRun ? '批准本轮规划' : '仅允许本次操作'}
-          </button>
+          </ControlButton>
         </div>
       </footer>
     </section>

@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Alert,
   App,
@@ -5,7 +6,6 @@ import {
   Drawer,
   Empty,
   Form,
-  Grid,
   Input,
   Popconfirm,
   Radio,
@@ -13,7 +13,7 @@ import {
   Spin,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Rocket, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
@@ -21,9 +21,9 @@ import {
   type WorkflowProductionRelease,
   type WorkflowProductionRuntimeRevision,
   type WorkflowReleaseChannel
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { ApiError, apiProblemCode } from '@tlaic/shared/api/errors';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { WorkflowReleaseRun } from './WorkflowReleaseRun';
 
 const { Text } = Typography;
@@ -68,7 +68,6 @@ export function WorkflowReleaseDrawer({
   prepareCandidate: () => ReturnType<typeof workflowApi.createProductionCandidate>;
   onClose: () => void;
 }) {
-  const screens = Grid.useBreakpoint();
   const { message } = App.useApp();
   const [form] = Form.useForm<WorkflowReleaseFormValues>();
   const [releases, setReleases] = useState<WorkflowProductionRelease[]>([]);
@@ -161,6 +160,7 @@ export function WorkflowReleaseDrawer({
       await loadReleases();
     } catch (error) {
       message.error((error as Error).message || '撤销失败，请确认发布仍处于生效状态');
+      throw error;
     } finally {
       setRevokingId(undefined);
     }
@@ -170,7 +170,7 @@ export function WorkflowReleaseDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      size={screens.lg ? '48vw' : screens.md ? '68vw' : '100vw'}
+      overlaySize="standard"
       title="发布工作流"
       className="agent-workbench-release-drawer"
     >
@@ -191,8 +191,8 @@ export function WorkflowReleaseDrawer({
           initialValues={{ channel: 'stable', environmentId: 'production' }}
           requiredMark={false}
         >
-          <details>
-            <summary>高级发布设置</summary>
+          <Disclosure>
+            <Disclosure.Summary>高级发布设置</Disclosure.Summary>
             <Form.Item name="channel" label="发布方式">
               <Radio.Group
                 className="tm-option-switch"
@@ -201,12 +201,12 @@ export function WorkflowReleaseDrawer({
                 options={Object.entries(CHANNEL_LABELS).map(([value, label]) => ({ value, label }))}
               />
             </Form.Item>
-          </details>
+          </Disclosure>
           <Form.Item name="releaseNotes" label="更新说明">
             <TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={500} showCount />
           </Form.Item>
-          <details>
-            <summary>发布范围与环境</summary>
+          <Disclosure>
+            <Disclosure.Summary>发布范围与环境</Disclosure.Summary>
             <Form.Item name="rolloutConstraints" label="发布范围规则">
               <TextArea
                 autoSize={{ minRows: 2, maxRows: 5 }}
@@ -220,7 +220,7 @@ export function WorkflowReleaseDrawer({
             >
               <Input placeholder="production" maxLength={128} />
             </Form.Item>
-          </details>
+          </Disclosure>
           {progress ? <Alert type="info" showIcon title={progress} /> : null}
           {publishError ? (
             <Alert type="error" showIcon title="工作流尚未发布" description={publishError} />

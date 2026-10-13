@@ -1,14 +1,17 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { CopyOutlined } from '@ant-design/icons';
-import { App, Button } from 'antd';
+import { App, Button } from '@keeco/components/basic';
 import { useQuery } from '@tanstack/react-query';
-import { offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
-import type { PluginDisplayDocument } from '@tlaic/shared/pluginMarket';
+import { offerDetailToDisplay } from '@keeco/shared/pluginMarket';
+import type { PluginDisplayDocument } from '@keeco/shared/pluginMarket';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { queryKeys, usePluginMarketOffer, usePluginMarketOffers } from '@tlaic/shared/hooks';
-import { QueryState, ProPageContainer } from '@tlaic/shared/ui';
+import { useAuth } from '@keeco/shared/auth';
+import { queryKeys, usePluginMarketOffer, usePluginMarketOffers } from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { useTranslation } from 'react-i18next';
 import type {
   ExactOfferRef,
@@ -17,8 +20,8 @@ import type {
   PluginInstallAcceptance,
   PluginInstallPlan,
   PluginOfferDetail
-} from '@tlaic/shared/api';
-import { createClientIdempotencyKey, pluginMarketApi } from '@tlaic/shared/api';
+} from '@keeco/shared/api';
+import { createClientIdempotencyKey, pluginMarketApi } from '@keeco/shared/api';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { marketPathForTab, marketPluginHref } from './marketRoutes';
 import { CollaborationThemeProvider } from './CollaborationThemeProvider';
@@ -412,7 +415,7 @@ function RemoteBindForm({
     >
       <label>
         远程服务地址
-        <input
+        <TextInput
           value={endpoint}
           onChange={(event) => setEndpoint(event.target.value)}
           placeholder="https://plugin.example/mcp"
@@ -469,12 +472,8 @@ function PluginActions({ detail }: { detail: PluginOfferDetail }) {
   const identity = detail.offer.ref.offerId;
 
   async function copyText(text: string, ok: string) {
-    if (!navigator.clipboard?.writeText) {
-      void message.error('当前环境无法复制');
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
       void message.success(ok);
     } catch {
       void message.error('复制失败，请手动复制');
@@ -484,6 +483,7 @@ function PluginActions({ detail }: { detail: PluginOfferDetail }) {
   return (
     <div className="market-plugin-hero-actions">
       <Button
+        type="text"
         size="small"
         aria-label="复制标识"
         icon={<CopyOutlined aria-hidden />}

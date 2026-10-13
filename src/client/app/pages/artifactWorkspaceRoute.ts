@@ -1,5 +1,5 @@
-import { tryResolveServiceRouteTarget, type ResolvedExperienceSurface } from '@tlaic/shared/agent';
-import { getActiveTenantScope, type PlatformJsonValue } from '@tlaic/shared/api';
+import { tryResolveServiceRouteTarget, type ResolvedExperienceSurface } from '@keeco/shared/agent';
+import { getActiveTenantScope, type PlatformJsonValue } from '@keeco/shared/api';
 
 export type ArtifactWorkspaceResolution =
   { ok: true; stableUrl: string; embeddedUrl: string } | { ok: false; message: string };

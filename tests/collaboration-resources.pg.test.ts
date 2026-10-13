@@ -12,10 +12,10 @@ import {
   DocumentResourceSources,
   DocumentHostAttachments,
   PgCollaborationResources
-} from '@keeco/execution-plane';
+} from './helpers/retired-execution/index.js';
 import { PgDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
 import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
-import { registerCollaborationResourceRoutes } from '../apps/api/src/collaboration-resources.js';
+import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('historical resource catalog with Session authority', () => {

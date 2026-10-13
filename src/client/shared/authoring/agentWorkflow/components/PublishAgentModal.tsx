@@ -4,13 +4,12 @@ import {
   Descriptions,
   Flex,
   Form,
-  Grid,
   Input,
   Modal,
   Result,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentPublishFlowError, type AgentPublishProgress } from '../model/agentPublishFlow';
@@ -49,7 +48,6 @@ export function PublishAgentModal({
   onPublish,
   onUsePersonal
 }: PublishAgentModalProps) {
-  const screens = Grid.useBreakpoint();
   const [form] = Form.useForm<PublishAgentFormValues>();
   const [progress, setProgress] = useState<AgentPublishProgress>();
   const [error, setError] = useState<string>();
@@ -86,7 +84,7 @@ export function PublishAgentModal({
     <Modal
       open={open}
       title="发布智能体"
-      width={screens.xl ? '36vw' : screens.lg ? '44vw' : screens.md ? '64vw' : '92vw'}
+      overlaySize="compact"
       closable={!publishing}
       mask={{ closable: !publishing }}
       keyboard={!publishing}

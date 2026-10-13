@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Context, type Fiber } from '@keeco/cordis';
-import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
+import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';

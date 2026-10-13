@@ -1,0 +1,27 @@
+/* Component-owned appearance for the app/pages/CollaborationPluginModal.css host. Page CSS contains layout only. */
+.plugin-combination-directory__tabs button {
+  align-self: stretch;
+}
+.plugin-combination-scopes button,
+.collaboration-plugin-picker button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  text-align: left;
+}
+.plugin-combination-scopes button > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.plugin-combination-avatar,
+.collaboration-plugin-picker button > span {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--app-surface-muted, var(--app-surface-soft));
+}

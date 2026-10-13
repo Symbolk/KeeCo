@@ -1,0 +1,124 @@
+import { Button as AntButton, Input, type ButtonProps } from 'antd';
+import { Check, Copy, Save } from 'lucide-react';
+import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { copyTextToClipboard } from './copyText';
+import { UnifiedSearchInput } from './UnifiedSearchInput';
+import './Controls.css';
+
+/** Emphasis colors text and icons; filled surfaces require an explicit variant. */
+export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
+  function Button({ type, color, variant, className, autoInsertSpace = false, ...props }, ref) {
+    return (
+      <AntButton
+        {...props}
+        ref={ref}
+        className={['keeco-button', className].filter(Boolean).join(' ')}
+        autoInsertSpace={autoInsertSpace}
+        type={type === 'link' ? 'link' : 'text'}
+        color={color ?? (type === 'primary' ? (props.danger ? 'danger' : 'primary') : undefined)}
+        variant={variant ?? 'text'}
+      />
+    );
+  }
+);
+
+/** Document headings share indentation and keyboard/pointer states with other text actions. */
+export function OutlineButton({
+  depth = 0,
+  ...props
+}: Omit<ButtonProps, 'style' | 'styles' | 'className'> & { depth?: number }) {
+  return (
+    <Button
+      {...props}
+      type="text"
+      className="keeco-outline-button"
+      style={{ '--keeco-outline-depth': Math.max(0, Math.min(6, depth)) } as CSSProperties}
+    />
+  );
+}
+
+export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> {
+  label: string;
+  icon: ReactNode;
+}
+export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
+  function IconButton({ label, className, ...props }, ref) {
+    return (
+      <Button
+        aria-label={label}
+        title={label}
+        {...props}
+        ref={ref}
+        className={['keeco-icon-button', className].filter(Boolean).join(' ')}
+      />
+    );
+  }
+);
+
+export interface CopyButtonProps extends Omit<ButtonProps, 'onClick'> {
+  value: string;
+  onCopied?: () => void;
+  onCopyError?: () => void;
+}
+export function CopyButton({
+  value,
+  onCopied,
+  onCopyError,
+  children = '复制',
+  ...props
+}: CopyButtonProps) {
+  const [copied, setCopied] = useState(false);
+  const [pending, setPending] = useState(false);
+  const running = useRef(false);
+  const currentValue = useRef(value);
+  currentValue.current = value;
+  useEffect(() => setCopied(false), [value]);
+  return (
+    <Button
+      {...props}
+      icon={copied ? <Check size={16} /> : <Copy size={16} />}
+      loading={pending || props.loading}
+      disabled={props.disabled || !value.trim()}
+      onClick={async () => {
+        if (running.current) return;
+        running.current = true;
+        setPending(true);
+        try {
+          const success = await copyTextToClipboard(value);
+          setCopied(success && currentValue.current === value);
+          if (success) onCopied?.();
+          else onCopyError?.();
+        } catch {
+          setCopied(false);
+          onCopyError?.();
+        } finally {
+          running.current = false;
+          setPending(false);
+        }
+      }}
+    >
+      {copied ? '已复制' : children}
+    </Button>
+  );
+}
+
+export type SaveButtonProps = Omit<
+  ButtonProps,
+  'type' | 'variant' | 'color' | 'className' | 'style' | 'styles'
+>;
+export function SaveButton({ children = '保存', ...props }: SaveButtonProps) {
+  return (
+    <Button
+      icon={<Save size={16} />}
+      {...props}
+      type="text"
+      color={props.danger ? 'danger' : 'primary'}
+      variant="text"
+    >
+      {children}
+    </Button>
+  );
+}
+
+export const TextArea = Input.TextArea;
+export const SearchInput = UnifiedSearchInput;

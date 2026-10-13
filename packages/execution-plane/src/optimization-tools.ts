@@ -21,8 +21,8 @@ export function optimizationTools(host: Host) {
     return [
       {
         name: `${prefix}_catalog`,
-        display: { provider: strategy.titleEn ?? strategy.title, operation: 'catalog' },
-        description: `Read authorized targets, suite names and existing job IDs/versions for /${strategy.command}. A job ID identifies the host task, not the resource being optimized. Does not expose final validation cases. Keep work in the current conversation.`,
+        display: { provider: strategy.title, operation: '查看可用资源' },
+        description: `读取 /${strategy.command} 已授权的目标、评测套件名称和已有任务 ID 及版本。jobId 标识宿主任务，不是被优化资源的 ID。不暴露最终验证案例，全程留在当前会话。`,
         schema: z.strictObject({}),
         mutates: false,
         async run(actor: OptimizationActor, _input: Record<string, unknown>) {
@@ -44,9 +44,8 @@ export function optimizationTools(host: Host) {
       },
       {
         name: `${prefix}_read`,
-        display: { provider: strategy.titleEn ?? strategy.title, operation: 'read' },
-        description:
-          'Read durable optimization progress and development evidence in this conversation. No final hidden-set diagnostics are returned to the model.',
+        display: { provider: strategy.title, operation: '读取优化进度' },
+        description: `读取本会话持久化的优化进度及开发证据，不向模型返回最终隐藏验证集的诊断。`,
         schema: z.strictObject({ jobId: z.string().uuid().optional() }),
         mutates: false,
         async run(actor: OptimizationActor, input: Record<string, unknown>) {
@@ -61,9 +60,8 @@ export function optimizationTools(host: Host) {
       },
       {
         name: `${prefix}_record_requirements`,
-        display: { provider: strategy.titleEn ?? strategy.title, operation: 'record requirements' },
-        description:
-          'Record concise requirements, constraints, meaningful open questions, explicit declined topics and assumptions before an experiment. Reuse conversation information; never store secrets, hidden cases, or publication authorization. Changed notes require reconfiguration. Does not ask the user a question.',
+        display: { provider: strategy.title, operation: '记录需求' },
+        description: `实验前记录简短需求、约束、有实质影响的待澄清项、明确拒答事项和假设。复用会话信息，不保存秘密、隐藏案例或发布授权。修改笔记后需要重新配置。此操作不会向用户提问。`,
         schema: z.strictObject({
           jobId: z.string().uuid(),
           expectedVersion: z.number().int().nonnegative(),
@@ -86,9 +84,8 @@ export function optimizationTools(host: Host) {
       },
       {
         name: `${prefix}_configure`,
-        display: { provider: strategy.titleEn ?? strategy.title, operation: 'configure' },
-        description:
-          'Configure the existing host-accepted optimization job with an authorized target, existing evaluation suite and bounded budget. Use the job ID and version returned by catalog/read, never the target resource ID as the job ID. If a version or ID is stale, read the current tasks before concluding a task is missing. This prepares an in-conversation card. User starts the measured experiment and adopts a candidate from that card. No model tool can start paid trials or adopt. Never fabricate a hidden validation set; ask the user to supply one in the card if none exists.',
+        display: { provider: strategy.title, operation: '配置优化' },
+        description: `为宿主已接收的优化任务配置已授权目标、已有评测套件和有限预算。使用 catalog/read 返回的任务 ID 及版本，不能把目标资源 ID 当成任务 ID。ID 或版本过期时，先读取当前任务再判断是否丢失。在当前会话右侧“产物与变更”准备卡片，窄屏通过顶部同名入口打开。用户从卡片开始真实实验及确认采用；模型工具不能启动付费试验或代为采用。不得伪造隐藏验证集，没有时请用户在卡片提供。`,
         schema: z.strictObject({
           jobId: z.string().uuid(),
           expectedVersion: z.number().int().nonnegative(),

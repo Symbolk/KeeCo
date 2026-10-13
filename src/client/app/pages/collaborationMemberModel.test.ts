@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentCatalogView, CollaboratorView, UserDTO } from '@tlaic/shared/api';
+import type { AgentCatalogView, CollaboratorView, UserDTO } from '@keeco/shared/api';
 import {
   buildCollaborationMemberStats,
   canManageCollaborationMembers,
@@ -35,7 +35,11 @@ function member(
   };
 }
 
-function agent(id: string, name: string, overrides: Partial<AgentCatalogView> = {}): AgentCatalogView {
+function agent(
+  id: string,
+  name: string,
+  overrides: Partial<AgentCatalogView> = {}
+): AgentCatalogView {
   return {
     id,
     name,

@@ -18,9 +18,6 @@
 .scoped-memory-heading p {
   color: var(--app-muted);
 }
-.scoped-memory-heading .ant-select {
-  width: min(100%, 360px);
-}
 .scoped-memory .content-state {
   padding-inline: 0;
 }

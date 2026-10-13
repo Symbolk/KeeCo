@@ -1,4 +1,4 @@
-import type { NativeNodeKind } from '@tlaic/shared/agent-lifecycle';
+import type { NativeNodeKind } from '@keeco/shared/agent-lifecycle';
 import type { WorkflowValidationIssue } from './workflowValidation';
 
 export interface WorkflowIssuePresentation {

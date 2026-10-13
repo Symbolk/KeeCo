@@ -1,17 +1,19 @@
-import { ConnectorConfigRow } from './ConnectorConfigRow';
-import { App, Button, Drawer, Empty, Grid, Input, Space, Tag, Typography } from 'antd';
-import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type {
   AgentSpec,
-  PluginBinding,
-  DependencyRequirement
-} from '@tlaic/shared/agent-lifecycle';
-import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@tlaic/shared/api';
-import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@tlaic/shared/hooks';
-import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
-import { WorkflowPickerDrawer } from './WorkflowPickerDrawer';
+  DependencyRequirement,
+  PluginBinding
+} from '@keeco/shared/agent-lifecycle';
+import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@keeco/shared/api';
+import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@keeco/shared/hooks';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
+import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PluginCompositionSelector, PluginIdentity, PluginStatus } from '../../../pluginMarket';
+import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
+import { ConnectorConfigRow } from './ConnectorConfigRow';
+import { WorkflowPickerDrawer } from './WorkflowPickerDrawer';
 
 const { Text } = Typography;
 
@@ -308,7 +310,7 @@ export function PluginConfigSection({
   onChange
 }: PluginConfigSectionProps) {
   const { message } = App.useApp();
-  const screens = Grid.useBreakpoint();
+
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
   const [mcpTools, setMcpTools] = useState<AgentPluginView[]>([]);
   const [mcpLoading, setMcpLoading] = useState(false);
@@ -787,14 +789,14 @@ export function PluginConfigSection({
               ? '技能市场'
               : '自建技能'
         }
-        size={screens.lg ? '50vw' : '100vw'}
+        overlaySize="standard"
         destroyOnHidden
       >
-        <Input.Search
+        <UnifiedSearchInput
           aria-label="搜索可绑定能力"
           placeholder="搜索名称或说明"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(value) => setSearch(value)}
           allowClear
           className="agent-resource-search"
         />
@@ -821,8 +823,8 @@ export function PluginConfigSection({
               const unavailable = !project.revisionDigest || !project.available;
               return (
                 <li key={project.projectId}>
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     className={selected ? 'is-selected' : undefined}
                     aria-pressed={selected}
                     disabled={disabled || unavailable}
@@ -844,7 +846,7 @@ export function PluginConfigSection({
                       metadata={project.catalogSource === 'platform' ? '平台提供' : undefined}
                     />
                     {selected ? <X size={14} aria-hidden /> : null}
-                  </button>
+                  </ControlButton>
                 </li>
               );
             })}
@@ -859,7 +861,7 @@ export function PluginConfigSection({
           if (!open) marketComposerTrigger.current?.focus();
         }}
         title="配置智能体插件"
-        size={screens.lg ? '68vw' : '100vw'}
+        overlaySize="wide"
         destroyOnHidden
       >
         {currentAgentId ? (

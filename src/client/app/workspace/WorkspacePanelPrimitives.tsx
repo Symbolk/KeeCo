@@ -1,7 +1,8 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
-import { useAuthChallenge } from '@tlaic/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth';
 export function QueryMessage({
   signedIn,
   loading,
@@ -26,9 +27,9 @@ export function QueryMessage({
     return (
       <div className="os-empty">
         <span>登录后，工作在这里接续</span>
-        <button onClick={() => requestLogin('manual')}>
+        <ControlButton onClick={() => requestLogin('manual')}>
           登录 KeeCo <ArrowRight size={14} />
-        </button>
+        </ControlButton>
       </div>
     );
   if (loading)
@@ -44,7 +45,7 @@ export function QueryMessage({
     return (
       <div className="os-empty" role="status">
         <span>暂时无法加载</span>
-        <button onClick={() => void retry()}>重新加载</button>
+        <ControlButton onClick={() => void retry()}>重新加载</ControlButton>
       </div>
     );
   if (!count)
@@ -73,10 +74,15 @@ export function WidgetSections<T extends string>({
   return (
     <nav aria-label={label} className={className}>
       {options.map(({ value: key, label: name, icon: Icon }) => (
-        <button type="button" key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
+        <ControlButton
+          htmlType="button"
+          key={key}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+        >
           {Icon && <Icon size={14} aria-hidden="true" />}
           {name}
-        </button>
+        </ControlButton>
       ))}
     </nav>
   );

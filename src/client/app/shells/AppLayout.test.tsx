@@ -5,9 +5,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import SettingsPage from '../pages/SettingsPage';
+import { userTaskDefaultsStorageKey } from '../pages/userTaskDefaults';
 import AppLayout, { sandboxMenuVerticalPositionStorageKey } from './AppLayout';
 import { useAppFrame } from './AppFrame';
-import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 
 const sharedMock = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -19,13 +20,13 @@ const sharedMock = vi.hoisted(() => ({
   useSelfPluginCatalog: vi.fn(),
   usePluginMarketOffers: vi.fn(),
   useSelfExecutionModels: vi.fn(),
-  useCollaborationDefaultsQuery: vi.fn(),
-  useUpdateCollaborationDefaults: vi.fn(),
+  useUserTaskDefaultsQuery: vi.fn(),
+  useUpdateUserTaskDefaults: vi.fn(),
   useCollaborationPluginCatalog: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useSelfQuota: sharedMock.useSelfQuota,
@@ -36,14 +37,14 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
     useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
     usePluginMarketOffers: sharedMock.usePluginMarketOffers,
     useSelfExecutionModels: sharedMock.useSelfExecutionModels,
-    useCollaborationDefaultsQuery: sharedMock.useCollaborationDefaultsQuery,
-    useUpdateCollaborationDefaults: sharedMock.useUpdateCollaborationDefaults,
+    useUserTaskDefaultsQuery: sharedMock.useUserTaskDefaultsQuery,
+    useUpdateUserTaskDefaults: sharedMock.useUpdateUserTaskDefaults,
     useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
   };
 });
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: sharedMock.useAuth,
@@ -54,6 +55,14 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
     })
   };
 });
+
+vi.mock('../../shared/auth/AccountLoginMethods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../shared/auth/AccountLoginMethods')>()),
+  useAccountLoginMethods: () => ({
+    data: { passwordEnabled: true, localDefault: false, external: [] },
+    isLoading: false
+  })
+}));
 
 // AccountWorkContexts reads the AuthContext directly (not the shared barrel);
 // mirror the signed-in fixture so the account section renders in jsdom.
@@ -153,13 +162,13 @@ describe('AppLayout', () => {
     sharedMock.useSelfPluginCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.usePluginMarketOffers.mockReturnValue({ data: { items: [] }, isLoading: false });
     sharedMock.useSelfExecutionModels.mockReturnValue({ data: [], isLoading: false });
-    sharedMock.useCollaborationDefaultsQuery.mockReturnValue({ data: undefined, isLoading: false });
+    sharedMock.useUserTaskDefaultsQuery.mockReturnValue({ data: undefined, isLoading: false });
     sharedMock.useCollaborationPluginCatalog.mockReturnValue({
       data: { items: [] },
       isLoading: false,
       error: null
     });
-    sharedMock.useUpdateCollaborationDefaults.mockReturnValue({
+    sharedMock.useUpdateUserTaskDefaults.mockReturnValue({
       mutate: vi.fn(),
       isPending: false
     });
@@ -642,7 +651,7 @@ describe('AppLayout', () => {
 
   it('opens collaboration defaults on the settings page from the sidebar', async () => {
     const persist = vi.fn();
-    sharedMock.useUpdateCollaborationDefaults.mockReturnValue({
+    sharedMock.useUpdateUserTaskDefaults.mockReturnValue({
       mutate: persist,
       isPending: false
     });
@@ -675,40 +684,27 @@ describe('AppLayout', () => {
     fireEvent.click(within(panel).getByRole('radio', { name: /^稳定$/ }));
 
     expect(
-      within(panel)
-        .getByRole('radio', { name: /^请求批准$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeTruthy();
+      (within(panel).getByRole('radio', { name: /^请求批准$/ }) as HTMLInputElement).checked
+    ).toBe(true);
     expect(
-      within(panel)
-        .getByRole('radio', { name: /^帮我批准$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeNull();
-    expect(
-      within(panel)
-        .getByRole('radio', { name: /^高$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeTruthy();
-    expect(
-      within(panel)
-        .getByRole('radio', { name: /^稳定$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeTruthy();
+      (within(panel).getByRole('radio', { name: /^帮我批准$/ }) as HTMLInputElement).checked
+    ).toBe(false);
+    expect((within(panel).getByRole('radio', { name: /^高$/ }) as HTMLInputElement).checked).toBe(
+      true
+    );
+    expect((within(panel).getByRole('radio', { name: /^稳定$/ }) as HTMLInputElement).checked).toBe(
+      true
+    );
 
     expect(
-      JSON.parse(window.localStorage.getItem('tlaic.app.collaboration-defaults') ?? '{}')
+      JSON.parse(window.localStorage.getItem(userTaskDefaultsStorageKey) ?? '{}')
     ).toMatchObject({
       permission: 'always_ask',
       thinking: 'high',
       speed: 'stable'
     });
-    expect(persist).toHaveBeenCalledWith({
-      modelPreference: 'auto',
-      permissionMode: 'always_ask',
-      thinkingEffort: 'high',
-      speedPreference: 'stable',
-      pluginIds: []
-    });
+    // Execution preferences are local; the retired server defaults API is not written.
+    expect(persist).not.toHaveBeenCalled();
   });
 
   it('exposes advanced settings and the unified personal and cross-surface sections', async () => {

@@ -5,7 +5,7 @@ import type {
   AgentExecutionResultView,
   AgentExecutionView,
   AgentLaunchResult
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 const grant: AvailableAgentGrant = {
   grant: {
@@ -119,7 +119,7 @@ const hooks = vi.hoisted(() => ({
   triggerError: null as Error | null
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useLaunchAgent: () => ({
     mutateAsync: hooks.launchMutate,
     data: hooks.launchData,

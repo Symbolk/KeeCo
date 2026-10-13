@@ -1,25 +1,28 @@
-import { Alert, Button, Drawer, Skeleton } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Alert, Button, Drawer, Skeleton } from '@keeco/components/basic';
 import { ArrowLeft, Check, LockKeyhole, Plug } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {
   createClientIdempotencyKey,
   type ExecutionPluginCatalogItemView,
   type PluginConfigurationTarget
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useDeletePluginConfiguration,
   useDisablePluginConfiguration,
   usePluginConfiguration,
   useSavePluginConfiguration,
   useValidatePluginConfiguration
-} from '@tlaic/shared/hooks';
-import { PluginConfigurationForm } from '@tlaic/shared/pluginMarket';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import {
+  PluginConfigurationForm,
+  PluginProductDetail,
+  executionItemToDisplay
+} from '@keeco/shared/pluginMarket';
 import {
   pluginAvailabilityLabel,
   pluginSupportsConfiguration
 } from './pluginConfigurationPresentation';
-import { PluginGlyph, pluginClassificationLabel } from './pluginPresentation';
 import './CollaborationPluginModal.css';
 
 export function PluginDetailDrawer({
@@ -29,13 +32,12 @@ export function PluginDetailDrawer({
   plugin?: ExecutionPluginCatalogItemView | null;
   onClose: () => void;
 }) {
-  const width = useResponsiveDrawerWidth('min(720px, 92vw)');
   return (
     <Drawer
       className="plugin-detail-drawer"
       open={Boolean(plugin)}
       onClose={onClose}
-      size={width}
+      overlaySize="standard"
       destroyOnHidden
       title="插件详情"
     >
@@ -62,34 +64,21 @@ export function PluginDetailPanel({
   return (
     <section className="plugin-detail-panel" aria-label={`${plugin.name} · 插件详情`}>
       <div className="plugin-detail-panel__navigation">
-        <button ref={back} type="button" onClick={onClose} className="plugin-detail-back">
+        <ControlButton
+          ref={back}
+          htmlType="button"
+          onClick={onClose}
+          className="plugin-detail-back"
+        >
           <ArrowLeft size={16} aria-hidden />
           返回插件目录
-        </button>
+        </ControlButton>
         <span>插件详情</span>
       </div>
-      <div className="plugin-detail-panel__layout">
-        <aside className="plugin-detail-overview">
-          <PluginGlyph plugin={plugin} size={25} />
-          <span className="plugin-detail-overview__kind">{pluginClassificationLabel(plugin)}</span>
-          <h2>{plugin.name}</h2>
-          <p>{plugin.summary || '为任务提供专业工具与能力。'}</p>
-          {plugin.providerName ? (
-            <span className="plugin-detail-provider">由 {plugin.providerName} 提供</span>
-          ) : null}
-          {plugin.abilities.length ? (
-            <div className="plugin-detail-abilities">
-              <h3>支持的能力</h3>
-              {plugin.abilities.map((ability) => (
-                <code key={ability.id}>{ability.id}</code>
-              ))}
-            </div>
-          ) : null}
-          <div className="plugin-detail-privacy">
-            <LockKeyhole size={15} aria-hidden />
-            <span>个人配置仅供你使用，不影响其他成员的配置。</span>
-          </div>
-        </aside>
+      <PluginProductDetail
+        document={executionItemToDisplay(plugin)}
+        documentationFiles={plugin.documentationFiles}
+      >
         <div className="plugin-detail-settings">
           {!executionRecord && pluginAvailabilityLabel(plugin) ? (
             <Alert
@@ -139,7 +128,7 @@ export function PluginDetailPanel({
             </div>
           )}
         </div>
-      </div>
+      </PluginProductDetail>
     </section>
   );
 }

@@ -53,7 +53,7 @@ vi.mock('react-router-dom', async (original) => ({
   useLocation: () => mocks.location,
   useNavigate: () => mocks.navigate
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
 vi.mock('./sessionApi', () => ({
@@ -79,6 +79,8 @@ import {
 } from './ProjectViews';
 import { useSessionView } from './useSessionView';
 import { saveSessionDraft, loadSessionDraft } from './sessionDraft';
+import { ProjectActionsMenu } from './ProjectActionsMenu';
+import { ConfigProvider } from '@keeco/components/basic';
 const project: ProjectView = {
   id: 'project-a',
   name: '个人产品',
@@ -172,12 +174,45 @@ it('reports archive/restore availability and rejects silent success on a stale u
   const archive = await screen.findByRole('button', { name: '归档' });
   mocks.get.mockResolvedValue({ project: { ...project, lifecycle: 'archived', revision: 2 } });
   fireEvent.click(archive);
+  expect(mocks.update).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: '确认' }));
   await screen.findByText('项目已归档，历史会话仍然保留。恢复后可以继续工作。');
   expect(availability).toHaveBeenLastCalledWith(false);
   mocks.update.mockRejectedValueOnce(new Error('项目已变化，请刷新后重试。'));
   fireEvent.click(screen.getByRole('button', { name: '恢复' }));
   await screen.findAllByText('项目已变化，请刷新后重试。');
   expect(availability).toHaveBeenLastCalledWith(false);
+});
+it('requires confirmation in the project menu and leaves the project intact on cancel', async () => {
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+    <MemoryRouter>
+      <ProjectActionsMenu
+        project={project}
+        pinned={false}
+        onPin={() => {}}
+        beforeNavigate={() => true}
+        onOpen={() => {}}
+      >
+        {(trigger) => <div>{trigger}</div>}
+      </ProjectActionsMenu>
+    </MemoryRouter>
+    </ConfigProvider>
+  );
+  const openArchive = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '个人产品 的更多操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '归档项目' }));
+  };
+  await openArchive();
+  expect(mocks.update).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(mocks.update).not.toHaveBeenCalled();
+  await openArchive();
+  fireEvent.click(await screen.findByRole('button', { name: '归档项目' }));
+  await waitFor(() =>
+    expect(mocks.update).toHaveBeenCalledWith(project, { lifecycle: 'archived' })
+  );
 });
 it('adds and removes pinned materials and surfaces revised sources honestly', async () => {
   const material = {
@@ -209,6 +244,8 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
     materials: [{ ...material, source: 'revised', currentVersion: 4 }]
   });
   fireEvent.click(screen.getByRole('button', { name: '移除' }));
+  expect(mocks.removeMaterial).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
   await screen.findByText('markdown · 固定 v3 · 已有新版本');
   // Adding opens the real file workspace picker and pins the chosen document.
@@ -342,7 +379,7 @@ it('shows workspace branch, dirty count and last command, with diff and history 
   expect(mocks.workspace).toHaveBeenCalledWith('project-a');
 });
 it('reports an unconfigured workspace honestly instead of fake controls', async () => {
-  const { ApiError } = await import('@tlaic/shared/api');
+  const { ApiError } = await import('@keeco/shared/api');
   mocks.workspace.mockRejectedValue(new ApiError(503, '未配置项目执行工作区目录'));
   render(
     <MemoryRouter>

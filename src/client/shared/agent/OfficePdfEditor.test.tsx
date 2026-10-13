@@ -74,6 +74,7 @@ beforeEach(() => {
         );
       }
       disconnect() {}
+      unobserve() {}
     }
   );
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -120,7 +121,7 @@ it('renders original PDF bytes instead of extracted text and does not auto-selec
   expect(screen.queryByRole('navigation', { name: '幻灯片缩略图' })).toBeNull();
   expect(screen.queryByRole('button', { name: '删除此批注' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '批注：原件批注' }));
-  expect(screen.getByRole('button', { name: '删除此批注' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: '删除此批注' })).toBeNull();
 });
 
 it('keeps note drafts across page navigation and saves the captured PDF coordinates on the same version', async () => {
@@ -177,7 +178,7 @@ it('cites a read-only PDF page without offering to modify its source', async () 
     expect(screen.getByRole('img', { name: 'PDF 第 1 页' }).getAttribute('aria-busy')).toBe('false')
   );
   expect(screen.getByRole('button', { name: '引用 PDF 页面' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '旋转页面' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: '旋转页面' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '引用本页' }));
   expect(onReference).toHaveBeenCalledWith(
     expect.objectContaining({ documentId: 'pdf', version: 2, digest: 'pdf-2', page: 1 })
@@ -205,8 +206,7 @@ it('does not cite a saved PDF version while a local page edit is unsaved', async
   fireEvent.change(screen.getByRole('textbox', { name: 'PDF 批注内容' }), {
     target: { value: '待保存的说明' }
   });
-  expect(cite.hasAttribute('disabled')).toBe(true);
-  fireEvent.click(cite);
+  expect(screen.queryByRole('button', { name: '引用本页' })).toBeNull();
   expect(onReference).not.toHaveBeenCalled();
 });
 
@@ -223,6 +223,7 @@ it('frames a PDF source region in page points and keeps it separate from page ed
         );
       }
       disconnect() {}
+      unobserve() {}
     }
   );
   render(
@@ -435,11 +436,11 @@ it('retains compatibility with inline PDF data during a rolling deployment', asy
   );
 });
 
-it('disables PDF mutations for signed originals while retaining page preview', async () => {
+it('omits unsupported PDF mutations for signed originals while retaining page preview', async () => {
   documentView.result!.inspect!.editable = false;
   documentView.result!.inspect!.readOnlyReason = '已签名 PDF 仅预览';
   await openPDF();
   for (const name of ['添加批注', '旋转页面', '删除页面'])
-    expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name })).toBeNull();
   expect(screen.getByText('已签名 PDF 仅预览')).toBeTruthy();
 });

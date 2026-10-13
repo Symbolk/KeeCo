@@ -20,8 +20,8 @@ import {
   approvalDecisionDigest,
   type CollaborationStore,
   type OuterRunRecord
-} from '@keeco/collaboration';
-import { toLegacyRunView } from '../apps/api/src/collaboration-ws.js';
+} from './helpers/retired-collaboration/index.js';
+import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
 
 const scope = { tenantId: 'approval-tenant', workspaceId: 'default' };
 const principal = { subjectKind: 'user' as const, subjectId: 'owner', source: 'ws-session' };

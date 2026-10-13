@@ -5,7 +5,7 @@ import type {
   MatterFactView,
   MatterView,
   UserDTO
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import type { CollaborationReferenceItem } from '../collaborationSideItems';
 import productDesign from './fixtures/product-design.png';
 import memberDesign from './fixtures/member-design.png';

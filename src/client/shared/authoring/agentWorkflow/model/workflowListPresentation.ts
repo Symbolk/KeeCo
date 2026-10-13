@@ -1,4 +1,4 @@
-import type { Workflow, WorkflowGraphSummary, WorkflowUsageSummary } from '@tlaic/shared/api';
+import type { Workflow, WorkflowGraphSummary, WorkflowUsageSummary } from '@keeco/shared/api';
 import { presentAgentReleaseStatus } from './agentCatalogPresentation';
 import { workflowNodeKindLabel } from './workflowNodeCatalog';
 

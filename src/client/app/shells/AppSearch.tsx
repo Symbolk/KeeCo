@@ -1,25 +1,26 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery } from '@tanstack/react-query';
-import { listSessions } from '../session/sessionApi';
-import { Button, Input, Modal } from 'antd';
-import type { InputRef } from 'antd';
+import { useAgentCatalog, usePluginMarketOffers, useSelfSkills } from '@keeco/shared/hooks';
+import type { InputRef } from '@keeco/components/basic';
+import { Button, Modal } from '@keeco/components/basic';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Bot, MessageSquare, Plug, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
-import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
-import { useAgentCatalog, usePluginMarketOffers, useSelfSkills } from '@tlaic/shared/hooks';
+import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { listSessions } from '../session/sessionApi';
+import './AppSearch.css';
 import {
-  appSearchLimits,
   appPluginSearchHref,
+  appSearchLimits,
   appSkillSearchHref,
   groupAppSearchItems,
   selectAppSearchItems,
   type AppSearchItem,
   type AppSearchKind
 } from './appSearchModel';
-import './AppSearch.css';
 
 const sectionIcons: Record<AppSearchKind, typeof Search> = {
   collaboration: MessageSquare,
@@ -41,7 +42,7 @@ export function AppSearch({
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const inputRef = useRef<InputRef>(null);
-  const modalWidth = useResponsiveModalWidth('40vw');
+
   const [keyword, setKeyword] = useState('');
   const query = keyword.trim();
   const marketplaceEnabled = signedIn && open && query.length > 0;
@@ -170,20 +171,18 @@ export function AppSearch({
       footer={null}
       closable={false}
       centered
-      width={modalWidth}
+      overlaySize="compact"
       destroyOnHidden
     >
       <div className="app-app-search-panel" role="search">
         <div className="app-app-search-bar">
-          <Search size={16} aria-hidden />
-          <Input
+          <UnifiedSearchInput
             ref={inputRef}
             className="app-app-search-input"
-            variant="borderless"
             value={keyword}
             placeholder="搜索..."
             aria-label="搜索会话、智能体、技能或插件"
-            onChange={(event) => setKeyword(event.target.value)}
+            onChange={(value) => setKeyword(value)}
             onPressEnter={() => {
               if (items[0]) openItem(items[0]);
             }}
@@ -215,13 +214,13 @@ export function AppSearch({
                   <ul>
                     {section.items.map((item) => (
                       <li key={`${item.kind}-${item.id}`}>
-                        <button type="button" onClick={() => openItem(item)}>
+                        <ControlButton htmlType="button" onClick={() => openItem(item)}>
                           <Icon size={16} aria-hidden />
                           <span>
                             <strong>{item.title}</strong>
                             {item.description ? <small>{item.description}</small> : null}
                           </span>
-                        </button>
+                        </ControlButton>
                       </li>
                     ))}
                   </ul>

@@ -1,3 +1,5 @@
+import { IconButton } from '@keeco/components/basic';
+import { TimelineNavigationButton } from '@keeco/components/advanced/TimelineNavigationButton';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Bookmark, ChevronUp, Loader2 } from 'lucide-react';
 import { listSessionHighlights } from '../../shared/api/highlights';
@@ -118,7 +120,7 @@ export default function SessionNavigation({
   }, [active, keys]);
   const selected = entries.find((entry) => entry.key === preview?.key);
   const previewIndex = entries.findIndex((entry) => entry.key === preview?.key);
-  const show = (entry: SessionNavigationEntry, button: HTMLButtonElement) => {
+  const show = (entry: SessionNavigationEntry, button: HTMLElement) => {
     const root = rootRef.current?.getBoundingClientRect();
     if (!root) return;
     setPreview({
@@ -146,8 +148,8 @@ export default function SessionNavigation({
     >
       <div className="sess-navigation-rail" ref={railRef} onScroll={() => setPreview(undefined)}>
         {hasOlder && onLoadOlder ? (
-          <button
-            type="button"
+          <TimelineNavigationButton
+            htmlType="button"
             aria-label="加载更早的对话"
             title="加载更早的对话"
             disabled={loadingOlder}
@@ -158,7 +160,7 @@ export default function SessionNavigation({
             ) : (
               <ChevronUp size={13} />
             )}
-          </button>
+          </TimelineNavigationButton>
         ) : null}
         {entries.map((entry, index) => {
           const isMarked = !!(entry.item && marks?.has(entry.item.itemId));
@@ -167,8 +169,8 @@ export default function SessionNavigation({
           const proximity =
             previewIndex < 0 ? 0 : Math.max(0, 1 - Math.abs(index - previewIndex) / 5) ** 2;
           return (
-            <button
-              type="button"
+            <TimelineNavigationButton
+              htmlType="button"
               key={entry.key}
               aria-label={`第 ${index + 1} 轮：${entry.question.slice(0, 80)}`}
               aria-current={active === entry.key ? 'step' : undefined}
@@ -181,26 +183,26 @@ export default function SessionNavigation({
             >
               <span className="sess-navigation-tick" aria-hidden="true" />
               {isMarked ? <span className="sess-navigation-dot" aria-hidden="true" /> : null}
-            </button>
+            </TimelineNavigationButton>
           );
         })}
       </div>
       {selected && preview ? (
         <div className="sess-navigation-preview" style={{ top: preview.top }}>
-          <button
-            type="button"
-            className="sess-navigation-excerpt"
+          <TimelineNavigationButton
+            htmlType="button"
+            kind="excerpt"
             onClick={() => onNavigate(selected.key)}
             aria-label="跳转到这轮对话"
           >
             <strong>{selected.question}</strong>
             <span>{selected.answer || '暂无回复'}</span>
-          </button>
+          </TimelineNavigationButton>
           {selected.item && onMark ? (
-            <button
-              type="button"
-              className="sess-navigation-mark"
-              aria-label={marked ? '已添加到收藏夹' : '添加到收藏夹'}
+            <IconButton
+              htmlType="button"
+
+              label={marked ? '已添加到收藏夹' : '添加到收藏夹'}
               title={marked ? '已添加到收藏夹，可在收藏夹中管理' : '将这条提问添加到收藏夹'}
               aria-pressed={!!marked}
               disabled={!!pending || !!marked}
@@ -212,13 +214,15 @@ export default function SessionNavigation({
                   setPending(undefined);
                 }
               }}
-            >
-              {pending === selected.key ? (
-                <Loader2 size={16} className="sess-spinner" />
-              ) : (
-                <Bookmark size={16} fill={marked ? 'currentColor' : 'none'} />
-              )}
-            </button>
+              size="small"
+              icon={
+                pending === selected.key ? (
+                  <Loader2 size={16} className="sess-spinner" />
+                ) : (
+                  <Bookmark size={16} fill={marked ? 'currentColor' : 'none'} />
+                )
+              }
+            />
           ) : null}
         </div>
       ) : null}

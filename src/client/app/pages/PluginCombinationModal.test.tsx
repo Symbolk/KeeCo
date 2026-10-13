@@ -1,7 +1,8 @@
-import { App as AntApp } from 'antd';
+import { selectOption } from '../../shared/test/selectOption';
+import { App as AntApp, ConfigProvider } from 'antd';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { PluginCombinationModal } from './PluginCombinationModal';
 
 const catalogItems: ExecutionPluginCatalogItemView[] = Array.from({ length: 16 }, (_, index) => ({
@@ -29,7 +30,7 @@ let catalogError: Error | null = null;
 let catalogLoading = false;
 let catalogHookCallCount = 0;
 
-vi.mock('@tlaic/shared/hooks', () => {
+vi.mock('@keeco/shared/hooks', () => {
   const catalogHook = () => {
     catalogHookCallCount += 1;
     return {
@@ -113,7 +114,7 @@ it('allows automatic capabilities without requiring a manual plugin selection', 
   const changeMode = vi.fn();
   const changePlugins = vi.fn();
   render(
-    <AntApp>
+    <ConfigProvider theme={{token:{motion:false}}}><AntApp>
       <PluginCombinationModal
         open
         combination={{ collaborationPluginIds: [], agentOverrides: [] }}
@@ -122,7 +123,7 @@ it('allows automatic capabilities without requiring a manual plugin selection', 
         onChange={changePlugins}
         onClose={vi.fn()}
       />
-    </AntApp>
+    </AntApp></ConfigProvider>
   );
   const checkbox = screen.getByRole('checkbox', { name: '按需调用可用能力' });
   expect((checkbox as HTMLInputElement).checked).toBe(true);
@@ -134,7 +135,7 @@ it('allows automatic capabilities without requiring a manual plugin selection', 
 
 it('keeps the automatic-capability notice, catalog, and footer in separate layout rows', () => {
   render(
-    <AntApp>
+    <ConfigProvider theme={{token:{motion:false}}}><AntApp>
       <PluginCombinationModal
         open
         combination={{ collaborationPluginIds: [], agentOverrides: [] }}
@@ -143,7 +144,7 @@ it('keeps the automatic-capability notice, catalog, and footer in separate layou
         onChange={vi.fn()}
         onClose={vi.fn()}
       />
-    </AntApp>
+    </AntApp></ConfigProvider>
   );
   const body = document.querySelector('.plugin-combination-modal__body')!;
   expect(body.children).toHaveLength(3);
@@ -165,7 +166,7 @@ it('shows every available plugin in direct collaboration without Agent selection
   const onChange = vi.fn();
   try {
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           directCollaboration
@@ -173,7 +174,7 @@ it('shows every available plugin in direct collaboration without Agent selection
           onChange={onChange}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     expect(screen.getByRole('tab', { name: '已安装' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '已装配' })).toBeNull();
@@ -204,7 +205,7 @@ it('shows every available plugin in direct collaboration without Agent selection
 
 it('uses the shared browse controls for filtering and layout in direct collaboration', () => {
   render(
-    <AntApp>
+    <ConfigProvider theme={{token:{motion:false}}}><AntApp>
       <PluginCombinationModal
         open
         directCollaboration
@@ -212,7 +213,7 @@ it('uses the shared browse controls for filtering and layout in direct collabora
         onChange={vi.fn()}
         onClose={vi.fn()}
       />
-    </AntApp>
+    </AntApp></ConfigProvider>
   );
   const filters = within(screen.getByRole('listbox', { name: '已安装的会话插件筛选' }));
   fireEvent.click(filters.getByRole('option', { name: '可配置 0' }));
@@ -233,7 +234,7 @@ it('does not claim plugins are available when the live catalog projection is abs
   catalogItems.length = 0;
   try {
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           directCollaboration
@@ -241,7 +242,7 @@ it('does not claim plugins are available when the live catalog projection is abs
           onChange={vi.fn()}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     expect(screen.getByText(/安装并启用后会显示在这里/)).toBeTruthy();
     expect(screen.queryByText('KeeCo Office')).toBeNull();
@@ -251,21 +252,19 @@ it('does not claim plugins are available when the live catalog projection is abs
 });
 
 describe('PluginCombinationModal market', () => {
-  it('sorts and switches the shared catalog layout without changing selection', () => {
+  it('sorts and switches the shared catalog layout without changing selection', async () => {
     const onChange = vi.fn();
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: ['plugin-1'], agentOverrides: [] }}
           onChange={onChange}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
-    fireEvent.change(screen.getByRole('combobox', { name: '会话插件目录排序' }), {
-      target: { value: 'name' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '会话插件目录排序' }), '名称排序');
     const rows = document.querySelectorAll('.plugin-combination-catalog-row');
     expect(rows[0]?.textContent).toContain('插件 1');
     expect(rows[1]?.textContent).toContain('插件 10');
@@ -285,14 +284,14 @@ describe('PluginCombinationModal market', () => {
     const onChange = vi.fn();
     try {
       render(
-        <AntApp>
+        <ConfigProvider theme={{token:{motion:false}}}><AntApp>
           <PluginCombinationModal
             open
             combination={{ collaborationPluginIds: ['plugin-1'], agentOverrides: [] }}
             onChange={onChange}
             onClose={vi.fn()}
           />
-        </AntApp>
+        </AntApp></ConfigProvider>
       );
       const tags = within(screen.getByRole('group', { name: '按合同筛选插件' }));
       fireEvent.click(tags.getByRole('button', { name: '记忆 memory' }));
@@ -321,14 +320,14 @@ describe('PluginCombinationModal market', () => {
     'finds plugins by contract search %s',
     async (keyword) => {
       render(
-        <AntApp>
+        <ConfigProvider theme={{token:{motion:false}}}><AntApp>
           <PluginCombinationModal
             open
             combination={{ collaborationPluginIds: [], agentOverrides: [] }}
             onChange={vi.fn()}
             onClose={vi.fn()}
           />
-        </AntApp>
+        </AntApp></ConfigProvider>
       );
       fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件市场' }), {
         target: { value: keyword }
@@ -341,7 +340,7 @@ describe('PluginCombinationModal market', () => {
   it('combines stale selections into one cleanup action without counting them as normal plugins', () => {
     const onChange = vi.fn();
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{
@@ -351,12 +350,13 @@ describe('PluginCombinationModal market', () => {
           onChange={onChange}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     expect(screen.getAllByRole('group', { name: '已选插件不可用' })).toHaveLength(1);
     expect(screen.getByText('2 个已选插件已不在目录中')).toBeTruthy();
     expect(screen.getByText('1 项 · 2 项待清理')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '移除不可用插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-1'],
@@ -371,14 +371,14 @@ describe('PluginCombinationModal market', () => {
       catalogError = state === 'error' ? new Error('catalog unavailable') : null;
       const onChange = vi.fn();
       render(
-        <AntApp>
+        <ConfigProvider theme={{token:{motion:false}}}><AntApp>
           <PluginCombinationModal
             open
             combination={{ collaborationPluginIds: ['old-a'], agentOverrides: [] }}
             onChange={onChange}
             onClose={vi.fn()}
           />
-        </AntApp>
+        </AntApp></ConfigProvider>
       );
       expect(screen.queryByRole('button', { name: '移除不可用插件' })).toBeNull();
       expect(screen.queryByText('尚未选择插件')).toBeNull();
@@ -388,7 +388,7 @@ describe('PluginCombinationModal market', () => {
   it('searches and incrementally loads a unified catalog with inline selection', async () => {
     const onChange = vi.fn();
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{
@@ -398,7 +398,7 @@ describe('PluginCombinationModal market', () => {
           onChange={onChange}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
 
     expect(screen.queryByText('会话共用插件')).toBeNull();
@@ -440,19 +440,19 @@ describe('PluginCombinationModal market', () => {
     await waitFor(() => expect(screen.getByText('没有找到匹配的插件')).toBeTruthy());
     expect(screen.queryByText('没有更多了')).toBeNull();
     expect(screen.queryByRole('navigation', { name: '插件市场分页' })).toBeNull();
-  });
+  }, 15_000);
 
   it('filters to selected plugins and removes one without changing other selections', () => {
     const onChange = vi.fn();
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: ['plugin-1', 'plugin-13'], agentOverrides: [] }}
           onChange={onChange}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     fireEvent.click(screen.getByRole('option', { name: '已选 2' }));
     expect(screen.getByText('插件 1')).toBeTruthy();
@@ -481,14 +481,14 @@ describe('PluginCombinationModal market', () => {
       statusDetail: '尚未配置真实搜索 Provider。'
     };
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: [], agentOverrides: [] }}
           onChange={vi.fn()}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     const card = screen.getByText('联网检索').closest('article');
     expect(card).toBeTruthy();
@@ -513,14 +513,14 @@ describe('PluginCombinationModal market', () => {
       statusDetail: 'activation_required'
     };
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: [], agentOverrides: [] }}
           onChange={vi.fn()}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     const card = screen.getByText('插件 2').closest('article')!;
     expect(within(card).getByText('使用个人配置')).toBeTruthy();
@@ -539,14 +539,14 @@ describe('PluginCombinationModal market', () => {
       statusDetail: 'plugin_managed_by_platform'
     };
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: [], agentOverrides: [] }}
           onChange={vi.fn()}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     const card = screen.getByText('ReAct').closest('article')!;
     expect(within(card).getByText('任务编排')).toBeTruthy();

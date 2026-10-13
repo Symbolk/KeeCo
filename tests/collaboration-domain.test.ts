@@ -13,7 +13,7 @@ import {
   mergeBranches,
   requestDigest,
   validMessageContent
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 
 describe('outer run state machine', () => {
   it('follows the baseline lifecycle', () => {

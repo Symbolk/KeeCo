@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { CollaborationRunInputRequestView } from '@tlaic/shared/api';
+import type { CollaborationRunInputRequestView } from '@keeco/shared/api';
 import { AgentInputRequestCard } from './AgentInputRequestCard';
 
 const request: CollaborationRunInputRequestView = {

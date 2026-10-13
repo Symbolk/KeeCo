@@ -7,7 +7,7 @@ import {
   WORKSPACE_EDGE_CSP_IMG_SRC,
   WORKSPACE_EDGE_PERMISSIONS_POLICY,
   WORKSPACE_EMBEDDED_FRAME_POLICY
-} from '@tlaic/shared/agent';
+} from '@keeco/shared/agent';
 import {
   assertSecureFrameSandbox,
   isAuthorizedFrameSrc,

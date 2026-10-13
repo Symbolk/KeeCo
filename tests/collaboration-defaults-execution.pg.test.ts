@@ -12,10 +12,10 @@ import {
   CollaborationService,
   PgCollaborationStore,
   PgCollaborationDefaultsStore
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
-import { RUNTIME_PROTOCOL } from '../apps/api/src/collaboration-ws.js';
+import { RUNTIME_PROTOCOL } from './helpers/retired-api/collaboration-ws.js';
 import { executionPreferenceProfile } from './fixtures/model-parameters.js';
 
 async function until(check: () => Promise<boolean>) {

@@ -1,4 +1,4 @@
-import type { HostOAuthProvider } from '@tlaic/shared/api';
+import type { HostOAuthProvider } from '@keeco/shared/api';
 import type { TFunction } from 'i18next';
 
 export function providerLabel(t: TFunction, provider: HostOAuthProvider): string {

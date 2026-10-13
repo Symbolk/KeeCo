@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
@@ -13,8 +14,8 @@ import {
   Steps,
   Switch,
   Tag
-} from 'antd';
-import { ProCard } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import { ProCard } from '@keeco/components/advanced/ProControls';
 import { CheckCircle2, Code2, Play, Rocket, Save, Settings2, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -28,8 +29,8 @@ import {
   type SandboxPackageManifest,
   type SandboxRuntimePackageDraft,
   type SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/api';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import {
   useAgent,
   useAgentPlugins,
@@ -47,8 +48,8 @@ import {
   useUpdateAgentRuntimePackageDraft,
   useUsers,
   useValidateAgentRuntimePackageDraft
-} from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { OciStudioStepLayout } from './components/OciStudioStepLayout';
 import { agentLibraryPath } from './agentRoutes';
 import {
@@ -63,7 +64,7 @@ import { OciConfigInjectionWorkspace } from './components/OciConfigInjectionWork
 import { SandboxInstallationConfigurationPanel } from './components/SandboxInstallationConfigurationPanel';
 import { SandboxRuntimeWorkspacePanel } from './components/SandboxRuntimeWorkspacePanel';
 import { VISIBILITY_SCOPE_OPTIONS } from './components/sandboxManifestConstants';
-import { buildAgentKey } from '@tlaic/shared/authoring/agentWorkflow/authoringIdentity';
+import { buildAgentKey } from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
 import {
   applyRegisteredPackageBaseline,
   createDockerAgentSpec,
@@ -73,7 +74,7 @@ import {
   validateDockerAgentImageReference,
   withArtifactRevisionDigest,
   withPrimaryArtifactService
-} from '@tlaic/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
+} from '@keeco/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
 import {
   isOciImageSourceKind,
   ociImageAcquisition,
@@ -81,18 +82,18 @@ import {
   restoreOciImageSourceKind,
   shouldInspectImageFromLocalDaemon,
   type OciImageSourceKind
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociImageSource';
-import { applyAllImageSuggestionsExceptEnv } from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestImageSuggestions';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociImageSource';
+import { applyAllImageSuggestionsExceptEnv } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImageSuggestions';
 import {
   buildPublishPluginProviderSelections,
   executeAgentPublishFlow
-} from '@tlaic/shared/authoring/agentWorkflow/model/agentPublishFlow';
+} from '@keeco/shared/authoring/agentWorkflow/model/agentPublishFlow';
 import {
   applyOciConfigInjection,
   ociConfigInjectionIssues,
   readInjectedFiles,
   readModelEnvironmentNames
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 import {
   applyOciDeploymentConfiguration,
   applyOciModelPin,
@@ -102,7 +103,7 @@ import {
   readOciDeploymentConfiguration,
   readOciModelDependency,
   type OciDeploymentConfiguration
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
 import './agentImportStudio.css';
 
 type OciStudioStep = 'source' | 'configuration' | 'release' | 'operations';
@@ -802,8 +803,7 @@ export default function OciStudioPage() {
                       <div className="agent-import-studio-action-cluster">
                         <Button onClick={() => selectStep('source')}>上一步</Button>
                       </div>
-                      <Button
-                        type="primary"
+                      <SaveButton
                         icon={
                           configurationDirty || definitionDirty ? (
                             <Save size={16} />
@@ -815,7 +815,7 @@ export default function OciStudioPage() {
                         onClick={() => void definitionEditorRef.current?.submit()}
                       >
                         {configurationDirty || definitionDirty ? '保存并继续' : '进入发布'}
-                      </Button>
+                      </SaveButton>
                     </div>
                   }
                 >

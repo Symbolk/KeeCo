@@ -7,7 +7,7 @@ import type {
   WorkflowNodeIOPreview,
   WorkflowNodeOverlayMetrics,
   WorkflowNodeRunView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { workflowNodeKindLabel } from './workflowNodeCatalog';
 
 export interface WorkflowNodeRuntimeIO {

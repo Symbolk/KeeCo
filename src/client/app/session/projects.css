@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/session/projects.css';
 .sess-project-nav {
   padding: 8px 0 14px;
 }
@@ -18,26 +19,18 @@
   align-items: center;
   gap: 6px;
   min-height: 30px;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
 }
-.sess-section-toggle:hover {
-  color: var(--sess-text);
-}
-.sess-history-row[draggable='true'],
-.sess-project-drag {
+.sess-history-row[draggable='true'] {
   cursor: grab;
+  user-select: none;
+}
+.sess-project-drag {
   user-select: none;
 }
 .sess-project-drag {
   touch-action: none;
 }
-.sess-history-row[draggable='true']:active,
-.sess-project-drag:active {
+.sess-history-row[draggable='true']:active {
   cursor: grabbing;
 }
 .sess-project-tree-row[data-drop='session'] {
@@ -55,22 +48,14 @@
   display: flex;
   align-items: center;
   position: relative;
-  border-radius: 8px;
 }
 .sess-history-row > .sess-history-entry {
   flex: 1;
   min-width: 0;
-  padding-right: 30px;
 }
 .sess-history-more {
   position: absolute;
   right: 2px;
-  opacity: 0;
-}
-.sess-history-row:hover .sess-history-more,
-.sess-history-row:focus-within .sess-history-more,
-.sess-history-more[aria-expanded='true'] {
-  opacity: 1;
 }
 .sess-project-destination {
   display: flex;
@@ -80,11 +65,6 @@
 .sess-project-destination .sess-project-picker-list {
   max-height: 320px;
   overflow: auto;
-}
-@media (hover: none), (max-width: 720px) {
-  .sess-history-more {
-    opacity: 1;
-  }
 }
 .sess-project-form {
   display: flex;
@@ -97,27 +77,6 @@
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-}
-.sess-project-form input,
-.sess-project-form textarea {
-  font: inherit;
-  padding: 9px 11px;
-  border: 1px solid var(--tlaic-color-split, #e8eaed);
-  border-radius: 8px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: inherit;
-}
-.sess-project-form textarea {
-  resize: vertical;
-}
-.sess-project-form :is(input, textarea):focus {
-  border-color: var(--tlaic-color-primary);
-  box-shadow: 0 0 0 1px var(--tlaic-color-primary);
-  outline: none;
-}
-.sess-project-submit.ant-btn:not(:disabled) {
-  color: var(--tlaic-color-primary);
-  font-weight: 600;
 }
 .sess-project-overview {
   width: min(100%, 780px);
@@ -142,12 +101,6 @@
   display: flex;
   gap: 8px;
   flex-shrink: 0;
-}
-.sess-project-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
 }
 .sess-project-description {
   white-space: pre-wrap;
@@ -213,16 +166,7 @@
   flex-direction: column;
   gap: 3px;
   text-align: left;
-  font: inherit;
-  padding: 9px 11px;
-  border: 1px solid var(--tlaic-color-split, #e8eaed);
-  border-radius: 8px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: inherit;
   cursor: pointer;
-}
-.sess-project-material-option:hover {
-  border-color: var(--sess-accent, #5e4bc8);
 }
 .sess-project-material-option small {
   color: var(--sess-muted, #737981);
@@ -235,14 +179,6 @@
   padding: 8px 20px;
   font-size: 12px;
   color: var(--sess-muted, #737981);
-}
-.sess-project-assignment select {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 5px;
-  max-width: 240px;
 }
 .sess-project-assignment [role='alert'] {
   color: var(--tlaic-color-error, #b42318);
@@ -260,7 +196,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 8px;
 }
 .sess-project-entry small {
   color: var(--sess-muted, #737981);
@@ -338,9 +273,13 @@
 .sess-project-hover-actions,
 .sess-project-tree-row,
 .sess-project-tree-name,
-.sess-project-trigger,
 .sess-project-context,
 .sess-project-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sess-project-trigger {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -361,14 +300,7 @@
   flex: 1;
   min-width: 0;
   text-decoration: none;
-  color: inherit;
-  font-size: 13px;
   min-height: 36px;
-}
-.sess-project-tree-row .sess-project-tree-name,
-.sess-project-tree-row .sess-project-tree-name:hover,
-.sess-project-tree-row .sess-project-tree-name:visited {
-  color: var(--sess-text);
 }
 .sess-project-tree-name > span {
   overflow: hidden;
@@ -386,7 +318,6 @@
 .sess-project-toggle {
   width: 22px;
   min-width: 22px;
-  padding: 2px !important;
 }
 .sess-project-hover-actions {
   gap: 0;
@@ -401,9 +332,6 @@
 .sess-project-children {
   padding-left: 22px;
   margin-bottom: 8px;
-}
-.sess-project-children .sess-history-entry {
-  min-height: 34px;
 }
 .sess-project-empty {
   font-size: 12px;
@@ -423,31 +351,15 @@
 }
 .sess-project-context > .sess-text-button {
   margin-left: auto;
-  font-size: 12px;
 }
 .sess-project-trigger {
-  border: 0;
-  background: transparent;
-  color: var(--sess-text, inherit);
-  border-radius: 6px;
-  padding: 6px 8px;
   max-width: 100%;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
 }
 .sess-project-trigger span {
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.sess-project-trigger:hover {
-  background: var(--tlaic-color-bg-fill, #f7f7f8);
-}
-.sess-project-trigger:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
 }
 .sess-project-picker {
   width: min(330px, calc(100vw - 48px));
@@ -456,15 +368,6 @@
 .sess-project-search {
   padding: 5px 6px 12px;
   border-bottom: 1px solid var(--tlaic-color-split, #e8eaed);
-}
-.sess-project-search input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
 }
 .sess-project-picker-list {
   max-height: min(320px, 45vh);
@@ -477,18 +380,7 @@
   gap: 10px;
   width: 100%;
   min-height: 38px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
   text-align: left;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  padding: 8px;
-}
-.sess-project-option:hover,
-.sess-project-option[aria-pressed='true'] {
-  background: var(--tlaic-color-bg-fill, #f7f7f8);
 }
 .sess-project-option > svg {
   flex-shrink: 0;
@@ -518,12 +410,6 @@
   padding-top: 5px;
 }
 .sess-project-primary {
-  border: 0;
-  border-radius: 7px;
-  background: var(--tlaic-color-primary, #7655ec);
-  color: white;
-  padding: 8px 12px;
-  cursor: pointer;
   margin-left: 8px;
 }
 .sess-project-tabs {
@@ -531,20 +417,6 @@
   gap: 20px;
   margin: 24px 0 16px;
   border-bottom: 1px solid var(--tlaic-color-split, #e8eaed);
-}
-.sess-project-tabs button {
-  font: inherit;
-  font-size: 13px;
-  color: var(--sess-muted);
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  padding: 8px 2px 10px;
-}
-.sess-project-tabs button[aria-selected='true'] {
-  color: var(--sess-accent, #7655ec);
-  border-bottom-color: currentColor;
 }
 .sess-project-settings h3 {
   font-size: 14px;
@@ -556,32 +428,12 @@
 .sess-project-environment {
   margin: 20px 0;
 }
-.sess-project-environment summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--sess-muted);
-}
-.sess-project-trigger:focus-visible,
-.sess-project-option:focus-visible,
-.sess-project-tabs button:focus-visible,
-.sess-project-tree-name:focus-visible,
-.sess-project-primary:focus-visible {
-  outline: 2px solid var(--sess-accent, #7655ec);
-  outline-offset: 2px;
-}
 @media (hover: none) {
   .sess-project-hover-actions {
     opacity: 1;
   }
 }
 @media (max-width: 720px) {
-  .sess-project-tree-row,
-  .sess-project-tree-name,
-  .sess-project-option,
-  .sess-project-trigger,
-  .sess-project-tabs button {
-    min-height: 44px;
-  }
   .sess-project-overview {
     padding: 20px 16px 12px;
   }
@@ -612,8 +464,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.sess-project-breadcrumb-link,
-.sess-header .sess-project-breadcrumb .sess-project-session-trigger {
+.sess-project-breadcrumb-link {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -628,6 +479,14 @@
   font: inherit;
   text-decoration: none;
   cursor: pointer;
+}
+.sess-header .sess-project-breadcrumb .sess-project-session-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 30px;
+  width: auto;
 }
 .sess-project-breadcrumb-link {
   flex: 0 1 auto;
@@ -651,8 +510,7 @@
   color: var(--tlaic-color-text-secondary);
   font-weight: 400;
 }
-.sess-project-breadcrumb-link:hover,
-.sess-project-session-trigger:hover {
+.sess-project-breadcrumb-link:hover {
   color: var(--tlaic-color-primary);
   background: var(--tlaic-color-bg-fill);
 }
@@ -690,18 +548,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 10px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
   text-align: left;
-  cursor: pointer;
-}
-.sess-project-home-material:hover,
-.sess-project-home-material:focus-visible {
-  background: var(--sess-hover, var(--tlaic-color-fill-tertiary));
 }
 .sess-project-home-material span {
   flex: 1;
@@ -716,12 +563,6 @@
 }
 .sess-project-session-search {
   width: 100%;
-  font: inherit;
-  color: inherit;
-  background: var(--sess-panel, transparent);
-  border: 1px solid var(--sess-border, var(--tlaic-color-split));
-  border-radius: 8px;
-  padding: 8px 10px;
   margin: 8px 0;
 }
 .sess-project-context-note {

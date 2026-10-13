@@ -1,10 +1,15 @@
 export { TRACE_ARCHIVE_SCHEMA, traceArchiveKey, traceDate } from './keys.js';
-export { encodeTraceArchive, decodeTraceArchive } from './codec.js';
+export {
+  encodeTraceArchive,
+  decodeTraceArchive,
+  encodeTraceArchiveAsync,
+  decodeTraceArchiveAsync
+} from './codec.js';
 export type { TraceArchiveEnvelope, EncodedTraceArchive } from './codec.js';
 export { PgTraceStore } from './pg-store.js';
 export type { TraceRow, TraceListQuery, TraceListPage } from './pg-store.js';
 export { createGatewayTraceSink, gatewayTraceToRow } from './writer.js';
-export { archiveDueTraces } from './archive.js';
+export { archiveDueTraces, archiveDueTraceTenants } from './archive.js';
 export type {
   ArchiveDueTracesOptions,
   ArchiveDueTracesRun,

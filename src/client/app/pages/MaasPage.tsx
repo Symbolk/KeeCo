@@ -1,11 +1,16 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { MarketDetailLayout } from './MarketDetailLayout';
-import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
-import { ProCard } from '@ant-design/pro-components';
+import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
+import { ProCard } from '@keeco/components/advanced/ProControls';
 import {
   Alert,
   App,
+  BrandLoading,
   Button,
   Card,
+  CatalogBrowseControls,
+  CatalogViewControls,
   Col,
   Descriptions,
   Drawer,
@@ -14,6 +19,7 @@ import {
   FloatButton,
   Form,
   Modal,
+  QueryState,
   Row,
   Select,
   Space,
@@ -22,12 +28,12 @@ import {
   Tooltip,
   Typography,
   type FormInstance
-} from 'antd';
-import type { ColumnsType } from 'antd/es/table';
+} from '@keeco/components/basic';
+import type { ColumnsType } from '@keeco/components/basic/types';
 import {
   ArrowUp,
-  Bot,
   BookOpen,
+  Bot,
   Copy,
   Plus,
   Route,
@@ -43,19 +49,18 @@ import {
   apiBaseUrl as getApiBaseUrl,
   type ApiError,
   type AuthorizedModel,
+  type ModelPriceTier,
   type ModelProtocol,
   type ModelProtocolCapability,
-  type ModelPriceTier,
   type ModelSource,
   type ModelSpecView,
   type PriceCurrency,
   type ProtocolRouteEdge,
   type SelfMaasCatalogView,
   type SelfMaasProviderView
-} from '@tlaic/shared/api';
-import { BrandLogoAvatar, resolveModelProviderLogo } from '@tlaic/shared/branding';
+} from '@keeco/shared/api';
+import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
-  MODEL_REFERENCE_PROVIDERS,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   findModelProviderReference,
   findModelReference,
@@ -63,17 +68,18 @@ import {
   formatModelTokenPrice,
   formatTokenWindow,
   getModelReferenceProvider,
+  MODEL_REFERENCE_PROVIDERS,
   modelhubDisplayMeta,
   modelhubDisplayName,
-  modelReferencePublicIdentifiers,
   modelReferenceContextLength,
+  modelReferencePublicIdentifiers,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   probeProtocolsFromRouteEdges,
   type ModelProviderReference,
   type ModelReference,
   type ModelReferenceModality
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCreateSelfMaasModel,
   useCreateSelfMaasProvider,
@@ -86,30 +92,30 @@ import {
   useSelfProtocolRouteGraph,
   useUpdateSelfMaasModel,
   useUpdateSelfMaasProvider
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
-  BrandLoading,
-  CatalogBrowseControls,
-  CatalogViewControls,
+  buildModelPriceTiersPayload,
+  buildProviderMutation,
   CatalogItem,
+  catalogPriceFormValues,
   DataTable,
+  defaultModelCatalogPriceTierValue,
   MODEL_PROTOCOL_OPTIONS,
   ModelCatalogForm,
   normalizeInferencePricing,
-  ProviderConfigFields,
+  ProPageContainer,
   ProtocolRouteGraphView,
-  QueryState,
-  buildModelPriceTiersPayload,
-  buildProviderMutation,
-  catalogPriceFormValues,
-  defaultModelCatalogPriceTierValue,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth,
+  ProviderConfigFields,
   type ModelCatalogFormValues,
   type ProviderFormValues as SharedProviderFormValues
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import {
+  buildApiSnippet,
+  mediaRequestExample,
+  type ApiLanguage,
+  type ApiRequestExample
+} from './maasApiExamples';
 
 const { Paragraph, Text } = Typography;
 
@@ -137,12 +143,6 @@ type MaasScope = 'tenant' | 'personal';
 type ProviderStatus = 'connected' | 'warning' | 'disabled';
 type ModelStatus = 'enabled' | 'disabled';
 type ApiGatewayMode = 'self-session' | 'api-credential';
-import {
-  buildApiSnippet,
-  mediaRequestExample,
-  type ApiLanguage,
-  type ApiRequestExample
-} from './maasApiExamples';
 type ModelAuthorFilterId = 'all' | (typeof FEATURED_MODEL_AUTHORS)[number]['id'];
 
 interface ModelAuthorOption {
@@ -231,8 +231,6 @@ interface MaasPageProps {
 }
 
 export default function MaasPage({ view = 'catalog', embedded = false }: MaasPageProps) {
-  const apiDrawerWidth = useResponsiveDrawerWidth('68vw');
-  const routeGraphDrawerWidth = useResponsiveDrawerWidth('72vw');
   const { message, modal } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
@@ -1033,7 +1031,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
           </Space>
         }
         open={Boolean(apiDrawerModel)}
-        size={apiDrawerWidth}
+        overlaySize="wide"
         closable={false}
         extra={
           <Button
@@ -1058,7 +1056,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
           </Space>
         }
         open={Boolean(routeGraphDrawerModel)}
-        size={routeGraphDrawerWidth}
+        overlaySize="wide"
         closable={false}
         destroyOnHidden
         afterOpenChange={(open) => setRouteGraphDrawerReady(open)}
@@ -1238,25 +1236,27 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                         const hasMore = visibleModelCount < data.length;
                         return (
                           <Flex vertical gap={16}>
-                            <Row
-                              gutter={[16, 16]}
-                              className="maas-model-grid"
-                              data-layout={catalogLayout}
-                            >
-                              {visibleItems.map((model) => (
-                                <Col key={model.id} xs={24} sm={12} lg={8} xl={8} xxl={8}>
-                                  <ModelCatalogCard
-                                    model={model}
-                                    models={allModels}
-                                    onOpenDetails={() =>
-                                      navigate(
-                                        `/market/models/detail?id=${encodeURIComponent(model.id)}`
-                                      )
-                                    }
-                                  />
-                                </Col>
-                              ))}
-                            </Row>
+                            <CatalogLayout layout={catalogLayout} surface="plain">
+                              <Row
+                                gutter={[16, 16]}
+                                className="maas-model-grid"
+                                data-layout={catalogLayout}
+                              >
+                                {visibleItems.map((model) => (
+                                  <Col key={model.id} xs={24} sm={12} lg={8} xl={8} xxl={8}>
+                                    <ModelCatalogCard
+                                      model={model}
+                                      models={allModels}
+                                      onOpenDetails={() =>
+                                        navigate(
+                                          `/market/models/detail?id=${encodeURIComponent(model.id)}`
+                                        )
+                                      }
+                                    />
+                                  </Col>
+                                ))}
+                              </Row>
+                            </CatalogLayout>
                             {hasMore ? (
                               <div
                                 key={`maas-load-more-${visibleModelCount}`}
@@ -1345,8 +1345,6 @@ function ProviderModal({
   onCancel: () => void;
   onFinish: (values: ProviderFormValues) => void;
 }) {
-  const modalWidth = useResponsiveModalWidth('52vw');
-
   function applyProviderReference(referenceId?: string) {
     const reference = MODEL_REFERENCE_PROVIDERS.find((provider) => provider.id === referenceId);
     form.setFieldValue('referenceProviderId', referenceId);
@@ -1364,7 +1362,7 @@ function ProviderModal({
     <Modal
       title={editing ? '编辑个人供应商' : '新建个人供应商'}
       open={open}
-      width={modalWidth}
+      overlaySize="wide"
       className="maas-form-modal"
       okText={editing ? '保存' : '创建'}
       cancelText="取消"
@@ -1463,7 +1461,6 @@ function ModelModal({
   onCancel: () => void;
   onFinish: (values: ModelFormValues) => void;
 }) {
-  const modalWidth = useResponsiveModalWidth('72vw');
   const { message } = App.useApp();
   const [checkingModel, setCheckingModel] = useState(false);
 
@@ -1564,7 +1561,7 @@ function ModelModal({
     <Modal
       title={editing ? '编辑个人模型' : '新建个人模型'}
       open={open}
-      width={modalWidth}
+      overlaySize="wide"
       className="maas-form-modal"
       okText={editing ? '保存' : '创建'}
       cancelText="取消"
@@ -1621,16 +1618,17 @@ function ModelCatalogCard({
   return (
     <CatalogItem
       className="maas-model-card"
+      iconTone="transparent"
+      stackedMeta
       item={{
         title: display.name,
         description: modelDescription(model, reference) || '暂无描述',
         icon: (
           <>
-            <span className="maas-model-cover" aria-hidden="true" />
             <MaasBrandLogo
               label={modelLogoLabel(model)}
               candidates={modelLogoCandidates(model, reference)}
-              className="maas-model-logo maas-model-logo-float"
+              className="maas-catalog-logo"
             />
           </>
         ),
@@ -1785,6 +1783,7 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
           <Space wrap>
             <Text code>{example.url}</Text>
             <Button
+              type="text"
               size="small"
               icon={<Copy size={14} />}
               onClick={() => void copyExample(example.url, 'HTTP 请求地址已复制。')}
@@ -1801,6 +1800,7 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
         title={`${languageLabel(language)} 示例`}
         extra={
           <Button
+            type="text"
             size="small"
             icon={<Copy size={14} />}
             onClick={() =>
@@ -2498,30 +2498,4 @@ function apiSnippet(
   language: ApiLanguage
 ) {
   return buildApiSnippet(example, gatewayTokenEnvName(gatewayMode), language);
-}
-
-async function copyText(text: string) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall back to a hidden textarea below.
-    }
-  }
-
-  if (typeof document === 'undefined') return false;
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.left = '-9999px';
-  textarea.style.top = '0';
-  document.body.appendChild(textarea);
-  textarea.select();
-  try {
-    return document.execCommand('copy');
-  } finally {
-    document.body.removeChild(textarea);
-  }
 }

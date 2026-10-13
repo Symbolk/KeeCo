@@ -1,3 +1,4 @@
+import { GenuiInteractions, type GenuiService } from '@keeco/genui';
 import type { FastifyInstance } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
@@ -20,6 +21,7 @@ import type {
 import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
 
 export interface RunRoutesOptions {
+  genui?: GenuiService;
   service: AgentRunService;
   store: RunStore;
   scope: RunScope;
@@ -84,6 +86,8 @@ export interface RunRoutesOptions {
         }
     >;
   };
+  /** Best-effort read-model convergence after an approval decision. */
+  onApprovalDecided?: (run: RunRecord) => Promise<void>;
 }
 
 /**
@@ -172,6 +176,21 @@ function toEventPage(page: EventsPage): RunEventsPage {
  */
 export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOptions): void {
   const { service, store, scope, monitor, kickExecution, principalOf } = options;
+  const refreshApprovalActivity = async (run: RunRecord): Promise<void> => {
+    if (!options.onApprovalDecided) return;
+    try {
+      await options.onApprovalDecided(run);
+    } catch (error) {
+      monitor.record({
+        layer: 'L3',
+        level: 'warn',
+        component: 'api',
+        name: 'run.approval_activity_refresh_failed',
+        message: error instanceof Error ? error.message : 'approval activity refresh failed',
+        runId: run.id
+      } as Parameters<typeof monitor.record>[0]);
+    }
+  };
 
   const scopeOf = (request: import('fastify').FastifyRequest): RunScope => {
     const principal = principalOf?.(request);
@@ -369,7 +388,29 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     };
   });
 
-  app.post('/api/v1/runs/:runId/approvals/:callId', async (request, reply) => {
+  const genuiInteractions = options.genui?.interactions ?? new GenuiInteractions();
+  genuiInteractions.bind({ permission: async ({ runId, callId, requestDigest, decision, principal }) => {
+    // Per-run authorization stays in the authoritative execution store.
+    const run = await store.getRun(runId);
+    if (!run || run.tenantId !== principal.tenantId || run.workspaceId !== principal.workspaceId ||
+        run.input.principal?.subject.id !== principal.subject.id)
+      return { ok: false, missing: true, reason: 'not-found' };
+    if (options.bridgedApprovals) {
+      const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(row => row.callId === callId);
+      if (bridged) {
+        const decided = await options.bridgedApprovals.decideApproval({ runId, callId, requestDigest, decision, decidedBy: principal.subject.id, now: new Date() });
+        if (decided.outcome === 'refused') return { ok: false, missing: decided.reason === 'not-found', reason: decided.reason };
+        await refreshApprovalActivity(run);
+        return { ok: true, result: { outcome: decided.outcome, approval: { requestDigest: decided.record.argumentsDigest, status: decided.record.status, requestedAt: decided.record.requestedAt, decidedAt: decided.record.decidedAt, decidedBy: decided.record.decidedBy } } };
+      }
+    }
+    const result = await store.decideApproval({ runId, callId, requestDigest, decision, principal, now: new Date() });
+    if (result.outcome === 'rejected') return { ok: false, missing: result.reason === 'not-found', reason: result.reason };
+    kickExecution();
+    await refreshApprovalActivity(run);
+    return { ok: true, result };
+  } });
+  for (const url of ['/api/v1/genui/runs/:runId/permissions/:callId', '/api/v1/runs/:runId/approvals/:callId']) app.post(url, async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
     const run = await store.getRun(runId);
     const principal = principalOf?.(request);
@@ -387,53 +428,9 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           requestId: request.id
         }
       });
-    // P11/V94: a bridged ask decides through the durable approvals port —
-    // the digest guard, pending-status CAS, and DB-clock expiry live there
-    // (a digest mismatch refuses exactly like the legacy stale-digest guard).
-    // No kickExecution on this branch: the bridge's waiter polls the row and
-    // the ledger pump does not own bridged runs.
-    if (options.bridgedApprovals) {
-      const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(
-        (row) => row.callId === callId
-      );
-      if (bridged) {
-        const decided = await options.bridgedApprovals.decideApproval({
-          runId,
-          callId,
-          decision: parsed.data.decision,
-          requestDigest: parsed.data.requestDigest,
-          decidedBy: principal.subject.id,
-          now: new Date()
-        });
-        if (decided.outcome === 'refused')
-          return reply.code(decided.reason === 'not-found' ? 404 : 409).send({
-            error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id }
-          });
-        return {
-          outcome: decided.outcome,
-          approval: {
-            requestDigest: decided.record.argumentsDigest,
-            status: decided.record.status,
-            requestedAt: decided.record.requestedAt,
-            decidedAt: decided.record.decidedAt,
-            decidedBy: decided.record.decidedBy
-          }
-        };
-      }
-    }
-    const result = await store.decideApproval({
-      ...parsed.data,
-      runId,
-      callId,
-      principal,
-      now: new Date()
-    });
-    if (result.outcome === 'rejected')
-      return reply.code(result.reason === 'not-found' ? 404 : 409).send({
-        error: { code: 'APPROVAL_REFUSED', message: result.reason, requestId: request.id }
-      });
-    kickExecution();
-    return result;
+    const decided = await genuiInteractions.decidePermission({ runId, callId, ...parsed.data, principal });
+    if (!decided.ok) return reply.code(decided.missing ? 404 : 409).send({ error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id } });
+    return decided.result;
   });
 
   app.post('/api/v1/runs/:runId/cancel', async (request, reply) => {

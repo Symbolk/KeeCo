@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -10,7 +11,7 @@ import {
   Space,
   Switch,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import type {
   PluginConfigurationSchemaProperty,
   PluginConfigurationView
@@ -23,6 +24,10 @@ export interface PluginConfigurationFormProps {
   configuration: PluginConfigurationView;
   scope: 'tenant' | 'self';
   pending?: boolean;
+  scopeLabel?: string;
+  configurationHint?: string;
+  statusLabel?: string;
+  lifecycleActions?: boolean;
   onValidate: (values: Record<string, unknown>) => Promise<unknown>;
   onSave: (values: Record<string, unknown>) => Promise<unknown>;
   onDisable: () => Promise<unknown>;
@@ -33,6 +38,10 @@ export function PluginConfigurationForm({
   configuration,
   scope,
   pending = false,
+  scopeLabel,
+  configurationHint,
+  statusLabel,
+  lifecycleActions = true,
   onValidate,
   onSave,
   onDisable,
@@ -147,26 +156,29 @@ export function PluginConfigurationForm({
         type: 'error',
         message: error instanceof Error ? error.message : '配置操作失败，请稍后重试。'
       });
+      throw error;
     }
   }
 
   return (
     <section
       className="plugin-configuration-form"
-      aria-label={scope === 'self' ? '我的配置' : '租户配置'}
+      aria-label={scopeLabel ?? (scope === 'self' ? '我的配置' : '租户配置')}
     >
       <div className="plugin-configuration-status" data-status={configuration.configuration.status}>
         <span>
           <i aria-hidden />
-          {configuration.effective.source === 'none'
-            ? configurationStatusLabel(configuration.configuration.status)
-            : configurationSourceLabel(configuration.effective.source)}
+          {statusLabel ??
+            (configuration.effective.source === 'none'
+              ? configurationStatusLabel(configuration.configuration.status)
+              : configurationSourceLabel(configuration.effective.source))}
         </span>
       </div>
       <Paragraph className="plugin-configuration-hint" type="secondary">
-        {scope === 'self'
-          ? '使用当前有效配置。修改后作为个人设置；清除个人设置可恢复租户默认值。密钥不会显示。'
-          : '作为租户默认配置。修改后保存即可生效，密钥不会显示。'}
+        {configurationHint ??
+          (scope === 'self'
+            ? '使用当前有效配置。修改后作为个人设置；清除个人设置可恢复租户默认值。密钥不会显示。'
+            : '作为租户默认配置。保存后以实际生效状态为准，密钥不会显示。')}
       </Paragraph>
 
       {feedback ? (
@@ -266,7 +278,7 @@ export function PluginConfigurationForm({
 
         <div className="plugin-configuration-actions">
           <div className="plugin-configuration-lifecycle">
-            {configuration.configuration.present ? (
+            {lifecycleActions && configuration.configuration.present ? (
               <>
                 <Popconfirm
                   title="停用当前配置？"
@@ -281,7 +293,7 @@ export function PluginConfigurationForm({
                   cancelText="取消"
                   onConfirm={() => lifecycle('disable')}
                 >
-                  <Button type="text" size="small">
+                  <Button danger type="text" size="small">
                     停用
                   </Button>
                 </Popconfirm>
@@ -311,9 +323,9 @@ export function PluginConfigurationForm({
             <Button onClick={() => void validate()} loading={pending}>
               验证配置
             </Button>
-            <Button type="primary" onClick={() => void submit()} loading={pending}>
+            <SaveButton onClick={() => void submit()} loading={pending}>
               保存配置
-            </Button>
+            </SaveButton>
           </Space>
         </div>
       </Form>
@@ -344,16 +356,18 @@ function configurationFieldControl(
   if (property.enum?.length) {
     return (
       <Select
+        aria-label={property.title}
         allowClear
         placeholder={placeholder}
         options={property.enum.map((value) => ({ label: String(value), value }))}
       />
     );
   }
-  if (property.type === 'boolean') return <Switch />;
+  if (property.type === 'boolean') return <Switch aria-label={property.title} />;
   if (property.type === 'integer' || property.type === 'number') {
     return (
       <InputNumber
+        aria-label={property.title}
         style={{ width: '100%' }}
         min={property.minimum}
         max={property.maximum}
@@ -363,9 +377,15 @@ function configurationFieldControl(
     );
   }
   if (property.writeOnly) {
-    return <Input.Password autoComplete="new-password" placeholder={placeholder} />;
+    return (
+      <Input.Password
+        aria-label={property.title}
+        autoComplete="new-password"
+        placeholder={placeholder}
+      />
+    );
   }
-  return <Input autoComplete="off" placeholder={placeholder} />;
+  return <Input aria-label={property.title} autoComplete="off" placeholder={placeholder} />;
 }
 
 function configurationFieldRules(

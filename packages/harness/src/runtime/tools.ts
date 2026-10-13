@@ -53,6 +53,7 @@ import type { ToolCallView, ToolResultView } from './presentation.js';
 declare module '@keeco/cordis' {
   interface Context {
     tools: ToolRuntime;
+    approval: ApprovalService;
   }
   interface Events {
     /**
@@ -2549,9 +2550,16 @@ export class ToolRuntime extends Service {
       });
     try {
       const carrier = scopeTarget(this, exec.agent);
-      const gate = await this.ctx.waterfall(carrier, 'tools/pre-execute', exec, () =>
+      let gate = await this.ctx.waterfall(carrier, 'tools/pre-execute', exec, () =>
         Promise.resolve({ kind: 'allow' } as PreToolDecision)
       );
+      // Host approval is outside the extensible waterfall: a plugin returning
+      // allow without next() must not bypass the run's approval policy.
+      const approval = this.ctx.get('approval') ? this.ctx.approval : undefined;
+      if (gate.kind === 'allow' || gate.kind === 'ask') {
+        const required = await approval?.check?.(exec, this.dispatchFacts(exec));
+        if (required && (gate.kind === 'allow' || required.kind !== 'allow')) gate = required;
+      }
       const askResolution =
         gate.kind === 'ask'
           ? await this.serviceAsk(exec, gate)
@@ -2802,7 +2810,7 @@ export class ToolRuntime extends Service {
     exec: ToolRunContext,
     ask: Extract<PreToolDecision, { kind: 'ask' }>
   ): Promise<{ decision: PreToolDecision; approvalCancelled: boolean }> {
-    const approval = this.ctx.get('approval') as ApprovalService | undefined;
+    const approval = this.ctx.get('approval') ? this.ctx.approval : undefined;
     if (approval === undefined)
       return {
         decision: {
@@ -2829,8 +2837,14 @@ export class ToolRuntime extends Service {
       signal: exec.signal
     });
     switch (outcome) {
-      case 'allowed-once':
+      case 'allowed-once': {
+        // Waiting for a human may outlive membership or session authority.
+        // Recheck denials without creating another approval for the same call.
+        const current = await approval.check?.(exec, this.dispatchFacts(exec));
+        if (current?.kind === 'deny' || current?.kind === 'cancel')
+          return { decision: current, approvalCancelled: current.kind === 'cancel' };
         return { decision: { kind: 'allow' }, approvalCancelled: false };
+      }
       case 'rejected':
         return {
           decision: { kind: 'deny', reason: `the user rejected tool "${exec.name}"` },
@@ -3029,6 +3043,12 @@ type Projector = (
  * shape; a deployment without one degrades `ask` decisions to denial.
  */
 export interface ApprovalService {
+  /** Host-owned run policy, evaluated for every tool before dispatch. Older
+   * request-only adapters serve explicit asks; bridged runs require check. */
+  check?(
+    execution: Readonly<ToolExecution>,
+    facts: ReturnType<ToolRuntime['dispatchFacts']>
+  ): Promise<PreToolDecision>;
   request(input: {
     readonly agent: Agent;
     readonly toolName: string;

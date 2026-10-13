@@ -8,7 +8,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
-import { CHANNEL_PROTOCOL, RUNTIME_PROTOCOL } from '../apps/api/src/collaboration-ws.js';
+import { CHANNEL_PROTOCOL, RUNTIME_PROTOCOL } from './helpers/retired-api/collaboration-ws.js';
 
 /**
  * Session enforcement for business surfaces (S2): once identity is active,

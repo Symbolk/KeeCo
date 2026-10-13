@@ -26,7 +26,7 @@ import {
   entryPlanDigest,
   type CollaborationStore,
   type PublishedAgentResolver
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 
 /**
  * P06 entry plan store + service contract, run against BOTH backends (the

@@ -5,6 +5,86 @@
   line-height: 1.7;
 }
 
+.plugin-detail-abilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@keyframes agent-home-history-running-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* Keep messages and the composer aligned without narrowing document workspaces. */
+
+/* Usage badges (L0 per call / L1 per agent) and the degraded-output note. */
+
+/* Ant Design 6 renamed the tab viewport from content-holder to body-holder. */
+
+/* Conversation-first Agent experience with one integrated execution panel. */
+
+.collaboration-command-process {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.collaboration-command-turn {
+  display: grid;
+  gap: 8px;
+}
+
+/* Reasoning content grows naturally with the message. Long source wraps in place. */
+
+@keyframes agent-home-typewriter-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-invocation-trace li.is-running .agent-invocation-trace-icon {
+    animation: none;
+  }
+}
+
+/* 会议模式占据原输入框，录音与 durable delivery 状态保持在同一表面。 */
+
+@keyframes agent-home-meeting-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes agent-home-meeting-wave {
+  from {
+    height: 6px;
+    opacity: 0.52;
+  }
+  to {
+    height: 24px;
+    opacity: 1;
+  }
+}
+
+/* Keep generated document headings visible when the collaboration split narrows. */
+.agent-document-workspace .office-word-paragraph {
+  field-sizing: content;
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
 .agent-home-page:not(:has(.agent-home-history)) {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -145,16 +225,7 @@
   align-self: stretch;
   gap: 6px;
   height: auto;
-  padding: 0 4px 8px;
-  color: var(--agent-home-muted);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1;
   white-space: nowrap;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
 }
 
 .agent-home-collaboration-header-tab small {
@@ -172,45 +243,18 @@
   color: var(--app-primary);
 }
 
-.agent-home-collaboration-header-tab:hover,
-.agent-home-collaboration-header-tab.is-active {
-  color: var(--app-primary);
-  background: transparent;
-}
-
 .agent-home-collaboration-header-tab.is-active::after {
   position: absolute;
   right: 1px;
   bottom: 0;
   left: 1px;
   height: 2px;
-  background: var(--app-primary);
-  border-radius: 2px 2px 0 0;
   content: '';
 }
 
 .agent-home-collaboration-header-end {
   flex: 0 0 auto;
   gap: 2px;
-}
-
-.agent-home-collaboration-header-chip,
-.agent-home-collaboration-header-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 7px;
-  color: var(--agent-home-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
 }
 
 .agent-home-collaboration-header-chip {
@@ -226,74 +270,11 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 4px 0 2px;
-  color: var(--app-heading);
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 999px;
-}
-
-.agent-home-collaboration-header-members.is-active,
-.agent-home-collaboration-header-members:hover {
-  background: var(--app-surface-soft);
-}
-
-.agent-home-collaboration-header-icon {
-  padding: 0;
-}
-
-.agent-home-collaboration-header-chip:hover,
-.agent-home-collaboration-header-chip.is-active,
-.agent-home-collaboration-header-icon:hover,
-.agent-home-collaboration-header-icon.is-active {
-  color: var(--app-heading);
-  background: var(--app-surface-soft);
 }
 
 .agent-home-collaboration-header-chip.is-active {
   color: var(--app-primary);
   background: color-mix(in srgb, var(--app-primary) 12%, var(--app-surface));
-}
-
-.agent-home-collaboration-header-menu.ant-dropdown-menu {
-  min-width: 168px;
-  padding: 6px;
-  border-radius: 12px;
-}
-
-.agent-home-collaboration-header-menu .ant-dropdown-menu-item {
-  margin: 0;
-  padding: 7px 10px;
-  border-radius: 8px;
-}
-
-.agent-home-collaboration-header-menu .ant-dropdown-menu-item-icon {
-  font-size: 0;
-}
-
-.agent-home-collaboration-header-menu .ant-dropdown-menu-item-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
-.agent-home-collaboration-search-popover.ant-popover {
-  z-index: 1080;
-  margin-top: 8px;
-}
-
-.agent-home-collaboration-search-popover.ant-popover .ant-popover-container,
-.agent-home-collaboration-search-popover.ant-popover .ant-popover-content,
-.agent-home-collaboration-search-popover.ant-popover .ant-popover-inner,
-.agent-home-collaboration-search-popover.ant-popover .ant-popover-inner-content {
-  padding: 0 !important;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  filter: none !important;
 }
 
 .agent-home-collaboration-search {
@@ -313,56 +294,6 @@
 .agent-home-collaboration-search-bar {
   flex-shrink: 0;
   padding: 0 2px 8px;
-}
-
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper {
-  height: 36px;
-  padding: 0 11px;
-  color: var(--app-text);
-  background: var(--app-surface) !important;
-  border: 1px solid var(--app-border) !important;
-  border-radius: 8px;
-  box-shadow: none !important;
-}
-
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper,
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper-focused,
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper:focus-within,
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper:focus-visible {
-  outline: none !important;
-}
-
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper-focused,
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper:focus-within {
-  border-color: var(--app-primary) !important;
-}
-
-.agent-home-collaboration-search-bar .ant-input-prefix {
-  margin-inline-end: 8px;
-  color: var(--app-muted);
-}
-
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper-focused .ant-input-prefix {
-  color: var(--app-primary);
-}
-
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper .ant-input,
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper .ant-input:focus,
-.agent-home-collaboration-search-bar .ant-input-affix-wrapper .ant-input:focus-visible {
-  min-height: 0 !important;
-  height: 34px;
-  padding: 0;
-  color: var(--app-text);
-  font-size: 14px;
-  line-height: 34px;
-  background: transparent !important;
-  border: 0 !important;
-  outline: none !important;
-  box-shadow: none !important;
-}
-
-.agent-home-collaboration-search-bar .ant-input::placeholder {
-  color: var(--app-subtle, var(--app-muted));
 }
 
 .agent-home-collaboration-search-results {
@@ -400,13 +331,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 9px 8px;
-  color: var(--app-text);
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 9px;
 }
 
 .agent-home-collaboration-search li button > svg:first-child {
@@ -417,11 +342,6 @@
 .agent-home-collaboration-search li button > svg:last-child {
   flex-shrink: 0;
   color: var(--app-muted);
-}
-
-.agent-home-collaboration-search li button:hover,
-.agent-home-collaboration-search li button:focus-visible {
-  background: var(--app-primary-soft);
 }
 
 .agent-home-collaboration-search li button:hover > svg:first-child,
@@ -511,12 +431,6 @@
   overflow: visible;
 }
 
-.plugin-detail-abilities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .agent-home-citation-process {
   display: flex;
   flex-direction: column;
@@ -589,14 +503,7 @@
   align-items: center;
   width: 100%;
   gap: 10px;
-  padding: 6px 8px 6px 6px;
-  color: var(--app-text);
-  font: inherit;
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 2px;
 }
 
 .agent-home-artifact-section button span {
@@ -631,15 +538,6 @@
 
 .agent-home-artifact-section button em[data-state='rejected'] {
   color: var(--app-danger, var(--app-error));
-}
-
-.agent-home-artifact-section button:hover {
-  background: color-mix(in srgb, var(--app-heading) 4%, transparent);
-}
-
-.agent-home-artifact-section button.is-selected {
-  background: color-mix(in srgb, var(--app-heading) 5%, transparent);
-  box-shadow: inset 2px 0 0 var(--app-heading);
 }
 
 .agent-home-artifact-thumb,
@@ -795,26 +693,7 @@
   display: inline-grid;
   width: 30px;
   height: 28px;
-  padding: 0;
   place-items: center;
-  color: var(--agent-home-muted);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-
-.agent-home-memory-toolbar button:hover:not(:disabled),
-.agent-home-memory-toolbar button:focus-visible,
-.agent-home-memory-toolbar button.is-active {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  outline: none;
-}
-
-.agent-home-memory-toolbar button:disabled {
-  cursor: default;
-  opacity: 0.35;
 }
 
 .agent-home-memory-editor-canvas {
@@ -1121,10 +1000,6 @@
   margin-top: 4px;
 }
 
-.agent-home-collaborators .ant-empty {
-  margin-block: 24px;
-}
-
 .agent-home-usage-modal .agent-home-usage-panel {
   width: auto;
   max-width: none;
@@ -1179,17 +1054,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 12px;
   text-align: left;
-  cursor: pointer;
-  background: var(--app-surface);
-  border: 1px solid var(--agent-home-soft-line);
-  border-radius: 10px;
-}
-
-.agent-home-collaboration-settings-group button.is-active {
-  border-color: var(--app-primary);
-  background: color-mix(in srgb, var(--app-primary) 6%, white);
 }
 
 .agent-home-collaboration-settings-group button b {
@@ -1227,6 +1092,7 @@
   padding: 12px 16px 16px;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .agent-home-history {
@@ -1574,18 +1440,6 @@
   animation: agent-home-history-running-pulse 1.4s ease-out infinite;
 }
 
-@keyframes agent-home-history-running-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
-  }
-  70% {
-    box-shadow: 0 0 0 5px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .agent-home-history-running::before {
     animation: none;
@@ -1617,8 +1471,6 @@
   overflow: hidden;
   padding: 1.75rem var(--agent-home-content-gutter) 1.125rem;
 }
-
-/* Keep messages and the composer aligned without narrowing document workspaces. */
 .agent-home-main-inner:not(.agent-home-main-inner-artifacts):not(
     .agent-home-main-inner-members
   ):not(:has(> .agent-home-workspace-pane)):not(:has(> .agent-home-artifact-explorer)):not(
@@ -1688,8 +1540,6 @@
 
   .agent-home-main-inner-active .agent-home-agent-match > button {
     height: 34px;
-    padding: 0 12px;
-    font-size: 13px;
   }
 
   .agent-home-main-inner-active .agent-home-process {
@@ -2007,31 +1857,11 @@
   border-radius: 10px;
 }
 
-.agent-home-read-error .ant-btn {
-  color: inherit;
-  font-weight: 600;
-}
-
 .agent-home-agent-error p {
   margin: 0;
   color: var(--app-text);
   font-size: 14px;
   line-height: 1.75;
-}
-
-.agent-home-agent-error button {
-  padding: 0;
-  color: var(--app-primary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-}
-
-.agent-home-agent-error button:hover {
-  text-decoration: underline;
 }
 
 .agent-home-execution-card {
@@ -2103,19 +1933,6 @@
 .agent-home-agent-match > button {
   min-width: 62px;
   height: 40px;
-  padding: 0 14px;
-  color: var(--agent-home-blue);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 620;
-  cursor: pointer;
-  background: var(--app-surface);
-  border: 1px solid var(--agent-home-blue);
-  border-radius: 8px;
-}
-
-.agent-home-agent-match > button:hover {
-  background: var(--app-primary-soft);
 }
 
 .agent-home-process {
@@ -2404,19 +2221,6 @@
 
 .agent-home-task-error button {
   height: 30px;
-  padding: 0 13px;
-  color: var(--agent-home-blue);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  background: var(--app-surface);
-  border: 1px solid color-mix(in srgb, var(--agent-home-blue) 32%, var(--agent-home-line));
-  border-radius: 8px;
-}
-
-.agent-home-task-error button:hover {
-  background: var(--app-primary-soft);
 }
 
 .agent-home-task .agent-home-process {
@@ -2548,8 +2352,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* Usage badges (L0 per call / L1 per agent) and the degraded-output note. */
 .agent-home-usage-badge {
   color: var(--agent-home-muted);
   font-size: 10px;
@@ -2608,19 +2410,6 @@
   border: 0;
 }
 
-button.agent-home-run-timing {
-  cursor: pointer;
-}
-
-button.agent-home-run-timing:hover {
-  color: var(--app-heading);
-}
-
-button.agent-home-run-timing:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 4px;
-}
-
 .agent-home-collaboration-chrome {
   display: grid;
   flex: 1 1 auto;
@@ -2670,21 +2459,6 @@ button.agent-home-run-timing:focus-visible {
 
 .agent-home-usage-ring-value {
   color: var(--app-primary);
-}
-
-.agent-home-run-progress-popover.ant-popover .ant-popover-container,
-.agent-home-run-progress-popover.ant-popover .ant-popover-content,
-.agent-home-run-progress-popover.ant-popover .ant-popover-inner,
-.agent-home-run-progress-popover.ant-popover .ant-popover-inner-content,
-.agent-home-usage-popover.ant-popover .ant-popover-container,
-.agent-home-usage-popover.ant-popover .ant-popover-content,
-.agent-home-usage-popover.ant-popover .ant-popover-inner,
-.agent-home-usage-popover.ant-popover .ant-popover-inner-content {
-  padding: 0 !important;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  filter: none !important;
 }
 
 .agent-home-run-progress-panel,
@@ -2978,67 +2752,6 @@ button.agent-home-run-timing:focus-visible {
   padding: 8px 0 12px;
 }
 
-.agent-home-status-collapsed .ant-tabs {
-  width: 100%;
-  height: auto;
-}
-
-.agent-home-status-collapsed .ant-tabs-nav,
-.agent-home-status-collapsed .ant-tabs-nav-list {
-  width: 100%;
-}
-
-.agent-home-status-collapsed .ant-tabs-tab {
-  justify-content: center;
-  margin: 0;
-}
-
-.agent-home-status-collapsed .ant-tabs-content-holder {
-  display: none;
-}
-
-.agent-home-status .ant-tabs {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-
-.agent-home-status .ant-tabs-nav {
-  margin: 0;
-}
-
-.agent-home-status .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-list {
-  flex: 1;
-  width: 100%;
-}
-
-.agent-home-status .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab {
-  flex: 1;
-  justify-content: center;
-}
-
-.agent-home-status .ant-tabs-content-holder {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 12px 16px 16px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-}
-
-/* Ant Design 6 renamed the tab viewport from content-holder to body-holder. */
-.agent-home-status .ant-tabs-body-holder {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 12px 16px 16px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-}
-
 .agent-home-status-card {
   display: flex;
   flex-direction: column;
@@ -3177,16 +2890,6 @@ button.agent-home-run-timing:focus-visible {
   justify-content: center;
   width: 24px;
   height: 24px;
-  color: var(--agent-home-muted);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-
-.agent-home-collaborators-heading button:hover {
-  color: var(--app-heading);
-  background: var(--app-surface-soft);
 }
 
 .agent-home-participant-list {
@@ -3206,27 +2909,8 @@ button.agent-home-run-timing:focus-visible {
   align-items: center;
 }
 
-.agent-home-participant > button,
-.agent-home-participant-identity {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 8px;
-  text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 10px;
-}
-
-.agent-home-participant > button:hover {
-  background: var(--app-surface-soft);
-  border-color: var(--agent-home-soft-line);
-}
-
 div.agent-home-participant-identity {
+  width: 100%;
   cursor: default;
 }
 
@@ -3335,37 +3019,6 @@ div.agent-home-participant-identity {
   border-color: var(--agent-home-blue);
 }
 
-.agent-home-participant-add button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.agent-home-current-agent,
-.agent-home-artifact-list button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  width: 100%;
-  min-height: 58px;
-  gap: 10px;
-  padding: 8px 10px;
-  color: var(--app-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--agent-home-blue) 8%, var(--app-surface, #ffffff)),
-    var(--app-surface, #ffffff)
-  );
-  border: 1px solid color-mix(in srgb, var(--agent-home-blue) 16%, var(--agent-home-soft-line));
-  border-radius: 12px;
-  box-shadow: 0 5px 16px color-mix(in srgb, var(--app-heading) 4%, transparent);
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
-}
-
 .agent-home-current-agent .agent-home-agent-avatar.compact {
   width: 30px;
   height: 30px;
@@ -3403,24 +3056,6 @@ div.agent-home-participant-identity {
 .agent-home-add-collaborator:hover {
   border-color: var(--ant-color-primary, var(--app-primary));
   color: var(--ant-color-primary, var(--app-primary));
-}
-
-.agent-home-collaborator-modal .ant-modal-content {
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--agent-home-blue) 12%, var(--agent-home-soft-line));
-  border-radius: 18px;
-  box-shadow: 0 24px 64px color-mix(in srgb, var(--app-heading) 18%, transparent);
-}
-
-.agent-home-collaborator-modal.ant-modal {
-  top: max(28px, 4vh);
-  padding-bottom: max(28px, 4vh);
-}
-
-.agent-home-collaborator-modal .ant-modal-close {
-  top: 18px;
-  right: 18px;
 }
 
 .agent-home-collaborator-modal-header {
@@ -3515,18 +3150,6 @@ div.agent-home-participant-identity {
   font-weight: 620;
   background: color-mix(in srgb, var(--agent-home-blue) 9%, transparent);
   border-radius: 999px;
-}
-
-.agent-home-collaborator-pane .ant-input-affix-wrapper,
-.agent-home-collaborator-target-hint {
-  width: calc(100% - 24px);
-  min-height: 34px;
-  margin: 10px 12px;
-  border-radius: 8px;
-}
-
-.agent-home-collaborator-pane .ant-input-prefix {
-  color: var(--agent-home-muted);
 }
 
 .agent-home-collaborator-target-hint {
@@ -3673,13 +3296,6 @@ div.agent-home-participant-identity {
   gap: 8px;
 }
 
-.agent-home-collaborator-transfer-actions .ant-btn {
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border-radius: 9px;
-}
-
 .agent-home-collaborator-modal-footer {
   display: flex;
   align-items: center;
@@ -3793,12 +3409,6 @@ div.agent-home-participant-identity {
   overflow-wrap: anywhere;
   color: var(--app-heading);
   font-weight: 570;
-}
-
-.agent-home-current-agent:hover,
-.agent-home-artifact-list button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--agent-home-blue) 30%, var(--agent-home-line));
-  background: var(--app-primary-soft);
 }
 
 .agent-home-participant-list .agent-home-current-agent,
@@ -3924,9 +3534,6 @@ div.agent-home-participant-identity {
 
 .agent-home-artifact-list button:disabled {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  color: var(--app-muted);
-  cursor: default;
-  background: var(--app-surface-soft);
 }
 
 .agent-home-artifact-list em {
@@ -3961,15 +3568,6 @@ div.agent-home-participant-identity {
   background: color-mix(in srgb, var(--app-surface-soft) 72%, transparent);
   border: 1px dashed color-mix(in srgb, var(--agent-home-blue) 15%, var(--agent-home-line));
   border-radius: 12px;
-}
-
-.agent-home-page button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--agent-home-blue) 22%, transparent);
-  outline-offset: 2px;
-}
-
-.agent-home-composer textarea:focus-visible {
-  outline: none;
 }
 
 .theme-dark .agent-home-page,
@@ -4013,19 +3611,6 @@ div.agent-home-participant-identity {
     var(--app-surface)
   );
   border-color: var(--app-border-soft);
-}
-
-.theme-dark
-  :where(
-    .agent-home-agent-match,
-    .agent-home-process,
-    .agent-home-composer,
-    .agent-home-status-card,
-    .agent-home-current-agent,
-    .agent-home-artifact-list button
-  ) {
-  color: var(--app-text);
-  background: var(--app-surface);
 }
 
 @container app-content (max-width: 67.5rem) {
@@ -4254,8 +3839,6 @@ div.agent-home-participant-identity {
     transition: none;
   }
 }
-
-/* Conversation-first Agent experience with one integrated execution panel. */
 .agent-home-page-with-status {
   grid-template-columns:
     var(--agent-home-history-track)
@@ -4379,15 +3962,7 @@ div.agent-home-participant-identity {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.55rem;
-  padding: 0 0.12rem;
-  color: var(--agent-home-muted);
-  font: inherit;
-  font-size: 0.75rem;
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 0.45rem;
 }
 
 .agent-home-message-locator-label {
@@ -4426,19 +4001,6 @@ div.agent-home-participant-identity {
 
 .agent-home-message-locator.is-expanded button {
   min-height: 2rem;
-  padding: 0 0.55rem;
-}
-
-.agent-home-message-locator.is-expanded button:hover,
-.agent-home-message-locator.is-expanded button:focus-visible,
-.agent-home-message-locator.is-expanded button.is-active {
-  color: var(--app-heading);
-  background: color-mix(in srgb, var(--agent-home-blue) 7%, transparent);
-  outline: none;
-}
-
-.agent-home-message-locator.is-expanded button:focus-visible {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--agent-home-blue) 30%, transparent) inset;
 }
 
 .agent-home-conversation-message > div > strong {
@@ -4471,26 +4033,10 @@ div.agent-home-participant-identity {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.28rem 0.62rem;
-  color: var(--agent-home-muted);
-  font: inherit;
-  font-size: 0.75rem;
-  cursor: pointer;
-  background: var(--app-surface);
-  border: 1px solid color-mix(in srgb, var(--agent-home-soft-line) 88%, transparent);
-  border-radius: 999rem;
   transition:
     color 160ms ease,
     background 160ms ease,
     border-color 160ms ease;
-}
-
-.agent-home-checkpoint-divider button:hover,
-.agent-home-checkpoint-divider button:focus-visible {
-  color: var(--agent-home-blue);
-  background: color-mix(in srgb, var(--agent-home-blue) 5%, var(--app-surface));
-  border-color: color-mix(in srgb, var(--agent-home-blue) 28%, var(--agent-home-soft-line));
-  outline: none;
 }
 
 .agent-home-checkpoint-dialog-copy {
@@ -4536,17 +4082,6 @@ div.agent-home-participant-identity {
 .agent-home-user-message .agent-home-user-reply.has-attachments {
   width: 100%;
   padding: 10px 12px;
-}
-
-.collaboration-command-process {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.collaboration-command-turn {
-  display: grid;
-  gap: 8px;
 }
 
 .agent-home-user-message .agent-home-user-reply .agent-message-content {
@@ -4830,17 +4365,7 @@ div.agent-home-participant-identity {
 .agent-home-reasoning > summary {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
   gap: 6px;
-  padding: 0;
-  color: color-mix(in srgb, var(--app-text) 72%, transparent);
-  font-weight: 620;
-  cursor: pointer;
-  list-style: none;
-}
-
-.agent-home-reasoning > summary::-webkit-details-marker {
-  display: none;
 }
 
 .agent-home-reasoning > summary > span {
@@ -4879,8 +4404,6 @@ div.agent-home-participant-identity {
   overflow-wrap: anywhere;
   border-left: 1px solid color-mix(in srgb, var(--app-primary) 24%, transparent);
 }
-
-/* Reasoning content grows naturally with the message. Long source wraps in place. */
 .agent-home-reasoning-stream .agent-message-code pre {
   max-height: none;
   overflow: visible;
@@ -4908,17 +4431,7 @@ div.agent-home-participant-identity {
   animation: agent-home-typewriter-caret 0.85s steps(1, end) infinite;
 }
 
-@keyframes agent-home-typewriter-caret {
-  50% {
-    opacity: 0;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .agent-invocation-trace li.is-running .agent-invocation-trace-icon {
-    animation: none;
-  }
-
   .agent-home-agent-reply-streaming::after {
     animation: none;
   }
@@ -4956,24 +4469,6 @@ div.agent-home-participant-identity {
   width: 26px;
   height: 26px;
   place-items: center;
-  padding: 0;
-  color: var(--agent-home-muted);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-}
-
-.agent-home-reply-actions button:hover {
-  color: var(--agent-home-blue);
-  background: var(--app-primary-soft);
-}
-
-.agent-home-reply-actions button.is-selected,
-.agent-home-reply-actions button[aria-pressed='true'] {
-  color: var(--agent-home-blue);
-  background: var(--app-primary-soft);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent-home-blue) 18%, transparent) inset;
 }
 
 @media (hover: none) {
@@ -4982,23 +4477,6 @@ div.agent-home-participant-identity {
     pointer-events: auto;
     transform: none;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agent-home-message-locator,
-  .agent-home-message-locator-label,
-  .agent-home-message-locator-tick,
-  .agent-home-reply-actions,
-  .agent-home-ws-status {
-    transition: none;
-    animation: none;
-  }
-}
-
-.agent-home-page-with-status .agent-home-composer {
-  min-height: 116px;
-  border-radius: 22px;
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--app-heading) 8%, transparent);
 }
 
 .agent-home-workflow-flow-toggle {
@@ -5465,15 +4943,7 @@ div.agent-home-participant-identity {
   display: grid;
   grid-template-columns: 20px auto minmax(0, 1fr) 16px;
   align-items: center;
-  min-height: 43px;
   gap: 7px;
-  color: var(--agent-home-muted);
-  cursor: pointer;
-  list-style: none;
-}
-
-.agent-home-execution-disclosure > summary::-webkit-details-marker {
-  display: none;
 }
 
 .agent-home-execution-disclosure > summary strong {
@@ -5576,18 +5046,6 @@ div.agent-home-participant-identity {
   .agent-home-page-with-status .agent-home-status {
     display: none;
   }
-
-  .agent-home-page-with-status .agent-home-composer {
-    width: 100%;
-  }
-
-  .agent-home-palette-groups {
-    grid-template-columns: 1fr;
-  }
-
-  .agent-home-composer-palette > header span {
-    display: none;
-  }
 }
 
 @container app-content (max-width: 45rem) {
@@ -5609,15 +5067,6 @@ div.agent-home-participant-identity {
   color: var(--app-success);
 }
 
-.agent-home-automation-created button {
-  border: 0;
-  padding: 0;
-  color: var(--app-primary);
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-}
-
 .agent-home-automation-modal {
   display: grid;
   gap: 1rem;
@@ -5633,11 +5082,6 @@ div.agent-home-participant-identity {
 
 .agent-home-automation-modal select {
   min-height: 2rem;
-  border: 1px solid var(--app-border);
-  border-radius: 0.45rem;
-  padding: 0.35rem 0.55rem;
-  background: var(--app-surface);
-  color: inherit;
 }
 
 .agent-home-automation-modal-note {
@@ -5673,26 +5117,6 @@ div.agent-home-participant-identity {
   gap: 0.55rem;
 }
 
-.agent-home-automation-conversation-actions button {
-  border: 1px solid var(--app-border);
-  border-radius: 0.45rem;
-  padding: 0.35rem 0.75rem;
-  color: var(--app-heading);
-  background: var(--app-surface);
-  cursor: pointer;
-}
-
-.agent-home-automation-conversation-actions button:first-child {
-  border-color: var(--app-primary);
-  color: #fff;
-  background: var(--app-primary);
-}
-
-.agent-home-automation-conversation-actions button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
 .agent-home-plugin-usages {
   padding: 0.75rem 0;
   border-top: 1px solid var(--app-border);
@@ -5702,10 +5126,6 @@ div.agent-home-participant-identity {
 .agent-home-plugin-usages h3 {
   margin: 0 0 0.5rem;
   font-size: inherit;
-}
-.agent-home-plugin-usages summary {
-  cursor: pointer;
-  padding: 0.35rem 0;
 }
 .agent-home-plugin-usages ol {
   padding-left: 1.2rem;
@@ -5718,8 +5138,6 @@ div.agent-home-participant-identity {
   color: var(--app-warning);
   font-size: 0.72rem;
 }
-
-/* 会议模式占据原输入框，录音与 durable delivery 状态保持在同一表面。 */
 .agent-home-meeting-recorder {
   display: grid;
   width: 100%;
@@ -5822,40 +5240,6 @@ div.agent-home-participant-identity {
   align-items: center;
   gap: 5px;
   margin-left: auto;
-  padding: 0 12px;
-  color: #ffffff;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  background: var(--app-danger, var(--app-error));
-  border: 0;
-  border-radius: 9px;
-}
-
-.agent-home-meeting-recorder > footer button:disabled {
-  cursor: wait;
-  opacity: 0.62;
-}
-
-@keyframes agent-home-meeting-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@keyframes agent-home-meeting-wave {
-  from {
-    height: 6px;
-    opacity: 0.52;
-  }
-  to {
-    height: 24px;
-    opacity: 1;
-  }
 }
 
 @media (max-width: 640px) {
@@ -5864,11 +5248,6 @@ div.agent-home-participant-identity {
     justify-content: center;
     margin-left: 0;
   }
-}
-
-/* Keep generated document headings visible when the collaboration split narrows. */
-.agent-document-workspace .office-word-paragraph {
-  field-sizing: content;
 }
 
 .agent-home-launch-progress {

@@ -1,4 +1,4 @@
-import { Button } from 'antd';
+import { Button } from '@keeco/components/basic';
 import {
   BookOpenText,
   Database,

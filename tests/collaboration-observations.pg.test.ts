@@ -5,13 +5,13 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
-import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
+import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgCollaborationObservations, composeExecutionWorker } from '@keeco/execution-plane';
+import { PgCollaborationObservations, composeExecutionWorker } from './helpers/retired-execution/index.js';
 import { buildApp } from '../apps/api/src/app.js';
-import { toLegacyRunView } from '../apps/api/src/collaboration-ws.js';
+import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 

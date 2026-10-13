@@ -1,6 +1,7 @@
-import type { WorkflowNodeSpec } from '@tlaic/shared/agent-lifecycle';
-import { Empty, Input, Modal, Typography } from 'antd';
-import { Search } from 'lucide-react';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import type { WorkflowNodeSpec } from '@keeco/shared/agent-lifecycle';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Empty, Modal, Typography } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildWorkflowNodeDisplayLabels,
@@ -48,20 +49,20 @@ export function WorkflowNodeFinder({
       open={open}
       title="定位节点"
       footer={null}
-      width="92vw"
+      overlaySize="full"
       className="agent-workbench-node-finder-modal"
       destroyOnHidden
       onCancel={onClose}
     >
       <div className="agent-workbench-node-finder">
-        <Input
+        <UnifiedSearchInput
           autoFocus
           allowClear
           value={keyword}
-          prefix={<Search size={15} aria-hidden />}
+
           placeholder="按节点名称或用途搜索"
           aria-label="搜索画布节点"
-          onChange={(event) => setKeyword(event.target.value)}
+          onChange={(value) => setKeyword(value)}
           onPressEnter={selectFirstResult}
         />
         <div className="agent-workbench-node-finder-summary">
@@ -80,8 +81,8 @@ export function WorkflowNodeFinder({
                 ? workflowNodeRuntimePresentation(runtimeStatus)
                 : undefined;
               return (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className={[
                     'agent-workbench-node-finder-result',
                     node.id === selectedNodeId ? 'is-selected' : ''
@@ -112,7 +113,7 @@ export function WorkflowNodeFinder({
                       </small>
                     ) : null}
                   </span>
-                </button>
+                </ControlButton>
               );
             })}
           </div>

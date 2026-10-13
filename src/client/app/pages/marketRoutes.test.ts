@@ -60,7 +60,7 @@ describe('marketRoutes', () => {
 
   it('shows every catalog tab in the market', () => {
     const keys = marketplaceTabs.map((tab) => tab.key);
-    expect(keys).toEqual(['agents', 'models', 'plugins', 'skills', 'workflows']);
+    expect(keys).toEqual(['agents', 'models', 'plugins', 'skills', 'genui', 'workflows']);
   });
 
   it('recognizes the market tree', () => {

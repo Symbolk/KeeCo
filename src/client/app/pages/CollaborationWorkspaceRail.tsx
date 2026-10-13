@@ -1,3 +1,5 @@
+import { SplitHandle } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowLeft, Maximize2, Minimize2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -99,10 +101,8 @@ export function CollaborationWorkspaceRail({
       }}
     >
       {onResize ? (
-        <div
-          className="collaboration-workspace-resizer"
-          role="separator"
-          tabIndex={0}
+        <SplitHandle
+          active={resizing}
           aria-label="调整会话详情宽度"
           aria-orientation="vertical"
           aria-valuemin={280}
@@ -153,22 +153,22 @@ export function CollaborationWorkspaceRail({
       ) : null}
       <header className="collaboration-workspace-rail-heading">
         {view !== 'overview' ? (
-          <button type="button" onClick={onBack} aria-label="返回会话概览">
+          <ControlButton htmlType="button" onClick={onBack} aria-label="返回会话概览">
             <ArrowLeft size={15} aria-hidden />
-          </button>
+          </ControlButton>
         ) : null}
         <strong>{title}</strong>
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="collaboration-workspace-width-toggle"
           onClick={onToggleWide}
           aria-label={wide ? '恢复侧栏宽度' : '加宽侧栏'}
         >
           {wide ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
-        </button>
-        <button ref={close} type="button" onClick={onClose} aria-label="收起会话详情">
+        </ControlButton>
+        <ControlButton ref={close} htmlType="button" onClick={onClose} aria-label="收起会话详情">
           <X size={15} aria-hidden />
-        </button>
+        </ControlButton>
       </header>
       <div
         className="collaboration-workspace-rail-body"

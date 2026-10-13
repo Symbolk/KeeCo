@@ -263,6 +263,19 @@ export class OfficeHost extends Service {
 export function createOfficePlugin(options: OfficePluginOptions): Plugin.Object {
   return {
     name: 'keeco-office',
+    session: {
+      capabilities: ["session.office"],
+      plugin: {
+        name: 'office-session',
+        inject: ['sessionCapabilities'],
+        apply(ctx) {
+          const host = ctx.get('sessionCapabilities') as {
+            register(context: import('@keeco/cordis').Context, capabilities: readonly string[]): void;
+          };
+          host.register(ctx, ["session.office"]);
+        }
+      }
+    },
     apply(ctx) {
       const host = new OfficeHost(ctx, options);
       ctx.effect(() => () => host.close(), 'keeco-office-service');
@@ -276,6 +289,19 @@ export function createDocumentOfficePlugin(
 ): Plugin.Object {
   return {
     name: 'keeco-office',
+    session: {
+      capabilities: ["session.office"],
+      plugin: {
+        name: 'office-session',
+        inject: ['sessionCapabilities'],
+        apply(ctx) {
+          const host = ctx.get('sessionCapabilities') as {
+            register(context: import('@keeco/cordis').Context, capabilities: readonly string[]): void;
+          };
+          host.register(ctx, ["session.office"]);
+        }
+      }
+    },
     inject: ['document'],
     apply(ctx) {
       const host = new OfficeHost(ctx, { ...options, store: ctx.document.store });

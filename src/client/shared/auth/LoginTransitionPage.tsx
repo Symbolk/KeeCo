@@ -1,4 +1,4 @@
-import { App, Button, Form, Input, Spin, Tag, type FormInstance } from 'antd';
+import { App, Button, Form, Input, Spin, Tag, type FormInstance } from '@keeco/components/basic';
 import {
   Building2,
   CheckCircle2,
@@ -9,11 +9,10 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { authApi, localizedApiErrorMessage } from '../api';
 import { resolveBrandingAsset, useBranding } from '../branding';
-import { useAuth } from './useCurrentUser';
 import {
   clearLoginTransitionState,
   loginIntentPath,
@@ -24,6 +23,7 @@ import {
   syncRememberedEmail,
   type LoginTransitionState
 } from './loginFlow';
+import { useAuth } from './useCurrentUser';
 
 interface PasswordChangeForm {
   currentPassword?: string;
@@ -34,7 +34,7 @@ interface PasswordChangeForm {
 type TransitionIntroMode = 'default' | 'password';
 
 export function LoginTransitionPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { t } = useTranslation();
   const { profile: branding } = useBranding();
   const navigate = useNavigate();
@@ -127,9 +127,18 @@ export function LoginTransitionPage() {
   };
 
   const backToLogin = () => {
-    clearLoginTransitionState();
-    logout();
-    navigate(loginIntentPath(), { replace: true });
+    modal.confirm({
+      title: '退出当前登录并返回？',
+      content: '返回后需要重新登录。',
+      okText: '退出登录',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      onOk: () => {
+        clearLoginTransitionState();
+        logout();
+        navigate(loginIntentPath(), { replace: true });
+      }
+    });
   };
 
   const renderPanel = () => {

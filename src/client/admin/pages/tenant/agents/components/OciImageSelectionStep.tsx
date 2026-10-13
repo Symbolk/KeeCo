@@ -1,6 +1,7 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
-  App,
   Alert,
+  App,
   Button,
   Drawer,
   Empty,
@@ -14,8 +15,8 @@ import {
   Typography,
   Upload,
   type UploadFile
-} from 'antd';
-import { ProCard } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import { ProCard } from '@keeco/components/advanced/ProControls';
 import {
   Box,
   Clock3,
@@ -33,15 +34,14 @@ import {
   UserRound
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { agentLifecycleApi, type SandboxRuntimePackageImageInspection } from '@tlaic/shared/api';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { agentLifecycleApi, type SandboxRuntimePackageImageInspection } from '@keeco/shared/api';
 import {
   isRegistryOciImageSource,
   OCI_IMAGE_SOURCES,
   ociImageSourceOption,
   type OciImageSourceKind
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociImageSource';
-import { parseImageRef } from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestImage';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociImageSource';
+import { parseImageRef } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImage';
 import { OciStudioStepLayout } from './OciStudioStepLayout';
 
 export interface OciImageSelectionValues {
@@ -306,7 +306,7 @@ export function OciImageSelectionStep({
   const [source, setSource] = useState<OciImageSourceKind>(initialSource);
   const [detailOpen, setDetailOpen] = useState(false);
   const [archiveFiles, setArchiveFiles] = useState<UploadFile[]>([]);
-  const drawerWidth = useResponsiveDrawerWidth('56vw');
+
   const [localImages, setLocalImages] = useState<
     Array<{ reference: string; imageId: string; sizeBytes: number; createdAt: string }>
   >([]);
@@ -357,17 +357,22 @@ export function OciImageSelectionStep({
       className="agent-import-studio-parse"
       footer={
         <div className="agent-import-studio-actions agent-import-studio-parse-actions">
-          <Button type="text" onClick={onBack}>返回</Button>
-          {hasInspection ? <Button type="text" onClick={() => setDetailOpen(true)}>解析详情</Button> : null}
+          <Button type="text" onClick={onBack}>
+            返回
+          </Button>
+          {hasInspection ? (
+            <Button type="text" onClick={() => setDetailOpen(true)}>
+              解析详情
+            </Button>
+          ) : null}
           {agentExists && onContinue ? <Button onClick={onContinue}>下一步：配置</Button> : null}
-          <Button
-            type="primary"
+          <SaveButton
             loading={pending}
             disabled={!selectedSource.available}
             onClick={() => void form.submit()}
           >
             {agentExists ? '保存并重新解析' : '连接并解析镜像'}
-          </Button>
+          </SaveButton>
         </div>
       }
     >
@@ -512,7 +517,7 @@ export function OciImageSelectionStep({
         title="解析详情"
         placement="right"
         open={detailOpen}
-        size={drawerWidth}
+        overlaySize="standard"
         className="oci-image-inspection-drawer"
         onClose={() => setDetailOpen(false)}
       >

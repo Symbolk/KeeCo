@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
-import { BrandLoading } from '../ui/BrandLoading';
+import { BrandLoading } from '@keeco/components/basic/BrandLoading';
 import { unauthenticatedLoginRedirect } from './loginFlow';
 
 /** Leave the current SPA basename while keeping redirects out of render side effects. */

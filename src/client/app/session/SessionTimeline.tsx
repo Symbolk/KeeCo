@@ -1,3 +1,7 @@
+import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — SessionTimeline: the natural-alternation timeline (US10;
  * UX §5). Renders semantic items from the ONE session view store — user
@@ -30,12 +34,13 @@ import ProcessDisclosure from './ProcessDisclosure';
 import { ToolDraftCard, TurnLiveStatus, TurnTokenUsage, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
+  turnAgentProfile,
   timeOf,
   type PresentationEntry,
   type TimelineEntry,
   type TurnEntry
 } from './timelinePresentation';
-import SurfaceRenderer from './SurfaceRenderer';
+import SurfaceRenderer from '../genui/SurfaceRenderer';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
 import SessionMessageText from './SessionMessageText';
@@ -183,15 +188,14 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
   }, [copied]);
   const name = copied === 'copied' ? '已复制' : copied === 'failed' ? '复制失败' : label;
   return (
-    <button
-      type="button"
-      className="sess-message-action"
+    <MessageActionButton
+      htmlType="button"
       aria-label={name}
       title={name}
       data-state={copied}
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(text);
+          if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
           setCopied('copied');
         } catch {
           setCopied('failed');
@@ -199,7 +203,7 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
       }}
     >
       {copied === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-    </button>
+    </MessageActionButton>
   );
 }
 
@@ -220,9 +224,8 @@ function MarkHighlightButton({
   }, [marked]);
   const name = marked ? '已添加到收藏夹' : '添加到收藏夹';
   return (
-    <button
-      type="button"
-      className="sess-message-action"
+    <MessageActionButton
+      htmlType="button"
       aria-label={name}
       title={name}
       data-state={marked ? 'marked' : undefined}
@@ -232,7 +235,7 @@ function MarkHighlightButton({
       }}
     >
       {marked ? <Check size={14} aria-hidden /> : <Bookmark size={14} aria-hidden />}
-    </button>
+    </MessageActionButton>
   );
 }
 
@@ -315,8 +318,8 @@ function TimelineRound({
           {showPin ? (
             <div className="sess-round-pin-frame">
               <div className="sess-round-pin-card" data-overflow={overflow || undefined}>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="sess-round-pin-bar"
                   title="回到这条消息"
                   aria-label={`回到这条消息：${text}`}
@@ -327,7 +330,7 @@ function TimelineRound({
                   <span className="sess-round-pin-text" ref={pinTextRef}>
                     {text}
                   </span>
-                </button>
+                </ControlButton>
                 {overflow ? <span className="sess-round-pin-mask" aria-hidden /> : null}
                 {head.undo ? <div className="sess-round-pin-undo">{head.undo}</div> : null}
               </div>
@@ -360,14 +363,14 @@ function ForkOrigin({
       <span>
         分支来自{' '}
         {source && onOpenSession ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-fork-origin-source"
             onClick={() => onOpenSession(source)}
             title={name}
           >
             {name}
-          </button>
+          </ControlButton>
         ) : source ? (
           name
         ) : (
@@ -416,13 +419,13 @@ function AgentMessageItem({
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
-        <details className="sess-reasoning" open={streaming && !text ? true : undefined}>
-          <summary>
+        <Disclosure className="sess-reasoning" open={streaming && !text ? true : undefined}>
+          <Disclosure.Summary>
             <Lightbulb size={14} aria-hidden />
             <span>思考过程</span>
-          </summary>
+          </Disclosure.Summary>
           <SessionMessageText text={reasoning} streaming={streaming} />
-        </details>
+        </Disclosure>
       ) : null}
       <div className="sess-message-bubble">
         {text ? (
@@ -656,6 +659,7 @@ export default function SessionTimeline({
     inheritedCount: number;
   }>(undefined);
   const followThreshold = 96;
+  const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state]);
   const entries = useMemo(() => presentationEntries(state), [state]);
@@ -709,15 +713,9 @@ export default function SessionTimeline({
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
-    const onScroll = () => {
-      const expected = programmaticTop.current;
-      programmaticTop.current = undefined;
-      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
-        rememberPosition();
-        return;
-      }
+    const onUserScroll = () => {
       const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      const atHistoryTop = hasOlder && node.scrollTop <= 64;
+      const atHistoryTop = hasOlder && node.scrollTop <= historyThreshold;
       const pinnedNow = distance <= followThreshold && !atHistoryTop;
       setFollowing(pinnedNow);
       if (pinnedNow) setNewContent(false);
@@ -729,8 +727,28 @@ export default function SessionTimeline({
         });
       }
     };
+    const onScroll = () => {
+      const expected = programmaticTop.current;
+      programmaticTop.current = undefined;
+      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
+        rememberPosition();
+        return;
+      }
+      onUserScroll();
+    };
+    const onWheel = (event: WheelEvent) => {
+      // At the top, another upward trackpad gesture may not change scrollTop
+      // and therefore emits no scroll event (including after a failed load).
+      if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop > historyThreshold) return;
+      programmaticTop.current = undefined;
+      onUserScroll();
+    };
     node.addEventListener('scroll', onScroll, { passive: true });
-    return () => node.removeEventListener('scroll', onScroll);
+    node.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      node.removeEventListener('scroll', onScroll);
+      node.removeEventListener('wheel', onWheel);
+    };
   }, [hasOlder, loadingOlder, onLoadOlder, sessionKey]);
 
   useLayoutEffect(() => {
@@ -920,9 +938,8 @@ export default function SessionTimeline({
   const branchButton = (from: BranchFrom, label: string, hint: string) => {
     const busy = branching === `${from.placement}:${from.inputSeq}`;
     return (
-      <button
-        type="button"
-        className="sess-message-action"
+      <MessageActionButton
+        htmlType="button"
         aria-label={busy ? `${label}中` : label}
         title={hint}
         disabled={!!branching || restoring !== undefined}
@@ -936,7 +953,7 @@ export default function SessionTimeline({
         ) : (
           <Undo2 size={14} aria-hidden />
         )}
-      </button>
+      </MessageActionButton>
     );
   };
   const restoreButton = (item: SessionItemView): ReactNode => {
@@ -947,9 +964,8 @@ export default function SessionTimeline({
       return null;
     const busy = restoring === inputSeq;
     return (
-      <button
-        type="button"
-        className="sess-message-action"
+      <MessageActionButton
+        htmlType="button"
         aria-label={busy ? '正在回到检查点' : '回到此检查点'}
         title={
           restoreDisabled ? '请先停止当前任务并处理排队输入' : '回到这条消息发送前，恢复对话和输入'
@@ -963,7 +979,7 @@ export default function SessionTimeline({
         ) : (
           <Undo2 size={14} aria-hidden />
         )}
-      </button>
+      </MessageActionButton>
     );
   };
   const userActions = (item: SessionItemView): ReactNode => {
@@ -1023,7 +1039,7 @@ export default function SessionTimeline({
       return (
         <AgentTurn
           key={entry.key}
-          profile={agentProfile}
+          profile={turnAgentProfile(entry, items) ?? agentProfile}
           turn={entry}
           renderEntry={renderEntry}
           state={state}
@@ -1430,8 +1446,8 @@ export default function SessionTimeline({
           {children}
         </div>
         {!pinned ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-new-content"
             data-new={newContent || undefined}
             aria-label={newContent ? '有新内容' : '滚动到底部'}
@@ -1444,7 +1460,7 @@ export default function SessionTimeline({
           >
             <ArrowDown size={15} aria-hidden />
             {newContent ? <span>有新内容</span> : null}
-          </button>
+          </ControlButton>
         ) : null}
       </div>
     </div>

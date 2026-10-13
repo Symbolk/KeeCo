@@ -1,44 +1,8 @@
-.agent-create-upload .ant-upload-drag-container {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-}
-
-.agent-create-upload .ant-upload-drag-container p {
-  margin: 0;
-}
-
-.agent-create-advanced.ant-collapse {
-  margin-bottom: var(--ant-margin);
-  background: transparent;
-}
-
-.agent-create-advanced.ant-collapse > .ant-collapse-item {
-  border-bottom: 0;
-}
-
-.agent-create-advanced .ant-collapse-header {
-  padding-inline: 0 !important;
-  color: var(--ant-color-text-secondary);
-}
-
-.agent-create-advanced .ant-collapse-content-box {
-  padding-inline: 0 !important;
-  padding-block-start: 0 !important;
-}
-
-.agent-create-advanced .ant-form-item:last-child {
-  margin-bottom: 0;
-}
 
 .agent-create-import-result {
   display: grid;
   gap: 12px;
   margin-bottom: var(--ant-margin-lg);
-}
-
-.agent-create-import-result .ant-alert {
-  margin-bottom: 0;
 }
 
 .agent-create-diagnostic {
@@ -60,20 +24,9 @@
   border-block-end: 0;
 }
 
-.agent-create-diagnostic .ant-typography code {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
 .agent-create-actions {
   display: flex;
   justify-content: flex-end;
   padding-top: 16px;
   border-top: 1px solid var(--ant-color-border-secondary);
-}
-
-@media (max-width: 767px) {
-  .agent-create-actions .ant-btn {
-    width: 100%;
-  }
 }

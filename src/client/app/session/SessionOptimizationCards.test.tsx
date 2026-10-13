@@ -182,3 +182,22 @@ it('shows both exact instruction versions and tested candidate hypothesis', () =
   expect(screen.getByText('改进指令')).toBeTruthy();
   expect(screen.getAllByText(/处理零分母/).length).toBeGreaterThan(0);
 });
+
+it('shows the open benchmark limitation and no-Skill development control', () => {
+  render(
+    <SessionOptimizationCards
+      {...host({
+        ...job,
+        suite: {
+          ...job.suite!,
+          benchmark: { name: 'SkillsBench 文档任务', limitations: ['public tasks'] }
+        },
+        noSkillEvidence: { id: 'server-evidence', score: 0, criticalFailures: 1, trials: [] }
+      })}
+    />
+  );
+  expect(screen.getByText(/SkillsBench 文档任务/).textContent).toContain(
+    '使用这组任务检查技能的实际表现'
+  );
+  expect(screen.getByText(/不使用技能时的测试得分/).textContent).toContain('0%');
+});

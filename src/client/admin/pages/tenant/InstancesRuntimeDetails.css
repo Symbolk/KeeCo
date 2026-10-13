@@ -1,3 +1,4 @@
+
 .runtime-status-strip {
   display: flex;
   align-items: center;
@@ -336,11 +337,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.instance-state-cell .ant-typography {
-  font-size: 12px;
-  line-height: 1.3;
 }
 
 .runtime-table-cell {

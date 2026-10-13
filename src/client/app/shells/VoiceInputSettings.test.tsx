@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchAsrPreference, updateAsrPreference } from '@tlaic/shared/api';
+import { fetchAsrPreference, updateAsrPreference } from '@keeco/shared/api';
 import { VoiceInputSettings } from './VoiceInputSettings';
 
-vi.mock('@tlaic/shared/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
   fetchAsrPreference: vi.fn(),
   updateAsrPreference: vi.fn()
 }));
@@ -73,11 +73,11 @@ describe('VoiceInputSettings', () => {
     await openSettings();
     fireEvent.click(screen.getByRole('radio', { name: '浏览器识别' }));
     await screen.findByRole('alert');
-    expect(screen.getByRole('radio', { name: '流式识别' }).getAttribute('aria-checked')).toBe(
-      'true'
+    expect((screen.getByRole('radio', { name: '流式识别' }) as HTMLInputElement).checked).toBe(
+      true
     );
-    expect(screen.getByRole('radio', { name: '浏览器识别' }).getAttribute('aria-checked')).toBe(
-      'false'
+    expect((screen.getByRole('radio', { name: '浏览器识别' }) as HTMLInputElement).checked).toBe(
+      false
     );
   });
 

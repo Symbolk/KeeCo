@@ -13,7 +13,7 @@ import {
   WORKFLOW_NATIVE_NODE_KINDS,
   type WorkflowNativeNodeKind,
   type WorkflowNodeSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import { canvasCatalogKinds, nativeNodeMaterials, nodeTitle } from '../components/NodeCatalog';
 import { createCatalogNode } from '../model/agentDraftFactory';
 import { controlInputPorts, controlOutputPorts } from '../model/workflowPorts';

@@ -106,10 +106,11 @@ fi
 
 generated_temp="$(mktemp "${generated_config}.XXXXXX")"
 trap 'rm -f "${generated_temp}"' EXIT
-node --input-type=module - "${project_config}" "${generated_temp}" "${bind_ipv4}" "${ssl_cert}" "${ssl_key}" <<'NODE'
+node --input-type=module - "${project_config}" "${generated_temp}" "${bind_ipv4}" "${ssl_cert}" "${ssl_key}" "${repository_root}" <<'NODE'
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const [, , templatePath, outputPath, bindIpv4, sslCert, sslKey] = process.argv;
+const [, , templatePath, outputPath, bindIpv4, sslCert, sslKey, repositoryRoot] = process.argv;
+const escapedRepositoryRoot = repositoryRoot.replace(/[\\"$]/g, '\\$&');
 let lan = '';
 let ssl = '';
 if (bindIpv4) {
@@ -125,7 +126,8 @@ if (bindIpv4) {
 
 const rendered = readFileSync(templatePath, 'utf8')
   .replaceAll('__OPTIONAL_LAN_LISTENERS__', lan)
-  .replaceAll('__OPTIONAL_SSL_CERTS__', ssl);
+  .replaceAll('__OPTIONAL_SSL_CERTS__', ssl)
+  .replaceAll('__WORKSPACE_ROOT__', escapedRepositoryRoot);
 
 if (rendered.includes('__OPTIONAL_')) {
   throw new Error('Failed to render optional listeners');

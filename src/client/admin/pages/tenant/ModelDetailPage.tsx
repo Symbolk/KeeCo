@@ -1,5 +1,19 @@
-import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
-import { App, Alert, Button, Form, Modal, Space, Switch, Table, Typography } from 'antd';
+import { SaveButton } from '@keeco/components/basic/Controls';
+import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  GlobalTagList,
+  Modal,
+  QueryState,
+  Space,
+  StatusTag,
+  Switch,
+  Table,
+  Typography
+} from '@keeco/components/basic';
 import { ExternalLink, Pencil } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -14,9 +28,9 @@ import {
   type ProtocolRouteEdge,
   type ProtocolRouteGraphVerifyResult,
   type UpdateCatalogRequest
-} from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
-import { resolveModelProviderLogo } from '@tlaic/shared/branding';
+} from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
@@ -31,7 +45,7 @@ import {
   parseTokenWindow,
   validateProtocolRouteGraph,
   type ModelPriceDisplayUnit
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCatalog,
   useGrants,
@@ -42,37 +56,32 @@ import {
   useUpdateCatalog,
   useUpdateProtocolRouteGraph,
   useVerifyProtocolRouteGraph
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
-  GlobalTagList,
   ModelCatalogForm,
+  ProPageContainer,
   ProtocolRouteGraphView,
-  QueryState,
-  StatusTag,
   modelSpecCatalogDefaults,
   protocolRouteGraphEdgesEqual,
-  useResponsiveModalWidth,
   type ModelCatalogFormSection,
   type ModelCatalogFormValues,
   type ModelCatalogProviderOption
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { normalizeInferencePricing } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetail,
   DataProDetailHeader,
   DataProSection
-} from '../../components/DataProDetail';
+} from '@keeco/components/advanced/DataProDetail';
 import {
   buildModelPriceTiersPayload,
   capabilitiesForDeclaredProtocols,
   catalogPriceFormValues
 } from './ModelsPage';
 import './ModelDetailPage.css';
-import { modelWebSearchSummary } from '../../components/ModelNativeCapabilitiesFields';
+import { modelWebSearchSummary } from '@keeco/components/advanced/ModelNativeCapabilitiesFields';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
-
-import { normalizeInferencePricing } from '@tlaic/shared/ui';
 
 const { Text } = Typography;
 
@@ -86,8 +95,7 @@ export default function ModelDetailPage() {
   const modelId = searchParams.get('id')?.trim() ?? '';
   const { user } = useAuth();
   const { message } = App.useApp();
-  const standardModalWidth = useResponsiveModalWidth('52vw');
-  const pricingModalWidth = useResponsiveModalWidth('68vw');
+
   const tenantId = routeTenantId || user?.tenantId || '';
 
   const catalogQuery = useCatalog();
@@ -733,8 +741,7 @@ export default function ModelDetailPage() {
                   >
                     验证通路
                   </Button>
-                  <Button
-                    type="primary"
+                  <SaveButton
                     size="small"
                     disabled={!canSaveProtocolRouteGraph}
                     loading={
@@ -743,7 +750,7 @@ export default function ModelDetailPage() {
                     onClick={() => void handleSaveProtocolRouteGraph()}
                   >
                     保存{routeGraphDirty ? '（未保存）' : ''}
-                  </Button>
+                  </SaveButton>
                 </Space>
               }
             >
@@ -815,10 +822,8 @@ export default function ModelDetailPage() {
       <Modal
         title={editModalTitle}
         open={Boolean(editSection)}
-        width={
-          editSection?.includes('pricing') && editSection.length === 1
-            ? pricingModalWidth
-            : standardModalWidth
+        overlaySize={
+          editSection?.includes('pricing') && editSection.length === 1 ? 'wide' : 'standard'
         }
         className="admin-form-modal"
         onCancel={closeEdit}
@@ -937,8 +942,8 @@ function resolvePriceTiers(record: CatalogView): ModelPriceTier[] {
         record.explicitCacheReadPricePer1k ?? record.explicitCacheReadPriceCentsPer1k / 100,
       cacheCreationPricePer1k:
         record.cacheCreationPricePer1k ?? record.explicitCacheCreate5mPriceCentsPer1k / 100,
-      reasoningOutputPricePer1k: record.reasoningOutputPricePer1k ?? 0,
-      imageOutputPricePer1k: record.imageOutputPricePer1k ?? 0,
+      reasoningOutputPricePer1k: record.reasoningOutputPricePer1k,
+      imageOutputPricePer1k: record.imageOutputPricePer1k,
       inputPriceCentsPer1k: record.inputPriceCentsPer1k,
       outputPriceCentsPer1k: record.outputPriceCentsPer1k,
       implicitCacheHitPriceCentsPer1k: record.implicitCacheHitPriceCentsPer1k,
@@ -961,9 +966,6 @@ function formatTierPrice(
   currency: PriceCurrency | undefined,
   unit: ModelPriceDisplayUnit
 ) {
-  const minorPer1k =
-    per1k === undefined || per1k === null
-      ? Number(legacyMinorPer1k ?? 0) || 0
-      : Number(per1k) * 100;
+  const minorPer1k = per1k === undefined || per1k === null ? legacyMinorPer1k : Number(per1k) * 100;
   return formatModelTokenPrice(minorPer1k, currency, unit);
 }

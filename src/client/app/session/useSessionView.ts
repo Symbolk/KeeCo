@@ -15,8 +15,8 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { ApiError } from '@tlaic/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { ApiError } from '@keeco/shared/api';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
 import {
   AcceptedSessionSubmissionError,

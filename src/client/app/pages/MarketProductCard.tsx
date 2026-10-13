@@ -1,7 +1,7 @@
 import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import type { TenantSkillView } from '@tlaic/shared/api';
-import { CatalogItem } from '@tlaic/shared/ui';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import type { TenantSkillView } from '@keeco/shared/api';
+import { CatalogItem } from '@keeco/components/advanced';
 
 const KIND_ICON: Record<'skill' | 'plugin', LucideIcon> = {
   skill: BookOpen,
@@ -56,9 +56,8 @@ export function MarketProductCard({
 
   return (
     <CatalogItem
-      className={`market-product-card${selected ? ' is-selected' : ''}${className ? ` ${className}` : ''}`}
-      actionsClassName="market-product-actions"
-      footerClassName="market-product-footer"
+      className={`market-product-card${className ? ` ${className}` : ''}`}
+      selected={selected}
       item={{
         title: product.name,
         description: product.description,

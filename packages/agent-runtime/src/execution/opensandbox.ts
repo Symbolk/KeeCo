@@ -4,6 +4,7 @@ import {
   type RunCommandOpts
 } from '@alibaba-group/opensandbox';
 import { z } from 'zod';
+import { SANDBOX_RESOURCE_PROBE } from './sandbox-resource-profile.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import type { ExecutionRuntimeContext, ExecutionTarget, ToolCapability } from './target.js';
 
@@ -90,6 +91,17 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
   private closed = false;
   private readonly entries = new Map<string, Entry>();
   private readonly retired = new Set<string>();
+  private retiredSaturated = false;
+  private retire(runId: string): void {
+    if (this.retired.size >= 4096) {
+      if (this.options.canCreateWorkspace) this.retired.delete(this.retired.values().next().value!);
+      else {
+        this.retiredSaturated = true;
+        return;
+      }
+    }
+    this.retired.add(runId);
+  }
   private timer: ReturnType<typeof setInterval> | undefined;
   private sweeping = false;
 
@@ -152,7 +164,9 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
         throw new Error('sandbox_network_policy_mismatch');
       const exitCode = await runCommand(
         sandbox,
-        'mkdir -p /workspace && chown 1000:1000 /workspace && chmod 700 /workspace',
+        'set -e\n' +
+          SANDBOX_RESOURCE_PROBE +
+          '\nmkdir -p /workspace && chown 1000:1000 /workspace && chmod 700 /workspace',
         { timeoutSeconds: 10 },
         AbortSignal.timeout(15_000)
       );
@@ -180,7 +194,7 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
     const entry = this.entries.get(runId);
     if (!entry) return;
     if (entry.releasing) return entry.releasing;
-    this.retired.add(runId);
+    this.retire(runId);
     entry.releasing = (async () => {
       try {
         await this.destroy(await entry.sandbox);
@@ -235,12 +249,16 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
     let entry = this.entries.get(runId);
     if (entry && entry.owner !== owner) throw new Error('sandbox_owner_mismatch');
     if (!entry) {
+      // Without a durable workspace authority, saturated tombstones fail
+      // closed instead of forgetting an expired workspace and recreating it.
+      if (this.retiredSaturated) throw new Error('sandbox_retirement_authority_required');
       if (this.entries.size >= this.options.maxSandboxes)
         throw new Error('sandbox_capacity_exceeded');
       entry = {
         owner,
         // Reserve the run and capacity before the first asynchronous check.
         sandbox: (async () => {
+          if (!(await this.options.isRunActive(runId))) throw new Error('sandbox_run_inactive');
           if (this.options.canCreateWorkspace && !(await this.options.canCreateWorkspace(runId)))
             throw new Error('sandbox_workspace_lost');
           return this.createSandbox(runId);
@@ -250,7 +268,7 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
       this.entries.set(runId, entry);
       void entry.sandbox.catch(() => {
         this.entries.delete(runId);
-        this.retired.add(runId);
+        this.retire(runId);
       });
     }
     if (Date.now() >= entry.expiresAt) throw new Error('sandbox_expired');

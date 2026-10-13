@@ -1,3 +1,4 @@
+import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { UserRecord } from '@keeco/identity';
 import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/agent-platform';
 import { AgentPlatformError, isGraphAgentSpec } from '@keeco/agent-platform';
@@ -302,20 +303,8 @@ export function modelAuthorityOf(
         throw new ModelAuthorityError('authority_failed', 'model authority failed');
       }
     },
-    async defaultIdentifier(principal) {
-      const preference =
-        (await store.getPreference(principal.tenantId, principal.userId, 'personal')) ??
-        (await store.getPreference(principal.tenantId, principal.userId, 'tenant'));
-      if (preference) return preference.defaultModelId;
-      const subjects = await policy.subjects?.(principal) ?? [principal];
-      for (const subject of subjects) {
-        const models = await store.listModels(subject.tenantId, { status: 'enabled' });
-        for (const model of models) {
-          try { await resolveAuthorizedModelById(store, policy, principal, model.id); return model.id; }
-          catch (error) { if (!(error instanceof CatalogError)) throw error; }
-        }
-      }
-      return null;
+    defaultIdentifier(principal) {
+      return resolveDefaultModelIdentifier(store, policy, principal);
     }
   };
 }

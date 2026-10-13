@@ -3,8 +3,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FileVisualPreview, parseDelimitedText } from './FileVisualPreview';
 import { FilePreviewDialog } from './FilePreviewDialog';
+import { FilePreviewContent } from './FilePreviewContent';
+const pdfEngine = vi.hoisted(() => ({ getDocument: vi.fn(), destroy: vi.fn() }));
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: '/pdf.worker.test.mjs' }));
+vi.mock('pdfjs-dist', () => ({
+  getDocument: pdfEngine.getDocument,
+  GlobalWorkerOptions: { workerSrc: '' }
+}));
+const officeRender = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/agent/OfficePreview', () => ({
-  OfficePreviewSurface: () => <div>Office</div>
+  OfficePreviewSurface: (props: Record<string, unknown>) => {
+    officeRender(props);
+    return <div>Office</div>;
+  }
 }));
 const readBlob = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api/agentAttachments', () => ({ readAgentAttachmentBlob: readBlob }));
@@ -14,6 +25,100 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
+  'uses the existing Office editor and host actions for %s attachments',
+  (extension) => {
+    const actions = document.createElement('div');
+    render(
+      <FilePreviewContent
+        entry={{
+          id: 'attachment',
+          kind: 'attachment',
+          name: `sample.${extension}`,
+          mediaType: 'application/octet-stream',
+          sizeBytes: 20,
+          version: null,
+          updatedAt: ''
+        }}
+        onClose={vi.fn()}
+        onFailure={vi.fn()}
+        actionsContainer={actions}
+      />
+    );
+    expect(officeRender).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attachmentId: 'attachment',
+        name: `sample.${extension}`,
+        actionsContainer: actions
+      })
+    );
+    expect(readBlob).not.toHaveBeenCalled();
+  }
+);
+it('renders existing PDF bytes through the shared canvas engine with contextual page controls', async () => {
+  const failure = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({
+      ok: true,
+      arrayBuffer: async () => new TextEncoder().encode('%PDF-existing').buffer
+    }))
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private notify: (entries: unknown[]) => void) {}
+      observe() {
+        this.notify([{ contentRect: { width: 600, height: 400 } }]);
+      }
+      disconnect() {}
+    }
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    {} as CanvasRenderingContext2D
+  );
+  pdfEngine.destroy.mockResolvedValue(undefined);
+  pdfEngine.getDocument.mockReturnValue({
+    destroy: pdfEngine.destroy,
+    promise: Promise.resolve({
+      numPages: 2,
+      getPage: async () => ({
+        getViewport: ({ scale }: { scale: number }) => ({
+          width: 600 * scale,
+          height: 400 * scale
+        }),
+        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() })
+      })
+    })
+  });
+  const mounted = render(
+    <FileVisualPreview
+      name="document.pdf"
+      mediaType="application/pdf"
+      sizeBytes={20}
+      loadBlob={vi.fn().mockResolvedValue(new Blob(['%PDF-existing']))}
+      onFailure={failure}
+    />
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'PDF 第 1 页' }).getAttribute('aria-busy')).toBe('false')
+  );
+  expect(document.querySelector('iframe')).toBeNull();
+  expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toBe(
+    '%PDF-existing'
+  );
+  expect(screen.queryByRole('button', { name: 'PDF 上一页' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'PDF 下一页' }));
+  await waitFor(() =>
+    expect(screen.getByRole('img', { name: 'PDF 第 2 页' }).getAttribute('aria-busy')).toBe('false')
+  );
+  expect(screen.queryByRole('button', { name: 'PDF 下一页' })).toBeNull();
+  expect(failure).not.toHaveBeenCalled();
+  mounted.unmount();
+  expect(pdfEngine.destroy).toHaveBeenCalled();
 });
 it('renders SVG as an image and releases the object URL', async () => {
   const failure = vi.fn();
@@ -47,7 +152,7 @@ it('renders HTML in an isolated frame and Markdown without raw HTML execution', 
   );
   const frame = await screen.findByTitle('网页预览：chart.html');
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
-  expect(frame.getAttribute('srcdoc')).toContain("connect-src 'none'");
+  expect(frame.getAttribute('src')).toBe('/api/self/v1/files/render-html');
   view.unmount();
   render(
     <FileVisualPreview
@@ -104,7 +209,7 @@ it('reports large files before loading and handles quoted CSV cells and multilin
   ]);
 });
 
-it('renders a stored Markdown document without depending on the office or attachment service', async () => {
+it('opens mutable Markdown in the shared editor even when the directory includes a preview snippet', async () => {
   vi.stubGlobal('Blob', NodeBlob);
   try {
     render(
@@ -123,9 +228,9 @@ it('renders a stored Markdown document without depending on the office or attach
         registerCloseGuard={vi.fn()}
       />
     );
-    expect(await screen.findByRole('heading', { name: 'My note' })).toBeTruthy();
+    expect(await screen.findByText('Office')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'My note' })).toBeNull();
     expect(readBlob).not.toHaveBeenCalled();
-    expect(screen.queryByText('Office')).toBeNull();
   } finally {
     vi.unstubAllGlobals();
   }

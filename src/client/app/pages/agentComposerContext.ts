@@ -2,9 +2,9 @@ import type {
   CollaborationRunApprovalRequestView,
   CollaborationRunInputRequestView,
   CollaborationRunView
-} from '@tlaic/shared/api';
-import type { AgentInputComposerMessageReference } from '@tlaic/shared/ui';
-import { toModelMessageRole } from '@tlaic/shared/agent/messageRole';
+} from '@keeco/shared/api';
+import type { AgentInputComposerMessageReference } from '@keeco/components/advanced';
+import { toModelMessageRole } from '@keeco/shared/agent/messageRole';
 
 export type ComposerParticipantKind = 'agent';
 

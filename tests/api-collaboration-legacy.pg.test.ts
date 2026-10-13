@@ -20,8 +20,8 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/session';
-import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
-import { registerCollaborationLegacyRoutes } from '../apps/api/src/collaboration-legacy.js';
+import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
+import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

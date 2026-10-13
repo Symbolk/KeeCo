@@ -1,4 +1,4 @@
-import { Form, Switch, Typography } from 'antd';
+import { Form, Switch, Typography } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 
 const { Text } = Typography;

@@ -1,6 +1,8 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bot, ChevronRight, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
-import type { CollaborationRunView } from '@tlaic/shared/api';
-import { AgentMessageContent } from '@tlaic/shared/agent';
+import type { CollaborationRunView } from '@keeco/shared/api';
+import { AgentMessageContent } from '@keeco/shared/agent';
 import {
   collaborationMessageTimeline,
   type CollaborationInteractionItem
@@ -21,7 +23,11 @@ export function CollaborationTrajectory({
 }) {
   const unique = [...new Map(runs.map((run) => [run.runId, run])).values()];
   return (
-    <section className="collaboration-trajectory" aria-label="任务执行过程" data-surface="trajectory">
+    <section
+      className="collaboration-trajectory"
+      aria-label="任务执行过程"
+      data-surface="trajectory"
+    >
       <header className="collaboration-trajectory__header">
         <div>
           <span className="collaboration-trajectory__eyebrow">执行轨迹</span>
@@ -29,26 +35,26 @@ export function CollaborationTrajectory({
           <p>按消息、智能体与调用发生的顺序查看；结果仍以实际回执为准。</p>
         </div>
         <nav aria-label="会话资源" className="collaboration-trajectory__resources">
-          <button type="button" onClick={() => onOpen('matters')}>
+          <ControlButton htmlType="button" onClick={() => onOpen('matters')}>
             <ListChecks size={14} aria-hidden />
             事项
-          </button>
-          <button type="button" onClick={() => onOpen('artifacts')}>
+          </ControlButton>
+          <ControlButton htmlType="button" onClick={() => onOpen('artifacts')}>
             <FileText size={14} aria-hidden />
             成果
-          </button>
-          <button type="button" onClick={() => onOpen('memory')}>
+          </ControlButton>
+          <ControlButton htmlType="button" onClick={() => onOpen('memory')}>
             <Bot size={14} aria-hidden />
             记忆
-          </button>
-          <button type="button" onClick={() => onOpen('materials')}>
+          </ControlButton>
+          <ControlButton htmlType="button" onClick={() => onOpen('materials')}>
             <FileText size={14} aria-hidden />
             资料
-          </button>
-          <button type="button" onClick={() => onOpen('members')}>
+          </ControlButton>
+          <ControlButton htmlType="button" onClick={() => onOpen('members')}>
             <Users size={14} aria-hidden />
             成员
-          </button>
+          </ControlButton>
         </nav>
       </header>
       {unique.length ? (
@@ -158,8 +164,11 @@ export function CollaborationTrajectory({
                           }
                         />
                         {presentation.revisedPublishedProse ? (
-                          <details className="collaboration-answer-process" aria-label="处理过程">
-                            <summary aria-label="处理过程">
+                          <Disclosure
+                            className="collaboration-answer-process"
+                            aria-label="处理过程"
+                          >
+                            <Disclosure.Summary aria-label="处理过程">
                               <span>处理过程</span>
                               <span className="collaboration-answer-process-preview" aria-hidden>
                                 ·{' '}
@@ -174,7 +183,7 @@ export function CollaborationTrajectory({
                                 aria-hidden
                                 className="collaboration-answer-process-chevron"
                               />
-                            </summary>
+                            </Disclosure.Summary>
                             <div className="collaboration-answer-process-body">
                               <AgentMessageContent
                                 content={presentation.prose}
@@ -182,7 +191,7 @@ export function CollaborationTrajectory({
                                 hideSuggestions
                               />
                             </div>
-                          </details>
+                          </Disclosure>
                         ) : null}
                         {presentation.content ? (
                           <AgentMessageContent

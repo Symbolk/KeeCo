@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
-import { hashPassword, newSessionToken } from './password.js';
 
 export interface OrgSnapshot {
   externalOrgId: string;
@@ -276,7 +275,7 @@ export class OrgSyncService {
           account = { id: newEntityId() };
           await client.query(
             `INSERT INTO identity_users (id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES ($1,$2,$3,$4,'active','["member"]',$5,now(),now())`,
-            [account.id, input.tenantId, email, user.name, await hashPassword(newSessionToken())]
+            [account.id, input.tenantId, email, user.name, 'unusable:directory']
           );
           await client.query(
             "INSERT INTO identity_user_roles (user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='member'",

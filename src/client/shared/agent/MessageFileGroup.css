@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/MessageFileGroup.css';
+
 .message-file-group {
   display: grid;
   gap: 0;
@@ -94,33 +96,6 @@
   gap: 4px;
 }
 
-.message-file-group-actions button {
-  min-height: 28px;
-  padding: 0 8px;
-  color: var(--app-text-secondary, #667085);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-
-.message-file-group-actions button:hover:not(:disabled) {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f3efff);
-}
-
-.message-file-group-actions button:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 1px;
-}
-
-.message-file-group-actions button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
 .message-file-group-error {
   margin: 0;
   padding: 7px 12px;
@@ -133,9 +108,5 @@
   .message-file-group-list li {
     grid-template-columns: 28px minmax(0, 1fr) auto;
     padding-inline: 9px;
-  }
-
-  .message-file-group-actions button {
-    min-height: 36px;
   }
 }

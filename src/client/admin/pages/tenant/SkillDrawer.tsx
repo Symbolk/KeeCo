@@ -1,22 +1,27 @@
-import { App, Button, Descriptions, Drawer, Input, Modal, Space, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Descriptions,
+  Drawer,
+  Input,
+  Modal,
+  QueryState,
+  Space,
+  StatusTag,
+  Typography
+} from '@keeco/components/basic';
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import '../../../shared/ui/ResourceMarkdown.css';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import '@keeco/components/advanced/ResourceMarkdown.css';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useRevokeTenantSkillRevision,
   useTenantSkillRevision,
   useTenantSkills
-} from '@tlaic/shared/hooks';
-import { tenantSkillsApi, type SkillAssetEntryView, type TenantSkillView } from '@tlaic/shared/api';
-import {
-  QueryState,
-  StatusTag,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth
-} from '@tlaic/shared/ui';
-import { DataTable } from '../../components/DataTable';
+} from '@keeco/shared/hooks';
+import { tenantSkillsApi, type SkillAssetEntryView, type TenantSkillView } from '@keeco/shared/api';
+import { DataTable } from '@keeco/components';
 import SkillRevisionEditorModal from './SkillRevisionEditorModal';
 import { skillRevisionStatus } from './SkillsPage';
 
@@ -48,8 +53,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
   const [assetPreview, setAssetPreview] = useState<{ path: string; body: string } | null>(null);
   const [assetLoading, setAssetLoading] = useState(false);
   const revokeRevision = useRevokeTenantSkillRevision();
-  const drawerWidth = useResponsiveDrawerWidth('46vw');
-  const assetPreviewWidth = useResponsiveModalWidth('56vw');
+
   const revisionQuery = useTenantSkillRevision(skill?.latestRevisionId);
   const revision = revisionQuery.data;
   const manifest = revision?.manifest;
@@ -97,7 +101,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
     <Drawer
       open={Boolean(skill)}
       onClose={onClose}
-      size={drawerWidth}
+      overlaySize="standard"
       title={skill ? `${skill.name} · 技能` : '技能'}
       destroyOnHidden
     >
@@ -242,7 +246,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
       <Modal
         title={assetPreview ? `资产正文 · ${assetPreview.path}` : '资产正文'}
         open={Boolean(assetPreview)}
-        width={assetPreviewWidth}
+        overlaySize="standard"
         footer={null}
         onCancel={() => setAssetPreview(null)}
       >

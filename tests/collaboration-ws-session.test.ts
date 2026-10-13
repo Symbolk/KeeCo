@@ -22,12 +22,12 @@ import {
 import { buildApp } from '../apps/api/src/app.js';
 import { createSessionGuard } from '../apps/api/src/session-auth.js';
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
-import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
+import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import {
   CHANNEL_PROTOCOL,
   RUNTIME_PROTOCOL,
   registerCollaborationWebSockets
-} from '../apps/api/src/collaboration-ws.js';
+} from './helpers/retired-api/collaboration-ws.js';
 
 /**
  * P01/P06 — connection-lifetime session revocation for the two legacy

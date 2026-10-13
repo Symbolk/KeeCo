@@ -1,0 +1,24 @@
+/* Component-owned appearance for the app/pages/CollaborationAutomationSuggestionBar.css host. Page CSS contains layout only. */
+
+.collaboration-automation-suggestion > header > button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+}
+
+
+
+.collaboration-automation-suggestion footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+
+@media (max-width: 40rem) {
+  .collaboration-automation-suggestion footer button {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}

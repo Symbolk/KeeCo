@@ -36,6 +36,79 @@ export function parsePriceToPicos(value: unknown): bigint | null {
   return price;
 }
 
+const scheduledPriceFields = new Set([
+  'inputPer1k',
+  'outputPer1k',
+  'implicitCacheHitPer1k',
+  'explicitCacheReadPer1k',
+  'cacheCreationPer1k',
+  'reasoningOutputPer1k',
+  'imageOutputPer1k'
+]);
+
+/** Resolve daily price bands once, before dispatch; persist the returned snapshot. */
+export function resolvePricingAt(
+  pricing: Record<string, unknown> | null,
+  at: Date
+): Record<string, unknown> | null {
+  if (!pricing || pricing.timeOfDayPricing === undefined) return pricing;
+  const invalid = (): never => {
+    throw new Error('Invalid time-of-day pricing');
+  };
+  const object = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  const schedule = pricing.timeOfDayPricing;
+  if (
+    !object(schedule) ||
+    schedule.version !== 1 ||
+    typeof schedule.timeZone !== 'string' ||
+    !Array.isArray(schedule.bands) ||
+    schedule.bands.length === 0 ||
+    !Number.isFinite(at.getTime())
+  )
+    return invalid();
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: schedule.timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(at);
+  } catch {
+    return invalid();
+  }
+  const minute =
+    Number(parts.find((p) => p.type === 'hour')!.value) * 60 +
+    Number(parts.find((p) => p.type === 'minute')!.value);
+  const boundary = (value: unknown, end: boolean): number => {
+    if (end && value === '24:00') return 1440;
+    if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return invalid();
+    return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  };
+  const bands = schedule.bands
+    .map((raw) => {
+      if (!object(raw) || !object(raw.prices) || Object.keys(raw.prices).length === 0)
+        return invalid();
+      const start = boundary(raw.start, false),
+        end = boundary(raw.end, true);
+      if (start >= end) return invalid(); // Overnight bands must be split at midnight.
+      for (const [field, value] of Object.entries(raw.prices)) {
+        if (!scheduledPriceFields.has(field) || parsePriceToPicos(value) === null) return invalid();
+      }
+      return { start, end, prices: raw.prices };
+    })
+    .sort((a, b) => a.start - b.start);
+  if (bands.some((band, i) => i > 0 && band.start < bands[i - 1]!.end)) return invalid();
+  const { timeOfDayPricing: _schedule, ...base } = pricing;
+  return {
+    ...base,
+    ...bands.find((band) => minute >= band.start && minute < band.end)?.prices,
+    pricingResolvedAt: at.toISOString(),
+    pricingTimeZone: schedule.timeZone
+  };
+}
+
 /**
  * Cost of one call from the folded pricing jsonb (P03 foldPricing shape).
  * Mirrors legacy cache, creation, reasoning and image settlement. Returns null
@@ -56,6 +129,8 @@ export function computeCostPicos(
   context: { protocol?: string; providerKey?: string } = {}
 ): { currency: string; picos: bigint } | null {
   if (!pricing) return null;
+  if (pricing.timeOfDayPricing !== undefined)
+    throw new Error('Time-of-day pricing requires an admission-time snapshot');
   const input = parsePriceToPicos(pricing['inputPer1k']);
   const output = parsePriceToPicos(pricing['outputPer1k']);
   if (input === null && output === null) return null;

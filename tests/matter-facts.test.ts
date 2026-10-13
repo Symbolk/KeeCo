@@ -10,7 +10,7 @@ import {
   type MatterActor,
   type MatterFact,
   type MatterRelation
-} from '@keeco/matter';
+} from './helpers/retired-matter/index.js';
 import { InMemoryMatterStore } from './matter-fakes.js';
 
 /**

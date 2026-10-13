@@ -34,7 +34,7 @@ async function fixturePool(): Promise<Pool> {
   if (!config.database) throw new Error('Integration database is not configured');
   const pool = createPool({ ...config.database, schema: TARGET_SCHEMA }, () => {});
   try {
-    await migrate(pool, resolve('migrations'), TARGET_SCHEMA);
+    await migrate(pool, resolve('migrations'), TARGET_SCHEMA, { throughVersion: '0251' });
   } catch (error) {
     try {
       await pool.query(`DROP SCHEMA IF EXISTS ${TARGET_SCHEMA} CASCADE`);
@@ -254,13 +254,23 @@ run('legacy identity migration (PostgreSQL)', () => {
 
     // The importer creates a real PBKDF2 placeholder. The repair must restore
     // exactly that placeholder, not mistake it for a user-upgraded password.
-    const repair = await restoreLegacyPasswordHashes(pool, {sourceSchema: FIXTURE_SCHEMA, apply: true});
+    const repair = await restoreLegacyPasswordHashes(pool, {
+      sourceSchema: FIXTURE_SCHEMA,
+      apply: true
+    });
     expect(repair.restored).toBe(1);
-    const restored = await pool.query<{password_hash:string}>("SELECT password_hash FROM identity_users WHERE email='bob@example.com'");
+    const restored = await pool.query<{ password_hash: string }>(
+      "SELECT password_hash FROM identity_users WHERE email='bob@example.com'"
+    );
     expect(restored.rows[0]!.password_hash).toBe('b044acc111d1' + '0'.repeat(52));
     const userPassword = await hashPassword('User-changed-password-123');
-    await pool.query("UPDATE identity_users SET password_hash=$1 WHERE email='bob@example.com'", [userPassword]);
-    const protect = await restoreLegacyPasswordHashes(pool, {sourceSchema: FIXTURE_SCHEMA, apply: true});
+    await pool.query("UPDATE identity_users SET password_hash=$1 WHERE email='bob@example.com'", [
+      userPassword
+    ]);
+    const protect = await restoreLegacyPasswordHashes(pool, {
+      sourceSchema: FIXTURE_SCHEMA,
+      apply: true
+    });
     expect(protect.restored).toBe(0);
     expect(protect.alreadyUpgraded).toBe(1);
   }, 120_000);

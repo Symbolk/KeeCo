@@ -1,0 +1,19 @@
+/* Component-owned appearance for the app/desktop/DesktopStyleSettings.css host. Page CSS contains layout only. */
+
+.desktop-style-options button {
+  position: relative;
+  text-align: left;
+}
+.desktop-style-options button > svg {
+  position: absolute;
+  bottom: 16px;
+  right: 12px;
+  color: var(--app-primary);
+}
+@media (max-width: 580px) {
+  .desktop-style-options button > svg {
+    width: 12px;
+    right: 5px;
+    bottom: 12px;
+  }
+}

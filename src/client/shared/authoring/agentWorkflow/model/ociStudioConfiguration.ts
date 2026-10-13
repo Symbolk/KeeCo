@@ -3,8 +3,8 @@ import type {
   SandboxPackageManifest,
   AgentPluginView,
   TenantSkillView
-} from '@tlaic/shared/api';
-import type { AgentSpec, DependencyRequirement } from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/api';
+import type { AgentSpec, DependencyRequirement } from '@keeco/shared/agent-lifecycle';
 
 export type OciDeploymentTarget = 'docker' | 'kubernetes';
 export type OciSandboxProvider = 'docker' | 'opensandbox';

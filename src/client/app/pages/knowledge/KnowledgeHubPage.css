@@ -1,3 +1,4 @@
+
 /* ---- Detail surface ---- */
 
 .knowledge-detail {
@@ -32,10 +33,6 @@
   letter-spacing: -0.015em;
 }
 
-.knowledge-detail .ant-tabs-content-holder {
-  padding-top: 4px;
-}
-
 .knowledge-panel {
   display: flex;
   flex-direction: column;
@@ -56,27 +53,6 @@
   gap: 12px;
 }
 
-.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper {
-  min-height: 44px;
-  padding-inline: 12px;
-  background: var(--app-surface-soft, #f8fafc);
-  border: 0;
-  border-radius: 10px;
-  box-shadow: none;
-}
-
-.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper:hover,
-.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper:focus,
-.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper-focused {
-  background: var(--app-surface-soft, #f8fafc);
-  border: 0;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 12%, transparent);
-}
-
-.knowledge-retrieval-composer .ant-input {
-  background: transparent;
-}
-
 .knowledge-retrieval-controls {
   display: flex;
   align-items: center;
@@ -91,10 +67,6 @@
   gap: 8px;
   color: var(--app-muted, #64748b);
   font-size: 13px;
-}
-
-.knowledge-retrieval-topk .ant-input-number {
-  width: 72px;
 }
 
 .knowledge-retrieval-pending {
@@ -233,12 +205,6 @@
   flex: 1 1 180px;
 }
 
-.knowledge-settings-card-head > .ant-btn,
-.knowledge-settings-card-head > .ant-tag {
-  flex: 0 0 auto;
-  align-self: flex-start;
-}
-
 .knowledge-settings-card-head h2 {
   margin: 0;
   color: var(--app-heading, #0f172a);
@@ -324,31 +290,6 @@
   .knowledge-retrieval-item-header {
     flex-wrap: wrap;
   }
-}
-
-.knowledge-detail .ant-table .ant-btn-variant-text,
-.knowledge-detail .ant-table .ant-btn-text {
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-}
-
-.knowledge-detail .ant-table .ant-btn-color-primary {
-  color: var(--app-primary);
-}
-
-.knowledge-detail .ant-table .ant-btn-color-dangerous {
-  color: var(--app-danger, var(--tlaic-color-danger, #dc2626));
-}
-
-.knowledge-detail .ant-table .ant-btn-color-primary:hover {
-  color: var(--app-primary) !important;
-  background: var(--app-primary-soft) !important;
-}
-
-.knowledge-detail .ant-table .ant-btn-color-dangerous:hover {
-  color: var(--app-danger, var(--tlaic-color-danger, #dc2626)) !important;
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 10%, transparent) !important;
 }
 
 .knowledge-workflow-list {

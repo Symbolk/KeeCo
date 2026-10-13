@@ -16,11 +16,11 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key })
 }));
 
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useCan: () => true
 }));
 
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   apiOrgValidationIssues: () => [],
   localizedApiErrorMessage: (_error: unknown, _t: unknown, fallback: string) => fallback,
   identityGovernanceApi: {
@@ -30,7 +30,7 @@ vi.mock('@tlaic/shared/api', () => ({
   }
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useEnterpriseAuthSettings: () => ({
     isLoading: false,
     error: null,
@@ -73,7 +73,8 @@ vi.mock('@tlaic/shared/hooks', () => ({
   })
 }));
 
-vi.mock('@tlaic/shared/ui', () => ({
+vi.mock('@keeco/components/basic', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/components/basic')>()),
   FormActions: (props: { children: React.ReactNode }) => <div>{props.children}</div>,
   useResponsiveDrawerWidth: () => 480
 }));

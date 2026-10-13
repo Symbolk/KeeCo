@@ -1,9 +1,5 @@
-import { HighlightsList } from './HighlightsList';
-import { SessionProjectMenu, SessionProjectDialog } from './SessionProjectMenu';
-import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Modal } from 'antd';
-import { FilePlus, Folder, FileText, GitBranch, History, Archive, Pencil } from 'lucide-react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import type {
   ProjectFileEntry,
   ProjectFileRead,
@@ -11,29 +7,39 @@ import type {
   ProjectView,
   ProjectWorkspaceStateView
 } from '@keeco/contracts';
-import { ApiError, createClientIdempotencyKey } from '@tlaic/shared/api';
+import { ApiError, createClientIdempotencyKey } from '@keeco/shared/api';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Modal, Button as TextButton } from '@keeco/components/basic';
+import { Archive, FilePlus, FileText, Folder, GitBranch, History, Pencil } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileEntry } from '../workspace/FileEntries';
+import { useProjectOpen } from '../workspace/FileOpenContext';
+import { ProjectFileTree } from '../workspace/ProjectFileTree';
+import { HighlightsList } from './HighlightsList';
 import {
-  getProject,
-  updateProject,
-  listProjectSessions,
-  listProjectMaterials,
   addProjectMaterial,
-  removeProjectMaterial,
-  listDocumentFiles,
-  listProjectFiles,
-  readProjectFile,
+  announceProjectsChanged,
+  getProject,
   getProjectWorkspace,
   getProjectWorkspaceDiff,
   getProjectWorkspaceLog,
+  listDocumentFiles,
+  listProjectFiles,
+  listProjectMaterials,
+  listProjectSessions,
   projectHref,
-  announceProjectsChanged
+  readProjectFile,
+  removeProjectMaterial,
+  updateProject
 } from './projectApi';
+import { useProjectsCatalog } from './ProjectControls';
+import { ProjectHomeMaterials } from './ProjectHomeMaterials';
+import { ProjectMemory } from './ProjectMemory';
 import './projects.css';
 import './SessionHighlightsCard.css';
-import { useProjectsCatalog } from './ProjectControls';
-import { ProjectMemory } from './ProjectMemory';
-import { ProjectHomeMaterials } from './ProjectHomeMaterials';
+import { SessionProjectDialog, SessionProjectMenu } from './SessionProjectMenu';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 
@@ -124,6 +130,7 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
       setMaterials(result.materials);
     } catch (cause) {
       setError(message(cause));
+      throw cause;
     } finally {
       working.current = false;
       setBusy(false);
@@ -135,34 +142,38 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
       <h3>
         项目资料
         {active ? (
-          <button
+          <TextButton
+            autoInsertSpace={false}
             className="sess-text-button"
-            type="button"
+            htmlType="button"
             disabled={busy}
             onClick={() => {
               commandKey.current = createClientIdempotencyKey('add-project-material');
               setSearch('');
               setPicking(true);
             }}
+            type="text"
           >
             <FilePlus size={14} />
             添加资料
-          </button>
+          </TextButton>
         ) : null}
       </h3>
       {error ? (
         <p role="alert">
           {error}
-          <button
+          <TextButton
+            autoInsertSpace={false}
             className="sess-text-button"
             onClick={() =>
               void listProjectMaterials(projectId)
                 .then((result) => setMaterials(result.materials))
                 .catch((cause) => setError(message(cause)))
             }
+            type="text"
           >
             重试
-          </button>
+          </TextButton>
         </p>
       ) : null}
       {!materials && !error ? (
@@ -183,14 +194,15 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
             <small className={'sess-material-status-' + status.tone}>
               {material.format} · 固定 v{material.pinnedVersion} · {status.label}
             </small>
-            <button
+            <ConfirmActionButton
               className="sess-text-button"
-              type="button"
+              htmlType="button"
               disabled={busy}
-              onClick={() => void remove(material.id)}
+              onConfirm={() => remove(material.id)}
+              type="text"
             >
               移除
-            </button>
+            </ConfirmActionButton>
           </div>
         );
       })}
@@ -203,13 +215,13 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
         footer={null}
       >
         <div className="sess-project-form">
-          <input
+          <UnifiedSearchInput
             autoFocus
             placeholder="搜索文件工作区中的文档…"
             maxLength={200}
             value={search}
             disabled={busy}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(value) => setSearch(value)}
           />
           {pickerError ? <p role="alert">{pickerError}</p> : null}
           {!candidates && !pickerError ? (
@@ -221,19 +233,21 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
             <p className="sess-muted">没有匹配的文档。资料来自文件工作区中你拥有的文档。</p>
           ) : null}
           {candidates?.map((entry) => (
-            <button
+            <TextButton
+              autoInsertSpace={false}
               key={entry.id}
               className="sess-project-material-option"
-              type="button"
+              htmlType="button"
               disabled={busy}
               onClick={() => void add(entry.id)}
+              type="text"
             >
               <span>{entry.name}</span>
               <small>
                 {entry.mediaType} · v{entry.version ?? '?'} ·{' '}
                 {new Date(entry.updatedAt).toLocaleDateString()}
               </small>
-            </button>
+            </TextButton>
           ))}
           <p className="sess-muted">添加时固定当前版本；文档更新后可重新添加以固定新版本。</p>
         </div>
@@ -318,6 +332,7 @@ export function ProjectOverview({
       announceProjectsChanged();
     } catch (error) {
       setError(message(error));
+      if (changes.lifecycle === 'archived') throw error;
     } finally {
       setBusy(false);
     }
@@ -336,9 +351,14 @@ export function ProjectOverview({
       {error ? (
         <p role="alert">
           {error}
-          <button className="sess-text-button" onClick={() => setReload((v) => v + 1)}>
+          <TextButton
+            autoInsertSpace={false}
+            className="sess-text-button"
+            onClick={() => setReload((v) => v + 1)}
+            type="text"
+          >
             刷新
-          </button>
+          </TextButton>
         </p>
       ) : null}
       {!project && !error ? (
@@ -354,7 +374,8 @@ export function ProjectOverview({
               <h2>{project.name}</h2>
             </div>
             <div className="sess-project-actions">
-              <button
+              <TextButton
+                autoInsertSpace={false}
                 className="sess-text-button"
                 disabled={busy}
                 onClick={() => {
@@ -362,20 +383,30 @@ export function ProjectOverview({
                   setDescription(project.description);
                   setEditing(true);
                 }}
+                type="text"
               >
                 <Pencil size={14} />
                 编辑
-              </button>
-              <button
-                className="sess-text-button"
-                disabled={busy}
-                onClick={() =>
-                  void save({ lifecycle: project.lifecycle === 'active' ? 'archived' : 'active' })
-                }
-              >
-                <Archive size={14} />
-                {project.lifecycle === 'active' ? '归档' : '恢复'}
-              </button>
+              </TextButton>
+              {project.lifecycle === 'active' ? (
+                <ConfirmActionButton
+                  disabled={busy}
+                  icon={<Archive size={14} />}
+                  confirmTitle={`归档“${project.name}”？`}
+                  confirmContent="归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。"
+                  onConfirm={() => save({ lifecycle: 'archived' })}
+                >
+                  归档
+                </ConfirmActionButton>
+              ) : (
+                <TextButton
+                  disabled={busy}
+                  icon={<Archive size={14} />}
+                  onClick={() => void save({ lifecycle: 'active' })}
+                >
+                  恢复
+                </TextButton>
+              )}
             </div>
           </header>
 
@@ -391,15 +422,17 @@ export function ProjectOverview({
                 ['settings', '设置']
               ] as const
             ).map(([value, label]) => (
-              <button
+              <TextButton
+                autoInsertSpace={false}
                 key={value}
                 role="tab"
-                type="button"
+                htmlType="button"
                 aria-selected={tab === value}
                 onClick={() => selectTab(value)}
+                type="text"
               >
                 {label}
-              </button>
+              </TextButton>
             ))}
           </div>
           {tab === 'overview' ? (
@@ -409,17 +442,19 @@ export function ProjectOverview({
                 {project.description || '写下这个项目想完成的事，让每次会话都有共同的方向。'}
               </p>
               {!project.description ? (
-                <button
-                  type="button"
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   className="sess-text-button"
                   onClick={() => {
                     setName(project.name);
                     setDescription('');
                     setEditing(true);
                   }}
+                  type="text"
                 >
                   添加项目说明
-                </button>
+                </TextButton>
               ) : null}
             </section>
           ) : null}
@@ -437,10 +472,10 @@ export function ProjectOverview({
           {tab === 'files' ? (
             <>
               <ProjectFiles projectId={project.id} />
-              <details className="sess-project-environment">
-                <summary>代码工作区</summary>
+              <Disclosure className="sess-project-environment">
+                <Disclosure.Summary>代码工作区</Disclosure.Summary>
                 <ProjectWorkspacePanel projectId={project.id} />
-              </details>
+              </Disclosure>
             </>
           ) : null}
           {tab === 'settings' ? (
@@ -461,31 +496,35 @@ export function ProjectOverview({
                 <h3>{tab === 'overview' ? '继续工作' : '项目会话'}</h3>
                 <div className="sess-project-actions">
                   {tab === 'overview' ? (
-                    <button
-                      type="button"
+                    <TextButton
+                      autoInsertSpace={false}
+                      htmlType="button"
                       className="sess-text-button"
                       onClick={() => selectTab('sessions')}
+                      type="text"
                     >
                       全部会话
-                    </button>
+                    </TextButton>
                   ) : null}
-                  <button
-                    type="button"
+                  <TextButton
+                    autoInsertSpace={false}
+                    htmlType="button"
                     className="sess-text-button"
                     disabled={project.lifecycle !== 'active'}
                     onClick={startConversation}
+                    type="text"
                   >
                     新建会话
-                  </button>
+                  </TextButton>
                 </div>
               </div>
               {tab === 'sessions' ? (
-                <input
+                <UnifiedSearchInput
                   className="sess-project-session-search"
                   aria-label="搜索项目会话"
                   placeholder="搜索项目会话"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(value) => setSearch(value)}
                 />
               ) : null}
               {shownSessions.map((item) => (
@@ -545,11 +584,11 @@ export function ProjectOverview({
             <div className="sess-project-form">
               <label>
                 项目名称
-                <input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+                <TextInput maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               <label>
                 项目说明
-                <textarea
+                <MultilineInput
                   rows={7}
                   maxLength={12000}
                   value={description}
@@ -567,6 +606,14 @@ export function ProjectOverview({
 
 /** Phase 3 file browser: one-level listings of the database file workspace, with paginated text reads. */
 export function ProjectFiles({ projectId }: { projectId: string }) {
+  const host = useProjectOpen();
+  return host ? (
+    <ProjectFileTree projectId={projectId} />
+  ) : (
+    <StandaloneProjectFiles projectId={projectId} />
+  );
+}
+function StandaloneProjectFiles({ projectId }: { projectId: string }) {
   const [prefix, setPrefix] = useState('');
   const [entries, setEntries] = useState<ProjectFileEntry[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -642,9 +689,14 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
       {error ? (
         <p role="alert">
           {error}
-          <button className="sess-text-button" onClick={() => setReload((v) => v + 1)}>
+          <TextButton
+            autoInsertSpace={false}
+            className="sess-text-button"
+            onClick={() => setReload((v) => v + 1)}
+            type="text"
+          >
             重试
-          </button>
+          </TextButton>
         </p>
       ) : null}
       {loading ? (
@@ -657,18 +709,25 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
         <>
           {prefix ? (
             <p className="sess-project-path">
-              <button className="sess-text-button" onClick={() => setPrefix('')}>
+              <TextButton
+                autoInsertSpace={false}
+                className="sess-text-button"
+                onClick={() => setPrefix('')}
+                type="text"
+              >
                 根目录
-              </button>
+              </TextButton>
               {prefix.split('/').map((segment, index, parts) => (
                 <span key={parts.slice(0, index + 1).join('/')}>
                   {' / '}
-                  <button
+                  <TextButton
+                    autoInsertSpace={false}
                     className="sess-text-button"
                     onClick={() => setPrefix(parts.slice(0, index + 1).join('/'))}
+                    type="text"
                   >
                     {segment}
-                  </button>
+                  </TextButton>
                 </span>
               ))}
             </p>
@@ -681,16 +740,20 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
               .map((entry) => (
                 <li key={`${entry.kind}:${entry.name}`}>
                   {entry.kind === 'directory' ? (
-                    <button
+                    <TextButton
+                      autoInsertSpace={false}
                       className="sess-text-button sess-project-entry"
                       onClick={() => setPrefix(prefix ? `${prefix}/${entry.name}` : entry.name)}
+                      type="text"
                     >
                       <Folder size={14} /> {entry.name}/
-                    </button>
+                    </TextButton>
                   ) : (
-                    <button
+                    <TextButton
+                      autoInsertSpace={false}
                       className="sess-text-button sess-project-entry"
                       onClick={() => void open(entry)}
+                      type="text"
                     >
                       <FileText size={14} /> {entry.name}
                       <small>
@@ -699,7 +762,7 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
                           ? ` · ${(entry.sizeBytes / 1024).toFixed(1)} KB`
                           : ''}
                       </small>
-                    </button>
+                    </TextButton>
                   )}
                 </li>
               ))}
@@ -709,9 +772,14 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
             <div className="sess-project-file-view" aria-label={`文件 ${selected.path}`}>
               <header>
                 <code>{selected.path}</code>
-                <button className="sess-text-button" onClick={() => setSelected(null)}>
+                <TextButton
+                  autoInsertSpace={false}
+                  className="sess-text-button"
+                  onClick={() => setSelected(null)}
+                  type="text"
+                >
                   关闭
-                </button>
+                </TextButton>
               </header>
               {reading && !page ? (
                 <p className="sess-muted" role="status">
@@ -727,13 +795,15 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
                     <p className="sess-muted">
                       共 {page.totalCharacters} 字符 · 版本 {page.file.version}
                       {page.nextOffset !== null ? (
-                        <button
+                        <TextButton
+                          autoInsertSpace={false}
                           className="sess-text-button"
                           disabled={reading}
                           onClick={() => void more()}
+                          type="text"
                         >
                           继续读取
-                        </button>
+                        </TextButton>
                       ) : null}
                     </p>
                   </>
@@ -758,6 +828,17 @@ export function ProjectHighlights({ projectId }: { projectId: string }) {
 
 /** Recorded branch/dirty/last-command facts plus live diff and history readback. */
 export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
+  const host = useProjectOpen();
+  return host ? (
+    <TextButton type="text" onClick={() => host.openGit(projectId)}>
+      <GitBranch size={14} />
+      源代码管理
+    </TextButton>
+  ) : (
+    <StandaloneProjectWorkspacePanel projectId={projectId} />
+  );
+}
+function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
   const [state, setState] = useState<ProjectWorkspaceStateView | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
   const [dirtyFiles, setDirtyFiles] = useState(0);
@@ -837,12 +918,24 @@ export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
           : ''}
       </p>
       <div className="sess-project-workspace-actions">
-        <button className="sess-text-button" disabled={diffBusy} onClick={() => void showDiff()}>
+        <TextButton
+          autoInsertSpace={false}
+          className="sess-text-button"
+          disabled={diffBusy}
+          onClick={() => void showDiff()}
+          type="text"
+        >
           查看差异
-        </button>
-        <button className="sess-text-button" disabled={logBusy} onClick={() => void showLog()}>
+        </TextButton>
+        <TextButton
+          autoInsertSpace={false}
+          className="sess-text-button"
+          disabled={logBusy}
+          onClick={() => void showLog()}
+          type="text"
+        >
           <History size={14} /> 提交历史
-        </button>
+        </TextButton>
       </div>
       {diff ? (
         diff.patch ? (
@@ -901,25 +994,29 @@ export function ProjectAssignment({
       ) : (
         <span>未归入项目</span>
       )}
-      <button
-        type="button"
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
         className="sess-text-button"
         aria-label="移动会话"
         disabled={disabled}
         onClick={() => setAction('choose')}
         title={disabled ? '请等待当前任务与排队输入结束后再移动会话。' : undefined}
+        type="text"
       >
         {projectId ? '移动到其他项目' : '添加到项目'}
-      </button>
+      </TextButton>
       {projectId ? (
-        <button
-          type="button"
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           className="sess-text-button"
           disabled={disabled}
           onClick={() => setAction('remove')}
+          type="text"
         >
           移出项目
-        </button>
+        </TextButton>
       ) : null}
       {disabled ? <small>当前有未结束的工作，暂不能移动</small> : null}
       {action ? (

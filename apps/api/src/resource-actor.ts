@@ -27,10 +27,11 @@ export async function resolveRequestResourceActor(
   const actors = account?.members.map((m) => ({ tenantId: m.tenant_id, userId: m.id })) ?? [];
   request.resourceActors = actors;
   if (!actors.length) return false;
-  const path = request.url.split('?')[0]!;
+  const path = request.url.split('?')[0]!.replace(/^\/api\/v1\/genui(?=\/)/, '/api/v1');
   // Management tenant filters are explicit targets, not login identities.
   // This adapter covers application resource operations only.
   const targets: readonly [RegExp, string][] = [
+    [/^\/api\/v1\/surfaces\/([^/]+)(?:\/|$)/, 'session_surfaces'],
     [/^\/api\/v1\/sessions\/([^/]+)(?:\/|$)/, 'sessions'],
     [/^\/api\/v1\/projects\/([^/]+)(?:\/|$)/, 'projects'],
     [/^\/api\/v1\/runs\/([^/]+)(?:\/|$)/, 'agent_runs'],
@@ -111,7 +112,7 @@ export async function resolveRequestResourceActor(
   if (!target) return true;
   // Static table allowlist above; only the ID is request data.
   const row = (
-    await pool.query<{ tenant_id: string }>(`SELECT tenant_id FROM ${target.table} WHERE id=$1`, [
+    await pool.query<{ tenant_id: string }>(`SELECT tenant_id FROM ${target.table} WHERE ${target.table === 'session_surfaces' ? 'surface_id' : 'id'}=$1`, [
       target.id
     ])
   ).rows[0];

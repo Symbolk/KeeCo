@@ -11,6 +11,7 @@ import {
   PPTX_INSERT_SLIDE_GUIDANCE,
   SOURCE_EDIT_GUIDANCE,
   isMutation,
+  parseInvocation,
   reviewScopeValid,
   xlsxCellPosition,
   xlsxRangeBounds,
@@ -321,6 +322,7 @@ const SAFE_GATE_ERRORS = new Set([
   'office_invocation_unsealed',
   'office_session_access_denied',
   'office_operation_invalid',
+  'office_operation_not_selected',
   'office_arguments_invalid',
   'office_result_invalid'
 ]);
@@ -333,6 +335,16 @@ function safeFailureCode(cause: unknown): string {
 
 /** Argument guidance is returned to the model. Other failures stay on their code. */
 function failureMessage(cause: unknown, code: string): string {
+  if (cause instanceof OfficeServiceError && code === 'review_scope_denied') {
+    if (
+      cause.message === 'selected revision is stale' ||
+      cause.message === 'office: selected revision is stale'
+    )
+      return 'The document changed after the human selected it. This run is authorized for the selected revision only. Stop retrying; ask the human to select the current document again in a new message.';
+    if (cause.message === 'selected document edits require a human-reviewed proposal')
+      return 'Selected-document runs allow capabilities, inspect and propose only. The human must accept or reject proposals in the editor. Do not retry this operation.';
+    return 'The operation is outside the human-selected document scope. Do not retry by changing document IDs, versions or splitting the edit to bypass the selection. Request a new human selection if needed.';
+  }
   if (
     !(cause instanceof OfficeServiceError) ||
     (cause.code !== 'invalid_request' && !(cause instanceof OfficeArgumentError))
@@ -359,7 +371,9 @@ function validInvocation(value: unknown): value is InvocationContext {
     typeof principal['workspaceId'] === 'string' &&
     tool['capability'] === SESSION_OFFICE_CAPABILITY &&
     tool['capabilityVersion'] === '1.0.0' &&
-    tool['plugin'] === null
+    tool['plugin'] === null &&
+    Array.isArray(tool['operations']) &&
+    tool['operations'].every((operation) => typeof operation === 'string')
   );
 }
 
@@ -556,12 +570,21 @@ export function createSessionOfficeTarget(
         const reviews = await authorizeSessionOffice(options.pool, invocation);
         if (reviews === null) throw new Error('office_session_access_denied');
         const requestedOperation = command.input['operation'];
+        if (
+          invocation.tool.operations.length &&
+          (typeof requestedOperation !== 'string' ||
+            !invocation.tool.operations.includes(requestedOperation))
+        )
+          throw new Error('office_operation_not_selected');
         const operation =
           reviews.length && requestedOperation === 'transact' ? 'propose' : requestedOperation;
         const args = command.input['arguments'];
         if (typeof operation !== 'string' || !isOfficeOperation(operation))
           throw new Error('office_operation_invalid');
         if (!isRecord(args)) throw new Error('office_arguments_invalid');
+        // Report malformed controls before checking their review coverage.
+        // Missing IDs and oversized batches are argument errors, not denials.
+        parseInvocation(operation, JSON.stringify(args));
         const matching = reviews.filter((review) => review.documentId === args['documentId']);
         if (reviews.length > 0 && operation !== 'capabilities' && matching.length === 0)
           throw new OfficeServiceError(
@@ -629,7 +652,8 @@ export function createSessionOfficeTarget(
           turnId: invocation.attemptId,
           source: 'model',
           ...(reviews.length &&
-          (isMutation(operation) || (operation === 'inspect' && matching[0]?.format === 'pdf'))
+          (isMutation(operation) ||
+            (operation === 'inspect' && (!selected || matching[0]?.format === 'pdf')))
             ? { reviews }
             : {}),
           ...(runtime?.signal ? { signal: runtime.signal } : {})

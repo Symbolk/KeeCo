@@ -35,7 +35,7 @@
 //                         package; its own closure is verified above), as are
 //                         the vendored frontend plugin packages.
 //   legacy-backend-dep    no old Go backend / old RPC client dependencies
-//                         (@tlaic/* outside the client's @tlaic/shared alias,
+//                         (@tlaic/* outside the client's @keeco/shared alias,
 //                         tlaic-*, grpc, connectrpc, cordis-runtime)
 //   kernel-identity       no @deepseek-ai/* module references in apps/ or
 //                         packages/ source and no @deepseek-ai/* deps in any
@@ -103,11 +103,11 @@ export const KNOWN_VIOLATIONS = [
 const CLOUD_OR_SHELL_SDK =
   /^(?:aws-sdk|@aws-sdk\/|@azure\/|@google-cloud\/|ali-oss|electron|@electron\/)/;
 // The old system lives under the @tlaic npm scope and spoke its own RPC.
-// Exception: @tlaic/shared(/…) is the migrated frontend's self-referencing
+// Exception: @keeco/shared(/…) is the migrated frontend's self-referencing
 // alias (src/client/tsconfig.json paths + vite alias → src/client/shared) —
 // resolved through tsconfig paths here, allowed only inside the client tree.
 const LEGACY_BACKEND = /^(?:@tlaic\/|tlaic[-/]|@grpc\/|grpc[-/]|@connectrpc\/|connectrpc[-/])/;
-const LEGACY_FRONTEND_ALIAS = /^@tlaic\/shared(?:\/|$)/;
+const LEGACY_FRONTEND_ALIAS = /^@keeco\/shared(?:\/|$)/;
 const REMOVED_RUNTIME_PACKAGE = '@keeco/cordis-runtime';
 const CLIENT_ALLOWED_EXTERNAL = new Set(['@linkeedeck/plugin-contracts', '@linkeedeck/plugin-ui']);
 // Browser-safe public contracts: legal for the frontend to consume; the
@@ -120,7 +120,12 @@ const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
 // allowance to that reviewed identity and root export, not arbitrary aliases
 // or the unreviewed subpaths shipped in the same package.
 const CONTRACTS_BROWSER_ALIASES = new Map([['zod-a2ui', 'npm:zod@3.25.76']]);
-const CLIENT_BROWSER_PREFIXES = ['src/client/app/', 'src/client/admin/', 'src/client/shared/'];
+const CLIENT_BROWSER_PREFIXES = [
+  'src/client/app/',
+  'src/client/admin/',
+  'src/client/shared/',
+  'src/client/components/'
+];
 const CLIENT_TEST_NOISE =
   /(?:\/|^)(?:test|tests|testdata|__tests__)(?:\/|$)|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/;
 const GRAPH_TREES = ['apps', 'packages', 'scripts', 'src/client'];
@@ -171,10 +176,8 @@ export async function runBoundaryCheck(rootDir) {
     if (!isSourceFileName(file)) continue;
     if (/^(?:apps|packages|src\/client)\//.test(rel) && !CLIENT_TEST_NOISE.test(rel)) {
       const source = await readFile(file, 'utf8');
-      // WorkItem was formally abandoned on 2026-10-06. The frozen historical
-      // package remains only for migration/regression evidence; production
-      // imports of it are independently forbidden by the graph checks.
-      if (!rel.startsWith('packages/collaboration/')) {
+      // Retired writers may exist only in historical test fixtures.
+      {
         const workWriter =
           /\b(?:INSERT\s+INTO|UPDATE)\s+(?:session_work_items|collaboration_work(?:_receipts)?)\b/i.test(
             source
@@ -377,19 +380,23 @@ export async function runBoundaryCheck(rootDir) {
       const retiredWorkImport =
         spec === '@keeco/collaboration' ||
         spec?.startsWith('@keeco/collaboration/') ||
+        spec === '@keeco/matter' ||
+        spec?.startsWith('@keeco/matter/') ||
+        (spec ?? '').includes('tests/helpers/retired-') ||
         ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
-          relPath(rootDir, resolved.target).startsWith('packages/collaboration/'));
+          ['packages/collaboration/', 'packages/matter/', 'tests/helpers/retired-'].some((prefix) =>
+            relPath(rootDir, resolved.target).startsWith(prefix)
+          ));
       if (
         retiredWorkImport &&
         /^(?:apps|packages|src\/client)\//.test(rel) &&
-        !rel.startsWith('packages/collaboration/') &&
         !CLIENT_TEST_NOISE.test(rel)
       )
         push(
           rel,
           ref.line,
           'retired-work-items',
-          'Production cannot import the retired Collaboration runtime, including its historical WorkItem service.'
+          'Production cannot import retired Collaboration/Matter implementations or their historical test fixtures; use Session or the read-only legacy-history port.'
         );
 
       if (

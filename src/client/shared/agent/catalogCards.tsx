@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check } from 'lucide-react';
 import './catalogCards.css';
 
@@ -61,16 +62,16 @@ export function CatalogCardGrid({
           </>
         );
         return interactive ? (
-          <button
+          <ControlButton
             aria-current={active || undefined}
             aria-pressed={selected}
             className={className}
             key={item.id}
-            type="button"
+            htmlType="button"
             onClick={() => onSelect?.(item)}
           >
             {content}
-          </button>
+          </ControlButton>
         ) : (
           <div aria-label={item.name} className={className} key={item.id} role="listitem">
             {content}

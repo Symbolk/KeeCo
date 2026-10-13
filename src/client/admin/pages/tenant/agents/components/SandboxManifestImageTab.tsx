@@ -1,26 +1,39 @@
-import { Alert, Button, Col, Form, Input, Row, Select, Space, Switch, Typography } from 'antd';
-import { Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
 import type {
   SandboxPackageManifest,
   SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
+import {
+  validatePlatformVersion,
+  validateSemver
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestFormat';
 import {
   composeImageRef,
   parseImageRef,
   validateImageDigest,
   validateImageRepository
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestImage';
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImage';
 import {
   buildProbeReference,
   readManifestImageDigest,
   readManifestImageRepository,
   summarizeInspection
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestImageSuggestions';
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImageSuggestions';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
-  validatePlatformVersion,
-  validateSemver
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestFormat';
+  Alert,
+  Button,
+  Col,
+  Form,
+  FieldActions,
+  Input,
+  Row,
+  Select,
+  Space,
+  Switch,
+  Typography
+} from '@keeco/components/basic';
+import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { SandboxLockedControl } from './SandboxLockedControl';
 import {
   ARCHITECTURE_OPTIONS,
@@ -210,23 +223,27 @@ export function SandboxManifestImageTab({
             label="探测用标签"
             help="摘要为空时用仓库:标签探测；有有效摘要时直接探测当前摘要引用"
           >
-            <Space.Compact block>
-              <Input
-                aria-label="探测用标签"
-                value={probeTag}
-                placeholder="latest"
-                disabled={disabled || inspectionLoading}
-                onChange={(event) => setProbeTag(event.target.value)}
-              />
-              <Button
-                aria-label="探测镜像"
-                disabled={probeDisabled}
-                loading={inspectionLoading}
-                onClick={() => onProbeImage?.(buildProbeReference(repository, digest, probeTag))}
-              >
-                探测镜像
-              </Button>
-            </Space.Compact>
+            <FieldActions
+              field={
+                <Input
+                  aria-label="探测用标签"
+                  value={probeTag}
+                  placeholder="latest"
+                  disabled={disabled || inspectionLoading}
+                  onChange={(event) => setProbeTag(event.target.value)}
+                />
+              }
+              actions={
+                <Button
+                  aria-label="探测镜像"
+                  disabled={probeDisabled}
+                  loading={inspectionLoading}
+                  onClick={() => onProbeImage?.(buildProbeReference(repository, digest, probeTag))}
+                >
+                  探测镜像
+                </Button>
+              }
+            />
           </Form.Item>
         </Col>
         {inspectionError ? (
@@ -504,18 +521,17 @@ export function SandboxManifestImageTab({
                   </Form.Item>
                 </Col>
               </Row>
-              <Button
-                danger
+              <ConfirmActionButton
                 type="link"
                 icon={<Trash2 size={14} />}
                 disabled={disabled || manifest.spec.environments.length <= 1}
-                onClick={() => {
+                onConfirm={() => {
                   const environments = manifest.spec.environments.filter((_, i) => i !== index);
                   onChange(patchSpec(manifest, { environments }));
                 }}
               >
                 删除环境
-              </Button>
+              </ConfirmActionButton>
             </div>
           ))}
           <Button

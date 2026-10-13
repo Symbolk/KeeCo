@@ -1,5 +1,16 @@
-import { Space } from 'antd';
-import { Alert, Button, Dropdown, Input, Modal, Popover, Spin } from 'antd';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import {
+  Alert,
+  App,
+  Button,
+  Dropdown,
+  Input,
+  Modal,
+  Popover,
+  Space,
+  Spin
+} from '@keeco/components/basic';
 import {
   Check,
   ChevronDown,
@@ -10,17 +21,20 @@ import {
   FileSpreadsheet,
   FileText,
   History,
+  ListTree,
   MessageSquarePlus,
   PanelLeft,
-  PanelTop,
-  Presentation,
   Play,
+  Presentation,
   RefreshCw,
   Save,
   Sparkles,
   X
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { FileTabActions } from './FileTabActions';
+import { useFileEditingState } from './FileEditingState';
+import { createClientCorrelationToken } from '../api/idempotency';
 import {
   downloadOfficeAttachment,
   isSourceDocumentFormat,
@@ -34,28 +48,27 @@ import {
   type OfficeReviewScope,
   type OfficeSelection
 } from '../api/office';
-import { createClientCorrelationToken } from '../api/idempotency';
-import { OfficePptEditor } from './OfficePptEditor';
-import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
-import { useOfficeSession, type OfficeSource } from './useOfficeSession';
-import { OfficeTextEditor, OfficeSheetEditor } from './OfficeStructuredEditors';
-import { wordParagraphLabel } from './OfficeWordText';
-import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
-import { OfficeSourceEditor } from './OfficeSourceEditor';
-import {
-  OfficeProposalChanges,
-  officeProposalChangeTarget,
-  officeProposalChanges,
-  sourceProposalPatches
-} from './OfficeProposalChanges';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import './OfficeEditor.css';
-import { OfficeGenerationProgress } from './OfficeGenerationProgress';
-import { OfficeOutlineEditor } from './OfficeOutlineEditor';
 import { officeLatestGenerationPage, officeVisibleSlides } from './officeGeneration';
-import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
-import { OfficeSlideShow } from './OfficeSlideShow';
+import { OfficeGenerationProgress } from './OfficeGenerationProgress';
+import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
+import { OfficeOutlineEditor } from './OfficeOutlineEditor';
+import { OfficePptEditor } from './OfficePptEditor';
+import {
+  OfficeProposalChanges,
+  officeProposalChanges,
+  officeProposalChangeTarget,
+  sourceProposalPatches
+} from './OfficeProposalChanges';
+import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
+import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
+import { OfficeSourceEditor } from './OfficeSourceEditor';
+import { OfficeSheetEditor, OfficeTextEditor } from './OfficeStructuredEditors';
 import './OfficeSuite.css';
+import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
+import { wordParagraphLabel } from '@keeco/components/advanced/OfficeWordText';
+import { useOfficeSession, type OfficeSource } from './useOfficeSession';
 
 const OfficePdfEditor = lazy(() => import('./OfficePdfEditor'));
 
@@ -119,8 +132,8 @@ function OfficePptProposalReview({
       aria-live="polite"
     >
       {!expanded ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="office-ppt-proposal-peek"
           aria-label="核对 AI 修改"
           onClick={() => onExpandedChange(true)}
@@ -141,11 +154,11 @@ function OfficePptProposalReview({
             </small>
           </span>
           <ChevronUp size={14} aria-hidden />
-        </button>
+        </ControlButton>
       ) : (
         <>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="office-ppt-proposal-collapse"
             aria-label="收起 AI 修改核对"
             onClick={() => onExpandedChange(false)}
@@ -154,7 +167,7 @@ function OfficePptProposalReview({
               <Sparkles size={15} />
             </span>
             <ChevronDown size={13} aria-hidden />
-          </button>
+          </ControlButton>
           <span className="office-ppt-proposal-copy">
             <strong>{stale ? '提案已过期' : 'AI 修改待确认'}</strong>
             <small title={dirty ? '先保存或撤销当前修改' : officeProposalSummary(proposal)}>
@@ -218,6 +231,7 @@ function OfficePptProposalReview({
             size="small"
             disabled={locked || dirty}
             loading={busy === 'reject'}
+            danger={stale}
             onClick={onReject}
           >
             {stale ? '移除' : '不采用'}
@@ -266,6 +280,8 @@ interface Props extends OfficeSource {
   onClose: () => void;
   docked?: boolean;
   hideVersionInfo?: boolean;
+  /** A tab host owns the title and close action; null means its toolbar is mounting. */
+  actionsContainer?: HTMLElement | null;
   onSelection?: (selection?: OfficeSelection) => void;
   onRequestAgentEdit?: (
     selection: OfficeSelection,
@@ -302,7 +318,7 @@ interface Props extends OfficeSource {
   externalProposalReview?: boolean;
   onProposalReviewStateChange?: (state?: OfficeProposalReviewState) => void;
   registerProposalReviewActions?: (actions?: OfficeProposalReviewActions) => void;
-  registerCloseGuard?: (guard: (() => boolean) | undefined) => void;
+  registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }
 
 export interface OfficeProposalReviewState {
@@ -331,6 +347,7 @@ export function OfficeDocumentEditor({
   onClose,
   docked,
   hideVersionInfo = false,
+  actionsContainer,
   onSelection,
   onRequestAgentEdit,
   onRequestAgentEdits,
@@ -350,6 +367,8 @@ export function OfficeDocumentEditor({
   registerCloseGuard,
   ...source
 }: Props) {
+  const { modal } = App.useApp();
+  const confirmingRemoval = useRef(false);
   const session = useOfficeSession(source);
   const {
     document,
@@ -362,6 +381,7 @@ export function OfficeDocumentEditor({
     awaitingRefresh,
     sourceRebasePending
   } = session;
+  useFileEditingState(dirty || Boolean(busy) || Boolean(uncertain));
   useEffect(() => {
     if (document?.documentId) onDocumentReady?.(document.documentId);
   }, [document?.documentId, onDocumentReady]);
@@ -371,7 +391,6 @@ export function OfficeDocumentEditor({
   const [slideCursor, setSlideCursor] = useState({ index: 0, id: '' });
   const [zoom, setZoom] = useState(100);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
-  const [toolsVisible, setToolsVisible] = useState(true);
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
   const [presenting, setPresenting] = useState(false);
   const [editingOutline, setEditingOutline] = useState(false);
@@ -781,6 +800,24 @@ export function OfficeDocumentEditor({
       setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
       return false;
     }
+    if (document && proposal.baseVersion !== document.version) {
+      if (confirmingRemoval.current) return false;
+      confirmingRemoval.current = true;
+      try {
+        const confirmed = await Promise.resolve(
+          modal.confirm({
+            title: '移除过期的 AI 建议？',
+            content: '此建议将被标记为不采用，当前文档和批注仍会保留。',
+            okText: '移除建议',
+            cancelText: '取消',
+            okButtonProps: { danger: true }
+          })
+        );
+        if (!confirmed) return false;
+      } finally {
+        confirmingRemoval.current = false;
+      }
+    }
     const decisionScope = document
       ? {
           documentId: document.documentId,
@@ -880,6 +917,170 @@ export function OfficeDocumentEditor({
 
   const Icon = format === 'pptx' ? Presentation : format === 'xlsx' ? FileSpreadsheet : FileText;
   const meta = `${format === 'markdown' ? 'Markdown' : format === 'text' ? '纯文本' : format === 'code' ? '代码' : format.toUpperCase()}${slides.length ? ` · ${slides.length} 页` : inspect?.pageCount ? ` · ${inspect.pageCount} 页` : ''}`;
+  const tabHosted = actionsContainer !== undefined;
+  const editingActions = (
+    <>
+      {!tabHosted && onRequestAgentEdit && target ? (
+        <Button
+          size="small"
+          type="text"
+          className="office-ai-edit-action"
+          icon={<Sparkles size={14} />}
+          aria-label={
+            selection.region
+              ? '引用 PDF 区域'
+              : pdfSourceReference
+                ? '引用 PDF 页面'
+                : '交给 AI 修改'
+          }
+          title={
+            selection.region
+              ? '将框选区域作为只读来源交给 AI'
+              : pdfSourceReference
+                ? '将当前 PDF 页面作为只读来源交给 AI'
+                : selection.elementId
+                  ? '将选中对象交给 AI 修改'
+                  : '将当前页面交给 AI 修改'
+          }
+          disabled={dirty || locked}
+          onClick={() => onRequestAgentEdit(target, targetAnnotations)}
+        />
+      ) : null}
+      {document && format !== 'pdf' && !sourceFormat ? (
+        <OfficeSuiteToolbar
+          compact={tabHosted}
+          session={session}
+          zoom={zoom}
+          presentation={format === 'pptx'}
+          fitWidth={fitWordWidth}
+          onFitWidth={format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined}
+          onZoom={(value) => {
+            setZoom(value);
+            if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
+          }}
+        >
+          {format === 'pptx' && slides.length > 0 ? (
+            <div className="office-slide-view-controls">
+              <ControlButton
+                htmlType="button"
+                aria-label={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                title={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                aria-pressed={thumbnailsVisible}
+                onClick={() => setThumbnailsVisible((value) => !value)}
+              >
+                <PanelLeft size={15} />
+              </ControlButton>
+              <ControlButton
+                htmlType="button"
+                aria-label="上一页幻灯片"
+                title="上一页幻灯片"
+                disabled={index === 0}
+                onClick={() => {
+                  setSlideIndex(index - 1);
+                  setSelection({});
+                }}
+              >
+                <ChevronLeft size={15} />
+              </ControlButton>
+              <span className="office-slide-position" aria-live="polite">
+                {index + 1} / {slides.length}
+              </span>
+              <ControlButton
+                htmlType="button"
+                aria-label="下一页幻灯片"
+                title="下一页幻灯片"
+                disabled={index === slides.length - 1}
+                onClick={() => {
+                  setSlideIndex(index + 1);
+                  setSelection({});
+                }}
+              >
+                <ChevronRight size={15} />
+              </ControlButton>
+            </div>
+          ) : null}
+        </OfficeSuiteToolbar>
+      ) : null}
+      {format === 'pptx' && slides.length ? (
+        <Button
+          size="small"
+          type="text"
+          icon={<Play size={14} />}
+          aria-label="放映"
+          title="放映幻灯片"
+          disabled={locked || dirty}
+          onClick={() => setPresenting(true)}
+        />
+      ) : null}
+      {document &&
+      inspect?.editable !== false &&
+      (tabHosted || dirty || uncertain) &&
+      (!tabHosted || !sourceFormat) ? (
+        <Button
+          size="small"
+          type="text"
+          className="office-save-action"
+          aria-label={uncertain ? '确认保存结果' : '保存'}
+          title={uncertain ? '确认保存结果' : '保存文档'}
+          loading={busy === 'transact'}
+          disabled={conflict || Boolean(busy) || sourceRebasePending || (!dirty && !uncertain)}
+          onClick={() => void (uncertain ? session.retryPending() : session.save())}
+          icon={<Save size={14} />}
+        />
+      ) : null}
+    </>
+  );
+  const fileActions = (
+    <>
+      {tabHosted && document?.generation?.status === 'completed' ? (
+        <Button
+          type="text"
+          size="small"
+          aria-label="编辑生成大纲"
+          title="编辑生成大纲"
+          onClick={() => setEditingOutline(true)}
+          icon={<ListTree size={14} />}
+        />
+      ) : null}
+      {document && !externalProposalReview ? (
+        <Button
+          ref={historyButton}
+          type="text"
+          size="small"
+          aria-label="查看文档版本"
+          title={`查看文档版本 v${document.version}`}
+          aria-expanded={historyVisible}
+          onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
+          icon={<History size={14} />}
+        />
+      ) : null}
+      {document ? (
+        <Button
+          type="text"
+          size="small"
+          aria-label="刷新文档"
+          title="刷新文档"
+          disabled={Boolean(busy) || uncertain}
+          onClick={() => void session.discard().then(() => setRenderRetry((value) => value + 1))}
+          icon={<RefreshCw size={14} />}
+        />
+      ) : null}
+      <Button
+        type="text"
+        size="small"
+        aria-label={`下载 ${document?.name ?? source.name}`}
+        title="下载文档"
+        disabled={locked || loading}
+        loading={busy === 'export'}
+        onClick={() => {
+          if (document) void session.run('export');
+          else if (source.attachmentId)
+            void downloadOfficeAttachment(source.attachmentId, source.name);
+        }}
+        icon={<Download size={15} />}
+      />
+    </>
+  );
   return (
     <section
       className={`office-preview-surface${docked ? ' is-docked' : ' is-inline'} office-document-editor`}
@@ -895,7 +1096,7 @@ export function OfficeDocumentEditor({
           (event.metaKey || event.ctrlKey) &&
           ['z', 'y'].includes(event.key.toLowerCase()) &&
           !(event.target as HTMLElement).closest(
-            'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]'
+            'input, textarea, .monaco-editor, [contenteditable="true"], [contenteditable="plaintext-only"]'
           )
         ) {
           event.preventDefault();
@@ -906,186 +1107,40 @@ export function OfficeDocumentEditor({
         }
       }}
     >
-      <header className="office-preview-head">
-        <span className={`office-preview-badge is-${format}`}>
-          <Icon size={17} aria-hidden />
-        </span>
-        <div className="office-preview-title">
-          <strong title={document?.name ?? source.name}>{document?.name ?? source.name}</strong>
-          <small>
-            {meta}
-            {document && !hideVersionInfo ? ` · v${document.version}` : ''}
-            {dirty ? ' · 未保存' : ''}
-            {awaitingRefresh ? ' · 已保存，待刷新' : ''}
-          </small>
-        </div>
-        <div className="office-preview-actions">
-          {onRequestAgentEdit && target ? (
+      {tabHosted ? (
+        <FileTabActions container={actionsContainer} more={fileActions}>
+          {!sourceFormat ? editingActions : null}
+        </FileTabActions>
+      ) : (
+        <header className="office-preview-head">
+          <span className={`office-preview-badge is-${format}`}>
+            <Icon size={17} aria-hidden />
+          </span>
+          <div className="office-preview-title">
+            <strong title={document?.name ?? source.name}>{document?.name ?? source.name}</strong>
+            <small>
+              {meta}
+              {document && !hideVersionInfo ? ` · v${document.version}` : ''}
+              {dirty ? ' · 未保存' : ''}
+              {awaitingRefresh ? ' · 已保存，待刷新' : ''}
+            </small>
+          </div>
+          <div className="office-preview-actions">
+            {editingActions}
+            {fileActions}
             <Button
-              size="small"
               type="text"
-              className="office-ai-edit-action"
-              icon={<Sparkles size={14} />}
-              aria-label={
-                selection.region
-                  ? '引用 PDF 区域'
-                  : pdfSourceReference
-                    ? '引用 PDF 页面'
-                    : '交给 AI 修改'
-              }
-              title={
-                selection.region
-                  ? '将框选区域作为只读来源交给 AI'
-                  : pdfSourceReference
-                    ? '将当前 PDF 页面作为只读来源交给 AI'
-                    : selection.elementId
-                      ? '将选中对象交给 AI 修改'
-                      : '将当前页面交给 AI 修改'
-              }
-              disabled={dirty || locked}
-              onClick={() => onRequestAgentEdit(target, targetAnnotations)}
-            />
-          ) : null}
-          {document && format !== 'pdf' && !sourceFormat ? (
-            <OfficeSuiteToolbar
-              session={session}
-              zoom={zoom}
-              presentation={format === 'pptx'}
-              fitWidth={fitWordWidth}
-              onFitWidth={
-                format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined
-              }
-              onZoom={(value) => {
-                setZoom(value);
-                if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
+              size="small"
+              aria-label="关闭文档预览"
+              title="关闭文档预览"
+              onClick={async () => {
+                if (await session.canLeave()) onClose();
               }}
-            >
-              {format === 'pptx' && slides.length > 0 ? (
-                <div className="office-slide-view-controls">
-                  <button
-                    type="button"
-                    aria-label={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
-                    title={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
-                    aria-pressed={thumbnailsVisible}
-                    onClick={() => setThumbnailsVisible((value) => !value)}
-                  >
-                    <PanelLeft size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="上一页幻灯片"
-                    title="上一页幻灯片"
-                    disabled={index === 0}
-                    onClick={() => {
-                      setSlideIndex(index - 1);
-                      setSelection({});
-                    }}
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <span className="office-slide-position" aria-live="polite">
-                    {index + 1} / {slides.length}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="下一页幻灯片"
-                    title="下一页幻灯片"
-                    disabled={index === slides.length - 1}
-                    onClick={() => {
-                      setSlideIndex(index + 1);
-                      setSelection({});
-                    }}
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
-                    title={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
-                    aria-pressed={toolsVisible}
-                    onClick={() => setToolsVisible((value) => !value)}
-                  >
-                    <PanelTop size={15} />
-                  </button>
-                </div>
-              ) : null}
-            </OfficeSuiteToolbar>
-          ) : null}
-          {format === 'pptx' && slides.length ? (
-            <Button
-              size="small"
-              type="text"
-              icon={<Play size={14} />}
-              aria-label="放映"
-              title="放映幻灯片"
-              disabled={locked || dirty}
-              onClick={() => setPresenting(true)}
+              icon={<X size={16} />}
             />
-          ) : null}
-          {dirty || uncertain ? (
-            <Button
-              size="small"
-              type="text"
-              className="office-save-action"
-              aria-label={uncertain ? '确认保存结果' : '保存'}
-              title={uncertain ? '确认保存结果' : '保存文档'}
-              loading={busy === 'transact'}
-              disabled={conflict || Boolean(busy) || sourceRebasePending}
-              onClick={() => void (uncertain ? session.retryPending() : session.save())}
-              icon={<Save size={14} />}
-            />
-          ) : null}
-          {document && !externalProposalReview ? (
-            <Button
-              ref={historyButton}
-              type="text"
-              size="small"
-              aria-label="查看文档版本"
-              title={`查看文档版本 v${document.version}`}
-              aria-expanded={historyVisible}
-              onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
-              icon={<History size={14} />}
-            />
-          ) : null}
-          {document ? (
-            <Button
-              type="text"
-              size="small"
-              aria-label="刷新文档"
-              title="刷新文档"
-              disabled={Boolean(busy) || uncertain}
-              onClick={() =>
-                void session.discard().then(() => setRenderRetry((value) => value + 1))
-              }
-              icon={<RefreshCw size={14} />}
-            />
-          ) : null}
-          <Button
-            type="text"
-            size="small"
-            aria-label={`下载 ${document?.name ?? source.name}`}
-            title="下载文档"
-            disabled={locked || loading}
-            loading={busy === 'export'}
-            onClick={() => {
-              if (document) void session.run('export');
-              else if (source.attachmentId)
-                void downloadOfficeAttachment(source.attachmentId, source.name);
-            }}
-            icon={<Download size={15} />}
-          />
-          <Button
-            type="text"
-            size="small"
-            aria-label="关闭文档预览"
-            title="关闭文档预览"
-            onClick={() => {
-              if (session.canLeave()) onClose();
-            }}
-            icon={<X size={16} />}
-          />
-        </div>
-      </header>
+          </div>
+        </header>
+      )}
       {historyVisible && document ? (
         <OfficeDocumentHistory
           document={document}
@@ -1104,7 +1159,7 @@ export function OfficeDocumentEditor({
           onClose={() => setPresenting(false)}
         />
       ) : null}
-      {document?.generation ? (
+      {document?.generation && (!tabHosted || document.generation.status !== 'completed') ? (
         <OfficeGenerationProgress
           generation={document.generation}
           compact
@@ -1129,6 +1184,11 @@ export function OfficeDocumentEditor({
           generation={document.generation}
           onClose={() => setEditingOutline(false)}
         />
+      ) : null}
+      {session.recovered && dirty && !error ? (
+        <p role="status" className="office-upgrade-banner">
+          已恢复未保存草稿
+        </p>
       ) : null}
       {error ? (
         <Alert
@@ -1197,15 +1257,15 @@ export function OfficeDocumentEditor({
                 <div className="office-proposals-summary">
                   <strong>智能体修改提案</strong>
                   <small>{officeProposalSummary(proposal)}</small>
-                  <details>
-                    <summary>查看修改内容</summary>
+                  <Disclosure>
+                    <Disclosure.Summary>查看修改内容</Disclosure.Summary>
                     <OfficeProposalChanges
                       before={inspect}
                       after={proposal.candidate}
                       stale={proposal.baseVersion !== document?.version}
                       onNavigate={(key) => navigateProposalChange(proposal.proposalId, key)}
                     />
-                  </details>
+                  </Disclosure>
                 </div>
                 <div className="office-proposals-actions">
                   {proposal.baseVersion === document?.version ? (
@@ -1220,6 +1280,7 @@ export function OfficeDocumentEditor({
                   <Button
                     size="small"
                     disabled={locked || dirty}
+                    danger={proposal.baseVersion !== document?.version}
                     onClick={() => void rejectProposal(proposal)}
                   >
                     {proposal.baseVersion === document?.version ? '不采用' : '移除'}
@@ -1308,7 +1369,6 @@ export function OfficeDocumentEditor({
               <OfficePptEditor
                 session={session}
                 zoom={zoom / 100}
-                toolsVisible={toolsVisible}
                 slide={slide}
                 svg={svg}
                 label={label}
@@ -1365,7 +1425,7 @@ export function OfficeDocumentEditor({
                           onNavigateChange={(key) =>
                             navigateProposalChange(activeProposal.proposalId, key)
                           }
-                          onConfirm={() => void confirmProposal(activeProposal)}
+                          onConfirm={() => confirmProposal(activeProposal)}
                           onReject={() => void rejectProposal(activeProposal)}
                         />
                       ) : null}
@@ -1390,6 +1450,7 @@ export function OfficeDocumentEditor({
               />
             ) : sourceFormat ? (
               <OfficeSourceEditor
+                actionsContainer={actionsContainer}
                 session={session}
                 proposal={activeProposal}
                 proposalIndex={activeProposalIndex}
@@ -1494,9 +1555,15 @@ export function OfficeDocumentEditor({
               },
               onDelete: (position) => {
                 if (locked || slides.length <= 1) return;
-                if (!window.confirm(`删除第 ${position + 1} 页？可通过撤销恢复。`)) return;
-                void session.run('transact', {
-                  commands: [{ type: 'deleteSlide', slideId: slides[position]!.slideId }]
+                const slideId = slides[position]!.slideId;
+                modal.confirm({
+                  title: `删除第 ${position + 1} 页？`,
+                  content: '可通过撤销恢复。',
+                  okText: '删除',
+                  cancelText: '取消',
+                  okButtonProps: { danger: true },
+                  onOk: () =>
+                    session.run('transact', { commands: [{ type: 'deleteSlide', slideId }] })
                 });
               }
             }}

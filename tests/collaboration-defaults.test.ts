@@ -9,7 +9,7 @@ import {
   CollaborationService,
   InMemoryCollaborationStore,
   InMemoryCollaborationDefaultsStore
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { executionPreferenceProfile } from './fixtures/model-parameters.js';
 
 describe('execution preference intent and default snapshots', () => {

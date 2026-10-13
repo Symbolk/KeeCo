@@ -3,7 +3,7 @@ import {
   type AgentLifecycleService,
   type CandidateConfigurationService
 } from '@keeco/agent-platform';
-import type { BranchPluginBinding, PublishedAgentResolver } from '@keeco/collaboration';
+import type { BranchPluginBinding, PublishedAgentResolver } from './retired-collaboration/index.js';
 
 /**
  * Published-agent resolver for the collaboration fan-out (O04) — the

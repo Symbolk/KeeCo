@@ -8,10 +8,11 @@
  *  - 服务清单 + 元数据：POST /api/{center|tenant}/v1/ops/service-monitor
  *  - 监控指标：直连同源 /prometheus/api/v1/query_range
  */
-import { Alert, Card, Descriptions, Skeleton, Tag } from 'antd';
+import { Alert, Card, Descriptions, Skeleton, Tag } from '@keeco/components/basic';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiQuery, type ObservabilityScope } from '@tlaic/shared/api';
-import { CopyableText, ProPageContainer } from '@tlaic/shared/ui';
+import { apiQuery, type ObservabilityScope } from '@keeco/shared/api';
+import { CopyableText } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { ServiceCharts } from './ServiceCharts';
 import {
   ServiceListPanel,

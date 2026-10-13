@@ -1,3 +1,4 @@
+import { h2hAllows, type H2hService } from '@keeco/h2h';
 import { isCompanionGreetingActor } from '@keeco/session';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
@@ -131,11 +132,24 @@ export function createAgentRunSessionExecutionPort(options: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
+  h2h?: Pick<H2hService, 'isSession'>;
+  autoCompaction?: ReturnType<
+    typeof import('./session-auto-compaction.js').createSessionAutoCompaction
+  >;
   /** Fresh host-owned facts for this conversation; never model-supplied instructions. */
   sessionNotices?: (principal: ExecutionPrincipal, sessionId: string) => Promise<readonly string[]>;
   commands?: {
-    resolve(principal: ExecutionPrincipal, text: string, sessionId?: string): Promise<unknown | null>;
-    accept(principal: ExecutionPrincipal, sessionId: string, source: { inputId: string; inputSeq: number; text: string }, binding: unknown): Promise<string>;
+    resolve(
+      principal: ExecutionPrincipal,
+      text: string,
+      sessionId?: string
+    ): Promise<unknown | null>;
+    accept(
+      principal: ExecutionPrincipal,
+      sessionId: string,
+      source: { inputId: string; inputSeq: number; text: string },
+      binding: unknown
+    ): Promise<string>;
   };
   debugQuota?: DebugRunQuota;
   steer?: SteerDeliveryPort;
@@ -196,7 +210,9 @@ export function createAgentRunSessionExecutionPort(options: {
           workspaceId,
           subject: { kind: 'user', id: ceiling.onBehalfOf.userId },
           source: ceiling.onBehalfOf.source,
-          ...(ceiling.accountAuthentication ? { accountAuthentication: ceiling.accountAuthentication } : {}),
+          ...(ceiling.accountAuthentication
+            ? { accountAuthentication: ceiling.accountAuthentication }
+            : {}),
           delegatedBy: null
         };
       }
@@ -215,7 +231,9 @@ export function createAgentRunSessionExecutionPort(options: {
       workspaceId,
       subject: { kind: 'user', id: actor.id },
       source: 'http-session',
-      ...(ceiling.accountAuthentication ? { accountAuthentication: ceiling.accountAuthentication } : {}),
+      ...(ceiling.accountAuthentication
+        ? { accountAuthentication: ceiling.accountAuthentication }
+        : {}),
       delegatedBy: null
     };
   };
@@ -239,15 +257,24 @@ export function createAgentRunSessionExecutionPort(options: {
       // delegation answer, channel) never widens its own skill pins.
       if (input.actor.type !== 'human' && input.skills?.length)
         return { ok: false, reason: 'service_execution_grant_required' };
-      const principal = principalOf(input.actor);
+      let principal = principalOf(input.actor);
+      const isH2h = !!(input.sessionId && await options.h2h?.isSession(input.sessionId));
+      if (isH2h && (input.agentId || input.agents?.length || input.skills?.length || input.connectors?.length || input.plugins?.length || input.parentRunId || input.runtimeMode || input.documentReferences?.length))
+        return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       let commandBinding: unknown;
       try {
-        commandBinding = input.actor.type === 'human' && options.commands
-          ? await options.commands.resolve(principal, input.prompt, input.sessionId) : null;
+        commandBinding =
+          !isH2h && input.actor.type === 'human' && options.commands
+            ? await options.commands.resolve(principal, input.prompt, input.sessionId)
+            : null;
       } catch (error) {
-        return { ok: false, reason: (error as { code?: string }).code ?? 'session_command_unavailable' };
+        return {
+          ok: false,
+          reason: (error as { code?: string }).code ?? 'session_command_unavailable'
+        };
       }
-      if (commandBinding && input.kind === 'steer') return { ok: false, reason: 'session_command_requires_next_turn' };
+      if (commandBinding && input.kind === 'steer')
+        return { ok: false, reason: 'session_command_requires_next_turn' };
       if (commandBinding && (input.agentId || input.agentDebug || input.agents?.length))
         return { ok: false, reason: 'session_command_requires_default_assistant' };
       let documentReferences: SessionDocumentReference[] = [];
@@ -358,6 +385,14 @@ export function createAgentRunSessionExecutionPort(options: {
           !(await options.runStore.revalidateSessionRun?.(target.id))?.ok
         )
           return { ok: false, reason: 'continuation_not_authorized' };
+        // Continue under the original authenticated account, not the answerer's
+        // credentials. The ledger run above has been revalidated; only recover
+        // an omitted authentication reference, never overwrite a supplied one.
+        if (!principal.accountAuthentication && inherited?.principal.accountAuthentication)
+          principal = {
+            ...principal,
+            accountAuthentication: inherited.principal.accountAuthentication
+          };
       }
       if (
         input.parentRunId &&
@@ -372,14 +407,16 @@ export function createAgentRunSessionExecutionPort(options: {
         if (input.modelId && input.modelId !== inherited.model?.identifier)
           return { ok: false, reason: 'steer_cannot_change_model' };
         for (const selected of input.plugins) {
-          const pinned = inherited.tools.find(
-            (t) => t.plugin?.installationId === selected.installationId
-          );
-          if (
-            !pinned ||
-            pinned.plugin?.installationControlVersion !== selected.controlVersion ||
-            selected.operations.some((op) => !pinned.operations.includes(op))
-          )
+          const composed = inherited.pluginComposition?.find(row =>
+            JSON.stringify(row.selection) === JSON.stringify(selected));
+          if (composed) continue;
+          if ('cordis' in selected && inherited.pluginComposition)
+            return { ok: false, reason: 'steer_cannot_change_plugin_composition' };
+          const pinned = inherited.tools.find((t) => 'cordis' in selected
+            ? t.cordis?.sourceNamespace === selected.cordis.sourceNamespace && t.cordis.packageKey === selected.cordis.packageKey
+            : t.plugin?.installationId === selected.installationId);
+          if (!pinned || ('installationId' in selected && pinned.plugin?.installationControlVersion !== selected.controlVersion) ||
+              selected.operations.some((op) => !('cordis' in selected ? pinned.cordis?.selectionOperations ?? [] : pinned.operations).includes(op)))
             return { ok: false, reason: 'steer_cannot_expand_plugin_authority' };
         }
         for (const selected of input.skills ?? []) {
@@ -409,7 +446,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agents?.length ||
           input.modelId ||
-          input.plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
           input.runtimeMode ||
@@ -499,8 +535,6 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
       }
-      if (agent && input.plugins.length)
-        return { ok: false, reason: 'agent_publication_controls_plugin_selection' };
       if (agent && input.connectors?.length)
         return { ok: false, reason: 'agent_publication_controls_connector_selection' };
       if (agent && input.skills?.length)
@@ -544,11 +578,13 @@ export function createAgentRunSessionExecutionPort(options: {
           prompt: input.prompt,
           ...(isCompanionGreetingActor(input.actor)
             ? { tools: ['session.prompt'] }
+            : isH2h
+              ? { tools: nativeTools.filter(h2hAllows) }
             : inherited && !freshAgent
-            ? { tools: inherited.tools.map((t) => t.capability) }
-            : agent || agentDebug
-              ? {}
-              : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
+              ? { tools: inherited.tools.map((t) => t.capability) }
+              : agent || agentDebug
+                ? {}
+                : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
           ...(input.modelId ? { modelPreference: input.modelId } : {})
         },
         {
@@ -562,6 +598,12 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
+      if (isH2h && (result.binding.agent || result.binding.graph || result.binding.tools.some(t => !h2hAllows(t.capability)))) return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
+      // Fan-out Agents receive the same user-approved session composition,
+      // retaining its pins instead of resolving newer versions mid-task.
+      const inheritedPlugins = freshAgent ? inherited?.tools.filter(tool => tool.sessionPlugin) ?? [] : [];
+      const inheritedCapabilities = new Set(inheritedPlugins.map(tool => tool.capability));
+      const childTools = [...result.binding.tools.filter(tool => !inheritedCapabilities.has(tool.capability)), ...inheritedPlugins];
       return {
         ok: true,
         ...(commandBinding ? { commandBinding } : {}),
@@ -571,7 +613,9 @@ export function createAgentRunSessionExecutionPort(options: {
         executionBinding: input.parentRunId
           ? buildExecutionBinding({
               ...result.binding,
-              tools: result.binding.tools.filter((tool) => tool.capability !== 'session.question')
+              ...(freshAgent && inherited?.pluginComposition
+                ? { pluginComposition: inherited.pluginComposition } : {}),
+              tools: childTools.filter((tool) => tool.capability !== 'session.question')
             })
           : result.binding,
         ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
@@ -594,6 +638,20 @@ export function createAgentRunSessionExecutionPort(options: {
       } catch {
         return { outcome: 'refused', reason: 'invalid_execution_binding' };
       }
+      let executionPrincipal = principalOf(input.actor);
+      const continuationRunId = (
+        input.actor.authorityCeiling as { continuationRunId?: string } | undefined
+      )?.continuationRunId;
+      if (
+        input.actor.type === 'service' &&
+        continuationRunId &&
+        !executionPrincipal.accountAuthentication &&
+        saved.principal.accountAuthentication
+      )
+        executionPrincipal = {
+          ...executionPrincipal,
+          accountAuthentication: saved.principal.accountAuthentication
+        };
       if (input.kind === 'steer') {
         if (input.targetRunId && options.steer) {
           const outcome = await options.steer.deliver({
@@ -702,7 +760,7 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         // A members-visible answer cannot consume owner-only reference data.
-        const built =
+        let built =
           input.runRole === 'child'
             ? { sections: [] }
             : await context.buildSnapshot(scope, session.id, {
@@ -710,20 +768,124 @@ export function createAgentRunSessionExecutionPort(options: {
                 beforeInputSeq: accepted!.inputSeq,
                 planRunIds
               });
+        if (
+          'digest' in built &&
+          options.autoCompaction &&
+          saved.model &&
+          input.runRole !== 'child' &&
+          input.actor.type === 'human' &&
+          position.audience === 'owner' &&
+          position.historyFromInputSeq <= 1
+        ) {
+          const sourceDigest = built.digest;
+          const validate = async () => {
+            const fresh = await options.session!.store.getSession(scope, session.id);
+            const members = await options.session!.store.listMemberships(scope, session.id);
+            const current =
+              fresh && readingPositionOf(fresh, members, 'human', principal.subject.id);
+            if (
+              !fresh ||
+              fresh.lifecycle !== 'open' ||
+              fresh.dispatchPaused ||
+              fresh.stopEpoch !== input.stopEpoch ||
+              current?.audience !== 'owner' ||
+              current.historyFromInputSeq > 1
+            )
+              throw new Error('session_auto_compaction_unauthorized');
+            const freshInput = await options.session!.admission.getInput(
+              scope,
+              session.id,
+              input.inputId
+            );
+            if (
+              !freshInput ||
+              ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(freshInput.status)
+            )
+              throw new Error('session_auto_compaction_input_unavailable');
+            const freshSnapshot = await context.buildSnapshot(scope, session.id, {
+              position: { ...current, audience: 'members' },
+              beforeInputSeq: accepted!.inputSeq,
+              planRunIds
+            });
+            if (freshSnapshot.digest !== sourceDigest)
+              throw new Error('session_auto_compaction_source_changed');
+          };
+          let summary;
+          try {
+            summary = await options.autoCompaction({
+              snapshot: built,
+              principal,
+              model: saved.model,
+              prompt: input.prompt,
+              sessionId: session.id,
+              validate,
+              persist: async (result) => {
+                await context.compactAutomatically(scope, session.id, {
+                  ...result,
+                  sourceDigest,
+                  beforeInputSeq: accepted!.inputSeq,
+                  planRunIds,
+                  actor: { type: 'human', id: principal.subject.id },
+                  now: new Date()
+                });
+              }
+            });
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              error.message === 'session_auto_compaction_source_changed'
+            )
+              return { outcome: 'deferred', reason: 'session_auto_compaction_source_changed' };
+            return { outcome: 'refused', reason: '会话自动压缩未完成，原始历史已保留，请重试。' };
+          }
+          if (summary && 'pending' in summary)
+            return { outcome: 'deferred', reason: 'session_auto_compaction_pending' };
+          if (summary) {
+            built = await context.buildSnapshot(scope, session.id, {
+              position: { ...position, audience: 'members' },
+              beforeInputSeq: accepted!.inputSeq,
+              planRunIds
+            });
+          }
+        }
         const sections = [...built.sections];
-        const commandBinding = (accepted?.authorityCeiling as { commandBinding?: unknown } | undefined)?.commandBinding;
+        const commandBinding = (
+          accepted?.authorityCeiling as { commandBinding?: unknown } | undefined
+        )?.commandBinding;
         if (commandBinding && accepted?.actorType === 'human' && input.runRole !== 'child') {
-          if (!options.commands || principal.subject.kind !== 'user' || accepted.actorId !== principal.subject.id)
+          if (
+            !options.commands ||
+            principal.subject.kind !== 'user' ||
+            accepted.actorId !== principal.subject.id
+          )
             return { outcome: 'refused', reason: 'session_command_authority_unavailable' };
-          const text = await options.commands.accept(principal, session.id,
-            { inputId: accepted.id, inputSeq: accepted.inputSeq, text: input.prompt }, commandBinding);
-          sections.push({ role: 'notice', text, inputId: accepted.id, sourceItemId: null,
-            runId: null, adoptedByRequest: null, seq: 0 });
+          const text = await options.commands.accept(
+            principal,
+            session.id,
+            { inputId: accepted.id, inputSeq: accepted.inputSeq, text: input.prompt },
+            commandBinding
+          );
+          sections.push({
+            role: 'notice',
+            text,
+            inputId: accepted.id,
+            sourceItemId: null,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0
+          });
         }
         if (input.runRole !== 'child' && options.sessionNotices) {
           for (const text of await options.sessionNotices(principal, session.id))
-            sections.push({ role: 'notice', text, inputId: null, sourceItemId: null,
-              runId: null, adoptedByRequest: null, seq: 0 });
+            sections.push({
+              role: 'notice',
+              text,
+              inputId: null,
+              sourceItemId: null,
+              runId: null,
+              adoptedByRequest: null,
+              seq: 0
+            });
         }
         if (input.runRole === 'child')
           sections.push({
@@ -999,7 +1161,7 @@ export function createAgentRunSessionExecutionPort(options: {
             )?.executionOptions ?? { approvalMode: 'on_demand' as const })
           },
           {
-            principal: principalOf(input.actor),
+            principal: executionPrincipal,
             existingBinding: saved,
             ...(saved.agentDebug ? { agentDebug: saved.agentDebug } : {}),
             ...(saved.agent

@@ -1,4 +1,5 @@
-import type { CollaborationRunView, PluginCombinationView } from '@tlaic/shared/api';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import type { CollaborationRunView, PluginCombinationView } from '@keeco/shared/api';
 import { useState } from 'react';
 import { CollaborationPluginPanel } from './CollaborationPluginModal';
 import { PluginCombinationPanel, type PluginCombinationAgent } from './PluginCombinationModal';
@@ -25,22 +26,22 @@ export function CollaborationPluginWorkspace({
       {run ? (
         <div className="collaboration-plugin-context">
           <div className="tm-option-switch" role="tablist" aria-label="插件使用范围">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               role="tab"
               aria-selected={runtime}
               onClick={() => setNextForRun(undefined)}
             >
               本轮执行
-            </button>
-            <button
-              type="button"
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
               role="tab"
               aria-selected={!runtime}
               onClick={() => setNextForRun(run.runId)}
             >
               下一轮搭配
-            </button>
+            </ControlButton>
           </div>
           <p>{runtime ? '能力与调用记录对应本轮任务。' : '为下一次提交搭配工具与能力。'}</p>
         </div>

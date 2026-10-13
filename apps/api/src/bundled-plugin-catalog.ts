@@ -5,6 +5,8 @@ import type { LockedProfile } from '@keeco/plugins';
  * informational: installation and rollback remain owned by application
  * composition, so a tenant cannot unload identity, budgets or the run loop. */
 export interface BundledPluginDocument {
+  /** Runtime adapter metadata from the mounted plugin, not marketplace state. */
+  sessionModule?: import('@keeco/plugins').SessionPluginDescription;
   schemaVersion: 'tlaic.plugin.display/v1';
   product: {
     sourceNamespace: 'bundled';
@@ -40,6 +42,10 @@ export interface BundledPluginDocument {
 }
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  ['creator-registry', '创建流程注册', '登记创建处理器，连接会话需求、草稿和发布流程。', ['创建', '运行']],
+  ['optimization-registry', '优化流程注册', '协调优化处理器、候选评测和采用流程。', ['优化', '运行']],
+  ['automation-creator', '自动任务创建', '在会话中准备自动任务草稿，确认后发布。', ['自动化', '创建']],
+  ['sandbox', '代码执行环境', '为获准的调试和执行提供隔离文件与命令环境。', ['执行', '代码']],
   [
     'agent-creator',
     'Agent Creator · 创建智能体',
@@ -127,7 +133,12 @@ const keyByEntryId: Readonly<Record<string, string>> = {
 
 /** Every row comes from the running Loader profile; metadata cannot invent installation state. */
 export function bundledPluginCatalog(
-  rows: readonly { id: string; name: string; active: boolean }[],
+  rows: readonly {
+    id: string;
+    name: string;
+    active: boolean;
+    session?: import('@keeco/plugins').SessionPluginDescription | undefined;
+  }[],
   unavailableKeys: ReadonlySet<string> = new Set(),
   published: { profile: LockedProfile; createdAt: string; ready: boolean } | null = null
 ): BundledPluginDocument[] {
@@ -149,6 +160,7 @@ export function bundledPluginCatalog(
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];
     return {
+      ...(row.session ? { sessionModule: row.session } : {}),
       schemaVersion: 'tlaic.plugin.display/v1',
       product: {
         sourceNamespace: 'bundled',

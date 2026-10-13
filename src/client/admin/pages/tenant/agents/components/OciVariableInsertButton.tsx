@@ -1,4 +1,5 @@
-import { displayPlaceholder } from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { displayPlaceholder } from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 
 export function OciVariableInsertButton({
   token,
@@ -13,8 +14,8 @@ export function OciVariableInsertButton({
 }) {
   const action = available ? `复制并插入 ${token}` : `复制 ${token}`;
   return (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className={
         disabled ? 'oci-config-variable-insert' : 'oci-config-variable-insert is-actionable'
       }
@@ -24,6 +25,6 @@ export function OciVariableInsertButton({
       onClick={() => onPick?.(token)}
     >
       <code>{displayPlaceholder(token)}</code>
-    </button>
+    </ControlButton>
   );
 }

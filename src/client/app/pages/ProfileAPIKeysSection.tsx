@@ -1,19 +1,30 @@
-import { Alert, App, Button, Form, Input, Modal, Popconfirm, Radio, Tag } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
+import { copyTextToClipboard as copyText } from '@keeco/components/basic';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Radio,
+  Tag
+} from '@keeco/components/basic';
+import type { ColumnsType } from '@keeco/components/basic/types';
 import { Copy, KeyRound, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   type CreateGatewayAPIKeyRequest,
   type GatewayAPIKeyPurpose,
   type GatewayAPIKeyView
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useCreateGatewayAPIKey,
   useDeleteGatewayAPIKey,
   useGatewayAPIKeys
-} from '@tlaic/shared/hooks';
-import { DataTable } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { DataTable } from '@keeco/components/advanced';
 import { maskSensitiveKey } from '../components/sensitiveKey';
 
 interface CreatedGatewayKeySecret {
@@ -45,15 +56,6 @@ const PURPOSE_OPTIONS: Array<{
 
 function purposeLabel(purpose: GatewayAPIKeyPurpose): string {
   return PURPOSE_OPTIONS.find((item) => item.value === purpose)?.label ?? purpose;
-}
-
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export default function ProfileAPIKeysSection() {
@@ -113,6 +115,7 @@ export default function ProfileAPIKeysSection() {
       void message.success('API Key 已删除');
     } catch (err) {
       void message.error((err as Error).message || 'API Key 删除失败');
+      throw err;
     }
   }
 
@@ -164,7 +167,7 @@ export default function ProfileAPIKeysSection() {
           okText="确认删除"
           cancelText="取消"
           okType="danger"
-          onConfirm={() => void handleDelete(record.id)}
+          onConfirm={() => handleDelete(record.id)}
         >
           <Button danger loading={deleteAPIKey.isPending && deleteAPIKey.variables === record.id}>
             删除
@@ -236,6 +239,7 @@ export default function ProfileAPIKeysSection() {
                 aria-label="新创建的 API Key"
               />
               <Button
+                type="text"
                 icon={<Copy size={14} />}
                 onClick={() => void copySecret(createdSecret.token)}
               >

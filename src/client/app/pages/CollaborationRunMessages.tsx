@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   AtSign,
   ChevronRight,
@@ -8,14 +10,14 @@ import {
   ThumbsUp
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import type { CollaborationRunStepView, CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunStepView, CollaborationRunView } from '@keeco/shared/api';
 import {
   AgentMessageContent,
   messageContainsAskHumanHelp,
   parseAskHumanHelpReply,
   stripSuggestions
-} from '@tlaic/shared/agent';
-import { ComposerTaggedContent, extractComposerTaggedPrompt } from '@tlaic/shared/ui';
+} from '@keeco/shared/agent';
+import { ComposerTaggedContent, extractComposerTaggedPrompt } from '@keeco/components/advanced';
 import type { ComposerMessageReference } from './agentComposerContext';
 import {
   collaborationMessageTimeline,
@@ -342,42 +344,42 @@ export function CollaborationRunMessages({
   const actions = (reference?: ComposerMessageReference) =>
     reference && (onCopy || onToggleReference) ? (
       <div className="agent-home-reply-actions" aria-label="回复操作">
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           aria-label="赞同回复"
           aria-pressed={replyFeedback[reference.id] === 'up'}
           className={replyFeedback[reference.id] === 'up' ? 'is-selected' : undefined}
           onClick={() => toggleReplyFeedback(reference.id, 'up')}
         >
           <ThumbsUp size={15} aria-hidden />
-        </button>
-        <button
-          type="button"
+        </ControlButton>
+        <ControlButton
+          htmlType="button"
           aria-label="不赞同回复"
           aria-pressed={replyFeedback[reference.id] === 'down'}
           className={replyFeedback[reference.id] === 'down' ? 'is-selected' : undefined}
           onClick={() => toggleReplyFeedback(reference.id, 'down')}
         >
           <ThumbsDown size={15} aria-hidden />
-        </button>
+        </ControlButton>
         {onCopy ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             aria-label="复制回复"
             onClick={() => void onCopy(reference.content)}
           >
             <Copy size={15} aria-hidden />
-          </button>
+          </ControlButton>
         ) : null}
         {onToggleReference ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             aria-label={selectedReferenceIds.includes(reference.id) ? '取消引用消息' : '引用消息'}
             aria-pressed={selectedReferenceIds.includes(reference.id)}
             onClick={() => onToggleReference(reference)}
           >
             <AtSign size={15} aria-hidden />
-          </button>
+          </ControlButton>
         ) : null}
       </div>
     ) : null;
@@ -400,10 +402,10 @@ export function CollaborationRunMessages({
         {lifecycleStatus}
         <div id={collaborationProcessAnchor(run.runId)}>
           {completedWaitHasReply ? (
-            <details>
-              <summary>等待记录</summary>
+            <Disclosure>
+              <Disclosure.Summary>等待记录</Disclosure.Summary>
               <CollaborationEventWaitTrace run={run} />
-            </details>
+            </Disclosure>
           ) : null}
         </div>
         {workingSteps.length > 1 ? (
@@ -412,8 +414,8 @@ export function CollaborationRunMessages({
               {workingSteps.length} 位智能体并行处理
             </span>
             {workingSteps.map((step) => (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 key={step.id}
                 aria-label={`查看${step.agentName || '智能体'}的进展`}
                 onClick={() =>
@@ -424,7 +426,7 @@ export function CollaborationRunMessages({
               >
                 <span aria-hidden className="collaboration-parallel-dot" />
                 {step.agentName || '智能体'}
-              </button>
+              </ControlButton>
             ))}
           </div>
         ) : null}
@@ -542,8 +544,8 @@ export function CollaborationRunMessages({
               {revisedPublishedProse || active || content ? (
                 <div className={active ? 'collaboration-live-prose' : undefined}>
                   {revisedPublishedProse ? (
-                    <details className="collaboration-answer-process" aria-label="处理过程">
-                      <summary aria-label="处理过程">
+                    <Disclosure className="collaboration-answer-process" aria-label="处理过程">
+                      <Disclosure.Summary aria-label="处理过程">
                         <span>处理过程</span>
                         <span className="collaboration-answer-process-preview" aria-hidden>
                           ·{' '}
@@ -558,7 +560,7 @@ export function CollaborationRunMessages({
                           aria-hidden
                           className="collaboration-answer-process-chevron"
                         />
-                      </summary>
+                      </Disclosure.Summary>
                       <div className="collaboration-answer-process-body">
                         <Reply
                           content={prose}
@@ -568,7 +570,7 @@ export function CollaborationRunMessages({
                           onSuggestionSelect={onSuggestionSelect}
                         />
                       </div>
-                    </details>
+                    </Disclosure>
                   ) : null}
                   {active ? <AuthorRunningStatus name={step?.agentName || HOST_NAME} /> : null}
                   {content ? (

@@ -1,6 +1,8 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '@tlaic/shared/auth';
-import { ApiError } from '@tlaic/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { ApiError } from '@keeco/shared/api';
 import {
   controlSessionGoal,
   createSessionDraft,
@@ -201,24 +203,36 @@ export default function GoalPane({
           {canWrite && ['active', 'paused'].includes(goal.status) ? (
             <div className="sess-header-actions">
               {goal.status === 'active' ? (
-                <button type="button" disabled={busy} onClick={() => void control(goal, 'paused')}>
+                <ControlButton
+                  htmlType="button"
+                  disabled={busy}
+                  onClick={() => void control(goal, 'paused')}
+                >
                   暂停
-                </button>
+                </ControlButton>
               ) : (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   disabled={busy || paused || goal.authorization?.principalId !== user?.id}
                   onClick={() => void control(goal, 'active')}
                 >
                   继续
-                </button>
+                </ControlButton>
               )}
-              <button type="button" disabled={busy} onClick={() => void control(goal, 'complete')}>
+              <ControlButton
+                htmlType="button"
+                disabled={busy}
+                onClick={() => void control(goal, 'complete')}
+              >
                 完成目标
-              </button>
-              <button type="button" disabled={busy} onClick={() => void control(goal, 'stopped')}>
+              </ControlButton>
+              <ControlButton
+                htmlType="button"
+                disabled={busy}
+                onClick={() => void control(goal, 'stopped')}
+              >
                 停止目标
-              </button>
+              </ControlButton>
             </div>
           ) : null}
         </article>
@@ -232,7 +246,7 @@ export default function GoalPane({
         >
           <label>
             目标内容
-            <input
+            <TextInput
               value={objective}
               maxLength={20_000}
               disabled={busy || Boolean(pending.current)}
@@ -241,7 +255,7 @@ export default function GoalPane({
           </label>
           <label>
             最多续行次数
-            <input
+            <TextInput
               type="number"
               min={1}
               max={1000}
@@ -252,7 +266,7 @@ export default function GoalPane({
           </label>
           <label>
             间隔（分钟）
-            <input
+            <TextInput
               type="number"
               min={1}
               max={1440}
@@ -261,19 +275,19 @@ export default function GoalPane({
               onChange={(event) => setIntervalMinutes(Number(event.target.value))}
             />
           </label>
-          <button type="submit" disabled={busy || paused || !objective.trim()}>
+          <ControlButton htmlType="submit" disabled={busy || paused || !objective.trim()}>
             {pending.current ? '重试原配置' : '开启目标'}
-          </button>
+          </ControlButton>
         </form>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         disabled={busy}
         onClick={() => void reload().catch(() => setError('无法刷新目标状态。'))}
       >
         刷新状态
-      </button>
+      </ControlButton>
     </section>
   );
 }

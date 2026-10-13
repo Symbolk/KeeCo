@@ -1,5 +1,5 @@
-import type { MatterDocumentView, MatterState, MatterView } from '@tlaic/shared/api';
-import { isImageComposerAttachment } from '@tlaic/shared/ui';
+import type { MatterDocumentView, MatterState, MatterView } from '@keeco/shared/api';
+import { isImageComposerAttachment } from '@keeco/components/advanced';
 import { artifactFileIconKind, isManagedArtifact } from './collaborationArtifactModel';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import type { VisibleCollaborator } from './collaborationSideRail';

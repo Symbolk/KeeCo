@@ -1,4 +1,6 @@
-import { App, Alert, Button, Card, Skeleton, Typography } from 'antd';
+import { copyTextToClipboard as copyText } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
 import {
   BookOpen,
   Bot,
@@ -14,10 +16,10 @@ import {
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useEffect, useMemo, useState } from 'react';
-import { type AuthorizedModel, type CostByCurrency, type UsageBreakdown } from '@tlaic/shared/api';
-import { resolveCodingAgentLogo, useBranding, type BrandLogoRecord } from '@tlaic/shared/branding';
-import { formatCostByCurrency, formatTokens, isNativeChannelReady } from '@tlaic/shared/domain';
-import { useSelfModels, useSelfUsage } from '@tlaic/shared/hooks';
+import { type AuthorizedModel, type CostByCurrency, type UsageBreakdown } from '@keeco/shared/api';
+import { resolveCodingAgentLogo, useBranding, type BrandLogoRecord } from '@keeco/shared/branding';
+import { formatCostByCurrency, formatTokens, isNativeChannelReady } from '@keeco/shared/domain';
+import { useSelfModels, useSelfUsage } from '@keeco/shared/hooks';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
@@ -361,13 +363,13 @@ function CodingAgentRailButton({
   variant?: 'default' | 'child';
 }) {
   return (
-    <button
+    <ControlButton
       aria-label={title}
       className={`maas-rail-item${variant === 'child' ? ' maas-rail-item-child' : ''}${
         active ? ' maas-rail-item-active' : ''
       }`}
       title={title}
-      type="button"
+      htmlType="button"
       onClick={onClick}
     >
       <span className="maas-rail-icon">
@@ -378,7 +380,7 @@ function CodingAgentRailButton({
         )}
       </span>
       <span className="maas-rail-label">{title}</span>
-    </button>
+    </ControlButton>
   );
 }
 
@@ -572,6 +574,7 @@ function CodingToolDocument({
         <div className="coding-agent-doc-toolbar">
           <span>完整教程</span>
           <Button
+            type="text"
             className="maas-api-copy-button"
             icon={<Copy size={14} />}
             onClick={() => void copySnippet()}
@@ -939,28 +942,4 @@ body.messages[0].role: user`;
 
 function sanitizeSnippetBrandName(brandName: string) {
   return brandName.trim().replace(/[\r\n\t]+/g, ' ');
-}
-
-async function copyText(text: string) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to textarea copy.
-    }
-  }
-
-  if (typeof document === 'undefined') return false;
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.left = '-9999px';
-  textarea.style.top = '0';
-  document.body.appendChild(textarea);
-  textarea.select();
-  const ok = document.execCommand('copy');
-  document.body.removeChild(textarea);
-  return ok;
 }

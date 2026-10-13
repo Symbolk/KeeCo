@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../skills"
@@ -48,6 +50,12 @@
     },
     {
       "path": "../cordis-plugin-loader"
+    },
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../plugin-platform"
     }
   ]
 }

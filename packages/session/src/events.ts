@@ -405,7 +405,11 @@ export class SessionPreviewHub {
 
   /** Publish one frame; duplicate frame identities are dropped. */
   publish(frame: SessionPreviewFrame): void {
+    // Publishers are internal too: schema validation at HTTP is insufficient.
+    if (Buffer.byteLength(JSON.stringify(frame)) > 16 * 1024) return;
     const sessionKey = frame.sessionId;
+    if (!this.frames.has(sessionKey) && this.frames.size >= 128)
+      this.clear(this.frames.keys().next().value!);
     let buffer = this.frames.get(sessionKey);
     let seen = this.keys.get(sessionKey);
     if (buffer === undefined || seen === undefined) {
@@ -418,8 +422,8 @@ export class SessionPreviewHub {
     if (seen.has(key)) return;
     seen.add(key);
     buffer.push(frame);
-    if (buffer.length > MAX_FRAMES_PER_SESSION) {
-      const dropped = buffer.splice(0, buffer.length - MAX_FRAMES_PER_SESSION);
+    if (buffer.length > Math.min(MAX_FRAMES_PER_SESSION, 32)) {
+      const dropped = buffer.splice(0, buffer.length - Math.min(MAX_FRAMES_PER_SESSION, 32));
       for (const item of dropped) seen.delete(frameKey(item));
     }
     const listeners = this.subscribers.get(sessionKey);
@@ -440,6 +444,10 @@ export class SessionPreviewHub {
     listeners.add(listener);
     return () => {
       listeners?.delete(listener);
+      if (listeners?.size === 0) {
+        this.subscribers.delete(sessionId);
+        this.clear(sessionId);
+      }
     };
   }
 

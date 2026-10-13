@@ -1,10 +1,9 @@
-import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
-import { App, Button, Menu } from 'antd';
+import { App, Button, Menu, Button as TextButton } from '@keeco/components/basic';
 import { ArrowLeft, PanelLeft, Plus } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AppSearch, AppSearchButton } from './AppSearch';
+import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { useAppFrame } from './AppFrame';
 import {
   appNavItems,
@@ -14,8 +13,9 @@ import {
   settingsReturnPath,
   type AppRootNavItem
 } from './appNav';
-import { CollaborationDefaultsSettings } from './CollaborationDefaultsSettings';
+import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
+import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
 
 export function AppSidebar({
   collapsed,
@@ -97,18 +97,20 @@ export function AppSidebar({
         {!embedded || mobileOpen ? (
           <div className="app-app-sidebar-settings-toolbar">
             {!embedded && (
-              <button
-                type="button"
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
                 className="app-app-sidebar-back"
                 onClick={() => {
                   const state = location.state as { from?: unknown } | null;
                   navigate(settingsReturnPath(state?.from));
                   onNavigate?.();
                 }}
+                type="text"
               >
                 <ArrowLeft size={16} aria-hidden />
                 <span>{t('settings.common.backToApp', { defaultValue: '返回应用' })}</span>
-              </button>
+              </TextButton>
             )}
             {mobileOpen ? (
               <Button
@@ -238,7 +240,7 @@ export function AppSidebar({
       {!embedded && (
         <div className="app-app-sidebar-footer">
           {account}
-          <CollaborationDefaultsSettings collapsed={collapsed} onNavigate={onNavigate} />
+          <UserTaskDefaultsSettings collapsed={collapsed} onNavigate={onNavigate} />
         </div>
       )}
       <AppSearch

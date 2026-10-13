@@ -1,6 +1,6 @@
-import { Card, Col, Empty, Pagination, Row, theme } from 'antd';
+import { Card, Col, Empty, Pagination, Row, theme } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
-import type { UsageSummary } from '@tlaic/shared/api';
+import type { UsageSummary } from '@keeco/shared/api';
 import {
   activityHeatLevel,
   activityHeatRatio,
@@ -64,7 +64,7 @@ export function ActiveUsersInsightPanel({
       variant="borderless"
       title={`${periodLabel}活跃用户`}
       extra={<span className="analysis-card-extra-hint">{grainLabel}去重</span>}
-      styles={{ body: { padding: loading ? 24 : 0 } }}
+      bodySpacing={loading ? 'standard' : 'none'}
       style={{ marginTop: 24 }}
     >
       <Row>

@@ -7,7 +7,12 @@ import {
   callPresentationRole,
   officeArtifactReceipt
 } from './callPresentation';
-import { previewText, timelineEntries, type SessionViewState } from './sessionReducer';
+import {
+  previewText,
+  settlementAnswer,
+  timelineEntries,
+  type SessionViewState
+} from './sessionReducer';
 import type { SessionItemView } from './types';
 import { isOlderArtifactVersion } from './artifactPayload';
 export type TimelineEntry = ReturnType<typeof timelineEntries>[number];
@@ -60,6 +65,30 @@ export interface TurnEntry {
   runIds?: string[];
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
+
+/** Attribution comes from this run's server-verified binding, never @ text or
+ * the agent currently selected for a future message. */
+export function turnAgentProfile(
+  turn: TurnEntry,
+  items: readonly SessionItemView[]
+): { name: string } | undefined {
+  const answerRun =
+    turn.answer?.kind === 'item' ? record(turn.answer.item.payload)?.runId : undefined;
+  const runId = typeof answerRun === 'string' ? answerRun : turn.runIds?.at(-1);
+  if (!runId) return undefined;
+  for (const item of items) {
+    const payload = record(item.payload);
+    if (payload?.runId !== runId) continue;
+    const profile = record(payload.agentProfile);
+    if (
+      typeof profile?.agentId === 'string' &&
+      typeof profile.name === 'string' &&
+      profile.name.trim()
+    )
+      return { name: profile.name };
+  }
+  return undefined;
+}
 
 export function durationLabel(start: number, end: number): string | undefined {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
@@ -270,13 +299,31 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         !(entry.kind === 'item' && entry.item.kind === 'artifact_version')
     );
     const last = flow.findLast(substantive);
+    // A repeated settlement is removed by orderedItems. Later control/tool
+    // receipts must not bury the message that the settled run confirmed as
+    // its final answer. Match the authoritative text and the same run only.
+    const lastRunId = last && runOf(last);
+    const finalSettlement = lastRunId ? settlementOf(lastRunId) : undefined;
+    const confirmedText =
+      record(finalSettlement?.payload)?.status === 'succeeded'
+        ? settlementAnswer(finalSettlement?.payload)
+        : '';
+    const confirmedAnswer = confirmedText
+      ? flow.findLast(
+          (entry) =>
+            entry.kind === 'item' &&
+            entry.item.kind === 'agent_message' &&
+            runOf(entry) === lastRunId &&
+            settlementAnswer(entry.item.payload) === confirmedText
+        )
+      : undefined;
     // A call still being written is a step: text before it is not the answer.
     const answer =
       last &&
       ((last.kind === 'preview' && !isDraft(last)) ||
         (last.kind === 'item' && last.item.kind === 'agent_message'))
         ? last
-        : undefined;
+        : confirmedAnswer;
     const allSteps = answer ? flow.filter((entry) => entry !== answer) : flow;
     const calls = allSteps.flatMap((e) =>
       e.kind === 'item' && e.item.kind === 'call' && callPresentationRole(e.item.payload) === 'call'

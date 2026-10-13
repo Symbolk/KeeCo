@@ -27,13 +27,14 @@ function context(roles: string[], tenantId = 'tenant-0001') {
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(46);
+    expect(countRegistryPages()).toBe(47);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
       'billing',
       'model-access',
-      'api-keys'
+      'api-keys',
+      'devices'
     ]);
     expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
       'memory'

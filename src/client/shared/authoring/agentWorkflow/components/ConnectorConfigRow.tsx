@@ -1,10 +1,20 @@
-import { useAuth } from '@tlaic/shared/auth';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Checkbox, Drawer, Empty, Input, Select, Space, Typography } from 'antd';
+import {
+  Button,
+  Checkbox,
+  Drawer,
+  Empty,
+  Input,
+  Select,
+  Space,
+  Typography
+} from '@keeco/components/basic';
 import { Compass, X } from 'lucide-react';
-import { apiCommand, apiGet } from '@tlaic/shared/api';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+import { apiCommand, apiGet } from '@keeco/shared/api';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 
 interface Account {
   authorizationId: string;
@@ -101,12 +111,14 @@ export function ConnectorConfigRow({
               {account && account.status !== 'active' ? (
                 <Typography.Text type="danger">授权已失效，请重新选择</Typography.Text>
               ) : null}
-              <Button
+              <ConfirmActionButton
                 type="text"
                 disabled={disabled}
                 aria-label={`移除连接器 ${binding.connectorId}`}
                 icon={<X size={14} />}
-                onClick={() =>
+                confirmTitle="从当前配置移除连接器？"
+                confirmContent="后续任务将不再使用此连接器，外部账号授权仍保留。"
+                onConfirm={() =>
                   update(bindings.filter((item) => item.connectorId !== binding.connectorId))
                 }
               />
@@ -120,7 +132,7 @@ export function ConnectorConfigRow({
       <Button type="text" disabled={disabled} onClick={() => setOpen(true)}>
         选择连接器
       </Button>
-      <Drawer title="连接器账号" open={open} onClose={close} width={480}>
+      <Drawer title="连接器账号" open={open} onClose={close} overlaySize="compact">
         {accounts.isLoading || catalog.isLoading ? <p role="status">正在读取账号…</p> : null}
         {accounts.error || catalog.error ? (
           <p role="alert">

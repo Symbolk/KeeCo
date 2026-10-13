@@ -651,12 +651,47 @@ describePg('queued input edits', () => {
 });
 
 describePg('atomic debug admission capacity (PostgreSQL)', () => {
+  it('bounds a user queue across sessions, allows other users and preserves retry receipts', async () => {
+    const c = await ctx();
+    const inputs = await Promise.all(
+      Array.from({ length: 40 }, async () => acceptInput(await newToken(c)))
+    );
+    const outcomes = await Promise.all(inputs.map((input) => c.admission.accept(input)));
+    expect(outcomes.filter((row) => row.outcome === 'accepted')).toHaveLength(32);
+    expect(outcomes.filter((row) => row.outcome === 'queue_capacity_exceeded')).toHaveLength(8);
+    const index = outcomes.findIndex((row) => row.outcome === 'accepted'),
+      winner = outcomes[index]!;
+    expect((await c.admission.accept(inputs[index]!)).outcome).toBe('replay');
+    const secondActor = { ...actor, id: newEntityId() };
+    const draft = await c.admission.createDraft(TENANT, secondActor.id, 60_000, new Date());
+    expect(
+      (await c.admission.accept(acceptInput(draft.submissionToken, { actor: secondActor }))).outcome
+    ).toBe('accepted');
+    if (winner.outcome !== 'accepted') throw new Error('missing winner');
+    await c.admission.markInputEvidence(
+      scope,
+      winner.sessionId,
+      winner.inputId,
+      'rejected',
+      {},
+      new Date()
+    );
+    const retry = inputs[outcomes.findIndex((row) => row.outcome === 'queue_capacity_exceeded')]!;
+    expect((await c.admission.accept(retry)).outcome).toBe('accepted');
+  });
   it('serializes concurrent tabs before run creation and preserves replay and normal capacity', async () => {
     const c = await ctx();
     const tokens = await Promise.all(Array.from({ length: 6 }, () => newToken(c)));
-    const debugActor = { ...actor, authorityCeiling: { ...actor.authorityCeiling as object,
-      executionBinding: { agentDebug: { agentId: newEntityId() } } } };
-    const inputs = tokens.map((token) => acceptInput(token, { actor: debugActor, debugRunLimit: 1 }));
+    const debugActor = {
+      ...actor,
+      authorityCeiling: {
+        ...(actor.authorityCeiling as object),
+        executionBinding: { agentDebug: { agentId: newEntityId() } }
+      }
+    };
+    const inputs = tokens.map((token) =>
+      acceptInput(token, { actor: debugActor, debugRunLimit: 1 })
+    );
     const outcomes = await Promise.all(inputs.map((input) => c.admission.accept(input)));
     const winner = outcomes.findIndex((result) => result.outcome === 'accepted');
     expect(outcomes.filter((result) => result.outcome === 'accepted')).toHaveLength(1);
@@ -666,7 +701,14 @@ describePg('atomic debug admission capacity (PostgreSQL)', () => {
     expect((await c.admission.accept({ ...losers[0]!, actor })).outcome).toBe('accepted');
     const accepted = outcomes[winner]!;
     if (accepted.outcome !== 'accepted') throw Error('accepted result expected');
-    await c.admission.markInputEvidence(scope, accepted.sessionId, accepted.inputId, 'rejected', {}, new Date());
+    await c.admission.markInputEvidence(
+      scope,
+      accepted.sessionId,
+      accepted.inputId,
+      'rejected',
+      {},
+      new Date()
+    );
     expect((await c.admission.accept(losers[1]!)).outcome).toBe('accepted');
   });
 });

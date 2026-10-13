@@ -1,21 +1,6 @@
 /* MaaS catalog — mirror MarketPage structure (ProPageContainer.maas-page + Row/Col).
    Coding Agent keeps its own .maas-page.coding-agent-page shell; do not style that here. */
 
-.maas-page.ant-pro-page-container,
-.maas-page .maas-workspace,
-.maas-page .maas-filter,
-.maas-page .maas-section,
-.maas-page .maas-model-grid,
-.maas-page .maas-model-card,
-.maas-page .maas-create-card {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.maas-page.ant-pro-page-container {
-  display: block;
-}
-
 .maas-page.maas-personal-management {
   width: 100%;
   min-width: 0;
@@ -29,25 +14,6 @@
 
 .maas-page .maas-catalog-workspace {
   scroll-margin-top: calc(var(--app-header-height) + 24px);
-}
-
-.maas-page .maas-model-grid.ant-row {
-  width: 100%;
-  max-width: 100%;
-}
-
-.maas-page .maas-model-grid.ant-row > .ant-col {
-  max-width: 100%;
-}
-
-@media (max-width: 575px) {
-  .maas-page .maas-model-grid.ant-row {
-    margin-inline: 0 !important;
-  }
-
-  .maas-page .maas-model-grid.ant-row > .ant-col {
-    padding-inline: 0 !important;
-  }
 }
 
 .maas-page .maas-filter {
@@ -97,54 +63,6 @@
   min-width: 0;
 }
 
-.maas-page .maas-section-title.ant-typography {
-  margin: 0 !important;
-  color: var(--app-heading, #0f172a);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.maas-page .maas-search.ant-input-affix-wrapper {
-  flex: 0 1 28%;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  padding: 0 12px 0 14px;
-  color: var(--app-text, #334155);
-  background: var(--app-surface-soft, #f3f4f6);
-  border: 0 !important;
-  border-radius: 8px !important;
-  box-shadow: none !important;
-}
-
-.maas-page .maas-search.ant-input-affix-wrapper:hover,
-.maas-page .maas-search.ant-input-affix-wrapper-focused,
-.maas-page .maas-search.ant-input-affix-wrapper:focus {
-  background: var(--app-surface-soft, #f3f4f6);
-  border: 0 !important;
-  box-shadow: none !important;
-}
-
-.maas-page .maas-search .ant-input-prefix {
-  margin-inline-end: 8px;
-  color: var(--app-subtle, #9ca3af);
-}
-
-.maas-page .maas-search .ant-input {
-  height: 34px;
-  color: var(--app-text, #334155);
-  font-size: 14px;
-  line-height: 34px;
-  background: transparent;
-}
-
-.maas-page .maas-search .ant-input::placeholder,
-.maas-page .maas-search .ant-input-clear-icon {
-  color: var(--app-subtle, #9ca3af);
-}
-
 .maas-page .maas-tag-row {
   display: flex;
   flex-wrap: wrap;
@@ -188,43 +106,6 @@
   background: var(--app-primary-soft, #f3e8ff);
   border-color: var(--app-primary, #7c3aed);
   outline: none;
-}
-
-.maas-page .maas-model-card.ant-pro-card {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  cursor: pointer;
-  background: var(--app-surface, #fff) !important;
-  border: 1px solid var(--app-border, #eef0f3) !important;
-  border-radius: 16px;
-  box-shadow: none !important;
-  transition:
-    border-color 0.14s ease,
-    box-shadow 0.14s ease;
-}
-
-.maas-page .maas-model-card .ant-pro-card-body {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  padding: 0 !important;
-  background: transparent;
-}
-
-.maas-page .maas-model-card:hover,
-.maas-page .maas-model-card:focus-within {
-  border-color: color-mix(
-    in srgb,
-    var(--app-primary, #7c3aed) 34%,
-    var(--app-border, #eef0f3)
-  ) !important;
-}
-
-.maas-page .maas-model-card:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 2px;
 }
 
 .maas-page .maas-model-cover {
@@ -292,18 +173,6 @@
   min-width: 0;
 }
 
-.maas-page .maas-model-name.ant-typography,
-.maas-page .maas-model-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--app-heading, #0f172a);
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-
 .maas-page .maas-model-id {
   display: block;
   min-width: 0;
@@ -323,59 +192,11 @@
   line-height: 1.5;
 }
 
-.maas-page .maas-model-subtitle .ant-typography-copy {
-  margin-inline-start: 2px;
-  color: var(--app-subtle, #94a3b8);
-}
-
-.maas-page .maas-model-badge.ant-tag {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0 7px;
-  font-size: 12px;
-  line-height: 22px;
-  border-radius: 6px;
-}
-
-.maas-page .maas-model-availability-enabled.ant-tag {
-  color: var(--app-success, #16a34a);
-  background: color-mix(in srgb, var(--app-success, #16a34a) 10%, transparent);
-}
-
-.maas-page .maas-model-availability-disabled.ant-tag {
-  color: var(--app-subtle, #94a3b8);
-  background: var(--app-surface-soft, #f3f4f6);
-}
-
-.maas-page .maas-model-badge-active.ant-tag {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.maas-page .maas-model-badge-tenant.ant-tag {
-  color: #531dab;
-  background: #f9f0ff;
-}
-
-.maas-page .maas-model-badge-mine.ant-tag {
-  color: #d46b08;
-  background: #fff7e6;
-}
-
 .maas-page .maas-model-body {
   min-width: 0;
   height: calc(1.6em * 2);
   overflow: hidden;
   font-size: 14px;
-}
-
-.maas-page .maas-model-description.ant-typography {
-  margin: 0 !important;
-  height: 100%;
-  overflow: hidden;
-  color: var(--app-muted, #64748b);
-  font-size: inherit;
-  line-height: 1.6;
 }
 
 .maas-page .maas-model-tags {
@@ -389,16 +210,6 @@
   overflow: hidden;
 }
 
-.maas-page .maas-plugin-tag.ant-tag {
-  margin: 0;
-  padding: 0 8px;
-  color: var(--app-text, #475569);
-  font-size: 12px;
-  line-height: 24px;
-  background: var(--app-surface-soft, #f3f4f6);
-  border-radius: 6px;
-}
-
 .maas-page .maas-model-pricing {
   display: grid;
   gap: 3px;
@@ -406,17 +217,6 @@
   color: var(--app-subtle, #94a3b8);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.maas-page .maas-model-pricing .ant-typography {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.maas-page .maas-model-pricing .ant-typography span {
-  color: var(--app-muted, #64748b);
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 }
 
 .maas-page .maas-model-specs {
@@ -438,19 +238,6 @@
   min-width: 0;
 }
 
-.maas-page .maas-model-stat .ant-typography {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.maas-page .maas-model-stat-value.ant-typography {
-  color: var(--app-heading, #0f172a);
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
 .maas-page .maas-model-footer {
   display: flex;
   align-items: center;
@@ -467,13 +254,6 @@
   max-width: 49%;
   min-width: 0;
   overflow: hidden;
-}
-
-.maas-page .maas-model-owner .ant-typography {
-  min-width: 0;
-  margin: 0;
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 .maas-page .maas-model-owner-logo {
@@ -519,27 +299,10 @@
   width: 100%;
 }
 
-.maas-page .maas-resource-card.ant-pro-card {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.maas-page .maas-resource-card .ant-pro-card-title {
-  color: var(--app-heading, #0f172a);
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .maas-page .maas-card-title {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.maas-page .maas-resource-card .ant-pro-card-body {
-  padding: 12px 0 16px;
 }
 
 .maas-page .maas-inline-alert {
@@ -586,43 +349,6 @@
   display: inline-flex;
 }
 
-.maas-page .maas-card-tool-button.ant-btn-sm {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  min-width: 32px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.maas-page .maas-card-tool-button:not(:disabled) {
-  background: color-mix(in srgb, var(--app-surface, #fff) 72%, transparent) !important;
-  border-color: color-mix(in srgb, var(--app-border-soft, #e5e7eb) 86%, transparent) !important;
-}
-
-.maas-page .maas-card-tool-button:not(:disabled):hover {
-  background: var(--app-primary-soft, #f3e8ff) !important;
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 24%, transparent) !important;
-}
-
-.maas-page .maas-card-tool-secondary:not(:disabled) {
-  color: var(--app-primary-hover, #6d28d9) !important;
-}
-
-.maas-page .maas-card-tool-danger:not(:disabled) {
-  color: var(--app-danger, #dc2626) !important;
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 8%, transparent) !important;
-  border-color: color-mix(in srgb, var(--app-danger, #dc2626) 22%, transparent) !important;
-}
-
-.maas-page .maas-card-tool-danger:not(:disabled):hover {
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 12%, transparent) !important;
-  border-color: color-mix(in srgb, var(--app-danger, #dc2626) 30%, transparent) !important;
-}
-
 .maas-page .maas-card-tool-current,
 .maas-page .maas-card-tool-current:disabled {
   color: var(--app-success, #16a34a) !important;
@@ -645,11 +371,6 @@
   font-weight: 400;
   line-height: 1.4;
   text-align: center;
-}
-
-.maas-back-top.ant-float-btn {
-  inset-inline-end: 24px;
-  inset-block-end: 32px;
 }
 
 /* Portal-safe: modals / select options */
@@ -727,10 +448,6 @@
     justify-content: stretch;
   }
 
-  .maas-page .maas-search.ant-input-affix-wrapper {
-    flex: 1 1 100%;
-  }
-
   .maas-page .maas-model-footer {
     height: auto;
     min-height: 20px;
@@ -748,86 +465,19 @@
 }
 
 /* Model catalog uses the same content rows as the other market sections. */
-.maas-page .maas-model-grid.ant-row[data-layout='list'] {
-  display: flex;
-  flex-direction: column;
-  row-gap: 0 !important;
-  margin-inline: 0 !important;
-}
-.maas-page .maas-model-grid.ant-row[data-layout='list'] > .ant-col {
-  flex: 0 0 auto;
-  width: 100%;
-  max-width: 100%;
-  padding-inline: 0 !important;
-  margin-bottom: 0 !important;
-}
-.maas-page .catalog-item.maas-model-card {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  height: auto;
-  min-height: 76px;
-  padding: 16px 12px;
-  border: 0;
-  border-bottom: 1px solid var(--app-border-soft);
-  background: transparent;
-  border-radius: 0;
-  box-shadow: none;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-cover {
-  display: none;
-}
-.maas-page .catalog-item.maas-model-card .catalog-item__icon {
-  overflow: visible;
-  background: transparent;
-  border: 0;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-logo-float {
-  position: static;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 10px;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-logo {
-  width: 44px;
-  height: 44px;
-  color: inherit;
-  background: var(--tlaic-color-bg-container, #fff);
-  border-radius: 7px;
-}
-.maas-page .catalog-item.maas-model-card .catalog-item__footer {
-  align-items: flex-start;
-  flex-direction: column;
-}
-.maas-page .catalog-item.maas-model-card .catalog-item__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  white-space: normal;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-id {
-  width: auto;
-}
-.maas-page .maas-model-grid[data-layout='list'] .ant-col:not(:first-child) .catalog-item {
-  border-top: 0;
-}
-.maas-page .maas-model-grid[data-layout='grid'] .catalog-item.maas-model-card {
-  grid-template-columns: 44px minmax(0, 1fr);
-  min-height: 160px;
-  border: 1px solid var(--app-border-soft);
-  border-radius: 12px;
-}
-@media (max-width: 640px) {
-  .maas-page .catalog-item.maas-model-card {
-    grid-template-columns: 40px minmax(0, 1fr);
-  }
-}
 
 .maas-detail-logo {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
+}
+
+.maas-catalog-logo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: var(--app-surface);
+  border-radius: 7px;
 }

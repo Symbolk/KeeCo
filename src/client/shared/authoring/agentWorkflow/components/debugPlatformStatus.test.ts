@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import { workflowDebugPlatformCopy, workflowDebugPlatformFailure } from './debugPlatformStatus';
 
 describe('workflow debug platform status', () => {

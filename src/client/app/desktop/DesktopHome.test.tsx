@@ -6,6 +6,8 @@ import DesktopHome from './DesktopHome';
 import { desktopPreferencesKey } from '../../shared/systemAppearance/preferences';
 
 const mocks = vi.hoisted(() => ({
+  sessionPlugins: [] as unknown[],
+  compose: vi.fn(),
   handoff: vi.fn(),
   recommendations: vi.fn(),
   auth: vi.fn(),
@@ -20,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   recent: vi.fn(),
   models: vi.fn(),
   runtimeModes: vi.fn(),
-  runtimeStatus: vi.fn(),
+  readiness: vi.fn(),
   plugins: vi.fn(),
   workflows: vi.fn(),
   skills: vi.fn(),
@@ -29,6 +31,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useQuery: (options: { queryKey?: unknown[] }) => {
+    if (options.queryKey?.[0] === 'session' && options.queryKey?.[1] === 'pluginCatalog')
+      return { data: { items: mocks.sessionPlugins }, isLoading: false };
+    if (options.queryKey?.[0] === 'system-readiness') return mocks.readiness(options);
     if (options.queryKey?.[0] === 'memory-scopes') return mocks.memoryScopes();
     if (options.queryKey?.[0] === 'memory-records') return mocks.memory(options.queryKey[1]);
     if (options.queryKey?.[0] !== 'sessions')
@@ -36,17 +41,21 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
     return mocks.recent(options);
   }
 }));
+vi.mock('../../shared/api/client', async (original) => ({
+  ...(await original<object>()),
+  apiCommand: mocks.compose
+}));
 vi.mock('../session/handoff', () => ({ submitSessionOneShot: mocks.handoff }));
-vi.mock('@tlaic/shared/api', async (importOriginal) => ({
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   apiGet: mocks.recommendations,
   apiQuery: mocks.files
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: mocks.auth,
   useAuthChallenge: () => ({ requestLogin: mocks.login })
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useMatters: mocks.tasks,
   useAutomationTasks: mocks.automations,
   useAutomationRuns: () => query([]),
@@ -55,7 +64,6 @@ vi.mock('@tlaic/shared/hooks', () => ({
   useCollaborationRuns: mocks.recent,
   useSelfExecutionModels: mocks.models,
   useRuntimeModes: mocks.runtimeModes,
-  useCollaborationRuntimeStatus: mocks.runtimeStatus,
   usePluginMarketOffers: mocks.plugins,
   usePluginCatalogPreview: mocks.plugins,
   useSelfWorkflows: mocks.workflows,
@@ -120,6 +128,8 @@ const query = (data: unknown) => ({
   refetch: vi.fn()
 });
 beforeEach(() => {
+  mocks.sessionPlugins = [];
+  mocks.compose.mockResolvedValue({ entries: [] });
   mocks.recommendations.mockResolvedValue({ recommendations: [] });
   mocks.handoff.mockResolvedValue({ ok: true, sessionId: 'accepted-unified-session' });
   localStorage.clear();
@@ -167,7 +177,7 @@ beforeEach(() => {
     loadProviderModels: vi.fn()
   });
   mocks.runtimeModes.mockReturnValue(query([]));
-  mocks.runtimeStatus.mockReturnValue('connected');
+  mocks.readiness.mockReturnValue({ data: { ready: true }, isPending: false, isError: false });
   mocks.plugins.mockReturnValue(query({ items: [] }));
   mocks.workflows.mockReturnValue(query([]));
   mocks.skills.mockReturnValue(query([]));
@@ -192,11 +202,14 @@ describe('application desktop', () => {
   it('lists the four recent sessions below the composer and resumes the selected session', () => {
     mocks.recent.mockReturnValue(
       query({
-        sessions: [{ id: 'companion', title: '交心', personalCompanion: true }, ...Array.from({ length: 5 }, (_, index) => ({
-          id: `session-${index}`,
-          title: index === 1 ? '' : `最近工作 ${index}`,
-          updatedAt: '2026-10-09T01:00:00.000Z'
-        }))]
+        sessions: [
+          { id: 'companion', title: '交心', personalCompanion: true },
+          ...Array.from({ length: 5 }, (_, index) => ({
+            id: `session-${index}`,
+            title: index === 1 ? '' : `最近工作 ${index}`,
+            updatedAt: '2026-10-09T01:00:00.000Z'
+          }))
+        ]
       })
     );
     const { container } = setup();
@@ -212,7 +225,9 @@ describe('application desktop', () => {
     });
   });
   it('does not show a recent-session list when only the companion exists', () => {
-    mocks.recent.mockReturnValue(query({ sessions: [{ id: 'companion', title: '交心', personalCompanion: true }] }));
+    mocks.recent.mockReturnValue(
+      query({ sessions: [{ id: 'companion', title: '交心', personalCompanion: true }] })
+    );
     setup();
     expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
   });
@@ -259,6 +274,41 @@ describe('application desktop', () => {
       })
     );
   });
+  it.each([0, 1, 2])(
+    'keeps personal model preferences out of a single agent binding (agents=%s)',
+    async (count) => {
+      localStorage.setItem(
+        'tlaic.app.collaboration-defaults',
+        JSON.stringify({ modelId: 'saved-model', permission: 'always_ask' })
+      );
+      mocks.agents.mockReturnValue(
+        query([
+          { id: 'agent-a', name: '报告助手' },
+          { id: 'agent-b', name: '核验助手' }
+        ])
+      );
+      setup();
+      const input = screen.getByRole('textbox', { name: '桌面消息输入' }) as HTMLTextAreaElement;
+      for (const name of ['报告助手', '核验助手'].slice(0, count)) {
+        fireEvent.change(input, { target: { value: input.value + '@' } });
+        fireEvent.click(screen.getByRole('option', { name: new RegExp(name) }));
+      }
+      fireEvent.change(input, { target: { value: input.value + '查找报告' } });
+      fireEvent.click(screen.getByRole('button', { name: '发送' }));
+      await screen.findByLabelText('会话交接');
+      const options = mocks.handoff.mock.calls.at(-1)![1];
+      if (count === 1) {
+        expect(options.agentId).toBe('agent-a');
+        expect(options).not.toHaveProperty('modelId');
+        expect(options.executionOptions).toEqual({ approvalMode: 'always_ask' });
+      } else {
+        expect(options).not.toHaveProperty('modelId');
+        expect(options).not.toHaveProperty('agentId');
+        if (count === 2)
+          expect(options.agents).toEqual([{ agentId: 'agent-a' }, { agentId: 'agent-b' }]);
+      }
+    }
+  );
   it.each(['web', 'macos', 'windows'])(
     'keeps unopened applications off the signed-in %s desktop',
     (style) => {
@@ -342,30 +392,32 @@ describe('application desktop', () => {
       const overview = screen.getByRole('region', { name: '系统概览' });
       expect(container.querySelector('.os-header-runtime')?.firstElementChild).toBe(overview);
       expect(overview.nextElementSibling?.getAttribute('aria-label')).toBe('日期与时间');
-      expect(within(overview).getByRole('status', { name: '运行时连接：已连接' })).toBeTruthy();
+      expect(within(overview).getByRole('status', { name: '服务状态：服务可用' })).toBeTruthy();
       expect(within(overview).queryAllByRole('link')).toHaveLength(0);
       expect(within(overview).queryByText('知识库')).toBeNull();
       expect(within(overview).queryByText('智能体')).toBeNull();
-      expect(mocks.runtimeStatus).toHaveBeenCalledWith(true);
+      expect(mocks.readiness).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
       expect(screen.queryByRole('navigation', { name: '快捷开始' })).toBeNull();
     }
   );
   it.each([
-    ['connecting', '连接中'],
-    ['reconnecting', '重连中'],
-    ['degraded', '连接不稳定'],
-    ['disconnected', '未连接']
-  ])('shows the actual runtime state %s without reporting a healthy connection', (state, label) => {
-    mocks.runtimeStatus.mockReturnValue(state);
-    setup();
-    expect(screen.getByRole('status', { name: `运行时连接：${label}` })).toBeTruthy();
-    expect(screen.queryByRole('status', { name: '运行时连接：已连接' })).toBeNull();
-  });
+    [{ isPending: true }, '检查中'],
+    [{ data: { ready: false } }, '服务暂不可用'],
+    [{ data: { ready: true }, isError: true }, '服务暂不可用']
+  ])(
+    'shows readiness failures even when an earlier successful result is cached',
+    (state, label) => {
+      mocks.readiness.mockReturnValue(state);
+      setup();
+      expect(screen.getByRole('status', { name: `服务状态：${label}` })).toBeTruthy();
+      expect(screen.queryByRole('status', { name: '服务状态：服务可用' })).toBeNull();
+    }
+  );
   it('does not open a runtime connection or show connected status while signed out', () => {
     mocks.auth.mockReturnValue({ status: 'unauthenticated', user: null });
     setup();
-    expect(mocks.runtimeStatus).toHaveBeenCalledWith(false);
-    expect(screen.getByRole('status', { name: '运行时连接：未登录' })).toBeTruthy();
+    expect(mocks.readiness).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    expect(screen.getByRole('status', { name: '服务状态：未登录' })).toBeTruthy();
   });
   it.each(['web', 'windows', 'macos', 'android', 'ios'])(
     'renders %s without host OS chrome',
@@ -399,7 +451,8 @@ describe('application desktop', () => {
         expect(screen.queryByRole('button', { name: /按需调用，当前/ })).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
         const menu = screen.getByRole('menu', { name: '添加内容' });
-        expect(within(menu).getByRole('menuitem', { name: /工具/ })).toBeTruthy();
+        expect(screen.getByRole('button', { name: '插件，当前 0 项' })).toBeTruthy();
+        expect(within(menu).getByRole('menuitem', { name: /知识库/ })).toBeTruthy();
       }
     }
   );
@@ -478,9 +531,11 @@ describe('application desktop', () => {
     );
   });
   it('prepares a grounded recommendation without immediately starting work', async () => {
-    mocks.recommendations.mockResolvedValue({ recommendations: [
-      { id: 'highlight', title: '发布验收', source: '重点', prompt: '一起核对发布验收的进展' }
-    ] });
+    mocks.recommendations.mockResolvedValue({
+      recommendations: [
+        { id: 'highlight', title: '发布验收', source: '重点', prompt: '一起核对发布验收的进展' }
+      ]
+    });
     setup();
     await waitFor(() => expect(mocks.recommendations).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole('button', { name: /发布验收/ }));
@@ -533,3 +588,29 @@ describe('application desktop', () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+it('preserves a Cordis plugin selection when starting a direct session', async () => {
+  const selection = {
+    cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+    operations: ['session.office#create']
+  };
+  mocks.sessionPlugins = [
+    { id: 'cordis:bundled:office', name: 'Office', selectable: true, selection, abilities: [] }
+  ];
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+  fireEvent.click(await screen.findByRole('button', { name: '加入组合 Office' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '插件，当前 1 项' })).toBeTruthy());
+  fireEvent.change(screen.getByRole('textbox', { name: '桌面消息输入' }), {
+    target: { value: '创建文档' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '发送' }));
+  await screen.findByLabelText('会话交接');
+  expect(mocks.handoff).toHaveBeenCalledWith(
+    '创建文档',
+    expect.objectContaining({ plugins: [selection] })
+  );
+});
+
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({ useUserDefaultModel: () => ({ data: {defaultModelId:'auto',effectiveModelId:'default-model',displayName:'Default',available:true}, label: 'Default · 默认', save: { mutate: vi.fn() } }) }));

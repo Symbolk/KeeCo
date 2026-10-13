@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { FloatingControlDivider } from '@keeco/components/advanced/FloatingControls';
 import {
   Alert,
   App,
@@ -14,7 +16,7 @@ import {
   Tag,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -24,54 +26,54 @@ import {
   Link2,
   MoreHorizontal,
   Play,
-  Save,
-  Sparkles,
   Redo2,
   Rocket,
+  Save,
   Search,
+  Sparkles,
   Undo2
 } from 'lucide-react';
 import {
-  useCreateAgent,
-  useCreateWorkflowDebugSnapshot,
-  useAgentPlugins,
-  useAgents,
+  queryKeys,
+  useAgent,
   useAgentDraft,
   useAgentEditorDocument,
-  useAgent,
-  useWorkflow,
-  useWorkflowDraft,
-  useWorkflowEditorDocument,
+  useAgentPlugins,
+  useAgents,
+  useCreateAgent,
+  useCreateWorkflowDebugSnapshot,
   useRenameWorkflow,
-  useUpdateWorkflowDraft,
-  useUpdateWorkflowEditorDocument,
-  useSelfModelsAuthoring,
   useSelfAgentPlugins,
+  useSelfModelsAuthoring,
   useSelfSkills,
   useStartAgentConstruction,
   useTenantSkills,
-  useWorkflowApprovers,
   useUpdateAgentDraft,
   useUpdateAgentEditorDocument,
-  useWorkflows,
-  queryKeys
-} from '@tlaic/shared/hooks';
+  useUpdateWorkflowDraft,
+  useUpdateWorkflowEditorDocument,
+  useWorkflow,
+  useWorkflowApprovers,
+  useWorkflowDraft,
+  useWorkflowEditorDocument,
+  useWorkflows
+} from '@keeco/shared/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ApiError,
   agentLifecycleApi,
+  ApiError,
   maasGatewayApi,
-  workflowApi,
-  selfModelsApi,
   readAgentAttachmentBlob,
+  selfModelsApi,
   uploadAgentAttachment,
+  workflowApi,
   type Agent,
   type AuthorizedModelAuthoringView,
-  type PluginProviderSelection,
   type EditorDocument,
   type GatewayModelView,
+  type PluginProviderSelection,
   type WorkflowSecurityMaterial
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   AGENT_API_VERSION,
   AGENT_KIND,
@@ -82,8 +84,8 @@ import {
   type ConditionBranch,
   type WorkflowNativeNodeKind,
   type WorkflowSpec
-} from '@tlaic/shared/agent-lifecycle';
-import { DEFAULT_AGENT_AVATARS } from '@tlaic/shared/ui';
+} from '@keeco/shared/agent-lifecycle';
+import { DEFAULT_AGENT_AVATARS, ProPageContainer } from '@keeco/components/advanced';
 import {
   lazy,
   Suspense,
@@ -97,14 +99,13 @@ import {
   type ReactNode
 } from 'react';
 import { Navigate, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
-import { useDesktopWindow } from '../../workspace/DesktopWindowContext';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { PluginCompositionSelector } from '../../pluginMarket';
 import {
-  WorkflowCanvasAdapter,
   createDefaultEditorDocument,
   ensureEndNodesBindWorkflowOutput,
   resolveSubcanvasNodeIds,
+  WorkflowCanvasAdapter,
   type WorkflowSemanticCommand
 } from './canvas/WorkflowCanvasAdapter';
 import { WorkflowCanvas } from './canvas/WorkflowCanvas';
@@ -175,24 +176,24 @@ import {
 } from './model/workflowPorts';
 import {
   bindWorkflowAgentDependency,
-  bindWorkflowWorkflowCompensation,
-  bindWorkflowWorkflowDependency,
+  bindWorkflowModelDependency,
   bindWorkflowPluginDependency,
   bindWorkflowStructuredJoin,
+  bindWorkflowWorkflowCompensation,
+  bindWorkflowWorkflowDependency,
   buildWorkflowPluginResources,
-  bindWorkflowModelDependency,
   reconcileWorkflowResourceReferences,
   setWorkflowExtensionInputSchema,
   updateWorkflowDecisionBranches,
   updateWorkflowParallelBranches
 } from './model/workflowResourceBinding';
 import {
-  UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
-  UCP_DAP_PLUGIN_BINDING_ID,
-  UCP_DAP_PLUGIN_DEPENDENCY_ID,
-  UCP_DAP_OPERATIONS,
   applyUCPDAPAuthorizationRecipe,
-  createUCPDAPAuthorizationRecipe
+  createUCPDAPAuthorizationRecipe,
+  UCP_DAP_AUTHORIZATION_MATERIAL_KEY,
+  UCP_DAP_OPERATIONS,
+  UCP_DAP_PLUGIN_BINDING_ID,
+  UCP_DAP_PLUGIN_DEPENDENCY_ID
 } from './model/ucpDapAuthorizationRecipe';
 import './agentWorkflowAuthoring.css';
 
@@ -235,18 +236,24 @@ function DeferredPanelFallback({ label }: { label: string }) {
 function DeferredDrawerFallback({
   open,
   title,
-  size,
+  overlaySize,
   placement = 'right',
   onClose
 }: {
   open: boolean;
   title: string;
-  size: ComponentProps<typeof Drawer>['size'];
+  overlaySize: ComponentProps<typeof Drawer>['overlaySize'];
   placement?: ComponentProps<typeof Drawer>['placement'];
   onClose: () => void;
 }) {
   return (
-    <Drawer open={open} title={title} size={size} placement={placement} onClose={onClose}>
+    <Drawer
+      open={open}
+      title={title}
+      overlaySize={overlaySize}
+      placement={placement}
+      onClose={onClose}
+    >
       <DeferredPanelFallback label={title} />
     </Drawer>
   );
@@ -255,16 +262,16 @@ function DeferredDrawerFallback({
 function DeferredModalFallback({
   open,
   title,
-  width,
+  overlaySize,
   onClose
 }: {
   open: boolean;
   title: string;
-  width: ComponentProps<typeof Modal>['width'];
+  overlaySize: ComponentProps<typeof Modal>['overlaySize'];
   onClose: () => void;
 }) {
   return (
-    <Modal open={open} title={title} width={width} footer={null} onCancel={onClose}>
+    <Modal open={open} title={title} overlaySize={overlaySize} footer={null} onCancel={onClose}>
       <DeferredPanelFallback label={title} />
     </Modal>
   );
@@ -798,6 +805,7 @@ function AgentCreateStudio({
   return (
     <ProPageContainer
       surface={surface === 'admin' ? 'admin' : 'app'}
+      workspace
       className="agent-workbench-page agent-studio-page"
     >
       <ConversationalStudioLayout
@@ -1241,7 +1249,7 @@ function AuthoringWorkbench({
   const effectiveBoundWorkflowId =
     pendingWorkflowChoice === undefined
       ? agentQuery.data?.boundWorkflowId
-      : pendingWorkflowChoice ?? undefined;
+      : (pendingWorkflowChoice ?? undefined);
   const identityDirty = pendingWorkflowChoice !== undefined || avatarChoice.pending !== undefined;
   const desktopWindow = useDesktopWindow();
   const navigationBlocker = useBlocker(
@@ -1517,7 +1525,15 @@ function AuthoringWorkbench({
       void saveDraftRef.current?.({ announceSuccess: false }).catch(() => undefined);
     }, DRAFT_AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [authoringSurface, conflict, draftDirty, draftQuery.data, spec, target.kind, updateDraftPending]);
+  }, [
+    authoringSurface,
+    conflict,
+    draftDirty,
+    draftQuery.data,
+    spec,
+    target.kind,
+    updateDraftPending
+  ]);
 
   const publishDeepLinkDependenciesLoading =
     target.kind === 'agent' && (modelsQuery.isLoading || modelsQuery.isFetching);
@@ -2787,7 +2803,10 @@ function AuthoringWorkbench({
         : Promise.resolve([])
     ]);
     if (pluginResult.error || skillResult.error)
-      throw new AgentPublishFlowError('plugin_catalog_unavailable', '插件配置暂时无法校验，请稍后重试。');
+      throw new AgentPublishFlowError(
+        'plugin_catalog_unavailable',
+        '插件配置暂时无法校验，请稍后重试。'
+      );
     return buildPublishPluginProviderSelections(current, {
       plugins: [...(pluginResult.data ?? []), ...mcpTools],
       skills: skillResult.data ?? []
@@ -3267,6 +3286,7 @@ function AuthoringWorkbench({
           ? 'agent-workbench-page agent-studio-page'
           : 'agent-workbench-page agent-workbench-page--canvas'
       }
+      workspace
     >
       {target.kind === 'agent' ? (
         <ConversationalStudioLayout
@@ -3317,9 +3337,7 @@ function AuthoringWorkbench({
               currentAgentId={target.agentId}
               boundWorkflowId={agentQuery.data?.boundWorkflowId}
               draftWorkflowId={effectiveBoundWorkflowId}
-              onDraftWorkflowChange={(workflowId) =>
-                setPendingWorkflowChoice(workflowId ?? null)
-              }
+              onDraftWorkflowChange={(workflowId) => setPendingWorkflowChoice(workflowId ?? null)}
               studioStorageKey={target.agentId}
               models={modelsQuery.data ?? []}
               modelsLoading={modelsQuery.isLoading}
@@ -3532,8 +3550,8 @@ function AuthoringWorkbench({
                       </div>
                     ) : null}
 
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       className="agent-workbench-canvas-status agent-workbench-canvas-status--floating"
                       aria-label={
                         issues.length > 0
@@ -3551,7 +3569,7 @@ function AuthoringWorkbench({
                           <Text type="secondary">子画布 · {subcanvasRootLabel}</Text>
                         ) : null}
                       </Space>
-                    </button>
+                    </ControlButton>
                   </>
                 }
                 showCatalog={Boolean(screens.lg)}
@@ -3611,7 +3629,7 @@ function AuthoringWorkbench({
                       ariaKeyShortcuts="Control+S Meta+S"
                       onClick={() => void saveWorkbench().catch(() => undefined)}
                     />
-                    <span className="agent-workbench-canvas-toolbar-divider" aria-hidden />
+                    <FloatingControlDivider />
                     <WorkbenchCanvasAction
                       label="撤销"
                       icon={<Undo2 size={16} />}
@@ -3751,7 +3769,7 @@ function AuthoringWorkbench({
         <Drawer
           open={catalogOpen}
           placement="left"
-          size={screens.lg ? '36vw' : screens.md ? '52vw' : '100vw'}
+          overlaySize="compact"
           title="节点组件"
           onClose={() => setCatalogOpen(false)}
           className="agent-workbench-responsive-drawer"
@@ -3777,7 +3795,7 @@ function AuthoringWorkbench({
         open={pluginComposerOpen}
         onClose={() => setPluginComposerOpen(false)}
         title={target.kind === 'agent' ? '配置智能体插件' : '配置工作流插件'}
-        size={screens.lg ? '68vw' : '100vw'}
+        overlaySize="wide"
         destroyOnHidden
       >
         <Alert
@@ -3802,7 +3820,7 @@ function AuthoringWorkbench({
             <DeferredModalFallback
               open={releaseOpen}
               title="发布智能体"
-              width={screens.xl ? '36vw' : screens.lg ? '44vw' : screens.md ? '64vw' : '92vw'}
+              overlaySize="compact"
               onClose={() => setReleaseOpen(false)}
             />
           }
@@ -3826,7 +3844,7 @@ function AuthoringWorkbench({
             <DeferredDrawerFallback
               open={releaseOpen}
               title="版本与发布"
-              size={screens.lg ? '48vw' : screens.md ? '68vw' : '100vw'}
+              overlaySize="standard"
               onClose={() => setReleaseOpen(false)}
             />
           }
@@ -3843,7 +3861,7 @@ function AuthoringWorkbench({
         <Modal
           open={draftOpen}
           title="生成草稿建议"
-          width={screens.lg ? '40vw' : screens.md ? '56vw' : '92vw'}
+          overlaySize="compact"
           okText={draftProposal ? '应用到草稿' : '生成建议'}
           cancelText="取消"
           confirmLoading={draftGenerating}

@@ -8,7 +8,13 @@ export function isPlanWorkTool(name: string): boolean {
     'agent.result',
     'agent.capabilities',
     'session.evidence.read',
-    'session.question'
+    'session.question',
+    // Saved authoring results are evidence needed to review the plan. Keep
+    // this explicit: arbitrary read-only tools may still start new work.
+    'agent_creator_read',
+    'skill_creator_read',
+    'agent_optimize_read',
+    'skill_optimize_read'
   ].includes(name);
 }
 

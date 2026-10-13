@@ -166,6 +166,12 @@ export class InMemoryIdentityStore implements IdentityStore {
     });
   }
 
+  async clearPasswordChangeRequired(userId: string, updatedAt: string): Promise<void> {
+    const user = this.users.get(userId);
+    if (!user) throw new Error('User not found');
+    this.users.set(userId, { ...user, passwordChangeRequired: false, updatedAt });
+  }
+
   async setUserStatus(userId: string, status: UserStatus, updatedAt: string): Promise<void> {
     const user = this.users.get(userId);
     if (!user) throw new Error('User not found');

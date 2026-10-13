@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaborationRunActivityView, CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunActivityView, CollaborationRunView } from '@keeco/shared/api';
 import {
   collectCollaborationSideItems,
   extractEmbeddedMessageReferences

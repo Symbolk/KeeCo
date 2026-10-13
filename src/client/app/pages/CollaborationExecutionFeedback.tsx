@@ -1,5 +1,6 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AlertCircle, Ban, LoaderCircle } from 'lucide-react';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import { collectCollaborationRunInvocationItems } from './collaborationRunActivityItems';
 import { invocationAction, invocationPluginName } from './collaborationInvocationGroups';
 import { CollaborationMessageTime } from './CollaborationMessageTime';
@@ -117,9 +118,9 @@ export function CollaborationExecutionFeedback({
             <>
               <p>{runFailure}</p>
               {run.failure?.code === 'collaboration_plugins_unavailable' && onOpenPlugins ? (
-                <button type="button" onClick={onOpenPlugins}>
+                <ControlButton htmlType="button" onClick={onOpenPlugins}>
                   调整插件
-                </button>
+                </ControlButton>
               ) : null}
             </>
           )}

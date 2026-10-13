@@ -6,19 +6,19 @@ import {
   runtimeExecutionsApi,
   workflowApi,
   type WorkflowProductionRelease
-} from '@tlaic/shared/api';
-import { useRuntimeExecution } from '@tlaic/shared/hooks';
-import { useCurrentUser } from '@tlaic/shared/auth';
+} from '@keeco/shared/api';
+import { useRuntimeExecution } from '@keeco/shared/hooks';
+import { useCurrentUser } from '@keeco/shared/auth';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 import { WorkflowReleaseRun } from './WorkflowReleaseRun';
 
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   createClientCorrelationToken: vi.fn(() => 'attempt-one'),
   workflowApi: { getProductionRevision: vi.fn() },
   runtimeExecutionsApi: { trigger: vi.fn() }
 }));
-vi.mock('@tlaic/shared/hooks', () => ({ useRuntimeExecution: vi.fn() }));
-vi.mock('@tlaic/shared/auth', () => ({ useCurrentUser: vi.fn() }));
+vi.mock('@keeco/shared/hooks', () => ({ useRuntimeExecution: vi.fn() }));
+vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: vi.fn() }));
 
 const release: WorkflowProductionRelease = {
   id: 'release',

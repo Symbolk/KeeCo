@@ -6,20 +6,20 @@ import {
   Input,
   List,
   Modal,
+  QueryState,
   Space,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import type { KnowledgeChunk, KnowledgeDocument, KnowledgeScope } from '@tlaic/shared/api';
+import type { KnowledgeChunk, KnowledgeDocument, KnowledgeScope } from '@keeco/shared/api';
 import {
   useAddKnowledgeChunk,
   useDeleteKnowledgeChunk,
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
-} from '@tlaic/shared/hooks';
-import { QueryState, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
 import { documentTypeLabel } from './knowledgePresentation';
 
 /**
@@ -40,7 +40,7 @@ export function KnowledgeChunksDrawer({
   onClose: () => void;
 }) {
   const { message } = AntdApp.useApp();
-  const drawerWidth = useResponsiveDrawerWidth('52vw');
+
   const [editing, setEditing] = useState<KnowledgeChunk | 'new' | null>(null);
   const [draft, setDraft] = useState('');
 
@@ -105,7 +105,7 @@ export function KnowledgeChunksDrawer({
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
         </Space>
       }
-      width={drawerWidth}
+      overlaySize="standard"
       open
       onClose={onClose}
       destroyOnHidden

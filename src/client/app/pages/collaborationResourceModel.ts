@@ -1,4 +1,4 @@
-import type { CollaborationResource } from '@tlaic/shared/api';
+import type { CollaborationResource } from '@keeco/shared/api';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import type { CollaborationArtifact } from './collaborationArtifactView';
 

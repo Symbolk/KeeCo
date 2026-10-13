@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UsageTrendPoint } from '@tlaic/shared/api';
+import type { UsageTrendPoint } from '@keeco/shared/api';
 import {
   activeCallerCount,
   activityHeatLevel,

@@ -3,7 +3,7 @@
 import { App as AntApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Workflow } from '@tlaic/shared/api';
+import type { Workflow } from '@keeco/shared/api';
 import { WorkflowCreateModal } from './WorkflowCreateModal';
 
 const createWorkflow = vi.hoisted(() => ({
@@ -11,7 +11,7 @@ const createWorkflow = vi.hoisted(() => ({
   mutateAsync: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCreateWorkflow: () => createWorkflow
 }));
 

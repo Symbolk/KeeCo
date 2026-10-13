@@ -6,6 +6,7 @@ import {
   type CreatorActor,
   type CreatorPin,
   type CreatorJob,
+  type CreatorTestEvidence,
   type CreatorRegistry,
   type CreatorService
 } from '@keeco/creator-runtime';
@@ -25,9 +26,44 @@ export function creatorModelPins(pins: Record<string, CreatorPin>) {
   return Object.fromEntries(Object.entries(pins).map(([key, pin]) => [key, modelPin(pin)]));
 }
 
-export function creatorModelJob(job: CreatorJob) {
+function evidenceSummary(evidence: CreatorTestEvidence) {
+  // Older model receipts already contain only identity/verdict metadata.
+  // Replaying them must remain idempotent and must not invent test results.
+  if (!evidence || !Array.isArray(evidence.results)) return evidence;
   return {
-    ...job,
+    ...evidence,
+    results: evidence.results.map(({ output: _output, toolEvidence: _tools, ...result }) => result)
+  };
+}
+
+export function creatorModelJob(job: CreatorJob, full = false) {
+  const { input, repairs, ...state } = job;
+  return {
+    ...state,
+    // Current artifact content is authoritative after automatic repairs. The
+    // original input and repair transcripts are retained by the host and can
+    // be requested explicitly, not repeated in every status/read receipt.
+    ...(full || !job.artifacts.length ? { input } : {}),
+    detailReadArguments: { jobId: job.id, detail: 'full' },
+    ...(repairs
+      ? {
+          repairs: full
+            ? repairs
+            : repairs.map(
+                ({
+                  instructionBefore: _before,
+                  instructionAfter: _after,
+                  baseline,
+                  evidence,
+                  ...repair
+                }) => ({
+                  ...repair,
+                  baseline: evidenceSummary(baseline),
+                  ...(evidence ? { evidence: evidenceSummary(evidence) } : {})
+                })
+              )
+        }
+      : {}),
     pins: creatorModelPins(job.pins),
     optimizationPins: Object.fromEntries(
       Object.entries(job.optimizationPins ?? {}).map(([kind, pin]) => [kind, modelPin(pin)])
@@ -36,9 +72,16 @@ export function creatorModelJob(job: CreatorJob) {
     // archives in every tool reply. Keep authoring content and real test
     // evidence; immutable executable details stay in the host's store.
     artifacts: job.artifacts.map(
-      ({ candidate, draft: { authoring: _authoring, ...draft }, ...artifact }) => ({
+      ({
+        candidate,
+        evidence,
+        benchmark: _benchmark,
+        draft: { authoring: _authoring, ...draft },
+        ...artifact
+      }) => ({
         ...artifact,
         draft,
+        ...(evidence ? { evidence: full ? evidence : evidenceSummary(evidence) } : {}),
         ...(candidate ? { candidate: { id: candidate.id, digest: candidate.digest } } : {})
       })
     )
@@ -46,7 +89,7 @@ export function creatorModelJob(job: CreatorJob) {
 }
 
 /** Apply the same host/model boundary when replaying older saved tool receipts. */
-export function creatorModelReceipt(tool: string, receipt: unknown): unknown {
+export function creatorModelReceipt(tool: string, receipt: unknown, full = false): unknown {
   if (!/^(agent|skill)_(creator|optimizer)_/.test(tool)) return receipt;
   const record = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -58,7 +101,7 @@ export function creatorModelReceipt(tool: string, receipt: unknown): unknown {
       !value.artifacts.every((artifact) => record(artifact) && record(artifact.draft))
     )
       return value;
-    const job = creatorModelJob(value as unknown as CreatorJob);
+    const job = creatorModelJob(value as unknown as CreatorJob, full);
     if (
       !/^(agent|skill)_creator_(create|revise|test|prepare_publication|record_requirements)$/.test(
         tool
@@ -96,7 +139,8 @@ export function creatorModelReceipt(tool: string, receipt: unknown): unknown {
   };
   if (!record(receipt)) return receipt;
   // Native tool receipts may wrap their returned value; preserve both forms.
-  if (record(receipt.value)) return { ...receipt, value: creatorModelReceipt(tool, receipt.value) };
+  if (record(receipt.value))
+    return { ...receipt, value: creatorModelReceipt(tool, receipt.value, full) };
   return {
     ...receipt,
     ...('creation' in receipt ? { creation: project(receipt.creation) } : {}),
@@ -167,10 +211,10 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
   const definitions: CreatorTool[] = [
     {
       name: `${prefix}_catalog`,
-      display: { provider: command.titleEn ?? command.title, operation: 'catalog' },
+      display: { provider: command.title, operation: '查看可用资源' },
       mutates: false,
       schema: z.strictObject({}),
-      description: `Read the authorized creation resources and instructions for /${commandName}. ${command.description}. Start here and keep all steps in the current conversation.`,
+      description: `读取 /${commandName} 已授权的创建资源与操作指令。${command.description}。先从此处开始，全程留在当前会话。`,
       async run(actor) {
         available();
         return {
@@ -181,13 +225,13 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_create`,
-      display: { provider: command.titleEn ?? command.title, operation: 'create' },
+      display: { provider: command.title, operation: '保存草稿' },
       mutates: true,
       schema: z.strictObject({
         requestKey: z.string().min(1).max(200),
         input: z.record(z.string(), z.unknown())
       }),
-      description: `Create private drafts through /${commandName}. Read its catalog for the input schema. requestKey is a stable non-secret request alias for retries, not an entity ID. This never publishes. ${command.instruction}`,
+      description: `通过 /${commandName} 创建私有草稿。先读取目录获取输入结构；requestKey 是重试时复用的非秘密请求别名，不是实体 ID。此操作不会发布。${command.instruction}`,
       async run(actor, input, signal, sourceInputSeq) {
         available();
         return {
@@ -206,13 +250,17 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_read`,
-      display: { provider: command.titleEn ?? command.title, operation: 'read' },
+      display: { provider: command.title, operation: '读取创建进度' },
       mutates: false,
-      schema: z.strictObject({ jobId: entityId.optional() }),
-      description:
-        'Read durable creation drafts, test evidence, pending human confirmation and publication receipts in this conversation. Omit jobId to recover prior work before creating again.',
+      schema: z.strictObject({
+        jobId: entityId.optional(),
+        detail: z.enum(['summary', 'full']).optional()
+      }),
+      description: `读取本会话已保存的创建草稿、测试结论、待用户确认事项和发布回执。默认返回当前可编辑内容及逐项评价，不重复原始创建输入、测试输出、网页正文及修复历史全文。需要排查具体测试或取得完整修订输入时，指定 jobId 和 detail="full" 读取完整证据；后续历史回放仍使用摘要，原始记录保留。省略 jobId 可找回已有工作，避免重复创建。`,
       async run(actor, input) {
         available();
+        if (input['detail'] === 'full' && !input['jobId'])
+          throw new CreatorError('creator_job_required');
         return input['jobId']
           ? { creation: await ownJob(actor, String(input['jobId'])) }
           : {
@@ -224,9 +272,8 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_record_requirements`,
-      display: { provider: command.titleEn ?? command.title, operation: 'record requirements' },
-      description:
-        'Save concise task requirements, constraints, open questions, explicit declined topics and assumptions from this conversation. These are model-authored notes, never publication authority or long-term preferences. Read existing notes first; do not re-ask declined questions. Do not include secrets or hidden evaluation cases. Changed notes invalidate prior tests and confirmation. Does not send a question to the user.',
+      display: { provider: command.title, operation: '记录需求' },
+      description: `保存本会话简短的任务需求、约束、待澄清项、用户明确拒答的事项及假设。这些是模型整理的笔记，不是发布授权或长期偏好。先读取已有笔记，不重复追问已拒答的问题，不写入秘密或隐藏评测用例。修改笔记会使旧测试及确认失效。此操作不会向用户提问。`,
       schema: z.strictObject({
         jobId: z.string().uuid(),
         expectedVersion: z.number().int().nonnegative(),
@@ -251,11 +298,10 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_revise`,
-      display: { provider: command.titleEn ?? command.title, operation: 'revise' },
+      display: { provider: command.title, operation: '修订草稿' },
       mutates: true,
       schema: versioned.extend({ input: z.record(z.string(), z.unknown()) }),
-      description:
-        'Revise existing private creation drafts using the command input schema. Preserves draft identities and invalidates their old tests and confirmation. After publishing only a Skill, the retained Agent can still be revised: keep published newSkills entries unchanged to reuse their exact revisions, or use a new key for a changed Skill draft. Published content is never overwritten, and omitted published resources remain visible in the result. An uncertain in-flight write must settle before revision. Requires the current version from read.',
+      description: `按命令输入结构修订已有私有草稿，保留实体身份，使旧测试及确认失效。input 是完整替换而非局部补丁：先用 read(jobId, detail="full") 取得完整 input 和实时版本，再只修改必要字段；必须保留未要求修改的 newSkills、skillIds、研究范围和样例，省略未发布技能会移除其关联。仅发布技能后仍可修订保留的智能体：保持已发布 newSkills 项不变以复用精确修订，修改技能草稿则使用新的 key。不会覆盖已发布内容，省略的已发布资源仍在结果中显示。未确定结果的写入必须先收敛。`,
       async run(actor, input, signal) {
         available();
         await ownJob(actor, String(input['jobId']));
@@ -274,11 +320,10 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_test`,
-      display: { provider: command.titleEn ?? command.title, operation: 'test' },
+      display: { provider: command.title, operation: '测试草稿' },
       mutates: true,
       schema: versioned,
-      description:
-        'Execute the frozen draft examples through the authorized runtime. New dependency Skills are tested before their Agent. This may use model budget; only returned execution evidence proves the result.',
+      description: `通过已授权运行环境执行冻结的草稿样例，先测试新增依赖技能，再测试智能体。这可能消耗模型预算；只有返回的执行证据才能证明结果。`,
       async run(actor, input, signal) {
         available();
         await ownJob(actor, String(input['jobId']));
@@ -291,13 +336,12 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_prepare_publication`,
-      display: { provider: command.titleEn ?? command.title, operation: 'prepare_publication' },
+      display: { provider: command.title, operation: '准备发布确认' },
       mutates: true,
       schema: versioned.extend({
         artifactKeys: z.array(z.string().min(1).max(200)).min(1).max(100).optional()
       }),
-      description:
-        'Prepare a reviewable personal-library publication. Omit artifactKeys for all unpublished artifacts, or supply exact artifact keys from read to review only selected artifacts (for example a Skill while keeping its Agent as a draft). Required unpublished dependencies are included automatically and displayed. Shows a human confirmation card in this conversation. After success, finish the current response and let the user use that card; do not call session.question or create another draft or confirmation. Does not confirm or publish anything; never claim publication before its durable receipt.',
+      description: `准备可供用户审阅的个人库发布。省略 artifactKeys 表示全部未发布产物；也可填写 read 返回的精确产物 key，仅审阅所选产物，例如先发布技能并保留智能体草稿。必需且未发布的依赖会自动纳入并显示。确认卡显示在当前会话右侧“产物与变更”中；窄屏也通过顶部同名入口打开。成功后结束当前回复，让用户操作卡片，不再调用 session.question，也不再创建草稿或确认。此操作不会确认或发布，持久回执返回前不得声称已发布。`,
       async run(actor, input) {
         available();
         await ownJob(actor, String(input['jobId']));
@@ -319,13 +363,12 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     ...tool,
     async run(...args) {
       const result = await tool.run(...args);
-      if (result['creation'])
-        result['creation'] = creatorModelJob(result['creation'] as CreatorJob);
-      if (result['creations'])
-        result['creations'] = (result['creations'] as CreatorJob[]).map(creatorModelJob);
       const command = result['command'] as { pin: CreatorPin } | undefined;
       if (command) result['command'] = { ...command, pin: modelPin(command.pin) };
-      return creatorModelReceipt(tool.name, result) as Record<string, unknown>;
+      return creatorModelReceipt(tool.name, result, args[1]['detail'] === 'full') as Record<
+        string,
+        unknown
+      >;
     }
   }));
 }
@@ -377,6 +420,9 @@ export function creatorNativeTools(options: CreatorMcpOptions): NativeAgentToolC
       description: tool.description,
       schema: tool.schema,
       sideEffect: tool.mutates ? ('idempotent' as const) : ('none' as const),
+      // One test operation includes dependency tests and bounded automatic
+      // repairs. The generic 60-second command window cannot own that work.
+      ...(tool.name.endsWith('_test') ? { executionTimeoutMs: 15 * 60_000 } : {}),
       async run(input, run, signal) {
         const principal = run.input.principal;
         const sessionId = run.input.sessionContext?.sessionId;

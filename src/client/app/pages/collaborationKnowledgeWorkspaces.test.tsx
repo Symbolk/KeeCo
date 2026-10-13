@@ -1,15 +1,16 @@
-import { App as AntApp } from 'antd';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { App as AntApp, ConfigProvider } from 'antd';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import {
   CollaborationAbilityWorkspace,
   CollaborationMaterialWorkspace,
   materialKindOf
 } from './collaborationKnowledgeWorkspaces';
 
-vi.mock('@tlaic/shared/ui', async () => {
-  const actual = await vi.importActual<typeof import('@tlaic/shared/ui')>('@tlaic/shared/ui');
+vi.mock('@keeco/components/basic', async () => {
+  const actual =
+    await vi.importActual<typeof import('@keeco/components/basic')>('@keeco/components/basic');
   return { ...actual, useResponsiveDrawerWidth: () => 480 };
 });
 
@@ -48,7 +49,7 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
   }
 ];
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCollaborationPluginCatalog: () => ({
     data: { items: catalogItems },
     isLoading: false,
@@ -128,6 +129,32 @@ describe('CollaborationMaterialWorkspace', () => {
 });
 
 describe('CollaborationAbilityWorkspace', () => {
+  it('requires confirmation before disabling a selected capability', async () => {
+    const onChange = vi.fn();
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <CollaborationAbilityWorkspace
+            combination={{ collaborationPluginIds: ['plugin-search'], agentOverrides: [] }}
+            agents={[]}
+            onCombinationChange={onChange}
+          />
+        </AntApp>
+      </ConfigProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '停用推荐能力 联网检索' }));
+    let dialog = await screen.findByRole('dialog', { name: '停用 联网检索？' });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '停用推荐能力 联网检索' }));
+    dialog = await screen.findByRole('dialog', { name: '停用 联网检索？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+    await waitFor(() =>
+      expect(onChange).toHaveBeenCalledWith({ collaborationPluginIds: [], agentOverrides: [] })
+    );
+  });
   it('keeps recommended entries stable when their enabled state changes', () => {
     const props = { agents: [], onCombinationChange: vi.fn() };
     const { rerender } = render(

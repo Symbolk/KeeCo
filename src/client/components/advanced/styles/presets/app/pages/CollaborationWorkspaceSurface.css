@@ -1,0 +1,10 @@
+/* Component-owned appearance for the app/pages/CollaborationWorkspaceSurface.css host. Page CSS contains layout only. */
+.collaboration-workspace-detail-header > button:last-child {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+.collaboration-workspace-content .collaboration-member-tabs button {
+  height: 34px;
+}

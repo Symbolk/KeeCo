@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryCollaborationStore } from '@keeco/collaboration';
+import { InMemoryCollaborationStore } from './helpers/retired-collaboration/index.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 
 describe('implicit collaboration identity', () => {

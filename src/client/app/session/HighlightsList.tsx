@@ -1,23 +1,26 @@
-import { listProjects } from './projectApi';
-import { useEffect, useState } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { Dropdown, Input, Modal, Select, Tag } from 'antd';
-import { MoreHorizontal, Search } from 'lucide-react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import type { HighlightView } from '@keeco/contracts';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Dropdown, Input, Modal, Select, Tag } from '@keeco/components/basic';
+import { MoreHorizontal } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  listPersonalHighlights,
-  listSessionHighlights,
-  listProjectHighlights,
+  configureHighlightsDiscovery,
   dismissHighlight,
-  restoreHighlight,
   editHighlight,
+  getHighlightsDiscoveryStatus,
+  listPersonalHighlights,
+  listProjectHighlights,
+  listSessionHighlights,
+  restoreHighlight,
+  retryHighlightsDiscovery,
+  setHighlightFeatured,
   setHighlightHidden,
   setHighlightPinned,
-  setHighlightFeatured,
-  getHighlightsDiscoveryStatus,
-  retryHighlightsDiscovery,
-  configureHighlightsDiscovery,
   type HighlightListOptions
 } from '../../shared/api/highlights';
 import {
@@ -25,6 +28,7 @@ import {
   highlightTypeLabels,
   notifyHighlightsChanged
 } from './highlightsShared';
+import { listProjects } from './projectApi';
 import './SessionHighlightsCard.css';
 
 type Scope = { kind: 'personal' } | { kind: 'session' | 'project'; id: string };
@@ -165,8 +169,8 @@ export function HighlightsList({
                 ['system', '系统发现']
               ] as const
             ).map(([key, label]) => (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 aria-pressed={origin === key}
                 className="sess-hl-tab"
                 data-active={origin === key || undefined}
@@ -176,17 +180,17 @@ export function HighlightsList({
                 <Tag variant="filled" color={origin === key ? 'purple' : 'default'}>
                   {label}
                 </Tag>
-              </button>
+              </ControlButton>
             ))}
           </div>
         )}
-        <Input
+        <UnifiedSearchInput
           allowClear
-          prefix={<Search size={14} />}
+
           aria-label="搜索收藏夹"
           placeholder="搜索收藏内容或原文"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(value) => setSearch(value)}
         />
         <Select
           variant="filled"
@@ -229,16 +233,16 @@ export function HighlightsList({
                     : '已整理本会话的新内容'}
           </span>
           {discovery.data?.canManage && stream?.semantic?.status === 'failed' && (
-            <button
+            <ControlButton
               className="sess-hl-link"
               disabled={busy}
               onClick={() => void run(() => retryHighlightsDiscovery(sessionId))}
             >
               重试整理
-            </button>
+            </ControlButton>
           )}
           {discovery.data?.canManage && (
-            <button
+            <ControlButton
               className="sess-hl-link"
               disabled={busy}
               onClick={() =>
@@ -248,7 +252,7 @@ export function HighlightsList({
               }
             >
               {stream?.semantic?.status === 'disabled' ? '开启自动发现' : '暂停自动发现'}
-            </button>
+            </ControlButton>
           )}
         </div>
       )}
@@ -260,9 +264,9 @@ export function HighlightsList({
       {list.isError && (
         <p role="alert">
           收藏夹加载失败。
-          <button className="sess-hl-link" onClick={() => void list.refetch()}>
+          <ControlButton className="sess-hl-link" onClick={() => void list.refetch()}>
             重试
-          </button>
+          </ControlButton>
         </p>
       )}
       {!list.isPending && !list.isError && !rows.length && (
@@ -276,7 +280,7 @@ export function HighlightsList({
       )}
       {rows.map((view) => (
         <article className="sess-hl-row" data-type={view.type} key={view.id}>
-          <button
+          <ControlButton
             className="sess-hl-open"
             onClick={() => {
               setSelected(view);
@@ -299,7 +303,7 @@ export function HighlightsList({
                 ? '来源不可用，已清理衍生内容'
                 : view.excerpt || view.reason || view.note || view.source.label || '查看详情'}
             </span>
-          </button>
+          </ControlButton>
           <footer>
             <div className="sess-hl-tags">
               <Tag variant="filled" color="purple">
@@ -389,25 +393,25 @@ export function HighlightsList({
                 ]
               }}
             >
-              <button
+              <ControlButton
                 className="sess-hl-more"
                 disabled={busy}
                 aria-label={`收藏操作：${view.title}`}
               >
                 <MoreHorizontal size={17} />
-              </button>
+              </ControlButton>
             </Dropdown>
           </footer>
         </article>
       ))}
       {list.hasNextPage && (
-        <button
+        <ControlButton
           className="sess-hl-more-link"
           disabled={list.isFetching}
           onClick={() => void list.fetchNextPage()}
         >
           {list.isFetchingNextPage ? '正在加载…' : '加载更多'}
-        </button>
+        </ControlButton>
       )}
       {error && (
         <p role="alert" className="sess-hl-error">
@@ -448,9 +452,9 @@ export function HighlightsList({
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
-              <button className="sess-hl-save" disabled={busy || !title.trim()} type="submit">
+              <SaveButton disabled={busy || !title.trim()} htmlType="submit">
                 保存
-              </button>
+              </SaveButton>
             </form>
           ) : (
             <div className="highlight-detail">
@@ -492,14 +496,16 @@ export function HighlightsList({
                 <p>记忆版本：{String(selected.occurrence?.revision ?? '—')}</p>
               )}
               {selected.evidence && selected.evidence.length > 1 && (
-                <details>
-                  <summary>查看观点形成依据（{selected.evidence.length} 条）</summary>
+                <Disclosure>
+                  <Disclosure.Summary>
+                    查看观点形成依据（{selected.evidence.length} 条）
+                  </Disclosure.Summary>
                   {selected.evidence.map((e) => (
                     <div key={e.itemId}>
                       <p>
                         {e.role === 'user_message' ? '用户' : '助手'}：{e.text}
                       </p>
-                      <button
+                      <ControlButton
                         className="sess-hl-link"
                         onClick={() =>
                           source({
@@ -514,19 +520,19 @@ export function HighlightsList({
                         }
                       >
                         定位这条依据
-                      </button>
+                      </ControlButton>
                     </div>
                   ))}
-                </details>
+                </Disclosure>
               )}
               <p>
                 来源：{selected.source.label} ·{' '}
                 {new Date(selected.createdAt).toLocaleString('zh-CN')}
               </p>
               {selected.source.available && (
-                <button className="sess-hl-link" onClick={() => source(selected)}>
+                <ControlButton className="sess-hl-link" onClick={() => source(selected)}>
                   {selected.type === 'authorization' ? '查看所在会话' : '打开来源'}
-                </button>
+                </ControlButton>
               )}
               {!selected.source.available && <p>来源已不可用。</p>}
             </div>

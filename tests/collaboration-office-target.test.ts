@@ -57,11 +57,40 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
 }
 
 describe('Session Cordis Office dispatch gate', () => {
+  it('refuses an operation outside the sealed selection before invoking Office', async () => {
+    const invoke = vi.fn(async () => ({ ok: true }));
+    const target = createCollaborationOfficeTarget({
+      pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
+      invoke
+    });
+    const request = command();
+    const invocation = request.input['invocation'] as { tool: { operations: string[] } };
+    invocation.tool.operations = ['inspect'];
+    expect(await target.execute(request)).toMatchObject({
+      outcome: 'failed',
+      error: { code: 'office_operation_not_selected' }
+    });
+    expect(invoke).not.toHaveBeenCalled();
+    invocation.tool.operations = ['create'];
+    expect(await target.execute(request)).toMatchObject({ outcome: 'succeeded' });
+    expect(invoke).toHaveBeenCalledOnce();
+  });
   it('preserves text overflow guidance so the model can correct the next request', async () => {
-    const pool={query:vi.fn(async()=>({rowCount:1,rows:[]}))} as unknown as Pool;
-    const target=createCollaborationOfficeTarget({pool,invoke:async()=>{throw new OfficeServiceError('invalid_request','文字内容超出当前文本框：新文字约 12 行，当前容纳 9 行。缩短文字、减少换行。本次修改未写入文档。');}});
-    const result=await target.execute(command());
-    expect(result.error).toMatchObject({code:'invalid_request',message:expect.stringContaining('当前容纳 9 行')});
+    const pool = { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool;
+    const target = createCollaborationOfficeTarget({
+      pool,
+      invoke: async () => {
+        throw new OfficeServiceError(
+          'invalid_request',
+          '文字内容超出当前文本框：新文字约 12 行，当前容纳 9 行。缩短文字、减少换行。本次修改未写入文档。'
+        );
+      }
+    });
+    const result = await target.execute(command());
+    expect(result.error).toMatchObject({
+      code: 'invalid_request',
+      message: expect.stringContaining('当前容纳 9 行')
+    });
     expect(result.error?.message).toContain('缩短文字');
   });
 
@@ -284,7 +313,12 @@ describe('Session Cordis Office dispatch gate', () => {
     const target = createCollaborationOfficeTarget({ pool: { query } as unknown as Pool, invoke });
     const write = command();
     write.input['operation'] = 'transact';
-    write.input['arguments'] = { documentId: 'office-document', commands: '[]' };
+    write.input['arguments'] = {
+      documentId: 'office-document',
+      commands: [
+        { type: 'replaceSourceText', find: 'hello', replacement: 'hello', expectedMatches: 1 }
+      ]
+    };
     const writeResult = await target.execute(write);
     expect(writeResult.outcome).toBe('succeeded');
     expect(writeResult.output).toMatchObject({
@@ -345,7 +379,10 @@ describe('Session Cordis Office dispatch gate', () => {
     expect(before.output!['metadata']).not.toHaveProperty('partial');
     const write = command();
     write.input['operation'] = 'transact';
-    write.input['arguments'] = { documentId: 'office-document', commands: '[]' };
+    write.input['arguments'] = {
+      documentId: 'office-document',
+      commands: [{ type: 'setTextBody', blockId: 'p3', text: 'Selected heading' }]
+    };
     const after = await target.execute(write);
     expect(after).toMatchObject({ outcome: 'succeeded', output: { version: 4 } });
     expect(after.output!['metadata']).not.toHaveProperty('partial');

@@ -13,6 +13,6 @@ export function acceptsHtml(accept: string | undefined): boolean {
 export function isServicePath(url: string): boolean {
   const pathname = url.split('?')[0]!;
   return (
-    /^\/(api|a2a|health|v1|v2|docs)(\/|$)/.test(pathname) || pathname === '/platform-config.json'
+    /^\/(api|a2a|health|v1|v2|docs|docs-site)(\/|$)/.test(pathname) || pathname === '/platform-config.json'
   );
 }

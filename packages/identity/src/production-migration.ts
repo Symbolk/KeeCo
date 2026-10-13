@@ -58,6 +58,14 @@ export async function migrateProductionIdentity(
   };
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    if (
+      options.apply &&
+      (await client.query("SELECT to_regprocedure('preserve_account_identity()') AS guard")).rows[0]
+        ?.guard
+    )
+      throw new Error(
+        'Production account import is frozen after the unified-account upgrade; an audited P5 migration is required'
+      );
     const scope = await client.query<{ schema: string }>('SELECT current_schema() AS schema');
     if (scope.rows[0]?.schema === options.sourceSchema)
       throw new Error('Source and target must differ');

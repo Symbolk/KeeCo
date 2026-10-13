@@ -1,35 +1,18 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { CheckCard, ProDescriptions } from '@keeco/components/advanced/ProControls';
 import {
-  Alert,
-  App,
-  Button,
-  Divider,
-  Drawer,
-  Form,
-  Input,
-  Space,
-  Tabs,
-  Tag,
-  Tooltip,
-  Typography
-} from 'antd';
-import { CheckCard, DrawerForm, ProDescriptions } from '@ant-design/pro-components';
-import {
-  ChevronDown,
-  ChevronUp,
-  KeyRound,
-  Layers,
-  Link2,
-  Gauge,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Trash2
-} from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { tenantRoute, useAdminRouteQuery } from '../../routing';
+  ApiError,
+  DiscoverProviderModelsResponse,
+  DiscoveredProviderModel,
+  ModelProtocol,
+  ProviderProtocolCheckEvidence,
+  ProviderProtocolCheckFailureKind,
+  ProviderView,
+  UpdateProviderRequest,
+  apiProblemCode,
+  providersApi
+} from '@keeco/shared/api';
+import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
   MEDIA_INFERENCE_INTERFACES,
   formatFullDateTime,
@@ -37,20 +20,7 @@ import {
   latestProviderProtocolCheckEvidence,
   providerProtocolVerificationState,
   type ProviderProtocolVerificationState
-} from '@tlaic/shared/domain';
-import {
-  providersApi,
-  ApiError,
-  apiProblemCode,
-  DiscoverProviderModelsResponse,
-  DiscoveredProviderModel,
-  ModelProtocol,
-  ProviderProtocolCheckEvidence,
-  ProviderProtocolCheckFailureKind,
-  ProviderView,
-  UpdateProviderRequest
-} from '@tlaic/shared/api';
-import { BrandLogoAvatar, resolveModelProviderLogo } from '@tlaic/shared/branding';
+} from '@keeco/shared/domain';
 import {
   useCatalog,
   useCheckProviderModels,
@@ -60,23 +30,53 @@ import {
   useProviderProtocolChecks,
   useProviders,
   useUpdateProvider
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
+import {
+  Alert,
+  App,
+  Button,
+  Divider,
+  Drawer,
+  Form,
+  QueryState,
+  Space,
+  StatusTag,
+  Tabs,
+  Tag,
+  Tooltip,
+  Typography,
+  useHighImpactConfirm
+} from '@keeco/components/basic';
 import {
   MODEL_PROTOCOL_OPTIONS,
+  ProPageContainer,
   ProviderConfigFields,
-  QueryState,
-  StatusTag,
   buildProviderMutation,
   isHttpOrHttpsUrl,
-  useHighImpactConfirm,
-  useResponsiveDrawerWidth,
   type ProviderFormValues
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  ChevronDown,
+  ChevronUp,
+  Gauge,
+  KeyRound,
+  Layers,
+  Link2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { tenantRoute, useAdminRouteQuery } from '../../routing';
 import { filterDiscoveredModels, sortDiscoveredModels } from './modelDiscoverySelection';
+import { DrawerForm } from '@keeco/components/advanced/OverlayForms';
 
-export type { ProviderFormValues };
 export { buildProviderMutation, isHttpOrHttpsUrl };
+export type { ProviderFormValues };
 
 const { Text } = Typography;
 
@@ -639,11 +639,8 @@ export default function ProvidersPage() {
         form={form}
         layout="vertical"
         autoFocusFirstInput
-        drawerProps={{
-          width: 'min(640px, 100vw)',
-          destroyOnHidden: true,
-          className: 'provider-editor-drawer'
-        }}
+        overlaySize="standard"
+        drawerProps={{ destroyOnHidden: true, className: 'provider-editor-drawer' }}
         submitter={
           drawerTab === 'protocols'
             ? false
@@ -827,7 +824,7 @@ function ProviderCard({
   return (
     <section className="provider-card" aria-label={provider.name}>
       <header className="provider-card-header">
-        <button type="button" className="provider-card-identity" onClick={onEdit}>
+        <ControlButton htmlType="button" className="provider-card-identity" onClick={onEdit}>
           <BrandLogoAvatar
             logo={resolveModelProviderLogo(provider.name, provider.baseUrl)}
             label={provider.name}
@@ -848,7 +845,7 @@ function ProviderCard({
               <Text type="secondary"> · 更新于 {formatFullDateTime(provider.updatedAt)}</Text>
             </span>
           </div>
-        </button>
+        </ControlButton>
         <Space wrap className="provider-card-header-actions">
           <Button type="text" icon={<Layers size={14} />} onClick={onManageModels}>
             管理模型
@@ -920,14 +917,14 @@ function ProviderCard({
           <div className="provider-protocol-chips">
             {protocolChips.map((item) => (
               <Tooltip key={item.protocol} title={item.tooltip}>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className={`provider-protocol-chip is-${item.tone}`}
                   onClick={onProtocols}
                 >
                   <span>{item.label}</span>
                   <em>{item.statusLabel}</em>
-                </button>
+                </ControlButton>
               </Tooltip>
             ))}
           </div>
@@ -956,14 +953,13 @@ function ProviderCard({
 
         {modelsReady ? (
           <>
-            <Input
+            <UnifiedSearchInput
               allowClear
               value={modelSearch}
-              prefix={<Search size={14} />}
               className="provider-models-search"
               placeholder="筛选模型"
               aria-label="筛选模型"
-              onChange={(event) => setModelSearch(event.target.value)}
+              onChange={setModelSearch}
             />
             <div
               className={[
@@ -1007,7 +1003,11 @@ function ProviderCard({
               )}
             </div>
             {canExpand || (modelsExpanded && !filtering) ? (
-              <button type="button" className="provider-models-toggle" onClick={onToggleModels}>
+              <ControlButton
+                htmlType="button"
+                className="provider-models-toggle"
+                onClick={onToggleModels}
+              >
                 {modelsExpanded ? (
                   <>
                     收起 <ChevronUp size={14} />
@@ -1017,7 +1017,7 @@ function ProviderCard({
                     展开全部 {totalModels} 个 <ChevronDown size={14} />
                   </>
                 )}
-              </button>
+              </ControlButton>
             ) : null}
           </>
         ) : null}
@@ -1216,13 +1216,13 @@ export function ModelListCheckModal({
   onClose: () => void;
 }) {
   const models = result?.data ?? result?.models ?? [];
-  const drawerWidth = useResponsiveDrawerWidth('72vw');
+
   return (
     <Drawer
       className="provider-model-check-drawer"
       title={provider ? `${provider.name} · 模型列表检测` : '模型列表检测'}
       open={Boolean(provider)}
-      size={drawerWidth}
+      overlaySize="wide"
       extra={
         <Button
           type="primary"
@@ -1252,14 +1252,14 @@ export function ModelListCheckModal({
                 <div className="provider-model-picker">
                   <div className="provider-model-picker-head">
                     <Text strong>选择模型</Text>
-                    <Input
+                    <UnifiedSearchInput
                       allowClear
                       value={search}
-                      prefix={<Search size={15} />}
+
                       className="provider-model-picker-search"
                       placeholder="搜索模型"
                       aria-label="搜索模型"
-                      onChange={(event) => onSearchChange(event.target.value)}
+                      onChange={(value) => onSearchChange(value)}
                     />
                   </div>
                   {visibleModels.length > 0 ? (
@@ -1277,9 +1277,9 @@ export function ModelListCheckModal({
                           .filter(Boolean)
                           .join(' · ');
                         return (
-                          <button
+                          <ControlButton
                             key={model.id}
-                            type="button"
+                            htmlType="button"
                             role="listitem"
                             className={`provider-model-picker-item${configured ? ' is-configured' : ''}`}
                             aria-label={`${configured ? '查看' : '配置'}模型 ${displayName}`}
@@ -1300,7 +1300,7 @@ export function ModelListCheckModal({
                                 <span className="provider-model-picker-item-meta">{meta}</span>
                               ) : null}
                             </span>
-                          </button>
+                          </ControlButton>
                         );
                       })}
                     </div>

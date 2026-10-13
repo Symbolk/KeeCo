@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import SessionAgentDebugConversation from '../../../../app/session/SessionAgentDebugConversation';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
-import type { AuthorizedModelAuthoringView, PluginProviderSelection } from '@tlaic/shared/api';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
+import type { AuthorizedModelAuthoringView, PluginProviderSelection } from '@keeco/shared/api';
 import {
   isUnresolvedStudioModelDependency,
   readModelDependencyId

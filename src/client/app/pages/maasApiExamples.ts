@@ -1,5 +1,5 @@
-import type { ModelProtocol } from '@tlaic/shared/api';
-import { MEDIA_INFERENCE_INTERFACES } from '@tlaic/shared/domain';
+import type { ModelProtocol } from '@keeco/shared/api';
+import { MEDIA_INFERENCE_INTERFACES } from '@keeco/shared/domain';
 
 export type ApiLanguage = 'curl' | 'python' | 'go' | 'node';
 export interface ApiRequestExample {

@@ -1,3 +1,7 @@
+import { intentSuggestionSchema } from '@keeco/contracts';
+import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
+import { h2hAllows, type H2hService } from '@keeco/h2h';
+import { type GenuiSurfaces, sessionA2uiToolGuidance } from '@keeco/genui';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import {
@@ -5,18 +9,16 @@ import {
   type ExecutionCommand,
   type ExecutionReceipt
 } from '@keeco/contracts';
-import type {
-  SessionDelegation,
-  SessionResources,
-  SessionSurfaces,
-  SessionTitles
-} from '@keeco/session';
-import { sessionA2uiToolGuidance } from '@keeco/session';
-import { companionPromptJsonl } from './companion-prompt.js';
+import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
+
+import { genuiRequestSchema, type GenuiService } from '@keeco/genui';
 
 export interface NativeSessionCapabilities {
-  automations?: ReturnType<typeof import('./session-automation-tools.js').createSessionAutomationTools>;
-  continuation?: ReturnType<typeof import('./session-continuation-tools.js').createSessionContinuationTools>;
+  h2h?: H2hService;
+  intentRouter?: IntentRouterService;
+  automations?: ReturnType<
+    typeof import('./session-automation-tools.js').createSessionAutomationTools
+  >;
   media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
   embeddings?: (
     run: RunRecord,
@@ -28,7 +30,7 @@ export interface NativeSessionCapabilities {
   >;
   delegations: SessionDelegation;
   resources: SessionResources;
-  surfaces: SessionSurfaces;
+  genui: GenuiService;
   titles?: Pick<SessionTitles, 'rename'>;
   evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read'>;
   officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
@@ -86,6 +88,7 @@ export interface NativeAgentToolContribution {
   description: string;
   schema: z.ZodObject;
   sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  executionTimeoutMs?: number;
   run(
     input: Record<string, unknown>,
     run: RunRecord,
@@ -160,6 +163,18 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       key: `${run.id}:${dispatch.callId}`
     };
   };
+  const publishSuggestion: Tool['run'] = async (input, run, _signal, dispatch) => {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.intentRouter) throw new Error('intent_router_unavailable');
+        const suggestion = await ctx.owners.intentRouter.suggest(actorOf(run), ctx.sessionId, ctx.callId, input, run.input.sessionContext!.sourceInputSeq);
+        const published = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          surfaceId: ctx.callId, sourceCallId: ctx.callId, rendererKey: 'intent.suggestion.v1',
+          components: [{ component: 'intent_suggestion', suggestionId: suggestion.id }]
+        });
+        if (published.outcome === 'refused') throw new Error(published.message);
+        return { suggestionId: suggestion.id, candidates: suggestion.candidates, published: true,
+          note: '建议已展示，尚未创建、跳转或发送。用户点击后才执行；没有匹配项时请澄清。不要另造链接或声称已经开始工作。' };
+      };
   return [
     {
       id: 'session.prompt',
@@ -172,35 +187,39 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }),
       async run(input, run, _signal, dispatch) {
         const ctx = context(run, dispatch);
-        const result = await ctx.owners.surfaces.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+        const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
           // This surface is the projection of the trusted host's UUID v7 call.
           surfaceId: ctx.callId,
           sourceCallId: ctx.callId,
-          rendererKey: 'companion.prompt',
-          components: [{ component: 'a2ui', jsonl: companionPromptJsonl(input['question'] as string, input['choices'] as string[]) }],
-          actions: [{ actionKey: 'session.input', label: '回应', ttlMs: 900_000 }]
+          ...ctx.owners.genui.prepare({ protocol: 'user.prompt', version: '1.0.0', data: input })
         });
         if (result.outcome === 'refused') throw new Error(result.message);
-        return { surfaceId: result.surface.surfaceId, question: input['question'], published: true, replyGuidance: 'The user can already see your question. For an opening greeting, your final reply should simply greet them, without announcing the card, waiting for an answer, or explaining what to click. For a follow-up, continue the topic in one short sentence. Do not repeat the question.' };
+        return {
+          surfaceId: result.surface.surfaceId,
+          question: input['question'],
+          published: true,
+          replyGuidance:
+            'The user can already see your question. For an opening greeting, your final reply should simply greet them, without announcing the card, waiting for an answer, or explaining what to click. For a follow-up, continue the topic in one short sentence. Do not repeat the question.'
+        };
       }
     },
     {
+      id: 'intent.suggest',
+      sideEffect: 'idempotent',
+      description: INTENT_GUIDANCE,
+      schema: intentSuggestionSchema,
+      run: publishSuggestion
+    },
+    {
       id: 'session.continuation',
-      description:
-        'In the personal companion conversation, find relevant existing conversations by title and prepare a new-conversation link. Use only when the current topic would benefit from continuing a concrete task elsewhere, or the user requests it; not for every chat or greeting. Supply a short title search phrase and a concise self-contained task summary (aim for 150–250 Chinese characters), carrying the confirmed goal, blocker, constraints and next step, not a transcript or full prior answer. Return at most one useful recommendation naturally in your reply using the exact returned href. This only prepares a draft link, never creates a conversation or sends a message. Do not claim work has started. Shared destinations do not carry the summary; tell the user if recommending one.',
+      sideEffect: 'idempotent',
+      description: 'Compatibility entry for existing bindings. Prefer intent.suggest. Search authorized conversations and publish a clickable suggestion; never create or navigate automatically.',
       schema: z.strictObject({
         query: z.string().trim().min(1).max(120),
         summary: z.string().trim().min(1).max(2000)
       }),
-      async run(input, run, _signal, dispatch) {
-        const ctx = context(run, dispatch);
-        if (!ctx.owners.continuation) throw new Error('session_continuation_unavailable');
-        return ctx.owners.continuation({
-          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
-          sessionId: ctx.sessionId,
-          query: input['query'] as string,
-          summary: input['summary'] as string
-        });
+      async run(input, run, signal, dispatch) {
+        return publishSuggestion({ kind: 'open_session', query: input['query'], summary: input['summary'] }, run, signal, dispatch);
       }
     },
     {
@@ -353,7 +372,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
         const ctx = context(run, dispatch);
         if (run.input.sessionContext?.parentRunId)
           throw new Error('child_question_requires_parent: return the question to the parent task');
-        const result = await ctx.owners.delegations.ask(ctx.scope, ctx.actor, ctx.sessionId, {
+        const result = await ctx.owners.genui.interactions.ask(ctx.scope, ctx.actor, ctx.sessionId, {
           questionId: `question:${ctx.key}`,
           question: input['question'] as string,
           askedByRun: run.id,
@@ -424,6 +443,29 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }
     },
     {
+      id: 'genui.catalog',
+      description: 'List installed GenUI protocols with exact versions, JSON schemas, examples and interaction guidance. Use these contracts before generating an interactive message card.',
+      schema: empty,
+      async run(_input, run, _signal, dispatch) {
+        return { protocols: context(run, dispatch).owners.genui.list() };
+      }
+    },
+    {
+      id: 'genui.publish',
+      sideEffect: 'idempotent',
+      description: 'Publish a registered GenUI card inside this conversation. Discover exact protocol versions and parameter schemas with genui.catalog. For Baidu use {protocol:"baidu.search",version:"1.0.0",data:{query:"search terms"}}. The user can edit and search; publishing does not fetch results. For a useful personal question use user.prompt@1.0.0 with question and choices. Never invent an approval or claim permission was granted; permission cards come only from real pending execution requests.',
+      schema: genuiRequestSchema,
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const prepared = ctx.owners.genui.prepare(genuiRequestSchema.parse(input));
+        const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          ...prepared, sourceCallId: ctx.callId, surfaceId: ctx.callId
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { surfaceId: result.surface.surfaceId, dataRevision: result.surface.dataRevision, published: true };
+      }
+    },
+    {
       id: 'session.surface.publish',
       sideEffect: 'idempotent',
       description:
@@ -445,12 +487,12 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }),
       async run(input, run, _signal, dispatch) {
         const ctx = context(run, dispatch);
-        const result = await ctx.owners.surfaces.publish(ctx.scope, ctx.actor, ctx.sessionId, {
-          surfaceId: `surface:${ctx.key}`,
+        const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          surfaceId: ctx.callId,
           sourceCallId: ctx.callId,
           rendererKey: input['rendererKey'] as string,
           components: input['components'] as Parameters<
-            SessionSurfaces['publish']
+            GenuiSurfaces['publish']
           >[3]['components'],
           ...(input['actions']
             ? { actions: input['actions'] as { actionKey: string; label: string; ttlMs: number }[] }
@@ -949,7 +991,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.finish',
         description:
-          'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. For ordinary chat, summary is the natural conversational reply. If you already gave that reply, reuse it without expansion; preserve the user\'s requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.',
+          "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. For ordinary chat, summary is the natural conversational reply. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.",
         schema: z.strictObject({
           status: z.enum(['completed', 'blocked']),
           summary: z.string().min(1),
@@ -1629,6 +1671,9 @@ export class NativeAgentTools implements ExecutionTarget {
           sideEffect: tool.sideEffect ?? 'none',
           description: tool.description,
           inputSchema: z.toJSONSchema(tool.schema, { io: 'input' }),
+          ...(tool.executionTimeoutMs !== undefined
+            ? { executionTimeoutMs: tool.executionTimeoutMs }
+            : {}),
           async run() {
             throw new Error('Native tools require sealed dispatch');
           }
@@ -1698,6 +1743,11 @@ export class NativeAgentTools implements ExecutionTarget {
       if (!grant?.ok) throw new Error('session_authorization_revoked');
     }
     const arguments_ = tool.schema.parse(toolUserArguments(input));
+    const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
+    if (h2h && current.input.sessionContext && await h2h.isSession(current.input.sessionContext.sessionId)) {
+      if (!h2hAllows(id)) throw new Error('h2h_task_requires_intent_suggestion');
+      if (id === 'memory.write' && arguments_['scope'] !== 'personal') throw new Error('h2h_personal_memory_only');
+    }
     const controller = new AbortController();
     this.controllers.add(controller);
     const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;

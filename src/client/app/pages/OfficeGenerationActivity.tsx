@@ -1,12 +1,13 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
-import { useOfficePreview } from '@tlaic/shared/agent';
-import { invokeOffice } from '@tlaic/shared/api/office';
-import { OfficeGenerationProgress } from '@tlaic/shared/agent/OfficeGenerationProgress';
+import { useOfficePreview } from '@keeco/shared/agent';
+import { invokeOffice } from '@keeco/shared/api/office';
+import { OfficeGenerationProgress } from '@keeco/shared/agent/OfficeGenerationProgress';
 import {
   officeGenerationReceipt,
   officeGenerationReference,
   officeLatestGenerationPage
-} from '@tlaic/shared/agent/officeGeneration';
+} from '@keeco/shared/agent/officeGeneration';
 
 export function OfficeGenerationActivity({
   output,
@@ -97,13 +98,13 @@ export function OfficeGenerationActivity({
           {error ? '暂时无法读取文档大纲。' : '正在读取文档大纲…'}
         </p>
         {error ? (
-          <button
+          <ControlButton
             className="office-generation-retry"
-            type="button"
+            htmlType="button"
             onClick={() => setRetry((value) => value + 1)}
           >
             重新读取
-          </button>
+          </ControlButton>
         ) : null}
       </section>
     ) : null;

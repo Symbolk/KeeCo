@@ -3,18 +3,18 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ManagementAppShell from './ManagementAppShell';
-import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   beginScope: vi.fn(() => ({ changed: false, release: () => undefined })),
   clearCache: vi.fn()
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: mocks.auth,
   LOGIN_CONTINUE_PATH: '/login/continue'
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   beginActiveTenantScope: mocks.beginScope,
   clearTenantScopedCache: mocks.clearCache
 }));

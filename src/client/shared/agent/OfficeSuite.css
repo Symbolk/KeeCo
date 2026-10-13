@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/OfficeSuite.css';
 .office-suite-toolbar {
   display: flex;
   align-items: center;
@@ -6,38 +7,6 @@
   padding-left: 7px;
   margin-left: 4px;
   border-left: 1px solid var(--app-border-soft, #e3e7ed);
-  color: var(--app-muted, #64748b);
-}
-.office-suite-toolbar button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.office-suite-toolbar button:hover:not(:disabled) {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f5f1fe);
-}
-.office-suite-toolbar button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.office-suite-toolbar .office-save-indicator {
-  color: var(--app-success, #218569);
-}
-.office-suite-toolbar .office-save-indicator.is-pending {
-  color: var(--app-primary, #7c3aed);
-}
-.office-suite-toolbar .office-save-indicator.is-error {
-  color: var(--app-danger, #dc2626);
-}
-.office-suite-toolbar .office-save-indicator[aria-checked='false'] {
   color: var(--app-muted, #64748b);
 }
 .office-save-status {
@@ -71,14 +40,6 @@
   outline: 2px solid var(--app-primary, #7c3aed);
   outline-offset: 1px;
 }
-.office-zoom-control select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
 .office-word-editor {
   max-width: none;
 }
@@ -101,9 +62,6 @@
   min-height: 38px;
   padding-inline: 5px;
   border-right: 1px solid var(--app-border-soft, #e3e7ed);
-}
-.office-word-editor > .office-ribbon-tabs button {
-  padding-inline: 9px;
 }
 .office-word-editor > .office-ribbon-panel {
   grid-column: 2;
@@ -147,12 +105,6 @@
   position: relative;
   flex: none;
 }
-.office-word-more-format > summary {
-  list-style: none;
-}
-.office-word-more-format > summary::-webkit-details-marker {
-  display: none;
-}
 .office-word-more-format[open] > .office-edit-toolbar-group {
   position: fixed;
   z-index: 30;
@@ -193,28 +145,6 @@
   color: var(--app-text-secondary, #5b6b7c);
   background: var(--app-surface, #fff);
   font-size: 12px;
-}
-.office-word-reference-toolbar button,
-.office-sheet-reference-toolbar button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 5px;
-  color: var(--app-primary, #7c3aed);
-  background: transparent;
-  cursor: pointer;
-}
-.office-word-reference-toolbar button:disabled,
-.office-sheet-reference-toolbar button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.office-word-reference-toolbar button:focus-visible,
-.office-sheet-reference-toolbar button:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 2px;
 }
 .office-document-editor .office-preview-stage:has(.office-word-editor) {
   overflow: hidden;
@@ -307,14 +237,6 @@
   overflow: auto;
   flex-shrink: 0;
 }
-.office-word-outline button {
-  padding: 5px 9px;
-  border-radius: 4px;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
 .office-word-find {
   display: flex;
   gap: 6px;
@@ -325,21 +247,6 @@
   flex-shrink: 0;
   font-size: 12px;
 }
-.office-word-find input,
-.office-word-find button {
-  border: 1px solid var(--app-border-soft, #e3e7ed);
-  border-radius: 4px;
-  background: var(--app-surface, #fff);
-  color: inherit;
-  font: inherit;
-  padding: 5px 7px;
-}
-.office-word-find button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
 .office-word-find > span {
   width: 100%;
   color: var(--app-text-secondary, #6b7789);
@@ -349,14 +256,8 @@
   gap: 6px;
   align-items: center;
 }
-.office-sheet-data-tools > label input {
-  width: 100px;
-}
 .office-sheet-data-tools details {
   position: relative;
-}
-.office-sheet-data-tools summary {
-  cursor: pointer;
 }
 .office-sheet-dimensions {
   position: absolute;
@@ -377,9 +278,6 @@
   align-items: center;
   gap: 8px;
 }
-.office-sheet-dimensions input {
-  width: 80px;
-}
 .office-grid-scroll {
   zoom: var(--office-document-zoom, 1);
 }
@@ -396,20 +294,6 @@
 .office-grid-table td[data-in-range='true'] {
   background: #eaf5f0;
 }
-.office-grid-table td[data-in-range='true'] input {
-  background: transparent;
-}
-.office-grid-table td textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 32px;
-  resize: vertical;
-  border: 0;
-  padding: 5px 7px;
-  font: inherit;
-  background: transparent;
-}
 .office-ppt-layout-tools {
   flex-shrink: 0;
 }
@@ -420,21 +304,6 @@
   font-size: 11px;
   border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
 }
-.office-speaker-notes textarea {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  max-height: 140px;
-  margin-top: 5px;
-  padding: 7px;
-  border: 1px solid var(--app-border-soft, #e3e7ed);
-  border-radius: 5px;
-  color: inherit;
-  background: var(--app-surface, #fff);
-  font: inherit;
-  line-height: 1.6;
-}
 .office-ppt-table-edit {
   padding: 7px 12px;
   font-size: 12px;
@@ -443,7 +312,6 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  cursor: pointer;
 }
 .office-ppt-table-edit > div {
   display: grid;
@@ -456,79 +324,6 @@
 .office-ppt-table-edit label {
   display: grid;
   gap: 3px;
-}
-.office-ppt-table-edit input {
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  border: 1px solid var(--app-border-soft, #e3e7ed);
-  border-radius: 3px;
-  padding: 4px;
-}
-.office-slide-show {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  background: #10151e;
-  color: #e5eaf3;
-  outline: none;
-}
-.office-slide-show header,
-.office-slide-show footer {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 24px;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.office-slide-show header {
-  justify-content: space-between;
-}
-.office-slide-show footer {
-  justify-content: center;
-}
-.office-slide-show button {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  padding: 7px;
-  border-radius: 5px;
-  border: 1px solid #4b5563;
-  background: #202936;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.office-slide-show button:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-.office-slide-show main {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  overflow: hidden;
-}
-.office-slide-show main img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.office-slide-show aside {
-  white-space: pre-wrap;
-  line-height: 1.7;
-  padding: 14px 10%;
-  max-height: 150px;
-  overflow: auto;
-  border-top: 1px solid #374151;
-  font-size: 14px;
 }
 .office-generation-steps p {
   white-space: pre-wrap;
@@ -552,26 +347,6 @@
   min-height: 32px;
   border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
   background: var(--app-surface, #fff);
-}
-.office-ribbon-tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 8px 12px 6px;
-  background: transparent;
-  color: var(--app-text-secondary, #687181);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.office-ribbon-tabs button[aria-selected='true'] {
-  color: var(--app-text, #202530);
-  border-bottom-color: var(--app-primary, #6250c9);
-  font-weight: 600;
-}
-.office-grid-editor .office-ribbon-tabs button[aria-selected='true'] {
-  color: #167d57;
-  border-bottom-color: #167d57;
 }
 .office-ribbon-panel[hidden],
 .office-ribbon-panel [hidden],
@@ -616,27 +391,9 @@
   line-height: 1.7;
   color: var(--app-text-secondary, #687181);
 }
-.office-word-outline button {
-  border: 0;
-  text-align: left;
-  background: transparent;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.office-word-outline button[aria-current],
-.office-word-outline button:hover {
-  background: var(--app-surface-hover, #eef1f7);
-}
-.office-word-find input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-}
 .office-word-find .office-word-search-result {
   display: block;
-  border: 0;
   text-align: left;
-  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .office-grid-editor .office-sheet-tabs {
@@ -645,25 +402,8 @@
   flex-wrap: nowrap;
   border-radius: 0;
 }
-.office-grid-editor .office-sheet-tabs button {
-  flex-shrink: 0;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-}
-.office-grid-editor .office-sheet-tabs button[aria-selected='true'] {
-  color: #167d57;
-  border-bottom-color: #167d57;
-  background: var(--app-surface, #fff);
-}
-.office-grid-table td input,
-.office-grid-table td textarea {
-  width: 100%;
-  box-sizing: border-box;
-  height: 100%;
-  min-height: 22.4px;
-  padding: 2px 4px;
-}
 .office-slide-filmstrip {
+  position: relative;
   padding: 0;
   overflow: auto;
 }
@@ -673,7 +413,6 @@
 .office-slide-filmstrip.is-outline .office-slide-thumbnail {
   width: 180px;
   height: auto;
-  padding: 9px;
 }
 .office-slide-outline-copy {
   display: grid;
@@ -738,10 +477,6 @@
   font-size: 10px;
   color: var(--app-text-secondary, #687181);
 }
-.office-slide-filmstrip.is-outline .office-slide-thumbnail[aria-current='page'] {
-  background: var(--app-surface-hover, #eef1f7);
-  box-shadow: inset 2px 0 var(--app-primary, #6250c9);
-}
 @container (min-width: 640px) {
   .office-document-workspace.is-pptx:has(> .office-slide-filmstrip:not([hidden]))
     > .office-preview-stage {
@@ -780,10 +515,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.office-suite-toolbar button[aria-pressed='true'] {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f5f1fe);
-}
 .office-ppt-commandbar {
   display: flex;
   flex-wrap: wrap;
@@ -796,9 +527,6 @@
   padding-inline: 4px;
   border-bottom: 0;
   border-right: 1px solid var(--app-border-soft, #e3e7ed);
-}
-.office-ppt-commandbar > .office-ribbon-tabs button {
-  padding-inline: 8px;
 }
 .office-ppt-commandbar > .office-edit-toolbar {
   border-bottom: 0;
@@ -819,22 +547,11 @@
   align-items: safe center;
   justify-content: safe center;
 }
-.office-preview-actions .office-ai-edit-action {
-  color: var(--app-primary, #7c3aed);
-  background: transparent;
-}
-.office-preview-actions .office-save-action {
-  color: var(--app-primary, #7c3aed);
-  background: transparent;
-}
 .office-slide-filmstrip[hidden] {
   display: none;
 }
 .office-slide-filmstrip > .office-ribbon-tabs {
   padding-inline: 4px;
-}
-.office-slide-filmstrip > .office-ribbon-tabs button {
-  padding-inline: 8px;
 }
 @media (max-width: 560px) {
   .office-suite-toolbar {
@@ -845,4 +562,151 @@
   .office-word-find {
     flex-basis: 138px;
   }
+}
+
+/* A document owns the whole tab. Contextual controls overlay it without reserving rows. */
+.office-content-surface {
+  position: relative;
+  isolation: isolate;
+}
+.office-word-editor.office-content-surface {
+  display: flex;
+  flex-direction: column;
+}
+.office-context-actions {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 8;
+  inset: auto 12px 12px auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  max-width: calc(100% - 24px);
+  min-height: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--app-surface, #fff);
+  box-shadow: 0 3px 16px #14253a18;
+}
+.office-context-actions > * {
+  flex-shrink: 0;
+}
+.office-context-actions:not(.office-word-format-actions):not(.office-slide-navigation) {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.office-hover-actions {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.office-hover-actions > * {
+  pointer-events: none;
+}
+.office-hover-actions:hover,
+.office-hover-actions:focus-within,
+.office-hover-actions:has([aria-expanded='true'], details[open]) {
+  opacity: 1;
+}
+.office-hover-actions:hover > *,
+.office-hover-actions:focus-within > *,
+.office-hover-actions:has([aria-expanded='true'], details[open]) > * {
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .office-hover-actions {
+    opacity: 1;
+  }
+  .office-hover-actions > * {
+    pointer-events: auto;
+  }
+}
+.office-word-editor > .office-word-navigation.office-context-actions {
+  inset: auto auto 12px 12px;
+  min-height: 0;
+  border: 0;
+}
+.office-word-format-actions {
+  bottom: 54px;
+}
+.office-word-format-actions > .office-edit-toolbar-group {
+  flex-wrap: nowrap;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.office-word-format-actions > .office-edit-toolbar-group > * {
+  flex-shrink: 0;
+}
+.office-word-editor > .office-word-reference-toolbar {
+  bottom: 100px;
+  border: 0;
+}
+.office-formula-bar.office-context-actions {
+  inset: auto 12px 84px auto;
+  width: min(440px, calc(100% - 24px));
+}
+.office-formula-bar.office-context-actions > input {
+  flex: 1;
+  min-width: 0;
+}
+.office-grid-pages.office-context-actions {
+  bottom: 38px;
+  font-size: 12px;
+}
+.office-sheet-range-actions {
+  bottom: 132px;
+}
+.office-selection-reference {
+  bottom: 176px;
+}
+.office-ppt-insert-actions {
+  left: 12px;
+  right: auto;
+}
+.office-ppt-layout-tools.office-context-actions {
+  bottom: 12px;
+}
+.office-ppt-editor > .is-contextual.office-context-actions {
+  bottom: 54px;
+}
+.office-speaker-notes {
+  position: absolute;
+  z-index: 9;
+  inset: auto 12px 58px;
+}
+.office-ppt-editor > .office-ppt-edit-frame {
+  flex: 1;
+  min-height: 0;
+}
+.office-word-format-actions .office-insert-table > div,
+.office-word-format-actions .office-word-more-format[open] > .office-edit-toolbar-group {
+  position: absolute;
+  top: auto;
+  bottom: calc(100% + 6px);
+  right: 0;
+  margin-top: 0;
+  box-sizing: border-box;
+  max-width: min(410px, calc(100cqw - 24px));
+  max-height: min(300px, 50vh);
+  overflow: auto;
+}
+.office-slide-navigation.office-context-actions {
+  bottom: 8px;
+  left: 8px;
+  right: auto;
+}
+@container workspace (max-width: 480px) {
+  .office-ppt-insert-actions {
+    bottom: 54px;
+  }
+  .office-ppt-editor > .is-contextual.office-context-actions {
+    bottom: 96px;
+  }
+}
+.office-slide-navigation .office-ribbon-tabs {
+  border: 0;
+  padding: 0;
+  min-height: 0;
 }

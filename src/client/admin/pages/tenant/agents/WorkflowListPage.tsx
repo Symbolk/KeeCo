@@ -1,22 +1,29 @@
-import { App, Button, Modal, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+import {
+  App,
+  Button,
+  Modal,
+  Segmented,
+  Space,
+  Tag,
+  Tooltip,
+  Typography
+} from '@keeco/components/basic';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { FileUp, Pencil, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { Workflow } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useCan, useCurrentUser } from '@tlaic/shared/auth';
+import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import {
   useMembersGovernance,
+  useUpdateWorkflowAuthorizationMode,
   useWorkflowAuthorizationMode,
-  useWorkflows,
-  useUpdateWorkflowAuthorizationMode
-} from '@tlaic/shared/hooks';
-import type { WorkflowAuthorizationMode } from '@tlaic/shared/api';
-import { WorkflowCreateModal } from '@tlaic/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
-import { TableActionGroup } from '../../../components/DataTable';
+  useWorkflows
+} from '@keeco/shared/hooks';
+import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { TableActionGroup } from '@keeco/components';
 import { workflowEditorPath } from './agentRoutes';
 import {
   presentWorkflowActor,
@@ -27,9 +34,9 @@ import {
   presentWorkflowUsage,
   workflowMatchesKeyword,
   workflowUsersById
-} from '@tlaic/shared/authoring/agentWorkflow/model/workflowListPresentation';
+} from '@keeco/shared/authoring/agentWorkflow/model/workflowListPresentation';
 import { ExternalWorkflowImportForm } from './workflowImport';
-import '@tlaic/shared/authoring/agentWorkflow/agentWorkflowAuthoring.css';
+import '@keeco/shared/authoring/agentWorkflow/agentWorkflowAuthoring.css';
 import { useAdminRouteQuery } from '../../../routing';
 
 const { Text } = Typography;
@@ -270,7 +277,7 @@ export default function WorkflowListPage() {
         footer={null}
         onCancel={() => setImportOpen(false)}
         destroyOnHidden
-        width="min(92vw, 760px)"
+        overlaySize="standard"
       >
         <ExternalWorkflowImportForm tenantId={tenantId} />
       </Modal>

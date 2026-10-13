@@ -368,10 +368,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     if (input.projectId) return { outcome: 'permission_denied' };
     return this.core.lock(
       `submission:${this.draftKey(input.tenantId, input.actor.id, input.submissionToken)}`,
-      () => debugAgentOf(input.actor.authorityCeiling)
-        ? this.core.lock(`debug-quota:${JSON.stringify([input.tenantId, input.workspaceId, input.actor.id])}`,
-            () => this.acceptLocked(input))
-        : this.acceptLocked(input)
+      () => this.core.lock('input-admission', () => this.acceptLocked(input))
     );
   }
 
@@ -393,18 +390,53 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       }
     }
 
-    if (debugAgentOf(input.actor.authorityCeiling) && !input.targetRunId &&
-        (input.kind === 'advance' || input.kind === 'queue')) {
+    const pending = [...this.inputs.values()]
+      .flat()
+      .filter((row) =>
+        ['queued', 'accepted', 'attached', 'runtime_received', 'applied', 'blocked'].includes(
+          row.status
+        )
+      );
+    const owned = pending.filter(
+      (row) => row.actorType === input.actor.type && row.actorId === input.actor.id
+    );
+    const bytes = (rows: SessionInputRecord[]) =>
+      rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.content)), 0);
+    const incoming = Buffer.byteLength(JSON.stringify(input.content));
+    if (
+      pending.length >= 1000 ||
+      owned.length >= 32 ||
+      incoming > 1024 * 1024 ||
+      bytes(pending) + incoming > 64 * 1024 * 1024 ||
+      bytes(owned) + incoming > 4 * 1024 * 1024
+    )
+      return { outcome: 'queue_capacity_exceeded' };
+
+    if (
+      debugAgentOf(input.actor.authorityCeiling) &&
+      !input.targetRunId &&
+      (input.kind === 'advance' || input.kind === 'queue')
+    ) {
       let active = 0;
       for (const [sessionId, rows] of this.inputs) {
         const session = this.core.sessions.get(sessionId);
-        if (session?.tenantId !== input.tenantId || session.workspaceId !== input.workspaceId) continue;
+        if (session?.tenantId !== input.tenantId || session.workspaceId !== input.workspaceId)
+          continue;
         for (const row of rows) {
-          if (row.actorId !== input.actor.id || !debugAgentOf(row.authorityCeiling) ||
-              !['advance', 'queue'].includes(row.kind)) continue;
-          if (this.core.runs.hasLiveInputRun(sessionId, row.id) ||
-              (!this.core.runs.hasInputRun(sessionId, row.id) &&
-               ['accepted','queued','attached','runtime_received','applied','blocked'].includes(row.status))) active++;
+          if (
+            row.actorId !== input.actor.id ||
+            !debugAgentOf(row.authorityCeiling) ||
+            !['advance', 'queue'].includes(row.kind)
+          )
+            continue;
+          if (
+            this.core.runs.hasLiveInputRun(sessionId, row.id) ||
+            (!this.core.runs.hasInputRun(sessionId, row.id) &&
+              ['accepted', 'queued', 'attached', 'runtime_received', 'applied', 'blocked'].includes(
+                row.status
+              ))
+          )
+            active++;
         }
       }
       if (active >= (input.debugRunLimit ?? 2)) return { outcome: 'debug_quota_exceeded' };
@@ -558,10 +590,16 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
 
       // 6. Input + durable event under the same lock, seqs from the session.
       // A greeting is opportunistic: never enqueue it after a competing user input.
-      if (isCompanionGreetingActor(input.actor) &&
-          (disposition !== 'scheduled' || session.nextInputSeq !==
-            Number((input.actor.authorityCeiling as { greetingAfterInputSeq?: number }).greetingAfterInputSeq) + 1)) {
-
+      if (
+        isCompanionGreetingActor(input.actor) &&
+        (disposition !== 'scheduled' ||
+          session.nextInputSeq !==
+            Number(
+              (input.actor.authorityCeiling as { greetingAfterInputSeq?: number })
+                .greetingAfterInputSeq
+            ) +
+              1)
+      ) {
         return { outcome: 'session_not_writable' } as const;
       }
 
@@ -605,7 +643,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           disposition,
           targetRunId: input.targetRunId ?? null,
           // US10: bounded display excerpt (same rule as the PG admission).
-          ...(isCompanionGreetingActor(input.actor) ? { origin: 'companion-greeting' } : inputExcerptOf(input.content))
+          ...(isCompanionGreetingActor(input.actor)
+            ? { origin: 'companion-greeting' }
+            : inputExcerptOf(input.content))
         },
         occurredAt: input.now
       });
@@ -665,11 +705,18 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean }
+    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     return (this.inputs.get(sessionId) ?? [])
       .filter((row) => row.tenantId === scope.tenantId && row.inputSeq > (options?.afterSeq ?? 0))
+      .filter(
+        (row) =>
+          options?.afterEventSeq === undefined ||
+          !(this.core.items.get(sessionId) ?? []).some(
+            (item) => item.itemId === 'input:' + row.id && item.throughSeq <= options.afterEventSeq!
+          )
+      )
       .filter(
         (row) =>
           !inputInRecovery(this.core.sessions.get(sessionId)?.conversationRecovery, row.inputSeq)

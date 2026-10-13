@@ -1,7 +1,10 @@
+import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
+import { Grid2X2, LayoutTemplate, MessageSquareText } from 'lucide-react';
 import { useState } from 'react';
-import { Grid2X2, LayoutTemplate, MessageSquareText, MoveHorizontal, Table2 } from 'lucide-react';
-import type { OfficeElement, OfficeSlide } from '../api/office';
 import { createClientCorrelationToken } from '../api/idempotency';
+import type { OfficeElement, OfficeSlide } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
 
 export const officeSlideLayoutLabels: Record<string, string> = {
@@ -25,15 +28,11 @@ export const officeSlideLayoutLabels: Record<string, string> = {
 export function OfficePptAdvancedTools({
   session,
   slide,
-  ribbon = '开始',
   element,
-  pageWidth,
-  pageHeight,
   theme
 }: {
   session: OfficeSession;
   slide: OfficeSlide;
-  ribbon?: string;
   element?: OfficeElement;
   pageWidth: number;
   pageHeight: number;
@@ -47,16 +46,16 @@ export function OfficePptAdvancedTools({
   return (
     <>
       <div
-        className="office-edit-toolbar office-ppt-layout-tools office-ribbon-panel"
+        className="office-edit-toolbar office-ppt-layout-tools office-context-actions office-hover-actions"
         aria-label="幻灯片版式与排布"
       >
-        <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
+        <span className="office-ribbon-group">
           <LayoutTemplate size={14} aria-hidden />
-          <select
+          <AntSelect
             aria-label="新建幻灯片版式"
             disabled={locked}
             value=""
-            onChange={(event) =>
+            onChange={(selectedValue) =>
               session.apply(`slide:${createClientCorrelationToken()}`, [
                 {
                   type: 'insertSlide',
@@ -64,88 +63,36 @@ export function OfficePptAdvancedTools({
                   clientRef: createClientCorrelationToken(),
                   title: '新幻灯片',
                   theme: theme || 'business',
-                  layout: event.target.value,
+                  layout: selectedValue,
                   bullets: []
                 }
               ])
             }
-          >
-            <option value="">新建幻灯片</option>
-            {Object.entries(officeSlideLayoutLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: <>新建幻灯片</> },
+              ...Object.entries(officeSlideLayoutLabels).map(([key, label]) => ({
+                value: String(key),
+                label: <>{label}</>
+              }))
+            ]}
+          />
         </span>
-        <span className="office-ribbon-group" hidden={ribbon !== '插入'}>
-          <button
-            type="button"
-            disabled={locked}
-            onClick={() =>
-              session.apply(`table:${createClientCorrelationToken()}`, [
-                {
-                  type: 'insertTable',
-                  slideId: slide.slideId,
-                  clientRef: createClientCorrelationToken(),
-                  rows: 3,
-                  columns: 3,
-                  xEmu: Math.round(pageWidth * 0.15),
-                  yEmu: Math.round(pageHeight * 0.3),
-                  cxEmu: Math.round(pageWidth * 0.7),
-                  cyEmu: Math.round(pageHeight * 0.4)
-                }
-              ])
-            }
-          >
-            <Table2 size={14} />
-            表格
-          </button>
-        </span>
-        <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
-          <MoveHorizontal size={14} aria-hidden />
-          <select
-            aria-label="对象对齐到页面"
-            value=""
-            disabled={locked || !element?.transformEditable || Boolean(element?.parentId)}
-            onChange={(event) => {
-              if (!element) return;
-              const command = {
-                type: 'setTransform',
-                elementId: element.elementId,
-                xEmu: element.xEmu ?? 0,
-                yEmu: element.yEmu ?? 0,
-                cxEmu: element.cxEmu ?? 0,
-                cyEmu: element.cyEmu ?? 0
-              };
-              const action = event.target.value;
-              if (action === 'left') command.xEmu = 0;
-              if (action === 'center') command.xEmu = Math.round((pageWidth - command.cxEmu) / 2);
-              if (action === 'right') command.xEmu = Math.round(pageWidth - command.cxEmu);
-              if (action === 'top') command.yEmu = 0;
-              if (action === 'middle') command.yEmu = Math.round((pageHeight - command.cyEmu) / 2);
-              if (action === 'bottom') command.yEmu = Math.round(pageHeight - command.cyEmu);
-              session.apply(`position:${element.elementId}`, [command]);
-            }}
-          >
-            <option value="">对齐到页面</option>
-            <option value="left">左对齐</option>
-            <option value="center">水平居中</option>
-            <option value="right">右对齐</option>
-            <option value="top">顶部对齐</option>
-            <option value="middle">垂直居中</option>
-            <option value="bottom">底部对齐</option>
-          </select>
-        </span>
-        <button type="button" aria-pressed={notesOpen} onClick={() => setNotesOpen(!notesOpen)}>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label="演讲者备注"
+          title="演讲者备注"
+          aria-pressed={notesOpen}
+          onClick={() => setNotesOpen(!notesOpen)}
+          type="text"
+        >
           <MessageSquareText size={14} />
-          演讲者备注
-        </button>
+        </TextButton>
       </div>
       {notesOpen ? (
         <label className="office-speaker-notes">
           <span>本页演讲者备注</span>
-          <textarea
+          <MultilineInput
             aria-label="编辑演讲者备注"
             disabled={locked}
             rows={3}
@@ -161,18 +108,18 @@ export function OfficePptAdvancedTools({
         </label>
       ) : null}
       {element?.kind === 'table' && element.cells?.length ? (
-        <details className="office-ppt-table-edit">
-          <summary>
+        <Disclosure className="office-ppt-table-edit">
+          <Disclosure.Summary>
             <Grid2X2 size={14} />
             编辑表格内容
-          </summary>
+          </Disclosure.Summary>
           <div>
             {element.cells.map((cell) => (
               <label key={`${cell.row}:${cell.column}`}>
                 <span>
                   {cell.row + 1} 行 {cell.column + 1} 列
                 </span>
-                <input
+                <TextInput
                   aria-label={`演示表格 ${cell.row + 1} 行 ${cell.column + 1} 列`}
                   disabled={locked || !cell.editable}
                   defaultValue={cell.text}
@@ -192,7 +139,7 @@ export function OfficePptAdvancedTools({
               </label>
             ))}
           </div>
-        </details>
+        </Disclosure>
       ) : null}
     </>
   );

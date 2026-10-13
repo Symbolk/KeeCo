@@ -1,9 +1,8 @@
-import { useCallback, useState } from 'react';
-import { Modal } from 'antd';
-import { OfficePreviewSurface } from '../../shared/agent/OfficePreview';
-import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
-import { FileVisualPreview, filePreviewKind } from './FileVisualPreview';
+import { useState } from 'react';
+import { Modal } from '@keeco/components/basic';
+import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import type { FileEntry } from './FileEntries';
+import { FileDownloadButton } from './FileDownloadButton';
 
 export function FilePreviewDialog({
   entry,
@@ -12,30 +11,17 @@ export function FilePreviewDialog({
 }: {
   entry: FileEntry;
   onClose: () => void;
-  registerCloseGuard: (guard: (() => boolean) | undefined) => void;
+  registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
   const [failure, setFailure] = useState('');
-  const kind = filePreviewKind(entry.name, entry.mediaType);
-  const inlineSource =
-    entry.kind === 'document' &&
-    entry.preview !== undefined &&
-    ['text', 'markdown', 'html', 'table'].includes(kind);
-  const office =
-    !inlineSource && (entry.kind === 'document' || ['word', 'sheet', 'slides'].includes(kind));
+  const { kind, office } = filePreviewPresentation(entry);
   const unsupported = !office && kind === 'other';
-  const loadBlob = useCallback(
-    (signal: AbortSignal) =>
-      inlineSource
-        ? Promise.resolve(new Blob([entry.preview!], { type: entry.mediaType }))
-        : readAgentAttachmentBlob(entry.id, signal, 100 * 1024 * 1024),
-    [entry.id, entry.mediaType, entry.preview, inlineSource]
-  );
   const failed = failure || (unsupported ? '此文件格式目前无法渲染。' : '');
   return (
     <Modal
       open
       title={failed ? '无法渲染' : entry.name}
-      width={failed ? 420 : 'min(94vw, 1280px)'}
+      overlaySize={failed ? 'compact' : 'full'}
       className="file-preview-dialog"
       footer={failed ? undefined : null}
       onCancel={onClose}
@@ -45,32 +31,19 @@ export function FilePreviewDialog({
       mask={{ closable: false }}
       destroyOnHidden
     >
+      {!office ? <FileDownloadButton entry={entry} /> : null}
       {failed ? (
         <p>
           {entry.name}：{failed}
         </p>
       ) : (
         <div className="file-preview-stage">
-          {office ? (
-            <OfficePreviewSurface
-              documentId={entry.kind === 'document' ? entry.id : undefined}
-              attachmentId={entry.kind === 'attachment' ? entry.id : undefined}
-              name={entry.name}
-              onClose={onClose}
-              agentEditing={false}
-              registerCloseGuard={registerCloseGuard}
-              onLoadFailure={setFailure}
-              docked
-            />
-          ) : (
-            <FileVisualPreview
-              name={entry.name}
-              mediaType={entry.mediaType}
-              sizeBytes={entry.sizeBytes}
-              loadBlob={loadBlob}
-              onFailure={setFailure}
-            />
-          )}
+          <FilePreviewContent
+            entry={entry}
+            onClose={onClose}
+            registerCloseGuard={registerCloseGuard}
+            onFailure={setFailure}
+          />
         </div>
       )}
     </Modal>

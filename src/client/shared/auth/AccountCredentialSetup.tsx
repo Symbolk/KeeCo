@@ -1,6 +1,7 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Form, Input, Modal } from 'antd';
+import { Button, Form, Input, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet, ApiError } from '../api';
 import { useAuth } from './useCurrentUser';
 import { prepareWorkContextChange } from './workContextNavigation';
@@ -96,9 +97,9 @@ export function AccountCredentialSetup() {
             </Form.Item>
           ) : null}
           {error ? <p role="alert">{error}</p> : null}
-          <Button htmlType="submit" type="primary" loading={busy}>
+          <SaveButton htmlType="submit" loading={busy}>
             {existing ? '验证' : '保存密码'}
-          </Button>
+          </SaveButton>
           <Button
             type="text"
             disabled={busy}

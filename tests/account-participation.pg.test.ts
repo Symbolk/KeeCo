@@ -10,6 +10,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
@@ -165,7 +166,12 @@ describePg('account participation with real authentication and PostgreSQL', () =
       expect(enterpriseRead.json().data).toMatchObject([{ modelId: 'enterprise-model' }]);
       // The personal administrator role cannot become an enterprise administrator.
       expect(
-        (await app.inject({ url: '/api/v1/model-providers?resourceTenantId=enterprise', headers: enterprise })).statusCode
+        (
+          await app.inject({
+            url: '/api/v1/model-providers?resourceTenantId=enterprise',
+            headers: enterprise
+          })
+        ).statusCode
       ).toBe(403);
       expect(
         (
@@ -338,7 +344,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
           await cp(resolve('migrations', name), join(directory, name));
       }
       await migrate(pool, directory, schema);
-      const identities = new PgIdentityStore(pool);
+      const identities = new HistoricalIdentityStore(pool);
       for (const tenantId of ['one', 'two'])
         await identities.createUser({
           id: `old-${tenantId}`,
@@ -348,16 +354,9 @@ describePg('account participation with real authentication and PostgreSQL', () =
           roles: ['member'],
           passwordHash: 'opaque-legacy-hash'
         });
-      await identities.createSession({
-        id: 'old-session',
-        userId: 'old-one',
-        tenantId: 'one',
-        tokenHash: 'opaque-token-hash',
-        rememberMe: false,
-        expiresAt: '2030-01-01T00:00:00Z',
-        ip: null,
-        userAgent: null
-      });
+      // Seed the historical format before account/device tables existed.
+      await pool.query(`INSERT INTO identity_sessions(id,user_id,tenant_id,token_hash,remember_me,created_at,expires_at,ip,user_agent)
+        VALUES ('old-session','old-one','one','opaque-token-hash',false,now(),'2030-01-01T00:00:00Z',NULL,NULL)`);
       const before = await pool.query(
         "SELECT to_jsonb(u)-'memory' AS data FROM identity_users u ORDER BY id"
       );
@@ -370,9 +369,13 @@ describePg('account participation with real authentication and PostgreSQL', () =
         (await pool.query("SELECT to_jsonb(u)-'memory' AS data FROM identity_users u ORDER BY id"))
           .rows
       ).toEqual(before.rows);
-      expect((await pool.query('SELECT * FROM identity_sessions ORDER BY id')).rows).toEqual(
-        sessionBefore.rows
-      );
+      const sessionsAfter = (await pool.query('SELECT * FROM identity_sessions ORDER BY id')).rows;
+      expect(
+        sessionsAfter.map((row) =>
+          Object.fromEntries(Object.keys(sessionBefore.rows[0]).map((key) => [key, row[key]]))
+        )
+      ).toEqual(sessionBefore.rows);
+      expect(sessionsAfter[0].device_id).toBeTruthy(); // additive device migration
       const service = new AccountParticipationService(pool);
       const first = await service.list('old-one');
       const second = await service.list('old-two');
@@ -385,7 +388,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       // A deleted subject ID may be reused by an import. It must not recover
       // the old account or fail because that account's metadata still exists.
       await pool.query("DELETE FROM identity_users WHERE id='old-two'");
-      await identities.createUser({
+      await new PgIdentityStore(pool).createUser({
         id: 'old-two',
         tenantId: 'two',
         email: 'replacement@example.test',

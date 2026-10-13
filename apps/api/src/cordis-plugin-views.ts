@@ -1,6 +1,9 @@
 import type { AgentPluginView } from '@keeco/agent-platform';
+import type { ToolCapability } from '@keeco/agent-runtime';
+import { createHash } from 'node:crypto';
 import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { OFFICE_PACKAGE_KEY } from './first-party-office-package.js';
+import { onlinePluginConfigurationKey } from './plugin-online-configuration.js';
 
 export type CordisCatalogReader = (actor: {
   tenantId: string;
@@ -9,18 +12,99 @@ export type CordisCatalogReader = (actor: {
 export const cordisIdentity = (document: CordisPluginDocument) =>
   `cordis:${document.product.sourceNamespace}:${document.product.packageKey}${document.native ? `:${document.native.installationId}` : ''}`;
 
-/** Only the Office Cordis owner and native Cordis entries have business
- * projections here. A generic protocol record never becomes a plugin. */
+/** Same plugin-owned declaration drives discovery, sealing and scope loading. */
+export function sessionModuleTools(
+  document: CordisPluginDocument,
+  capabilities: readonly ToolCapability[]
+) {
+  return (document.sessionModule?.capabilities ?? []).flatMap((id) => {
+    const capability = capabilities.find((item) => item.id === id);
+    if (!capability) return [];
+    const properties = capability.inputSchema?.['properties'] as
+      Record<string, unknown> | undefined;
+    const operation = properties?.['operation'] as { enum?: unknown } | undefined;
+    const operations = Array.isArray(operation?.enum)
+      ? operation.enum.filter((value): value is string => typeof value === 'string')
+      : [];
+    return [
+      {
+        capability,
+        operations,
+        selections: operations.length ? operations.map((op) => `${id}#${op}`) : [id]
+      }
+    ];
+  });
+}
+
+/** One admission projection shared by shop, chooser and submission. A loaded
+ * service is not by itself a callable tool or an installation grant. */
+export function withSessionExecutions(
+  documents: readonly CordisPluginDocument[],
+  views: readonly AgentPluginView[],
+  capabilities: readonly ToolCapability[] = []
+): CordisPluginDocument[] {
+  return documents.map((document) => {
+    let sessionExecution: CordisPluginDocument['sessionExecution'];
+    if (document.context.health === 'available' && document.context.configuration !== 'required') {
+      if (document.sessionModule) {
+        const tools = sessionModuleTools(document, capabilities);
+        if (tools.length === document.sessionModule.capabilities.length)
+          sessionExecution = {
+            selection: {
+              cordis: {
+                sourceNamespace: document.product.sourceNamespace,
+                packageKey: document.product.packageKey
+              },
+              operations: tools.flatMap((tool) => tool.selections)
+            },
+            version: createHash('sha256')
+              .update(
+                JSON.stringify({
+                  release: document.release?.releaseDigest,
+                  // Form help is presentation metadata, not an executable binding.
+                  module: Object.fromEntries(Object.entries(document.sessionModule).filter(([key]) => key !== 'configSchema')),
+                  tools: tools.map(({ capability }) => ({
+                    id: capability.id,
+                    version: capability.version,
+                    schema: capability.inputSchema
+                  }))
+                })
+              )
+              .digest('hex')
+          };
+      } else if (document.native) {
+        const execution = cordisExecutionView(document, views);
+        if (document.native)
+          sessionExecution = {
+            selection: {
+              installationId: document.native.installationId,
+              controlVersion: document.native.effectiveVersion ?? document.native.controlVersion,
+              operations: [...(execution?.operations ?? [])]
+            }
+          };
+      }
+    }
+    return {
+      ...document,
+      sessionExecution,
+      context: {
+        ...document.context,
+        admission: sessionExecution
+          ? 'session_available'
+          : document.native || document.sessionModule
+            ? 'session_unavailable'
+            : 'platform_service'
+      }
+    };
+  });
+}
+
+/** Installed Cordis packages project their registered execution contracts. */
 export function cordisExecutionView(
   document: CordisPluginDocument,
   views: readonly AgentPluginView[]
 ) {
-  const key =
-    document.product.sourceNamespace === 'bundled' && document.product.packageKey === 'office'
-      ? OFFICE_PACKAGE_KEY
-      : document.product.distributionSource !== 'bundled'
-        ? document.product.packageKey
-        : null;
+  const key = document.native ? document.product.packageKey : null;
   return document.context.health === 'available' && key
     ? views.find(
         (view) =>
@@ -37,11 +121,34 @@ export function cordisSessionItems(
 ) {
   return documents.map((document) => {
     const execution = cordisExecutionView(document, views);
+    const selection =
+      document.sessionExecution?.selection ??
+      (document.context.admission === undefined && execution && document.native
+        ? {
+            installationId: document.native.installationId,
+            controlVersion: document.native.effectiveVersion ?? document.native.controlVersion,
+            operations: execution.operations
+          }
+        : undefined);
+    const selectable = !!selection;
     const ready = document.context.health === 'available';
     const required = document.context.configuration === 'required';
     return {
       id: execution?.pluginKey ?? cordisIdentity(document),
       cordisIdentity: cordisIdentity(document),
+      cordisDocument: cordisDisplayDocument(document),
+      ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
+      selection,
+      composition: document.sessionModule ? {
+        entryId: document.sessionModule.entryId,
+        name: document.sessionModule.name,
+        inject: document.sessionModule.inject,
+        provide: document.sessionModule.provide,
+        configurable: document.sessionModule.configurable,
+        ...(document.sessionModule.configSchema
+          ? { configSchema: document.sessionModule.configSchema } : {}),
+        config: document.sessionModule.config
+      } : undefined,
       installationHandle: document.native?.installationId ?? execution?.installationHandle,
       ...(document.native
         ? {
@@ -52,12 +159,12 @@ export function cordisSessionItems(
       ...(document.native ? { configurationScope: 'tenant' as const } : {}),
       packageKey: document.product.packageKey,
       pluginKey: execution?.pluginKey ?? document.product.packageKey,
-      contract: execution ? 'harness.tool.v1' : 'cordis.service',
-      category: execution ? 'tool' : 'runtime',
+      contract: 'cordis.plugin',
+      category: 'plugin',
       name: document.product.name,
       summary: document.product.summary,
       providerName: document.product.publisher,
-      availability: ready ? ('ready' as const) : ('unavailable' as const),
+      availability: selectable ? ('ready' as const) : ('unavailable' as const),
       configurationRequired: required,
       configurationStatus: document.native
         ? document.native.desiredState === 'enabled'
@@ -68,15 +175,19 @@ export function cordisSessionItems(
           : ('not_required' as const),
       configurationSource: document.native ? ('tenant' as const) : ('none' as const),
       configurationRevision: execution?.projectionDigest ?? document.release?.releaseDigest ?? '',
-      selectable: !!execution,
+      selectable,
       removable: false,
-      statusDetail: execution
-        ? '已就绪；默认会话可选择具体工具，Agent 和工作流按已发布授权执行。'
-        : ready
-          ? '已由 Cordis 装载；由运行组合管理，不能作为工具手动添加或移除。'
-          : 'Cordis 条目已声明，当前尚未装载。',
+      statusDetail: selectable
+        ? '可加入会话组合；新任务使用当前版本和配置，进行中的任务保留原组合。'
+        : required
+          ? '需要完成配置后才能使用。'
+          : document.context.admission === 'session_unavailable'
+            ? '会话执行能力尚未就绪。'
+            : ready
+              ? '平台服务已加载，由运行组合管理，不提供可选的会话操作。'
+              : '服务尚未加载。',
       abilities:
-        execution?.operations.map((id) => ({
+        selection?.operations.map((id) => ({
           id,
           kind: 'tool' as const,
           effect: 'execute' as const
@@ -155,11 +266,13 @@ export function cordisSealedItems<
 export function cordisInstalledPackage(document: CordisPluginDocument, tenantId: string) {
   const handle = cordisIdentity(document);
   return {
+    ...(onlinePluginConfigurationKey(document) ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) } : {}),
     installationHandle: document.native?.installationId ?? handle,
     operationHandle: '',
     managedBy: document.native ? 'cordis-native' : 'composition',
     ...(document.native ? { native: document.native } : {}),
     cordisDocument: cordisDisplayDocument(document),
+    ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
     scope: { kind: 'tenant', tenantHandle: tenantId },
     installationState: document.context.installation,
     pluginKey: document.product.packageKey,

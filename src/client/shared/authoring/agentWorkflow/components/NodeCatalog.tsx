@@ -1,42 +1,45 @@
-import { Button, Empty, Input, Tooltip, Typography } from 'antd';
+import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
+import type { WorkflowSecurityMaterial } from '@keeco/shared/api';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Button, Empty, Tooltip, Typography } from '@keeco/components/basic';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
-  Bot,
   BookOpen,
+  Bot,
+  Braces,
   CalendarClock,
+  CircleHelp,
   CirclePlay,
   CircleStop,
   Clock3,
   Code2,
-  CircleHelp,
   Combine,
   Database,
   DatabaseBackup,
   FileText,
-  GitFork,
   GitBranch,
-  MessageSquareText,
-  MessageSquare,
-  MessageSquareReply,
+  GitFork,
+  Layers,
   Mail,
   Merge,
-  Layers,
+  MessageSquare,
+  MessageSquareReply,
+  MessageSquareText,
   OctagonPause,
-  SkipForward,
   PackageCheck,
   Plug,
   RadioTower,
   Repeat2,
   Route,
   Save,
+  Search,
   Shield,
   ShieldCheck,
-  Search,
+  SkipForward,
   Sparkles,
   Table2,
   Type,
-  Braces,
   Undo2,
   UserCheck,
   Webhook,
@@ -44,12 +47,11 @@ import {
   Wrench
 } from 'lucide-react';
 import { useMemo, useState, type ComponentType } from 'react';
-import type { WorkflowNativeNodeKind } from '@tlaic/shared/agent-lifecycle';
-import type { WorkflowSecurityMaterial } from '@tlaic/shared/api';
 import {
   WORKFLOW_FORM_MATERIALS_BY_NODE_KIND,
   type WorkflowFormMaterial
 } from '../canvas/workflowFormMaterials';
+import { UCP_DAP_AUTHORIZATION_MATERIAL_KEY } from '../model/ucpDapAuthorizationRecipe';
 import {
   WORKFLOW_ADVANCED_AUTHORING_NODE_KINDS,
   WORKFLOW_AUTHORABLE_NODE_KIND_SET,
@@ -59,11 +61,10 @@ import {
   WORKFLOW_NODE_CATALOG_DEFINITIONS,
   WORKFLOW_NODE_CATALOG_GROUP_ORDER,
   WORKFLOW_NODE_SEARCH_ALIASES,
-  type WorkflowNodeCatalogDefinition,
-  workflowNodeKindLabel
+  workflowNodeKindLabel,
+  type WorkflowNodeCatalogDefinition
 } from '../model/workflowNodeCatalog';
 import type { WorkflowCatalogInsertionContext } from '../model/workflowPorts';
-import { UCP_DAP_AUTHORIZATION_MATERIAL_KEY } from '../model/ucpDapAuthorizationRecipe';
 
 const { Text } = Typography;
 
@@ -243,13 +244,13 @@ export function NodeCatalog({
           </Button>
         ) : null}
       </div>
-      <Input
+      <UnifiedSearchInput
         allowClear
         value={keyword}
-        prefix={<Search size={15} aria-hidden />}
+
         placeholder="搜索节点"
         aria-label="搜索节点"
-        onChange={(event) => setKeyword(event.target.value)}
+        onChange={(value) => setKeyword(value)}
       />
       <div className="agent-workbench-material-groups">
         {visible.length > 0 ? (

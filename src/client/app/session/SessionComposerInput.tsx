@@ -1,4 +1,4 @@
-import { AgentInputComposer, type AgentInputComposerProps } from '@tlaic/shared/ui';
+import { AgentInputComposer, type AgentInputComposerProps } from '@keeco/components/advanced';
 
 function splitCommand(value: string, commands: AgentInputComposerProps['commands']) {
   for (const command of commands ?? []) {

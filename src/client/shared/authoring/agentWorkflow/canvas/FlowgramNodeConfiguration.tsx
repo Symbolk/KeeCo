@@ -1,90 +1,97 @@
-import { JsonCodeEditor, PromptEditor, VariableSelector } from '@flowgram.ai/form-materials';
-import { type IJsonSchema } from '@flowgram.ai/json-schema';
+import { JsonCodeEditor, PromptEditor, VariableSelector } from '@keeco/components/advanced/WorkflowFields';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
-import Editor, { type BeforeMount } from '@monaco-editor/react';
-import { installMonacoWorkers } from '../../../ui/monacoWorkers';
-import type { AuthorizedModelAuthoringView, MemberGovernanceItem } from '@tlaic/shared/api';
+import { type IJsonSchema } from '@flowgram.ai/json-schema';
+import Editor from '@keeco/components/advanced/CodeEditor';
 import type {
   AgentCallConfig,
-  AuthorizationProbeConfig,
-  AuthorizationProbeScenario,
   ArtifactConfigurationBinding,
   ArtifactExecutionConfig,
-  PluginCallConfig,
+  AuthorizationProbeConfig,
+  AuthorizationProbeScenario,
+  BatchConfig,
   CheckpointConfig,
   CompensateConfig,
   ConditionBranch,
   ConditionConfig,
-  EventReceiveConfig,
   EnterpriseActionConfig,
+  EventReceiveConfig,
   Expression,
-  BatchConfig,
   FailureDefault,
   FailurePolicy,
   HumanApprovalConfig,
   InputBinding,
   IntentDetectorConfig,
   JoinConfig,
+  JoinMerge,
   JsonOperation,
   JsonOperationConfig,
-  SubWorkflowConfig,
-  JoinMerge,
   KnowledgeRetrieveConfig,
   LoopAggregation,
   LoopConfig,
   ModelCallConfig,
   ModelParameters,
   NamedSchema,
-  WorkflowNativeNodeKind,
-  WorkflowNodeSpec,
   OutputPort,
   ParallelConfig,
+  PluginCallConfig,
   QuestionConfig,
   RouterConfig,
-  ScheduleConfig,
   ScalarValue,
+  ScheduleConfig,
+  SubWorkflowConfig,
   TextOperation,
   TextOperationConfig,
   ToolLoopConfig,
   TransformConfig,
   ValueSchema,
   VariableAggregatorConfig,
-  WaitConfig
-} from '@tlaic/shared/agent-lifecycle';
-import { parseValueSchema } from '@tlaic/shared/agent-lifecycle';
-import { Button, Input, InputNumber, Modal, Segmented, Select, Typography } from 'antd';
+  WaitConfig,
+  WorkflowNativeNodeKind,
+  WorkflowNodeSpec
+} from '@keeco/shared/agent-lifecycle';
+import { parseValueSchema } from '@keeco/shared/agent-lifecycle';
+import type { AuthorizedModelAuthoringView, MemberGovernanceItem } from '@keeco/shared/api';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import {
+  Button,
+  Input,
+  InputNumber,
+  Modal,
+  Segmented,
+  Select,
+  Typography
+} from '@keeco/components/basic';
 import { ChevronDown, ChevronRight, Maximize2, Plus, Settings2, Trash2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useThemeRevision } from '../../../ui/useThemeRevision';
 import {
   createMemoryAppendRequestExpression,
   createMemoryRecallRequestExpression,
   DOCUMENT_REQUEST_SCHEMA_REF,
   EMAIL_REQUEST_SCHEMA_REF,
+  JOIN_SOURCE_UNRESOLVED_REFERENCE,
   MEMORY_APPEND_REQUEST_SCHEMA_REF,
   MEMORY_RECALL_REQUEST_SCHEMA_REF,
   MESSAGE_REQUEST_SCHEMA_REF,
-  JOIN_SOURCE_UNRESOLVED_REFERENCE,
   PROMPT_TEMPLATE_PLACEHOLDER,
   SPREADSHEET_REQUEST_SCHEMA_REF,
   TENANT_APPROVAL_POLICY_REF,
   WEBHOOK_REQUEST_SCHEMA_REF
 } from '../model/agentDraftFactory';
-import {
-  createDefaultExpressionForSchema,
-  type WorkflowPluginResource,
-  workflowPluginOperationForResource,
-  workflowPluginResourcesForOperation
-} from '../model/workflowResourceBinding';
 import { buildWorkflowNodeDisplayLabels } from '../model/workflowExecutionPresentation';
 import { isStructuredJoinSourceKind, workflowControlPortLabel } from '../model/workflowPorts';
+import {
+  createDefaultExpressionForSchema,
+  workflowPluginOperationForResource,
+  workflowPluginResourcesForOperation,
+  type WorkflowPluginResource
+} from '../model/workflowResourceBinding';
 import {
   isUnsetDecisionPredicate,
   type WorkflowValidationReason
 } from '../model/workflowValidation';
 import { flowgramSchemaForReference } from './flowgramVariableSchema';
-import { PromptVariableTree } from './PromptVariableTree';
 import { normalizePromptTemplate } from './promptTemplateBinding';
+import { PromptVariableTree } from './PromptVariableTree';
 
 const { Text } = Typography;
 const STRUCTURED_SOURCE_LABELS: Partial<Record<WorkflowNativeNodeKind, string>> = {
@@ -819,7 +826,6 @@ function PromptTemplateEditorField({
           onChange={handleChange}
           hasError={fieldState.invalid || promptRequired}
           placeholder="输入提示词，可引用上游变量"
-          style={{ minHeight: 156 }}
         >
           <PromptVariableTree
             onInserted={(content) => {
@@ -831,17 +837,9 @@ function PromptTemplateEditorField({
       <Modal
         open={largeEditorOpen}
         title="编辑提示词模板"
-        width={960}
+        overlaySize="wide"
         className="agent-prompt-template-large-editor-modal"
-        styles={{
-          body: {
-            height: '60vh',
-            minHeight: 0,
-            padding: 0,
-            overflow: 'hidden'
-          },
-          footer: { marginTop: 0 }
-        }}
+        bodyLayout="canvas"
         okText="完成"
         okButtonProps={{ 'aria-label': '完成' }}
         cancelButtonProps={{ style: { display: 'none' } }}
@@ -861,7 +859,7 @@ function PromptTemplateEditorField({
               onChange={updateLargeEditorDraft}
               hasError={fieldState.invalid || promptRequired}
               placeholder="输入提示词，可引用上游变量"
-              style={{ height: '100%' }}
+              expanded
             >
               <PromptVariableTree
                 onInserted={(content) => {
@@ -932,11 +930,6 @@ function ModelInstructionsControl({
   value: string;
   onChange: FieldChange<string>;
 }) {
-  useThemeRevision();
-  const editorTheme =
-    typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark')
-      ? 'vs-dark'
-      : 'vs';
   const [draft, setDraft] = useState(value);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const focusedRef = useRef(false);
@@ -1016,17 +1009,9 @@ function ModelInstructionsControl({
       <Modal
         open={fullscreenOpen}
         title="编辑系统提示词"
-        width={960}
+        overlaySize="wide"
         className="agent-model-instructions-modal"
-        styles={{
-          body: {
-            minHeight: 0,
-            height: '60vh',
-            padding: 0,
-            overflow: 'hidden'
-          },
-          footer: { marginTop: 0 }
-        }}
+        bodyLayout="canvas"
         okText="完成"
         okButtonProps={{ 'aria-label': '完成' }}
         cancelButtonProps={{ style: { display: 'none' } }}
@@ -1036,19 +1021,14 @@ function ModelInstructionsControl({
         onOk={closeFullscreen}
       >
         <Editor
-          beforeMount={preparePlainTextMonaco}
           height="100%"
           language="plaintext"
-          theme={editorTheme}
           path={`workflow-node-${nodeId}-system-prompt.txt`}
           value={draft}
           options={{
             ariaLabel: '系统提示词大屏编辑器',
             automaticLayout: true,
-            fontSize: 14,
-            lineHeight: 22,
             minimap: { enabled: false },
-            padding: { top: 16, bottom: 16 },
             scrollBeyondLastLine: false,
             wordWrap: 'on'
           }}
@@ -1058,8 +1038,6 @@ function ModelInstructionsControl({
     </>
   );
 }
-
-const preparePlainTextMonaco: BeforeMount = installMonacoWorkers;
 
 export function patchModelParameters<T extends ModelCallConfig>(
   value: T,
@@ -1869,13 +1847,12 @@ function IterativeAggregationList({
             <span>
               聚合 #{index + 1} · {LOOP_AGGREGATION_MODE_LABELS[aggregation.mode]}
             </span>
-            <Button
+            <ConfirmActionButton
               type="text"
               size="small"
-              danger
               icon={<Trash2 size={13} />}
               aria-label={`删除聚合${index + 1}`}
-              onClick={() => onChange(aggregations.filter((_, candidate) => candidate !== index))}
+              onConfirm={() => onChange(aggregations.filter((_, candidate) => candidate !== index))}
             />
           </div>
           <TextControl
@@ -2038,13 +2015,12 @@ function VariableAggregatorConfiguration() {
             <div className="agent-flow-node-list-item" key={`${group.outputName}-${index}`}>
               <div className="agent-flow-node-list-item-heading">
                 <span>分组 #{index + 1} · 取首个有值的来源</span>
-                <Button
+                <ConfirmActionButton
                   type="text"
                   size="small"
-                  danger
                   icon={<Trash2 size={13} />}
                   aria-label={`删除分组${index + 1}`}
-                  onClick={() =>
+                  onConfirm={() =>
                     onChange({
                       ...value,
                       groups: value.groups.filter((_, candidate) => candidate !== index)
@@ -2119,13 +2095,12 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
                   <span>
                     意图 #{index + 1} · 生成分支「{intent.name}」
                   </span>
-                  <Button
+                  <ConfirmActionButton
                     type="text"
                     size="small"
-                    danger
                     icon={<Trash2 size={13} />}
                     aria-label={`删除意图${index + 1}`}
-                    onClick={() =>
+                    onConfirm={() =>
                       onChange({
                         ...value,
                         intents: value.intents.filter((_, candidate) => candidate !== index)
@@ -2328,13 +2303,12 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
               <div className="agent-flow-node-list-item" key={`${merge.outputName}-${index}`}>
                 <div className="agent-flow-node-list-item-heading">
                   <span>合并 #{index + 1}</span>
-                  <Button
+                  <ConfirmActionButton
                     type="text"
                     size="small"
-                    danger
                     icon={<Trash2 size={13} />}
                     aria-label={`删除合并${index + 1}`}
-                    onClick={() =>
+                    onConfirm={() =>
                       onChange({
                         ...value,
                         merges: value.merges.filter((_, candidate) => candidate !== index)
@@ -2384,13 +2358,12 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
                     >
                       <div className="agent-flow-node-list-item-heading">
                         <span>来源 #{sourceIndex + 1}</span>
-                        <Button
+                        <ConfirmActionButton
                           type="text"
                           size="small"
-                          danger
                           icon={<Trash2 size={13} />}
                           aria-label={`删除合并${index + 1}的来源${sourceIndex + 1}`}
-                          onClick={() =>
+                          onConfirm={() =>
                             patchMerge({
                               ...merge,
                               sources: merge.sources.filter(
@@ -3871,7 +3844,6 @@ function ExpressionControl({
                   notFoundContent: '变量已不存在'
                 }}
                 includeSchema={variableIncludeSchema ?? expectedSchema}
-                style={{ width: '100%' }}
                 onChange={(path) => {
                   if (!path || path.length === 0) {
                     setPendingMode('ref');
@@ -4156,7 +4128,6 @@ export function WorkflowPredicateControl({
                   placeholder: '选择判断变量',
                   notFoundContent: '变量已不存在'
                 }}
-                style={{ width: '100%' }}
                 onChange={(path) => {
                   if (!path || path.length === 0) {
                     if (canonicalVisual) {
@@ -4289,14 +4260,13 @@ function PredicateList({
         <div className="agent-flow-node-list-item" key={`${item.name}-${index}`}>
           <div className="agent-flow-node-list-item-heading">
             <span>分支 {index + 1}</span>
-            <Button
+            <ConfirmActionButton
               type="text"
               size="small"
               className="agent-flow-node-list-delete"
-              danger
               icon={<Trash2 size={13} />}
               aria-label={`删除${item.name || `分支${index + 1}`}`}
-              onClick={() => onChange(items.filter((_, candidate) => candidate !== index))}
+              onConfirm={() => onChange(items.filter((_, candidate) => candidate !== index))}
             />
           </div>
           <TextControl
@@ -4349,13 +4319,12 @@ function ArtifactConfigurationList({
           <div className="agent-flow-node-list-item" key={`${item.name}-${index}`}>
             <div className="agent-flow-node-list-item-heading">
               <span>配置 #{index + 1}</span>
-              <Button
+              <ConfirmActionButton
                 type="text"
                 size="small"
-                danger
                 icon={<Trash2 size={13} />}
                 aria-label={`删除配置${index + 1}`}
-                onClick={() => onChange(items.filter((_, candidate) => candidate !== index))}
+                onConfirm={() => onChange(items.filter((_, candidate) => candidate !== index))}
               />
             </div>
             <TextControl
@@ -4500,13 +4469,12 @@ export function InputBindingsField({
                 <span>
                   {itemLabel} #{index + 1}
                 </span>
-                <Button
+                <ConfirmActionButton
                   type="text"
                   size="small"
-                  danger
                   icon={<Trash2 size={13} />}
                   aria-label={`删除输入${index + 1}`}
-                  onClick={() =>
+                  onConfirm={() =>
                     field.onChange(field.value.filter((_, candidate) => candidate !== index))
                   }
                 />
@@ -5265,13 +5233,12 @@ export function OutputPortsField({ title }: { title: string }) {
             <div className="agent-flow-node-list-item" key={`${item.name}-${index}`}>
               <div className="agent-flow-node-list-item-heading">
                 <span>输出 #{index + 1}</span>
-                <Button
+                <ConfirmActionButton
                   type="text"
                   size="small"
-                  danger
                   icon={<Trash2 size={13} />}
                   aria-label={`删除输出${index + 1}`}
-                  onClick={() =>
+                  onConfirm={() =>
                     field.onChange(field.value.filter((_, candidate) => candidate !== index))
                   }
                 />

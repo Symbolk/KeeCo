@@ -1,6 +1,6 @@
-import { toModelMessageRole } from '@tlaic/shared/agent/messageRole';
-import type { ValueSchema } from '@tlaic/shared/agent-lifecycle';
-import type { PlatformJsonValue, WorkflowExecutionResultOutputView } from '@tlaic/shared/api';
+import { toModelMessageRole } from '@keeco/shared/agent/messageRole';
+import type { ValueSchema } from '@keeco/shared/agent-lifecycle';
+import type { PlatformJsonValue, WorkflowExecutionResultOutputView } from '@keeco/shared/api';
 
 const PROMPT_FIELD_CANDIDATES = [
   'question',

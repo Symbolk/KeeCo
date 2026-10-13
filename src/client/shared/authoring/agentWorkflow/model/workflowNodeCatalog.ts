@@ -1,4 +1,4 @@
-import type { WorkflowNativeNodeKind } from '@tlaic/shared/agent-lifecycle';
+import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
 
 export type WorkflowNodeCatalogGroup = '基础' | '智能' | '流程' | '数据' | '安全' | '插件' | '状态';
 

@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import type { ObservabilityHealthScore } from '@tlaic/shared/api';
+import type { ObservabilityHealthScore } from '@keeco/shared/api';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getTimeDistance } from './analysisTimeRange';
 import { IntroduceRow } from './IntroduceRow';

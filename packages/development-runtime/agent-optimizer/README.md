@@ -32,3 +32,7 @@
 
 - [工作流程与结果解读](skills/agent-optimizer/references/workflow.md)
 - [权限、预算与限制](skills/agent-optimizer/references/limits.md)
+
+## 配置与任务设置
+
+插件没有独立安装参数；创建／优化过程的任务设置、预算和生效范围见[配置逻辑与表单](configuration.md)。

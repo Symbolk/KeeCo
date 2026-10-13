@@ -1,11 +1,12 @@
+import { selectOption } from '../../shared/test/selectOption';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type {
   AgentExecutionResultView,
   AgentExecutionView,
   ExecutionPluginCatalogView
-} from '@tlaic/shared/api';
-import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
+} from '@keeco/shared/api';
+import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
 
 const succeededExecution: AgentExecutionView = {
   id: 'execution-1',
@@ -50,7 +51,7 @@ const hookState = vi.hoisted(() => ({
   revisePlugins: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useTriggerAgentExecution: () => ({
     mutateAsync: vi.fn(),
     data: undefined,
@@ -222,7 +223,7 @@ describe('PlatformAgentRuntime', () => {
     );
 
     const replacementSelect = screen.getByRole('combobox', { name: '替换客户资料' });
-    fireEvent.change(replacementSelect, { target: { value: 'customer-search-plus' } });
+    await selectOption(replacementSelect, '客户资料增强版');
 
     await waitFor(() =>
       expect(hookState.revisePlugins).toHaveBeenCalledWith({

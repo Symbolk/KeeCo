@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HostOAuthSettings } from '@tlaic/shared/api';
+import type { HostOAuthSettings } from '@keeco/shared/api';
 import {
   buildHostOAuthUpdateRequest,
   getFeishuSetupReadiness,

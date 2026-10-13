@@ -1,3 +1,4 @@
+import { selectOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import type {
   AutomationTask,
   AutomationRun,
   AutomationTaskRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 // The page reads and writes automation tasks through the platform API. The
 // hook module is mocked with an in-memory tenant so the assertions describe
@@ -25,7 +26,7 @@ const tenant = {
 
 const refetchTasks = vi.fn();
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false
@@ -33,7 +34,23 @@ vi.mock('@tlaic/shared/hooks', () => ({
   useSelfModels: () => ({ data: [], isLoading: false }),
   useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
   useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
-  useAgentExecutionResult: (executionId: string) => ({ data: { executionId, payload: '{"answer":"来自实际运行的报告"}', reports: [{ artifactId: 'report', title: '真实 HTML', previewUrl: '/api/v1/reports/report/preview', downloadUrl: '/api/v1/reports/report/download' }] }, isLoading: false, error: null, refetch: vi.fn() }),
+  useAgentExecutionResult: (executionId: string) => ({
+    data: {
+      executionId,
+      payload: '{"answer":"来自实际运行的报告"}',
+      reports: [
+        {
+          artifactId: 'report',
+          title: '真实 HTML',
+          previewUrl: '/api/v1/reports/report/preview',
+          downloadUrl: '/api/v1/reports/report/download'
+        }
+      ]
+    },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
@@ -157,13 +174,27 @@ describe('AutomationPage interactions', () => {
 
   it('opens a completed native result without inventing a conversation ID', async () => {
     tenant.tasks = [task()];
-    tenant.runs = [{ id: 'run', tenantId: 'tenant-1', taskId: 'automation-daily', status: 'succeeded', scheduledAt: '2026-10-11T01:00:00Z', createdAt: '2026-10-11T01:00:00Z', agentExecutionId: 'actual-execution' }];
+    tenant.runs = [
+      {
+        id: 'run',
+        tenantId: 'tenant-1',
+        taskId: 'automation-daily',
+        status: 'succeeded',
+        scheduledAt: '2026-10-11T01:00:00Z',
+        createdAt: '2026-10-11T01:00:00Z',
+        agentExecutionId: 'actual-execution'
+      }
+    ];
     renderAutomation('/automations?tab=runs');
     fireEvent.click(screen.getByRole('button', { name: '查看结果' }));
     expect(await screen.findByText('来自实际运行的报告')).toBeTruthy();
     expect(screen.getByRole('dialog').textContent).toContain('每日简报 · 执行结果');
-    expect(screen.getByRole('link', { name: '打开报告：真实 HTML' }).getAttribute('href')).toBe('/api/v1/reports/report/preview');
-    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe('/api/v1/reports/report/download');
+    expect(screen.getByRole('link', { name: '打开报告：真实 HTML' }).getAttribute('href')).toBe(
+      '/api/v1/reports/report/preview'
+    );
+    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe(
+      '/api/v1/reports/report/download'
+    );
   });
 
   it('offers conversation and manual creation from the create menu', async () => {
@@ -237,7 +268,7 @@ describe('AutomationPage interactions', () => {
     });
   });
 
-  it('sorts scheduled tasks and switches their catalog layout', () => {
+  it('sorts scheduled tasks and switches their catalog layout', async () => {
     tenant.tasks = [
       task({ id: 'automation-b', name: 'B任务' }),
       task({ id: 'automation-a', name: 'A任务' })
@@ -246,9 +277,7 @@ describe('AutomationPage interactions', () => {
     const list = container.querySelector('.automation-task-list');
 
     expect(list?.getAttribute('data-layout')).toBe('list');
-    fireEvent.change(screen.getByRole('combobox', { name: '定时任务目录排序' }), {
-      target: { value: 'name' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '定时任务目录排序' }), '名称排序');
     expect(
       Array.from(list?.querySelectorAll('.catalog-item__title') ?? []).map(
         (item) => item.textContent

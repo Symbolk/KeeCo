@@ -18,7 +18,7 @@ afterEach(async () => {
 const TENANT = 'approval-tenant';
 const OWNER = 'document-owner';
 const DOCUMENT = 'document-one';
-type ReceiptLane = 'agent_calls' | 'native';
+type ReceiptLane = 'agent_calls' | 'native' | 'native-value';
 
 async function fixture(lane: ReceiptLane) {
   const config = await loadConfig(configPath);
@@ -105,12 +105,16 @@ async function fixture(lane: ReceiptLane) {
         [
           id,
           runId,
-          capability,
+          lane === 'native-value' ? `office.${operation}` : capability,
           {
             operation: options.outerOperation ?? 'unused',
+            ...(lane === 'native-value' ? { executionPin: { capability, operation } } : {}),
             arguments: { operation, arguments: { documentId: DOCUMENT } }
           },
-          { outcome: succeeded ? 'succeeded' : 'failed', result }
+          {
+            outcome: succeeded ? 'succeeded' : 'failed',
+            result: lane === 'native-value' ? { isError: !succeeded, value: result } : result
+          }
         ]
       );
     }
@@ -128,7 +132,7 @@ async function fixture(lane: ReceiptLane) {
 }
 
 describePg('D7 Session document approval provenance', () => {
-  it.each(['agent_calls', 'native'] as const)(
+  it.each(['agent_calls', 'native', 'native-value'] as const)(
     '%s requires the latest revision and digest to come from a successful mutation in the same Session',
     async (lane) => {
       const h = await fixture(lane);

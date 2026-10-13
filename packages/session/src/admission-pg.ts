@@ -422,14 +422,50 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         };
       }
 
+      // Shared admission for normal, debug and service inputs; count queued
+      // bytes independently of execution slots. Replays above spend nothing.
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':input-admission',0))"
+      );
+      const pending = await client.query<{
+        count: string;
+        bytes: string;
+        owner_count: string;
+        owner_bytes: string;
+      }>(
+        `SELECT count(*)::text AS count,
+        COALESCE(sum(octet_length(content::text)),0)::text AS bytes,
+        count(*) FILTER (WHERE actor_type=$1 AND actor_id=$2)::text AS owner_count,
+        COALESCE(sum(octet_length(content::text)) FILTER (WHERE actor_type=$1 AND actor_id=$2),0)::text AS owner_bytes
+        FROM session_inputs WHERE status IN ('queued','accepted','attached','runtime_received','applied','blocked')`,
+        [input.actor.type, input.actor.id]
+      );
+      const queued = pending.rows[0]!;
+      const incoming = Buffer.byteLength(JSON.stringify(input.content));
+      if (
+        Number(queued.count) >= 1000 ||
+        Number(queued.owner_count) >= 32 ||
+        incoming > 1024 * 1024 ||
+        Number(queued.bytes) + incoming > 64 * 1024 * 1024 ||
+        Number(queued.owner_bytes) + incoming > 4 * 1024 * 1024
+      ) {
+        await client.query('ROLLBACK');
+        return { outcome: 'queue_capacity_exceeded' };
+      }
+
       // Reserve capacity atomically with the accepted input. Pending inputs
       // without a run count too, so a crash between accept and delivery cannot
       // oversubscribe the quota. Same-token receipts above remain replayable.
-      if (debugAgentOf(input.actor.authorityCeiling) && !input.targetRunId &&
-          (input.kind === 'advance' || input.kind === 'queue')) {
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-          [JSON.stringify(['debug-quota', input.tenantId, input.workspaceId, input.actor.id])]);
-        const active = await client.query<{ count: string }>(`
+      if (
+        debugAgentOf(input.actor.authorityCeiling) &&
+        !input.targetRunId &&
+        (input.kind === 'advance' || input.kind === 'queue')
+      ) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          JSON.stringify(['debug-quota', input.tenantId, input.workspaceId, input.actor.id])
+        ]);
+        const active = await client.query<{ count: string }>(
+          `
           SELECT count(*) AS count FROM session_inputs i
           JOIN sessions s ON s.id=i.session_id AND s.tenant_id=i.tenant_id
           WHERE i.tenant_id=$1 AND s.workspace_id=$2 AND i.actor_id=$3
@@ -441,7 +477,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
               OR (i.status IN ('accepted','queued','attached','runtime_received','applied','blocked')
                 AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id=i.tenant_id
                   AND r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id)))`,
-          [input.tenantId, input.workspaceId, input.actor.id]);
+          [input.tenantId, input.workspaceId, input.actor.id]
+        );
         if (Number(active.rows[0]?.count ?? 0) >= (input.debugRunLimit ?? 2)) {
           await client.query('ROLLBACK');
           return { outcome: 'debug_quota_exceeded' };
@@ -508,7 +545,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         sessionId = String(locked['id']);
         dispatchPaused = locked['dispatch_paused'] === true;
         const visitingUser = isCompanionGreetingActor(input.actor)
-          ? (input.actor.authorityCeiling as { onBehalfOf?: { userId?: string } }).onBehalfOf?.userId
+          ? (input.actor.authorityCeiling as { onBehalfOf?: { userId?: string } }).onBehalfOf
+              ?.userId
           : undefined;
         if (input.actor.type === 'human' || visitingUser) {
           const member = await client.query(
@@ -526,7 +564,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           // A human submission or an authenticated companion visit may move an idle session. Never
           // transfer live work, queued input, a goal, or an unresolved question.
           const adopted =
-            (input.actor.type === 'human' || Boolean(visitingUser)) && ['advance', 'queue'].includes(input.kind)
+            (input.actor.type === 'human' || Boolean(visitingUser)) &&
+            ['advance', 'queue'].includes(input.kind)
               ? await client.query(
                   `UPDATE sessions s SET execution_scope=keeco_execution_scope()
                 WHERE id=$1 AND tenant_id=$2
@@ -695,9 +734,16 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       }
 
       // A greeting is opportunistic: never enqueue it after a competing user input.
-      if (isCompanionGreetingActor(input.actor) &&
-          (disposition !== 'scheduled' || nextInputSeq !==
-            Number((input.actor.authorityCeiling as { greetingAfterInputSeq?: number }).greetingAfterInputSeq) + 1)) {
+      if (
+        isCompanionGreetingActor(input.actor) &&
+        (disposition !== 'scheduled' ||
+          nextInputSeq !==
+            Number(
+              (input.actor.authorityCeiling as { greetingAfterInputSeq?: number })
+                .greetingAfterInputSeq
+            ) +
+              1)
+      ) {
         await client.query('ROLLBACK');
         return { outcome: 'session_not_writable' } as const;
       }
@@ -758,7 +804,9 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             // ACL-filtered tail consumer) can render the human's own words
             // without re-reading session_inputs.content. The row stays the
             // authority; the excerpt is never used for execution.
-            ...(isCompanionGreetingActor(input.actor) ? { origin: 'companion-greeting' } : inputExcerptOf(input.content))
+            ...(isCompanionGreetingActor(input.actor)
+              ? { origin: 'companion-greeting' }
+              : inputExcerptOf(input.content))
           }),
           input.now
         ]
@@ -814,7 +862,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
   async listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean }
+    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
   ): Promise<SessionInputRecord[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const result = await this.pool.query<InputRow>(
@@ -825,8 +873,17 @@ export class PgSessionAdmission implements SessionAdmissionStore {
            AND e.type='session.conversation_restored' ORDER BY e.seq DESC LIMIT 1), '[]'::jsonb)) r
          WHERE to_jsonb(session_inputs.input_seq) >= r->'fromInputSeq' AND to_jsonb(session_inputs.input_seq) <= r->'throughInputSeq')
        AND (NOT $5::boolean OR status IN ('queued','accepted','attached','runtime_received','applied'))
+       AND ($6::bigint IS NULL OR NOT EXISTS (SELECT 1 FROM session_items i WHERE i.session_id=$1 AND i.tenant_id=$2
+         AND i.id='input:' || session_inputs.id AND i.through_seq <= $6))
        ORDER BY input_seq ASC LIMIT $4`,
-      [sessionId, scope.tenantId, options?.afterSeq ?? 0, limit, options?.pendingOnly ?? false]
+      [
+        sessionId,
+        scope.tenantId,
+        options?.afterSeq ?? 0,
+        limit,
+        options?.pendingOnly ?? false,
+        options?.afterEventSeq ?? null
+      ]
     );
     return result.rows.map(mapInput);
   }

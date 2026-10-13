@@ -1,4 +1,4 @@
-import type { SandboxPackageManifest } from '@tlaic/shared/api';
+import type { SandboxPackageManifest } from '@keeco/shared/api';
 import {
   findRuntimeResourceProfile,
   runtimeResourceProfile,

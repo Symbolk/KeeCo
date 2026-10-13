@@ -31,6 +31,30 @@ export function usageFromUnknown(
 ): ProviderUsage | undefined {
   const record = asRecord(value);
   if (!record) return undefined;
+  // Some Anthropic-compatible gateways report OpenAI-inclusive input buckets
+  // in a named billing envelope. Adding their cache count again overcharges.
+  const billing = asRecord(record['billing_usage']);
+  if (
+    kind === 'anthropic' &&
+    billing?.['source'] === 'oai_chat' &&
+    billing['semantic'] === 'openai'
+  ) {
+    const source = asRecord(billing['openai_usage']);
+    if (
+      !source ||
+      optionalTokenCount(source['prompt_tokens']) === undefined ||
+      optionalTokenCount(source['completion_tokens']) === undefined
+    )
+      return undefined;
+    const normalized = usageFromUnknown(source, 'openai');
+    return normalized
+      ? {
+          ...normalized,
+          implicitCacheHitTokens: normalized.cacheReadTokens ?? 0,
+          explicitCacheReadTokens: 0
+        }
+      : undefined;
+  }
   const cacheReadTokens = optionalTokenCount(
     kind === 'anthropic'
       ? record['cache_read_input_tokens']
@@ -42,8 +66,11 @@ export function usageFromUnknown(
   );
   const cacheWriteTokens =
     kind === 'anthropic' ? optionalTokenCount(record['cache_creation_input_tokens']) : undefined;
-  const outputDetails = asRecord(record['completion_tokens_details']) ?? asRecord(record['output_tokens_details']);
-  const reasoningTokens = optionalTokenCount(kind === 'gemini' ? record['thoughtsTokenCount'] : outputDetails?.['reasoning_tokens']);
+  const outputDetails =
+    asRecord(record['completion_tokens_details']) ?? asRecord(record['output_tokens_details']);
+  const reasoningTokens = optionalTokenCount(
+    kind === 'gemini' ? record['thoughtsTokenCount'] : outputDetails?.['reasoning_tokens']
+  );
   const outputImageTokens = optionalTokenCount(outputDetails?.['image_tokens']);
   const inputTokens =
     kind === 'gemini'

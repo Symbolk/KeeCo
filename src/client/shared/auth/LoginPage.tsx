@@ -1,4 +1,14 @@
-import { App, Button, Checkbox, Dropdown, Form, Input, Space, Typography } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import {
+  App,
+  Button,
+  Checkbox,
+  Dropdown,
+  Form,
+  FieldActions,
+  Input,
+  Typography
+} from '@keeco/components/basic';
 import { TranslationOutlined } from '@ant-design/icons';
 import { ChevronDown, Lock, Mail, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -108,6 +118,19 @@ export function LoginPage({
   const [loginConfig, setLoginConfig] = useState<PublicLoginConfig | null>(null);
   const [loginMode, setLoginMode] = useState<LoginMode>('password');
   const [error, setError] = useState<string | null>(null);
+  const [localDefault, setLocalDefault] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void authApi
+      .getAuthMode()
+      .then((mode) => {
+        if (active) setLocalDefault(mode.mode === 'local-default');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (rememberedEmail) {
@@ -288,6 +311,34 @@ export function LoginPage({
     form.setFieldsValue({ password: undefined, code: undefined });
   };
 
+  if (localDefault)
+    return (
+      <div className="tm-login-shell">
+        <section aria-label="恢复本地账号">
+          <h1>继续使用本地账号</h1>
+          <p>本地会话已结束。重新进入后继续使用原来的账号和数据。</p>
+          {error && <p role="alert">{error}</p>}
+          <Button
+            loading={submitting}
+            onClick={async () => {
+              setSubmitting(true);
+              setError(null);
+              try {
+                await authApi.logout();
+                await authApi.localDefault();
+                window.location.assign('/');
+              } catch {
+                setError('本地账号暂不可用，请检查服务状态后重试。');
+                setSubmitting(false);
+              }
+            }}
+          >
+            进入本地账号
+          </Button>
+        </section>
+      </div>
+    );
+
   return (
     <div
       className={`tm-login-screen tm-login-screen--${appearance}${
@@ -299,15 +350,15 @@ export function LoginPage({
       {variant === 'page' && !loginBackgroundUrl ? <LoginAmbient appearance={appearance} /> : null}
       {variant === 'page' ? (
         <Dropdown menu={languageMenu} trigger={['click']}>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="tm-login-language-button"
             aria-label={t('auth.languageSwitch')}
           >
             <TranslationOutlined />
             {currentLanguageLabel}
             <ChevronDown size={15} />
-          </button>
+          </ControlButton>
         </Dropdown>
       ) : null}
 
@@ -355,17 +406,17 @@ export function LoginPage({
                 role="tablist"
                 aria-label={t('auth.loginModeSwitch')}
               >
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   role="tab"
                   aria-selected={loginMode === 'password'}
                   className={`tm-login-mode-tab${loginMode === 'password' ? ' is-active' : ''}`}
                   onClick={() => switchLoginMode('password')}
                 >
                   {t('auth.passwordMode')}
-                </button>
-                <button
-                  type="button"
+                </ControlButton>
+                <ControlButton
+                  htmlType="button"
                   role="tab"
                   aria-selected={loginMode === 'emailOtp'}
                   className={`tm-login-mode-tab${loginMode === 'emailOtp' ? ' is-active' : ''}`}
@@ -373,7 +424,7 @@ export function LoginPage({
                 >
                   {t('auth.emailOtpMode')}
                   <span className="tm-login-mode-beta">{t('auth.emailOtpBeta')}</span>
-                </button>
+                </ControlButton>
               </div>
             ) : null}
 
@@ -427,40 +478,44 @@ export function LoginPage({
 
               {emailOtpEnabled && loginMode === 'emailOtp' ? (
                 <Form.Item label={t('auth.emailOtpCode')} required>
-                  <Space.Compact className="tm-login-otp-row">
-                    <Form.Item
-                      name="code"
-                      noStyle
-                      rules={[
-                        { required: true, message: t('auth.emailOtpCodeRequired') },
-                        {
-                          pattern: new RegExp(`^\\d{${OTP_CODE_LENGTH}}$`),
-                          message: t('auth.emailOtpCodePlaceholder')
-                        }
-                      ]}
-                    >
-                      <Input
-                        placeholder={t('auth.emailOtpCodePlaceholder')}
-                        autoComplete="one-time-code"
-                        inputMode="numeric"
-                        maxLength={OTP_CODE_LENGTH}
-                      />
-                    </Form.Item>
-                    <Button
-                      type="default"
-                      onClick={() => void handleSendEmailOtp()}
-                      loading={otpSending}
-                      disabled={submitting || otpCooldown > 0}
-                    >
-                      {otpSending
-                        ? t('auth.emailOtpSending')
-                        : otpCooldown > 0
-                          ? t('auth.emailOtpResendIn', { seconds: otpCooldown })
-                          : otpSent
-                            ? t('auth.emailOtpResend')
-                            : t('auth.emailOtpSend')}
-                    </Button>
-                  </Space.Compact>
+                  <FieldActions
+                    field={
+                      <Form.Item
+                        name="code"
+                        noStyle
+                        rules={[
+                          { required: true, message: t('auth.emailOtpCodeRequired') },
+                          {
+                            pattern: new RegExp(`^\\d{${OTP_CODE_LENGTH}}$`),
+                            message: t('auth.emailOtpCodePlaceholder')
+                          }
+                        ]}
+                      >
+                        <Input
+                          placeholder={t('auth.emailOtpCodePlaceholder')}
+                          autoComplete="one-time-code"
+                          inputMode="numeric"
+                          maxLength={OTP_CODE_LENGTH}
+                        />
+                      </Form.Item>
+                    }
+                    actions={
+                      <Button
+                        type="default"
+                        onClick={() => void handleSendEmailOtp()}
+                        loading={otpSending}
+                        disabled={submitting || otpCooldown > 0}
+                      >
+                        {otpSending
+                          ? t('auth.emailOtpSending')
+                          : otpCooldown > 0
+                            ? t('auth.emailOtpResendIn', { seconds: otpCooldown })
+                            : otpSent
+                              ? t('auth.emailOtpResend')
+                              : t('auth.emailOtpSend')}
+                      </Button>
+                    }
+                  />
                 </Form.Item>
               ) : null}
 
@@ -472,8 +527,8 @@ export function LoginPage({
                   {t('auth.rememberMe')}
                 </Checkbox>
                 {passwordEnabled && loginMode === 'password' ? (
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     className="tm-login-link-button"
                     onClick={handleForgotPassword}
                     disabled={forgotSubmitting || submitting}
@@ -481,13 +536,20 @@ export function LoginPage({
                     {forgotSubmitting
                       ? t('auth.forgotPasswordSubmitting')
                       : t('auth.forgotPassword')}
-                  </button>
+                  </ControlButton>
                 ) : null}
               </div>
 
               {(passwordEnabled && loginMode === 'password') ||
               (emailOtpEnabled && loginMode === 'emailOtp') ? (
-                <Button type="primary" htmlType="submit" block size="large" loading={submitting}>
+                <Button
+                  type="primary"
+                  variant="solid"
+                  htmlType="submit"
+                  block
+                  size="large"
+                  loading={submitting}
+                >
                   {submitting ? t('auth.signingIn') : t('auth.signIn')}
                 </Button>
               ) : null}
@@ -561,8 +623,8 @@ function SocialLoginButton({
 }) {
   return (
     <span className="tm-login-social-tooltip" data-tooltip={tooltip} title={tooltip}>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className={`tm-login-social-button tm-login-social-${tone}`}
         aria-label={`${label} - ${tooltip}`}
         disabled={disabled}
@@ -576,7 +638,7 @@ function SocialLoginButton({
           fallbackClassName="tm-login-social-mark-fallback"
         />
         <span>{label}</span>
-      </button>
+      </ControlButton>
     </span>
   );
 }

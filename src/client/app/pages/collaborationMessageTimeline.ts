@@ -2,8 +2,8 @@ import type {
   CollaborationRunOutputDeltaView,
   CollaborationRunUserInputView,
   CollaborationRunView
-} from '@tlaic/shared/api';
-import type { CollaborationRunInputResultView } from '@tlaic/shared/api';
+} from '@keeco/shared/api';
+import type { CollaborationRunInputResultView } from '@keeco/shared/api';
 import {
   collectCollaborationRunInvocationItems,
   type CollaborationRunInvocationItem

@@ -76,6 +76,30 @@ function mount() {
   );
 }
 
+it('preserves conversation and file-browser state while replacing only the document sync worker', async () => {
+  const page = (documentId?: string) => (
+    <OfficePreviewProvider>
+      <DocumentCollaborationSync documentId={documentId}>
+        <input aria-label="保留的草稿" defaultValue="" />
+        <Controls />
+      </DocumentCollaborationSync>
+    </OfficePreviewProvider>
+  );
+  const view = render(page());
+  const input = screen.getByLabelText('保留的草稿');
+  fireEvent.change(input, { target: { value: '继续讨论' } });
+  view.rerender(page('doc'));
+  await waitFor(() => expect(screen.getByLabelText('协作就绪').textContent).toBe('true'));
+  expect(screen.getByLabelText('保留的草稿')).toBe(input);
+  expect(input).toHaveProperty('value', '继续讨论');
+  view.rerender(page('another-document'));
+  await waitFor(() =>
+    expect(api.get).toHaveBeenCalledWith('/api/v1/documents/another-document/collaboration')
+  );
+  expect(screen.getByLabelText('保留的草稿')).toBe(input);
+  expect(input).toHaveProperty('value', '继续讨论');
+});
+
 it('restores notes and submitted snapshots and saves against the server revision', async () => {
   const view = mount();
   await waitFor(() => expect(screen.getByLabelText('协作就绪').textContent).toBe('true'));
@@ -103,8 +127,9 @@ it('retains local edits on a conflict and never overwrites a foreign update duri
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('其他窗口更新'));
   expect(api.request).toHaveBeenCalledTimes(1);
   expect(saved.state.annotations[0]?.text).toBe('其他窗口的修改');
-  vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
   fireEvent.click(screen.getByText('重新加载服务端记录'));
+  expect(screen.getByLabelText('批注状态').textContent).toContain('本地修改');
+  fireEvent.click(await screen.findByRole('button', { name: '确认' }));
   await waitFor(() =>
     expect(screen.getByLabelText('批注状态').textContent).toContain('其他窗口的修改')
   );

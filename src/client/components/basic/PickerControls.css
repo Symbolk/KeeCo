@@ -1,0 +1,121 @@
+/* Ant's built-in picker confirmation also follows the shared text-action contract. */
+.ant-picker-dropdown .ant-picker-ok .ant-btn {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--tlaic-color-primary-on-soft, var(--ant-color-primary));
+}
+.ant-picker-dropdown .ant-picker-ok .ant-btn:hover:not(:disabled) {
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-primary-text-hover);
+}
+.ant-picker-dropdown .ant-picker-ok .ant-btn:disabled {
+  color: var(--ant-color-text-disabled);
+}
+.ant-picker-dropdown .ant-picker-ok .ant-btn:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+.ant-picker-dropdown {
+  max-width: calc(100vw - 24px);
+}
+@media (max-width: 767px) {
+  /* Two complete timestamps must remain readable after the popup closes. */
+  .ant-picker-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px 8px;
+    height: auto;
+    min-width: 0;
+  }
+  .ant-picker-range .ant-picker-input-start,
+  .ant-picker-range .ant-picker-input-end {
+    grid-column: 1;
+    min-width: 0;
+    min-height: 28px;
+  }
+  .ant-picker-range .ant-picker-input-start {
+    grid-row: 1;
+  }
+  .ant-picker-range .ant-picker-input-end {
+    grid-row: 2;
+  }
+  .ant-picker-range .ant-picker-range-separator {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    padding: 0;
+    transform: rotate(90deg);
+  }
+  .ant-picker-range .ant-picker-suffix {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+  .ant-picker-range .ant-picker-active-bar {
+    display: none;
+  }
+}
+.ant-picker-dropdown .ant-picker-panel-container {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 767px) {
+  .ant-picker-dropdown,
+  .ant-picker-dropdown .ant-picker-panel-container {
+    width: min(24rem, calc(100vw - 24px));
+  }
+  .ant-picker-dropdown .ant-picker-panel-layout,
+  .ant-picker-dropdown .ant-picker-panels,
+  .ant-picker-dropdown .ant-picker-datetime-panel {
+    flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .ant-picker-dropdown .ant-picker-panel,
+  .ant-picker-dropdown .ant-picker-date-panel,
+  .ant-picker-dropdown .ant-picker-week-panel,
+  .ant-picker-dropdown .ant-picker-month-panel,
+  .ant-picker-dropdown .ant-picker-quarter-panel,
+  .ant-picker-dropdown .ant-picker-year-panel,
+  .ant-picker-dropdown .ant-picker-decade-panel,
+  .ant-picker-dropdown .ant-picker-time-panel {
+    width: 100%;
+    min-width: 0;
+  }
+  .ant-picker-dropdown .ant-picker-date-panel .ant-picker-body {
+    padding: 8px;
+  }
+  .ant-picker-dropdown .ant-picker-content {
+    width: 100%;
+    table-layout: fixed;
+  }
+  .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell-inner {
+    width: 32px;
+    min-width: 0;
+    max-width: 100%;
+    height: 36px;
+    line-height: 36px;
+  }
+  .ant-picker-dropdown .ant-picker-time-panel {
+    margin: 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--ant-color-border-secondary);
+  }
+  .ant-picker-dropdown .ant-picker-ok .ant-btn {
+    min-height: 40px;
+  }
+}
+
+/* Anchoring a calendar to a low input cannot fit a short touch viewport. */
+@media (max-width: 767px), (max-height: 600px) {
+  .ant-picker-dropdown {
+    position: fixed !important;
+    inset: 50% auto auto 50% !important;
+    transform: translate(-50%, -50%) !important;
+    max-height: calc(100dvh - 24px);
+  }
+  .ant-picker-dropdown .ant-picker-panel-container {
+    max-height: calc(100dvh - 24px);
+  }
+}

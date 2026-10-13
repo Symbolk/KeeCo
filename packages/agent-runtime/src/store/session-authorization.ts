@@ -1,3 +1,4 @@
+import { h2hAllows } from '@keeco/contracts';
 import type { PoolClient } from 'pg';
 import type { RunRecord } from '../domain/state.js';
 
@@ -14,10 +15,13 @@ export async function revalidateSessionRun(
     run_role: string | null;
     idempotency_key: string;
     input: RunRecord['input'];
+    binding: RunRecord['binding'];
+    h2h: boolean;
   }>(
     `SELECT tenant_id, workspace_id, to_jsonb(r)->>'session_id' AS session_id,
       to_jsonb(r)->>'session_stop_epoch' AS stop_epoch,
-      to_jsonb(r)->>'run_role' AS run_role, idempotency_key, input
+      to_jsonb(r)->>'run_role' AS run_role, idempotency_key, input, binding,
+      EXISTS(SELECT 1 FROM session_aliases a WHERE a.session_id=r.session_id AND a.source_kind='personal-companion') AS h2h
       FROM agent_runs r WHERE id=$1`,
     [runId]
   );
@@ -30,6 +34,7 @@ export async function revalidateSessionRun(
   if (!run) return denied('run_missing');
   // Non-Session business runs keep their existing binding policy.
   if (!run.session_id) return { ok: true };
+  if (run.h2h && (!run.binding || run.binding.agent || run.binding.graph || run.binding.tools.some(t => !h2hAllows(t.capability)))) return denied('h2h_task_requires_intent_suggestion');
   const principal = run.input.principal;
   const context = run.input.sessionContext;
   if (

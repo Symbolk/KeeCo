@@ -1,0 +1,21 @@
+.keeco-plugin-config-editor {
+  min-width: 0;
+  container-type: inline-size;
+}
+.keeco-plugin-config-editor__field {
+  display: grid;
+  gap: 6px;
+  margin-block: 14px;
+}
+.keeco-plugin-config-editor__field p {
+  margin: 0;
+}
+.keeco-plugin-config-editor__field small {
+  color: var(--app-muted, #666);
+}
+.keeco-plugin-config-editor .keeco-plugin-config-editor__hint {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--app-muted, #666);
+}

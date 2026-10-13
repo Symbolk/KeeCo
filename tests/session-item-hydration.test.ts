@@ -52,6 +52,31 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('removes historical unexecuted approval intents only when their authorized run is terminal', async () => {
+    const s = sources();
+    const pending = { ...item('tool'), kind: 'call' as const,
+      payload: { runId: 'run', callId: 'tool', status: 'intended', approval: { status: 'pending' } } };
+    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({ status: 'canceled' });
+    s.runs.getRun.mockResolvedValue({ ...run(), status: 'running' });
+    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({ status: 'intended' });
+    s.runs.getRun.mockResolvedValue(run('run', 'foreign'));
+    expect(await hydrateSessionItems(scope, [pending], s)).toEqual([pending]);
+  });
+  it('hydrates the sealed agent identity for both live tool activity and the final message', async () => {
+    const s = sources();
+    const agentProfile = { agentId: 'report-agent', name: '行业报告' };
+    s.runs.getRun.mockResolvedValue({ ...run(), agentProfile } as ReturnType<typeof run>);
+    const activity = { ...item('tool'), kind: 'call' as const };
+    const result = await hydrateSessionItems(scope, [activity, item('reply')], s);
+    expect(
+      result.map((entry) => (entry.payload as { agentProfile: unknown }).agentProfile)
+    ).toEqual([agentProfile, agentProfile]);
+    expect(s.runs.getRun).toHaveBeenCalledTimes(1);
+    s.runs.getRun.mockResolvedValue(run());
+    expect((await hydrateSessionItems(scope, [item('reply')], s))[0]?.payload).toMatchObject({
+      agentProfile: null
+    });
+  });
   it('reads each run and modern ledger once per page, retaining every distinct reply in order', async () => {
     const s = sources();
     const items = Array.from({ length: 200 }, (_, i) => item(`call-${i}`));
@@ -119,5 +144,24 @@ describe('Session item fact hydration', () => {
     await expect(hydrateSessionItems(scope, [item('a')], s)).rejects.toThrow(
       'database unavailable'
     );
+  });
+
+  it('still hydrates other item kinds when they also carry a run reference', async () => {
+    const surface = { sessionId: 'session', id: 'surface' };
+    const s = sources();
+    const result = await hydrateSessionItems(
+      scope,
+      [{ ...item('surface'), kind: 'surface', payload: { runId: 'run', surfaceId: 'surface' } }],
+      {
+        ...s,
+        resources: {
+          getSurface: async () =>
+            surface as unknown as NonNullable<
+              Awaited<ReturnType<import('@keeco/session').GenuiStore['getSurface']>>
+            >
+        }
+      }
+    );
+    expect(result[0]?.payload).toMatchObject({ surface, agentProfile: null });
   });
 });

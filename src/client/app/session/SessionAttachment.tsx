@@ -1,18 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Modal } from 'antd';
-import { Download } from 'lucide-react';
-import {
-  getAgentAttachment,
-  downloadAgentAttachment,
-  readAgentAttachmentBlob
-} from '../../shared/api/agentAttachments';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useEffect, useRef, useState } from 'react';
+import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
-import { OfficePreviewSurface } from '../../shared/agent/OfficePreview';
-import { artifactImageType, artifactKind, formatByteSize } from './artifactPayload';
+import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
+import { useFileOpen } from '../workspace/FileOpenContext';
+import type { FileEntry } from '../workspace/FileEntries';
+import { artifactImageType, artifactKind } from './artifactPayload';
 import { ArtifactIcon } from './ArtifactPreview';
-import { HtmlArtifactFrame } from './HtmlArtifactPreview';
 
-const PREVIEW_LIMIT = 10 * 1024 * 1024;
 const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 
 /** Reads the stored bytes once; images become an object URL, HTML becomes text. */
@@ -49,53 +44,18 @@ function useAttachmentContent(
   return state;
 }
 
-function AttachmentBody({ attachment }: { attachment: AgentAttachmentView }) {
-  const kind = artifactKind(attachment.name, attachment.mediaType);
-  const visual = kind === 'image' || kind === 'svg';
-  const readable = attachment.sizeBytes <= PREVIEW_LIMIT;
-  const image = useAttachmentContent(
-    visual && readable ? attachment.id : undefined,
-    'url',
-    artifactImageType(attachment.name, attachment.mediaType)
-  );
-  const page = useAttachmentContent(
-    kind === 'html' && readable ? attachment.id : undefined,
-    'text'
-  );
-  if (readable && (visual || kind === 'html')) {
-    const { error } = visual ? image : page;
-    if (error)
-      return (
-        <p role="alert" className="sess-attachment-placeholder">
-          {error}
-        </p>
-      );
-    if (visual && image.url)
-      return (
-        <div className="sess-attachment-stage sess-artifact-canvas">
-          <img src={image.url} alt={attachment.name} />
-        </div>
-      );
-    if (kind === 'html' && page.text !== undefined)
-      return (
-        <div className="sess-attachment-stage">
-          <HtmlArtifactFrame source={page.text} name={attachment.name} />
-        </div>
-      );
-    return (
-      <p role="status" className="sess-attachment-placeholder">
-        正在读取附件…
-      </p>
-    );
-  }
-  if (attachment.preview) return <pre className="sess-attachment-text">{attachment.preview}</pre>;
-  return (
-    <p className="sess-attachment-placeholder">
-      {readable ? '这种文件暂时无法在页面中预览，可以下载查看。' : '文件较大，请下载后查看。'}
-    </p>
-  );
+function attachmentEntry(attachment: AgentAttachmentView): FileEntry {
+  return {
+    id: attachment.id,
+    kind: 'attachment',
+    name: attachment.name,
+    mediaType: attachment.mediaType,
+    sizeBytes: attachment.sizeBytes,
+    preview: attachment.preview,
+    version: null,
+    updatedAt: ''
+  };
 }
-
 export function SessionAttachmentPreview({
   attachment,
   onClose
@@ -103,74 +63,32 @@ export function SessionAttachmentPreview({
   attachment: AgentAttachmentView;
   onClose: () => void;
 }) {
-  const office = /\.(pdf|docx|xlsx|pptx|md|markdown|txt)$/i.test(attachment.name);
-  const [error, setError] = useState('');
-  const kind = artifactKind(attachment.name, attachment.mediaType);
-  const wide = ['image', 'svg', 'html'].includes(kind);
+  const openFile = useFileOpen();
+  const request = useRef('');
+  const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
+  useEffect(() => {
+    if (!openFile || request.current === attachment.id) return;
+    request.current = attachment.id;
+    openFile(attachmentEntry(attachment));
+    onClose();
+  }, [attachment, openFile, onClose]);
+  if (openFile) return null;
   return (
-    <Modal
-      open
-      title={
-        office ? (
-          '附件预览'
-        ) : (
-          <div className="sess-attachment-title">
-            <span className="sess-artifact-glyph" data-kind={kind}>
-              <ArtifactIcon kind={kind} size={16} />
-            </span>
-            <span className="sess-attachment-title-text">
-              <strong>{attachment.name}</strong>
-              <small>{formatByteSize(attachment.sizeBytes)}</small>
-            </span>
-            <button
-              type="button"
-              className="sess-attachment-download"
-              aria-label="下载附件"
-              title="下载附件"
-              onClick={() => {
-                setError('');
-                void downloadAgentAttachment(attachment.id, attachment.name).catch(() =>
-                  setError('附件下载失败，请重试。')
-                );
-              }}
-            >
-              <Download size={16} aria-hidden />
-            </button>
-          </div>
-        )
-      }
-      footer={null}
-      width={office ? '90vw' : wide ? 'min(90vw, 960px)' : 640}
-      className={office ? 'sess-artifact-document-modal' : 'sess-attachment-modal'}
-      closable={!office}
-      keyboard={!office}
-      mask={{ closable: !office }}
-      onCancel={onClose}
-      destroyOnHidden
-    >
-      {office ? (
-        <OfficePreviewSurface
-          attachmentId={attachment.id}
-          name={attachment.name}
-          onClose={onClose}
-          agentEditing={false}
-        />
-      ) : (
-        <>
-          <AttachmentBody attachment={attachment} />
-          {error ? (
-            <p role="alert" className="sess-attachment-error">
-              {error}
-            </p>
-          ) : null}
-        </>
-      )}
-    </Modal>
+    <FilePreviewDialog
+      entry={attachmentEntry(attachment)}
+      onClose={async () => {
+        if ((await guard.current?.()) !== false) onClose();
+      }}
+      registerCloseGuard={(value) => {
+        guard.current = value;
+      }}
+    />
   );
 }
 
 /** Attachment names and bytes come from the authorized attachment endpoint. */
 export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
+  const openFile = useFileOpen();
   const [attachment, setAttachment] = useState<AgentAttachmentView>();
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -199,12 +117,15 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
   );
   return (
     <>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="sess-attachment"
         data-visual={url ? true : undefined}
         disabled={!attachment}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (attachment && openFile) openFile(attachmentEntry(attachment));
+          else setOpen(true);
+        }}
       >
         {url ? (
           <img className="sess-attachment-thumb" src={url} alt="" />
@@ -216,7 +137,7 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
         <span className="sess-attachment-name">
           {attachment?.name ?? (failed ? '附件不可读取' : '正在读取附件…')}
         </span>
-      </button>
+      </ControlButton>
       {open && attachment ? (
         <SessionAttachmentPreview attachment={attachment} onClose={() => setOpen(false)} />
       ) : null}

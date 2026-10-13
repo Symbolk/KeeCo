@@ -1,7 +1,7 @@
-import { Button, Input, Modal, Select, Space, Switch, Tag } from 'antd';
+import { Button, Input, Modal, Select, Space, Switch, Tag } from '@keeco/components/basic';
 import { Layers3 } from 'lucide-react';
 import { useState } from 'react';
-import { SystemCard } from '../ui/SystemCard';
+import { SystemCard } from '@keeco/components/basic/SystemCard';
 import './SystemAppearancePreview.css';
 
 /** Uses the same production primitives as business pages, including portalled controls. */

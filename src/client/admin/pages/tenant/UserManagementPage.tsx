@@ -1,45 +1,37 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
 import {
-  Alert,
   App,
   Button,
+  CopyableText,
   Descriptions,
   Drawer,
-  Form,
+  FieldActions,
   Grid,
   Input,
   Modal,
-  Select,
+  RoleTag,
   Space,
+  StatusTag,
   Tag,
   Typography
-} from 'antd';
-import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { Activity, Plus, ShieldCheck } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
-import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
-import {
-  ApiError,
-  apiProblemCode,
-  type CreateUserRequest,
-  type MemberDeliveryResponse,
-  type UserDTO
-} from '@tlaic/shared/api';
-import { formatFullDateTime, formatTeamPath, type RoleCode } from '@tlaic/shared/domain';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { TableActionGroup, useRemoteTableState } from '@keeco/components';
+import { apiCommand, type MemberDeliveryResponse, type UserDTO } from '@keeco/shared/api';
+import { formatFullDateTime, formatTeamPath } from '@keeco/shared/domain';
 import {
   useClearUserLoginFailures,
-  useCreateUser,
-  useDefaultInitialPasswordStatus,
   useResetUserPassword,
   useRestoreUser,
   useSuspendUser,
   useTeams,
   useUserDelivery,
   useUsersTable
-} from '@tlaic/shared/hooks';
-import { CopyableText, RoleTag, StatusTag, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
 import './UserManagementPage.css';
 import { useAdminRouteQuery } from '../../routing';
@@ -47,7 +39,6 @@ import { useAdminRouteQuery } from '../../routing';
 const { Text } = Typography;
 
 type UserStatusFilter = 'all' | UserDTO['status'];
-type CreateUserFormValues = CreateUserRequest & { confirmDefaultInitialPassword?: string };
 
 interface UserQueryForm {
   keyword?: string;
@@ -58,15 +49,6 @@ const DEFAULT_USER_FILTERS: UserQueryForm = {
   keyword: '',
   status: 'all'
 };
-
-const roleOptions: Array<{ value: RoleCode; label: string }> = [
-  { value: 'member', label: '成员' },
-  { value: 'team_owner', label: '团队负责人' },
-  { value: 'usage_admin', label: '用量管理员' },
-  { value: 'model_admin', label: '模型管理员' },
-  { value: 'api_admin', label: 'API 管理员' },
-  { value: 'tenant_admin', label: '租户管理员' }
-];
 
 const userStatusOptions: Array<{ value: UserStatusFilter; label: string }> = [
   { value: 'all', label: '全部状态' },
@@ -99,18 +81,10 @@ export default function UserManagementPage() {
   );
   const usersQuery = useUsersTable(userParams);
   const teamsQuery = useTeams();
-  const defaultPasswordQuery = useDefaultInitialPasswordStatus();
   const users = usersQuery.error ? [] : (usersQuery.data?.data ?? []);
   const total = usersQuery.data?.pagination?.total ?? users.length;
   const teams = teamsQuery.data ?? [];
 
-  const createUser = useCreateUser({
-    onSuccess: () => {
-      message.success('用户已创建，可使用租户初始密码登录');
-      setCreateOpen(false);
-    },
-    onError: (error) => message.error(createUserErrorMessage(error))
-  });
   const resetPassword = useResetUserPassword({
     onSuccess: () => message.success('密码已重置，用户下次登录必须修改密码'),
     onError: (error) => message.error(error.message || '密码重置失败，请稍后重试')
@@ -386,11 +360,11 @@ export default function UserManagementPage() {
           <Button
             key="create"
             type="primary"
-            aria-label="创建用户"
+            aria-label="邀请成员"
             icon={<Plus size={14} aria-hidden />}
             onClick={() => setCreateOpen(true)}
           >
-            {screens.sm ? '创建用户' : null}
+            {screens.sm ? '邀请成员' : null}
           </Button>
         ]}
         pagination={{
@@ -427,12 +401,10 @@ export default function UserManagementPage() {
         }}
       />
 
-      <CreateUserModal
+      <InviteMemberModal
+        key={tenantId ?? 'current'}
         open={createOpen}
-        loading={createUser.isPending}
-        defaultPasswordConfigured={defaultPasswordQuery.data?.configured === true}
         onCancel={() => setCreateOpen(false)}
-        onSubmit={(values) => createUser.mutateAsync(values)}
       />
       <UserDetailDrawer
         user={selectedUser}
@@ -443,126 +415,43 @@ export default function UserManagementPage() {
   );
 }
 
-function CreateUserModal({
-  open,
-  loading,
-  defaultPasswordConfigured,
-  onCancel,
-  onSubmit
-}: {
-  open: boolean;
-  loading: boolean;
-  defaultPasswordConfigured: boolean;
-  onCancel: () => void;
-  onSubmit: (values: CreateUserRequest) => Promise<unknown>;
-}) {
-  const [form] = Form.useForm<CreateUserFormValues>();
+function InviteMemberModal({ open, onCancel }: { open: boolean; onCancel: () => void }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   return (
-    <Modal
-      title="创建用户"
-      open={open}
-      okText="确认创建"
-      cancelText="取消"
-      confirmLoading={loading}
-      onCancel={onCancel}
-      onOk={() => form.submit()}
-      destroyOnHidden
-    >
-      <Form<CreateUserFormValues>
-        form={form}
-        layout="vertical"
-        initialValues={{ role: 'member' }}
-        onFinish={(values) => {
-          const request = { ...values };
-          delete request.confirmDefaultInitialPassword;
-          void onSubmit(request).catch(() => undefined);
-        }}
-      >
-        {!defaultPasswordConfigured && (
-          <Alert
-            type="warning"
-            showIcon
-            title="当前租户尚未配置初始密码"
-            description="请在创建用户时一并设置。后续新用户将使用该密码，并在首次登录时强制修改。"
-            style={{ marginBottom: 16 }}
-          />
-        )}
-        <Form.Item
-          name="displayName"
-          label="姓名"
-          rules={[{ required: true, whitespace: true, message: '请输入姓名' }]}
+    <Modal open={open} overlaySize="compact" title="邀请成员" footer={null} onCancel={onCancel}>
+      <p>成员使用自己的账号加入企业。已有账号保持不变，新用户自行注册；企业不设置个人账号密码。</p>
+      {code ? (
+        <>
+          <p>邀请码有效期为 24 小时。请仅分享给需要加入本企业的成员。</p>
+          <CopyableText value={code} />
+        </>
+      ) : (
+        <Button
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError('');
+            try {
+              const result = await apiCommand<{ code: string }>('/api/v1/enterprise-codes', {
+                label: '成员邀请',
+                expiresAt: new Date(Date.now() + 86400000).toISOString()
+              });
+              setCode(result.code);
+            } catch {
+              setError('无法创建邀请码，请确认企业管理权限后重试。');
+            } finally {
+              setBusy(false);
+            }
+          }}
         >
-          <Input placeholder="请输入用户姓名" />
-        </Form.Item>
-        <Form.Item
-          name="email"
-          label="登录账号"
-          extra="用户将使用该邮箱和租户初始密码登录。"
-          rules={[
-            { required: true, message: '请输入登录邮箱' },
-            { type: 'email', message: '请输入有效的邮箱地址' }
-          ]}
-        >
-          <Input placeholder="name@example.com" />
-        </Form.Item>
-        <Form.Item name="role" label="角色" rules={[{ required: true, message: '请选择角色' }]}>
-          <Select options={roleOptions} />
-        </Form.Item>
-        {!defaultPasswordConfigured && (
-          <>
-            <Form.Item
-              name="defaultInitialPassword"
-              label="租户初始密码"
-              extra="至少 12 个字符；创建成功后将作为本租户新用户的默认初始密码。"
-              rules={[
-                { required: true, message: '请输入租户初始密码' },
-                { min: 12, message: '初始密码至少需要 12 个字符' }
-              ]}
-            >
-              <Input.Password autoComplete="new-password" placeholder="请输入至少 12 个字符" />
-            </Form.Item>
-            <Form.Item
-              name="confirmDefaultInitialPassword"
-              label="确认初始密码"
-              dependencies={['defaultInitialPassword']}
-              rules={[
-                { required: true, message: '请再次输入租户初始密码' },
-                ({ getFieldValue }) => ({
-                  validator(_, value) {
-                    return !value || getFieldValue('defaultInitialPassword') === value
-                      ? Promise.resolve()
-                      : Promise.reject(new Error('两次输入的初始密码不一致'));
-                  }
-                })
-              ]}
-            >
-              <Input.Password autoComplete="new-password" placeholder="请再次输入初始密码" />
-            </Form.Item>
-          </>
-        )}
-      </Form>
+          生成邀请码
+        </Button>
+      )}
+      {error && <p role="alert">{error}</p>}
     </Modal>
   );
-}
-
-function createUserErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    switch (apiProblemCode(error)) {
-      case 'default_initial_password_required':
-      case 'tenant_default_password_required':
-        return '当前租户尚未设置初始密码，请设置后再创建用户';
-      case 'invalid_default_initial_password':
-        return '初始密码格式不正确，请输入至少 12 个字符';
-      case 'invalid_member':
-        return '用户信息格式不正确，请检查姓名和登录账号';
-      case 'invalid_roles':
-        return '所选角色无效，请重新选择';
-    }
-    if (error.isConflict) {
-      return '该登录账号已存在，请更换账号后重试';
-    }
-  }
-  return '创建用户失败，请检查填写内容后重试';
 }
 
 function UserDetailDrawer({
@@ -575,7 +464,7 @@ function UserDetailDrawer({
   onClose: () => void;
 }) {
   const { message } = App.useApp();
-  const drawerWidth = useResponsiveDrawerWidth('42vw');
+
   const delivery = useUserDelivery();
   const [deliveredCredential, setDeliveredCredential] = useState<{
     userId: string;
@@ -608,7 +497,7 @@ function UserDetailDrawer({
   const copyTemporaryPassword = async () => {
     if (!temporaryPassword) return;
     try {
-      await navigator.clipboard.writeText(temporaryPassword);
+      if (!(await copyTextToClipboard(temporaryPassword))) throw new Error('复制失败');
       message.success('临时密码已复制');
     } catch {
       message.error('临时密码复制失败，请手动选择后复制');
@@ -616,7 +505,7 @@ function UserDetailDrawer({
   };
 
   return (
-    <Drawer title="用户详情" size={drawerWidth} open={Boolean(user)} onClose={closeDrawer}>
+    <Drawer title="用户详情" overlaySize="standard" open={Boolean(user)} onClose={closeDrawer}>
       {user ? (
         <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="姓名">{user.displayName}</Descriptions.Item>
@@ -641,10 +530,12 @@ function UserDetailDrawer({
             <Descriptions.Item label="临时密码">
               {temporaryPassword ? (
                 <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-                  <Space.Compact style={{ width: '100%' }}>
-                    <Input.Password aria-label="临时密码" readOnly value={temporaryPassword} />
-                    <Button onClick={() => void copyTemporaryPassword()}>复制</Button>
-                  </Space.Compact>
+                  <FieldActions
+                    field={
+                      <Input.Password aria-label="临时密码" readOnly value={temporaryPassword} />
+                    }
+                    actions={<Button onClick={() => void copyTemporaryPassword()}>复制</Button>}
+                  />
                   <Text type="secondary">
                     仅用于首次登录；用户修改密码后，该临时密码将立即失效。
                   </Text>

@@ -1,4 +1,16 @@
-import { Alert, App, Button, Checkbox, Empty, Radio, Skeleton, Space, Tag, Typography } from 'antd';
+import { SaveButton } from '@keeco/components/basic/Controls';
+import {
+  Alert,
+  App,
+  Button,
+  Checkbox,
+  Empty,
+  Radio,
+  Skeleton,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import {
   CheckCircle2,
   CircleHelp,
@@ -407,15 +419,14 @@ export function PluginCompositionSelector({
             )
           ) : null}
         </Space>
-        <Button
-          type="primary"
+        <SaveButton
           icon={<Save size={15} />}
           loading={publishing}
           disabled={disabled || previewing || blockingLocalViolations.length > 0}
           onClick={() => void publish()}
         >
           {t('pluginMarket.selector.publish', { defaultValue: '检查并保存装配' })}
-        </Button>
+        </SaveButton>
       </div>
     </div>
   );

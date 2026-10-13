@@ -34,6 +34,8 @@
  */
 
 import type { Pool } from 'pg';
+import { createHash } from 'node:crypto';
+import { Session } from '@keeco/harness/runtime/session';
 import type { Context, Plugin } from '@keeco/cordis';
 import type {
   SessionId,
@@ -134,14 +136,19 @@ class PgSessionHandle implements SessionHandle {
   async read(offset?: number, length?: number): Promise<SessionHandleReadResult> {
     this.assertOpen('read');
     const from = Math.max(0, offset ?? 0);
-    const limit = length === undefined ? undefined : Math.max(0, length);
+    const limit = Math.min(length === undefined ? 10_001 : Math.max(0, length), 10_001);
     const result = await this.backend.pool.query<{ event: SessionEvent }>(
       `SELECT event FROM agent_session_events
        WHERE runtime_session_id = $1 AND seq >= $2
        ORDER BY seq ASC
-       ${limit === undefined ? '' : 'LIMIT $3'}`,
-      limit === undefined ? [String(this.id), from] : [String(this.id), from, limit]
+       LIMIT $3`,
+      [String(this.id), from, limit]
     );
+    if (
+      result.rows.length > 10_000 ||
+      Buffer.byteLength(JSON.stringify(result.rows)) > 16 * 1024 * 1024
+    )
+      throw new Error('session_read_budget_exceeded');
     const events = validateStoredEvents(
       this.header,
       result.rows.map((row) => row.event)
@@ -155,6 +162,70 @@ class PgSessionHandle implements SessionHandle {
     const batch = materializeAppendBatch(events);
     this.storedCount = await this.backend.appendUnderFence(this, batch);
     this.materialized = true;
+  }
+
+  async readCheckpoint(): Promise<{ seq: number; data: Uint8Array } | null> {
+    this.assertOpen('readCheckpoint');
+    const row = (
+      await this.backend.pool.query<{
+        checkpoint_seq: string;
+        checkpoint_data: Buffer;
+        checkpoint_digest: string;
+      }>(
+        `SELECT checkpoint_seq,checkpoint_data,checkpoint_digest FROM agent_session_logs
+       WHERE runtime_session_id=$1 AND checkpoint_data IS NOT NULL AND checkpoint_seq<=event_count`,
+        [String(this.id)]
+      )
+    ).rows[0];
+    if (
+      !row ||
+      createHash('sha256').update(row.checkpoint_data).digest('hex') !== row.checkpoint_digest
+    )
+      return null;
+    return { seq: Number(row.checkpoint_seq), data: row.checkpoint_data };
+  }
+  async writeCheckpoint(checkpoint: { seq: number; data: Uint8Array }): Promise<void> {
+    this.assertOpen('writeCheckpoint');
+    if (this.access !== 'write') throw new SessionReadOnlyError(this.id, 'writeCheckpoint');
+    if (
+      !Number.isSafeInteger(checkpoint.seq) ||
+      checkpoint.seq < 0 ||
+      checkpoint.data.byteLength > 16 * 1024 * 1024
+    )
+      throw new Error('session_checkpoint_budget_exceeded');
+    // Single-statement CAS shares the log row lock with append and takeover.
+    const result = await this.backend.pool.query(
+      `UPDATE agent_session_logs l
+      SET checkpoint_seq=$3,checkpoint_data=$4,checkpoint_digest=$5
+      WHERE runtime_session_id=$1 AND writer_fence=$2 AND event_count >= $3
+      AND (checkpoint_seq IS NULL OR checkpoint_seq <= $3)
+      AND ((run_id='' AND lease_expires_at>clock_timestamp()) OR EXISTS(
+        SELECT 1 FROM agent_session_mappings m WHERE m.run_id=l.run_id
+        AND m.runtime_session_id=l.runtime_session_id AND m.writer_fence=$2
+        AND m.released_at IS NULL AND m.lease_expires_at>clock_timestamp())) RETURNING runtime_session_id`,
+      [
+        String(this.id),
+        this.fence,
+        checkpoint.seq,
+        Buffer.from(checkpoint.data),
+        createHash('sha256').update(checkpoint.data).digest('hex')
+      ]
+    );
+    if (result.rowCount !== 1) throw new SessionOwnershipLostError(this.id);
+  }
+
+  async recoveryFloor(): Promise<number | undefined> {
+    this.assertOpen('recoveryFloor');
+    const row = (
+      await this.backend.pool.query<{ run_id: string; floor: string | null }>(
+        `SELECT l.run_id, min(i.session_event_seq)::text AS floor FROM agent_session_logs l
+       LEFT JOIN agent_run_inputs i ON i.run_id=l.run_id
+         AND (i.processed_at IS NULL OR i.processed_event_seq IS NULL)
+       WHERE l.runtime_session_id=$1 GROUP BY l.run_id`,
+        [String(this.id)]
+      )
+    ).rows[0];
+    return row ? (row.floor === null ? this.storedCount : Number(row.floor)) : undefined;
   }
 
   async flush(): Promise<void> {
@@ -260,7 +331,7 @@ export class PgSessionPersistence extends SessionPersistence {
       ).rows[0];
       const existing = (
         await client.query<SessionLogRow>(
-          `SELECT * FROM agent_session_logs WHERE runtime_session_id = $1 FOR UPDATE`,
+          `SELECT runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision,lease_expires_at FROM agent_session_logs WHERE runtime_session_id = $1 FOR UPDATE`,
           [key]
         )
       ).rows[0];
@@ -356,7 +427,7 @@ export class PgSessionPersistence extends SessionPersistence {
     const key = String(id);
     const row = (
       await this.options.pool.query<SessionLogRow>(
-        `SELECT * FROM agent_session_logs WHERE runtime_session_id = $1`,
+        `SELECT runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision,lease_expires_at FROM agent_session_logs WHERE runtime_session_id = $1`,
         [key]
       )
     ).rows[0];
@@ -379,7 +450,7 @@ export class PgSessionPersistence extends SessionPersistence {
       await client.query('BEGIN');
       const locked = (
         await client.query<SessionLogRow>(
-          `SELECT * FROM agent_session_logs WHERE runtime_session_id = $1 FOR UPDATE`,
+          `SELECT runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision,lease_expires_at FROM agent_session_logs WHERE runtime_session_id = $1 FOR UPDATE`,
           [key]
         )
       ).rows[0];
@@ -459,7 +530,7 @@ export class PgSessionPersistence extends SessionPersistence {
   async stat(id: SessionId): Promise<SessionPersistenceSnapshot | undefined> {
     const row = (
       await this.options.pool.query<SessionLogRow>(
-        `SELECT * FROM agent_session_logs WHERE runtime_session_id = $1`,
+        `SELECT runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision,lease_expires_at FROM agent_session_logs WHERE runtime_session_id = $1`,
         [String(id)]
       )
     ).rows[0];
@@ -468,8 +539,11 @@ export class PgSessionPersistence extends SessionPersistence {
   }
 
   async list(): Promise<readonly SessionPersistenceSnapshot[]> {
-    const rows = (await this.options.pool.query<SessionLogRow>(`SELECT * FROM agent_session_logs`))
-      .rows;
+    const rows = (
+      await this.options.pool.query<SessionLogRow>(
+        `SELECT runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision,lease_expires_at FROM agent_session_logs`
+      )
+    ).rows;
     return rows.map((row) => this.snapshotOf(row));
   }
 
@@ -507,7 +581,7 @@ export class PgSessionPersistence extends SessionPersistence {
       await client.query('BEGIN');
       const row = (
         await client.query<SessionLogRow>(
-          `SELECT * FROM agent_session_logs WHERE runtime_session_id = $1 FOR UPDATE`,
+          `SELECT runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision,lease_expires_at FROM agent_session_logs WHERE runtime_session_id = $1 FOR UPDATE`,
           [key]
         )
       ).rows[0];
@@ -651,6 +725,7 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
     apply(ctx: Context) {
       const backend = new PgSessionPersistence(ctx, options);
       const buffered = new WeakMap<object, SessionEvent[]>();
+      const checkpointed = new WeakMap<object, number>();
       ctx.on('session/event', (session: { id: unknown }, event: SessionEvent) => {
         const handle = backend.activeWriteHandle(String(session.id));
         if (!handle) return;
@@ -659,7 +734,7 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
         pending.push(event);
         buffered.set(session, pending);
       });
-      ctx.on('session/flush', async (session: { id: unknown }) => {
+      ctx.on('session/flush', async (session: Session) => {
         const handle = backend.activeWriteHandle(String(session.id));
         const pending = buffered.get(session);
         if (!handle || !pending || pending.length === 0) return;
@@ -674,6 +749,27 @@ export function createPgSessionPersistencePlugin(options: PgSessionPersistenceOp
           session,
           pending.filter((event) => Number(event.seq) < next)
         );
+        // A cache failure never invalidates committed canonical events. Keep
+        // bounded checkpoints at closed turns and every 512 newly stored facts.
+        const cut = Number(session.seq);
+        if (cut <= handle.observedStoredCount() && cut - (checkpointed.get(session) ?? 0) >= 512) {
+          try {
+            const registry = ctx.get('sessionProjections');
+            const floor = await handle.recoveryFloor();
+            const currentCut = Number(session.seq);
+            if (currentCut > handle.observedStoredCount()) return;
+            const data = session.checkpoint(registry?.checkpoint(session), floor);
+            await handle.writeCheckpoint({ seq: currentCut, data });
+            session.setArchiveReader(
+              async (offset, limit) => (await handle.read(offset, limit)).events
+            );
+            session.releaseCheckpointHistory(data);
+            checkpointed.set(session, currentCut);
+          } catch {
+            checkpointed.set(session, cut);
+            console.warn('session_checkpoint_unavailable');
+          }
+        }
       });
     }
   };

@@ -19,7 +19,7 @@ import {
   type ValueSchema,
   type WorkflowNodeSpec,
   type WorkflowSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 
 export const TENANT_APPROVAL_POLICY_REF = 'policy://approval/tenant-default';
 export const MEMORY_RECALL_REQUEST_SCHEMA_REF = '#/schemas/MemoryRecallRequest';

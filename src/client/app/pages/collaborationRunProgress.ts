@@ -2,7 +2,7 @@ import type {
   CollaborationRunPlanningProgress,
   CollaborationRunStepView,
   CollaborationRunView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 export interface RunProgressStage {
   key: string;

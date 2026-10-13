@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { FileText, FileDiff, X } from 'lucide-react';
 import { useOfficePreview } from '../../shared/agent/OfficePreview';
 import { ArtifactCard } from './ArtifactCard';
@@ -7,11 +8,15 @@ import type { SessionItemView } from './types';
 
 export function SessionChangesCard({
   artifacts,
+  children,
+  hidden = false,
   onOpen,
   onClose,
   onOpenWorkingFile
 }: {
   artifacts: SessionItemView[];
+  children?: ReactNode;
+  hidden?: boolean;
   onOpen: (resourceId: string, versionRef: string) => void;
   onClose: () => void;
   onOpenWorkingFile: () => void;
@@ -31,33 +36,41 @@ export function SessionChangesCard({
     return [...latest.values()];
   }, [artifacts]);
   useEffect(() => {
+    if (hidden) return;
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
-  }, [onClose]);
+  }, [hidden, onClose]);
   return (
-    <section id="session-file-changes" className="sess-changes-card" aria-label="文件变更">
+    <section
+      id="session-file-changes"
+      className="sess-changes-card"
+      hidden={hidden}
+      data-authoring={Boolean(children) || undefined}
+      aria-label="产物与变更"
+    >
       <header>
         <h2>
           <FileDiff size={17} aria-hidden />
-          变更
+          产物与变更
         </h2>
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-icon-button"
-          aria-label="收起文件变更"
+          aria-label="收起产物与变更"
           onClick={onClose}
         >
           <X size={16} />
-        </button>
+        </ControlButton>
       </header>
+      {children}
       {office.officeFile ? (
         <div className="sess-changes-working-file">
           <p>当前文档</p>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             onClick={() => {
               office.openOfficePreview(office.officeFile!);
               onOpenWorkingFile();
@@ -66,7 +79,7 @@ export function SessionChangesCard({
           >
             <FileText size={17} aria-hidden />
             <span>{office.officeFile.name}</span>
-          </button>
+          </ControlButton>
         </div>
       ) : null}
       {files.length ? (
@@ -76,8 +89,8 @@ export function SessionChangesCard({
             <ArtifactCard key={item.itemId} item={item} onOpen={onOpen} />
           ))}
         </div>
-      ) : !office.officeFile ? (
-        <p className="sess-muted">还没有文件变更</p>
+      ) : !office.officeFile && !children ? (
+        <p className="sess-muted">还没有产物或变更</p>
       ) : null}
     </section>
   );

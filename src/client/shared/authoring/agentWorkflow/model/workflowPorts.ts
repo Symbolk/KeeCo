@@ -1,4 +1,4 @@
-import type { ControlEdge, NodeSpec } from '@tlaic/shared/agent-lifecycle';
+import type { ControlEdge, NodeSpec } from '@keeco/shared/agent-lifecycle';
 
 export interface WorkflowCatalogInsertionIntent {
   connectToFlow?: boolean;

@@ -1,4 +1,8 @@
-import { Popover } from 'antd';
+import { ColorSwatch as ColorCell, ColorSwatchRow } from '@keeco/components/basic/SpecialFields';
+import { ColorInput } from '@keeco/components/basic/SpecialFields';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Select as AntSelect, Popover } from '@keeco/components/basic';
 import { Check, Pipette } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { OfficeCommand, OfficeThemeInfo } from '../api/office';
@@ -180,75 +184,67 @@ export function OfficeThemeAuthoring({
           <div className="office-theme-authoring-controls">
             <div className="office-authoring-row">
               <label>中文标题字体</label>
-              <select
+              <AntSelect
                 aria-label="中文标题字体"
-                value={fonts.majorEa ?? theme.fonts?.majorEa ?? ''}
+                value={String(fonts.majorEa ?? theme.fonts?.majorEa ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('majorEa', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_EA_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('majorEa', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_EA_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>中文正文字体</label>
-              <select
+              <AntSelect
                 aria-label="中文正文字体"
-                value={fonts.minorEa ?? theme.fonts?.minorEa ?? ''}
+                value={String(fonts.minorEa ?? theme.fonts?.minorEa ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('minorEa', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_EA_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('minorEa', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_EA_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>西文标题字体</label>
-              <select
+              <AntSelect
                 aria-label="西文标题字体"
-                value={fonts.majorLatin ?? theme.fonts?.majorLatin ?? ''}
+                value={String(fonts.majorLatin ?? theme.fonts?.majorLatin ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('majorLatin', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_LATIN_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('majorLatin', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_LATIN_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>西文正文字体</label>
-              <select
+              <AntSelect
                 aria-label="西文正文字体"
-                value={fonts.minorLatin ?? theme.fonts?.minorLatin ?? ''}
+                value={String(fonts.minorLatin ?? theme.fonts?.minorLatin ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('minorLatin', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_LATIN_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('minorLatin', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_LATIN_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>品牌色</label>
@@ -262,22 +258,21 @@ export function OfficeThemeAuthoring({
                     ['muted', '次要文字']
                   ] as const
                 ).map(([slot, name]) => (
-                  <input
+                  <ColorInput
                     key={slot}
-                    type="color"
+
                     aria-label={`品牌色 ${name}`}
                     title={name}
                     disabled={disabled}
                     value={colors[slot] ?? `#${theme[slot]}`}
-                    onChange={(event) => changeColor(slot, event.target.value)}
+                    onChange={(event) => changeColor(slot, event)}
                   />
                 ))}
               </span>
             </div>
             <div className="office-authoring-row">
               <label>母版背景</label>
-              <input
-                type="color"
+              <ColorInput
                 aria-label="母版背景"
                 disabled={disabled}
                 value={
@@ -287,31 +282,35 @@ export function OfficeThemeAuthoring({
                       ? masterBackground
                       : `#${theme.paper}`
                 }
-                onChange={(event) => changeBackground(event.target.value)}
+                onChange={(event) => changeBackground(event)}
               />
-              <button type="button" disabled={disabled} onClick={() => changeBackground('inherit')}>
+              <ControlButton
+                htmlType="button"
+                disabled={disabled}
+                onClick={() => changeBackground('inherit')}
+              >
                 还原
-              </button>
-              <button
-                type="button"
+              </ControlButton>
+              <ControlButton
+                htmlType="button"
                 disabled={disabled}
                 onClick={() => changeBackground('transparent')}
               >
                 透明
-              </button>
+              </ControlButton>
             </div>
           </div>
           <div className="office-theme-authoring-actions">
             <span>
               {commands.length ? `已调整 ${commands.length} 组规范` : '调整后可预览真实页面'}
             </span>
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={!commands.length || loading || applying || disabled}
               onClick={preview}
             >
               {loading ? '检查中…' : '预览并检查全篇'}
-            </button>
+            </ControlButton>
           </div>
           {error ? (
             <p className="office-theme-authoring-error" role="alert">
@@ -366,14 +365,14 @@ export function OfficeThemeAuthoring({
               ) : null}
             </div>
           ) : null}
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="office-theme-authoring-apply"
             disabled={!candidateSvg || !preflight?.safeToApply || loading || applying || disabled}
             onClick={() => void applyCandidate()}
           >
             {applying ? '应用中…' : '应用到整份文稿'}
-          </button>
+          </ControlButton>
         </div>
       }
     >
@@ -560,19 +559,19 @@ export function OfficeThemeGallery({
                 <strong>方案库</strong>
                 <span>{visibleThemes.length} 组</span>
               </div>
-              <input
+              <UnifiedSearchInput
                 type="search"
                 aria-label="搜索视觉规范"
                 placeholder="搜索名称或风格"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(value) => setQuery(value)}
               />
               <small>卡片为风格示意；右侧展示文稿真实页面。</small>
               <div className="office-theme-gallery" role="listbox" aria-label="视觉规范画廊">
                 {visibleThemes.map(([key, value]) => (
-                  <button
+                  <ControlButton
                     key={key}
-                    type="button"
+                    htmlType="button"
                     role="option"
                     aria-selected={candidate === key}
                     className={`office-theme-card${candidate === key ? ' is-active' : ''}`}
@@ -625,7 +624,7 @@ export function OfficeThemeGallery({
                       {value.effects?.coverGradient ? ' · 渐变' : ''}
                       {value.effects?.shadow ? ' · 阴影' : ''}
                     </small>
-                  </button>
+                  </ControlButton>
                 ))}
                 {visibleThemes.length === 0 ? (
                   <p className="office-theme-empty">没有匹配的视觉规范，请尝试其他名称。</p>
@@ -667,9 +666,9 @@ export function OfficeThemeGallery({
                   </div>
                   <div className="office-theme-preview-pages" role="group" aria-label="预览页面">
                     {previews.map((page) => (
-                      <button
+                      <ControlButton
                         key={page.slideId}
-                        type="button"
+                        htmlType="button"
                         aria-pressed={page.slideId === activePreview.slideId}
                         aria-label={page.label}
                         onClick={() => setActivePage(page.slideId)}
@@ -679,7 +678,7 @@ export function OfficeThemeGallery({
                           alt=""
                         />
                         <span>{page.label}</span>
-                      </button>
+                      </ControlButton>
                     ))}
                   </div>
                 </>
@@ -729,8 +728,8 @@ export function OfficeThemeGallery({
               <small>
                 样本预览和全篇预检都不会修改文档；通过后应用将更新整份演示文稿的共享视觉规范。
               </small>
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 disabled={
                   previews.length === 0 ||
                   !preflight?.safeToApply ||
@@ -741,7 +740,7 @@ export function OfficeThemeGallery({
                 onClick={() => void applyCandidate()}
               >
                 {applying ? '应用中…' : '应用到整份文稿'}
-              </button>
+              </ControlButton>
             </section>
           </div>
           <p>模板、版式、图形与页面结构的组合属于整套设计方案，可在对话中要求重新设计。</p>
@@ -803,7 +802,7 @@ export function OfficeColorPicker({
           {themeColors.length || allowTransparent ? (
             <>
               <div className="office-color-row-label">主题色</div>
-              <div className="office-color-row">
+              <ColorSwatchRow>
                 {themeColors.map((color) => (
                   <ColorCell
                     key={color}
@@ -820,11 +819,11 @@ export function OfficeColorPicker({
                     onPick={() => onChange(undefined)}
                   />
                 ) : null}
-              </div>
+              </ColorSwatchRow>
             </>
           ) : null}
           <div className="office-color-row-label">标准色</div>
-          <div className="office-color-row">
+          <ColorSwatchRow>
             {STANDARD_COLORS.map((color) => (
               <ColorCell
                 key={color}
@@ -833,15 +832,14 @@ export function OfficeColorPicker({
                 onPick={() => onChange(color)}
               />
             ))}
-          </div>
+          </ColorSwatchRow>
           <label className="office-color-custom">
             <Pipette size={13} aria-hidden />
             自定义颜色
-            <input
-              type="color"
+            <ColorInput
               aria-label={`自定义${label}`}
               value={swatch.startsWith('#') ? swatch : '#19344B'}
-              onChange={(event) => onChange(event.target.value)}
+              onChange={(event) => onChange(event)}
             />
           </label>
         </div>
@@ -849,43 +847,5 @@ export function OfficeColorPicker({
     >
       {children}
     </Popover>
-  );
-}
-
-function ColorCell({
-  color,
-  transparent,
-  label,
-  active,
-  onPick
-}: {
-  color?: string;
-  transparent?: boolean;
-  label?: string;
-  active?: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="option"
-      aria-selected={Boolean(active)}
-      aria-label={label ?? color}
-      title={label ?? color}
-      className={`office-color-cell${active ? ' is-active' : ''}`}
-      style={
-        transparent
-          ? {
-              backgroundImage:
-                'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%), linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)',
-              backgroundSize: '8px 8px',
-              backgroundPosition: '0 0, 4px 4px'
-            }
-          : { background: color }
-      }
-      onClick={onPick}
-    >
-      {active ? <Check size={11} aria-hidden className="office-color-check" /> : null}
-    </button>
   );
 }

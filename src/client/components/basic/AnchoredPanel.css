@@ -1,0 +1,20 @@
+.keeco-anchored-panel {
+  --keeco-panel-height: min(27.5rem, calc(100% - 24px));
+  position: absolute;
+  z-index: 42;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: var(--keeco-panel-width);
+  max-height: var(--keeco-panel-height);
+  left: clamp(12px, var(--keeco-panel-x), max(12px, calc(100% - var(--keeco-panel-width) - 12px)));
+  top: clamp(12px, var(--keeco-panel-y), max(12px, calc(100% - var(--keeco-panel-height) - 12px)));
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-elevated);
+  color: var(--ant-color-text);
+  box-shadow: var(--ant-box-shadow-secondary);
+}

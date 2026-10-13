@@ -14,7 +14,7 @@ import {
   type ModelResponse,
   type ToolCapability
 } from '@keeco/agent-runtime';
-import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
+import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
 import { reportResourceCleanup } from '@keeco/execution-plane';
 
 /**

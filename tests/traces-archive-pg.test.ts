@@ -193,7 +193,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
     expect(entry.user_id).toBe('usr_a');
     expect(entry.user_display_name).toBeNull();
     expect(entry.status).toBe('succeeded');
-    expect(entry.archive_key).toBe(DUE_KEY);
+    expect(entry.archive_key.startsWith(DUE_KEY + '.')).toBe(true);
 
     // Stored object round-trips verbatim and matches the ledger anchors.
     const body = await store.get(entry.archive_key);
@@ -255,7 +255,11 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
       'trace_archive_missing'
     );
     const corrupt = new InMemoryObjectStore();
-    await corrupt.put(DUE_KEY, Buffer.from('tampered'));
+    const ledger = await pool.query(
+      'SELECT archive_key FROM trace_archive_ledger WHERE tenant_id=$1 AND request_id=$2',
+      [TENANT, 'req_due']
+    );
+    await corrupt.put(ledger.rows[0].archive_key, Buffer.from('tampered'));
     await expect(pgStore.getTrace(corrupt, TENANT, 'req_due')).rejects.toThrow(
       'trace_archive_corrupt'
     );

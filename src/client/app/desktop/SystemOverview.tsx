@@ -1,26 +1,38 @@
-import type { CollaborationRuntimeStatus } from '@tlaic/shared/api';
-import { useCollaborationRuntimeStatus } from '@tlaic/shared/hooks';
+import { useQuery } from '@tanstack/react-query';
+import { apiGet } from '@keeco/shared/api';
 import './SystemOverview.css';
 
-const runtimeStates: Record<CollaborationRuntimeStatus, { label: string; tone: string }> = {
-  connected: { label: '已连接', tone: 'ready' },
-  connecting: { label: '连接中', tone: 'pending' },
-  reconnecting: { label: '重连中', tone: 'pending' },
-  degraded: { label: '连接不稳定', tone: 'warning' },
-  disconnected: { label: '未连接', tone: 'offline' }
-};
-
 export function SystemOverview({ signedIn }: { signedIn: boolean }) {
-  const connection = useCollaborationRuntimeStatus(signedIn);
-  const state = signedIn ? runtimeStates[connection] : { label: '未登录', tone: 'offline' };
+  // Unified Sessions use HTTP/SSE. The retired collaboration socket is not
+  // evidence of their availability and must not be opened by the desktop.
+  const readiness = useQuery({
+    queryKey: ['system-readiness'],
+    queryFn: ({ signal }) => apiGet<{ ready: boolean }>('/health/ready', { signal }),
+    enabled: signedIn,
+    retry: false,
+    refetchInterval: 30_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always'
+  });
+  const state = !signedIn
+    ? { label: '未登录', tone: 'offline' }
+    : readiness.isPending
+      ? { label: '检查中', tone: 'pending' }
+      : readiness.isError || readiness.data?.ready !== true
+        ? { label: '服务暂不可用', tone: 'warning' }
+        : { label: '服务可用', tone: 'ready' };
   return (
-    <section className="system-overview" aria-label="系统概览" title="运行时的实时连接状态">
+    <section
+      className="system-overview"
+      aria-label="系统概览"
+      title="服务就绪状态，每 30 秒检查一次"
+    >
       <span className="system-overview-label">系统概览</span>
       <span
         className="system-overview-status"
         data-tone={state.tone}
         role="status"
-        aria-label={`运行时连接：${state.label}`}
+        aria-label={`服务状态：${state.label}`}
       >
         <i aria-hidden="true" />
         {state.label}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import {
   applySandboxModelPin,
   buildEditableArtifactReference,

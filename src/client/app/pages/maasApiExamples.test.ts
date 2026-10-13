@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MEDIA_INFERENCE_INTERFACES } from '@tlaic/shared/domain';
+import { MEDIA_INFERENCE_INTERFACES } from '@keeco/shared/domain';
 import { buildApiSnippet, mediaRequestExample } from './maasApiExamples';
 
 describe('native media API examples', () => {

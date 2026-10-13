@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AvailableAgentGrant } from '@tlaic/shared/api';
+import type { AvailableAgentGrant } from '@keeco/shared/api';
 import {
   agentMatchesKeyword,
   presentAgentAuthorization,

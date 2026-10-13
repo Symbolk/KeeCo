@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Form } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostOAuthSettings } from '@tlaic/shared/api';
+import type { HostOAuthSettings } from '@keeco/shared/api';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';
 import type { HostOAuthFormValues } from './hostOAuthForm';
 

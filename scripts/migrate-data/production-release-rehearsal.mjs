@@ -69,10 +69,14 @@ try {
     const original = (
       await pool.query(`SELECT s.token_ciphertext FROM public.gateway_api_keys s JOIN gateway_key_migration_map m ON m.source_schema='public' AND m.legacy_key_id=s.id
       JOIN gateway_api_keys k ON k.id=m.gateway_key_id JOIN identity_users u ON u.id=k.user_id
+      JOIN monthly_quotas q ON q.tenant_id=k.tenant_id AND q.subject_type='user' AND q.subject_id=k.user_id
       WHERE NOT s.deleted AND s.status='active' AND s.purpose='coding_agent' AND s.token_ciphertext IS NOT NULL AND s.token_ciphertext<>''
       AND u.status='active' AND (k.expires_at IS NULL OR k.expires_at>now())
+      AND q.month=to_char(now() AT TIME ZONE 'Asia/Shanghai','YYYY-MM')
+      AND (q.cost_limit=0 OR q.cost_limit-q.used_cost-q.reserved_cost>=100)
+      AND (q.token_limit=0 OR q.token_limit-q.used_tokens-q.reserved_tokens>=1000000)
       AND EXISTS (SELECT 1 FROM models WHERE tenant_id=k.tenant_id AND model_id='sophnet/gpt-5.3-codex')
-      ORDER BY s.id LIMIT 1`)
+      ORDER BY q.cost_limit-q.used_cost-q.reserved_cost DESC,s.id LIMIT 1`)
     ).rows[0];
     if (!original) throw Error('No eligible original Coding key');
     await save('cli-credentials.json', { token: box.decrypt(original.token_ciphertext) });

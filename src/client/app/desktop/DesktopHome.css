@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/desktop/DesktopHome.css';
 /* An empty desktop starts with a single composer centered in the viewport. */
 html .desktop-workspace .os-desktop.os-desktop-guest,
 .os-desktop.os-desktop-guest {
@@ -108,13 +109,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   margin: 0 10px;
   font-size: 12px;
 }
-.os-recent-sessions-error button {
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 0;
-  background: transparent;
-  color: var(--os-accent);
-}
 
 /* The OS preference styles the KeeCo application, never the host system chrome. */
 .app-site-shell.app-site-shell-os-desktop {
@@ -166,23 +160,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: inherit;
   text-decoration: none;
 }
-.os-desktop button {
-  font: inherit;
-  cursor: pointer;
-}
-.os-desktop button:disabled {
-  cursor: default;
-}
-.os-desktop :is(button, a, textarea):focus-visible {
-  outline: 3px solid var(--os-accent);
-  outline-offset: 3px;
-}
-.os-desktop .agent-home-composer textarea:focus-visible {
-  outline: none;
-}
-.os-desktop :is(button, a) {
-  -webkit-tap-highlight-color: transparent;
-}
 .os-topbar {
   display: flex;
   align-items: center;
@@ -225,25 +202,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   gap: 10px;
   margin-left: auto;
 }
-.os-topbar-actions > :is(a, button) {
-  display: grid;
-  place-items: center;
-  background: #ffffff6b;
-  border: 1px solid #ffffff99;
-  border-radius: 50%;
-  height: 36px;
-  width: 36px;
-  color: var(--os-ink);
-}
-.os-topbar-actions > :is(a, button):hover {
-  background: var(--tlaic-color-bg-container, #fff);
-}
-.os-topbar-actions .os-account {
-  background: linear-gradient(145deg, #9474ff, #572df1);
-  border: 1px solid #ffffff91;
-  color: #fff;
-  font-size: 12px;
-}
 .os-desktop-content {
   max-width: 1840px;
   margin: 0 auto;
@@ -281,12 +239,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   align-items: start;
 }
 .os-card {
-  background: var(--os-surface);
-  border: 1px solid var(--os-line);
-  border-radius: var(--os-radius);
-  box-shadow:
-    0 4px 18px #264c8610,
-    inset 0 1px 0 #fff7;
   backdrop-filter: blur(22px) saturate(1.2);
   overflow: hidden;
   min-width: 0;
@@ -442,17 +394,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   font-size: 10px;
   line-height: 1.7;
 }
-.os-empty button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 16px;
-  padding: 6px 13px;
-  color: var(--os-accent);
-  background: #eae7fc;
-  font-size: 11px;
-}
 .os-loading {
   color: var(--os-muted);
   font-size: 12px;
@@ -509,18 +450,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   display: flex;
   flex-direction: column;
   gap: 5px;
-}
-.os-files-body nav :is(a, button) {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  padding: 8px 5px;
-  border-radius: 6px;
-}
-.os-files-body nav :is(a.is-active, button[aria-pressed='true']) {
-  color: var(--os-accent);
-  background: var(--os-selection, #dadfff88);
 }
 .os-folder-grid {
   display: grid;
@@ -612,23 +541,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   display: flex;
   flex-direction: column;
 }
-.os-market-list > :is(a, button) {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: var(--os-ink);
-  padding: 12px 0;
-}
-.os-market-list > :is(a, button) + a {
-  border-top: 1px solid #7888b21a;
-}
-.os-market-list > :is(a, button) > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-}
 .os-market-list strong {
   display: block;
   font-size: 12px;
@@ -639,9 +551,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   font-size: 10px;
   color: var(--os-muted);
   margin-top: 5px;
-}
-.os-market-list > :is(a, button):hover strong {
-  color: var(--os-accent);
 }
 .os-session-compose {
   padding: 34px 28px 27px;
@@ -682,14 +591,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   flex-shrink: 0;
 }
 .os-home-composer {
-  --tlaic-color-bg-container: #ffffffd9;
-  --tlaic-color-text: var(--os-ink);
   margin-bottom: 15px;
-}
-.os-home-composer .agent-input-composer-surface {
-  border-radius: 18px;
-  background: #ffffffe3;
-  box-shadow: 0 7px 24px #596a9d0b;
 }
 .os-composer-settings {
   display: inline-flex;
@@ -704,24 +606,8 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   justify-content: center;
   gap: 8px;
 }
-.os-capabilities button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: #ffffffa8;
-  border: 1px solid #dce1f544;
-  border-radius: 20px;
-  padding: 8px 12px;
-  color: var(--os-ink);
-  font-size: 11px;
-}
 .os-capabilities svg {
   color: var(--os-accent);
-}
-.os-capabilities button:hover,
-.os-suggestions button:hover {
-  background: var(--tlaic-color-bg-container, #fff);
-  border-color: #b4a7f8;
 }
 .os-suggestions {
   margin-top: 20px;
@@ -738,14 +624,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.os-suggestions button {
-  border: 1px solid #dce1f544;
-  background: #ffffff8c;
-  color: var(--os-muted);
-  font-size: 11px;
-  border-radius: 20px;
-  padding: 7px 11px;
 }
 .os-launcher {
   display: grid;
@@ -874,11 +752,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   grid-area: market;
   margin-top: 40px;
 }
-.os-macos .os-card {
-  box-shadow:
-    0 7px 28px #142d5d17,
-    inset 0 1px 0 #ffffffad;
-}
 .os-macos .os-window .os-card-heading {
   background: #e8ecf299;
 }
@@ -912,10 +785,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-ios .os-topbar-actions,
 .os-android .os-topbar-actions {
   gap: 8px;
-}
-.os-ios .os-topbar-actions > button[aria-label='搜索工作空间'],
-.os-android .os-topbar-actions > button[aria-label='搜索工作空间'] {
-  display: none;
 }
 .os-ios .os-desktop-content,
 .os-android .os-desktop-content {
@@ -1054,26 +923,12 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.os-ios .os-market-list > :is(a, button) {
-  flex-direction: column;
-  align-items: start;
-  border: 0;
-  padding: 13px;
-  background: #ffffff96;
-  border-radius: 15px;
-  gap: 10px;
-}
-.os-ios .os-market-list > :is(a, button) > svg {
-  display: none;
-}
 /* Android uses tonal Material surfaces and more pronounced corner geometry. */
 .os-android {
   --os-surface: var(--tlaic-color-bg-container);
   font-family: Roboto, 'Noto Sans', sans-serif;
 }
 .os-android .os-card {
-  box-shadow: 0 2px 5px #31509706;
-  border-color: transparent;
   backdrop-filter: blur(12px);
 }
 .os-android .os-session-compose {
@@ -1166,10 +1021,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
     font-size: 8px;
     padding-left: 30px;
   }
-  .os-topbar-actions > :is(a, button) {
-    width: 30px;
-    height: 30px;
-  }
   .os-topbar-actions > a[aria-label='通知中心'] {
     display: none;
   }
@@ -1261,20 +1112,11 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   .os-capabilities {
     gap: 5px;
   }
-  .os-capabilities button {
-    padding: 7px 8px;
-    font-size: 12px;
-    gap: 4px;
-  }
   .os-capabilities svg {
     width: 13px;
   }
   .os-suggestions {
     margin-top: 16px;
-  }
-  .os-suggestions button {
-    font-size: 12px;
-    padding: 7px 9px;
   }
   .os-suggestions > div {
     gap: 6px;
@@ -1320,10 +1162,12 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .os-ios .os-launcher {
+    background-color: #f6f8ff;
+  }
   .os-card,
   .os-ios .os-launcher {
     backdrop-filter: none;
-    background-color: #f6f8ff;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1354,22 +1198,9 @@ html.theme-dark .os-greeting span,
 html.theme-dark .os-brand small {
   color: #c1d4f2;
 }
-html.theme-dark .os-topbar-actions > :is(a, button) {
-  background: #293956;
-  border-color: #ffffff22;
-}
-html.theme-dark .os-card {
-  color: var(--os-ink);
-  background-color: var(--os-surface);
-}
 html.theme-dark .os-window .os-card-heading,
 html.theme-dark .os-files-body nav {
   background: var(--os-sidebar);
-}
-html.theme-dark .os-card-tabs > span,
-html.theme-dark .os-empty button {
-  background: #423762;
-  color: #d0c3ff;
 }
 html.theme-dark .os-clock {
   background: var(--os-surface);
@@ -1377,18 +1208,9 @@ html.theme-dark .os-clock {
 html.theme-dark .os-clock small {
   color: var(--os-muted);
 }
-html.theme-dark .os-capabilities button,
-html.theme-dark .os-suggestions button {
-  background: #27354dcc;
-  border-color: #7384b333;
-}
 html.theme-dark .os-ios .os-launcher,
 html.theme-dark .os-mobile-navigation {
   background: #1e2b43f0;
-}
-html.theme-dark .os-ios .os-launcher > a,
-html.theme-dark .os-ios .os-market-list > :is(a, button) {
-  background: var(--os-inner);
 }
 html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   background: #41375e;
@@ -1460,13 +1282,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   padding: 9px 0 12px;
   border-bottom: 1px solid var(--os-line);
 }
-.os-workspace-tools :is(a, button) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--os-muted);
-  font-size: 12px;
-}
 .os-workspace-tools [aria-pressed='true'] {
   color: var(--os-accent);
 }
@@ -1503,11 +1318,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 }
 .os-macos .os-session-compose :is(.os-session-compose-heading, .os-capabilities, .os-suggestions) {
   display: none;
-}
-.os-macos .os-session-compose .agent-home-composer {
-  border: 1px solid #ffffffb0;
-  box-shadow: 0 8px 28px #23395818;
-  background: #ffffffed;
 }
 .os-macos .os-session-compose .os-composer-settings {
   padding-right: 10px;
@@ -1575,10 +1385,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-windows .os-capabilities {
   gap: 6px;
   margin-top: 10px;
-}
-.os-windows .os-capabilities button {
-  font-size: 11px;
-  padding: 7px 9px;
 }
 .os-windows .os-suggestions {
   margin-top: 20px;
@@ -1669,15 +1475,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   width: 54px;
   height: 54px;
 }
-.os-ios .os-capabilities button {
-  font-size: 10px;
-  padding: 7px;
-}
-.os-ios .os-suggestions button {
-  font-size: 10px;
-  padding: 5px 7px;
-  white-space: nowrap;
-}
 .os-ios .os-suggestions {
   margin-top: 10px;
 }
@@ -1695,59 +1492,13 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-ios .os-home-composer {
   margin-bottom: 10px;
 }
-.os-ios .os-home-composer textarea {
-  min-height: 34px !important;
-  max-height: 120px;
-}
-.os-ios .os-home-composer .agent-home-composer {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  grid-template-rows: auto;
-  min-height: 56px;
-  gap: 7px;
-  align-items: center;
-  padding: 9px;
-}
-.os-ios .os-home-composer .agent-composer__input-stack {
-  grid-column: 2;
-  grid-row: 1;
-}
-.os-ios .os-home-composer .agent-composer__toolbar {
-  display: contents;
-}
-.os-ios .os-home-composer .agent-composer__actions {
-  grid-column: 1;
-  grid-row: 1;
-}
-.os-ios .os-home-composer .agent-composer__actions:last-child {
-  grid-column: 3;
-}
 .os-ios .os-greeting {
   height: 110px;
-}
-.os-android .os-home-composer .agent-home-composer {
-  padding: 12px 12px 8px;
-  border: 0;
-  box-shadow: none;
-  background: #ffffffb0;
-  min-height: 80px;
-}
-.os-android .os-home-composer textarea {
-  min-height: 40px !important;
-  max-height: 120px;
-  font-size: 14px;
-}
-.os-android .os-home-composer > .agent-input-composer-header {
-  display: none;
 }
 .os-android .os-capabilities {
   justify-content: space-between;
   gap: 5px;
   margin: 10px 0 0;
-}
-.os-android .os-capabilities button {
-  font-size: 11px;
-  padding: 8px;
 }
 .os-android .os-suggestions {
   margin-top: 16px;
@@ -1756,10 +1507,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   flex-wrap: nowrap;
   overflow-x: auto;
   padding-bottom: 4px;
-}
-.os-android .os-suggestions button {
-  white-space: nowrap;
-  font-size: 11px;
 }
 .os-android .os-launcher > a,
 .os-android .os-launcher-more {
@@ -1852,9 +1599,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-windows-lower > .os-card {
   grid-area: auto;
 }
-.os-macos .os-market-list > :is(a, button) {
-  padding-block: 8px;
-}
 .os-macos .os-column-right .os-empty {
   padding-block: 12px;
   min-height: 60px;
@@ -1927,16 +1671,8 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   min-height: 42px;
   padding: 7px 12px;
 }
-.os-card-heading > .system-window-controls {
-  margin-left: -5px;
-  margin-right: 3px;
-}
 .os-windows .os-card-heading > .keeco-system-card-action {
   margin-right: -10px;
-}
-.os-windows .os-card-heading .system-window-controls > button {
-  width: 30px;
-  height: 28px;
 }
 .os-desktop-column:empty {
   display: none;
@@ -1971,10 +1707,6 @@ html.theme-dark .os-macos .os-session-compose {
   background: transparent;
   box-shadow: none;
 }
-html.theme-dark .os-macos .os-session-compose .agent-home-composer {
-  background: var(--app-surface, #202738);
-  border-color: var(--app-border, #34415a);
-}
 
 .os-macos .os-greeting,
 .os-windows .os-greeting {
@@ -1991,39 +1723,6 @@ html.theme-dark .os-macos .os-session-compose .agent-home-composer {
 }
 
 /* Widget section switches stay within their card. */
-.os-card-tabs > button,
-.os-workspace-tools > button,
-.os-files-sections > button,
-.os-market-list > button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.os-workspace-tools > button {
-  padding: 4px 0;
-  font-size: 12px;
-  color: var(--os-muted);
-}
-.os-workspace-tools > button[aria-pressed='true'] {
-  color: var(--os-accent);
-}
-.os-files-sections > button:hover {
-  background: var(--app-primary-soft, #e9e5ff);
-}
-.os-card-tabs > button:focus-visible,
-.os-workspace-tools > button:focus-visible,
-.os-files-sections > button:focus-visible,
-.os-market-list > button:focus-visible {
-  outline: 2px solid var(--os-accent);
-  outline-offset: 2px;
-}
-.os-market-list > button {
-  width: 100%;
-}
 .os-files-section-content {
   flex: 1;
   min-width: 0;

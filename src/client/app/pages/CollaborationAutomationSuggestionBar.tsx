@@ -1,4 +1,7 @@
-import { Check, Clock3, LoaderCircle, X } from 'lucide-react';
+import { IconButton } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { ChoiceCard, Radio } from '@keeco/components/basic';
+import { Clock3, X } from 'lucide-react';
 import './CollaborationAutomationSuggestionBar.css';
 
 export function CollaborationAutomationSuggestionBar({
@@ -30,42 +33,38 @@ export function CollaborationAutomationSuggestionBar({
           <strong>本轮结果中有可安排的任务</strong>
           {collaborationTitle ? <small>{collaborationTitle}</small> : null}
         </div>
-        <button type="button" aria-label="关闭定时任务建议" onClick={onDismiss}>
-          <X size={15} aria-hidden />
-        </button>
+        <IconButton
+          htmlType="button"
+          label="关闭定时任务建议"
+          onClick={onDismiss}
+          size="small"
+          icon={<X size={15} aria-hidden />}
+        />
       </header>
-      <div role="radiogroup" aria-label="选择待创建的自动化任务">
+      <Radio.Group
+        aria-label="选择待创建的自动化任务"
+        value={selectedIndex}
+        onChange={(event) => onSelect(event.target.value)}
+      >
         {candidates.map((candidate, index) => (
-          <button
-            key={candidate}
-            type="button"
-            role="radio"
-            aria-checked={selectedIndex === index}
-            className={selectedIndex === index ? 'is-selected' : undefined}
-            onClick={() => onSelect(index)}
-          >
-            <span aria-hidden>{selectedIndex === index ? <Check size={13} /> : null}</span>
-            <b>{candidate}</b>
-          </button>
+          <ChoiceCard key={candidate} value={index} label={candidate} />
         ))}
-      </div>
+      </Radio.Group>
       <footer>
         <p>核对任务内容与执行时间，确认后即可创建。</p>
         <div>
-          <button type="button" onClick={onDismiss}>
+          <ControlButton htmlType="button" onClick={onDismiss}>
             暂不创建
-          </button>
-          <button
-            type="button"
-            className="is-confirm"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
+            type="primary"
+            loading={confirmPending}
             disabled={confirmDisabled}
             onClick={onConfirm}
           >
-            {confirmPending ? (
-              <LoaderCircle className="agent-home-spin" size={14} aria-hidden />
-            ) : null}
             核对并创建
-          </button>
+          </ControlButton>
         </div>
       </footer>
     </section>

@@ -2,6 +2,7 @@
   min-width: 0;
   container-type: inline-size;
 }
+
 .plugin-configuration-status {
   display: flex;
   align-items: center;
@@ -49,15 +50,6 @@
 .plugin-configuration-fields .is-wide {
   grid-column: 1 / -1;
 }
-.plugin-configuration-fields .ant-form-item {
-  min-width: 0;
-  margin-bottom: 16px;
-}
-.plugin-configuration-fields .ant-form-item-label > label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--app-heading, #172033);
-}
 .plugin-configuration-field-note {
   padding: 2px 5px;
   color: var(--app-text-secondary, #667085);
@@ -65,25 +57,6 @@
   font-weight: 400;
   background: var(--app-surface-muted, #f7f8fa);
   border-radius: 4px;
-}
-.plugin-configuration-fields .ant-input,
-.plugin-configuration-fields .ant-input-affix-wrapper,
-.plugin-configuration-fields .ant-input-number,
-.plugin-configuration-fields .ant-select {
-  min-height: 40px;
-  border-radius: 8px;
-}
-.plugin-configuration-fields .ant-input-affix-wrapper .ant-input {
-  min-height: 28px;
-}
-.plugin-configuration-fields .ant-input-number-input {
-  height: 38px;
-}
-.plugin-configuration-fields .ant-form-item-extra {
-  font-size: 11px;
-  line-height: 1.6;
-  padding-top: 6px;
-  overflow-wrap: anywhere;
 }
 .plugin-configuration-actions {
   position: sticky;
@@ -97,10 +70,6 @@
   background: var(--app-surface, #fff);
   border-top: 1px solid var(--app-border, #e6e9ef);
   z-index: 1;
-}
-.plugin-configuration-actions .ant-btn {
-  border-radius: 8px;
-  font-size: 12px;
 }
 .plugin-configuration-lifecycle {
   display: flex;
@@ -121,8 +90,5 @@
 @media (max-width: 600px) {
   .plugin-configuration-fields {
     gap: 0 12px;
-  }
-  .plugin-configuration-actions > .ant-space {
-    margin-inline-start: auto;
   }
 }

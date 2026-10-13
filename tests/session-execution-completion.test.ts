@@ -25,6 +25,43 @@ const plan = (status: string) => ({
 
 describe('execution completion follows committed plans', () => {
   it.each([
+    'agent_creator_read',
+    'skill_creator_read',
+    'agent_optimize_read',
+    'skill_optimize_read'
+  ])('allows %s to gather evidence without acknowledging or creating a plan checkpoint', (name) => {
+    for (const planReviewRequired of [false, true]) {
+      const state = applyModelResponse(
+        {
+          ...initialDriverState('inspect saved work'),
+          plan: [{ text: 'create and verify', status: 'in_progress' as const }],
+          planReviewRequired
+        },
+        { content: null, toolCalls: [{ id: 'read', name, arguments: '{}' }] }
+      );
+      expect(planProgressRefusal(state, name)).toBeNull();
+      const next = applyToolReceipts(state, [
+        { toolCallId: 'read', succeeded: true, output: '{"state":"test_failed"}' }
+      ]);
+      expect(next.planReviewRequired).toBe(planReviewRequired);
+      expect(next.plan).toEqual(state.plan);
+      for (const work of [
+        'agent_creator_create',
+        'agent_creator_revise',
+        'agent_creator_test',
+        'agent_creator_prepare_publication',
+        'skill_creator_record_requirements',
+        'agent_optimize_configure',
+        'skill_optimize_record_requirements',
+        'web.fetch',
+        'plugin_read'
+      ]) {
+        expect(planProgressRefusal(next, work) !== null).toBe(planReviewRequired);
+      }
+    }
+  });
+
+  it.each([
     '{}',
     'invalid',
     '{"steps":[]}',

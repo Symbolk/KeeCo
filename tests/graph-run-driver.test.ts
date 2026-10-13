@@ -257,9 +257,11 @@ for (const backend of ['memory', 'pg'] as const) {
       };
     }
 
-    function multiCallFixture(maxAttempts = 1) {
+    function multiCallFixture(maxAttempts = 1, maxWallTimeSeconds?: number) {
       const parsed = parseAgentSpec(fixtures.runnableAgent);
       if (!isGraphAgentSpec(parsed)) throw new Error('Graph required');
+      if (maxWallTimeSeconds !== undefined)
+        parsed.graph.limits.maxWallTimeSeconds = maxWallTimeSeconds;
       for (const node of parsed.graph.nodes)
         if (node.kind === 'AgentStep') node.failurePolicy.maxAttempts = maxAttempts;
       const plan = compileGraphPlan(parsed);
@@ -1199,6 +1201,146 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(
         (await fresh.listCalls(run.id)).reduce((sum, call) => sum + call.attemptCount, 0)
       ).toBe(2);
+    });
+
+    it('survives approval waits and a worker restart, then executes exactly once with time left', async () => {
+      const f = multiCallFixture(1, 2);
+      const api = service(f.port, store, f.model, f.tools);
+      const submitted = await api.submit(
+        {
+          idempotencyKey: randomBytes(8).toString('hex'),
+          prompt: '{"question":"fixture"}',
+          tools: ['fixture.lookup'],
+          approvalMode: 'on_demand',
+          budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: null }
+        },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('Expected new run');
+      const run = submitted.run;
+      currentTime = new Date(now.getTime() + 500);
+      await api.dispatchAll(1);
+      const waiting = (await fresh.listCalls(run.id)).find(
+        (call) => call.approval?.status === 'pending'
+      )!;
+      expect(waiting).toBeDefined();
+      currentTime = new Date(now.getTime() + 600_000);
+      const restarted = service(f.port, fresh, f.model, f.tools);
+      await restarted.recover();
+      expect((await fresh.getRun(run.id))?.status).toBe('running');
+      expect(await restarted.dispatchAll()).toBe(0);
+      const decision = {
+        runId: run.id,
+        callId: waiting.id,
+        requestDigest: waiting.approval!.requestDigest,
+        decision: 'approved' as const,
+        principal,
+        now: currentTime
+      };
+      expect((await fresh.decideApproval(decision)).outcome).toBe('decided');
+      const extended = (await fresh.listCalls(run.id)).find((call) => call.id === waiting.id)!;
+      expect(extended.deadlineAt!.getTime() - currentTime.getTime()).toBe(1500);
+      expect(
+        (await fresh.decideApproval({ ...decision, now: new Date(currentTime.getTime() + 100) }))
+          .outcome
+      ).toBe('duplicate');
+      expect(
+        (await fresh.listCalls(run.id)).find((call) => call.id === waiting.id)!.deadlineAt
+      ).toEqual(extended.deadlineAt);
+      await restarted.dispatchAll();
+      expect(f.effects()).toBe(1);
+      expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+      expect((await fresh.listCalls(run.id)).map((call) => call.status)).toEqual([
+        'succeeded',
+        'succeeded',
+        'succeeded'
+      ]);
+    });
+
+    async function approvalRewindFixture() {
+      const f = multiCallFixture(1, 2);
+      const api = service(f.port, store, f.model, f.tools);
+      const result = await api.submit(
+        {
+          idempotencyKey: randomBytes(8).toString('hex'),
+          prompt: '{"question":"fixture"}',
+          tools: ['fixture.lookup'],
+          approvalMode: 'on_demand',
+          budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: null }
+        },
+        { principal }
+      );
+      if (result.outcome !== 'created') throw new Error('Missing run');
+      const checkpoint = (await fresh.listCheckpoints(result.run.id))[0]!;
+      currentTime = new Date(now.getTime() + 500);
+      await api.dispatchAll(1);
+      expect(
+        (await fresh.listCalls(result.run.id)).some((c) => c.approval?.status === 'pending')
+      ).toBe(true);
+      return { f, api, run: result.run, checkpoint };
+    }
+    it('preserves elapsed approval suspension when rewinding after a long wait', async () => {
+      const { api, run, checkpoint } = await approvalRewindFixture();
+      currentTime = new Date(now.getTime() + 600_000);
+      await api.recover();
+      expect((await fresh.getRun(run.id))?.status).toBe('running');
+      await api.rewind(run.id, checkpoint.id);
+      expect((await fresh.getRun(run.id))?.status).toBe('running');
+      await api.dispatchAll(1);
+      const pending = (await fresh.listCalls(run.id)).find(
+        (call) => call.generation === 2 && call.approval?.status === 'pending'
+      )!;
+      expect(pending).toBeDefined();
+      expect(
+        (
+          await fresh.decideApproval({
+            runId: run.id,
+            callId: pending.id,
+            requestDigest: pending.approval!.requestDigest,
+            decision: 'approved',
+            principal,
+            now: currentTime
+          })
+        ).outcome
+      ).toBe('decided');
+      await api.dispatchAll();
+      expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+    });
+
+    it('keeps a hard run deadline during approval and clears terminal pending calls', async () => {
+      const f = multiCallFixture(1, 2);
+      const api = service(f.port, store, f.model, f.tools);
+      const submitted = await api.submit(
+        {
+          idempotencyKey: randomBytes(8).toString('hex'),
+          prompt: '{"question":"fixture"}',
+          tools: ['fixture.lookup'],
+          approvalMode: 'on_demand',
+          budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 1000 }
+        },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('Expected new run');
+      await api.dispatchAll(1);
+      currentTime = new Date(now.getTime() + 1500);
+      await api.recover();
+      expect((await fresh.getRun(submitted.run.id))?.status).toBe('failed');
+      const pending = (await fresh.listCalls(submitted.run.id)).find(
+        (call) => call.kind === 'tool'
+      )!;
+      expect(pending.status).toBe('canceled');
+      expect(
+        await fresh.decideApproval({
+          runId: submitted.run.id,
+          callId: pending.id,
+          requestDigest: pending.approval!.requestDigest,
+          decision: 'approved',
+          principal,
+          now: currentTime
+        })
+      ).toEqual({ outcome: 'rejected', reason: 'stale' });
+      expect(await api.dispatchAll()).toBe(0);
+      expect(f.effects()).toBe(0);
     });
 
     it('enforces a shorter graph wall deadline before dispatching pending work', async () => {

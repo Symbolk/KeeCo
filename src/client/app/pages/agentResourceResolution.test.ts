@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TenantSkillView } from '@tlaic/shared/api';
+import type { TenantSkillView } from '@keeco/shared/api';
 import type { AgentPluginView } from '../../shared/api/agentLifecycle';
 import type { PluginDisplayDocument } from '../../shared/pluginMarket/display';
 import { resolveAgentPlugin, resolveAgentSkill } from './agentResourceResolution';

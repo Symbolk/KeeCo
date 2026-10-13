@@ -1,7 +1,8 @@
-import { Button, Result } from 'antd';
+import { useAuth } from '@keeco/shared/auth';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button, Result } from '@keeco/components/basic';
 import { ShieldAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
 
 export default function ForbiddenPage() {
   const { logout } = useAuth();
@@ -23,14 +24,15 @@ export default function ForbiddenPage() {
             <Link to="/">
               <Button type="primary">返回主入口</Button>
             </Link>
-            <Button
-              onClick={() => {
+            <ConfirmActionButton
+              confirmTitle="退出当前账号并重新登录？"
+              onConfirm={() => {
                 logout();
                 window.location.assign('/login');
               }}
             >
               重新登录
-            </Button>
+            </ConfirmActionButton>
           </div>
         }
       />

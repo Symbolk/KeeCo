@@ -33,7 +33,7 @@ const revisionsQuery = {
   refetch: vi.fn()
 };
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgentReleases: () => ({
     data: [],
     isLoading: false,

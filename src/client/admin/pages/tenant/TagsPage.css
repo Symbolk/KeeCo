@@ -1,23 +1,6 @@
+
 .tag-editor-primary {
   margin-bottom: 14px;
-}
-
-.tag-editor-primary .ant-color-picker-trigger {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.tag-editor-theme-reset.ant-btn-sm {
-  flex: 0 0 auto;
-  height: 28px;
-  padding-inline: 8px;
-  color: var(--admin-ui-blue, #7c3aed);
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 7px;
 }
 
 .tag-editor-label-field {
@@ -43,13 +26,6 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-ui-blue, #7c3aed) 12%, transparent);
 }
 
-.tag-editor-composer-input.ant-input {
-  min-width: 0;
-  padding-inline: 4px;
-  color: var(--admin-ui-heading, #0f172a);
-  font-weight: 600;
-}
-
 .tag-editor-composer-preview {
   display: flex;
   flex: 0 1 auto;
@@ -66,10 +42,6 @@
   display: grid;
   gap: 14px;
   margin-top: 12px;
-}
-
-.tag-editor-config .ant-form-item {
-  margin-bottom: 0;
 }
 
 .tag-editor-switch-row {

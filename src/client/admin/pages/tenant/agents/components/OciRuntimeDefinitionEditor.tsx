@@ -1,5 +1,16 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import Ajv, { type ErrorObject } from 'ajv';
-import { Alert, Button, Input, InputNumber, Select, Space, Switch, Typography } from 'antd';
+import {
+  Alert,
+  Button,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Switch,
+  Typography
+} from '@keeco/components/basic';
 import { Code2, Plus, Save, Trash2 } from 'lucide-react';
 import {
   Fragment,
@@ -15,8 +26,8 @@ import type {
   SandboxPackageManifest,
   SandboxRuntimePackageDraft,
   SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
-import { placeholderFor } from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+} from '@keeco/shared/api';
+import { placeholderFor } from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 import { OciVariableInsertButton } from './OciVariableInsertButton';
 import {
   applyRuntimeDefinition,
@@ -26,13 +37,13 @@ import {
   type RuntimeDefinitionValues,
   type RuntimeEnvironmentEntry,
   type RuntimeOperatorConfigEntry
-} from '@tlaic/shared/authoring/agentWorkflow/model/runtimeDefinition';
+} from '@keeco/shared/authoring/agentWorkflow/model/runtimeDefinition';
 import {
   type OciDeploymentConfiguration,
   type OciDeploymentTarget,
   type OciSandboxProvider
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
-import { RUNTIME_RESOURCE_PROFILES } from '@tlaic/shared/authoring/agentWorkflow/model/runtimeRequirementProfiles';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
+import { RUNTIME_RESOURCE_PROFILES } from '@keeco/shared/authoring/agentWorkflow/model/runtimeRequirementProfiles';
 import { OciStudioStepLayout } from './OciStudioStepLayout';
 
 const DEFAULT_DEPLOYMENT: OciDeploymentConfiguration = {
@@ -899,11 +910,11 @@ export const OciRuntimeDefinitionEditor = forwardRef<
                 })
               }
             />
-            <Button
+            <ConfirmActionButton
               type="text"
               aria-label={`删除环境变量 ${index + 1}`}
               icon={<Trash2 size={15} />}
-              onClick={() =>
+              onConfirm={() =>
                 commit({
                   ...values,
                   environment: values.environment.filter((_, itemIndex) => itemIndex !== index)
@@ -1011,11 +1022,11 @@ export const OciRuntimeDefinitionEditor = forwardRef<
                 }
               />
             </Space>
-            <Button
+            <ConfirmActionButton
               type="text"
               aria-label={`删除安装参数 ${index + 1}`}
               icon={<Trash2 size={15} />}
-              onClick={() =>
+              onConfirm={() =>
                 commit({
                   ...values,
                   operatorConfig: values.operatorConfig.filter(
@@ -1079,14 +1090,13 @@ export const OciRuntimeDefinitionEditor = forwardRef<
       footer={
         <div className="agent-import-studio-actions agent-import-studio-section-actions">
           <Button onClick={onBack}>上一步</Button>
-          <Button
-            type="primary"
+          <SaveButton
             icon={dirty ? <Save size={16} /> : <Code2 size={16} />}
             loading={pending}
             onClick={() => void submit()}
           >
             {dirty ? '保存并继续' : '进入发布'}
-          </Button>
+          </SaveButton>
         </div>
       }
     >

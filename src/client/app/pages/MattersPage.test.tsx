@@ -3,10 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import type { MatterListResponse } from '@tlaic/shared/api';
+import type { MatterListResponse } from '@keeco/shared/api';
 import MattersPage from './MattersPage';
-import MatterPage from './MatterPage';
-import { readWorkingMatterSelection, workingMatterSelectionKey } from './matterRunSelection';
+import MatterPage from './MatterHistoryPage';
 
 const mocks = vi.hoisted(() => ({
   status: 'authenticated',
@@ -16,39 +15,18 @@ const mocks = vi.hoisted(() => ({
   data: { data: [] } as MatterListResponse,
   detail: vi.fn()
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: mocks.status, user: { id: 'owner' } })
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
-  queryKeys: { matters: { all: ['self', 'matters'] } },
+vi.mock('@keeco/shared/hooks', () => ({
+  useMatter: () => ({ data: mocks.data.data[0] }),
+  useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
+  useMatterFacts: () => ({ data: { data: [] } }),
+  useMatterMembers: () => ({ data: { data: [] } }),
+  useMatterEvents: () => ({ data: { data: [] } }),
   useMatters: (params: unknown, options: unknown) => {
     mocks.query(params, options);
     return { data: mocks.data, error: mocks.error, isLoading: false, refetch: mocks.refetch };
-  }
-}));
-vi.mock('./MatterDetails', () => ({
-  MatterDetails: (props: {
-    matterId: string;
-    onBack: () => void;
-    onContinue: (entry: unknown, context: unknown) => void;
-  }) => {
-    mocks.detail(props);
-    return (
-      <>
-        <h2>详情 {props.matterId}</h2>
-        <button onClick={props.onBack}>全部事项</button>
-        <button
-          onClick={() =>
-            props.onContinue(
-              { collaborationId: 'existing-collaboration', created: false },
-              { matterId: props.matterId, referenceOnly: true }
-            )
-          }
-        >
-          继续处理
-        </button>
-      </>
-    );
   }
 }));
 
@@ -149,34 +127,21 @@ it('submits search to the server instead of filtering a limited page locally', a
   );
 });
 
-it('opens a standalone detail and returns to the original filtered list', () => {
+it('opens read-only history and returns to the original filtered list', () => {
   page('/matters?relationship=owned&keyword=质量');
   fireEvent.click(screen.getByRole('link', { name: /质量整改/ }));
-  expect(screen.getByText('详情 matter-1')).toBeTruthy();
-  expect(mocks.detail).toHaveBeenLastCalledWith(
-    expect.objectContaining({ matterId: 'matter-1', currentUserId: 'owner' })
-  );
-  fireEvent.click(screen.getByRole('button', { name: '全部事项' }));
+  expect(screen.getByRole('heading', { name: '质量整改' })).toBeTruthy();
+  expect(screen.getByText('保留的历史正文')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '继续处理' })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: '返回历史事项' }));
   expect(screen.getByLabelText('当前地址').textContent).toBe(
     '/matters?relationship=owned&keyword=质量'
   );
 });
-
-it('opens a direct detail URL without requiring a current collaboration', () => {
-  page('/matter?matterId=matter-shared');
-  expect(screen.getByText('详情 matter-shared')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '全部事项' }));
-  expect(screen.getByLabelText('当前地址').textContent).toBe('/matters');
-});
-
-it('takes a standalone matter into its conversation with the working matter already selected', () => {
-  page('/matter?matterId=matter-shared');
-  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
-  expect(screen.getByLabelText('当前地址').textContent).toBe('/session/existing-collaboration');
-  expect(
-    readWorkingMatterSelection(workingMatterSelectionKey('owner', 'existing-collaboration'))
-  ).toEqual({ matterId: 'matter-shared', referenceOnly: true });
-  sessionStorage.clear();
+it('opens a direct historical link without starting or editing a workflow', () => {
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText(/此事项已保留为只读历史/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
 });
 
 it('shows a retryable failure without misreporting an empty collection', () => {

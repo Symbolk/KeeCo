@@ -235,3 +235,5 @@ export {
   type IdentityAuthentication
 } from './account-authentication.js';
 export { readResourceIdentity, type ResourceIdentitySource, type ResourceIdentity, type ResourceIdentityMember } from './resource-identity.js';
+
+export { LoginDeviceService, LoginDeviceError, describeLoginDevice, type LoginDeviceView, type LoginDeviceMetadata } from './login-devices.js';

@@ -1,3 +1,4 @@
+
 .core-module-page {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -106,13 +107,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-}
-
-.core-module-actions .ant-btn {
-  height: 36px;
-  padding-inline: 16px;
-  font-weight: 600;
-  border-radius: var(--app-control-radius);
 }
 
 .core-module-hero-board {
@@ -239,12 +233,6 @@
   max-width: 360px;
   font-size: 12px;
   line-height: 1.6;
-}
-
-.core-module-empty-state .ant-btn {
-  min-width: 104px;
-  font-weight: 700;
-  border-radius: var(--app-control-radius);
 }
 
 @container app-content (max-width: 1280px) {

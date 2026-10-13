@@ -2,12 +2,12 @@ import Fastify from 'fastify';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
-import type { OuterRunRecord } from '@keeco/collaboration';
-import type { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
+import type { OuterRunRecord } from './helpers/retired-collaboration/index.js';
+import type { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import {
   registerCollaborationRunPluginRoutes,
   type CollaborationRunPluginRouteOptions
-} from '../apps/api/src/collaboration-run-plugins.js';
+} from './helpers/retired-api/collaboration-run-plugins.js';
 
 const apps: ReturnType<typeof Fastify>[] = [];
 

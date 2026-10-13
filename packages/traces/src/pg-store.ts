@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, QueryResultRow } from 'pg';
 import type { ObjectStore } from '@keeco/storage';
-import { decodeTraceArchive } from './codec.js';
+import { decodeTraceArchiveAsync } from './codec.js';
 
 /**
  * PostgreSQL store for the 追踪板块 hot plane + cold-tier fallback reads.
@@ -403,7 +403,7 @@ export class PgTraceStore {
     ) {
       throw new Error(`trace_archive_corrupt: ${entry.archive_key}`);
     }
-    const trace = decodeTraceArchive<TraceRow>(body);
+    const trace = await decodeTraceArchiveAsync<TraceRow>(body);
     const legacy = trace as TraceRow & { model_id?: string };
     return toView(
       {

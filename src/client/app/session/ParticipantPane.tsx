@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — ParticipantPane: on-demand participants (US10/US11; UX §7).
  * The roster comes from the session's OWN membership authority
@@ -10,7 +11,7 @@
 import type { JSX } from 'react';
 
 import { useEffect, useState } from 'react';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import { listSessionMembers } from './sessionApi';
 import type { SessionDetail, SessionMemberView } from './types';
 
@@ -66,9 +67,9 @@ export default function ParticipantPane({
       {error ? (
         <p role="alert">
           {error}
-          <button type="button" onClick={() => setReload((current) => current + 1)}>
+          <ControlButton htmlType="button" onClick={() => setReload((current) => current + 1)}>
             重试
-          </button>
+          </ControlButton>
         </p>
       ) : null}
       {members ? (

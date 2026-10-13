@@ -3,7 +3,7 @@
 # frontend container, or /api/gateway to a separate model-gateway.
 :80 {
 	request_body {
-		max_size 32MiB
+		max_size 128MiB
 	}
 
 	header {

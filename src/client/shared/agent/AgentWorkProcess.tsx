@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Boxes,
   BrainCircuit,
@@ -85,12 +86,12 @@ export function AgentWorkProcess({ steps, active = false }: AgentWorkProcessProp
   const failed = visibleSteps.some((step) => step.status === 'failed');
 
   return (
-    <details
+    <Disclosure
       aria-label="本次工作过程"
       className={`agent-work-process${active ? ' agent-work-process-active' : ''}`}
       open={active || undefined}
     >
-      <summary aria-live={active ? 'polite' : undefined}>
+      <Disclosure.Summary aria-live={active ? 'polite' : undefined}>
         <span
           aria-hidden
           className={`agent-work-summary-status agent-work-summary-status-${
@@ -104,7 +105,7 @@ export function AgentWorkProcess({ steps, active = false }: AgentWorkProcessProp
           {!active ? <small>{completedSummary(visibleSteps)}</small> : null}
         </span>
         <ChevronRight aria-hidden className="agent-work-summary-chevron" size={15} />
-      </summary>
+      </Disclosure.Summary>
 
       <ol className="agent-work-step-list">
         {visibleSteps.map((step) => {
@@ -136,6 +137,6 @@ export function AgentWorkProcess({ steps, active = false }: AgentWorkProcessProp
           );
         })}
       </ol>
-    </details>
+    </Disclosure>
   );
 }

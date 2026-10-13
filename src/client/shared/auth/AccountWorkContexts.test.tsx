@@ -32,7 +32,8 @@ describe('account memberships', () => {
           name: '当前企业',
           kind: 'organization',
           state: 'active',
-          requiresEnterpriseAuthentication: false
+          requiresEnterpriseAuthentication: false,
+          teams: [{ id: 'team-fulltime', name: '全职' }]
         },
         {
           id: 'user-platform',
@@ -47,6 +48,7 @@ describe('account memberships', () => {
     renderContexts();
     expect(await screen.findByText('当前企业')).toBeTruthy();
     expect(screen.getByText('已加入')).toBeTruthy();
+    expect(screen.getByText('全职')).toBeTruthy();
     expect(screen.queryByText('当前身份')).toBeNull();
     expect(screen.queryByText('设置个人空间')).toBeNull();
     expect(screen.getByText('待加入')).toBeTruthy();

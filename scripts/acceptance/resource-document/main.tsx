@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ResourceDocument } from '../../../src/client/shared/ui/resourceDocument/ResourceDocument';
-import '../../../src/client/shared/ui/ResourceMarkdown.css';
+import { ResourceDocument } from '../../../src/client/components/advanced/resourceDocument/ResourceDocument';
+import '../../../src/client/components/advanced/ResourceMarkdown.css';
 
 const doc = createRoot(document.getElementById('document')!);
 const controls = createRoot(document.getElementById('controls')!);

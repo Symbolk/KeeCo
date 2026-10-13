@@ -2,6 +2,9 @@
 server:
   host: 127.0.0.1
   port: 4310
+  # Forwarded client IPs are accepted only from these exact proxy addresses.
+  # Add your reverse proxy's address when it is not on loopback.
+  trustedProxyAddresses: ['127.0.0.1', '::1']
 logging:
   level: info
 # Web tools run on the execution host (API or worker), not the user's browser.
@@ -54,12 +57,14 @@ runtime:
 #   connectionString: postgresql://keeco:keeco_dev_only@127.0.0.1:55432/keeco
 #   schema: keeco
 #   maxConnections: 5
-database: null
+database: null # Configure PostgreSQL before running the API; null is only for in-memory tests.
 # Session-cookie identity (requires database above). Users and sessions live
 # in PostgreSQL — never in YAML. Bootstrap the first account with:
 #   npm run cli -- users create --email you@example.com --name "You"
 # Defaults shown below; uncomment to tune. cookieSecure belongs behind TLS.
 # identity:
+#   mode: managed                 # local-default: one persistent default account, no login UI
+#   localOrigin: http://127.0.0.1:4310 # local-default requires PostgreSQL and a loopback listener/origin
 #   cookieName: keeco_session
 #   cookieSecure: false
 #   sessionTtlMs: 28800000        # 8h

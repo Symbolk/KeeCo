@@ -1,6 +1,7 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowUpRight, Clock3, FileText } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CollaborationRunStatus } from '@tlaic/shared/api';
+import type { CollaborationRunStatus } from '@keeco/shared/api';
 import {
   HOME_CONTINUATION_UNMEASURED_CAPACITY,
   measureHomeContinuationCapacity
@@ -91,28 +92,28 @@ export function CollaborationHomeContinuation({
           继续处理
         </h2>
         <div role="group" aria-label="会话筛选">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             aria-pressed={filter === 'recent'}
             onClick={() => setFilter('recent')}
           >
             最近会话
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             aria-pressed={filter === 'waiting'}
             onClick={() => setFilter('waiting')}
           >
             等我确认 {waiting.length || ''}
-          </button>
+          </ControlButton>
         </div>
       </header>
       {failed ? (
         <p role="alert">
           最近会话加载失败{' '}
-          <button type="button" onClick={onRetry}>
+          <ControlButton htmlType="button" onClick={onRetry}>
             重新加载
-          </button>
+          </ControlButton>
         </p>
       ) : loading ? (
         <p role="status">正在加载最近会话…</p>

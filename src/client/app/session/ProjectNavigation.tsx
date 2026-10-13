@@ -1,6 +1,12 @@
+import {
+  SidebarLink,
+  SidebarIconButton,
+  SidebarSectionButton
+} from '@keeco/components/advanced/SidebarNavigation';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Dropdown } from 'antd';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Dropdown } from '@keeco/components/basic';
 import {
   ChevronDown,
   ChevronRight,
@@ -12,7 +18,7 @@ import {
   SquarePen
 } from 'lucide-react';
 import type { ProjectView } from '@keeco/contracts';
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
 import { listProjectSessions, projectHref } from './projectApi';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import type { SessionSummary } from './types';
@@ -200,14 +206,15 @@ export function ProjectNavigation({
               >
                 {(menuTrigger) => (
                   <div className="sess-project-tree-row">
-                    <Link
+                    <SidebarLink
+                      kind="project"
                       to={projectHref(project.id)}
                       className="sess-project-tree-name"
                       onClick={onOpen}
                     >
                       <Pin size={14} />
                       <span>{project.name}</span>
-                    </Link>
+                    </SidebarLink>
                     {menuTrigger}
                   </div>
                 )}
@@ -218,8 +225,8 @@ export function ProjectNavigation({
       <section className="sess-project-nav" aria-label="项目">
         <div className="sess-project-heading">
           <h2>
-            <button
-              type="button"
+            <SidebarSectionButton
+              htmlType="button"
               className="sess-section-toggle"
               aria-expanded={!preferences.sectionCollapsed || !!search}
               aria-controls="session-project-list"
@@ -231,7 +238,7 @@ export function ProjectNavigation({
               ) : (
                 <ChevronDown size={13} />
               )}
-            </button>
+            </SidebarSectionButton>
           </h2>
           <div className="sess-project-row-actions">
             <Dropdown
@@ -284,12 +291,16 @@ export function ProjectNavigation({
                 }
               }}
             >
-              <button type="button" className="sess-icon-button" aria-label="整理项目侧栏">
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label="整理项目侧栏"
+              >
                 <MoreHorizontal size={16} />
-              </button>
+              </SidebarIconButton>
             </Dropdown>
-            <button
-              type="button"
+            <SidebarIconButton
+              htmlType="button"
               className="sess-icon-button"
               aria-label="新建项目"
               disabled={catalog.loading || !catalog.available}
@@ -297,7 +308,7 @@ export function ProjectNavigation({
               onClick={() => setCreating(true)}
             >
               <Plus size={16} />
-            </button>
+            </SidebarIconButton>
           </div>
         </div>
         {notice?.error ? (
@@ -316,17 +327,17 @@ export function ProjectNavigation({
               {catalog.unavailableReason === 'identity_unavailable'
                 ? '暂时无法验证项目权限，请检查登录状态。'
                 : '项目服务暂不可用，请重试。'}
-              <button className="sess-text-button" onClick={catalog.retry}>
+              <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           {catalog.error ? (
             <p role="alert" className="sess-muted">
               {catalog.error}
-              <button className="sess-text-button" onClick={catalog.retry}>
+              <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           {visible.map((project, index) => (
@@ -375,16 +386,19 @@ export function ProjectNavigation({
             <p className="sess-muted sess-project-empty">
               {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
               {!search ? (
-                <button className="sess-text-button" onClick={() => setCreating(true)}>
+                <ControlButton className="sess-text-button" onClick={() => setCreating(true)}>
                   创建第一个项目
-                </button>
+                </ControlButton>
               ) : null}
             </p>
           ) : null}
           {!search && projects.length > limit ? (
-            <button className="sess-text-button" onClick={() => setLimit((value) => value + 8)}>
+            <ControlButton
+              className="sess-text-button"
+              onClick={() => setLimit((value) => value + 8)}
+            >
               显示更多项目
-            </button>
+            </ControlButton>
           ) : null}
         </div>
         <CreateProjectDialog
@@ -564,16 +578,17 @@ function ProjectTreeRow({
               }
             }}
           >
-            <button
-              type="button"
+            <SidebarIconButton
+              htmlType="button"
               className="sess-icon-button sess-project-toggle"
               aria-label={`${expanded ? '收起' : '展开'}项目 ${project.name}`}
               aria-expanded={expanded}
               onClick={onToggle}
             >
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </button>
-            <Link
+            </SidebarIconButton>
+            <SidebarLink
+              kind="project"
               draggable={false}
               className="sess-project-tree-name"
               to={projectHref(project.id)}
@@ -584,10 +599,10 @@ function ProjectTreeRow({
               <Folder size={15} />
               <span>{project.name}</span>
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
-            </Link>
+            </SidebarLink>
             <div className="sess-project-hover-actions">
-              <button
-                type="button"
+              <SidebarIconButton
+                htmlType="button"
                 className="sess-icon-button sess-project-drag"
                 draggable
                 onPointerDown={drag.onPointerDown}
@@ -609,16 +624,17 @@ function ProjectTreeRow({
                 onDragEnd={() => setDrop(undefined)}
               >
                 <GripVertical size={14} />
-              </button>
+              </SidebarIconButton>
               {project.lifecycle === 'active' ? (
-                <Link
+                <SidebarLink
+                  kind="icon"
                   className="sess-icon-button"
                   to={projectHref(project.id) + '&compose=1'}
                   aria-label={`在 ${project.name} 中新建会话`}
                   onClick={onOpen}
                 >
                   <SquarePen size={14} />
-                </Link>
+                </SidebarLink>
               ) : null}
               {menuTrigger}
             </div>
@@ -628,9 +644,12 @@ function ProjectTreeRow({
       {error ? (
         <p role="alert" className="sess-project-empty">
           {error}
-          <button className="sess-text-button" onClick={() => setRetry((value) => value + 1)}>
+          <ControlButton
+            className="sess-text-button"
+            onClick={() => setRetry((value) => value + 1)}
+          >
             重试
-          </button>
+          </ControlButton>
         </p>
       ) : null}
       {expanded ? (
@@ -642,7 +661,7 @@ function ProjectTreeRow({
           ) : null}
           {visible.map((session) => (
             <SessionProjectMenu key={session.id} session={{ ...session, projectId: project.id }}>
-              <Link
+              <SidebarLink
                 draggable={false}
                 className="sess-history-entry"
                 to={'/session/' + encodeURIComponent(session.id)}
@@ -651,16 +670,19 @@ function ProjectTreeRow({
                 title={session.title || '未命名会话'}
               >
                 <span>{session.title || '未命名会话'}</span>
-              </Link>
+              </SidebarLink>
             </SessionProjectMenu>
           ))}
           {!loading && !error && !visible.length ? (
             <span className="sess-muted sess-project-empty">暂无会话</span>
           ) : null}
           {!search && matching.length > limit ? (
-            <button className="sess-text-button" onClick={() => setLimit((value) => value + 10)}>
+            <ControlButton
+              className="sess-text-button"
+              onClick={() => setLimit((value) => value + 10)}
+            >
               显示更多会话
-            </button>
+            </ControlButton>
           ) : null}
         </div>
       ) : null}

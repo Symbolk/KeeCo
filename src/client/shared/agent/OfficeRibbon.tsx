@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useId } from 'react';
 
 /** WPS-style task tabs expose only the commands this editor implements. */
@@ -16,10 +17,10 @@ export function OfficeRibbon({
   return (
     <div className="office-ribbon-tabs" role="tablist" aria-label={label}>
       {tabs.map((tab, index) => (
-        <button
+        <ControlButton
           key={tab}
           id={`${id}-${index}`}
-          type="button"
+          htmlType="button"
           role="tab"
           aria-selected={value === tab}
           tabIndex={value === tab ? 0 : -1}
@@ -42,7 +43,7 @@ export function OfficeRibbon({
           }}
         >
           {tab}
-        </button>
+        </ControlButton>
       ))}
     </div>
   );

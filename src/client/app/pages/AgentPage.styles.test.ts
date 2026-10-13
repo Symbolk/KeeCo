@@ -1,13 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const agentPageStyles = readFileSync(resolve(__dirname, 'AgentPage.css'), 'utf8');
-const documentLayoutStyles = readFileSync(resolve(__dirname, 'AgentDocumentLayout.css'), 'utf8');
-const workspaceShellStyles = readFileSync(
-  resolve(__dirname, '../shells/AppConsoleNavigation.css'),
-  'utf8'
-);
+const agentPageStyles = readStyles(resolve(__dirname, 'AgentPage.css'));
+const documentLayoutStyles = readStyles(resolve(__dirname, 'AgentDocumentLayout.css'));
+const workspaceShellStyles = readStyles(resolve(__dirname, '../shells/AppConsoleNavigation.css'));
 
 function getRule(selector: string) {
   // CSS 源码会被格式化工具折行，匹配前把两侧所有空白去掉；断言里的字面空格需用 \s* 表达。
@@ -186,11 +183,8 @@ describe('AgentPage compact conversation layout', () => {
 });
 
 describe('AgentPage execution rail layout', () => {
-  it('gives the tab body a bounded independent vertical scroller', () => {
-    const tabsRule = getRule('.agent-home-status .ant-tabs');
-    const contentRule = getRule('.agent-home-status .ant-tabs-body-holder');
-
-    expect(tabsRule).toMatch(/min-height\s*:\s*0/);
+  it('gives the side rail body a bounded independent vertical scroller', () => {
+    const contentRule = getRule('.agent-home-status-body');
     expect(contentRule).toMatch(/min-height\s*:\s*0/);
     expect(contentRule).toMatch(/overflow-y\s*:\s*auto/);
     expect(contentRule).toMatch(/overscroll-behavior-y\s*:\s*contain/);
@@ -198,7 +192,7 @@ describe('AgentPage execution rail layout', () => {
 
   it('lays collaborators out as one vertical member list', () => {
     const listRule = getRule('.agent-home-participant-list');
-    const rowRule = getRule('.agent-home-participant-identity');
+    const rowRule = getRule('div.agent-home-participant-identity');
 
     expect(listRule).toMatch(/flex-direction\s*:\s*column/);
     expect(listRule).toMatch(/overflow-x\s*:\s*hidden/);
@@ -236,10 +230,7 @@ describe('AgentPage collaboration header compact inset', () => {
 });
 
 describe('collaboration user message chrome', () => {
-  const transcriptStyles = readFileSync(
-    resolve(__dirname, 'CollaborationTranscriptCards.css'),
-    'utf8'
-  );
+  const transcriptStyles = readStyles(resolve(__dirname, 'CollaborationTranscriptCards.css'));
 
   it('keeps user bubbles compact and their actions clickable', () => {
     expect(transcriptStyles).toMatch(

@@ -1,14 +1,14 @@
-import { Button, Tag } from 'antd';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+import { Button, Tag } from '@keeco/components/basic';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { type AuditEntry, type AuditQueryParams } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useCenterAudit } from '@tlaic/shared/hooks';
-import { CopyableText } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+import { type AuditEntry, type AuditQueryParams } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { useCenterAudit } from '@keeco/shared/hooks';
+import { CopyableText } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { AuditDetailDrawer } from '../shared/AuditDetailDrawer';
 import { auditPayloadSummary } from '../shared/auditDisplay';
 

@@ -1,0 +1,317 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/ProfileDevicesSection.css';
+.login-devices {
+  --device-accent: #217567;
+  --device-soft: color-mix(in srgb, var(--device-accent) 8%, var(--app-surface, white));
+  width: min(100%, 1060px);
+  margin-inline: auto;
+  padding: 12px 12px 40px;
+  color: var(--app-text, #243244);
+}
+.devices-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 26px;
+}
+.devices-heading h1 {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.8px;
+  margin: 0;
+  color: var(--app-heading, #182d30);
+}
+.devices-summary {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding: 0 0 23px;
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+}
+.devices-summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.devices-summary b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--app-heading, #203336);
+  font-variant-numeric: tabular-nums;
+}
+.device-primary {
+  overflow: hidden;
+  background: var(--device-soft);
+  border: 1px solid color-mix(in srgb, var(--device-accent) 19%, transparent);
+  border-radius: 18px;
+}
+.device-primary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 26px 0;
+}
+.device-primary-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--device-accent);
+}
+.device-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+}
+.device-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #99a5b1;
+}
+.device-status.is-online {
+  color: var(--device-accent);
+}
+.device-status.is-online i {
+  background: #389780;
+  box-shadow: 0 0 0 3px #38978015;
+}
+.device-status.is-blocked {
+  color: var(--app-muted, #64748b);
+}
+.device-primary-body {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 26px;
+}
+.device-illustration {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100px;
+  height: 94px;
+  flex: 0 0 auto;
+  color: var(--device-accent);
+  background: color-mix(in srgb, var(--app-surface, white) 70%, transparent);
+  border-radius: 22px;
+}
+.device-illustration > span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  bottom: 15px;
+  right: 14px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--device-accent);
+  color: white;
+  box-shadow: 0 0 0 3px var(--device-soft);
+}
+.device-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.device-title h2 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  margin: 0;
+  color: var(--app-heading, #203336);
+}
+.device-current {
+  display: inline-flex;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--device-accent);
+  background: color-mix(in srgb, var(--device-accent) 9%, transparent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.device-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 16px;
+  margin: 0;
+  padding: 0 26px 23px;
+}
+.device-details > div {
+  min-width: 0;
+}
+.device-details dt {
+  color: var(--app-muted, #64748b);
+  font-size: 11px;
+  margin-bottom: 7px;
+}
+.device-details dd {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.devices-list-section {
+  margin-top: 30px;
+}
+.devices-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.devices-tabs {
+  display: flex;
+  gap: 6px;
+}
+.devices-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.device-row {
+  min-width: 0;
+  border: 1px solid var(--app-border-soft, #e5eaed);
+  border-radius: 14px;
+  background: var(--app-surface, white);
+  padding: 20px 22px 10px;
+}
+.device-row-heading {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 20px;
+}
+.device-row-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: var(--app-bg, #f5f7f9);
+  color: var(--app-muted, #64748b);
+}
+.device-row-identity {
+  min-width: 0;
+  flex: 1;
+}
+.device-title h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+  color: var(--app-heading, #203336);
+}
+.device-row .device-details {
+  padding: 0 0 16px 57px;
+}
+.device-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--app-border-soft, #eef1f3);
+}
+.device-row-blocked .device-row-icon {
+  opacity: 0.6;
+}
+.devices-empty {
+  padding: 18px;
+  border: 1px dashed var(--app-border-soft, #e1e7eb);
+  border-radius: 14px;
+}
+.device-confirm-name {
+  font-weight: 600;
+}
+@media (max-width: 720px) {
+  .login-devices {
+    padding: 6px 0 24px;
+  }
+  .devices-heading {
+    align-items: flex-start;
+  }
+  .devices-heading h1 {
+    font-size: 25px;
+  }
+  .devices-summary {
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .device-primary-top {
+    padding: 18px 18px 0;
+  }
+  .device-primary-body {
+    padding: 22px 18px;
+    gap: 16px;
+  }
+  .device-illustration {
+    width: 68px;
+    height: 76px;
+  }
+  .device-illustration > svg {
+    width: 46px;
+  }
+  .device-title h2 {
+    font-size: 19px;
+  }
+  .device-details {
+    grid-template-columns: 1fr 1fr;
+    padding: 0 18px 20px;
+    row-gap: 15px;
+  }
+  .device-details > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .device-row {
+    padding: 17px 16px 10px;
+  }
+  .device-row .device-details {
+    padding-left: 0;
+  }
+  .device-row-heading {
+    gap: 10px;
+  }
+  .device-title h3 {
+    font-size: 14px;
+  }
+}
+.profile-devices-page > .profile-main-column {
+  grid-column: 2 / -1;
+}
+.profile-devices-page.profile-center-page-embedded > .profile-main-column {
+  grid-column: 1 / -1;
+}
+@container app-content (max-width: 900px) {
+  .profile-devices-page > .profile-main-column {
+    grid-column: 1 / -1;
+  }
+}
+.device-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 11px;
+}
+.device-code > span {
+  flex-shrink: 0;
+}
+.device-code code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.devices-legacy-notice {
+  margin-bottom: 20px;
+}

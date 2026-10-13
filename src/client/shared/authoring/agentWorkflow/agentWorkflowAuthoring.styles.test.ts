@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const styles = readFileSync(resolve(__dirname, 'agentWorkflowAuthoring.css'), 'utf8');
+const styles = readStyles(resolve(__dirname, 'agentWorkflowAuthoring.css'));
 
 function getRule(selector: string) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -32,20 +32,11 @@ describe('workflow canvas theme styles', () => {
     expect(styles).not.toMatch(/\.theme-light\s+\.agent-workbench-design-canvas-editor-host\s*\{/);
   });
 
-  it('makes the prompt editor content layer fill the clickable minimum height', () => {
-    expect(styles).toMatch(
-      /\.agent-design-canvas-node\s+\.agent-flow-node-prompt-editor\s+\.cm-content\s*\{[^}]*min-height\s*:\s*144px[^}]*cursor\s*:\s*text/s
-    );
-  });
-
-  it('uses the theme text color for the prompt editor caret in dark mode', () => {
-    const contentRule = getRule(
-      '.theme-dark .agent-design-canvas-node .agent-flow-node-prompt-editor .cm-content'
-    );
-    expect(contentRule).toMatch(/caret-color\s*:\s*var\(\s*--ant-color-text\s*\)/);
-
-    expect(styles).toMatch(
-      /\.theme-dark\s+\.agent-design-canvas-node\s+\.agent-flow-node-prompt-editor\s+\.cm-cursor\s*,\s*\.theme-dark\s+\.agent-design-canvas-node\s+\.agent-flow-node-prompt-editor\s+\.cm-dropCursor\s*\{[^}]*border-left-color\s*:\s*var\(\s*--ant-color-text\s*\)/s
-    );
+  it('delegates editor sizing and theme states to the shared workflow fields', () => {
+    expect(styles).not.toMatch(/\.cm-|\.gedit-m-prompt-editor/);
+    const shared = readStyles(resolve(__dirname, '../../../components/advanced/WorkflowFields.css'));
+    expect(shared).toMatch(/caret-color\s*:\s*var\(\s*--ant-color-text\s*\)/);
+    expect(shared).toMatch(/border-left-color\s*:\s*var\(\s*--ant-color-text\s*\)/);
+    expect(shared).toContain('.keeco-workflow-editor');
   });
 });

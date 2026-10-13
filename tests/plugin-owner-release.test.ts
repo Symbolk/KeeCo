@@ -6,6 +6,8 @@ import {
   lockProfile,
   resolveProfile
 } from '@keeco/plugins';
+import { openComposition } from '@keeco/plugins';
+import { Context } from '@keeco/cordis';
 
 const publication = lockProfile(
   resolveProfile([{ id: 'empty', version: '1.0.0', entries: [], peers: cordisHost }], cordisHost),
@@ -62,4 +64,41 @@ it('keeps a failed Cordis disposal visible until a later confirmed release', asy
     true
   );
   expect(await store.unconfirmed('scope', new Date())).toEqual([]);
+});
+
+it('propagates a real nested Cordis disposer failure through the publication receipt and retries it', async () => {
+  const root = new Context();
+  const composition = openComposition(root, [{ id: 'resource', name: '@test/resource' }]);
+  let fail = true,
+    calls = 0;
+  await composition.mount({
+    name: '@test/resource',
+    plugin: {
+      apply(ctx) {
+        ctx.effect(() => () => {
+          calls++;
+          if (fail) throw new Error('device close failed');
+        });
+      }
+    }
+  });
+  const store = new InMemoryCompositionPublicationStore();
+  await store.save(publication);
+  const claim = await store.claim(
+    'real-cleanup',
+    publication.publicationId,
+    'worker',
+    new Date(),
+    60_000
+  );
+  await store.ready(claim, new Date());
+  await expect(disposePublishedComposition(store, claim, composition)).rejects.toThrow();
+  expect(await store.unconfirmed('real-cleanup', new Date())).toEqual([
+    expect.objectContaining({ state: 'release_failed' })
+  ]);
+  fail = false;
+  expect(await disposePublishedComposition(store, claim, composition)).toBe(true);
+  expect(calls).toBeGreaterThanOrEqual(2);
+  expect(await store.unconfirmed('real-cleanup', new Date())).toEqual([]);
+  await root.fiber.dispose();
 });

@@ -207,6 +207,16 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
    * never an invented application default such as 8192. */
   private async outputCapacity(signal?: AbortSignal): Promise<number> {
     if (this.modelMaxTokens !== undefined) return this.modelMaxTokens;
+    const advertised = this.options.modelOutputCapacity;
+    if (advertised !== undefined) {
+      if (!Number.isSafeInteger(advertised) || advertised <= 0)
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          0,
+          'The model catalog contains an invalid output capacity.'
+        );
+      return advertised;
+    }
     const timeout = AbortSignal.timeout(this.options.timeoutMs);
     const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {

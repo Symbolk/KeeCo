@@ -2,10 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ApplicationsWindow from './ApplicationsWindow';
-import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
-vi.mock('@tlaic/shared/auth', () => ({ useAuth: mocks.auth }));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: mocks.auth }));
 
 function Destination() {
   const location = useLocation();

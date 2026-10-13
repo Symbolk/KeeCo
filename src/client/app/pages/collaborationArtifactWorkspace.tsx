@@ -1,9 +1,9 @@
-import { App as AntdApp } from 'antd';
+import { App as AntdApp } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { downloadAgentAttachment, mattersApi } from '@tlaic/shared/api';
-import type { CollaborationMatterContextItem } from '@tlaic/shared/api';
-import { useOfficePreview } from '@tlaic/shared/agent';
+import { downloadAgentAttachment, mattersApi } from '@keeco/shared/api';
+import type { CollaborationMatterContextItem } from '@keeco/shared/api';
+import { useOfficePreview } from '@keeco/shared/agent';
 import { downloadArtifactContent, isOfficeDocumentArtifact } from './collaborationArtifactModel';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import type { VisibleCollaborator } from './collaborationSideRail';
@@ -11,7 +11,7 @@ import {
   buildCollaborationArtifacts,
   type CollaborationArtifact
 } from './collaborationArtifactView';
-import { invokeOffice } from '@tlaic/shared/api/office';
+import { invokeOffice } from '@keeco/shared/api/office';
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 
 export function CollaborationArtifactWorkspace({

@@ -1,10 +1,11 @@
-import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
+import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
   App,
   Button,
   Descriptions,
   Dropdown,
   Form,
+  GlobalTagList,
   Grid,
   Modal,
   Popover,
@@ -12,15 +13,25 @@ import {
   Switch,
   Tag,
   Tooltip,
-  Typography
-} from 'antd';
-import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
+  Typography,
+  useHighImpactConfirm
+} from '@keeco/components/basic';
+import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { MoreHorizontal, Plus, Search } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { DataProTable } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
+import {
+  buildModelPriceTiersPayload,
+  catalogPriceFormValues,
+  DataProTable,
+  ModelCatalogForm,
+  modelSpecCatalogDefaults,
+  normalizeInferencePricing,
+  ProPageContainer,
+  type ModelCatalogFormValues,
+  type ModelCatalogProviderOption
+} from '@keeco/components/advanced';
+import { TableActionGroup, useRemoteTableState } from '@keeco/components';
 import { openModelDetailInNewTab } from './modelDetailNavigation';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
 import {
@@ -30,26 +41,26 @@ import {
   type GrantView,
   type ModelProtocol,
   type ModelProtocolCapability,
-  type ModelSpecView,
   type ModelSource,
+  type ModelSpecView,
   type UpdateCatalogRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
 import {
   BrandLogoAvatar,
   resolveModelProviderLogo,
   type BrandLogoRecord
-} from '@tlaic/shared/branding';
+} from '@keeco/shared/branding';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   findModelReference,
-  formatTokenWindow,
   formatModelTokenPrice,
+  formatTokenWindow,
   parseTokenWindow,
   type ModelPriceDisplayUnit
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCatalogTable,
   useCreateGrant,
@@ -59,19 +70,7 @@ import {
   useModelSpecs,
   useProviders,
   useUpdateCatalog
-} from '@tlaic/shared/hooks';
-import {
-  GlobalTagList,
-  ModelCatalogForm,
-  buildModelPriceTiersPayload,
-  catalogPriceFormValues,
-  modelSpecCatalogDefaults,
-  normalizeInferencePricing,
-  useHighImpactConfirm,
-  useResponsiveModalWidth,
-  type ModelCatalogFormValues,
-  type ModelCatalogProviderOption
-} from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
 import './ModelsPage.css';
 
 export { buildModelPriceTiersPayload, catalogPriceFormValues };
@@ -246,7 +245,7 @@ function ModelsCatalogPage() {
   const actionMaxVisible = isNarrow ? 1 : isDesktop ? 3 : 2;
   const { message } = App.useApp();
   const highImpact = useHighImpactConfirm();
-  const catalogModalWidth = useResponsiveModalWidth('88vw');
+
   const navigate = useNavigate();
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1102,7 +1101,7 @@ function ModelsCatalogPage() {
       <Modal
         title="编辑渠道模型"
         open={catalogModal.open}
-        width={catalogModalWidth}
+        overlaySize="full"
         className="admin-form-modal"
         onCancel={closeCatalogModal}
         onOk={handleSaveCatalog}
@@ -1388,7 +1387,7 @@ function ModelPriceCell({
           type="link"
           size="small"
           aria-label="价格详情"
-          style={{ width: 'fit-content', padding: 0 }}
+          style={{ width: 'fit-content' }}
         >
           价格详情
         </Button>

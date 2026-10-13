@@ -1,11 +1,10 @@
+import { IconButton } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useAuth } from '@keeco/shared/auth';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Pin, PinOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pin, PinOff, Search } from 'lucide-react';
-import { useAuth } from '@tlaic/shared/auth';
-import { menuApplicationById, menuApplications, menuGroups } from '../../shared/menu/registry';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
-import { isPageAccessible, visibleApplications, visiblePages } from '../../shared/menu/visibility';
-import { searchMenuGroups, type MenuSearchMatch } from '../../shared/menu/search';
 import {
   accessibleEntryLocation,
   menuAccountKey,
@@ -14,11 +13,15 @@ import {
   togglePinnedApplication,
   type MenuPreferences
 } from '../../shared/menu/preferences';
+import { menuApplicationById, menuApplications, menuGroups } from '../../shared/menu/registry';
+import { searchMenuGroups, type MenuSearchMatch } from '../../shared/menu/search';
 import type {
   ApplicationPage,
   DesktopMenuApplication,
   MenuAccessContext
 } from '../../shared/menu/types';
+import { isPageAccessible, visibleApplications, visiblePages } from '../../shared/menu/visibility';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {
   ApplicationGlyph,
   desktopApplications,
@@ -230,11 +233,10 @@ export default function ApplicationsWindow() {
   return (
     <div className="applications-window" onKeyDown={onKeyDown}>
       <div className="applications-window-search">
-        <Search size={16} aria-hidden="true" />
-        <input
+        <UnifiedSearchInput
           type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(value) => setQuery(value)}
           placeholder="搜索应用与菜单"
           aria-label="搜索应用与菜单"
         />
@@ -245,9 +247,9 @@ export default function ApplicationsWindow() {
             <p className="applications-window-empty">没有匹配的应用或菜单</p>
           )}
           {results.map((match, index) => (
-            <button
+            <ControlButton
               key={match.key}
-              type="button"
+              htmlType="button"
               role="option"
               aria-selected={index === activeResult}
               className={`applications-window-result${index === activeResult ? ' is-active' : ''}`}
@@ -259,7 +261,7 @@ export default function ApplicationsWindow() {
                 {match.pending && <em>待接通</em>}
               </span>
               <small>{match.sourcePath}</small>
-            </button>
+            </ControlButton>
           ))}
         </div>
       ) : (
@@ -280,8 +282,8 @@ export default function ApplicationsWindow() {
                     : entry.application.name;
                   return (
                     <div key={entry.application.id} className="applications-window-card-wrap">
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="applications-window-card"
                         onClick={() => openApplication(entry)}
                         title={
@@ -301,20 +303,18 @@ export default function ApplicationsWindow() {
                             {entry.application.description}
                           </small>
                         </span>
-                      </button>
+                      </ControlButton>
                       {entry.registryId && (
-                        <button
-                          type="button"
+                        <IconButton
+                          htmlType="button"
                           className="applications-window-pin"
                           aria-pressed={pinned}
-                          aria-label={
-                            pinned ? `从常用区移除${entryName}` : `固定${entryName}到常用区`
-                          }
+                          label={pinned ? `从常用区移除${entryName}` : `固定${entryName}到常用区`}
                           title={pinned ? '取消固定' : '固定到常用'}
                           onClick={() => togglePin(entry.registryId!)}
-                        >
-                          {pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                        </button>
+                          size="small"
+                          icon={pinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        />
                       )}
                     </div>
                   );

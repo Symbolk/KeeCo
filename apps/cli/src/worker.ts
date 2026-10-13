@@ -1,3 +1,6 @@
+import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
+import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
+import { createGenuiActionHandlers } from '@keeco/genui';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
 import { Context, type Fiber } from '@keeco/cordis';
@@ -9,6 +12,7 @@ import { createPool } from '@keeco/storage';
 import { composeExecutionWorker, runExecutionWorker } from '@keeco/execution-plane';
 import {
   AgentRunOrchestrator,
+  createPgRunToolApprovalPolicy,
   DocumentHostAttachments,
   HarnessBootstrap,
   QueuedRunClaimError,
@@ -47,8 +51,6 @@ import {
   createArtifactExportChannel,
   SessionResources,
   PgSessionResourceStore,
-  SessionSurfaces,
-  createSessionSurfaceHandlers,
   createSessionCallProvenance,
   reconcileSessionDocumentVersions,
   SessionService,
@@ -184,6 +186,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       })
     );
   const context = new Context();
+  await context.plugin(createGenuiPlugin());
   // B01: the Worker owns the same unified host bootstrap as the API — one
   // HarnessHost per process, closed after every composition and before the
   // pool (the release receipt still needs the database).
@@ -400,9 +403,15 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   const workerRunOrchestrator =
     lifecycleSurface && workerRunLedger
       ? new AgentRunOrchestrator({
+          executionSlots: executionCapacity(
+            config.runtime.authority,
+            config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
+          ),
           bootstrap: harness,
           ledger: workerRunLedger,
-          ...(workerToolApprovals ? { approvals: { port: workerToolApprovals } } : {})
+          ...(workerToolApprovals ? {
+            approvals: { port: workerToolApprovals, policy: createPgRunToolApprovalPolicy(bootstrapPool!) }
+          } : {})
         })
       : null;
   /**
@@ -419,7 +428,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     scheduler: SessionScheduler;
     goals: SessionGoalContinuation;
     delegationPump: SessionDelegationPump;
-    surfaces: SessionSurfaces;
+    surfaces: GenuiSurfacePort;
     repairDocuments: () => Promise<number>;
     delivery: SessionDelivery | null;
   } | null = null;
@@ -614,6 +623,10 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             ),
             calls,
             nativeCalls: await workerRunLedger!.loadCorrelations(runId),
+            approvalMode: run.input.approvalMode ?? 'on_demand',
+            ...(workerToolApprovals
+              ? { nativeApprovals: await workerToolApprovals.listApprovals(runId) }
+              : {}),
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
@@ -717,11 +730,11 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         delivery,
         repairDocuments: () =>
           reconcileSessionDocumentVersions({ pool: bootstrapPool!, resources }),
-        surfaces: new SessionSurfaces({
+        surfaces: context.genui.bindSession({
           store,
-          surfaces: new PgSessionResourceStore(bootstrapPool),
+          surfaces: new PgGenuiStore(bootstrapPool),
           provenance: createSessionCallProvenance(bootstrapPool),
-          handlers: createSessionSurfaceHandlers({
+          handlers: createGenuiActionHandlers({
             sessions,
             questions: delegations,
             workspaceId: config.runtime.workspaceId,
@@ -1008,6 +1021,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     } catch (error) {
       // F02.1 typed refusals: the atomic claim already decided ownership
       // durably — entries branch on the reason, never on message text.
+      if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
       if (error instanceof QueuedRunClaimError) {
         if (error.detail.reason === 'writer-conflict') {
           // A live fence holds the session: another bridge holder owns the
@@ -1178,7 +1192,9 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             tls: config.redis.tls,
             connectTimeoutMs: config.redis.connectTimeoutMs
           })),
-          createRateLimiter(rateRedis, new RedisNamespace(config.redis.keyPrefix)))
+          Object.assign(createRateLimiter(rateRedis, new RedisNamespace(config.redis.keyPrefix)), {
+            scheduler: createPgRateWindows(bootstrapPool).scheduler!, reservations: createPgRateWindows(bootstrapPool).reservations!
+          }))
         : createPgRateWindows(bootstrapPool);
       const capabilityRegistrations = buildWorkerCapabilityRegistrations(
         {

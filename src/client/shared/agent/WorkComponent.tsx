@@ -1,3 +1,5 @@
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { createContext, useContext, useRef, useState } from 'react';
 import {
   componentSelection,
@@ -88,8 +90,8 @@ function ScopedWorkComponentView({
       {component.kind === 'chart' ? (
         <div className="work-component-chart" role="group" aria-label="选择图表数据">
           {component.points.map((point) => (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               key={point.id}
               aria-pressed={selected.includes(point.id)}
               disabled={pending}
@@ -108,7 +110,7 @@ function ScopedWorkComponentView({
                   : point.value.toLocaleString(undefined, { maximumFractionDigits: 6 })}
                 {component.unit ?? ''}
               </strong>
-            </button>
+            </ControlButton>
           ))}
         </div>
       ) : component.kind === 'table' ? (
@@ -128,7 +130,7 @@ function ScopedWorkComponentView({
               {component.rows.map((row) => (
                 <tr key={row.id} data-selected={selected.includes(row.id)}>
                   <td>
-                    <input
+                    <ChoiceInput
                       type="checkbox"
                       aria-label={`选择 ${row.cells[0] ?? row.id}`}
                       checked={selected.includes(row.id)}
@@ -162,8 +164,8 @@ function ScopedWorkComponentView({
           </span>
           <div>
             {actions.map((action) => (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 key={action}
                 disabled={
                   pending ||
@@ -172,7 +174,7 @@ function ScopedWorkComponentView({
                 onClick={() => void dispatch(action)}
               >
                 {pending ? '正在处理…' : labels[action]}
-              </button>
+              </ControlButton>
             ))}
           </div>
         </footer>

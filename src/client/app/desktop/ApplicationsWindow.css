@@ -18,26 +18,7 @@
   gap: 8px;
   flex-shrink: 0;
   padding: 9px 12px;
-  border-radius: var(--system-control-radius, 10px);
-  border: 1px solid color-mix(in srgb, var(--app-border, #c9d2e6) 70%, transparent);
-  background: var(--app-surface, #fff);
   color: var(--app-muted, #77819c);
-}
-
-.applications-window-search:focus-within {
-  border-color: var(--app-primary, #7c3aed);
-  box-shadow: var(--app-focus-ring);
-}
-
-.applications-window-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--app-text, #1b2044);
-  font: inherit;
-  font-size: 14px;
 }
 
 .applications-window-groups {
@@ -90,21 +71,10 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 60px;
-  padding: 10px;
-  border: 1px solid transparent;
-  border-radius: var(--system-card-radius, 12px);
-  background: var(--os-inner, #ffffffcc);
-  cursor: pointer;
-  font: inherit;
   text-align: left;
   transition:
     border-color 120ms ease,
     background-color 120ms ease;
-}
-
-.applications-window-card:hover {
-  border-color: color-mix(in srgb, var(--app-primary, #654bff) 35%, transparent);
-  background: color-mix(in srgb, var(--app-primary-soft, #eeebff) 45%, transparent);
 }
 
 .applications-window-card .desktop-application-symbol {
@@ -161,29 +131,7 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--app-muted, #77819c);
-  cursor: pointer;
-  opacity: 0;
   transition: opacity 120ms ease;
-}
-
-.applications-window-card-wrap:hover .applications-window-pin,
-.applications-window-pin:focus-visible,
-.applications-window-pin[aria-pressed='true'] {
-  opacity: 1;
-}
-
-.applications-window-pin:hover {
-  background: color-mix(in srgb, var(--app-primary-soft, #eeebff) 70%, transparent);
-  color: var(--app-primary, #654bff);
 }
 
 .applications-window-results {
@@ -199,16 +147,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: var(--system-control-radius, 10px);
-  background: transparent;
-  cursor: pointer;
   text-align: left;
-}
-
-.applications-window-result.is-active {
-  background: var(--app-primary-soft, #eae6ff);
 }
 
 .applications-window-result-title {
@@ -229,10 +168,4 @@
   margin: 8px 0;
   font-size: 12px;
   color: var(--app-muted, #77819c);
-}
-
-@media (hover: none) {
-  .applications-window-pin {
-    opacity: 1;
-  }
 }

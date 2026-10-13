@@ -5,7 +5,7 @@ import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
 vi.mock('../../shared/systemAppearance/preferences', () => ({ useDesktopStyle: () => appearance }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
@@ -50,9 +50,8 @@ it('collapses unassigned history independently and opens a scoped search dialog'
   fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
   const dialog = await screen.findByRole('dialog', { name: '搜索会话' });
-  expect(
-    (within(dialog).getByRole('combobox', { name: '搜索范围' }) as HTMLSelectElement).value
-  ).toBe('sessions');
+  expect(within(dialog).getByRole('combobox', { name: '搜索工作空间内容' }).getAttribute('placeholder')).toBe('搜索会话');
+  expect(within(dialog).queryByRole('combobox', { name: '搜索范围' })).toBeNull();
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
 it.each(['ios', 'android'])(

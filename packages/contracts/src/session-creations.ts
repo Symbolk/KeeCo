@@ -41,6 +41,26 @@ export interface SessionCreationView {
     skillBindings?: { id: string; revisionId: string }[];
     references?: { title: string; content: string }[];
     dependencies: string[];
+    testProgress?: {
+      exampleIndex: number;
+      total: number;
+      completed: number;
+      phase: 'executing' | 'evaluating' | 'completed';
+      detail?: string;
+      startedAt: string;
+      updatedAt: string;
+    };
+    benchmark?: {
+      progress?: import('./evaluation.js').EvaluationProgressView;
+      evidence?: import('./evaluation.js').EvaluationEvidenceLink[];
+      name: string;
+      noSkillScore?: number;
+      developmentScore?: number;
+      finalScore?: number;
+      passed?: boolean;
+      evidenceIds: string[];
+      limitations: string[];
+    };
     tests: {
       input: string;
       expectation: string;

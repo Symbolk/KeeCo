@@ -1,3 +1,17 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { FloatingControls } from '@keeco/components/advanced/FloatingControls';
+import { ProCard } from '@keeco/components/advanced/ProControls';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
+import type {
+  AgentPluginView,
+  AuthorizedModelAuthoringView,
+  SandboxPackageManifest,
+  TenantSkillView
+} from '@keeco/shared/api';
+import { PluginConfigSection } from '@keeco/shared/authoring/agentWorkflow/components/PluginConfigSection';
+import { buildOciInjectionReceivers } from '@keeco/shared/authoring/agentWorkflow/model/ociInjectionContractPresentation';
+import { ociRuntimeInjectionIssues } from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
 import {
   Alert,
   App,
@@ -12,8 +26,8 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
-import { ProCard } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
   CheckCircle2,
   Copy,
@@ -24,17 +38,6 @@ import {
   TerminalSquare
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
-import type {
-  AuthorizedModelAuthoringView,
-  AgentPluginView,
-  SandboxPackageManifest,
-  TenantSkillView
-} from '@tlaic/shared/api';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
-import { ociRuntimeInjectionIssues } from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
-import { buildOciInjectionReceivers } from '@tlaic/shared/authoring/agentWorkflow/model/ociInjectionContractPresentation';
-import { PluginConfigSection } from '@tlaic/shared/authoring/agentWorkflow/components/PluginConfigSection';
 
 const { Text } = Typography;
 
@@ -122,7 +125,7 @@ export function OciInjectionContractWorkspace({
   onPreview
 }: OciInjectionContractWorkspaceProps) {
   const { message } = App.useApp();
-  const fileEditorWidth = useResponsiveModalWidth('60vw');
+
   const parentForm = Form.useFormInstance();
   const [fileForm] = Form.useForm<ContractFileValues>();
   const [fileEditor, setFileEditor] = useState<{ index?: number }>();
@@ -162,8 +165,8 @@ export function OciInjectionContractWorkspace({
 
   async function copyPreview() {
     if (!previewText) return;
-    await navigator.clipboard.writeText(previewText);
-    void message.success('脱敏预览已复制');
+    if (await copyTextToClipboard(previewText)) void message.success('脱敏预览已复制');
+    else void message.error('复制失败，请手动选择后复制');
   }
 
   function openFileEditor(index?: number) {
@@ -314,8 +317,8 @@ export function OciInjectionContractWorkspace({
                   (target) => `file:${target.targetPath}` === receiver.id
                 );
                 return (
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     key={receiver.id}
                     className={
                       receiver.id === activeReceiver?.id
@@ -342,7 +345,7 @@ export function OciInjectionContractWorkspace({
                       <small>{receiver.mappings.length} 个映射</small>
                     </span>
                     <CheckCircle2 size={16} className="oci-contract-receiver-check" />
-                  </button>
+                  </ControlButton>
                 );
               })}
             </div>
@@ -419,13 +422,15 @@ export function OciInjectionContractWorkspace({
               />
             </div>
             <div className="oci-contract-code-preview">
-              <Button
-                type="text"
-                size="small"
-                aria-label="复制脱敏预览"
-                icon={<Copy size={15} />}
-                onClick={() => void copyPreview()}
-              />
+              <FloatingControls label="预览操作" placement="top-end" surface={false}>
+                <Button
+                  type="text"
+                  size="small"
+                  aria-label="复制脱敏预览"
+                  icon={<Copy size={15} />}
+                  onClick={() => void copyPreview()}
+                />
+              </FloatingControls>
               <pre>{previewText}</pre>
             </div>
             <div className="oci-contract-schema-status">
@@ -459,7 +464,7 @@ export function OciInjectionContractWorkspace({
       ) : null}
       <Modal
         title={fileEditor?.index === undefined ? '添加配置文件' : '编辑配置文件'}
-        width={fileEditorWidth}
+        overlaySize="standard"
         open={Boolean(fileEditor)}
         onCancel={closeFileEditor}
         onOk={() => void saveContractFile()}
@@ -469,9 +474,9 @@ export function OciInjectionContractWorkspace({
           <Space style={{ width: '100%', justifyContent: 'space-between' }}>
             <span>
               {fileEditor?.index !== undefined ? (
-                <Button danger onClick={removeContractFile}>
+                <ConfirmActionButton onConfirm={removeContractFile}>
                   删除配置文件
-                </Button>
+                </ConfirmActionButton>
               ) : null}
             </span>
             <Space>

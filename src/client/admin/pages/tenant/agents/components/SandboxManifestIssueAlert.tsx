@@ -1,9 +1,9 @@
-import { Alert, Button, Flex, Typography } from 'antd';
-import type { SandboxRuntimePackageDraftIssue } from '@tlaic/shared/api';
+import { Alert, Button, Flex, Typography } from '@keeco/components/basic';
+import type { SandboxRuntimePackageDraftIssue } from '@keeco/shared/api';
 import {
   resolveManifestPointer,
   type SandboxManifestTabKey
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestPointers';
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestPointers';
 
 const { Text } = Typography;
 

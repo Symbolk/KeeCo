@@ -6,8 +6,8 @@ const api = vi.hoisted(() => ({
   query: vi.fn(),
   user: { id: 'owner', tenantId: 'personal', roles: [] }
 }));
-vi.mock('@tlaic/shared/api', () => ({ apiCommand: api.query }));
-vi.mock('@tlaic/shared/auth', () => ({ useAuth: () => ({ user: api.user }) }));
+vi.mock('@keeco/shared/api', () => ({ apiCommand: api.query }));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: api.user }) }));
 const first = {
   id: '01a12573-73a9-759e-8dfd-1510ea567fd3',
   kind: 'session',

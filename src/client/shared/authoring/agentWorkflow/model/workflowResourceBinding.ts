@@ -1,11 +1,11 @@
-import type { AgentPluginView } from '@tlaic/shared/api';
-import { parseValueSchema } from '@tlaic/shared/agent-lifecycle';
+import type { AgentPluginView } from '@keeco/shared/api';
+import { parseValueSchema } from '@keeco/shared/agent-lifecycle';
 import type {
   WorkflowSpec,
   ConditionBranch,
   Expression,
   ValueSchema
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import { isStructuredJoinSourceKind, structuredJoinBranchNames } from './workflowPorts';
 
 export interface WorkflowModelBinding {

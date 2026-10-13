@@ -1,4 +1,5 @@
-import type { CollaborationRunActivityView } from '@tlaic/shared/api';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import type { CollaborationRunActivityView } from '@keeco/shared/api';
 import { presentCollaborationRunActivity } from './collaborationRunActivityItems';
 import { pluginLifecyclePresentation } from './pluginLifecyclePresentation';
 
@@ -37,11 +38,11 @@ export function PluginUsageDetails({ activities }: { activities: CollaborationRu
     <section className="agent-home-plugin-usages" aria-label="插件使用与清理">
       <h3>插件使用与清理</h3>
       {groups.map((group, index) => (
-        <details key={group.id} open={group.attention || undefined}>
-          <summary>
+        <Disclosure key={group.id} open={group.attention || undefined}>
+          <Disclosure.Summary>
             {group.title} · 使用 {index + 1} · {group.calls} 次调用
             {group.attention ? <strong> · 清理待确认</strong> : null}
-          </summary>
+          </Disclosure.Summary>
           <ol>
             {group.entries.map((activity) => {
               const lifecycle = pluginLifecyclePresentation(activity);
@@ -51,8 +52,10 @@ export function PluginUsageDetails({ activities }: { activities: CollaborationRu
                   <strong>{presentation.title}</strong>
                   <p>{presentation.detail}</p>
                   {lifecycle ? (
-                    <details>
-                      <summary>生命周期记录（{lifecycle.milestones.length}）</summary>
+                    <Disclosure>
+                      <Disclosure.Summary>
+                        生命周期记录（{lifecycle.milestones.length}）
+                      </Disclosure.Summary>
                       <ol>
                         {lifecycle.milestones.map((milestone) => (
                           <li key={milestone.revision}>
@@ -65,13 +68,13 @@ export function PluginUsageDetails({ activities }: { activities: CollaborationRu
                           </li>
                         ))}
                       </ol>
-                    </details>
+                    </Disclosure>
                   ) : null}
                 </li>
               );
             })}
           </ol>
-        </details>
+        </Disclosure>
       ))}
     </section>
   );

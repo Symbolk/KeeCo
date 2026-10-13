@@ -18,9 +18,6 @@
   container: app-content / inline-size;
   contain: layout;
 }
-.agent-document-conversation .agent-home-main {
-  position: relative;
-}
 .agent-document-workspace[data-document-layout='split'] > .office-preview-dock {
   grid-column: 1;
   grid-row: 1;
@@ -38,4 +35,9 @@
 .agent-document-workspace[data-document-layout='stacked'] > .agent-document-conversation {
   grid-column: 1;
   grid-row: 2;
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-document-conversation .agent-home-main {
+  position: relative;
 }

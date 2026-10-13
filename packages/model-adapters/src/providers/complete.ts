@@ -11,6 +11,7 @@ import type {
 import { asRecord, mergeUsage, usageFromUnknown } from './parse.js';
 import { compileProviderRequest } from './request-input.js';
 import { ModelCallBudgetError, validateModelCallBudget } from '@keeco/agent-protocol';
+import { applyProviderRequestCompatibility } from './compatibility.js';
 
 export async function completeProviderTurn(input: {
   protocol: string;
@@ -53,7 +54,12 @@ export async function completeProviderTurn(input: {
       };
     else throw new ModelCallBudgetError('model_call_budget_protocol_unsupported');
   }
+  wire.body = applyProviderRequestCompatibility(
+    { ...input.options, protocol: input.protocol },
+    wire.body
+  );
   const posted = await postProvider({
+    inference: true,
     url: wire.url,
     headers: wire.headers,
     body: wire.body,

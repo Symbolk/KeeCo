@@ -1,3 +1,4 @@
+import { evidenceLink } from '@keeco/evaluation';
 import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { newEntityId } from '@keeco/ids';
 import { OptimizationRegistry } from './registry.js';
@@ -17,11 +18,54 @@ import {
   type OptimizationTrial
 } from './types.js';
 
+const publicEvidence = (e: OptimizationEvidence) => {
+  const { benchmark: _native, ...rest } = e;
+  return rest;
+};
 /** Private snapshots and hidden cases never cross the model/UI projection. */
+export function optimizationBenchmarkReceipts(job: OptimizationJob) {
+  if (job.benchmarkReceipts) return job.benchmarkReceipts;
+  return [
+    { label: '开发评价 · 无 Skill 对照', evidence: job.noSkillEvidence?.benchmark },
+    { label: '开发评价 · 原版本', evidence: job.baselineEvidence?.benchmark },
+    ...job.candidates.map((c, i) => ({
+      label: `开发评价 · 候选版本 ${i + 1}`,
+      evidence: c.development?.benchmark
+    })),
+    { label: '最终验证 · 原版本', evidence: job.final?.baseline.benchmark },
+    { label: '最终验证 · 候选版本', evidence: job.final?.candidate.benchmark }
+  ].flatMap((r) => (r.evidence ? [{ label: r.label, evidence: r.evidence }] : []));
+}
 export function optimizationView(job: OptimizationJob) {
-  const { suite, baseline, activeStep: _step, ...safe } = job;
+  const { suite, baseline, activeStep: _step, benchmarkReceipts: _receipts, ...safe } = job;
   return {
     ...safe,
+    ...(job.baselineEvidence ? { baselineEvidence: publicEvidence(job.baselineEvidence) } : {}),
+    ...(job.noSkillEvidence ? { noSkillEvidence: publicEvidence(job.noSkillEvidence) } : {}),
+    candidates: job.candidates.map((c) => ({
+      ...c,
+      ...(c.development ? { development: publicEvidence(c.development) } : {})
+    })),
+    ...(job.final
+      ? {
+          final: {
+            ...job.final,
+            baseline: publicEvidence(job.final.baseline),
+            candidate: publicEvidence(job.final.candidate)
+          }
+        }
+      : {}),
+    ...(suite?.benchmark
+      ? {
+          benchmarkEvidence: optimizationBenchmarkReceipts(job).map((r) =>
+            evidenceLink(
+              r.evidence,
+              r.label,
+              `/api/v1/sessions/${job.sessionId}/optimizations/${job.id}`
+            )
+          )
+        }
+      : {}),
     pin: {
       plugin: job.pin.plugin,
       version: job.pin.version,
@@ -44,8 +88,21 @@ export function optimizationView(job: OptimizationJob) {
           suite: {
             id: suite.id,
             digest: suite.digest,
-            developmentCount: suite.development.length,
-            holdoutCount: suite.holdout.length,
+            developmentCount:
+              suite.benchmark?.tasks.filter((t) => t.purpose === 'development').length ??
+              suite.development.length,
+            holdoutCount:
+              suite.benchmark?.tasks.filter((t) => t.purpose === 'final').length ??
+              suite.holdout.length,
+            ...(suite.benchmark
+              ? {
+                  benchmark: {
+                    name: suite.benchmark.name,
+                    budget: suite.benchmark.budget,
+                    limitations: suite.benchmark.limitations
+                  }
+                }
+              : {}),
             repeats: suite.repeats
           }
         }
@@ -55,7 +112,13 @@ export function optimizationView(job: OptimizationJob) {
 export function optimizationModelView(job: OptimizationJob) {
   const view = optimizationView(job);
   // Final hidden outcomes are human-only. They cannot steer another proposal.
-  const { final: _final, executions: _executions, ...safe } = view;
+  const {
+    final: _final,
+    executions: _executions,
+    benchmarkProgress: _progress,
+    benchmarkEvidence: _evidence,
+    ...safe
+  } = view;
   return safe;
 }
 const message = (error: unknown) => {
@@ -178,7 +241,7 @@ export class OptimizationService {
       const budget = budgetSchema.parse(input.budget);
       const baseline = await this.ports.capture(actor, job.kind, input.targetId);
       const suite = await this.ports.suite(actor, job.kind, input.targetId, input.suiteId);
-      if (suite.development.length < 1 || suite.holdout.length < 1)
+      if (!suite.benchmark && (suite.development.length < 1 || suite.holdout.length < 1))
         throw new OptimizationError('optimization_suite_incomplete');
       if (
         new Set([...suite.development, ...suite.holdout].map((c) => c.id)).size !==
@@ -250,7 +313,8 @@ export class OptimizationService {
       const call = async (
         instructions: string[],
         prompt: string,
-        responseFormat?: 'json_object'
+        responseFormat?: 'json_object',
+        callSignal: AbortSignal = combined
       ) => {
         await alive();
         // The trusted host reserves the pinned joint input/completion context capacity.
@@ -276,7 +340,7 @@ export class OptimizationService {
             baseline,
             instructions,
             prompt,
-            signal: combined,
+            signal: callSignal,
             auditId: operationId,
             ...(responseFormat ? { responseFormat } : {})
           });
@@ -318,6 +382,78 @@ export class OptimizationService {
         candidateDigest: string,
         partition: 'development' | 'holdout'
       ): Promise<OptimizationEvidence> => {
+        if (suite.benchmark) {
+          if (job.kind !== 'skill' || !this.ports.evaluation)
+            throw new OptimizationError('optimization_benchmark_unavailable');
+          const plan = suite.benchmark;
+          const role = !instruction
+            ? 'no-skill'
+            : candidateDigest === digest(baseline.instruction)
+              ? 'baseline'
+              : 'candidate';
+          const native = await this.ports.evaluation.evaluate({
+            role,
+            onProgress: async (progress) => {
+              job.benchmarkProgress = progress;
+              await save();
+            },
+            actor,
+            parentId: job.id,
+            lineageId: baseline.entityId,
+            plan,
+            candidate: {
+              ...(instruction ? {} : { mode: 'no-skill' as const }),
+              digest: candidateDigest,
+              instruction,
+              snapshotDigest: digest({ snapshot: baseline.snapshot, instruction })
+            },
+            purpose: partition === 'holdout' ? 'final' : 'development',
+            signal: combined,
+            ...(partition === 'holdout'
+              ? {
+                  finalCandidates: [
+                    digest(baseline.instruction),
+                    job.candidates.find((c) => c.id === job.bestId)!.digest
+                  ]
+                }
+              : {}),
+            authorize: alive,
+            call: (instructions, prompt, signal) => call(instructions, prompt, undefined, signal)
+          });
+          this.ports.evaluation.verifyEvidence(
+            plan,
+            {
+              digest: candidateDigest,
+              instruction,
+              snapshotDigest: digest({ snapshot: baseline.snapshot, instruction })
+            },
+            native
+          );
+          const label = `${partition === 'holdout' ? '最终验证' : '开发评价'} · ${role === 'no-skill' ? '无 Skill 对照' : role === 'baseline' ? '原版本' : '候选版本'}`;
+          (job.benchmarkReceipts ??= []).push({ label, evidence: native });
+          await save();
+          return {
+            id: newEntityId(),
+            candidateDigest,
+            suiteDigest: suite.digest,
+            environmentDigest: native.environmentDigest,
+            partition,
+            trials: native.trials.map((t) => ({
+              id: t.id,
+              caseId: t.taskKey,
+              repeat: t.repeat,
+              passed: t.passed,
+              failedChecks: [],
+              outputDigest: t.artifacts[0]!.digest,
+              totalTokens: t.totalTokens,
+              latencyMs: t.latencyMs,
+              modelFingerprint: t.modelFingerprint
+            })),
+            score: native.score,
+            criticalFailures: native.passed ? 0 : native.trials.filter((t) => !t.passed).length,
+            benchmark: native
+          };
+        }
         const cases = suite[partition];
         const trials: OptimizationTrial[] = [];
         for (const item of cases)
@@ -375,6 +511,10 @@ export class OptimizationService {
         };
       };
       try {
+        if (suite.benchmark) {
+          job.noSkillEvidence = await evaluate('', digest({ mode: 'no-skill' }), 'development');
+          await save();
+        }
         job.baselineEvidence = await evaluate(
           baseline.instruction,
           digest(baseline.instruction),
@@ -396,8 +536,28 @@ export class OptimizationService {
             failures: (best?.development ?? job.baselineEvidence).trials
               .filter((t) => !t.passed)
               .map((t) => t.caseId),
+            ...((best?.development ?? job.baselineEvidence).benchmark
+              ? {
+                  benchmarkFeedback: this.ports.evaluation!.developmentFeedback(
+                    (best?.development ?? job.baselineEvidence).benchmark!
+                  )
+                }
+              : {}),
             iteration
           };
+          if (suite.benchmark) {
+            const now = new Date().toISOString();
+            job.benchmarkProgress = {
+              phase: 'proposing',
+              purpose: 'development',
+              role: 'candidate',
+              completed: 0,
+              total: 0,
+              startedAt: now,
+              updatedAt: now
+            };
+            await save();
+          }
           const proposal = await strategy.propose(
             observation,
             async (system, data) => (await call([system], data, 'json_object')).content
@@ -447,7 +607,7 @@ export class OptimizationService {
         }
         // Exactly one holdout gate, after candidate selection has finished. No
         // final cases, outputs or failures are ever fed into the proposer.
-        await this.store.claimHoldout(job);
+        if (!suite.benchmark) await this.store.claimHoldout(job);
         const finalBaseline = await evaluate(
           baseline.instruction,
           digest(baseline.instruction),
@@ -458,7 +618,9 @@ export class OptimizationService {
         // Candidate selection is adaptive on development cases. Only the fresh
         // holdout can support this one-sided 95% bound for paired case gains.
         // Repeats are averaged within a case, never treated as independent samples.
-        const weights = suite.holdout.map((c) => c.weight);
+        const weights = suite.benchmark
+          ? suite.benchmark.tasks.filter((t) => t.purpose === 'final').map(() => 1)
+          : suite.holdout.map((c) => c.weight);
         const gainLowerBound =
           finalCandidate.score -
           finalBaseline.score -
@@ -473,7 +635,9 @@ export class OptimizationService {
           finalBaseline.environmentDigest !== job.baselineEvidence.environmentDigest
             ? ['model_drift']
             : []),
-          ...(suite.development.length < 8 || suite.holdout.length < 8
+          ...((suite.benchmark
+            ? suite.benchmark.tasks.filter((t) => t.purpose === 'development').length
+            : suite.development.length) < 8 || weights.length < 8
             ? ['insufficient_independent_cases']
             : [])
         ];
@@ -516,6 +680,19 @@ export class OptimizationService {
         clearInterval(poll);
         this.active.delete(id);
         job.finishedAt = new Date().toISOString();
+        if (
+          job.benchmarkProgress &&
+          !['completed', 'failed', 'cancelled'].includes(job.benchmarkProgress.phase)
+        ) {
+          job.benchmarkProgress = {
+            ...job.benchmarkProgress,
+            stoppedAtPhase: job.benchmarkProgress.phase,
+            phase: job.state === 'cancelled' ? 'cancelled' : job.failure ? 'failed' : 'completed',
+            ...(job.failure ? { errorCode: job.failure } : {}),
+            finishedAt: job.finishedAt,
+            updatedAt: job.finishedAt
+          };
+        }
         await save();
         if (job.cancelRequested && job.state !== 'cancelled') {
           job.state = 'cancelled';

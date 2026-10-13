@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MatterGoalBindingView, MatterRunContextRequest, MatterView } from '@tlaic/shared/api';
+import type { MatterGoalBindingView, MatterRunContextRequest, MatterView } from '@keeco/shared/api';
 import {
   isCurrentMatterSelection,
   matterEntrySelection,

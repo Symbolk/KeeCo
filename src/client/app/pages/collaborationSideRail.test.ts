@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaboratorView } from '@tlaic/shared/api';
+import type { CollaboratorView } from '@keeco/shared/api';
 import { listVisibleCollaborators } from './collaborationSideRail';
 
 function member(

@@ -5,7 +5,7 @@ import { DocumentNavigationGuard } from './DocumentNavigationGuard';
 
 afterEach(cleanup);
 
-function setup(canLeave: () => boolean, flush: () => Promise<void>) {
+function setup(canLeave: () => boolean | Promise<boolean>, flush: () => Promise<void>) {
   const router = createMemoryRouter(
     [
       {
@@ -64,5 +64,18 @@ it('keeps the document open if saving review notes fails', async () => {
       [...router.state.blockers.values()].every((blocker) => blocker.state === 'unblocked')
     ).toBe(true)
   );
+  expect(router.state.location.pathname).toBe('/document');
+});
+
+it('waits for asynchronous confirmation before allowing navigation', async () => {
+  let resolve!: (value: boolean) => void;
+  const flush = vi.fn(async () => {});
+  const router = setup(() => new Promise<boolean>(done => { resolve = done; }), flush);
+  fireEvent.click(screen.getByText('离开'));
+  await waitFor(() => expect(resolve).toBeTypeOf('function'));
+  expect(router.state.location.pathname).toBe('/document');
+  expect(flush).not.toHaveBeenCalled();
+  resolve(false);
+  await waitFor(() => expect([...router.state.blockers.values()].every(b => b.state === 'unblocked')).toBe(true));
   expect(router.state.location.pathname).toBe('/document');
 });

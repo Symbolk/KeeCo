@@ -12,21 +12,6 @@
   gap: 16px;
 }
 
-.admin-ui-page-heading h2.ant-typography,
-.admin-ui-page-heading h3.ant-typography {
-  margin: 0 0 6px;
-  color: var(--admin-ui-heading);
-  font-size: var(--tlaic-page-title-size, 24px);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.025em;
-}
-
-.admin-ui-page-heading .ant-typography-secondary {
-  color: var(--admin-ui-muted);
-  font-size: 14px;
-}
-
 .admin-ui-heading-meta {
   display: inline-flex;
   flex-wrap: wrap;
@@ -38,27 +23,12 @@
   font-weight: 700;
 }
 
-.admin-ui-card.panel,
 .tenant-instances-page > .panel,
-.tenant-observability-page .panel,
-.tenant-observability-page .metric-card {
+.tenant-observability-page .panel {
   background: transparent;
   box-shadow: none;
   border: 0;
   border-radius: 0;
-}
-
-.admin-ui-card > .ant-card-head,
-.tenant-instances-page > .panel > .ant-card-head,
-.tenant-observability-page .panel > .ant-card-head {
-  min-height: 52px;
-  border-bottom-color: var(--admin-color-split, #edf2fa);
-}
-
-.admin-ui-card > .ant-card-head .ant-card-head-title,
-.tenant-instances-page > .panel > .ant-card-head .ant-card-head-title {
-  color: var(--admin-ui-heading);
-  font-weight: 600;
 }
 
 .admin-ui-kpi-grid {
@@ -74,47 +44,6 @@
   gap: 10px;
 }
 
-.admin-ui-card.ant-card {
-  min-width: 0;
-  background: transparent;
-  box-shadow: none;
-  border: 0;
-  border-radius: 0;
-}
-
-.admin-ui-card > .ant-card-head {
-  min-width: 0;
-}
-
-.admin-ui-card > .ant-card-body {
-  min-width: 0;
-}
-
-.admin-ui-metric-grid .admin-ui-card.ant-card {
-  box-shadow: none;
-  border: 0;
-  border-radius: 0;
-}
-
-.admin-ui-metric-grid .admin-ui-card > .ant-card-body {
-  display: grid;
-  align-content: center;
-  min-height: 82px;
-  gap: 5px;
-  padding: 12px 14px;
-}
-
-.admin-ui-metric-grid .ant-typography {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--admin-color-text-secondary, #617091);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .admin-ui-metric-value {
   min-width: 0;
   overflow: hidden;
@@ -126,28 +55,11 @@
   white-space: nowrap;
 }
 
-.admin-ui-metric-grid .ant-tag {
-  width: fit-content;
-  max-width: 100%;
-  margin-inline-end: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-}
-
 .admin-ui-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   align-items: stretch;
   gap: 12px;
-}
-
-.admin-ui-card-grid .admin-ui-card > .ant-card-head {
-  min-height: 46px;
-}
-
-.admin-ui-card-grid .admin-ui-card > .ant-card-body {
-  padding: 14px 16px;
 }
 
 .admin-ui-split-grid {
@@ -159,8 +71,6 @@
 
 .admin-ui-split-grid > .admin-ui-card {
   min-width: 0;
-  border: 0;
-  border-radius: 0;
 }
 
 .admin-ui-list-stack {

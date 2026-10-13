@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRef } from 'react';
-import { createDockerPackageManifest } from '@tlaic/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
+import { createDockerPackageManifest } from '@keeco/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
 import {
   OciRuntimeDefinitionEditor,
   type OciRuntimeDefinitionEditorHandle

@@ -1,10 +1,11 @@
-import { Button } from 'antd';
+import { Button } from '@keeco/components/basic';
 import { Bot } from 'lucide-react';
-import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAgentCatalog } from '@tlaic/shared/hooks';
-import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
-import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/domain';
+import { useAgentCatalog } from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { formatFullDateTime, resolveAgentEffectiveProfile } from '@keeco/shared/domain';
 import { useSignedIn, GuestAccessEmpty } from '../guestAccess';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import { marketAgentEditorHref } from './marketRoutes';

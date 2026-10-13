@@ -1,13 +1,13 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useLayoutEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PanelLeftClose } from 'lucide-react';
-import { ConfigProvider } from 'antd';
-import { ContentState } from '@tlaic/shared/ui';
-import { beginActiveTenantScope, clearTenantScopedCache } from '@tlaic/shared/api';
-import { LOGIN_CONTINUE_PATH, useAuth } from '@tlaic/shared/auth';
+import { ContentState } from '@keeco/components/basic';
+import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
+import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
 import { defaultApplicationForScope, resolveManagementRoute } from '../../shared/menu/resolve';
 import { menuApplicationById } from '../../shared/menu/registry';
 import { isPageAccessible, visiblePages } from '../../shared/menu/visibility';
@@ -18,7 +18,7 @@ import type {
   ManagementScope
 } from '../../shared/menu/types';
 import { useAdminRouteQuery } from '../../admin/routing';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { ApplicationGlyph } from './applications';
 import './ManagementAppShell.css';
@@ -79,19 +79,13 @@ export default function ManagementAppShell({
   const previewRestricted =
     catalogPreview &&
     (!application || !activePage || !isPageAccessible(activePage, application, accessContext));
-  const content = (
-    <ConfigProvider
-      button={{ color: 'default', variant: scope === 'personal' ? 'text' : 'outlined' }}
-    >
-      {previewRestricted ? (
-        <ContentState
-          title={activePage?.label ?? '应用菜单'}
-          description="当前账号没有此页面的业务访问权限。"
-        />
-      ) : (
-        <Outlet />
-      )}
-    </ConfigProvider>
+  const content = previewRestricted ? (
+    <ContentState
+      title={activePage?.label ?? '应用菜单'}
+      description="当前账号没有此页面的业务访问权限。"
+    />
+  ) : (
+    <Outlet />
   );
 
   // 只有前台窗口允许绑定全局租户作用域：桌面宿主同时挂多个窗口时，后台
@@ -111,19 +105,19 @@ export default function ManagementAppShell({
   }
 
   const menuOpen = (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className="management-shell-more"
       onClick={() => navigate('/applications')}
       title={applicationCatalog.applications.name}
     >
       <applicationCatalog.applications.icon size={16} aria-hidden="true" />
       {!collapsed && <span>{applicationCatalog.applications.name}</span>}
-    </button>
+    </ControlButton>
   );
   const collapseToggle = (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className="management-shell-collapse"
       onClick={() => setCollapsed((value) => !value)}
       aria-expanded={!collapsed}
@@ -131,7 +125,7 @@ export default function ManagementAppShell({
     >
       <PanelLeftClose size={16} aria-hidden="true" />
       {!collapsed && <span>收起侧栏</span>}
-    </button>
+    </ControlButton>
   );
   const shellFoot = !windowContext?.embedded && (
     <div className="management-shell-foot">
@@ -169,14 +163,14 @@ export default function ManagementAppShell({
       {windowContext?.embedded && !mobile && (
         <WindowToolbar className="management-window-toolbar">
           <>
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
               aria-expanded={!collapsed}
               onClick={() => setCollapsed((value) => !value)}
             >
               <PanelLeftClose size={16} aria-hidden="true" />
-            </button>
+            </ControlButton>
           </>
         </WindowToolbar>
       )}

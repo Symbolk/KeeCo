@@ -1,6 +1,5 @@
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import type { ResolvedThemeMode } from '../theme';
-import { useResponsiveModalWidth } from '../ui/responsiveOverlay';
 import { LoginPage } from './LoginPage';
 
 export function LoginDialog({
@@ -12,13 +11,14 @@ export function LoginDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const modalWidth = useResponsiveModalWidth();
   return (
     <Modal
       open={open}
+      title="登录"
+      headerHidden
       footer={null}
       centered
-      width={modalWidth}
+      overlaySize="compact"
       destroyOnHidden
       className="tm-login-dialog"
       rootClassName="tm-login-dialog"

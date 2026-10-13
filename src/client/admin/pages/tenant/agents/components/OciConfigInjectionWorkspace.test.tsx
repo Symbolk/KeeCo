@@ -2,12 +2,12 @@ import { App } from 'antd';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentLifecycleApi } from '@tlaic/shared/api';
+import { agentLifecycleApi } from '@keeco/shared/api';
 import {
   createDockerAgentSpec,
   createDockerPackageManifest
-} from '@tlaic/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
-import { applyOciConfigInjection } from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+} from '@keeco/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
+import { applyOciConfigInjection } from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 import { OciConfigInjectionWorkspace } from './OciConfigInjectionWorkspace';
 
 const monacoHarness = vi.hoisted(() => {
@@ -30,7 +30,7 @@ const monacoHarness = vi.hoisted(() => {
   return { editor, state };
 });
 
-vi.mock('@monaco-editor/react', () => ({
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({
   default: ({
     value,
     onChange,
@@ -51,11 +51,11 @@ vi.mock('monaco-yaml', () => ({ configureMonacoYaml: vi.fn() }));
 vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({ default: class {} }));
 vi.mock('monaco-yaml/yaml.worker?worker', () => ({ default: class {} }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgents: () => ({ data: [], isLoading: false })
 }));
 
-vi.mock('@tlaic/shared/authoring/agentWorkflow/components/PluginConfigSection', () => ({
+vi.mock('@keeco/shared/authoring/agentWorkflow/components/PluginConfigSection', () => ({
   PluginConfigSection: ({
     renderVariableRows
   }: {
@@ -398,11 +398,11 @@ describe('OciConfigInjectionWorkspace', () => {
     expect(within(dialog).getByRole('button', { name: '预览' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '退出全屏' })).toBeTruthy();
     const variableShelf = within(dialog).getByLabelText('可插入变量');
-    const editorMain = dialog.querySelector('.oci-config-immersive-main');
-    const editorHeader = dialog.querySelector('.oci-config-immersive-bar');
+    const editorMain = dialog.querySelector('.keeco-editor-workspace-main');
+    const editorHeader = dialog.querySelector('.keeco-editor-workspace-toolbar');
     expect(editorHeader?.parentElement).toBe(editorMain);
     expect(variableShelf.parentElement).toBe(editorMain?.parentElement);
-    expect(variableShelf.classList.contains('oci-config-immersive-shelf')).toBe(true);
+    expect(variableShelf.classList.contains('keeco-editor-workspace-sidebar')).toBe(true);
     expect(variableShelf.classList.contains('oci-config-injection-shelf')).toBe(false);
     expect(
       within(dialog).getAllByRole('columnheader', { name: '变量定义' }).length

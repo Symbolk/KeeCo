@@ -1,8 +1,9 @@
+import { ActionSurface } from '@keeco/components/basic';
 /**
  * 左面板：部署服务平铺列表（node/redis/postgres/go 服务），带健康状态点。
  * 另导出服务元数据类型（ServiceMeta，后端 /ops/service-monitor 按选中服务动态返回）。
  */
-import { Empty, Tag, Tooltip } from 'antd';
+import { Empty, Tag, Tooltip } from '@keeco/components/basic';
 import { usePromInstant } from './usePromInstant';
 import { serviceUpQuery } from './ServiceCharts';
 
@@ -114,10 +115,11 @@ export function ServiceListPanel({
           const up = usePromInstant(upQuery, 10_000);
           const healthy = up.value !== null && up.value > 0;
           return (
-            <div
+            <ActionSurface
               key={service.name}
-              className={`instances-left-item${selected ? ' instances-left-item-selected' : ''}`}
-              onClick={() => onSelect(service)}
+              className="instances-left-item"
+              selected={selected}
+              onActivate={() => onSelect(service)}
             >
               <span
                 className="instances-left-item-dot"
@@ -138,7 +140,7 @@ export function ServiceListPanel({
                   {up.value === null ? '状态未知' : healthy ? '运行中' : '异常'}
                 </div>
               </div>
-            </div>
+            </ActionSurface>
           );
         })}
       </div>

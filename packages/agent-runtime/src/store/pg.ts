@@ -14,6 +14,7 @@ import { nativeWorkingInputAdoption } from '../task-working-state.js';
 import { legacyToolEvidence, nativeToolEvidence, type RunToolEvidence } from '../tool-evidence.js';
 import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
+import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { revalidateSessionRun } from './session-authorization.js';
@@ -918,6 +919,16 @@ export class PgRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'budget' };
       const { patch, now } = input;
       const nextState = patch.driverState !== undefined ? patch.driverState : current.driverState;
+      if (patch.status && isTerminalRun(patch.status)) {
+        await client.query(
+          "UPDATE agent_calls SET status='canceled', updated_at=$2 WHERE run_id=$1 AND status='intended'",
+          [current.id, now]
+        );
+        await client.query(
+          "UPDATE agent_outbox SET claimed=true, claimed_by='run-settled', claimed_at=$2 WHERE run_id=$1 AND claimed=false",
+          [current.id, now]
+        );
+      }
       const calls: CallRecord[] = [];
       for (const intent of input.calls)
         calls.push(await this.insertCall(client, current, { ...intent, runId: current.id, now }));
@@ -1326,9 +1337,22 @@ export class PgRunStore implements RunStore {
         input
       );
       if (result.outcome === 'decided') {
+        const calls = await client.query<CallRow>('SELECT * FROM agent_calls WHERE run_id=$1', [
+          input.runId
+        ]);
         await client.query(
-          'UPDATE agent_calls SET approval = $2::jsonb, updated_at = $3 WHERE id = $1',
-          [input.callId, JSON.stringify(result.approval), input.now]
+          'UPDATE agent_calls SET approval = $2::jsonb, updated_at = $3, deadline_at = $4 WHERE id = $1',
+          [
+            input.callId,
+            JSON.stringify(result.approval),
+            input.now,
+            graphDeadlineAfterApproval(
+              toRun(row!),
+              toCall(callRow!),
+              input.now,
+              calls.rows.map(toCall)
+            )
+          ]
         );
         await this.emit(
           client,
@@ -1354,17 +1378,21 @@ export class PgRunStore implements RunStore {
     } | null;
   }): Promise<DispatchClaim | null> {
     return this.transaction(async (client) => {
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':run-dispatch-fair',0))"
+      );
       // Voided entries (rewound/canceled branch) are consumed and skipped so
       // they never strand later dispatchable work behind them.
       const skipped: string[] = [];
-      for (;;) {
+      for (let scanned = 0; scanned < 256; scanned++) {
         const claimed = await client.query<{ id: string; call_id: string; run_id: string }>(
           `SELECT o.id, o.call_id, o.run_id FROM agent_outbox o
            JOIN agent_runs r ON r.id = o.run_id
+           LEFT JOIN resource_run_dispatch_fairness fair ON fair.actor=COALESCE(r.binding#>>'{principal,subject,id}',r.input#>>'{principal,subject,id}',r.tenant_id)
            WHERE keeco_owns_execution(r.execution_scope) AND o.claimed = false AND NOT (o.id::text = ANY($1::text[]))
              ${this.compositionWhere('r.', 2)}
              ${this.bridgeExclusion('r.')}
-           ORDER BY o.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
+           ORDER BY fair.served_at NULLS FIRST, o.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
           [skipped, ...this.compositionParameters()]
         );
         const entry = claimed.rows[0];
@@ -1460,6 +1488,12 @@ export class PgRunStore implements RunStore {
           continue;
         }
         const target = selected ?? null;
+        await client.query(
+          `INSERT INTO resource_run_dispatch_fairness(actor,served_at)
+          SELECT COALESCE(binding#>>'{principal,subject,id}',input#>>'{principal,subject,id}',tenant_id),clock_timestamp()
+          FROM agent_runs WHERE id=$1 ON CONFLICT(actor) DO UPDATE SET served_at=excluded.served_at`,
+          [entry.run_id]
+        );
         const attemptId = newEntityId();
         const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
         const attempt = (
@@ -1520,6 +1554,7 @@ export class PgRunStore implements RunStore {
         };
         return { command, attempt: toAttempt(attempt), call, run } satisfies DispatchClaim;
       }
+      return null;
     });
   }
 

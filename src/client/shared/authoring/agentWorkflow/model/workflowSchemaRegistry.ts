@@ -2,7 +2,7 @@ import {
   parseWorkflowSpec,
   type WorkflowSpec,
   type NamedSchema
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import { isProtectedWorkflowSchemaName } from './agentDraftFactory';
 
 const SCHEMA_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;

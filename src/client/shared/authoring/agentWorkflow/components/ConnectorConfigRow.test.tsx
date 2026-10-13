@@ -6,10 +6,10 @@ import { ConnectorConfigRow } from './ConnectorConfigRow';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
 
 const accountId = '019a1234-1234-7123-8123-123456789abc';
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   apiCommand: vi.fn(),
   apiGet: async (url: string) =>
     url.endsWith('/connectors')
@@ -67,6 +67,7 @@ it('shows a revoked binding and removes only its reference from the draft', asyn
   expect(await screen.findByText('授权已失效，请重新选择')).toBeTruthy();
   expect(screen.getByText(/研究资料/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '移除连接器 http-request' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
   expect(JSON.parse(screen.getByTestId('draft').textContent!).connectorBindings).toBeUndefined();
   expect(JSON.parse(screen.getByTestId('draft').textContent!).metadata.name).toBe('Review');
 });

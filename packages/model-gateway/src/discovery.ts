@@ -102,6 +102,8 @@ export interface ProviderProbeOptions {
 export interface DiscoveredModel {
   readonly upstreamModelId: string;
   readonly ownedBy: string | null;
+  readonly contextLength?: number;
+  readonly maxOutputTokens?: number;
 }
 
 /**
@@ -137,7 +139,19 @@ export class ProviderProbe {
       const id = (entry as { id?: unknown }).id;
       if (typeof id !== 'string' || id.length === 0) continue;
       const ownedBy = (entry as { owned_by?: unknown }).owned_by;
-      models.push({ upstreamModelId: id, ownedBy: typeof ownedBy === 'string' ? ownedBy : null });
+      const metadata = entry as Record<string, unknown>;
+      const positiveCapacity = (value: unknown): value is number =>
+        typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+      models.push({
+        upstreamModelId: id,
+        ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
+        ...(positiveCapacity(metadata['context_length'])
+          ? { contextLength: metadata['context_length'] }
+          : {}),
+        ...(positiveCapacity(metadata['max_output_tokens'])
+          ? { maxOutputTokens: metadata['max_output_tokens'] }
+          : {})
+      });
     }
     return models;
   }

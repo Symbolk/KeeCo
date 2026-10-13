@@ -61,6 +61,26 @@ afterEach(() => {
 });
 
 describe('personal providers in the collaboration model picker', () => {
+  it('resolves a restored personal catalog selection without waiting for upstream discovery', async () => {
+    const { catalog, discovery, wrapper } = setup();
+    const { result } = renderHook(
+      () =>
+        useSelfExecutionModels({
+          includePersonalProviders: true,
+          scopeKey: 'account-owner',
+          selectedModelId: 'personal-a-model'
+        }),
+      { wrapper }
+    );
+    await waitFor(() =>
+      expect(
+        result.current.data?.find((model) => model.modelCatalogId === 'personal-a-model')
+          ?.displayName
+      ).toBe('personal-a-model')
+    );
+    expect(catalog).toHaveBeenCalledOnce();
+    expect(discovery).not.toHaveBeenCalled();
+  });
   it('discovers models for direct execution without loading standard assets or writing catalog entries', async () => {
     const { catalog, discovery, wrapper } = setup();
     // Discovery also works when the optional saved catalog cannot be loaded.

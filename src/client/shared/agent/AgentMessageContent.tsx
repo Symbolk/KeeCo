@@ -1,3 +1,5 @@
+import { CopyButton as SharedCopyButton } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   Children,
   isValidElement,
@@ -7,17 +9,8 @@ import {
   type ReactNode,
   type TableHTMLAttributes
 } from 'react';
-import {
-  Check,
-  Code2,
-  Copy,
-  ExternalLink,
-  ImageOff,
-  Maximize2,
-  Minimize2,
-  Workflow
-} from 'lucide-react';
-import { Modal } from 'antd';
+import { Code2, ExternalLink, ImageOff, Maximize2, Minimize2, Workflow } from 'lucide-react';
+import { Modal } from '@keeco/components/basic';
 import {
   messageAppearance,
   previewChrome,
@@ -116,49 +109,14 @@ function displayLanguage(language: string) {
   return languageLabels[language.toLowerCase()] ?? language.toUpperCase();
 }
 
-async function writeClipboard(value: string) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-    return;
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = value;
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.append(textarea);
-  textarea.select();
-  document.execCommand?.('copy');
-  textarea.remove();
-}
-
 function CopyButton({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const resetTimerRef = useRef<number | undefined>(undefined);
-
-  useEffect(
-    () => () => {
-      if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
-    },
-    []
-  );
-
   return (
-    <button
+    <SharedCopyButton
       className="agent-message-copy"
-      type="button"
-      aria-label={copied ? '已复制' : label}
-      title={copied ? '已复制' : label}
-      onClick={() => {
-        void writeClipboard(value).then(() => {
-          setCopied(true);
-          if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
-          resetTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
-        });
-      }}
-    >
-      {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-      <span>{copied ? '已复制' : '复制'}</span>
-    </button>
+      value={value}
+      aria-label={label}
+      title={label}
+    />
   );
 }
 
@@ -289,9 +247,9 @@ function DiagramBlock({ code, language }: { code: string; language: string }) {
     >
       <header>
         <span>{label}</span>
-        <button
+        <ControlButton
           className="agent-message-copy"
-          type="button"
+          htmlType="button"
           aria-pressed={fullscreen}
           aria-label={fullscreen ? '退出全屏' : '全屏'}
           title={fullscreen ? '退出全屏' : '全屏'}
@@ -299,11 +257,11 @@ function DiagramBlock({ code, language }: { code: string; language: string }) {
         >
           {fullscreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
           <span>{fullscreen ? '退出全屏' : '全屏'}</span>
-        </button>
+        </ControlButton>
         <CopyButton label="复制代码" value={code} />
-        <button
+        <ControlButton
           className="agent-message-copy"
-          type="button"
+          htmlType="button"
           aria-pressed={showSource}
           aria-label={showSource ? '查看图表' : '查看源码'}
           title={showSource ? '查看图表' : '查看源码'}
@@ -311,7 +269,7 @@ function DiagramBlock({ code, language }: { code: string; language: string }) {
         >
           {showSource ? <Workflow size={14} aria-hidden /> : <Code2 size={14} aria-hidden />}
           <span>{showSource ? '查看图表' : '查看源码'}</span>
-        </button>
+        </ControlButton>
       </header>
       {showSource ? (
         <CodeSourceLines code={code} language={language} />
@@ -751,8 +709,8 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
 
   return (
     <section className={`agent-message-visual agent-message-visual-${kind}`} aria-label={label}>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="agent-message-canvas-launcher"
         ref={launcherRef}
         onClick={() => setOpen(true)}
@@ -763,7 +721,7 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
         <span>{label}</span>
         <small>点击预览</small>
         <Maximize2 size={16} aria-hidden />
-      </button>
+      </ControlButton>
       {open ? (
         <Modal
           open={open}
@@ -772,8 +730,8 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
             setOpen(false);
           }}
           footer={null}
-          width="min(1200px, calc(100vw - 24px))"
-          style={{ top: 12 }}
+          overlaySize="full"
+
           destroyOnHidden
           className="agent-message-canvas-modal"
         >

@@ -1,4 +1,4 @@
-import type { CollaborationRunStepView } from '@tlaic/shared/api';
+import type { CollaborationRunStepView } from '@keeco/shared/api';
 
 export interface CollaborationRunExecutionTreeNode {
   step: CollaborationRunStepView;

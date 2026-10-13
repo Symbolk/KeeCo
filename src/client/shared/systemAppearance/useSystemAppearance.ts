@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useDesktopStyle } from './preferences';
-import { systemAppearanceTokens } from './tokens';
+import { systemAppearanceTokens } from '@keeco/components/basic/systemAppearanceTheme';
 import { useMobileViewport } from './useMobileViewport';
 import './systemAppearance.css';
 

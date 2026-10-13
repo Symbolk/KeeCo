@@ -2,7 +2,7 @@
  * 监控时间范围条：自定义起止（RangePicker）+ 快捷窗口（15秒/1分钟/5分钟/30分钟/1小时/6小时/24小时）。
  * 布局：自定义时间在左，固定时间间隔条在右。
  */
-import { DatePicker, Segmented, Space } from 'antd';
+import { DatePicker, Segmented, Space } from '@keeco/components/basic';
 import type { Dayjs } from 'dayjs';
 import { MONITOR_RANGES } from '../instances/usePromRange';
 

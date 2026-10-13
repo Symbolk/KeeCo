@@ -1,0 +1,12 @@
+{
+  "ready": {
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-e494ba650415"
+  },
+  "live": 200,
+  "spa": 200,
+  "asset": "/assets/index-CC9BbXeT.js",
+  "assetStatus": 200,
+  "unauthenticated": 401
+}

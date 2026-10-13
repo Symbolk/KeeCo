@@ -1,7 +1,7 @@
-import { Alert, Button, Flex, Tag, Typography } from 'antd';
+import { Alert, Button, Flex, Tag, Typography } from '@keeco/components/basic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
-import { ConnectionManager } from '@tlaic/shared/sandbox';
+import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import { ConnectionManager } from '@keeco/shared/sandbox';
 
 const { Text, Paragraph } = Typography;
 

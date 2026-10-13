@@ -1,6 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { AuthProcessingStatus } from './AuthProcessingPage';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuthProcessingStatus, FeishuAccountChoice } from './AuthProcessingPage';
+import { authApi } from '../api/endpoints';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const labels = {
   processingLabel: '正在进行统一身份认证',
@@ -28,5 +34,35 @@ describe('AuthProcessingStatus', () => {
     expect(screen.getByText('登录状态已失效，请重新登录')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: labels.backLabel }));
     expect(onBack).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Feishu explicit account choice', () => {
+  it('requires account proof when automatic email resolution is unavailable', async () => {
+    const complete = vi
+      .spyOn(authApi, 'feishuComplete')
+      .mockResolvedValue({ accountId: '019f5aa0-1234-7000-8000-123456789abc' });
+    const onComplete = vi.fn().mockResolvedValue(undefined);
+    render(
+      <FeishuAccountChoice flowToken="synthetic-flow" onComplete={onComplete} onBack={() => {}} />
+    );
+    expect(complete).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /注册/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('已有账号邮箱'), {
+      target: { value: 'person@example.test' }
+    });
+    fireEvent.change(screen.getByLabelText('账号密码'), {
+      target: { value: 'Example-password-123' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '验证并关联已有账号' }));
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith({
+        action: 'bind',
+        flowToken: 'synthetic-flow',
+        email: 'person@example.test',
+        password: 'Example-password-123'
+      })
+    );
+    expect(onComplete).toHaveBeenCalledOnce();
   });
 });

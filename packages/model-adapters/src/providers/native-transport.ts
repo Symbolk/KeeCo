@@ -5,8 +5,11 @@ import { geminiBase } from './gemini.js';
 import { classifyAbort, ProviderHttpError } from './errors.js';
 import { asRecord, usageFromUnknown } from './parse.js';
 import type { ProviderUsage, ResolvedModelBinding } from './types.js';
+import { applyProviderRequestCompatibility } from './compatibility.js';
 
 export interface NativeReceipt {
+  /** False only when admission failed before fetch was invoked. */
+  dispatched?: boolean;
   status: 'succeeded' | 'failed' | 'cancelled';
   statusCode: number;
   receivedBytes: number;
@@ -19,6 +22,7 @@ class UsageObserver {
   private text = '';
   private overflow = false;
   private decoder = new TextDecoder();
+  private anthropicUsage: Record<string, unknown> | undefined;
   usage: ProviderUsage | undefined;
   constructor(
     private protocol: string,
@@ -36,15 +40,17 @@ class UsageObserver {
         : this.protocol === 'gemini.generate_content'
           ? 'gemini'
           : 'openai';
-    const usage = usageFromUnknown(record['usage'] ?? record['usageMetadata'], kind);
-    if (!usage) return;
-    if (kind === 'anthropic' && body['type'] === 'message_delta' && this.usage) {
-      this.usage = {
-        ...this.usage,
-        completionTokens: usage.completionTokens,
-        totalTokens: this.usage.promptTokens + usage.completionTokens
-      };
-    } else this.usage = usage;
+    let rawUsage = asRecord(record['usage'] ?? record['usageMetadata']);
+    if (!rawUsage) return;
+    if (kind === 'anthropic') {
+      // Standard deltas carry only output tokens; compatibility providers may
+      // also replace estimated input/cache buckets with final authoritative counts.
+      rawUsage =
+        body['type'] === 'message_delta' ? { ...this.anthropicUsage, ...rawUsage } : rawUsage;
+      this.anthropicUsage = rawUsage;
+    }
+    const usage = usageFromUnknown(rawUsage, kind);
+    if (usage) this.usage = usage;
   }
 
   feed(bytes: Uint8Array): void {
@@ -106,7 +112,7 @@ export async function executeNativeModel(input: {
       'Unsupported model operation'
     );
   const form = request.body instanceof FormData;
-  const body = form ? new FormData() : { ...request.body };
+  const body = form ? new FormData() : structuredClone(request.body);
   if (form)
     for (const [name, value] of (request.body as FormData).entries())
       (body as FormData).append(name, value);
@@ -134,13 +140,18 @@ export async function executeNativeModel(input: {
   const timeoutMs = binding.timeoutMs ?? 120_000;
   const deadline = combineSignals(timeoutMs, request.signal);
   let response: Response;
+  let dispatched = false;
   try {
+    const wireBody = form
+      ? body
+      : applyProviderRequestCompatibility(binding, body as Record<string, unknown>);
     await input.beforeDispatch();
     deadline.signal.throwIfAborted();
+    dispatched = true;
     response = await fetch(url, {
       method: 'POST',
       headers,
-      body: form ? (body as FormData) : JSON.stringify(body),
+      body: form ? (body as FormData) : JSON.stringify(wireBody),
       redirect: 'manual',
       signal: deadline.signal
     });
@@ -148,6 +159,7 @@ export async function executeNativeModel(input: {
     deadline.clear();
     const failure = deadline.signal.aborted ? classifyAbort(deadline.signal, timeoutMs) : error;
     await input.onSettled({
+      dispatched,
       status: deadline.signal.aborted ? 'cancelled' : 'failed',
       statusCode: 0,
       receivedBytes: 0,

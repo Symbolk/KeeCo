@@ -2,7 +2,7 @@ import type {
   HostOAuthProvider,
   HostOAuthSettings,
   UpdateHostOAuthRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { isHostOAuthCallbackUrl } from './hostOAuth';
 
 export interface HostOAuthFormValues {

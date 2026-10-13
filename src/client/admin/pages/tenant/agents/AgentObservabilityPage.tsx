@@ -15,27 +15,27 @@ import {
   Tag,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ApiError,
   createClientIdempotencyKey,
   type WorkflowExecutionView
-} from '@tlaic/shared/api';
-import { uploadAgentAttachment } from '@tlaic/shared/api/agentAttachments';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useResolveUnknownEffect,
   useRuntimeExecutionObservation,
   useRuntimeExecutions,
   useUnknownEffectResolutionCandidate
-} from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   workflowExecutionStatusPresentation,
   workflowFailurePresentation
-} from '@tlaic/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
 
 const { Text } = Typography;
 

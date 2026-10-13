@@ -70,3 +70,5 @@ export {
   createPgSessionPersistencePlugin,
   type PgSessionPersistenceOptions
 } from './session-persistence.js';
+
+export { SqliteSessionPersistence, createSqliteSessionPersistencePlugin } from './sqlite-session-persistence.js';

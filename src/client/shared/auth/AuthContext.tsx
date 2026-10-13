@@ -1,3 +1,4 @@
+import { useLoginDevicePresence } from './useLoginDevicePresence';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authApi } from '../api/endpoints';
@@ -15,12 +16,13 @@ import type { RoleCode } from '../domain';
 import { clearLoginContexts } from './loginFlow';
 
 export interface AuthUser {
+  accountId?: string;
   id: string;
   name: string;
   email: string;
   roles: RoleCode[];
   passwordChangeRequired?: boolean;
-  /** 用户归属的 12 位租户 ID（来自 /me.tenantId）；tenant-scope 授权等需要它。 */
+  /** 内部归属/授权范围（来自 /me.tenantId），不是统一账号标识。 */
   tenantId?: string;
   /** 团队作用域，仅 team_owner 等团队角色使用。 */
   teamId?: string;
@@ -44,6 +46,7 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Map the /me wire shape into the canonical AuthUser (camelCase). */
 function mapMe(me: {
+  accountId?: string;
   id: string;
   tenantId?: string;
   email: string;
@@ -52,6 +55,7 @@ function mapMe(me: {
   passwordChangeRequired?: boolean;
 }): AuthUser {
   return {
+    ...(me.accountId ? { accountId: me.accountId } : {}),
     id: me.id,
     name: me.displayName,
     email: me.email,
@@ -92,7 +96,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // cookie during bootstrap surfaces as unauthenticated rather than thrashing.
   const meQuery = useQuery({
     queryKey: queryKeys.auth.me,
-    queryFn: () => authApi.me({ tolerate401: true }),
+    queryFn: async () => {
+      // Deployment posture is authoritative; managed login failure never
+      // triggers local identity fallback. Bootstrap is automatic only here.
+      const mode = await authApi.getAuthMode();
+      if (mode.mode === 'local-default') await authApi.localDefault();
+      return authApi.me({ tolerate401: true });
+    },
     enabled: sessionFlag,
     retry: false,
     staleTime: 60_000
@@ -123,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const user = meUser;
+  useLoginDevicePresence(sessionFlag && !!meUser);
 
   useEffect(() => {
     if (meUser) markSessionPresent();

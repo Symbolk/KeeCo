@@ -1,3 +1,6 @@
+import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { sameOfficeSelection } from '../../shared/api/office';
@@ -15,7 +18,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
 import {
@@ -29,7 +32,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { BookOpen, FileText, Plug, Sparkles, X } from 'lucide-react';
+import { BookOpen, FileText, Sparkles, X } from 'lucide-react';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -38,13 +41,6 @@ import SessionComposerInput from './SessionComposerInput';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import type { AgentAttachmentView } from '../../shared/api/types';
-import { useQuery } from '@tanstack/react-query';
-import { apiGet } from '@tlaic/shared/api/client';
-import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
-import type {
-  ExecutionPluginCatalogItemView,
-  ExecutionPluginEffect
-} from '@tlaic/shared/api/types';
 import {
   applySessionRecoveryDraft,
   loadSessionDocumentReferences,
@@ -65,19 +61,19 @@ import {
 } from './sessionDraft';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { resolveModelParameterProfile } from '@tlaic/shared/modelParameters';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import {
   useAgentCatalog,
   useRuntimeModes,
   useSelfExecutionModels,
   useSelfSkills
-} from '@tlaic/shared/hooks';
-import { selectedRuntimeMode } from '@tlaic/shared/api';
+} from '@keeco/shared/hooks';
+import { selectedRuntimeMode } from '@keeco/shared/api';
 import {
   type AgentInputComposerAgent,
   type AgentInputComposerCapabilityGroup
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import type { SessionPluginSelection } from './types';
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
@@ -107,6 +103,7 @@ interface SessionComposerAdapterProps {
    * pending question. Appends when a draft exists — never overwrites it.
    */
   prefill?: {
+    plugins?: SessionPluginSelection[];
     text: string;
     key: string | number;
     clearSkillSelections?: boolean;
@@ -117,14 +114,6 @@ interface SessionComposerAdapterProps {
   /** Waiting approvals/questions, joined to the top edge of the input box. */
   attachedTop?: ReactNode;
 }
-
-const toolEffectLabels: Record<ExecutionPluginEffect, string> = {
-  read: '只读',
-  write: '写入',
-  delete: '删除',
-  execute: '执行',
-  external: '访问外部服务'
-};
 
 export default function SessionComposerAdapter({
   scope,
@@ -158,6 +147,7 @@ export default function SessionComposerAdapter({
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
+  const defaultModel = useUserDefaultModel();
   const userId = user?.id;
   const operationScope = (userId ?? 'guest') + ':' + scope;
   // The parent remounts on the server-issued recovery ID. The local marker
@@ -166,6 +156,8 @@ export default function SessionComposerAdapter({
     applySessionRecoveryDraft(userId, scope, session.state.session?.recovery)
   );
   const [value, setValue] = useState('');
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const [creatorDeciding, setCreatorDeciding] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
   // Capability selections load once per (user, scope) and persist as one
@@ -332,18 +324,26 @@ export default function SessionComposerAdapter({
       composerInput.current?.focus();
     }
   }, [focusRequest, locked]);
-  const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
+  const models = useSelfExecutionModels({
+    enabled: signedIn,
+    includePersonalProviders: true,
+    selectedModelId:
+      modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
+    scopeKey: user?.accountId
+  });
   const agents = useAgentCatalog(undefined, { enabled: signedIn });
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
 
   // Load once per user+scope; save on every change (best-effort).
   useEffect(() => {
-    setValue(
+    const restoredText =
       recoveryApplied && session.state.session?.recovery
         ? session.state.session.recovery.draft.text
-        : loadSessionDraft(userIdRef.current, scope)
-    );
+        : loadSessionDraft(userIdRef.current, scope);
+    // Prefill runs in this same effect flush, before React commits setValue.
+    valueRef.current = restoredText;
+    setValue(restoredText);
     // Attachment state resets inside the shared hook's restore effect.
     setPreviewAttachment(undefined);
     const restored = loadSessionCapabilities(userId, scope);
@@ -383,11 +383,10 @@ export default function SessionComposerAdapter({
 
   // External reference request: append to the existing draft, never replace.
   const lastPrefillKey = useRef<string | number | undefined>(undefined);
-  const valueRef = useRef(value);
-  valueRef.current = value;
   useEffect(() => {
     if (!prefill || prefill.key === lastPrefillKey.current) return;
     lastPrefillKey.current = prefill.key;
+    if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.resourceReference) {
       const reference = prefill.resourceReference;
@@ -427,48 +426,12 @@ export default function SessionComposerAdapter({
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
   );
-  const pluginCatalog = useQuery({
-    queryKey: [...queryKeys.sessionPluginCatalog.current, user?.tenantId, userId],
-    enabled: signedIn && (catalogsWanted || selectedPlugins.length > 0),
-    queryFn: () => apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
-  });
-  const choices = (pluginCatalog.data?.items ?? []).filter(
-    (p) => p.selectable && p.installationHandle && p.installationControlVersion
+  const sessionPlugins = useSessionPlugins(
+    selectedPlugins,
+    setSelectedPlugins,
+    documentReferences.length ? '文档选区修改只生成修改提案，不调用额外插件。' : undefined
   );
-  // Keep the selected operations; new runs follow the effective installation.
-  const toggleOperation = (operationId: string, selected: boolean) => {
-    const [installationId, ...parts] = operationId.split('|');
-    const operation = parts.join('|');
-    if (!installationId) return;
-    if (!selected) {
-      setSelectedPlugins((prior) =>
-        prior.flatMap((entry) => {
-          if (entry.installationId !== installationId) return [entry];
-          const operations = entry.operations.filter((candidate) => candidate !== operation);
-          return operations.length ? [{ ...entry, operations }] : [];
-        })
-      );
-      return;
-    }
-    const item = choices.find((p) => p.installationHandle === installationId);
-    if (!item) return;
-    setSelectedPlugins((prior) =>
-      prior.some((entry) => entry.installationId === installationId)
-        ? prior.map((entry) =>
-            entry.installationId === installationId && !entry.operations.includes(operation)
-              ? { ...entry, operations: [...entry.operations, operation] }
-              : entry
-          )
-        : [
-            ...prior,
-            {
-              installationId,
-              controlVersion: item.installationControlVersion!,
-              operations: [operation]
-            }
-          ]
-    );
-  };
+  const { current: currentPlugins, drift: toolDrift } = sessionPlugins;
 
   const skillsCatalog = useSelfSkills({
     enabled: signedIn && (catalogsWanted || selectedSkills.length > 0)
@@ -518,21 +481,6 @@ export default function SessionComposerAdapter({
         skill.latestRevisionId !== selection.revisionId
       );
     });
-  const toolDrift =
-    Boolean(pluginCatalog.data) &&
-    !pluginCatalog.isLoading &&
-    !pluginCatalog.error &&
-    selectedPlugins.some((p) => {
-      const current = choices.find((c) => c.installationHandle === p.installationId);
-      return !current || p.operations.some((op) => !current.abilities.some((a) => a.id === op));
-    });
-  const currentPlugins = selectedPlugins.map((selection) => ({
-    ...selection,
-    controlVersion:
-      choices.find((item) => item.installationHandle === selection.installationId)
-        ?.installationControlVersion ?? selection.controlVersion
-  }));
-
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
   const selectedSkillById = new Map(selectedSkills.map((entry) => [entry.skillId, entry]));
   const skillGroup: AgentInputComposerCapabilityGroup = {
@@ -580,64 +528,6 @@ export default function SessionComposerAdapter({
         }))
     ]
   };
-  const selectedOperationIds = new Set(
-    selectedPlugins.flatMap((p) => p.operations.map((op) => `${p.installationId}|${op}`))
-  );
-  const toolCatalogReady = Boolean(pluginCatalog.data) && !pluginCatalog.error;
-  const toolGroup: AgentInputComposerCapabilityGroup = {
-    id: 'tool',
-    label: '工具',
-    description: '允许本轮调用的插件操作',
-    icon: Plug,
-    loading: pluginCatalog.isLoading,
-    error: pluginCatalog.error ? '工具目录读取失败' : undefined,
-    emptyText: '还没有可用的工具，可先在插件中心安装并配置',
-    disabledReason: !signedIn
-      ? '登录后可选择工具'
-      : documentReferences.length
-        ? '文档选区修改只生成修改提案，不调用额外工具。'
-        : undefined,
-    onOpen: openCatalogs,
-    onReload: () => void pluginCatalog.refetch(),
-    onToggle: (item, selected) => toggleOperation(item.id, selected),
-    items: [
-      ...choices.flatMap((p) =>
-        p.abilities.map((ability, index) => {
-          const id = `${p.installationHandle}|${ability.id}`;
-          const selected = selectedOperationIds.has(id);
-          return {
-            id,
-            name: ability.pendingTitle || `操作 ${index + 1}`,
-            group: p.name,
-            selectionGroup: { id: p.installationHandle!, name: p.name },
-            description:
-              [ability.effect ? toolEffectLabels[ability.effect] : undefined, p.summary]
-                .filter(Boolean)
-                .join(' · ') || undefined,
-            selected
-          };
-        })
-      ),
-      ...selectedPlugins.flatMap((entry) =>
-        entry.operations
-          .filter(
-            (operation) =>
-              !choices.some(
-                (p) =>
-                  p.installationHandle === entry.installationId &&
-                  p.abilities.some((ability) => ability.id === operation)
-              )
-          )
-          .map((operation) => ({
-            id: `${entry.installationId}|${operation}`,
-            name: operation,
-            selected: true,
-            warning: toolCatalogReady ? '该工具已不可用，请移除' : undefined
-          }))
-      )
-    ]
-  };
-
   // In-session runtime mode (2026-10-01 handoff G1): same catalog and exact
   // pin discipline as the desktop one-shot — the saved {id, revision} rides
   // the submit and the server re-verifies it at admission.
@@ -790,8 +680,8 @@ export default function SessionComposerAdapter({
         />
         {projectSwitchBlocked ? <small role="status">{projectSwitchReason}</small> : null}
         {hasPreviousSessionDraft(userId, scope) ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-text-button"
             disabled={projectSwitchBlocked}
             onClick={() => {
@@ -806,7 +696,7 @@ export default function SessionComposerAdapter({
             }}
           >
             恢复切换前的草稿
-          </button>
+          </ControlButton>
         ) : null}
       </div>
     ) : null;
@@ -844,6 +734,9 @@ export default function SessionComposerAdapter({
       );
       return;
     }
+    if (sendMode === 'advance' && !documentReferences.length && toolDrift) {
+      return;
+    }
     if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
       setNotice('智能体发布自带技能，不能追加技能选择。');
       return;
@@ -875,7 +768,9 @@ export default function SessionComposerAdapter({
       }
     }
     const selectedModel = models.data?.find(
-      (model) => (model.modelCatalogId || model.modelId) === modelId
+      (model) =>
+        (model.modelCatalogId || model.modelId) ===
+        (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
     );
     const controls = new Set(
       resolveModelParameterProfile(
@@ -977,6 +872,7 @@ export default function SessionComposerAdapter({
     onSubmitted,
     modelId,
     models.data,
+    defaultModel.data?.effectiveModelId,
     persist,
     selectedPlugins,
     selectedSkills,
@@ -1014,7 +910,10 @@ export default function SessionComposerAdapter({
             projectId={projectContext?.projectId ?? undefined}
             sessionId={session.state.session?.id}
             identityKey={userId}
-            onSelect={(text) => { setValue(text); composerInput.current?.focus(); }}
+            onSelect={(text) => {
+              setValue(text);
+              composerInput.current?.focus();
+            }}
           />
         ) : null}
         {documentReferences.length ? (
@@ -1025,16 +924,16 @@ export default function SessionComposerAdapter({
             </p>
             {documentReferences.map((reference, index) => (
               <div key={`${reference.selection.documentId}:${index}`}>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="sess-chip-button"
                   onClick={() => focusOfficeSelection(reference.selection)}
                 >
                   {reference.selection.name} · {reference.selection.label}
-                </button>
+                </ControlButton>
                 {explicitDocumentReferences.length ? (
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     aria-label={`移除文档引用 ${reference.selection.label}`}
                     disabled={session.submitting}
                     onClick={() =>
@@ -1044,7 +943,7 @@ export default function SessionComposerAdapter({
                     }
                   >
                     ×
-                  </button>
+                  </ControlButton>
                 ) : null}
                 {reference.annotations.map((annotation) => (
                   <p key={annotation.id}>{annotation.text}</p>
@@ -1052,9 +951,9 @@ export default function SessionComposerAdapter({
               </div>
             ))}
             {agentId ? (
-              <button type="button" onClick={() => onAgentChange?.(undefined)}>
+              <ControlButton htmlType="button" onClick={() => onAgentChange?.(undefined)}>
                 使用默认助手修改文档
-              </button>
+              </ControlButton>
             ) : null}
           </section>
         ) : null}
@@ -1086,8 +985,8 @@ export default function SessionComposerAdapter({
                     versionRef={reference.versionRef}
                   />
                 </span>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   disabled={session.submitting}
                   aria-label="移除文件引用"
                   onClick={() =>
@@ -1095,7 +994,7 @@ export default function SessionComposerAdapter({
                   }
                 >
                   <X size={12} aria-hidden />
-                </button>
+                </ControlButton>
               </span>
             ))}
           </div>
@@ -1135,13 +1034,13 @@ export default function SessionComposerAdapter({
             {agents.error ? (
               <p className="sess-notice" role="alert">
                 智能体目录加载失败。
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="sess-text-button"
                   onClick={() => void agents.refetch()}
                 >
                   重试
-                </button>
+                </ControlButton>
               </p>
             ) : null}
           </div>
@@ -1151,30 +1050,30 @@ export default function SessionComposerAdapter({
           open={!!projectConflict}
           onCancel={() => setProjectConflict(undefined)}
           footer={[
-            <button
+            <ControlButton
               key="cancel"
-              type="button"
+              htmlType="button"
               className="sess-text-button"
               onClick={() => setProjectConflict(undefined)}
             >
               取消
-            </button>,
-            <button
+            </ControlButton>,
+            <ControlButton
               key="target"
-              type="button"
+              htmlType="button"
               className="sess-text-button"
               onClick={() => resolveProjectConflict(false)}
             >
               打开目标草稿
-            </button>,
-            <button
+            </ControlButton>,
+            <ControlButton
               key="current"
-              type="button"
+              htmlType="button"
               className="sess-project-primary"
               onClick={() => resolveProjectConflict(true)}
             >
               使用当前草稿
-            </button>
+            </ControlButton>
           ]}
         >
           <p>
@@ -1232,12 +1131,10 @@ export default function SessionComposerAdapter({
               onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
             }
           ]}
-          capabilities={[skillGroup, toolGroup]}
+          capabilities={[skillGroup]}
           pluginControl={{
-            count: selectedPlugins.length,
-            capabilityGroupId: toolGroup.id,
-            detail: '选择本轮使用的插件工具',
-            disabled: Boolean(locked)
+            ...sessionPlugins.control,
+            disabled: Boolean(locked) || sessionPlugins.control.disabled
           }}
           inputRef={composerInput}
           value={value}
@@ -1267,8 +1164,23 @@ export default function SessionComposerAdapter({
           submitDisabled={Boolean(locked)}
           models={models.data ?? []}
           modelsLoading={models.isLoading}
-          modelsError={models.error ? '模型目录读取失败' : undefined}
-          onModelsReload={() => void models.refetch()}
+          modelsError={
+            models.error
+              ? '模型目录读取失败'
+              : modelId === 'auto'
+                ? defaultModel.errorMessage
+                : undefined
+          }
+          onModelsReload={() => {
+            void models.refetch();
+            void defaultModel.refetch();
+          }}
+          modelProviders={models.providers}
+          modelProvidersError={models.providersError}
+          onModelProvidersReload={models.reloadProviders}
+          onModelProviderSelect={models.loadProviderModels}
+          defaultModelLabel={defaultModel.label}
+          defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
           modelId={modelId}
           onModelChange={setModelId}
           permission={executionOptions.approvalMode}

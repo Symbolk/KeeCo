@@ -8,7 +8,6 @@ const sharedAliases = [
   ['auth/core', 'auth/core/index.ts'],
   ['branding/provider', 'branding/provider/index.ts'],
   ['domain/i18n', 'domain/i18n/index.ts'],
-  ['ui/errors', 'ui/errors/index.ts'],
   ...[
     'agent',
     'agent-lifecycle',
@@ -21,14 +20,13 @@ const sharedAliases = [
     'sandbox',
     'shell',
     'telemetry',
-    'theme',
-    'ui'
+    'theme'
   ].map((subpath) => [
     subpath,
     subpath === 'agent-lifecycle' ? 'agentLifecycle/index.ts' : `${subpath}/index.ts`
   ])
 ].map(([subpath, entry]) => ({
-  find: new RegExp(`^@tlaic/shared/${subpath}$`),
+  find: new RegExp(`^@keeco/shared/${subpath}$`),
   replacement: path.join(sharedRoot, entry)
 }));
 
@@ -38,12 +36,17 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: '@tlaic/shared/authoring',
+        find: /^@keeco\/components\/(.+)$/,
+        replacement: `${path.join(__dirname, 'components')}/$1`
+      },
+      { find: '@keeco/components', replacement: path.join(__dirname, 'components/index.ts') },
+      {
+        find: '@keeco/shared/authoring',
         replacement: path.join(sharedRoot, 'authoring')
       },
       ...sharedAliases,
-      { find: /^@tlaic\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
-      { find: '@tlaic/shared', replacement: path.join(sharedRoot, 'index.ts') }
+      { find: /^@keeco\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
+      { find: '@keeco/shared', replacement: path.join(sharedRoot, 'index.ts') }
     ]
   },
   test: {
@@ -60,7 +63,7 @@ export default defineConfig({
       }
     },
     // Initialize i18n (zh-CN) once before any test runs. Many tests mock
-    // `@tlaic/shared` and never call `setupI18n()` themselves, so
+    // `@keeco/shared` and never call `setupI18n()` themselves, so
     // without this, components using `useTranslation()` would render raw keys
     // instead of translated strings (react-i18next `NO_I18NEXT_INSTANCE`).
     setupFiles: [
@@ -68,7 +71,10 @@ export default defineConfig({
       'shared/test/i18n-setup.ts',
       'shared/test/cleanup-setup.ts'
     ],
-    include: ['{app,admin,shared}/**/*.test.{ts,tsx}', '../docs/site/**/*.test.{ts,tsx}'],
+    include: [
+      '{app,admin,shared,components}/**/*.test.{ts,tsx}',
+      '../docs/site/**/*.test.{ts,tsx}'
+    ],
     exclude: ['node_modules/**', '**/*.browser.test.ts']
   }
 });

@@ -1,11 +1,11 @@
-import { Alert, Button } from 'antd';
+import { Alert, Button } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type {
   ObservabilityHealthScore,
   ObservabilitySummary,
   UsageSummary
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import type { AnalysisScope, AnalysisTrendMetric, TrendChartType } from './analysisMetrics';
 import { resolveTrendChartMode } from './analysisMetrics';
 import {

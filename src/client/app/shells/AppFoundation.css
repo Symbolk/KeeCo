@@ -1,3 +1,4 @@
+
 @theme {
   --color-app-bg: #ffffff;
   --color-app-surface: #ffffff;
@@ -207,15 +208,6 @@ body {
   min-width: 0;
   width: fit-content;
   gap: 12px;
-  padding: 4px 8px 4px 4px;
-  color: var(--aurora-heading);
-  text-decoration: none;
-  border-radius: 10px;
-}
-
-.app-brand:hover {
-  color: var(--aurora-heading);
-  background: rgba(7, 87, 217, 0.05);
 }
 
 .app-brand-mark,
@@ -830,11 +822,6 @@ body {
   margin-top: 18px;
 }
 
-.portal-model-card .ant-card-body {
-  display: grid;
-  gap: 14px;
-}
-
 .portal-model-note {
   display: flex;
   align-items: center;
@@ -1082,13 +1069,6 @@ body {
   letter-spacing: 0;
 }
 
-.agent-runtime-entry-copy .ant-typography {
-  max-width: 520px;
-  margin-bottom: 0;
-  color: var(--aurora-muted);
-  line-height: 1.7;
-}
-
 .agent-runtime-entry-address {
   display: inline-flex;
   align-items: center;
@@ -1106,27 +1086,11 @@ body {
   color: var(--aurora-accent);
 }
 
-.agent-runtime-entry-address .ant-typography {
-  min-width: 0;
-  color: var(--aurora-muted);
-  font-size: 14px;
-  font-weight: 650;
-  word-break: break-all;
-}
-
 .agent-runtime-entry-actions {
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-}
-
-.agent-runtime-entry-actions .ant-btn-primary {
-  min-width: 168px;
-  height: 44px;
-  border: 0;
-  border-radius: 10px;
-  box-shadow: 0 14px 30px rgba(7, 87, 217, 0.18);
 }
 
 .agent-runtime-entry-copy-button {
@@ -1215,10 +1179,6 @@ body {
     justify-content: flex-start;
   }
 
-  .portal-modebar .ant-segmented {
-    width: 100%;
-  }
-
   .portal-modebar-hint {
     font-size: 12px;
   }
@@ -1256,10 +1216,6 @@ body {
     flex-direction: column;
   }
 
-  .agent-runtime-entry-actions .ant-btn {
-    width: 100%;
-  }
-
   .agent-runtime-frame-shell-primary .agent-runtime-frame {
     height: 100%;
     min-height: calc(100dvh - var(--app-header-height));
@@ -1294,27 +1250,10 @@ body {
     padding: 14px 16px;
   }
 
-  .self-header .ant-avatar {
-    width: 36px !important;
-    min-width: 36px !important;
-    height: 36px !important;
-    line-height: 36px !important;
-  }
-
-  .self-header .ant-typography-secondary {
-    display: none;
-  }
-
   .self-header h3 {
     margin: 0 !important;
     font-size: 18px !important;
     line-height: 1.25 !important;
-  }
-
-  .self-header .ant-btn {
-    height: 32px;
-    padding-inline: 10px;
-    font-size: 12px;
   }
 }
 

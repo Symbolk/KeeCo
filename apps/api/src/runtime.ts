@@ -90,6 +90,7 @@ export async function createPlatformRuntime(
         }, 'keeco-foundation-observer');
       }
     };
+    foundation.session = { plugin: { ...foundation } };
     const fibers = await composition.mountAll([
       { name: '@keeco/foundation', plugin: foundation },
       agentContextRegistration(contextConfig),

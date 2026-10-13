@@ -1,12 +1,14 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { BookOpen, ChevronRight, Plug } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { queryKeys, useSelfSkills } from '@tlaic/shared/hooks';
+import { useAuth } from '@keeco/shared/auth';
+import { queryKeys, useSelfSkills } from '@keeco/shared/hooks';
 import { useSelfAgentPlugins } from '../../shared/hooks/agentLifecycle';
-import { pluginMarketApi } from '@tlaic/shared/api';
-import { CatalogItem } from '@tlaic/shared/ui';
+import { pluginMarketApi } from '@keeco/shared/api';
+import { CatalogItem } from '@keeco/components/advanced';
 import { marketPluginHref, marketSkillHref } from './marketRoutes';
 import {
   resolveAgentPlugin,
@@ -117,9 +119,9 @@ function ResourceSection({
           {error && (
             <p className="market-agent-resource-empty" role="alert">
               暂时无法读取{label}目录{' '}
-              <button type="button" onClick={onRetry}>
+              <ControlButton htmlType="button" onClick={onRetry}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           )}
           <ul>
@@ -133,6 +135,8 @@ function ResourceSection({
               const row = (
                 <CatalogItem
                   className="market-agent-resource-row"
+                  resource
+                  iconTone="muted"
                   item={{
                     title:
                       resource?.name || (loading ? '正在读取…' : `未找到${label} ${index + 1}`),
@@ -161,10 +165,10 @@ function ResourceSection({
                     row
                   )}
                   {!resource && !loading && (
-                    <details className="market-agent-resource-reference">
-                      <summary>资源引用</summary>
+                    <Disclosure className="market-agent-resource-reference">
+                      <Disclosure.Summary>资源引用</Disclosure.Summary>
                       <code>{id}</code>
-                    </details>
+                    </Disclosure>
                   )}
                 </li>
               );

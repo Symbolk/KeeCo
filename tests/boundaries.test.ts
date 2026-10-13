@@ -182,9 +182,24 @@ describe('boundary guard regressions', () => {
     ]);
   });
 
+  it('blocks retired Matter packages and historical fixture imports from production', async () => {
+    const root = await fixture('retired-matter', {
+      'apps/api/src/matter.ts': 'export * from "@keeco/matter";',
+      'packages/execution-plane/src/old.ts':
+        'export * from "../../../tests/helpers/retired-matter/service.js";',
+      'tests/helpers/retired-matter/service.ts': 'export const historical=true;'
+    });
+    expect(
+      (await runBoundaryCheck(root)).violations
+        .filter((v) => v.rule === 'retired-work-items')
+        .map((v) => v.file)
+        .sort()
+    ).toEqual(['apps/api/src/matter.ts', 'packages/execution-plane/src/old.ts']);
+  });
+
   it('preserves work-item audit reads, purge and immutable historical fixtures', async () => {
     const root = await fixture('historical-work-items', {
-      'packages/collaboration/src/pg.ts':
+      'tests/helpers/retired-collaboration/pg.ts':
         'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
       'packages/identity/src/purge.ts':
         'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',
@@ -325,14 +340,14 @@ describe('boundary guard regressions', () => {
           baseUrl: '.',
           paths: {
             '@backend/*': ['../../apps/api/src/*'],
-            '@tlaic/shared/*': ['shared/*']
+            '@keeco/shared/*': ['shared/*']
           }
         }
       }),
       'src/client/app/page.tsx':
         "import { internal } from '@backend/internal.js';\nexport const v = internal;\n",
       'src/client/app/ok.tsx':
-        "import { helper } from '@tlaic/shared/api/helper.js';\nexport const h = helper;\n",
+        "import { helper } from '@keeco/shared/api/helper.js';\nexport const h = helper;\n",
       'src/client/shared/api/helper.ts': 'export const helper = 1;\n',
       'apps/api/src/internal.ts':
         "import { readFile } from 'node:fs';\nexport const internal = readFile;\n"

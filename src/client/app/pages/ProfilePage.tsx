@@ -1,5 +1,8 @@
-import { Alert, App, Button, Progress, Skeleton, Spin } from 'antd';
-import type { TableProps } from 'antd';
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import ProfileDevicesSection from './ProfileDevicesSection';
+import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
+import type { TableProps } from '@keeco/components/basic';
 import {
   Bot,
   ChevronRight,
@@ -22,7 +25,7 @@ import {
   type UsageBillingPeriod,
   type UsageBreakdown,
   type UsageQueryParams
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   EMPTY_CACHE_TOKEN_BUCKETS,
   formatCost,
@@ -30,13 +33,17 @@ import {
   formatTokens,
   percentLabel,
   resolveCacheTokenBuckets
-} from '@tlaic/shared/domain';
-import { useSelfProfile, useSelfQuota, useSelfUsage } from '@tlaic/shared/hooks';
-import { auroraTokens } from '@tlaic/shared/theme';
+} from '@keeco/shared/domain';
+import {
+  useAccountWorkContexts,
+  useSelfProfile,
+  useSelfQuota,
+  useSelfUsage
+} from '@keeco/shared/hooks';
+import { auroraTokens } from '@keeco/shared/theme';
+import { NameAvatar, QueryState } from '@keeco/components/basic';
 import {
   DataTable,
-  NameAvatar,
-  QueryState,
   UsageInsightBoard,
   buildUsageCallVolumeQueryParams,
   normalizeUsageCallVolumeTrend,
@@ -44,11 +51,11 @@ import {
   type UsageCallVolumePeriod,
   type UsageInsightMetric,
   type UsageInsightExportPayload
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import PlatformFeedback from '../components/PlatformFeedback';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {
   AppUsageBreakdownChart,
   AppUsageMetricTrendChart,
@@ -59,7 +66,7 @@ import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 const MaasPage = lazy(() => import('./MaasPage'));
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
-type ProfileSection = 'overview' | 'token' | 'billing' | 'model-access' | 'api-keys';
+type ProfileSection = 'overview' | 'token' | 'billing' | 'model-access' | 'api-keys' | 'devices';
 
 interface NavItem {
   key: ProfileSection;
@@ -92,7 +99,8 @@ const sideNavItems: NavItem[] = [
   { key: 'token', label: 'Token 用量', icon: LineChart, to: '/profile/token' },
   { key: 'billing', label: '费用账单', icon: ReceiptText, to: '/profile/billing' },
   { key: 'model-access', label: '模型接入', icon: Server, to: '/profile/model-access' },
-  { key: 'api-keys', label: 'API Keys', icon: KeyRound, to: '/profile/api-keys' }
+  { key: 'api-keys', label: 'API Keys', icon: KeyRound, to: '/profile/api-keys' },
+  { key: 'devices', label: '登录设备', icon: ShieldCheck, to: '/profile/devices' }
 ];
 
 const sideNavGroups: NavGroup[] = [
@@ -139,6 +147,7 @@ export default function ProfilePage() {
   const isOverviewSection = currentSection === 'overview';
   const needsDetailUsage = currentSection === 'token' || currentSection === 'billing';
   const profile = useSelfProfile({ enabled: signedIn });
+  const memberships = useAccountWorkContexts(profile.data?.id, signedIn);
   const quota = useSelfQuota(undefined, { enabled: signedIn });
   const usageSummaryParams = useMemo<UsageQueryParams>(
     () => ({ period: 'billing', sections: PROFILE_USAGE_SUMMARY_SECTIONS }),
@@ -429,9 +438,31 @@ export default function ProfilePage() {
     usageSummary?.billingPeriod
   );
   const displayName = user?.displayName || user?.email || '成员';
-  const roleText = formatRoles(user?.roles);
-  const profileId = user?.id ? compactId(user.id) : '未分配';
-  const teamLabel = resolveTeamPathLabel(user);
+  const ownContext = memberships.data?.contexts.find((context) => context.id === profile.data?.id);
+  const roleText = ownContext?.kind === 'personal' ? '个人账号' : formatRoles(user?.roles);
+  // The member/storage user ID is not the person's authoritative account ID.
+  const accountId = memberships.isError ? undefined : memberships.data?.accountId;
+  const profileId = accountId
+    ? accountId
+    : memberships.isError
+      ? '账号 ID 读取失败'
+      : memberships.isLoading
+        ? '正在读取账号 ID…'
+        : '账号 ID 暂不可用';
+  const teamNames = memberships.data?.contexts
+    .filter((context) => context.state === 'active')
+    .flatMap((context) =>
+      context.teams?.length
+        ? context.teams.map((team) => `${context.name} / ${team.name}`)
+        : context.kind === 'team'
+          ? [context.name]
+          : []
+    );
+  const teamLabel = memberships.isError
+    ? '团队信息读取失败'
+    : !memberships.data
+      ? '正在读取团队…'
+      : teamNames?.join('、') || '未加入团队';
   const agentCountText = breakdownUsageUnavailable
     ? '—'
     : overviewBreakdownLoading
@@ -474,10 +505,10 @@ export default function ProfilePage() {
     setCallVolumeAnchorDate(date);
   };
   const copyProfileId = async () => {
-    if (!user?.id) return;
+    if (!accountId) return;
     try {
-      await navigator.clipboard.writeText(user.id);
-      message.success('用户 ID 已复制');
+      if (!(await copyTextToClipboard(accountId))) throw new Error('复制失败');
+      message.success('账号 ID 已复制');
     } catch {
       message.error('复制失败，请稍后重试');
     }
@@ -693,6 +724,8 @@ export default function ProfilePage() {
             </Suspense>
           </section>
         );
+      case 'devices':
+        return <ProfileDevicesSection />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:
@@ -711,15 +744,17 @@ export default function ProfilePage() {
                   <div className="profile-user-title-row">
                     <h1>{displayName}</h1>
                   </div>
-                  <button
-                    aria-label="复制用户 ID"
+                  <ControlButton
+                    aria-label="复制账号 ID"
                     className="profile-postcard-id-button"
-                    type="button"
+                    disabled={!accountId}
+                    htmlType="button"
+                    title={accountId ? `账号 ID：${accountId}` : profileId}
                     onClick={copyProfileId}
                   >
                     <strong>{profileId}</strong>
                     <Copy size={13} aria-hidden />
-                  </button>
+                  </ControlButton>
                 </div>
               </div>
 
@@ -810,7 +845,9 @@ export default function ProfilePage() {
 
   return (
     <ProPageContainer scrollable>
-      <main className={`profile-center-page${embedded ? ' profile-center-page-embedded' : ''}`}>
+      <main
+        className={`profile-center-page${embedded ? ' profile-center-page-embedded' : ''}${currentSection === 'devices' ? ' profile-devices-page' : ''}`}
+      >
         {!embedded && (
           <aside className="profile-side-panel" aria-label="个人中心菜单">
             <nav className="profile-side-nav">
@@ -1088,68 +1125,6 @@ function formatBillingPeriod(month: string, billingPeriod?: UsageBillingPeriod):
   return `周期 ${year}-${String(monthNumber).padStart(2, '0')}`;
 }
 
-function resolveTeamPathLabel(user: unknown, fallbackTeamId?: string): string {
-  const record = isRecord(user) ? user : {};
-  const pathCandidates = [
-    record.teamPath,
-    record.teamPath,
-    record.teamFullPath,
-    record.teamFullPath,
-    record.departmentPath,
-    record.departmentPath,
-    record.teamNames,
-    record.teamNames,
-    record.teams
-  ];
-
-  for (const candidate of pathCandidates) {
-    const parts = normalizeTeamPathParts(candidate);
-    if (parts.length > 0) return parts.join('/');
-  }
-
-  const singleNameCandidates = [
-    record.teamName,
-    record.teamName,
-    record.departmentName,
-    record.departmentName,
-    record.department,
-    record.deptName,
-    record.deptName
-  ];
-
-  for (const candidate of singleNameCandidates) {
-    const parts = normalizeTeamPathParts(candidate);
-    if (parts.length > 0) return parts.join('/');
-  }
-
-  return fallbackTeamId ? compactId(fallbackTeamId) : '未加入团队';
-}
-
-function normalizeTeamPathParts(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item) => normalizeTeamPathParts(item)).filter(Boolean);
-  }
-
-  if (typeof value === 'string') {
-    return value
-      .split(/[/>｜|,，、]+/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-
-  if (isRecord(value)) {
-    return normalizeTeamPathParts(
-      value.name ?? value.displayName ?? value.displayName ?? value.label ?? value.path
-    );
-  }
-
-  return [];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
 function formatRoles(roles: string[] | undefined): string {
   const labels: Record<string, string> = {
     systemAdmin: '系统管理员',
@@ -1161,11 +1136,6 @@ function formatRoles(roles: string[] | undefined): string {
   };
   if (!roles || roles.length === 0) return '成员';
   return roles.map((role) => labels[role] ?? role).join(' / ');
-}
-
-function compactId(value: string): string {
-  if (value.length <= 12) return value;
-  return `${value.slice(0, 4)}_${value.slice(-8)}`;
 }
 
 function formatMonthDay(value: string): string {

@@ -1,5 +1,7 @@
+import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
-import { Button, Dropdown, Input, Modal } from 'antd';
+import { Button, Dropdown, Input, Modal } from '@keeco/components/basic';
 import { Check, Plus, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   replyFeedbackReasons,
@@ -90,9 +92,8 @@ export default function ReplyFeedback({
           onClick: ({ key }) => open(key as 'up' | 'down')
         }}
       >
-        <button
-          type="button"
-          className="sess-message-action sess-feedback-trigger"
+        <MessageActionButton
+          htmlType="button"
           data-rating={saved?.rating}
           aria-label={
             saved ? `回复反馈：${saved.rating === 'up' ? '回复优秀' : '回复不佳'}` : '评价回复'
@@ -106,7 +107,7 @@ export default function ReplyFeedback({
             <ThumbsUp size={15} aria-hidden />
           )}
           {!saved ? <ThumbsDown size={11} aria-hidden /> : null}
-        </button>
+        </MessageActionButton>
       </Dropdown>
       {notice ? (
         <span className="sess-sr-only" role="status">
@@ -118,7 +119,7 @@ export default function ReplyFeedback({
         title="提交反馈"
         onCancel={close}
         footer={null}
-        width={680}
+        overlaySize="standard"
         className="sess-feedback-modal"
         centered
         closable={!busy}
@@ -131,8 +132,8 @@ export default function ReplyFeedback({
           {(rating ? replyFeedbackReasons[rating] : []).map((reason) => {
             const selected = reasons.includes(reason);
             return (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 key={reason}
                 aria-pressed={selected}
                 disabled={busy || loading}
@@ -144,7 +145,7 @@ export default function ReplyFeedback({
               >
                 {selected ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
                 {reason}
-              </button>
+              </ControlButton>
             );
           })}
         </div>

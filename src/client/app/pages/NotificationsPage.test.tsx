@@ -2,7 +2,7 @@ import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { collaborationsApi } from '@tlaic/shared/api';
+import { collaborationsApi } from '@keeco/shared/api';
 import NotificationsPage from './NotificationsPage';
 
 const sharedMock = vi.hoisted(() => ({
@@ -11,13 +11,13 @@ const sharedMock = vi.hoisted(() => ({
   useMarkAppNotificationRead: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return { ...actual, useAuth: sharedMock.useAuth };
 });
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useAppNotifications: sharedMock.useAppNotifications,

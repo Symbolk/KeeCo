@@ -1,11 +1,21 @@
-import { App, Button, Drawer, Form, Input, InputNumber, Space, Switch } from 'antd';
+import { SaveButton } from '@keeco/components/basic/Controls';
+import {
+  App,
+  Button,
+  Drawer,
+  Form,
+  FormSection,
+  Input,
+  InputNumber,
+  Space,
+  Switch
+} from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError } from '@tlaic/shared/api';
-import type { LoginHost } from '@tlaic/shared/api';
-import { useUpdateLoginHost } from '@tlaic/shared/hooks';
-import { FormSection, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import type { LoginHost } from '@keeco/shared/api';
+import { ApiError } from '@keeco/shared/api';
+import { useUpdateLoginHost } from '@keeco/shared/hooks';
 import { providerLabel } from './hostOAuth';
 import { buildLoginHostUpdateRequest, type HostFormValues } from './loginHostForm';
 
@@ -28,7 +38,7 @@ export function LoginHostBasicDrawer({
   const [saving, setSaving] = useState(false);
   const update = useUpdateLoginHost();
   const emailOtpEnabled = Form.useWatch('emailOtpEnabled', form);
-  const width = useResponsiveDrawerWidth('min(90vw, 720px)');
+
   const open = Boolean(host);
 
   // The parent captures the row object when opening, so `host` is stable while
@@ -48,6 +58,7 @@ export function LoginHostBasicDrawer({
       title: t('loginHostDetailPage.unsavedTitle'),
       content: t('loginHostDetailPage.unsavedDescription'),
       okText: t('loginHostDetailPage.unsavedDiscard'),
+      okButtonProps: { danger: true },
       cancelText: t('loginHostDetailPage.unsavedStay'),
       onOk: () => onClose()
     });
@@ -79,29 +90,24 @@ export function LoginHostBasicDrawer({
     <Drawer
       open={open}
       onClose={requestClose}
-      width={width}
+      overlaySize="standard"
       title={host ? `${host.displayName} · ${t('loginHostsPage.basicInfoTitle')}` : ''}
       footer={
         <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button onClick={requestClose}>{t('loginHostDetailPage.cancel')}</Button>
-          <Button
-            type="primary"
+          <SaveButton
             icon={<Save size={16} />}
             loading={saving}
             disabled={!dirty}
             onClick={() => void save()}
           >
             {t('loginHostDetailPage.save')}
-          </Button>
+          </SaveButton>
         </Space>
       }
     >
       {host ? (
-        <Form<HostFormValues>
-          form={form}
-          layout="vertical"
-          onValuesChange={() => setDirty(true)}
-        >
+        <Form<HostFormValues> form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
           <FormSection columns={3}>
             <Form.Item
               name="hostname"

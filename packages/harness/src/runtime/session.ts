@@ -41,7 +41,9 @@
  *   emits more.
  */
 
+import { ResidentEventLog } from './resident-log.js';
 import { isAbsolute } from 'node:path';
+import { serialize, deserialize } from 'node:v8';
 import { Context, Service } from '@keeco/cordis';
 import {
   assertNever,
@@ -1396,6 +1398,22 @@ export class SurfaceManager implements SessionSurface {
     };
   }
 
+  checkpointState() {
+    this.processDelta();
+    if (this._state.projections.size)
+      throw new Error('checkpoint_message_projection_requires_replay');
+    return {
+      ...this._state,
+      projections: new Set<SessionMessageProjection>(),
+      lastProcessedSeq: this._lastProcessedSeq
+    };
+  }
+  restoreState(state: ReturnType<SurfaceManager['checkpointState']>): void {
+    this._state = state;
+    this._lastProcessedSeq = state.lastProcessedSeq;
+    this._pendingPlan = undefined;
+  }
+
   /** Monotonic count of folded positional replacements. */
   get replaceGeneration(): number {
     this.assertProjections();
@@ -1542,6 +1560,25 @@ export function foldRequestHeader(
 
 /** Stateful reconstruction of historical tool definitions for request projection. */
 class ToolHistoryProjection {
+  checkpointState() {
+    return {
+      headers: this.headers,
+      declared: this.declared,
+      active: this.active,
+      available: this.available,
+      baselineSeq: this.baselineSeq,
+      history: this.history
+    };
+  }
+  restoreState(state: ReturnType<ToolHistoryProjection['checkpointState']>): void {
+    this.headers = new Map([...state.headers].map(([seq, tools]) => [seq, deepFreeze(tools)]));
+    this.declared = new Map([...state.declared].map(([name, tool]) => [name, deepFreeze(tool)]));
+    this.active = deepFreeze(state.active);
+    this.available = state.available;
+    this.baselineSeq = state.baselineSeq;
+    this.history = deepFreeze(state.history);
+  }
+
   /** Historical declarations indexed by the header sequence referenced by additions. */
   private headers = new Map<SessionSeq, readonly ToolSchema[]>();
   /** Definitions retained in the current declaration series, including removed tools. */
@@ -2536,8 +2573,33 @@ const attachments = new WeakMap<Session, StoreAttachment>();
  * `ctx.sessions.create()` and detached instances via {@link create}.
  * Seeding with an existing event log replays/forks a session.
  */
+interface FullSessionCheckpoint {
+  version: 'keeco-session-state-v2';
+  eventCount: number;
+  eventBytes: number;
+  header: SessionHeader;
+  inherited: SessionLogOffset;
+  events: SessionEvent[];
+  trace: SessionTrace;
+  surface: ReturnType<SurfaceManager['checkpointState']>;
+  tools: ReturnType<ToolHistoryProjection['checkpointState']>;
+  headerFold: EpochHeader | undefined;
+  contextFold: RequestContext | undefined;
+  projections: ProjectionCheckpoint;
+}
+
 export class Session {
-  private log: SessionEvent[] = [];
+  private eventBytes = 0;
+  private countEvent(event: SessionEvent): void {
+    const next = this.eventBytes + Buffer.byteLength(JSON.stringify(event));
+    const control = ['turn/end', 'step/end', 'session/end-seed'].includes(event.type);
+    if (next > (control ? 16 : 15) * 1024 * 1024)
+      throw new Error('session_event_memory_budget_exceeded');
+    this.eventBytes = next;
+  }
+  private log = new ResidentEventLog();
+  private archiveReader:
+    ((offset: number, limit: number) => Promise<readonly SessionEvent[]>) | undefined;
   /** Single incremental owner of surface acceptance and projection state. */
   private readonly surfaceManager: SurfaceManager;
   /** Relational invariant state (inlined upstream companion; always on). */
@@ -2614,6 +2676,187 @@ export class Session {
    * @returns a detached session.
    * @throws when a seed event requires a missing message interpreter or fails validation.
    */
+  /** Versioned full runtime state. History stays exact for synchronous fork and
+   * recovery consumers; the byte budget is explicit, never silent truncation. */
+  checkpoint(projections: ProjectionCheckpoint = {}, durableFloor?: number): Uint8Array {
+    this.requestHeader();
+    this.requestContext();
+    this.toolHistory();
+    const resident = this.log.resident();
+    const lastTurn = resident.findLast((event) => event.type === 'turn/start')?.seq ?? this.seq;
+    // Without a ledger proof retain the inbox's full causal prefix. A PG owner
+    // supplies the oldest input not yet acknowledged in its durable ledger.
+    const inboxFloor =
+      durableFloor ??
+      resident.find((event) => event.type === 'agent/inbox/spliced')?.seq ??
+      this.seq;
+    const floor = Math.min(lastTurn, inboxFloor);
+    const keep = new Set<number>(this.surface.nodes);
+    for (const event of resident) if (event.seq >= floor) keep.add(event.seq);
+    if (this.seq) keep.add(this.seq - 1);
+    const latestHeader = resident.findLast((event) => event.type === 'request/header');
+    if (latestHeader) keep.add(latestHeader.seq);
+    for (const event of resident)
+      if (
+        keep.has(event.seq) &&
+        event.type === 'developer/message' &&
+        event.data.headerSeq !== undefined
+      )
+        keep.add(event.data.headerSeq);
+    const events = resident.filter((event) => keep.has(event.seq));
+    const surface = this.surfaceManager.checkpointState();
+    surface.projectedMessages = new Map(
+      [...surface.projectedMessages].filter(([seq]) => keep.has(seq))
+    );
+    const tools = this.toolHistoryProjection.checkpointState();
+    tools.headers = new Map([...tools.headers].filter(([seq]) => keep.has(seq)));
+    const state: FullSessionCheckpoint = {
+      version: 'keeco-session-state-v2',
+      eventCount: this.seq,
+      eventBytes: events.reduce(
+        (total, event) => total + Buffer.byteLength(JSON.stringify(event)),
+        0
+      ),
+      header: this.header,
+      inherited: this.inheritedEventCount,
+      events,
+      trace: this.trace,
+      surface,
+      tools,
+      headerFold: this.headerFold,
+      contextFold: this.contextFold,
+      projections
+    };
+    const bytes = serialize(state);
+    if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('session_checkpoint_budget_exceeded');
+    return bytes;
+  }
+
+  /** The persistence owner verifies the digest and fence before this cache is
+   * trusted. Invalid/old caches fall back to authoritative event replay. */
+  static fromCheckpoint(
+    id: SessionId,
+    bytes: Uint8Array,
+    header: SessionHeader,
+    inherited: SessionLogOffset,
+    registry?: SessionProjectionRegistry,
+    suffix: readonly SessionEvent[] = []
+  ): Session {
+    if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('session_checkpoint_budget_exceeded');
+    const state = deserialize(bytes) as FullSessionCheckpoint;
+    if (
+      state.version !== 'keeco-session-state-v2' ||
+      !Number.isSafeInteger(state.eventCount) ||
+      state.eventCount < 0 ||
+      !deepEqualJson(state.header, header) ||
+      state.inherited !== inherited ||
+      !Number.isSafeInteger(state.eventBytes) ||
+      state.eventBytes < 0 ||
+      state.eventBytes > 16 * 1024 * 1024 ||
+      !Array.isArray(state.events) ||
+      state.trace.lastSeq !== state.eventCount - 1 ||
+      state.surface.lastProcessedSeq !== state.trace.lastSeq ||
+      !(state.trace.pendingCalls instanceof Set) ||
+      !(state.tools.headers instanceof Map) ||
+      !(state.surface.projectedMessages instanceof Map) ||
+      state.surface.projections.size !== 0 ||
+      state.events.some(
+        (event, index) =>
+          !Number.isSafeInteger(event.seq) ||
+          event.seq < 0 ||
+          event.seq >= state.eventCount ||
+          (index > 0 && event.seq <= state.events[index - 1]!.seq)
+      ) ||
+      state.surface.nodes.some((seq) => !state.events.some((event) => event.seq === seq))
+    )
+      throw new Error('session_checkpoint_invalid');
+    const session = new Session(id, state.events, header, 'detached', inherited, [], state, suffix);
+    if (registry) {
+      const floor = registry.restoreFloor(state.projections);
+      if (floor !== undefined)
+        registry.hydrate(session, state.projections, session.snapshotEvents(floor), floor);
+    }
+    return session;
+  }
+
+  /** Explicit working set for current execution, never a canonical history API. */
+  workingEvents(): readonly SessionEvent[] {
+    return Object.freeze(this.log.resident());
+  }
+
+  setArchiveReader(
+    reader: (offset: number, limit: number) => Promise<readonly SessionEvent[]>
+  ): void {
+    this.archiveReader = reader;
+  }
+
+  /** On-demand historical reads/forks retain canonical sequence and byte bounds. */
+  async readHistory(from = 0, to: number = this.seq): Promise<readonly SessionEvent[]> {
+    if (
+      !Number.isSafeInteger(from) ||
+      !Number.isSafeInteger(to) ||
+      from < 0 ||
+      to < from ||
+      to > this.seq
+    )
+      throw new Error('session_history_range_invalid');
+    try {
+      return this.snapshotEvents(SessionLogOffset(from), SessionLogOffset(to));
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        error.message !== 'session_history_requires_persistence' ||
+        !this.archiveReader
+      )
+        throw error;
+    }
+    const events: SessionEvent[] = [];
+    let bytes = 0;
+    while (from + events.length < to) {
+      const offset = from + events.length;
+      const page = await this.archiveReader(offset, Math.min(256, to - offset));
+      if (!page.length) throw new Error('session_history_missing');
+      for (const event of page) {
+        if (event.seq !== from + events.length || event.seq >= to)
+          throw new Error('session_history_discontinuous');
+        bytes += Buffer.byteLength(JSON.stringify(event));
+        if (bytes > 16 * 1024 * 1024) throw new Error('session_history_read_budget_exceeded');
+        events.push(deepFreeze(event));
+      }
+    }
+    return Object.freeze(events);
+  }
+
+  /** Evict only after this checkpoint has been durably published. New appends stay. */
+  releaseCheckpointHistory(bytes: Uint8Array): void {
+    const state = deserialize(bytes) as FullSessionCheckpoint;
+    if (
+      state.version !== 'keeco-session-state-v2' ||
+      state.header.id !== this.id ||
+      state.eventCount > this.seq
+    )
+      throw new Error('session_checkpoint_invalid');
+    this.requestHeader();
+    this.requestContext();
+    this.toolHistory();
+    this.surfaceManager.checkpointState();
+    this.log.retain(new Set(state.events.map((event) => Number(event.seq))), state.eventCount);
+    this.eventBytes = this.log
+      .resident()
+      .reduce((total, event) => total + Buffer.byteLength(JSON.stringify(event)), 0);
+    this.eventsSnapshot = undefined;
+  }
+
+  /** Unpublished streaming replay accumulator. Only the final checkpoint is published. */
+  static beginRestore(
+    id: SessionId,
+    header: SessionHeader,
+    inherited: SessionLogOffset,
+    projections: readonly SessionMessageProjection[] = []
+  ): Session {
+    return new Session(id, [], header, 'detached', inherited, projections, undefined, [], true);
+  }
+
   static create(
     id: SessionId,
     seed?: readonly SessionEvent[],
@@ -2656,12 +2899,34 @@ export class Session {
     header: SessionHeader | undefined,
     mode: 'snapshot' | SessionSeedEventState = 'snapshot',
     suppliedInheritedEventCount?: SessionLogOffset,
-    projections: readonly SessionMessageProjection[] = []
+    projections: readonly SessionMessageProjection[] = [],
+    checkpoint?: FullSessionCheckpoint,
+    suffix: readonly SessionEvent[] = [],
+    replaying = false
   ) {
-    this.surfaceManager = new SurfaceManager(this.log, SessionLogOffset(0), projections);
+    if (checkpoint) {
+      this.log = new ResidentEventLog(
+        checkpoint.events.map((event) => deepFreeze(event)),
+        checkpoint.eventCount
+      );
+      this.eventBytes = checkpoint.eventBytes;
+    }
+    this.surfaceManager = new SurfaceManager(
+      this.log as unknown as readonly SessionEvent[],
+      SessionLogOffset(0),
+      projections
+    );
     const restoredHeader =
       mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header);
-    if (seed !== undefined)
+    if (checkpoint) {
+      Object.assign(this.trace, checkpoint.trace);
+      this.surfaceManager.restoreState(checkpoint.surface);
+      this.toolHistoryProjection.restoreState(checkpoint.tools);
+      this.headerFold = deepFreeze(checkpoint.headerFold);
+      this.contextFold = deepFreeze(checkpoint.contextFold);
+      this.headerFoldSeq = this.contextFoldSeq = this.toolHistorySeq = this.log.length;
+    }
+    if (!checkpoint && seed !== undefined)
       for (const [index, source] of seed.entries()) {
         const snapshot = mode === 'snapshot' ? snapshotJsonValue(source) : source;
         if (snapshot === undefined)
@@ -2684,9 +2949,11 @@ export class Session {
             { cause: error }
           );
         }
+        this.countEvent(event);
         this.log.push(mode === 'snapshot' ? deepFreeze(event) : event);
         applyTraceTransition(this.trace, transition);
       }
+    if (checkpoint) for (const event of suffix) this.adoptPersistedEvent(event);
     this.firstLiveSeq = SessionLogOffset(this.log.length);
     this.header = restoredHeader ?? snapshotSessionHeader(id, header);
     if (this.header.isSeeded && seed === undefined)
@@ -2696,7 +2963,7 @@ export class Session {
     const inheritedEventCount = SessionLogOffset(suppliedInheritedEventCount ?? 0);
     if (!this.header.isSeeded && inheritedEventCount !== 0)
       throw new Error('unseeded session inherited event count must be 0');
-    if (inheritedEventCount > this.log.length)
+    if (!replaying && inheritedEventCount > this.log.length)
       throw new Error('session inherited event count exceeds its event log');
     const seedMarker = this.log[inheritedEventCount];
     const markedSeed =
@@ -2711,6 +2978,7 @@ export class Session {
         'seeded session constructor seed must equal its inherited prefix or mark its inherited cut'
       );
     if (
+      !checkpoint &&
       markedSeed &&
       this.log
         .slice(inheritedEventCount + 1)
@@ -2723,6 +2991,8 @@ export class Session {
     if (seed !== undefined && mode === 'snapshot' && this.header.isSeeded && !markedSeed)
       this.append('session/end-seed', { inherited: true });
     else if (
+      !checkpoint &&
+      !replaying &&
       seed !== undefined &&
       !(mode === 'snapshot' && this.header.isSeeded) &&
       this.log.at(-1)?.type !== 'session/end-seed'
@@ -2866,6 +3136,7 @@ export class Session {
           'session/event',
           ...callbackArgs
         ]);
+      this.countEvent(unionEvent);
       this.log.push(unionEvent);
       this.eventsSnapshot = undefined;
       applyTraceTransition(this.trace, transition);
@@ -2946,6 +3217,7 @@ export class Session {
       );
     }
     const adopted = deepFreeze(candidate);
+    this.countEvent(adopted);
     this.log.push(adopted);
     this.eventsSnapshot = undefined;
     applyTraceTransition(this.trace, transition);
@@ -3406,6 +3678,26 @@ export class SessionStore extends Service {
     });
   }
 
+  async forkStored(
+    source: SessionForkSource,
+    boundary?: SessionSeq,
+    childSessionId?: SessionId
+  ): Promise<Session> {
+    const live = this._resolveForkSource(source);
+    const end = boundary === undefined ? live.seq : boundary + 1;
+    const events = await live.readHistory(0, end);
+    const resolved = this._forkBoundary(live.id, events, boundary);
+    return this.create(childSessionId, {
+      seed: resolved === undefined ? [] : buildForkSeed(events, resolved),
+      inheritedEventCount: SessionLogOffset(end),
+      meta: {
+        ...(live.header.cwd !== undefined ? { cwd: live.header.cwd } : {}),
+        parentSession: live.id,
+        isSeeded: true
+      }
+    });
+  }
+
   /** Validate one requested fork boundary against the source snapshot. */
   private _forkBoundary(
     sessionId: SessionId,
@@ -3825,6 +4117,9 @@ export interface SessionHandleFlushOptions {
  * contiguous prefix.
  */
 export interface SessionHandle extends AsyncDisposable {
+  recoveryFloor?(): Promise<number | undefined>;
+  readCheckpoint?(): Promise<{ seq: number; data: Uint8Array } | null>;
+  writeCheckpoint?(checkpoint: { seq: number; data: Uint8Array }): Promise<void>;
   /** The stored session this handle addresses. */
   readonly id: SessionId;
   /** The immutable stored header, fixed at `create`/`open`. */

@@ -1,3 +1,4 @@
+import { CatalogError } from './types.js';
 import { newEntityId } from '@keeco/ids';
 import type { Pool, QueryResultRow } from 'pg';
 import type {
@@ -280,8 +281,12 @@ export class PgModelCatalogStore implements ModelCatalogStore {
       set('protocol_capabilities', JSON.stringify(patch.protocolCapabilities), '::jsonb');
     if (patch.webSearchEnabled !== undefined)
       set('web_search_enabled', patch.webSearchEnabled, '::boolean');
-    if (patch.contextLength !== undefined) set('context_length', patch.contextLength, '::bigint');
-    if (patch.maxOutputTokens !== undefined) set('max_output_tokens', patch.maxOutputTokens);
+    // Omitted capacity preserves the value; explicit null restores "unknown".
+    // COALESCE would silently retain an incorrect previously configured limit.
+    if (patch.contextLength !== undefined)
+      sets.add('context_length=$?', patch.contextLength, '::bigint');
+    if (patch.maxOutputTokens !== undefined)
+      sets.add('max_output_tokens=$?', patch.maxOutputTokens, '::integer');
     if (patch.modelSource !== undefined) set('model_source', patch.modelSource);
     if (patch.pricing !== undefined) set('pricing', JSON.stringify(patch.pricing), '::jsonb');
     if (patch.status !== undefined) set('status', patch.status);
@@ -521,28 +526,38 @@ export class PgModelCatalogStore implements ModelCatalogStore {
   async savePreference(
     input: Omit<ModelPreferenceRecord, 'updatedAt'>
   ): Promise<ModelPreferenceRecord> {
-    const result = await this.pool.query(
-      `INSERT INTO model_preferences (tenant_id, user_id, model_scope, default_model_id, default_model_name, updated_at)
-       VALUES ($1,$2,$3,$4,$5, now())
-       ON CONFLICT (tenant_id, user_id, model_scope) DO UPDATE SET
-         default_model_id=EXCLUDED.default_model_id,
-         default_model_name=EXCLUDED.default_model_name,
-         updated_at=now()
-       RETURNING tenant_id, user_id, model_scope, default_model_id, default_model_name, updated_at`,
-      [input.tenantId, input.userId, input.modelScope, input.defaultModelId, input.defaultModelName]
+    const account = await this.pool.query<{ account_id: string }>(
+      `SELECT a.id AS account_id FROM identity_accounts a
+       JOIN identity_account_memberships m ON m.account_id=a.id
+       WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='linked' AND a.status='active'`,
+      [input.tenantId, input.userId]
     );
-    return preferenceRow(result.rows[0]!);
+    const accountId = account.rows[0]?.account_id;
+    if (!accountId)
+      throw new CatalogError('modelhub_unauthorized', 403, 'Account identity is unavailable');
+    const saved = await this.pool.query(
+      `INSERT INTO account_model_preferences(account_id,default_model_id,default_model_name)
+       VALUES($1,$2,$3) ON CONFLICT(account_id) DO UPDATE SET
+       default_model_id=EXCLUDED.default_model_id,default_model_name=EXCLUDED.default_model_name,
+       updated_at=now(),migration_source=NULL RETURNING updated_at`,
+      [accountId, input.defaultModelId, input.defaultModelName]
+    );
+    return { ...input, modelScope: 'personal', updatedAt: saved.rows[0]!.updated_at as Date };
   }
 
+  /** Old rows are evidence only; every read resolves the verified account. */
   async getPreference(
     tenantId: string,
     userId: string,
-    modelScope: ModelPreferenceRecord['modelScope']
+    _modelScope: ModelPreferenceRecord['modelScope']
   ): Promise<ModelPreferenceRecord | null> {
     const result = await this.pool.query(
-      `SELECT tenant_id, user_id, model_scope, default_model_id, default_model_name, updated_at
-       FROM model_preferences WHERE tenant_id=$1 AND user_id=$2 AND model_scope=$3`,
-      [tenantId, userId, modelScope]
+      `SELECT $1::text AS tenant_id,$2::text AS user_id,'personal'::text AS model_scope,
+       p.default_model_id,p.default_model_name,p.updated_at FROM account_model_preferences p
+       JOIN identity_accounts a ON a.id=p.account_id AND a.status='active'
+       JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
+       WHERE m.tenant_id=$1 AND m.user_id=$2`,
+      [tenantId, userId]
     );
     return result.rows[0] ? preferenceRow(result.rows[0]) : null;
   }

@@ -1,5 +1,5 @@
 import { FileText, Image as ImageIcon } from 'lucide-react';
-import { apiQuery } from '@tlaic/shared/api';
+import { apiQuery } from '@keeco/shared/api';
 import { ApplicationIcon } from './applications';
 
 export type FileEntry = {

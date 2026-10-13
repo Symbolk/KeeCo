@@ -1,3 +1,7 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import {
   Alert,
   Button,
@@ -5,42 +9,38 @@ import {
   Descriptions,
   Drawer,
   Empty,
-  Input,
   Skeleton,
   Space,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   ArrowRight,
   CheckCircle2,
   CircleHelp,
   LayoutGrid,
   List,
-  Search,
   TriangleAlert,
   XCircle
 } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   pluginMarketApi,
   pluginMarketFailure,
+  type ExactOfferRef,
+  type PluginAssemblyClass,
   type PluginAvailability,
   type PluginCatalogFilters,
+  type PluginCatalogItem,
   type PluginCatalogPage,
   type PluginOfferContract,
-  type PluginAssemblyClass,
-  type PluginCatalogItem,
   type PluginOfferRevision,
-  type PluginOfferSource,
-  type ExactOfferRef
+  type PluginOfferSource
 } from '../api';
 import { queryKeys } from '../hooks';
-import { CatalogItem } from '../ui/CatalogItem';
-import { useEditableInputValue } from '../ui/useEditableInputValue';
-import { PluginStatus, pluginCategoryName } from './PluginVisual';
+import { CatalogItem } from '@keeco/components/advanced/CatalogItem';
 import { PluginContractFilter, pluginContractSearchText } from './PluginContractFilter';
+import { PluginStatus, pluginCategoryName } from './PluginVisual';
 import './pluginCatalogSurface.css';
 
 const { Paragraph, Text } = Typography;
@@ -173,7 +173,6 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
   }, [catalogQuery.data?.items, selectedCategory]);
   const searchParam =
     params.get(searchKey) ?? params.get(searchKey === 'keyword' ? 'q' : 'keyword') ?? '';
-  const searchField = useEditableInputValue(searchParam, (next) => updateFilter(searchKey, next));
 
   return (
     <section
@@ -181,36 +180,34 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       aria-label={isLibrary ? '插件目录' : '插件治理目录'}
     >
       <div className="plugin-catalog-toolbar">
-        <Input
+        <UnifiedSearchInput
           className="plugin-catalog-search"
           allowClear
-          prefix={<Search size={18} strokeWidth={1.75} />}
-          value={searchField.value}
+
+          value={searchParam}
           placeholder="搜索名称、用途、提供方或合同"
           aria-label="搜索插件"
-          onChange={searchField.onChange}
-          onCompositionStart={searchField.onCompositionStart}
-          onCompositionEnd={searchField.onCompositionEnd}
+          onChange={(value) => updateFilter(searchKey, value)}
         />
         <div className="plugin-catalog-layout tm-option-switch" role="group" aria-label="插件布局">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             aria-label="列表视图"
             title="列表视图"
             aria-pressed={layout === 'list'}
             onClick={() => setLayout('list')}
           >
             <List size={17} aria-hidden />
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             aria-label="网格视图"
             title="网格视图"
             aria-pressed={layout === 'grid'}
             onClick={() => setLayout('grid')}
           >
             <LayoutGrid size={16} aria-hidden />
-          </button>
+          </ControlButton>
         </div>
       </div>
       <div className="plugin-catalog-filters">
@@ -243,13 +240,15 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       ) : null}
 
       {catalogQuery.isLoading ? (
-        <div className={`plugin-catalog-grid is-${layout}`}>
-          {Array.from({ length: 6 }, (_, index) => (
-            <Card key={index}>
-              <Skeleton active />
-            </Card>
-          ))}
-        </div>
+        <CatalogLayout layout={layout} surface="outlined" density="comfortable">
+          <div className={`plugin-catalog-grid is-${layout}`}>
+            {Array.from({ length: 6 }, (_, index) => (
+              <Card key={index}>
+                <Skeleton active />
+              </Card>
+            ))}
+          </div>
+        </CatalogLayout>
       ) : failure ? (
         <Alert
           type="error"
@@ -261,21 +260,23 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       ) : visibleItems.length === 0 ? (
         <Empty description={filteredEmpty ? '没有匹配的插件' : '暂无可用插件'} />
       ) : (
-        <div className={`plugin-catalog-grid is-${layout}`}>
-          {visibleItems.map((item) => (
-            <PluginCard
-              key={exactKey(item.latestKnown)}
-              item={item}
-              onDetail={() => {
-                if (onOpenDetail) {
-                  onOpenDetail(item);
-                  return;
-                }
-                setSelected(item.latestKnown);
-              }}
-            />
-          ))}
-        </div>
+        <CatalogLayout layout={layout} surface="outlined" density="comfortable">
+          <div className={`plugin-catalog-grid is-${layout}`}>
+            {visibleItems.map((item) => (
+              <PluginCard
+                key={exactKey(item.latestKnown)}
+                item={item}
+                onDetail={() => {
+                  if (onOpenDetail) {
+                    onOpenDetail(item);
+                    return;
+                  }
+                  setSelected(item.latestKnown);
+                }}
+              />
+            ))}
+          </div>
+        </CatalogLayout>
       )}
 
       {hasPaging ? (
@@ -328,9 +329,9 @@ function CategoryTagFilter({
       {options.map((option) => {
         const selected = value === option.value;
         return (
-          <button
+          <ControlButton
             key={option.value}
-            type="button"
+            htmlType="button"
             role="option"
             aria-selected={selected}
             className={`plugin-catalog-tag${selected ? ' is-selected' : ''}`}
@@ -340,7 +341,7 @@ function CategoryTagFilter({
               <LayoutGrid size={14} strokeWidth={1.75} aria-hidden />
             ) : null}
             <span>{option.label}</span>
-          </button>
+          </ControlButton>
         );
       })}
     </div>
@@ -405,7 +406,7 @@ function PluginDetailDrawer({
       open={Boolean(reference)}
       onClose={onClose}
       title={offer ? friendlyName(offer) : reference?.offerId}
-      size="large"
+      overlaySize="wide"
       destroyOnHidden
     >
       {loading ? (

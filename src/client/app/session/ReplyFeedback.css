@@ -1,16 +1,4 @@
-.sess-feedback-trigger {
-  gap: 0;
-}
-.sess-feedback-trigger > svg + svg {
-  margin-left: -5px;
-  margin-top: 11px;
-}
-.sess-feedback-trigger[data-rating] {
-  color: var(--ant-color-primary, #7656b5);
-}
-.sess-feedback-modal .ant-modal-title {
-  font-size: 22px;
-}
+@import '@keeco/components/advanced/styles/presets/app/session/ReplyFeedback.css';
 .sess-feedback-rating {
   color: var(--ant-color-text-secondary, #777);
   margin: 8px 0 20px;
@@ -21,37 +9,6 @@
   gap: 10px;
   margin-bottom: 20px;
 }
-.sess-feedback-reasons button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 14px;
-  border: 0;
-  border-radius: 24px;
-  font: inherit;
-  cursor: pointer;
-  background: var(--ant-color-fill-tertiary, #f2f2f4);
-  color: var(--ant-color-text, #333);
-}
-.sess-feedback-reasons button:hover {
-  background: var(--ant-color-fill-secondary, #e9e7ed);
-}
-.sess-feedback-reasons button[aria-pressed='true'] {
-  color: var(--ant-color-primary, #7656b5);
-  background: var(--ant-color-primary-bg, #f1eaff);
-}
-.sess-feedback-reasons button:focus-visible {
-  outline: 2px solid var(--ant-color-primary, #7656b5);
-  outline-offset: 2px;
-}
-.sess-feedback-reasons button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.sess-feedback-modal textarea.ant-input {
-  padding: 12px;
-  resize: vertical;
-}
 .sess-feedback-hint {
   color: var(--ant-color-text-secondary, #777);
   margin: 16px 0 24px;
@@ -59,14 +16,8 @@
 .sess-feedback-error {
   color: var(--ant-color-error, #b2434b);
 }
-.sess-feedback-modal .ant-btn-primary {
-  height: 42px;
-}
 @media (max-width: 480px) {
   .sess-feedback-reasons {
     gap: 8px;
-  }
-  .sess-feedback-reasons button {
-    padding: 8px 10px;
   }
 }

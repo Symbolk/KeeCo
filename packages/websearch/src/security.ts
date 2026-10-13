@@ -169,14 +169,20 @@ export function cleanBody(
 function stripHTML(body: string): string {
   const lower = body.toLowerCase();
   const output: string[] = [];
+  const main: string[] = [];
+  let inMain = false;
+  const append = (text: string) => {
+    output.push(text);
+    if (inMain) main.push(text);
+  };
   let cursor = 0;
   while (cursor < body.length) {
     const start = body.indexOf('<', cursor);
     if (start < 0) {
-      output.push(body.slice(cursor));
+      append(body.slice(cursor));
       break;
     }
-    output.push(body.slice(cursor, start), ' ');
+    append(body.slice(cursor, start) + ' ');
     if (body.startsWith('<!--', start)) {
       const end = body.indexOf('-->', start + 4);
       if (end < 0) break;
@@ -185,8 +191,23 @@ function stripHTML(body: string): string {
     }
     const end = body.indexOf('>', start + 1);
     if (end < 0) break;
-    const tag = /^\s*(script|style)\b/i.exec(body.slice(start + 1, Math.min(end, start + 32)));
+    const tagText = body.slice(start + 1, end);
+    if (/^\s*main(?:\s|$)/i.test(tagText)) inMain = true;
+    if (/^\s*\/main\s*$/i.test(tagText)) inMain = false;
+    // GitHub renders release dates from datetime attributes client-side.
+    // Retain that published evidence even without executing page scripts.
+    if (/^\s*(?:relative-time|time)(?:\s|$)/i.test(tagText)) {
+      const date = /\bdatetime\s*=\s*["']([^"']+)["']/i.exec(tagText)?.[1];
+      if (date && /^\d{4}-\d{2}-\d{2}(?:T[\d:.+-]+Z?)?$/.test(date)) append(` ${date} `);
+    }
+    // Article headers carry titles and dates. Global headers are naturally
+    // excluded when a main element is present; never discard every header.
+    const tag = /^\s*(script|style|head|nav|footer|svg|template)\b/i.exec(tagText);
     if (tag) {
+      if (tag[1]!.toLowerCase() === 'svg' && /\/\s*$/.test(tagText)) {
+        cursor = end + 1;
+        continue;
+      }
       const closing = lower.indexOf(`</${tag[1]!.toLowerCase()}`, end + 1);
       if (closing < 0) break;
       const closingEnd = body.indexOf('>', closing);
@@ -194,5 +215,5 @@ function stripHTML(body: string): string {
       cursor = closingEnd + 1;
     } else cursor = end + 1;
   }
-  return output.join('');
+  return (main.join('').trim() ? main : output).join('');
 }

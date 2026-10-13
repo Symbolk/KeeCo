@@ -1,4 +1,6 @@
 /* The collaboration rail is narrow even when the browser viewport is wide. */
+
+/* Business content and workspace layout; shared control styling is not overridden. */
 .agent-home-plugin-workspace .plugin-combination-workspace {
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -39,8 +41,6 @@
 .agent-home-plugin-workspace .collaboration-plugin-picker button {
   gap: 6px;
   max-width: 100%;
-  padding: 6px 8px;
-  font-size: 12px;
 }
 
 .agent-home-plugin-workspace .plugin-combination-avatar,
@@ -139,7 +139,6 @@
 
 .agent-home-plugin-workspace .plugin-quiet-action {
   min-height: 28px;
-  padding: 3px 8px;
 }
 
 .agent-home-plugin-workspace .plugin-detail-panel {

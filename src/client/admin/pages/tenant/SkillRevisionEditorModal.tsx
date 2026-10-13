@@ -1,14 +1,22 @@
-import { App, Alert, Button, Form, Input, Modal, Select, Upload } from 'antd';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { InboxOutlined } from '@ant-design/icons';
+import { tenantSkillsApi, type TenantSkillView } from '@keeco/shared/api';
+import { useCreateTenantSkillRevision, useUploadTenantSkillAsset } from '@keeco/shared/hooks';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Form,
+  FormSection,
+  FormFull,
+  Input,
+  Modal,
+  Select,
+  Upload
+} from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useEffect, useRef, useState } from 'react';
-import { useCreateTenantSkillRevision, useUploadTenantSkillAsset } from '@tlaic/shared/hooks';
-import { tenantSkillsApi, type TenantSkillView } from '@tlaic/shared/api';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
-
-function revisionErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return '请稍后重试';
-}
 import {
   SKILL_ASSET_MEDIA_TYPES,
   buildSkillRevisionManifest,
@@ -18,6 +26,11 @@ import {
   type SkillRevisionDraftValues,
   type UploadedSkillAssetMeta
 } from './skillRevisionDraft';
+
+function revisionErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return '请稍后重试';
+}
 
 const KIND_LABELS: Record<'reference' | 'code', string> = {
   reference: '参考资料',
@@ -49,7 +62,6 @@ export default function SkillRevisionEditorModal({
   const loadedSkillId = useRef<string | undefined>(undefined);
   const uploadAsset = useUploadTenantSkillAsset();
   const createRevision = useCreateTenantSkillRevision();
-  const modalWidth = useResponsiveModalWidth('60vw');
 
   useEffect(() => {
     if (!open || !skill) {
@@ -192,7 +204,7 @@ export default function SkillRevisionEditorModal({
     <Modal
       title={skill ? `编辑技能 · ${skill.name}` : '编辑技能'}
       open={open}
-      width={modalWidth}
+      overlaySize="standard"
       okText="保存技能"
       cancelText="取消"
       confirmLoading={submitting || loading}
@@ -238,8 +250,8 @@ export default function SkillRevisionEditorModal({
             }
           />
         </Form.Item>
-        <details>
-          <summary>高级设置</summary>
+        <Disclosure>
+          <Disclosure.Summary>高级设置</Disclosure.Summary>
           <Form.Item
             name="inputSchema"
             label="输入 Schema（JSON）"
@@ -298,7 +310,7 @@ export default function SkillRevisionEditorModal({
           >
             <Select mode="tags" placeholder="如 web_search.query" tokenSeparators={[',', ' ']} />
           </Form.Item>
-        </details>
+        </Disclosure>
         <Form.Item label="附加资产（参考资料 / 脚本）" style={{ marginBottom: 0 }}>
           <Form.List name="assets">
             {(fields, { add, remove }) => (
@@ -350,11 +362,10 @@ function AssetDraftRow({
   }
 
   return (
-    <div style={{ border: '1px solid #f0f0f0', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-      <div style={{ display: 'flex', gap: 8 }}>
+    <Card size="small" style={{ marginBottom: 12 }}>
+      <FormSection columns={3} compact>
         <Form.Item
           name={[field.name, 'path']}
-          style={{ flex: 2, minWidth: 0, marginBottom: 8 }}
           rules={[
             { required: true, message: '资产路径必填' },
             {
@@ -367,7 +378,6 @@ function AssetDraftRow({
         </Form.Item>
         <Form.Item
           name={[field.name, 'kind']}
-          style={{ width: 130, marginBottom: 8 }}
           rules={[{ required: true, message: '请选择种类' }]}
           initialValue="reference"
         >
@@ -381,7 +391,6 @@ function AssetDraftRow({
         </Form.Item>
         <Form.Item
           name={[field.name, 'mediaType']}
-          style={{ width: 190, marginBottom: 8 }}
           rules={[{ required: true, message: '请选择媒体类型' }]}
           initialValue="text/markdown"
         >
@@ -390,10 +399,12 @@ function AssetDraftRow({
             options={mediaOptions.map((value) => ({ value, label: value }))}
           />
         </Form.Item>
-        <Button type="text" danger onClick={onRemove} style={{ marginTop: 4 }}>
-          移除
-        </Button>
-      </div>
+        <FormFull>
+          <ConfirmActionButton type="text" onConfirm={onRemove}>
+            移除
+          </ConfirmActionButton>
+        </FormFull>
+      </FormSection>
       <Form.Item
         name={[field.name, 'content']}
         style={{ marginBottom: 8 }}
@@ -415,6 +426,6 @@ function AssetDraftRow({
         </p>
         <p className="ant-upload-text">点击或拖入文本文件，自动填充路径、类型与正文</p>
       </Upload.Dragger>
-    </div>
+    </Card>
   );
 }

@@ -1,3 +1,4 @@
+
 .tenant-endpoints-page {
   align-content: start;
 }
@@ -38,12 +39,7 @@
   align-items: center;
   gap: 14px;
   min-width: 0;
-  padding: 0;
-  color: inherit;
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
 }
 
 .provider-card-logo {
@@ -151,12 +147,6 @@
   color: var(--admin-color-error);
 }
 
-.provider-metric-action .ant-btn-link {
-  padding-inline: 0;
-  height: auto;
-  justify-content: flex-start;
-}
-
 .provider-card-divider {
   margin: 0 !important;
 }
@@ -195,12 +185,6 @@
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 6px 12px;
-  color: inherit;
-  cursor: pointer;
-  background: var(--admin-color-bg-fill);
-  border: 1px solid var(--admin-color-split);
-  border-radius: 999px;
 }
 
 .provider-protocol-chip span {
@@ -216,36 +200,16 @@
   font-weight: 600;
 }
 
-.provider-protocol-chip.is-ok {
-  border-color: color-mix(in srgb, #52c41a 35%, var(--admin-color-split));
-  background: color-mix(in srgb, #52c41a 10%, var(--admin-color-bg-container));
-}
-
 .provider-protocol-chip.is-ok em {
   color: #389e0d;
-}
-
-.provider-protocol-chip.is-warn {
-  border-color: color-mix(in srgb, #faad14 35%, var(--admin-color-split));
-  background: color-mix(in srgb, #faad14 10%, var(--admin-color-bg-container));
 }
 
 .provider-protocol-chip.is-warn em {
   color: #d48806;
 }
 
-.provider-protocol-chip.is-danger {
-  border-color: color-mix(in srgb, #ff4d4f 35%, var(--admin-color-split));
-  background: color-mix(in srgb, #ff4d4f 10%, var(--admin-color-bg-container));
-}
-
 .provider-protocol-chip.is-danger em {
   color: #cf1322;
-}
-
-.provider-protocol-chip.is-busy {
-  border-color: color-mix(in srgb, var(--admin-color-primary) 35%, var(--admin-color-split));
-  background: color-mix(in srgb, var(--admin-color-primary) 8%, var(--admin-color-bg-container));
 }
 
 .provider-protocol-chip.is-busy em {
@@ -334,18 +298,6 @@
   margin-block-end: 0;
 }
 
-.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-content,
-.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-body {
-  padding-block: 10px;
-  padding-inline: 12px;
-}
-
-.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-description {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .provider-models-toggle {
   display: inline-flex;
   align-items: center;
@@ -353,18 +305,6 @@
   gap: 4px;
   width: 100%;
   min-height: 34px;
-  color: var(--admin-color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--admin-color-split);
-}
-
-.provider-models-toggle:hover,
-.provider-models-toggle:focus-visible {
-  color: var(--admin-color-primary);
 }
 
 .provider-drawer-hint {
@@ -407,13 +347,6 @@
   color: var(--admin-ui-heading);
   font-size: 13px;
   font-weight: 600;
-}
-
-.provider-model-check-drawer .ant-drawer-body {
-  display: flex;
-  min-height: 0;
-  padding: 16px;
-  overflow: hidden;
 }
 
 .provider-model-check-drawer-body {
@@ -492,21 +425,7 @@
   display: grid;
   gap: 6px;
   min-width: 0;
-  padding: 12px;
   text-align: left;
-  cursor: pointer;
-  background: var(--tlaic-color-bg-container);
-  border: 1px solid var(--tlaic-color-border);
-  border-radius: 10px;
-}
-
-.provider-model-picker-item:hover,
-.provider-model-picker-item:focus-visible {
-  border-color: color-mix(in srgb, var(--admin-color-primary) 45%, var(--tlaic-color-border));
-}
-
-.provider-model-picker-item.is-configured {
-  border-color: color-mix(in srgb, #52c41a 35%, var(--tlaic-color-border));
 }
 
 .provider-model-picker-item-copy {

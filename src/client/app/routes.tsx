@@ -7,11 +7,11 @@ import {
   useSearchParams,
   type RouteObject
 } from 'react-router-dom';
-import { AuthProcessingPage, RequireAnyPermission } from '@tlaic/shared/auth/core';
-import { BrandingProvider } from '@tlaic/shared/branding/provider';
-import { RouteErrorBoundary } from '@tlaic/shared/ui/errors';
+import { AuthProcessingPage, RequireAnyPermission } from '@keeco/shared/auth/core';
+import { BrandingProvider } from '@keeco/shared/branding/provider';
+import { RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { adminRouteChildren } from '../admin/routes';
-import { useAgentCatalog } from '@tlaic/shared/hooks';
+import { useAgentCatalog } from '@keeco/shared/hooks';
 import { readManagementSurfaceMode } from '../shared/menu/preferences';
 import App from './App';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
@@ -65,7 +65,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MattersPage = lazy(() => import('./pages/MattersPage'));
-const MatterPage = lazy(() => import('./pages/MatterPage'));
+const MatterPage = lazy(() => import('./pages/MatterHistoryPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 
@@ -96,6 +96,7 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/market/models/detail', element: <MaasPage view="detail" /> },
   { path: marketModelsPath, element: <MarketPage /> },
   { path: '/market/skills', element: <MarketPage /> },
+  { path: '/market/genui', element: <MarketPage /> },
   { path: marketWorkflowsPath, element: <MarketPage /> },
   { path: marketPluginsPath, element: <MarketPage /> },
   { path: marketPluginDetailPath, element: <MarketPluginDetailPage /> },
@@ -206,7 +207,8 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
                   { path: '/profile/token', element: <ProfilePage /> },
                   { path: '/profile/billing', element: <ProfilePage /> },
                   { path: '/profile/model-access', element: <ProfilePage /> },
-                  { path: '/profile/api-keys', element: <ProfilePage /> }
+                  { path: '/profile/api-keys', element: <ProfilePage /> },
+                  { path: '/profile/devices', element: <ProfilePage /> }
                 ]
               }
             ]),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { AgentCatalogView, AgentLaunchContext } from '@tlaic/shared/api';
+import type { AgentCatalogView, AgentLaunchContext } from '@keeco/shared/api';
 
 const agentLaunchContinuationTtlMs = 30_000;
 

@@ -5,8 +5,8 @@ import {
   consoleAccessFromRoles,
   readLoginContexts,
   useAuth
-} from '@tlaic/shared/auth';
-import { ProductSurfaceNavigation } from '@tlaic/shared/ui';
+} from '@keeco/shared/auth';
+import { ProductSurfaceNavigation } from '@keeco/components/advanced';
 import './ProfileLayout.css';
 
 export default function ProfileLayout() {

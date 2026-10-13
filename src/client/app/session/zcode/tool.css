@@ -65,11 +65,6 @@
 .sess-zcode-summary[data-open='true'] .sess-zcode-chevron {
   transform: rotate(90deg);
 }
-.sess-zcode-summary-toggle:focus-visible {
-  outline: 2px solid #abb8d4;
-  outline-offset: 3px;
-  border-radius: 3px;
-}
 .sess-zcode-content {
   padding-top: 8px;
   margin-bottom: 8px;
@@ -123,25 +118,10 @@
   max-width: 100%;
   min-height: 28px;
   margin-left: -8px;
-  padding: 3px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--sess-muted);
-  font: inherit;
-  font-size: 13px;
   text-align: left;
-  cursor: pointer;
   transition:
     background-color 150ms ease,
     color 150ms ease;
-}
-.sess-process-toggle:hover {
-  background: var(--sess-subtle);
-  color: var(--sess-text);
-}
-.sess-process-toggle[aria-disabled='true'] {
-  cursor: default;
 }
 .sess-process-toggle > svg {
   flex-shrink: 0;
@@ -159,10 +139,6 @@
 .sess-process-toggle[aria-expanded='true'] > .sess-process-chevron {
   transform: rotate(90deg);
 }
-.sess-process-toggle:focus-visible {
-  outline: 2px solid #abb8d4;
-  outline-offset: 2px;
-}
 /* Sequential work shares the turn's baseline; nothing indents it. */
 .sess-process-body {
   display: flex;
@@ -171,8 +147,10 @@
   padding: 8px 0 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .sess-process-toggle,
   .sess-process-chevron {
+    transition: none;
+  }
+  .sess-process-toggle {
     transition: none;
   }
 }
@@ -207,14 +185,7 @@
   min-width: 0;
   min-height: 24px;
   flex-shrink: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
   text-align: left;
-  border-radius: 5px;
-  cursor: pointer;
 }
 .sess-zcode-summary-toggle:only-child {
   flex-shrink: 1;

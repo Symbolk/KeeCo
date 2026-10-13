@@ -8,11 +8,13 @@ const config = await loadConfig(filename);
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
 let assetRestart: ReturnType<typeof setTimeout> | undefined;
+let docsRebuild: ReturnType<typeof setTimeout> | undefined;
 let stopping = false;
 const stop = (code: number) => {
   if (stopping) return;
   stopping = true;
   clearTimeout(assetRestart);
+  clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
   for (const child of children) child.kill('SIGTERM');
@@ -43,9 +45,20 @@ run('node_modules/typescript/bin/tsc', ['-b', '--watch', '--preserveWatchOutput'
 let api: ChildProcess;
 let restartingApi = false;
 function startApi() {
-  api = spawn(process.execPath, ['--watch', 'apps/api/dist/index.js', '--config', filename], {
-    stdio: 'inherit'
-  });
+  api = spawn(
+    process.execPath,
+    [
+      '--watch',
+      '--watch-path=apps/api/dist',
+      '--watch-path=packages',
+      'apps/api/dist/index.js',
+      '--config',
+      filename
+    ],
+    {
+      stdio: 'inherit'
+    }
+  );
   const child = api;
   children.push(child);
   child.once('error', () => stop(1));
@@ -81,4 +94,40 @@ for (const entry of readdirSync(developmentRoot, { withFileTypes: true })) {
 // `npm run dev:client` separately in that mode — the port is already taken.
 if (config.dev?.ui) {
   runBinary('npm', ['run', 'dev', '--workspace', '@keeco/client']);
+  // Serve the current workspace documentation through the authenticated API.
+  // Serialize builds so rapid edits cannot race when writing the static bundle.
+  let buildingDocs = false;
+  let docsDirty = false;
+  const buildDocs = () => {
+    if (stopping) return;
+    if (buildingDocs) {
+      docsDirty = true;
+      return;
+    }
+    buildingDocs = true;
+    docsDirty = false;
+    const child = spawn('npm', ['run', 'build:docs'], { stdio: 'inherit' });
+    children.push(child);
+    child.once('error', () => stop(1));
+    child.once('exit', (code) => {
+      children.splice(children.indexOf(child), 1);
+      buildingDocs = false;
+      if (code && !stopping) console.error('Documentation build failed; see diagnostics above.');
+      if (docsDirty) buildDocs();
+    });
+  };
+  assetWatchers.push(
+    watch('src/documentation', { recursive: true }, (_event, filename) => {
+      if (
+        !filename ||
+        filename
+          .split(/[\\/]/)
+          .some((part) => ['.docusaurus', 'node_modules', 'build'].includes(part))
+      )
+        return;
+      clearTimeout(docsRebuild);
+      docsRebuild = setTimeout(buildDocs, 300);
+    })
+  );
+  buildDocs();
 }

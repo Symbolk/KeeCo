@@ -509,14 +509,56 @@ it('forwards edited text through the HTTP route and resumes object content as us
 });
 
 describe('atomic debug admission capacity', () => {
+  it('bounds a user queue across sessions and preserves accepted receipts at capacity', async () => {
+    const h = harness();
+    const tokens = await Promise.all(Array.from({ length: 40 }, () => draft(h)));
+    const inputs = tokens.map((submissionToken) => ({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      actor,
+      submissionToken,
+      payloadDigest: submissionToken,
+      kind: 'advance' as const,
+      content: 'queued',
+      now: new Date()
+    }));
+    const results = await Promise.all(inputs.map((input) => h.admission.accept(input)));
+    expect(results.filter((row) => row.outcome === 'accepted')).toHaveLength(32);
+    expect(results.filter((row) => row.outcome === 'queue_capacity_exceeded')).toHaveLength(8);
+    expect((await h.admission.accept(inputs[0]!)).outcome).toBe('replay');
+    const first = results[0]!;
+    if (first.outcome !== 'accepted') throw new Error('missing winner');
+    await h.admission.markInputEvidence(
+      { tenantId: TENANT },
+      first.sessionId,
+      first.inputId,
+      'rejected',
+      {},
+      new Date()
+    );
+    expect((await h.admission.accept(inputs[32]!)).outcome).toBe('accepted');
+  });
   it('counts undelivered inputs, serializes different tokens, replays and releases without blocking normal input', async () => {
     const h = harness();
     const tokens = await Promise.all(Array.from({ length: 6 }, () => draft(h)));
-    const debugActor = { ...actor, authorityCeiling: { ...actor.authorityCeiling as object,
-      executionBinding: { agentDebug: { agentId: 'debug-agent' } } } };
-    const inputs = tokens.map((submissionToken) => ({ tenantId: TENANT, workspaceId: WORKSPACE,
-      actor: debugActor, submissionToken, payloadDigest: submissionToken, kind: 'advance' as const,
-      content: 'debug', now: new Date(), debugRunLimit: 1 }));
+    const debugActor = {
+      ...actor,
+      authorityCeiling: {
+        ...(actor.authorityCeiling as object),
+        executionBinding: { agentDebug: { agentId: 'debug-agent' } }
+      }
+    };
+    const inputs = tokens.map((submissionToken) => ({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      actor: debugActor,
+      submissionToken,
+      payloadDigest: submissionToken,
+      kind: 'advance' as const,
+      content: 'debug',
+      now: new Date(),
+      debugRunLimit: 1
+    }));
     const outcomes = await Promise.all(inputs.map((input) => h.admission.accept(input)));
     expect(outcomes.filter((result) => result.outcome === 'accepted')).toHaveLength(1);
     expect(outcomes.filter((result) => result.outcome === 'debug_quota_exceeded')).toHaveLength(5);
@@ -524,8 +566,14 @@ describe('atomic debug admission capacity', () => {
     if (accepted.outcome !== 'accepted') throw Error('first input must win');
     expect((await h.admission.accept(inputs[0]!)).outcome).toBe('replay');
     expect((await h.admission.accept({ ...inputs[1]!, actor })).outcome).toBe('accepted');
-    await h.admission.markInputEvidence({ tenantId: TENANT }, accepted.sessionId, accepted.inputId,
-      'rejected', {}, new Date());
+    await h.admission.markInputEvidence(
+      { tenantId: TENANT },
+      accepted.sessionId,
+      accepted.inputId,
+      'rejected',
+      {},
+      new Date()
+    );
     expect((await h.admission.accept(inputs[2]!)).outcome).toBe('accepted');
   });
 });

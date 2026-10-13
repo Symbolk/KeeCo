@@ -1,21 +1,32 @@
-import { Alert, Button, Empty, Flex, Result, Space, Spin, Tag, Typography } from 'antd';
-import { ExternalLink, Play, RotateCcw, Square } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
 import {
   tryResolveExperienceSurfaces,
   tryResolveServiceRouteTarget,
   WorkspaceEmbeddedFrame,
   type ResolvedExperienceSurface
-} from '@tlaic/shared/agent';
-import type { AvailableAgentGrant, PlatformJsonValue } from '@tlaic/shared/api';
-import { createClientCorrelationToken, getActiveTenantScope } from '@tlaic/shared/api';
+} from '@keeco/shared/agent';
+import type { AvailableAgentGrant, PlatformJsonValue } from '@keeco/shared/api';
+import { createClientCorrelationToken, getActiveTenantScope } from '@keeco/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionResult,
   useCancelAgentExecution,
   useLaunchAgent,
   useTriggerAgentExecution
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import {
+  Alert,
+  Button,
+  Empty,
+  Flex,
+  Result,
+  Space,
+  Spin,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import { ExternalLink, Play, RotateCcw, Square } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 
 const { Text } = Typography;
 
@@ -230,14 +241,13 @@ export function SandboxRuntimeWorkspacePanel({
             subTitle={label ? `当前状态：${label}` : '正在准备运行环境'}
             extra={
               running && current ? (
-                <Button
-                  danger
+                <ConfirmActionButton
                   icon={<Square size={14} />}
                   loading={cancel.isPending}
-                  onClick={() => void cancelExecution()}
+                  onConfirm={() => cancelExecution()}
                 >
                   取消
-                </Button>
+                </ConfirmActionButton>
               ) : null
             }
           />

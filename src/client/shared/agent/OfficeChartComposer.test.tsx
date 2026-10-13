@@ -1,10 +1,11 @@
+import { selectOption, selectedOption } from '../test/selectOption';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeChartComposer } from './OfficeChartComposer';
 
 afterEach(cleanup);
 
-it('validates category/value alignment and submits structured native chart data', () => {
+it('validates category/value alignment and submits structured native chart data', async () => {
   const onSubmit = vi.fn();
   render(
     <OfficeChartComposer onSubmit={onSubmit}>
@@ -16,7 +17,7 @@ it('validates category/value alignment and submits structured native chart data'
     document.querySelector('.office-float-overlay.office-chart-composer-overlay')
   ).toBeTruthy();
   const composer = screen.getByRole('region', { name: '插入图表' });
-  fireEvent.change(within(composer).getByLabelText('图表类型'), { target: { value: 'line' } });
+  await selectOption(within(composer).getByLabelText('图表类型'), '折线图');
   fireEvent.change(within(composer).getByLabelText('图表分类'), {
     target: { value: '一月，二月，三月' }
   });
@@ -65,7 +66,7 @@ it('opens an existing chart for data editing', () => {
   );
   fireEvent.click(screen.getByRole('button', { name: '编辑数据' }));
   const composer = screen.getByRole('region', { name: '编辑图表数据' });
-  expect((within(composer).getByLabelText('图表类型') as HTMLSelectElement).value).toBe('pie');
+  expect(selectedOption(within(composer).getByLabelText('图表类型'))).toBe('饼图');
   expect((within(composer).getByLabelText('图表分类') as HTMLInputElement).value).toBe(
     '线上，线下'
   );

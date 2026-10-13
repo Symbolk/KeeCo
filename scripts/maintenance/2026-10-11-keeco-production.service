@@ -1,0 +1,28 @@
+[Unit]
+Description=KeeCo production master a5f2f45d (original database)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+SupplementaryGroups=docker
+UMask=0077
+RuntimeDirectory=keeco-production
+RuntimeDirectoryMode=0700
+LoadCredentialEncrypted=api.yaml:/etc/credstore.encrypted/keeco-production-api
+LoadCredentialEncrypted=secrets.json:/etc/credstore.encrypted/keeco-production-secrets
+ExecStartPre=/usr/bin/install -m 0600 %d/api.yaml /run/keeco-production/api.yaml
+ExecStartPre=/usr/bin/install -m 0600 %d/secrets.json /run/keeco-production/secrets.json
+ExecStartPre=-/usr/bin/docker rm keeco-production-api
+ExecStart=/usr/bin/docker run --name keeco-production-api --network tlaic --init --user 1000:1000 --stop-timeout 30 --log-opt max-size=20m --log-opt max-file=3 -p 127.0.0.1:14310:4310 -v /run/keeco-production:/run/keeco-credentials:ro -v /mnt/deploy/keeco-production/shared/artifacts:/artifacts keeco:master-a5f2f45d node apps/api/dist/index.js --config /run/keeco-credentials/api.yaml
+ExecStop=/usr/bin/docker stop --time 30 keeco-production-api
+Restart=always
+RestartSec=10
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

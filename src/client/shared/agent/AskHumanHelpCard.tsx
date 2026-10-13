@@ -1,5 +1,8 @@
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { useId, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { HumanInputResult } from '../api/types';
 import './AskHumanHelpCard.css';
 
@@ -295,8 +298,8 @@ export function AskHumanHelpCollectedCard({
   const [open, setOpen] = useState(true);
   return (
     <div className="ask-human-help-collected">
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="ask-human-help-collected-header"
         aria-expanded={open}
         aria-label={`${title}，信息收集`}
@@ -309,7 +312,7 @@ export function AskHumanHelpCollectedCard({
         />
         <h3>{title}</h3>
         <span className="ask-human-help-collected-tag">信息收集</span>
-      </button>
+      </ControlButton>
       {open ? (
         <div className="ask-human-help-collected-body">
           <AskHumanHelpOutline items={items} />
@@ -373,28 +376,22 @@ function FieldControl({
       option.value === fillableValue && selected && option.value !== OTHER_OPTION_VALUE;
     return (
       <div className="ask-human-help-option-block" key={option.value}>
-        <label className={`ask-human-help-option${selected ? ' is-selected' : ''}`}>
-          <input
-            type={multiple ? 'checkbox' : 'radio'}
-            name={multiple ? undefined : groupId}
-            checked={selected}
-            disabled={disabled}
-            onChange={() => toggle(option.value)}
-          />
-          <span
-            className="ask-human-help-option-mark"
-            data-kind={multiple ? 'checkbox' : 'radio'}
-            aria-hidden
-          >
-            {multiple && selected ? <Check size={11} /> : null}
-          </span>
+        <ChoiceInput
+          presentation="card"
+          className={`ask-human-help-option${selected ? ' is-selected' : ''}`}
+          type={multiple ? 'checkbox' : 'radio'}
+          name={multiple ? undefined : groupId}
+          checked={selected}
+          disabled={disabled}
+          onChange={() => toggle(option.value)}
+        >
           <span className="ask-human-help-option-copy">
             <b>{option.label}</b>
             {option.description ? <small>{option.description}</small> : null}
           </span>
-        </label>
+        </ChoiceInput>
         {showNote ? (
-          <input
+          <TextInput
             className="ask-human-help-option-note"
             aria-label={`${option.label}的补充说明`}
             value={note}
@@ -422,7 +419,7 @@ function FieldControl({
           {field.allowOther ? renderChoice({ value: OTHER_OPTION_VALUE, label: '其他' }) : null}
         </div>
         {otherSelected ? (
-          <input
+          <TextInput
             className="ask-human-help-blank ask-human-help-other"
             aria-label={`${field.label}的其他补充`}
             value={other}
@@ -436,7 +433,7 @@ function FieldControl({
   }
 
   return (
-    <input
+    <TextInput
       className="ask-human-help-blank"
       aria-label={field.label}
       aria-required={field.required}
@@ -580,9 +577,9 @@ export function AskHumanHelpCard({
         </li>
       </ol>
       <footer>
-        <button
+        <ControlButton
           className="is-secondary"
-          type="button"
+          htmlType="button"
           disabled={interactionDisabled}
           aria-pressed={Boolean(unavailable[field.id])}
           onClick={() =>
@@ -590,27 +587,28 @@ export function AskHumanHelpCard({
           }
         >
           暂不清楚
-        </button>
+        </ControlButton>
         {step > 0 ? (
-          <button
+          <ControlButton
             className="is-secondary"
-            type="button"
+            htmlType="button"
             disabled={interactionDisabled}
             onClick={() => setStep((current) => current - 1)}
           >
             <ChevronLeft className="ask-human-help-navigation-icon" size={14} aria-hidden />
             上一步
-          </button>
+          </ControlButton>
         ) : null}
-        <button
+        <ControlButton
           className="ask-human-help-primary"
-          type="button"
+          color="primary"
+          htmlType="button"
           disabled={interactionDisabled || !canAdvance}
           onClick={advance}
         >
           {last ? (schema.submitLabel ?? '提交并继续') : '下一步'}
           <ChevronRight className="ask-human-help-navigation-icon" size={14} aria-hidden />
-        </button>
+        </ControlButton>
       </footer>
     </section>
   );

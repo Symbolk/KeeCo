@@ -1,4 +1,5 @@
-import { Button, Input, Modal, Select } from 'antd';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button, Input, Modal, Select } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { createOfficeSlideRenderer } from './OfficeSlideThumbnails';
@@ -116,11 +117,8 @@ export function OfficeOutlineEditor({
     <Modal
       open
       title="模板与生成大纲"
-      width={760}
-      style={{ top: 24 }}
-      styles={{
-        body: { maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto', paddingInlineEnd: 16 }
-      }}
+      overlaySize="standard"
+
       onCancel={onClose}
       onOk={() => void save()}
       okText="保存大纲"
@@ -171,12 +169,12 @@ export function OfficeOutlineEditor({
                       icon={<ArrowDown size={14} />}
                       onClick={() => move(index, 1)}
                     />
-                    <Button
+                    <ConfirmActionButton
                       type="text"
                       aria-label={`移除大纲第 ${index + 1} 页`}
                       disabled={saving || pages.length === 1}
                       icon={<Trash2 size={14} />}
-                      onClick={() =>
+                      onConfirm={() =>
                         setPages((items) => items.filter((_, position) => position !== index))
                       }
                     />

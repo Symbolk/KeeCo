@@ -3,10 +3,10 @@ import {
   selfMaasProvidersApi,
   selfMaasCatalogApi,
   runtimeModelPreferenceApi
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { saveModelSetup, setupStorageKey, type SetupProgress } from './modelSetup';
 
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   selfMaasProvidersApi: { create: vi.fn(), update: vi.fn(), testConnection: vi.fn() },
   selfMaasCatalogApi: { create: vi.fn(), update: vi.fn() },
   runtimeModelPreferenceApi: { update: vi.fn() }

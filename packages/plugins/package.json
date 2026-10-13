@@ -10,7 +10,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "documentation"
   ],
   "dependencies": {
     "@keeco/cordis": "0.1.0",
@@ -28,6 +29,8 @@
     "@keeco/skills": "0.1.0",
     "@keeco/tags": "0.1.0",
     "@keeco/websearch": "0.1.0",
-    "pg": "8.23.0"
+    "pg": "8.23.0",
+    "@keeco/storage": "0.1.0",
+    "@keeco/plugin-platform": "0.1.0"
   }
 }

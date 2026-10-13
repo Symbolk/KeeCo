@@ -1,13 +1,13 @@
-import { Button, Flex } from 'antd';
-import { ContentState } from '@tlaic/shared/ui';
+import { Button, Flex } from '@keeco/components/basic';
+import { ContentState } from '@keeco/components/basic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
-import { createClientCorrelationToken, type AgentExecutionView } from '@tlaic/shared/api';
+import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import { createClientCorrelationToken, type AgentExecutionView } from '@keeco/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionResult,
   useTriggerAgentExecution
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import { WorkspaceSurfaceBody } from './WorkspaceSurfaceBody';
 import { resolveArtifactWorkspace } from './artifactWorkspaceRoute';
 import StartingView from './states/StartingView';

@@ -2,7 +2,7 @@ import type {
   AgentSpec,
   ArtifactConfigurationBinding,
   Expression
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import type { ConversationalModelPin } from './conversationalTemplate';
 
 const DIGEST_REF =

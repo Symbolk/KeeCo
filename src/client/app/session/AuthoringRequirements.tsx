@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import type { AuthoringRequirementsView } from '@keeco/contracts';
 import './AuthoringRequirements.css';
 
@@ -11,8 +12,8 @@ export function AuthoringRequirements({ notes }: { notes?: AuthoringRequirements
     ['不再追问', notes.declined]
   ] as const;
   return (
-    <details className="sess-authoring-requirements">
-      <summary>本次需求与假设</summary>
+    <Disclosure className="sess-authoring-requirements">
+      <Disclosure.Summary>本次需求与假设</Disclosure.Summary>
       <p>{notes.summary}</p>
       <dl>
         {groups
@@ -31,6 +32,6 @@ export function AuthoringRequirements({ notes }: { notes?: AuthoringRequirements
           ))}
       </dl>
       <p className="sess-authoring-caption">根据本次对话整理，可直接在会话中纠正。</p>
-    </details>
+    </Disclosure>
   );
 }

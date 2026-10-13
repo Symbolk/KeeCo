@@ -1,7 +1,7 @@
-import { Card, Col, Empty, Row, Table, Typography } from 'antd';
+import { Card, Col, Empty, Row, Table, Typography } from '@keeco/components/basic';
 import { useMemo } from 'react';
-import type { UsageSummary } from '@tlaic/shared/api';
-import { formatTokens } from '@tlaic/shared/domain';
+import type { UsageSummary } from '@keeco/shared/api';
+import { formatTokens } from '@keeco/shared/domain';
 import {
   type AnalysisTrendMetric,
   agentActivityCount,

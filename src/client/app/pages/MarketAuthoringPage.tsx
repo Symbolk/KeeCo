@@ -4,8 +4,8 @@ import {
   AgentWorkflowAuthoring,
   type AgentWorkflowAuthoringNavigation,
   type WorkbenchKind
-} from '@tlaic/shared/authoring/agentWorkflow';
-import { useAuth } from '@tlaic/shared/auth';
+} from '@keeco/shared/authoring/agentWorkflow';
+import { useAuth } from '@keeco/shared/auth';
 import {
   marketAgentEditorHref,
   marketAgentsPath,

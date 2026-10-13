@@ -211,6 +211,11 @@ export function executionItemToDisplay(
   item: ExecutionPluginCatalogItemView,
   contextKind: DisplayContextKind = 'selector'
 ): PluginDisplayDocument {
+  if (item.cordisDocument)
+    return {
+      ...item.cordisDocument,
+      context: { ...item.cordisDocument.context, kind: contextKind }
+    };
   return {
     schemaVersion: 'tlaic.plugin.display/v1',
     product: {

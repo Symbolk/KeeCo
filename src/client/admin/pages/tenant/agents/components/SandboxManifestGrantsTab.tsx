@@ -1,12 +1,12 @@
-import { App, Button, Col, Divider, Form, Row, Select, Switch } from 'antd';
+import { App, Button, Col, Divider, Form, Row, Select, Switch } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
-import type { AvailableAgentGrant } from '@tlaic/shared/api';
+import type { AvailableAgentGrant } from '@keeco/shared/api';
 import {
   useAgentReleaseCatalog,
   useUpdateAgentGrant,
   useUpgradeAgentGrant,
   useUsers
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 import { SandboxInstallationConfigurationPanel } from './SandboxInstallationConfigurationPanel';
 

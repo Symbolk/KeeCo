@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Checkbox,
+  CopyableText,
   Descriptions,
   Drawer,
   Empty,
@@ -11,14 +12,16 @@ import {
   Input,
   Modal,
   Progress,
+  QueryState,
   Space,
+  StatusTag,
   Tag,
   Timeline,
   Tooltip,
   Typography
-} from 'antd';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
-import type { ColumnsType } from 'antd/es/table';
+} from '@keeco/components/basic';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
+import type { ColumnsType } from '@keeco/components/basic/types';
 import {
   Bell,
   Download,
@@ -34,16 +37,15 @@ import {
   Workflow
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { AdminPageHeader } from '../../components/AdminPageHeader';
-import { DataProTable } from '@tlaic/shared/ui';
-import { DataTable, DataTableBar, TableActionGroup } from '../../components/DataTable';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { AdminPageHeader } from '@keeco/components/advanced/AdminPageHeader';
+import { DataTable, DataTableBar, TableActionGroup } from '@keeco/components';
 import { buildAuditActivitySummary, translateKnownOperationalText } from '../shared/auditDisplay';
 import {
   type AuditEntry,
+  type ObservabilityActionPayload,
   type ObservabilityAlert,
   type ObservabilityAlertActionRequest,
-  type ObservabilityActionPayload,
   type ObservabilityScope,
   type OpsActionRequest,
   type OpsAlertAction,
@@ -54,8 +56,8 @@ import {
   type OpsNodePool,
   type OpsPayload,
   type OpsRuntimeEvent
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useOpsCapacityScheduling,
   useOpsInstancesRuntime,
@@ -64,8 +66,7 @@ import {
   useRecordObservabilityAlertAction,
   useRecordOpsCapacityAction,
   useRecordOpsRuntimeEventAction
-} from '@tlaic/shared/hooks';
-import { CopyableText, QueryState, StatusTag, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
 
 interface InstanceQueryForm {
   keyword?: string;
@@ -464,6 +465,7 @@ function OpsActionModal({
       okText="提交"
       cancelText="取消"
       confirmLoading={loading}
+      okButtonProps={{ danger: state?.dangerous }}
       onCancel={onCancel}
       onOk={() => {
         form.validateFields().then((values) => {
@@ -540,7 +542,6 @@ function filterInstanceRows(instances: OpsInstanceRow[], filters: InstanceQueryF
 }
 
 export function InstancesRuntimeGovernancePage({ scope }: OpsPageProps) {
-  const detailDrawerWidth = useResponsiveDrawerWidth('44vw');
   const { message } = App.useApp();
   const query = useOpsInstancesRuntime(scope);
   const action = useRecordOpsRuntimeEventAction(scope, {
@@ -801,7 +802,7 @@ export function InstancesRuntimeGovernancePage({ scope }: OpsPageProps) {
       />
 
       <Drawer
-        size={detailDrawerWidth}
+        overlaySize="standard"
         title="运行时详情"
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
@@ -1366,7 +1367,6 @@ export function ObservabilityAlertsGovernancePage({ scope }: OpsPageProps) {
 }
 
 export function RuntimeEventsGovernancePage({ scope }: OpsPageProps) {
-  const eventDrawerWidth = useResponsiveDrawerWidth('48vw');
   const { message } = App.useApp();
   const queryFormRef = useRef<ProFormInstance<RuntimeEventQuery> | undefined>(undefined);
   const query = useOpsRuntimeEvents(scope);
@@ -1611,7 +1611,7 @@ export function RuntimeEventsGovernancePage({ scope }: OpsPageProps) {
       />
 
       <Drawer
-        size={eventDrawerWidth}
+        overlaySize="standard"
         title="事件详情"
         open={Boolean(selected)}
         onClose={() => setSelected(null)}

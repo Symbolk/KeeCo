@@ -1,0 +1,152 @@
+import { App } from '@keeco/components/basic';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ProjectFileEditor } from './ProjectFileEditor';
+import { readProjectFileContent } from './projectFileContent';
+import { writeProjectFile } from '../session/projectApi';
+vi.mock('./projectFileContent', () => ({ readProjectFileContent: vi.fn() }));
+vi.mock('../session/projectApi', () => ({ writeProjectFile: vi.fn() }));
+vi.mock('../../shared/agent/OfficeCodeEditor', () => ({
+  OfficeCodeEditor: ({
+    value,
+    onChange,
+    readOnly
+  }: {
+    value: string;
+    onChange: (value: string) => void;
+    readOnly: boolean;
+  }) => (
+    <textarea
+      aria-label="项目原文"
+      value={value}
+      readOnly={readOnly}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  )
+}));
+const file = {
+  path: 'a.ts',
+  version: 4,
+  digest: 'd',
+  sizeBytes: 3,
+  updatedAt: '',
+  lifecycle: 'alive' as const
+};
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(readProjectFileContent).mockResolvedValue({
+    file,
+    formatClass: 'text',
+    text: 'old',
+    offset: 0,
+    totalCharacters: 3,
+    nextOffset: null
+  });
+});
+afterEach(cleanup);
+it('preserves a conflicting draft and guards closing until the user decides to discard', async () => {
+  const register = vi.fn();
+  const actions = document.createElement('div');
+  document.body.append(actions);
+
+  try {
+    render(
+      <App>
+        <ProjectFileEditor
+          projectId="p"
+          path="a.ts"
+          tabKey="p:a.ts"
+          actionsContainer={actions}
+          registerGuard={register}
+        />
+      </App>
+    );
+    const input = await screen.findByLabelText('项目原文');
+    fireEvent.change(input, { target: { value: 'draft' } });
+    vi.mocked(writeProjectFile).mockRejectedValue(new Error('版本冲突'));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByRole('alert');
+    expect(writeProjectFile).toHaveBeenCalledWith('p', 'a.ts', 'draft', 4);
+    expect((input as HTMLTextAreaElement).value).toBe('draft');
+    const guard = register.mock.calls.find((call) => typeof call[1] === 'function')![1];
+    let decision!: Promise<boolean>;
+    await act(async () => {
+      decision = guard();
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+    expect(await decision).toBe(false);
+    vi.mocked(writeProjectFile).mockResolvedValue({ file: { ...file, version: 5 } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(
+        true
+      )
+    );
+    expect(await guard()).toBe(true);
+  } finally {
+    actions.remove();
+  }
+});
+
+it('recovers failed-save content after remount, keeps the old baseline and blocks conflicting overwrite', async () => {
+  const { EditorDraftScope, editorDraftKey } =
+    await import('../../shared/agent/editorDraftStorage');
+  localStorage.clear();
+  const view = () => (
+    <App>
+      <EditorDraftScope.Provider value="user:session">
+        <ProjectFileEditor
+          projectId="p"
+          path="a.ts"
+          tabKey="p:a.ts"
+          actionsContainer={null}
+          registerGuard={() => {}}
+        />
+      </EditorDraftScope.Provider>
+    </App>
+  );
+  const first = render(view());
+  fireEvent.change(await screen.findByLabelText('项目原文'), {
+    target: { value: 'recover project' }
+  });
+  vi.mocked(writeProjectFile).mockRejectedValue(new Error('server unavailable'));
+  fireEvent.keyDown(screen.getByLabelText('项目原文'), { key: 's', ctrlKey: true });
+  await screen.findByText(/本地草稿已保留/);
+  first.unmount();
+  vi.mocked(readProjectFileContent).mockResolvedValue({
+    file: { ...file, version: 5 },
+    formatClass: 'text',
+    text: 'remote',
+    offset: 0,
+    totalCharacters: 6,
+    nextOffset: null
+  });
+  const second = render(view());
+  expect(((await screen.findByLabelText('项目原文')) as HTMLTextAreaElement).value).toBe(
+    'recover project'
+  );
+  await screen.findByText(/服务器内容已有更新/);
+  fireEvent.keyDown(screen.getByLabelText('项目原文'), { key: 's', ctrlKey: true });
+  expect(writeProjectFile).toHaveBeenCalledTimes(1);
+  const record = JSON.parse(
+    localStorage.getItem(editorDraftKey('user:session', 'project-file:p:a.ts'))!
+  );
+  expect(record.data.file.version).toBe(4);
+  expect(record.data.text).toBe('recover project');
+  second.unmount();
+  // A separate account/session must never restore this draft.
+  render(
+    <App>
+      <EditorDraftScope.Provider value="another:session">
+        <ProjectFileEditor
+          projectId="p"
+          path="a.ts"
+          tabKey="p:a.ts"
+          actionsContainer={null}
+          registerGuard={() => {}}
+        />
+      </EditorDraftScope.Provider>
+    </App>
+  );
+  expect(((await screen.findByLabelText('项目原文')) as HTMLTextAreaElement).value).toBe('remote');
+});

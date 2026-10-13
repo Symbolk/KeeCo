@@ -22,7 +22,7 @@ const { detailTrace, refetch, statisticsRef, traces, viewport } = vi.hoisted(() 
   viewport: { width: 1440 }
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useGatewayLLMContext: () => ({
     data: undefined,
     isLoading: false,

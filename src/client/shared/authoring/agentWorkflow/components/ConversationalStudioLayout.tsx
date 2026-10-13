@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Drawer, Grid } from 'antd';
+import { Drawer, Grid } from '@keeco/components/basic';
 
 export interface ConversationalStudioLayoutProps {
   toolbar?: ReactNode;
@@ -38,9 +38,10 @@ export function ConversationalStudioLayout({
         <Drawer
           open={previewDrawerOpen}
           placement="right"
-          size={screens.lg ? '50vw' : '100vw'}
+          overlaySize="standard"
           title="调试"
-          styles={{ header: { display: 'none' }, body: { padding: 0 } }}
+          headerHidden
+          bodyLayout="canvas"
           onClose={onPreviewDrawerClose}
           className="agent-workbench-responsive-drawer"
           forceRender

@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/PendingInteractionBar.css';
 .agent-pending-interaction-bar {
   display: flex;
   grid-column: 1 / -1;
@@ -22,33 +23,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-pending-interaction-bar > button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  min-height: 44px;
-  padding: 0 10px;
-  color: var(--app-text);
-  font: inherit;
-  font-size: 12px;
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-}
-.agent-pending-interaction-bar > button:hover:not(:disabled) {
-  background: var(--app-surface-soft);
-}
-.agent-pending-interaction-bar > button:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
-}
 .agent-pending-interaction-bar > .agent-pending-interaction-stop {
   margin-left: 0;
-}
-.agent-pending-interaction-bar > button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }

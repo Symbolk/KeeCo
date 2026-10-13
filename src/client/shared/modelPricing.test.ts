@@ -12,6 +12,11 @@ import {
 } from './modelPricing';
 
 describe('model pricing unit conversion', () => {
+  it('distinguishes missing prices from explicitly free models', () => {
+    expect(formatModelTokenPrice(undefined, 'CNY')).toBe('未配置');
+    expect(formatModelTokenPrice(Number.NaN, 'CNY')).toBe('未配置');
+    expect(formatModelTokenPrice(0, 'CNY')).toBe('￥0.00/1M');
+  });
   it('defaults missing input/display units to /1M', () => {
     expect(DEFAULT_MODEL_PRICE_INPUT_UNIT).toBe('cny_1m');
     expect(DEFAULT_MODEL_PRICE_DISPLAY_UNIT).toBe('1m');

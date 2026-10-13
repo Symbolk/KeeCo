@@ -6,7 +6,7 @@ import type {
   AutomationSource as AutomationSourceWire,
   AutomationTask as AutomationTaskWire,
   AutomationTaskRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 /**
  * View model for the workspace automation surface, plus the mapping to the
@@ -173,9 +173,10 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     scheduledAt: run.scheduledAt,
     startedAt: run.startedAt,
     executionId: run.agentExecutionId,
-    reason: run.reason === 'automation_research_scope_changed'
-      ? '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。'
-      : run.reason
+    reason:
+      run.reason === 'automation_research_scope_changed'
+        ? '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。'
+        : run.reason
   };
 }
 

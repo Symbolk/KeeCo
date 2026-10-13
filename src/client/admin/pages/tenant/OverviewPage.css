@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/OverviewPage.css';
+
 .tenant-dashboard-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
@@ -88,13 +90,6 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
-}
-
-.tenant-command-actions .ant-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 8px;
 }
 
 .tenant-command-health-card {
@@ -281,10 +276,6 @@
   white-space: nowrap;
 }
 
-.tenant-dashboard-page .tenant-risk-card .center-risk-list button {
-  align-items: start;
-}
-
 .tenant-dashboard-page .tenant-risk-card .center-risk-list small {
   overflow: visible;
   line-height: 1.45;
@@ -354,11 +345,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   gap: 16px;
-}
-
-.tenant-resource-card .ant-card-body {
-  display: grid;
-  gap: 14px;
 }
 
 .tenant-watermark-row {
@@ -544,8 +530,7 @@
 
 .theme-dark .tenant-trend-empty-state {
   color: var(--tlaic-color-text-body, #cbd5e1);
-  background:
-    transparent;
+  background: transparent;
   border: 0;
   border-radius: 0;
 }
@@ -671,10 +656,6 @@
   font-weight: 600;
 }
 
-.tenant-governance-card > .ant-card-body {
-  padding: 14px 16px;
-}
-
 .tenant-governance-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -721,12 +702,6 @@
   display: grid;
   min-width: 0;
   gap: 4px;
-}
-
-.tenant-governance-copy .ant-tag {
-  width: fit-content;
-  max-width: 100%;
-  margin-inline-end: 0;
 }
 
 .tenant-governance-copy strong {

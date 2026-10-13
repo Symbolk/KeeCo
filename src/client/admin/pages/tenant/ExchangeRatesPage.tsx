@@ -1,8 +1,8 @@
-import { App, Button, Card, Space, Typography } from 'antd';
+import { App, Button, Card, Space, Typography } from '@keeco/components/basic';
 import { RefreshCcw } from 'lucide-react';
-import { DataTable } from '../../components/DataTable';
-import { type ExchangeRate } from '@tlaic/shared/api';
-import { useExchangeRates, useSyncExchangeRate } from '@tlaic/shared/hooks';
+import { DataTable } from '@keeco/components';
+import { type ExchangeRate } from '@keeco/shared/api';
+import { useExchangeRates, useSyncExchangeRate } from '@keeco/shared/hooks';
 import '../shared/UsageQuotaPages.css';
 
 const { Text } = Typography;

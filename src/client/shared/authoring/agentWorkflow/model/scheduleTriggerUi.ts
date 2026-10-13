@@ -1,4 +1,4 @@
-import type { WorkflowSpec, TriggerSpec } from '@tlaic/shared/agent-lifecycle';
+import type { WorkflowSpec, TriggerSpec } from '@keeco/shared/agent-lifecycle';
 
 export const STUDIO_SCHEDULE_TRIGGER_ID = 'studio-schedule';
 export const STUDIO_SCHEDULE_ID_PREFIX = 'studio-schedule';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ModelProtocol, ProviderProtocolCheckEvidence, ProviderView } from '@tlaic/shared/api';
+import type { ModelProtocol, ProviderProtocolCheckEvidence, ProviderView } from '@keeco/shared/api';
 import { buildProviderMutation, latestProtocolCheck, protocolCheckState } from './EndpointsPage';
 
 const provider: ProviderView = {

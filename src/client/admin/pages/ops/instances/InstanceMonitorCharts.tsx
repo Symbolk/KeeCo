@@ -1,19 +1,18 @@
+import {
+  ChartCanvas as SharedChartCanvas,
+  type EChartsCoreOption,
+  type EChartsType
+} from '@keeco/components/advanced/ChartCanvas';
+import { ActionSurface } from '@keeco/components/basic';
 /**
  * 实例监控 —— 精选 3 张核心图（CPU / 内存 / 磁盘），整机维度。
  * 面向小白用户：图少、当前值大数字、点击可放大查看。
  * 样式对齐 AntD 色板，ECharts 按需注册（同 GatewayRequestTracesPage 模式）。
  */
-import { Empty, Modal, Segmented, Skeleton, Tooltip } from 'antd';
+import { Empty, Modal, Segmented, Skeleton, Tooltip } from '@keeco/components/basic';
 import { Maximize2 } from 'lucide-react';
-import { LineChart } from 'echarts/charts';
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
-import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
+import { useMemo, useState } from 'react';
 import { MONITOR_RANGES, usePromRange, type PromRangePoint } from './usePromRange';
-
-use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 
 interface MonitorChartDef {
   key: string;
@@ -143,44 +142,7 @@ function ChartCanvas({
   return <EChartsCanvas option={option} height={height} onReady={onReady} />;
 }
 
-function EChartsCanvas({
-  option,
-  height,
-  onReady
-}: {
-  option: EChartsCoreOption | null;
-  height: number;
-  onReady?: (instance: EChartsType) => void;
-}) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const instanceRef = useRef<EChartsType | null>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container || !option) return;
-    let instance = instanceRef.current;
-    if (!instance) {
-      instance = init(container);
-      instanceRef.current = instance;
-      onReady?.(instance);
-    }
-    instance.setOption(option, true);
-    const resize = () => instance?.resize();
-    window.addEventListener('resize', resize);
-    return () => {
-      window.removeEventListener('resize', resize);
-    };
-  }, [option, onReady]);
-
-  useEffect(() => {
-    return () => {
-      instanceRef.current?.dispose();
-      instanceRef.current = null;
-    };
-  }, []);
-
-  return <div ref={containerRef} style={{ width: '100%', height }} />;
-}
+const EChartsCanvas = SharedChartCanvas;
 
 /** 大图弹窗：点击小图放大查看，可切换时间范围。 */
 function ChartModal({
@@ -192,7 +154,6 @@ function ChartModal({
   chart: MonitorChartDef | null;
   onClose: () => void;
 }) {
-  const modalWidth = useResponsiveModalWidth('60vw');
   const [rangeKey, setRangeKey] = useState(2); // 默认 5 分钟（MONITOR_RANGES 索引 2）
   const range = MONITOR_RANGES[rangeKey];
   const { data, loading, error } = usePromRange(
@@ -206,7 +167,7 @@ function ChartModal({
     <Modal
       open={open && Boolean(chart)}
       title={chart ? `${chart.title} · 过去 ${range.label}` : ''}
-      width={modalWidth}
+      overlaySize="standard"
       onCancel={onClose}
       footer={null}
       destroyOnClose
@@ -265,7 +226,11 @@ export function InstanceMonitorCharts() {
           const value = currentValue(state.data);
           return (
             <Tooltip title="点击放大查看" key={chart.key}>
-              <div className="instances-monitor-card" onClick={() => setEnlarged(chart)}>
+              <ActionSurface
+                className="instances-monitor-card"
+                aria-label={`放大查看 ${chart.title}`}
+                onActivate={() => setEnlarged(chart)}
+              >
                 <div className="instances-monitor-card-head">
                   <span className="instances-monitor-card-title">{chart.title}</span>
                   <Maximize2 size={14} className="instances-monitor-zoom" />
@@ -280,7 +245,7 @@ export function InstanceMonitorCharts() {
                     <MiniChart chart={chart} points={state.data} />
                   )}
                 </div>
-              </div>
+              </ActionSurface>
             </Tooltip>
           );
         })}

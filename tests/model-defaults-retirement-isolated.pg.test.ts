@@ -1,0 +1,240 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import {
+  PgModelCatalogStore,
+  resolveDefaultModelIdentifier,
+  TenantScopeModelAccessPolicy
+} from '@keeco/model-gateway';
+import { buildApp } from '../apps/api/src/app.js';
+import { MatterService, PgMatterStore } from './helpers/retired-matter/index.js';
+
+const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+suite('account model defaults and historical retirement (isolated TEST)', () => {
+  it('migrates owner preferences without rewriting evidence, binds Session/companion defaults, preserves read-only matter records', async () => {
+    const loaded = await loadConfig('.local/test-database.yaml');
+    if (!loaded.database) throw new Error('Independent TEST database required');
+    const schema = 'model_defaults_' + randomBytes(8).toString('hex');
+    const directory = mkdtempSync(resolve(tmpdir(), 'keeco-defaults-'));
+    const database = { ...loaded.database, schema };
+    const pool = createPool(database, () => {});
+    const config = configSchema.parse({
+      database,
+      artifacts: { directory },
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1:4310',
+        cookieName: 'test_' + schema
+      },
+      runtime: { tenantId: newEntityId() },
+      secrets: { masterKey: randomBytes(32).toString('base64') },
+      logging: { level: 'silent' }
+    });
+    let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
+    try {
+      await migrate(pool, resolve('migrations'), schema, { throughVersion: '0253' });
+      app = (await buildApp(config)).app;
+      const boot = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/local-default',
+        headers: {
+          host: '127.0.0.1:4310',
+          origin: 'http://127.0.0.1:4310',
+          'x-keeco-local-bootstrap': '1'
+        },
+        payload: {}
+      });
+      expect(boot.statusCode, boot.body).toBe(200);
+      const raw = boot.headers['set-cookie'];
+      const headers = {
+        host: '127.0.0.1:4310',
+        cookie: (Array.isArray(raw) ? raw[0]! : String(raw)).split(';')[0]!
+      };
+      const request = async (method: 'GET' | 'POST', url: string, payload?: unknown) => {
+        const response = await app!.inject({
+          method,
+          url,
+          headers,
+          ...(payload === undefined ? {} : { payload: payload as object })
+        });
+        expect(response.statusCode, url + ': ' + response.body).toBeLessThan(300);
+        return response.json();
+      };
+      const me = await request('GET', '/api/v1/me');
+      const owner = (
+        await pool.query(
+          'SELECT a.id,a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1',
+          [me.accountId]
+        )
+      ).rows[0];
+      const actor = { tenantId: owner.tenant_id as string, userId: owner.owner_user_id as string };
+      const provider = (
+        await request('POST', '/api/v1/model-providers?scope=own', {
+          providerKey: 'defaults-test',
+          name: 'Isolated',
+          baseUrl: 'http://127.0.0.1:1/v1',
+          apiKey: 'isolated-secret'
+        })
+      ).data;
+      const createModel = async (name: string) =>
+        (
+          await request('POST', '/api/v1/models?scope=own', {
+            providerId: provider.id,
+            modelId: name,
+            upstreamModelId: name,
+            displayName: name,
+            protocol: 'openai.chat'
+          })
+        ).data;
+      const first = await createModel('default-first'),
+        second = await createModel('default-second');
+      await pool.query(
+        "INSERT INTO model_preferences(tenant_id,user_id,model_scope,default_model_id,updated_at) VALUES($1,$2,'personal',$3,now())",
+        [actor.tenantId, actor.userId, first.id]
+      );
+      const historical = new MatterService({
+        store: PgMatterStore.forPool(pool),
+        ids: () => newEntityId(),
+        now: () => new Date(),
+        workspaceId: config.runtime.workspaceId
+      });
+      const record = await historical.create(actor, {
+        kind: '',
+        title: 'Historical record',
+        description: 'Preserved original',
+        businessObjectRefs: [],
+        policyRefs: [],
+        closurePolicyRef: '',
+        state: 'active'
+      });
+      const linkedSession = newEntityId(),
+        membershipId = newEntityId(),
+        bindingId = newEntityId();
+      await pool.query(
+        "INSERT INTO sessions(id,tenant_id,workspace_id,owner_id,title) VALUES($1,$2,$3,$4,'Historic context')",
+        [linkedSession, actor.tenantId, config.runtime.workspaceId, actor.userId]
+      );
+      await pool.query(
+        "INSERT INTO session_memberships(id,session_id,tenant_id,principal_type,principal_id,role,status) VALUES($1,$2,$3,'human',$4,'owner','active')",
+        [membershipId, linkedSession, actor.tenantId, actor.userId]
+      );
+      await pool.query(
+        "INSERT INTO session_matter_bindings(id,tenant_id,session_id,matter_id,state,created_by_type,created_by_id,created_at) VALUES($1,$2,$3,$4,'active','human',$5,now())",
+        [bindingId, actor.tenantId, linkedSession, record.id, actor.userId]
+      );
+      const refsBefore = (
+        await pool.query('SELECT to_jsonb(b) AS row FROM session_matter_bindings b WHERE id=$1', [
+          bindingId
+        ])
+      ).rows[0].row;
+      const before = (
+        await pool.query('SELECT to_jsonb(m) AS row FROM matters m WHERE id=$1', [record.id])
+      ).rows[0].row;
+      await app.close();
+      app = undefined;
+      await migrate(pool, resolve('migrations'), schema);
+      app = (await buildApp(config)).app;
+      const migrated = await request('GET', '/api/self/v1/models/default');
+      expect(migrated).toMatchObject({
+        defaultModelId: first.id,
+        effectiveModelId: first.id,
+        available: true
+      });
+      expect(
+        (
+          await pool.query('SELECT default_model_id FROM model_preferences WHERE user_id=$1', [
+            actor.userId
+          ])
+        ).rows[0].default_model_id
+      ).toBe(first.id);
+      await request('POST', '/api/self/v1/models/default', { defaultModelId: second.id });
+      const store = new PgModelCatalogStore(pool);
+      expect(
+        await resolveDefaultModelIdentifier(store, new TenantScopeModelAccessPolicy(store), actor)
+      ).toBe(second.id);
+      // Admission is exercised without dispatching any real model requests.
+      const draft = await request('POST', '/api/v1/session-drafts', {});
+      const input = await request('POST', '/api/v1/session-inputs', {
+        submissionToken: draft.submissionToken,
+        kind: 'advance',
+        text: 'Check authoritative default'
+      });
+      const binding = (
+        await pool.query(
+          'SELECT binding FROM agent_runs WHERE session_id=$1 ORDER BY created_at LIMIT 1',
+          [input.sessionId]
+        )
+      ).rows[0]?.binding;
+      expect(binding?.model?.modelCatalogId).toBe(second.id);
+      const companion = (await request('POST', '/api/v1/personal-companion', {})).companion;
+      await request('POST', '/api/v1/personal-companion/visit', { timeZone: 'Asia/Shanghai' });
+      const greeting = (
+        await pool.query(
+          'SELECT binding FROM agent_runs WHERE session_id=$1 ORDER BY created_at LIMIT 1',
+          [companion.sessionId]
+        )
+      ).rows[0]?.binding;
+      expect(greeting?.model?.modelCatalogId).toBe(second.id);
+      expect((await request('GET', '/api/self/v1/matter?matterId=' + record.id)).title).toBe(
+        'Historical record'
+      );
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/matter/update',
+        headers,
+        payload: { matterId: record.id, title: 'wrong' }
+      });
+      expect(refused.statusCode).toBe(410);
+      await expect(
+        pool.query('UPDATE matters SET title=$1 WHERE id=$2', ['wrong', record.id])
+      ).rejects.toMatchObject({ code: '55000' });
+      expect(
+        (await pool.query('SELECT to_jsonb(m) AS row FROM matters m WHERE id=$1', [record.id]))
+          .rows[0].row
+      ).toEqual(before);
+      expect(
+        (await app.inject({ url: '/api/self/v1/collaboration-defaults', headers })).statusCode
+      ).toBe(404);
+      expect(
+        (
+          await pool.query('SELECT to_jsonb(b) AS row FROM session_matter_bindings b WHERE id=$1', [
+            bindingId
+          ])
+        ).rows[0].row
+      ).toEqual(refsBefore);
+      expect(
+        (
+          await request(
+            'GET',
+            '/api/self/v1/collaboration-matter-context?collaborationId=' + linkedSession
+          )
+        ).matters[0].binding.bindingId
+      ).toBe(bindingId);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/self/v1/matter-goal-bindings/remove',
+            headers,
+            payload: { bindingId: newEntityId() }
+          })
+        ).statusCode
+      ).toBe(410);
+      await request('POST', '/api/self/v1/models/default', { defaultModelId: 'auto' });
+      expect((await request('GET', '/api/self/v1/models/default')).defaultModelId).toBe('auto');
+    } finally {
+      await app?.close();
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  }, 90000);
+});

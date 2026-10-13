@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDetail, SessionItemView } from './types';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(),
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   location: { search: '' },
   user: { id: 'owner', tenantId: 'tenant' } as { id: string; tenantId: string } | null
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: mocks.user })
 }));
 vi.mock('react-router-dom', () => ({

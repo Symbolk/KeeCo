@@ -1,0 +1,17 @@
+.plugin-documentation-content {
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-content > pre {
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.plugin-documentation-link {
+  display: inline;
+  text-align: inherit;
+}
+.plugin-documentation-source {
+  margin-top: 24px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #788294);
+  overflow-wrap: anywhere;
+}

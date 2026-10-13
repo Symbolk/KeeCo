@@ -1,0 +1,9 @@
+/* Component-owned appearance for the app/session/SessionRecommendations.css host. Page CSS contains layout only. */
+
+.session-recommendations > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 64px;
+  text-align: left;
+}

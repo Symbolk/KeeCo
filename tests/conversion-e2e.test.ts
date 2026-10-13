@@ -8,7 +8,7 @@ import {
   builtinTestCapabilities,
   type ModelClient
 } from '@keeco/agent-runtime';
-import { CollaborationService, InMemoryCollaborationStore } from '@keeco/collaboration';
+import { CollaborationService, InMemoryCollaborationStore } from './helpers/retired-collaboration/index.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -26,7 +26,7 @@ import {
   LoginThrottle,
   MemoryIdentityTransactor
 } from '@keeco/identity';
-import { MatterService } from '@keeco/matter';
+import { MatterService } from './helpers/retired-matter/index.js';
 import {
   ConversionService,
   InMemoryConversionAuditLog,

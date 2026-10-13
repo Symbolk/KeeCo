@@ -27,22 +27,11 @@ export * from './session-model-operations.js';
 export * from './office.js';
 export * from './collaboration-office.js';
 export * from './session-approval-policy.js';
+export * from './harness/approval.js';
 export * from './document-attachments.js';
 export * from './candidate-resolution.js';
 export * from './automation.js';
-export { PgCollaborationObservations } from './collaboration-observations.js';
-export { PgCollaborationResources, DocumentResourceSources } from './collaboration-resources.js';
-export { PgCollaborationResourceProjection } from './collaboration-resource-projection.js';
-// US11 slice (c): frozen legacy-boundary vocabulary and the read-only
-// historical reader that replaced the retired aggregate's write authority.
-export * from './collaboration-legacy-vocabulary.js';
-export {
-  PgCollaborationLegacyReader,
-  type LegacyParticipantSubset
-} from './collaboration-legacy-reader.js';
-// US11 slice (d): the frozen catalog service class (the vocabulary module owns
-// the structural interface of the same original name).
-export { LegacyCollaborationResourceService } from './collaboration-legacy-resource-service.js';
+export { PgHistoricalRunContexts } from './historical-run-contexts.js';
 export * from './execution-plugin-scope.js';
 
 export * from './budget-plugin.js';
@@ -64,6 +53,7 @@ export * from './session-artifacts.js';
 export * from './session-scheduler.js';
 export * from './session-resource-authority.js';
 export * from './session-run-port.js';
+export * from './session-auto-compaction.js';
 
 // Unified DSH harness bridges (C04-C10): governed LLM adapter, native tool
 // definitions, trusted invocation binding, prompt contributors, agent loop.
@@ -98,3 +88,5 @@ export * from './personal-companion-context.js';
 export { memoryWriteContributor } from './memory-write-context.js';
 export * from './research-tools.js';
 export * from './research-report.js';
+
+export { createSkillEvaluationComposition } from './skill-evaluation.js';

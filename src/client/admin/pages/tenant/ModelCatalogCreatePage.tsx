@@ -1,4 +1,4 @@
-import { Alert, App, Button, Form, Space, Steps, Typography } from 'antd';
+import { Alert, App, Button, Form, Space, Steps, Typography } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -8,8 +8,8 @@ import {
   type ModelProtocol,
   type ModelProtocolCapability,
   type ProtocolRouteEdge
-} from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
+} from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
 import {
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   createCatalogProtocolSeedFromRouteEdges,
@@ -18,16 +18,16 @@ import {
   hasOpenProtocolRoute,
   parseTokenWindow,
   protocolRouteProtocolLabel
-} from '@tlaic/shared/domain';
-import { useCreateCatalog, useModelSpecs, useProviders } from '@tlaic/shared/hooks';
+} from '@keeco/shared/domain';
+import { useCreateCatalog, useModelSpecs, useProviders } from '@keeco/shared/hooks';
 import {
   ModelCatalogForm,
   ProtocolRouteGraphView,
   defaultModelCatalogPriceTierValue,
   type ModelCatalogFormValues,
   type ModelCatalogProviderOption
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   buildModelPriceTiersPayload,
   matchProviderModelSpec,
@@ -37,7 +37,7 @@ import {
 import './ModelCatalogCreatePage.css';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
 
-import { normalizeInferencePricing } from '@tlaic/shared/ui';
+import { normalizeInferencePricing } from '@keeco/components/advanced';
 
 const { Text } = Typography;
 

@@ -43,7 +43,7 @@ import {
   type MatterWorkspaceFieldStore,
   type MatterWorkspaceSnapshot,
   type MatterWorkspaceStore
-} from '@keeco/matter';
+} from './helpers/retired-matter/index.js';
 
 function notFound(): MatterError {
   return new MatterError('resource_not_found', 'Resource not found.');

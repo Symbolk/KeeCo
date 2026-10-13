@@ -1,4 +1,4 @@
-import type { CaptureMatterRequest } from '@tlaic/shared/api';
+import type { CaptureMatterRequest } from '@keeco/shared/api';
 
 export function matterCaptureDraftKey(
   userId: string | undefined,

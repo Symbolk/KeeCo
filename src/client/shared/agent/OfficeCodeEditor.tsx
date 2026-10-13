@@ -1,12 +1,5 @@
-import Editor, { loader, type BeforeMount, type OnMount } from '@monaco-editor/react';
-import * as monaco from 'monaco-editor';
-import { useEffect, useRef, useState } from 'react';
-import { installMonacoWorkers } from '../ui/monacoWorkers';
-import { useThemeRevision } from '../ui/useThemeRevision';
-
-// The Office editor is lazy loaded; use its installed runtime rather than the
-// wrapper's default CDN loader, so opening saved source works offline too.
-loader.config({ monaco });
+import Editor, { type OnMount } from '@keeco/components/advanced/CodeEditor';
+import { useEffect, useId, useRef, useState } from 'react';
 
 type MonacoEditor = Parameters<OnMount>[0];
 type MonacoDisposable = { dispose(): void };
@@ -18,7 +11,9 @@ export interface CodeEditorFocus {
 }
 
 interface Props {
-  documentId: string;
+  documentId?: string;
+  /** Local editor model identity for resources owned outside the document service. */
+  modelKey?: string;
   version: number;
   windowStart: number;
   name: string;
@@ -27,6 +22,7 @@ interface Props {
   focusRange?: CodeEditorFocus;
   onChange: (value: string) => void;
   onSelection: (start: number, end: number) => void;
+  onMount?: OnMount;
 }
 
 const CODE_LANGUAGES: Record<string, string> = {
@@ -45,6 +41,8 @@ const CODE_LANGUAGES: Record<string, string> = {
   jsx: 'javascript',
   json: 'json',
   kt: 'kotlin',
+  md: 'markdown',
+  markdown: 'markdown',
   py: 'python',
   rb: 'ruby',
   rs: 'rust',
@@ -62,21 +60,19 @@ export function officeCodeLanguage(name: string): string {
   return CODE_LANGUAGES[extension] ?? 'plaintext';
 }
 
-const prepareMonaco: BeforeMount = installMonacoWorkers;
-
 export function OfficeCodeEditor({
   documentId,
-  version,
+  modelKey,
   windowStart,
   name,
   value,
   readOnly,
   focusRange,
   onChange,
-  onSelection
+  onSelection,
+  onMount
 }: Props) {
-  useThemeRevision();
-  const theme = document.documentElement.classList.contains('theme-dark') ? 'vs-dark' : 'vs';
+  const editorInstance = useId();
   const [editor, setEditor] = useState<MonacoEditor | null>(null);
   const listener = useRef<MonacoDisposable | null>(null);
   const onSelectionRef = useRef(onSelection);
@@ -101,8 +97,8 @@ export function OfficeCodeEditor({
     editor.focus();
   }, [editor, focusRange]);
 
-  const modelPath = `office/${encodeURIComponent(documentId)}/v${version}/window-${windowStart}/${encodeURIComponent(name)}`;
-  const mount: OnMount = (instance) => {
+  const modelPath = `office/${encodeURIComponent(editorInstance)}/${encodeURIComponent(modelKey ?? documentId ?? name)}/window-${windowStart}/${encodeURIComponent(name)}`;
+  const mount: OnMount = (instance, monaco) => {
     listener.current?.dispose();
     listener.current = instance.onDidChangeCursorSelection(() => {
       const selection = instance.getSelection();
@@ -114,20 +110,19 @@ export function OfficeCodeEditor({
       );
     });
     setEditor(instance);
+    onMount?.(instance, monaco);
   };
 
   return (
-    <div className="office-code-editor" aria-label="代码文档编辑器">
+    <div className="office-code-editor" aria-label="文件编辑器">
       <div className="office-code-editor-viewport">
         <Editor
-          beforeMount={prepareMonaco}
           onMount={mount}
           path={modelPath}
           language={officeCodeLanguage(name)}
-          theme={theme}
           value={value}
           keepCurrentModel={false}
-          loading={<span className="office-code-editor-loading">正在载入代码编辑器…</span>}
+          loading={<span className="office-code-editor-loading">正在载入文件编辑器…</span>}
           options={{
             ariaLabel: '编辑文档原文',
             automaticLayout: true,
@@ -137,13 +132,13 @@ export function OfficeCodeEditor({
             minimap: { enabled: false },
             folding: true,
             scrollBeyondLastLine: false,
-            fontSize: 13,
-            lineHeight: 21,
             tabSize: 2,
             insertSpaces: true,
             detectIndentation: false,
-            wordWrap: 'off',
-            padding: { top: 16, bottom: 16 }
+            wordWrap: ['markdown', 'plaintext'].includes(officeCodeLanguage(name)) ? 'on' : 'off',
+            renderLineHighlight: 'none',
+            overviewRulerBorder: false,
+            hideCursorInOverviewRuler: true
           }}
           onChange={(next) => onChange(next ?? '')}
         />

@@ -7,7 +7,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, databaseStatus, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { MatterService, PgMatterStore } from '@keeco/matter';
+
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -122,44 +122,9 @@ describePg('physical retirement of the Collaboration aggregate', () => {
     }
   });
 
-  it('keeps matter completion blocked by live Session runs after removing outer runs', async () => {
-    const actor = { tenantId: 'tenant-a', userId: 'owner' };
-    const matters = new MatterService({
-      store: PgMatterStore.forPool(pool),
-      ids: () => newEntityId(),
-      now: () => new Date(),
-      workspaceId: 'workspace'
-    });
-    const matter = await matters.create(actor, {
-      kind: '',
-      title: '关闭回归',
-      description: '',
-      businessObjectRefs: [],
-      policyRefs: [],
-      closurePolicyRef: '',
-      state: 'active'
-    });
-    await matters.bindCollaboration(actor, { collaborationId: id, matterId: matter.id });
-    const runId = newEntityId();
-    await pool.query(
-      `INSERT INTO agent_runs
-      (id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,
-       budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,session_id)
-      VALUES ($1,'tenant-a','workspace','test',$1,$1,'running','{}','{}','{}',1,'null','null',now(),now(),$2)`,
-      [runId, id]
-    );
-    const request = {
-      matterId: matter.id,
-      expectedRowVersion: (await matters.get(actor, matter.id)).rowVersion,
-      summary: '验收完成',
-      evidenceRefs: []
-    };
-    await expect(matters.complete(actor, request)).rejects.toMatchObject({
-      code: 'matter_completion_blocked'
-    });
-    await pool.query("UPDATE agent_runs SET status='succeeded' WHERE id=$1", [runId]);
-    expect((await matters.complete(actor, request)).state).toBe('completed');
-  });
+  // Matter workflow writes are retired too. Preservation of its original Session
+  // bindings and refusal of old commands are covered by the account/defaults
+  // retirement integration test, which seeds records before migration 0255.
 
   it('searches Session history with current audience, membership and history grants', async () => {
     await pool.query(

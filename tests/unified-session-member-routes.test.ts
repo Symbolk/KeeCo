@@ -1,3 +1,5 @@
+import { Context } from '@keeco/cordis';
+import { createGenuiPlugin } from '@keeco/genui';
 /**
  * US11 (runtime/UNIFIED-SESSION-CONTRACTS.md §6/§8): the session member /
  * fork / question HTTP surface — the TARGET membership write path. Route-level
@@ -66,15 +68,16 @@ async function makeApp(): Promise<AppStack> {
     resolveActor: () => ({ tenantId: TENANT, userId: owner.id }),
     workspaceId: WORKSPACE
   });
+  const ctx = new Context();
+  await ctx.plugin(createGenuiPlugin());
+  app.addHook("onClose", async () => { await ctx.fiber.dispose(); });
+  const delegation = new SessionDelegation({ store, delegations: store, sessions: service, execution: new NullPort() });
+  ctx.genui.interactions.bind({ questions: delegation });
   registerSessionMemberRoutes(app, {
+    genui: ctx.genui,
     participants: new SessionParticipants({ store }),
     fork: new SessionFork({ store }),
-    delegation: new SessionDelegation({
-      store,
-      delegations: store,
-      sessions: service,
-      execution: new NullPort()
-    }),
+    delegation,
     // The acting user comes from the test header — one identity per request;
     // 'anon' models an unauthenticated request (resolveActor → null).
     resolveActor: (request) => {
@@ -457,7 +460,7 @@ describe('US11 session member/fork/question routes', () => {
         waitingDelegationIds: [],
         now: new Date()
       });
-    const url = `/api/v1/sessions/${sessionId}/questions/answers`;
+    const url = `/api/v1/genui/sessions/${sessionId}/questions/answers`;
     expect(
       (await stack.app.inject({ method: 'POST', url, payload: { answers: [] } })).statusCode
     ).toBe(400);

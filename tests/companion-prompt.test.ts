@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { companionPromptJsonl } from '../packages/execution-plane/src/companion-prompt.js';
-import { validateA2uiJsonl } from '../packages/session/src/a2ui.js';
+import { companionPromptJsonl } from '../packages/genui/src/companion-prompt.js';
+import { validateA2uiJsonl } from '../packages/genui/src/a2ui.js';
 it('admits the complete discovery surface with only a normal conversation input action', () => {
   expect(
     validateA2uiJsonl(companionPromptJsonl('最近想腾时间做什么？', ['学摄影', '多运动']))
@@ -8,11 +8,11 @@ it('admits the complete discovery surface with only a normal conversation input 
 });
 
 it('keeps the verified human identity and account proof when a surface submits a reply', async () => {
-  const { createSessionSurfaceHandlers } = await import('@keeco/session');
+  const { createGenuiActionHandlers } = await import('@keeco/genui');
   const { vi } = await import('vitest');
   const submit = vi.fn().mockResolvedValue({ ok: true, inputId: 'input' });
   const accountAuthentication = { accountId: 'account', sessionId: 'login' };
-  const handlers = createSessionSurfaceHandlers({
+  const handlers = createGenuiActionHandlers({
     sessions: { submit } as never,
     questions: {} as never,
     workspaceId: 'default'

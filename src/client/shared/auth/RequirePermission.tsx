@@ -1,6 +1,6 @@
 import { Navigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import { BrandLoading } from '../ui/BrandLoading';
+import { BrandLoading } from '@keeco/components/basic/BrandLoading';
 import { useCan } from './useCan';
 import { useAuth } from './useCurrentUser';
 import { LOGIN_CONTINUE_PATH } from './loginFlow';

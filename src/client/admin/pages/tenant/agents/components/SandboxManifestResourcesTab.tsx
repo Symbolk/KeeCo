@@ -1,6 +1,6 @@
-import { Col, Form, InputNumber, Row, Select, Switch } from 'antd';
-import { SandboxUnitInputNumber } from './SandboxUnitInputNumber';
-import type { SandboxPackageManifest } from '@tlaic/shared/api';
+import { Col, Form, InputNumber, Row, Select, Switch } from '@keeco/components/basic';
+import { UnitInputNumber } from '@keeco/components/basic';
+import type { SandboxPackageManifest } from '@keeco/shared/api';
 import { SandboxLockedControl } from './SandboxLockedControl';
 import {
   CAPABILITY_ADD_OPTIONS,
@@ -41,7 +41,7 @@ export function SandboxManifestResourcesTab({
       <Row gutter={[16, 0]}>
         <Col xs={24} md={8}>
           <Form.Item label="CPU" required data-field="spec.resources">
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="CPU"
               min={1}
               className="agent-sandbox-full-width"
@@ -56,7 +56,7 @@ export function SandboxManifestResourcesTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="内存" required>
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="内存"
               min={32}
               className="agent-sandbox-full-width"
@@ -85,7 +85,7 @@ export function SandboxManifestResourcesTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="临时存储" required>
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="临时存储"
               min={32}
               className="agent-sandbox-full-width"
@@ -100,7 +100,7 @@ export function SandboxManifestResourcesTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="共享内存">
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="共享内存"
               min={0}
               className="agent-sandbox-full-width"

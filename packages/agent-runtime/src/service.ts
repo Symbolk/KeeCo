@@ -332,6 +332,7 @@ export class AgentRunService {
   private readonly executorId: string;
   private readonly leaseTtlMs: number;
   private readonly maxConcurrentAttempts: number;
+  private readonly executionSlots: ExecutionCapacity;
   private readonly maxConcurrentDebugAttempts: number;
   private readonly leaseRenewIntervalMs: number;
   private closing = false;
@@ -397,6 +398,10 @@ export class AgentRunService {
     this.maxConcurrentDebugAttempts = Math.max(
       1,
       Math.floor(options.maxConcurrentDebugAttempts ?? 1)
+    );
+    this.executionSlots = executionCapacity(
+      options.authority,
+      this.maxConcurrentAttempts + this.maxConcurrentDebugAttempts
     );
     this.leaseRenewIntervalMs =
       options.leaseRenewIntervalMs ?? Math.max(500, Math.floor(this.leaseTtlMs / 3));
@@ -1716,17 +1721,28 @@ export class AgentRunService {
         dispatched < limit &&
         this.dispatchTasks.size < this.maxConcurrentAttempts + this.maxConcurrentDebugAttempts
       ) {
-        const claim = await this.store.claimDispatch({
-          skipUnserviceable: this.skipUnserviceable,
-          canServeRun: (run) => this.canClaimRun(run),
-          workerId: this.workerId,
-          leaseTtlMs: this.leaseTtlMs,
-          now: this.now(),
-          selectTarget: ({ call, run }) => this.selectExecutionTarget(call, run)
-        });
-        if (!claim) break;
+        const release = this.executionSlots.tryAcquire();
+        if (!release) break;
+        let claim: DispatchClaim | null;
+        try {
+          claim = await this.store.claimDispatch({
+            skipUnserviceable: this.skipUnserviceable,
+            canServeRun: (run) => this.canClaimRun(run),
+            workerId: this.workerId,
+            leaseTtlMs: this.leaseTtlMs,
+            now: this.now(),
+            selectTarget: ({ call, run }) => this.selectExecutionTarget(call, run)
+          });
+        } catch (error) {
+          release();
+          throw error;
+        }
+        if (!claim) {
+          release();
+          break;
+        }
         dispatched += 1;
-        this.trackClaim(claim, refill);
+        this.trackClaim(claim, refill, release);
       }
       return dispatched;
     });
@@ -1789,7 +1805,7 @@ export class AgentRunService {
    * themselves, so a throwing executor still rejects the drain exactly as the
    * sequential implementation did.
    */
-  private trackClaim(claim: DispatchClaim, refill: boolean): void {
+  private trackClaim(claim: DispatchClaim, refill: boolean, release: () => void): void {
     const task = this.executeClaim(claim);
     this.dispatchTasks.add(task);
     // T8: reserve the debug slot for as long as the attempt is tracked; the
@@ -1811,6 +1827,7 @@ export class AgentRunService {
         })
       )
       .finally(() => {
+        release();
         this.dispatchTasks.delete(task);
         if (debugSlot) this.inFlightDebug -= 1;
         if (!this.closing) {
@@ -2021,6 +2038,21 @@ export class AgentRunService {
       return;
     }
     if (claim.call.kind === 'tool') await this.adoptToolBoundaryInputs(claim.run.id, claim.call);
+    const declaredTimeout = declared?.executionTimeoutMs;
+    const boundedTool =
+      claim.call.kind === 'tool' &&
+      declaredTimeout !== undefined &&
+      Number.isSafeInteger(declaredTimeout) &&
+      declaredTimeout > 0 &&
+      declaredTimeout <= 60 * 60_000;
+    if (boundedTool) {
+      // Use the same host-owned budget for execution and lease renewal. An
+      // explicit graph/call deadline remains an upper bound, including time
+      // spent waiting for admission. Model payloads cannot widen this window.
+      claim.command.deadlineMs = claim.call.deadlineAt
+        ? Math.min(declaredTimeout, claim.call.deadlineAt.getTime() - this.now().getTime())
+        : declaredTimeout;
+    }
     this.observe({
       layer: 'L3',
       level: 'info',
@@ -2037,6 +2069,14 @@ export class AgentRunService {
     // so the executor — model wire call or plugin operation — can stop.
     const controller = new AbortController();
     if (this.shutdownAbort) controller.abort(PROCESS_SHUTDOWN_ABORT);
+    const executionTimer = boundedTool
+      ? setTimeout(
+          () =>
+            controller.abort(new DOMException('Tool execution deadline exceeded', 'TimeoutError')),
+          Math.max(1, claim.command.deadlineMs)
+        )
+      : undefined;
+    executionTimer?.unref();
     const runControllers = this.inflight.get(claim.run.id) ?? new Set<AbortController>();
     this.inflight.set(claim.run.id, runControllers);
     runControllers.add(controller);
@@ -2112,6 +2152,7 @@ export class AgentRunService {
       throw error;
     } finally {
       clearInterval(heartbeat);
+      if (executionTimer) clearTimeout(executionTimer);
       if (this.shutdownAbort || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) {
         // The executor has stopped. Join outstanding renewals before releasing
         // its durable lease, otherwise a late heartbeat could extend it again.
@@ -2167,10 +2208,7 @@ export class AgentRunService {
           };
     const savedPack = (claim.call.input.context as { pack?: ContextPackManifest } | undefined)
       ?.pack;
-    if (
-      !savedPack?.references?.references.length &&
-      claim.call.input.modelDispatch === undefined
-    )
+    if (!savedPack?.references?.references.length && claim.call.input.modelDispatch === undefined)
       return null;
     signal = AbortSignal.any([
       signal,
@@ -2219,9 +2257,7 @@ export class AgentRunService {
           if (
             !(error instanceof ReferenceMaterialChangedError) ||
             !canReassembleModelInput(claim.call) ||
-            !pack?.references?.references.some(
-              (entry) => entry.id === error.sourceId
-            )
+            !pack?.references?.references.some((entry) => entry.id === error.sourceId)
           )
             throw error;
           let freshInput: Record<string, unknown>;
@@ -3328,3 +3364,4 @@ export class AgentRunService {
     return actions.length;
   }
 }
+import { executionCapacity, type ExecutionCapacity } from './execution-capacity.js';

@@ -2,14 +2,14 @@
 import { App } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentReleaseProjection } from '@tlaic/shared/api';
+import type { AgentReleaseProjection } from '@keeco/shared/api';
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   refetch: vi.fn(),
   query: { data: [] as AgentReleaseProjection[], error: null as Error | null, isLoading: false }
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgentReleaseCatalog: () => ({ ...mocks.query, refetch: mocks.refetch }),
   useCreateAgentGrant: () => ({ mutateAsync: mocks.create, isPending: false }),
   useUsers: () => ({ data: [{ id: 'user-2', displayName: '同事' }], isLoading: false })

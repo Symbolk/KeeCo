@@ -842,6 +842,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':run-dispatch-fair',0))"
+      );
       // Serialize against claimDispatch/loadRunForUpdate/settlement — all
       // take this row lock, so "check then act" windows collapse (F02.2).
       const run = await client.query<{ status: string; composition_publication_id: string | null }>(
@@ -897,6 +900,12 @@ export class PgRunLedgerPort implements RunLedgerPort {
           ...(claimRow?.fence != null ? { currentFence: claimRow.fence } : {})
         };
       }
+      await client.query(
+        `INSERT INTO resource_run_dispatch_fairness(actor,served_at)
+        SELECT COALESCE(binding#>>'{principal,subject,id}',input#>>'{principal,subject,id}',tenant_id),clock_timestamp()
+        FROM agent_runs WHERE id=$1 ON CONFLICT(actor) DO UPDATE SET served_at=excluded.served_at`,
+        [record.runId]
+      );
       // The native claim is an execution attempt too. Its generation comes
       // from this ledger transaction, never a fabricated adapter constant.
       await client.query('UPDATE agent_runs SET lease_generation=lease_generation+1 WHERE id=$1', [

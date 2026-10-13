@@ -135,6 +135,75 @@ async function fixture() {
 }
 
 describe('document human and AI collaboration boundary', () => {
+  it('reports missing document IDs and oversized edit batches before review coverage', async () => {
+    const { target, saved, command } = await fixture();
+    expect(
+      await target.execute(command('propose', { commands: [{ type: 'setTextBody' }] }))
+    ).toMatchObject({
+      outcome: 'failed',
+      error: { code: 'invalid_request', message: expect.stringContaining('arguments.documentId') }
+    });
+    expect(
+      await target.execute(
+        command('propose', {
+          documentId: saved.documentId,
+          commands: Array.from({ length: 101 }, () => ({ type: 'setTextBody' }))
+        })
+      )
+    ).toMatchObject({
+      outcome: 'failed',
+      error: { code: 'invalid_request', message: expect.stringContaining('1–100') }
+    });
+  });
+
+  it('keeps a whole-document read pinned after a human commits a newer version', async () => {
+    const { service, target, reference, command } = await fixture();
+    const saved = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({
+        format: 'docx',
+        title: 'Whole document',
+        plan: {
+          kind: 'docx',
+          title: 'Whole document',
+          blocks: [{ type: 'paragraph', text: 'alpha' }]
+        }
+      }),
+      'word-create'
+    )) as { documentId: string; version: number; digest: string };
+    reference.selection = {
+      documentId: saved.documentId,
+      version: saved.version,
+      digest: saved.digest,
+      format: 'docx',
+      name: 'Whole document.docx',
+      label: 'Whole document'
+    };
+    expect(
+      await target.execute(command('inspect', { documentId: saved.documentId }, 'before'))
+    ).toMatchObject({ outcome: 'succeeded' });
+    await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: saved.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        commands: [{ type: 'insertParagraph', text: 'human edit' }]
+      }),
+      'human-update'
+    );
+    const stale = await target.execute(
+      command('inspect', { documentId: saved.documentId }, 'after')
+    );
+    expect(stale).toMatchObject({
+      outcome: 'failed',
+      error: { code: 'review_scope_denied', message: expect.stringContaining('Stop retrying') }
+    });
+    expect(stale.output).toBeUndefined();
+  });
+
   it('checks ownership and exact current baseline before admission', async () => {
     const { store, reference } = await fixture();
     expect(await verifySessionDocumentReferences(store, actor, [reference])).toHaveLength(1);

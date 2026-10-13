@@ -1,6 +1,7 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, ChevronRight, CirclePause, ListChecks, LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CollaborationRunPreparationStageView, CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunPreparationStageView, CollaborationRunView } from '@keeco/shared/api';
 import './CollaborationPlanningPreparation.css';
 
 const stageLabels: Record<CollaborationRunPreparationStageView['stage'] | 'received', string> = {
@@ -57,11 +58,11 @@ export function CollaborationPlanningPreparation({
   const statusLabel = completed ? '准备完成' : active ? '准备中' : '准备已结束';
   const summary = active ? stageLabels[current.stage] : `${rows.length} 个阶段`;
   return (
-    <details
+    <Disclosure
       className={`collaboration-planning-preparation collaboration-think-row is-expandable${active ? ' is-running' : ''}`}
       open={open}
     >
-      <summary
+      <Disclosure.Summary
         className="collaboration-event-row"
         aria-label={`启动准备：${statusLabel}`}
         onClick={(event) => {
@@ -82,7 +83,7 @@ export function CollaborationPlanningPreparation({
           </span>
         </span>
         <ChevronRight className="collaboration-event-chevron" size={17} aria-hidden />
-      </summary>
+      </Disclosure.Summary>
       <ol className="collaboration-think-body" aria-label="启动准备阶段">
         {rows.map((item) => {
           const next = stages.find((stage) => stage.sequence > item.sequence);
@@ -107,6 +108,6 @@ export function CollaborationPlanningPreparation({
           );
         })}
       </ol>
-    </details>
+    </Disclosure>
   );
 }

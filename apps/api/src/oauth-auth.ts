@@ -1,3 +1,4 @@
+import { loginDeviceMetadata } from './login-devices.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
@@ -222,7 +223,11 @@ export function registerOAuthAuthRoutes(
           }
         });
       }
-      const minted = await identity.mintSessionForUser(boundUserId, body['rememberMe'] === true);
+      const minted = await identity.mintSessionForUser(
+        boundUserId,
+        body['rememberMe'] === true,
+        loginDeviceMetadata(request)
+      );
       if (!minted) {
         return reply.code(403).send({
           error: {

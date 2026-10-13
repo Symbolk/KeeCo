@@ -1,3 +1,4 @@
+import { App } from '@keeco/components/basic';
 import {
   act,
   cleanup,
@@ -25,7 +26,43 @@ vi.mock('../api/office', async (importOriginal) => ({
   listOfficeProposals: vi.fn(),
   downloadOfficeAttachment: vi.fn()
 }));
+vi.mock('./OfficeCodeEditor', async () => {
+  const { createElement, useEffect, useRef } = await import('react');
+  return {
+    OfficeCodeEditor: ({
+      value,
+      readOnly,
+      focusRange,
+      onChange,
+      onSelection
+    }: {
+      value: string;
+      readOnly: boolean;
+      focusRange?: { start: number; end: number; sequence: number };
+      onChange: (value: string) => void;
+      onSelection: (start: number, end: number) => void;
+    }) => {
+      const ref = useRef<HTMLTextAreaElement>(null);
+      useEffect(() => {
+        if (focusRange) ref.current?.setSelectionRange(focusRange.start, focusRange.end);
+      }, [focusRange]);
+      return createElement('textarea', {
+        ref,
+        'aria-label': '编辑文档原文',
+        value,
+        readOnly,
+        onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) =>
+          onChange(event.currentTarget.value),
+        onSelect: (event: React.SyntheticEvent<HTMLTextAreaElement>) =>
+          onSelection(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+      });
+    }
+  };
+});
+
 vi.mock('../api/agentAttachments', () => ({ downloadAgentAttachment: vi.fn() }));
+
+import { SessionTabs } from '../../app/session/SessionTabs';
 
 import { listOfficeProposals } from '../api/office';
 
@@ -77,6 +114,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('reports every accepted open so existing document tabs can be selected again', async () => {
+  const { result } = renderHook(() => useOfficePreview(), { wrapper: OfficePreviewProvider });
+  let accepted: boolean | undefined;
+  await act(async () => {
+    accepted = await result.current.openOfficePreview({
+      documentId: 'tab-document',
+      name: '方案.docx'
+    });
+  });
+  expect(accepted).toBe(true);
+  expect(result.current.officeOpenRevision).toBe(1);
+  act(() => {
+    result.current.openOfficePreview({ documentId: 'tab-document', name: '方案.docx' });
+  });
+  expect(result.current.officeOpenRevision).toBe(2);
+  expect(result.current.officeFile?.documentId).toBe('tab-document');
+});
+
 it('retains real bottom thumbnails and exports the current version instead of downloading a stale original', async () => {
   const close = vi.fn();
   render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={close} />);
@@ -110,7 +165,7 @@ it('retains real bottom thumbnails and exports the current version instead of do
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-export', '交接培训.pptx')
   );
   fireEvent.click(screen.getByRole('button', { name: '关闭文档预览' }));
-  expect(close).toHaveBeenCalledOnce();
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
 it('starts an AI edit from the selected document context menu without a second prompt', async () => {
@@ -406,11 +461,16 @@ it('adds multiple selected slide objects to one collaboration handoff', async ()
   fireEvent.click(screen.getByRole('button', { name: '引用选中' }));
   expect(screen.getByTestId('selected-reference-ids').textContent).toBe('object-0,object-2');
   fireEvent.click(screen.getByRole('button', { name: '删除选中对象' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: /确\s*认/ })
+  );
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       {
         documentId: 'deck',
+        baseVersion: 2,
+        baseDigest: 'sha256:deck',
         commands: [
           { type: 'deleteElement', elementId: 'object-0' },
           { type: 'deleteElement', elementId: 'object-2' }
@@ -602,6 +662,9 @@ it('keeps annotation authoring on the selected object and only hands notes to AI
   await waitFor(() => expect(screen.getByTestId('annotation-count').textContent).toBe('2'));
   fireEvent.click(within(reopened).getByRole('button', { name: '编辑批注：临时批注' }));
   fireEvent.click(within(reopened).getByRole('button', { name: '删除批注' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: /确\s*认/ })
+  );
   await waitFor(() => expect(screen.getByTestId('annotation-count').textContent).toBe('1'));
   expect(screen.getByTestId('requested-annotations').textContent).toBe('');
   fireEvent.click(within(reopened).getByRole('button', { name: '交给 AI 修改' }));
@@ -732,6 +795,53 @@ it('keeps the selected page when an earlier slide render arrives late', async ()
   expect(screen.queryByRole('img', { name: '第 1 页：封面' })).toBeNull();
 });
 
+it.each(['completed', 'generating'] as const)(
+  'keeps generation chrome contextual in a hosted %s document',
+  async (status) => {
+    const generated: OfficeDocument = {
+      ...deck,
+      generation: {
+        id: 'generation',
+        title: '生成报告',
+        format: 'pptx',
+        status,
+        completedPages: status === 'completed' ? 2 : 1,
+        pages: [0, 1].map((index) => ({
+          title: `主题 ${index + 1}`,
+          purpose: '说明内容',
+          status: status === 'completed' || index === 0 ? 'completed' : 'pending',
+          slideId: `slide-${index + 1}`
+        }))
+      }
+    };
+    vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+      operation === 'render' ? rendered() : generated
+    );
+    const actions = document.createElement('div');
+    document.body.append(actions);
+    const view = render(
+      <OfficePreviewSurface
+        documentId="deck"
+        name="报告.pptx"
+        onClose={() => {}}
+        actionsContainer={actions}
+      />
+    );
+    await screen.findByRole('img', { name: /^第 / });
+    if (status === 'completed') {
+      expect(screen.queryByRole('region', { name: '逐页生成过程' })).toBeNull();
+      expect(screen.queryByText('生成报告')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '编辑生成大纲' }));
+      expect(await screen.findByRole('dialog')).toBeTruthy();
+    } else {
+      expect(screen.getByRole('region', { name: '逐页生成过程' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '编辑生成大纲' })).toBeNull();
+    }
+    view.unmount();
+    actions.remove();
+  }
+);
+
 it('counts only generated slides when enabling page movement and deletion', async () => {
   const generated: OfficeDocument = {
     ...deck,
@@ -757,9 +867,9 @@ it('counts only generated slides when enabling page movement and deletion', asyn
   await screen.findByRole('img', { name: '第 1 页：交接流程' });
   const filmstrip = screen.getByRole('navigation', { name: '幻灯片缩略图' });
   expect(within(filmstrip).getAllByRole('button')).toHaveLength(1);
-  for (const name of ['上移一页', '下移一页', '删除本页']) {
-    expect((screen.getByRole('option', { name }) as HTMLOptionElement).disabled).toBe(true);
-  }
+  expect(screen.queryByRole('button', { name: '删除本页' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '页面操作' })).toBeNull();
+  expect(screen.queryByRole('tablist', { name: '演示文稿功能区' })).toBeNull();
 });
 
 it('follows each regenerated page while preserving page selection during ordinary edits', async () => {
@@ -1184,7 +1294,7 @@ it('keeps local proposal decisions in the conversation when the document pane is
   const review = await screen.findByRole('region', { name: 'AI 修改核对' });
   expect(screen.queryByRole('region', { name: '待确认提案' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '关闭文档预览' }));
-  expect(screen.getByTestId('document-pane-state').textContent).toBe('closed');
+  await waitFor(() => expect(screen.getByTestId('document-pane-state').textContent).toBe('closed'));
   expect(screen.queryByRole('region', { name: '文档预览：deck.pptx' })).toBeNull();
   expect(screen.getByRole('region', { name: 'AI 修改核对' })).toBe(review);
   fireEvent.click(within(review).getByRole('button', { name: /采\s*纳/ }));
@@ -1777,10 +1887,8 @@ it('keeps page navigation and outline mode available when the thumbnail rail is 
   expect(screen.getByRole('button', { name: '下一页幻灯片' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '展开缩略图' }));
   expect(screen.getByRole('tab', { name: '大纲' }).getAttribute('aria-selected')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '收起编辑工具' }));
-  expect(document.querySelector('.office-ppt-editor.is-tools-collapsed')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '展开编辑工具' }));
-  expect(document.querySelector('.office-ppt-editor.is-tools-collapsed')).toBeNull();
+  expect(screen.queryByRole('button', { name: '收起编辑工具' })).toBeNull();
+  expect(document.querySelector('.office-ppt-commandbar')).toBeNull();
 });
 
 it('references the current page while the conversation stays mounted', async () => {
@@ -1854,4 +1962,192 @@ it('resizes the whole document pane through a captured drag, with bounds and key
   expect(resize.onResize).toHaveBeenLastCalledWith(360);
   fireEvent.doubleClick(handle);
   expect(resize.onReset).toHaveBeenCalledOnce();
+});
+
+it('shares a document action row without covering content or duplicating document headers', async () => {
+  const props = {
+    tabs: [
+      {
+        key: 'deck',
+        kind: 'document' as const,
+        title: '交接培训.pptx',
+        file: { documentId: 'deck', name: '交接培训.pptx' }
+      },
+      { key: 'start', kind: 'start' as const, title: '新标签页' }
+    ],
+    active: 'deck',
+    full: false,
+    documentTabKey: 'deck',
+    onSelect: vi.fn(),
+    onClose: vi.fn(),
+    onHide: vi.fn(),
+    onNew: vi.fn(),
+    onToggleFull: vi.fn(),
+    renderTab: () => null,
+    documentPane: (actionsContainer: HTMLElement | null) => (
+      <OfficePreviewSurface
+        documentId="deck"
+        name="交接培训.pptx"
+        onClose={() => {}}
+        actionsContainer={actionsContainer}
+      />
+    )
+  };
+  const { rerender } = render(<SessionTabs {...props} />);
+  await screen.findByRole('img', { name: '第 1 页：封面' });
+  const editor = screen.getByRole('region', { name: '文档预览：交接培训.pptx' });
+  expect(editor.querySelector('.office-preview-head')).toBeNull();
+  expect(screen.queryByRole('button', { name: '关闭文档预览' })).toBeNull();
+  const actions = screen.getByRole('toolbar', { name: '文档操作' });
+  expect(within(actions).getByRole('button', { name: '撤销' })).toBeTruthy();
+  expect(within(actions).getByRole('button', { name: '重做' })).toBeTruthy();
+  expect(within(actions).getByRole('button', { name: '保存' })).toBeTruthy();
+  expect(editor.querySelector('.office-document-toolbar')).toBeNull();
+  expect(actions.closest('.keeco-editor-tab-header')).toBeNull();
+  expect(actions.classList.contains('keeco-editor-action-bar')).toBe(true);
+  expect(screen.queryByRole('button', { name: '更多文件操作' })).toBeNull();
+  await screen.findByRole('button', { name: '刷新文档' });
+  fireEvent.click(within(actions).getByRole('button', { name: '下载 交接培训.pptx' }));
+  await waitFor(() =>
+    expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-export', '交接培训.pptx')
+  );
+  expect(within(actions).getByRole('button', { name: '放映' })).toBeTruthy();
+  rerender(<SessionTabs {...props} active="start" />);
+  expect(screen.queryByRole('toolbar', { name: '文档操作' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '刷新文档' })).toBeNull();
+  rerender(<SessionTabs {...props} />);
+  expect(screen.getByRole('region', { name: '文档预览：交接培训.pptx' })).toBe(editor);
+});
+
+it('omits the entire redundant header for a tab-hosted source document', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    documentId: 'source',
+    name: '说明.md',
+    format: 'markdown',
+    version: 1,
+    digest: 'source',
+    result: {
+      inspect: {
+        kind: 'markdown',
+        text: '# 说明',
+        encoding: 'utf-8',
+        characterCount: 4,
+        startCharacter: 0,
+        nextCharacter: 4,
+        lineCount: 1,
+        partial: false
+      }
+    }
+  });
+  const host = render(<div data-testid="source-actions" />);
+  render(
+    <OfficePreviewSurface
+      documentId="source"
+      name="说明.md"
+      onClose={() => {}}
+      actionsContainer={host.getByTestId('source-actions')}
+    />
+  );
+  await screen.findByRole('textbox', { name: '编辑文档原文' });
+  expect(screen.queryByText('说明.md')).toBeNull();
+  expect(screen.queryByText('UTF-8')).toBeNull();
+  expect(document.querySelector('.office-source-toolbar')).toBeNull();
+  expect(document.querySelector('.office-source-pagination')).toBeNull();
+  expect(document.querySelector('.office-preview-head')).toBeNull();
+  expect(screen.queryByRole('toolbar', { name: '文档编辑工具' })).toBeNull();
+  expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
+});
+
+it('retains independent document drafts across tab switches and guards every open editor', async () => {
+  const a = { documentId: 'retained-a', name: 'a.md' },
+    b = { documentId: 'retained-b', name: 'b.md' };
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => {
+    const id = input.documentId === b.documentId ? b.documentId : a.documentId;
+    return {
+      documentId: id,
+      name: id + '.md',
+      format: 'markdown',
+      version: 1,
+      digest: id,
+      result: {
+        inspect: {
+          kind: 'markdown',
+          text: id,
+          encoding: 'utf-8',
+          characterCount: id.length,
+          startCharacter: 0,
+          nextCharacter: id.length,
+          lineCount: 1,
+          partial: false
+        }
+      }
+    };
+  });
+  let office: ReturnType<typeof useOfficePreview>;
+  function Host() {
+    office = useOfficePreview();
+    return (
+      <>
+        <button onClick={() => office.openOfficePreview(a)}>A</button>
+        <button onClick={() => office.openOfficePreview(b)}>B</button>
+        <OfficePreviewDock files={[a, b]} actionsContainer={null} />
+      </>
+    );
+  }
+
+  render(
+    <App>
+      <OfficePreviewProvider>
+        <Host />
+      </OfficePreviewProvider>
+    </App>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'A' }));
+  const input = await screen.findByRole('textbox', { name: '编辑文档原文' });
+  fireEvent.change(input, { target: { value: 'unsaved A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'B' }));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe(b.documentId)
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(office!.officeDocumentId).toBe(b.documentId);
+  let closeDecision!: Promise<boolean> | boolean | undefined;
+  await act(async () => {
+    closeDecision = office!.canCloseOfficeDocument?.(a);
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+  expect(await closeDecision).toBe(false);
+  let leaveDecision!: Promise<boolean> | boolean | undefined;
+  await act(async () => {
+    leaveDecision = office!.canLeaveOfficeDocument?.();
+  });
+  fireEvent.click((await screen.findAllByRole('button', { name: '继续编辑' })).at(-1)!);
+  expect(await leaveDecision).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'A' }));
+  await waitFor(() => expect(screen.getByRole('textbox', { name: '编辑文档原文' })).toBe(input));
+  expect((input as HTMLTextAreaElement).value).toBe('unsaved A');
+  expect(office!.officeDocumentId).toBe(a.documentId);
+});
+
+it('mounts background file sessions even when a non-document tab is selected after reload', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    documentId: 'background',
+    version: 1,
+    digest: 'base',
+    format: 'docx',
+    result: { inspect: { kind: 'docx', blocks: [] } }
+  });
+  render(
+    <App>
+      <OfficePreviewProvider>
+        <OfficePreviewDock files={[{ documentId: 'background', name: 'background.docx' }]} />
+      </OfficePreviewProvider>
+    </App>
+  );
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith('inspect', { documentId: 'background' })
+  );
+  expect(screen.queryByRole('complementary', { name: '文档工作区' })).toBeNull();
 });

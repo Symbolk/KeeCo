@@ -20,7 +20,7 @@ import {
   CollaborationService,
   InMemoryCollaborationStore,
   createCollaborationOutputPublisher
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 
 const scope = { tenantId: 'tenant-stream', workspaceId: 'ws-stream' };
 

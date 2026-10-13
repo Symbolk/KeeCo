@@ -80,7 +80,8 @@ function discoveryPayload(models: readonly DiscoveredModel[]): {
     id: model.upstreamModelId,
     displayName: null,
     ownedBy: model.ownedBy,
-    contextLength: null,
+    contextLength: model.contextLength ?? null,
+    ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
     createdAt: null
   }));
   return {
@@ -734,6 +735,21 @@ export function registerModelCatalogRoutes(
   };
   app.get('/api/v1/models/detail', { preValidation: mapCatalogQuery() }, onGETModelsDetail);
   app.get('/api/self/v1/models/detail', { preValidation: mapCatalogQuery() }, onGETModelsDetail);
+
+  // Account default; legacy runtime preference routes below are compatibility aliases.
+  app.get('/api/self/v1/models/default', async (request, reply) => {
+    const who = await actor(request);
+    return handle(request, reply, () => service.defaultPreferenceView(who));
+  });
+  app.post('/api/self/v1/models/default', async (request, reply) => {
+    const who = await actor(request);
+    const body = parseBody(preferenceUpdateSchema.omit({ modelScope: true }), request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      await service.savePreference(who, { defaultModelId: body.defaultModelId, modelScope: 'personal' });
+      return service.defaultPreferenceView(who);
+    });
+  });
 
   // ---- Runtime model preferences ----
 

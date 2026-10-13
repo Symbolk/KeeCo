@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import type { ObservabilityHealthScore } from '@tlaic/shared/api';
-import { useObservabilitySummary, usePlatformUsage } from '@tlaic/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
+import type { ObservabilityHealthScore } from '@keeco/shared/api';
+import { useObservabilitySummary, usePlatformUsage } from '@keeco/shared/hooks';
 import { AnalysisDashboard } from '../shared/analysis/AnalysisDashboard';
 import { AnalysisRangeToolbar } from '../shared/analysis/AnalysisRangeToolbar';
 import { PartialDataStrip } from '../shared/analysis/PartialDataStrip';

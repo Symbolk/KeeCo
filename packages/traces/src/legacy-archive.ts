@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import type { ObjectStore } from '@keeco/storage';
-import { encodeTraceArchive } from './codec.js';
+import { encodeTraceArchiveAsync } from './codec.js';
 import { traceArchiveKey } from './keys.js';
 
 /**
@@ -262,7 +262,7 @@ export async function archiveLegacyTraces(
   for (const raw of fresh) {
     const row = raw as unknown as LegacyTraceRow;
     const identityUserId = identityByLegacy.get(row.user_id)!;
-    const archive = encodeTraceArchive(raw, new Date());
+    const archive = await encodeTraceArchiveAsync(raw, new Date());
     const key = traceArchiveKey(row.tenant_id, row.created_at, row.request_id);
     await store.put(key, archive.body);
     encoded.push({ row, identityUserId, key, body: archive.body });

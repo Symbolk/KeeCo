@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { Modal, Popover } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
+import type { ProjectCatalogView, ProjectView } from '@keeco/contracts';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Modal, Popover } from '@keeco/components/basic';
 import { Check, ChevronDown, Folder, Plus, Search, X } from 'lucide-react';
-import type { ProjectView, ProjectCatalogView } from '@keeco/contracts';
-import { createClientIdempotencyKey } from '@tlaic/shared/api';
+import { useEffect, useRef, useState } from 'react';
 import { announceProjectsChanged, createProject, getProject, listProjects } from './projectApi';
 import './projects.css';
 
@@ -118,7 +121,7 @@ export function CreateProjectDialog({
       <div className="sess-project-form">
         <label>
           项目名称
-          <input
+          <TextInput
             autoFocus
             maxLength={120}
             value={name}
@@ -128,7 +131,7 @@ export function CreateProjectDialog({
         </label>
         <label>
           项目说明（可选）
-          <textarea
+          <MultilineInput
             rows={4}
             maxLength={12000}
             value={description}
@@ -211,12 +214,12 @@ export function ProjectPicker({
           >
             <label className="sess-project-search">
               <Search size={15} />
-              <input
+              <UnifiedSearchInput
                 autoFocus
                 aria-label="搜索项目"
                 placeholder="搜索项目"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(value) => setSearch(value)}
               />
             </label>
             <div className="sess-project-picker-list" role="group" aria-label="可用项目">
@@ -228,15 +231,15 @@ export function ProjectPicker({
               {catalog.error ? (
                 <p role="alert">
                   {catalog.error}
-                  <button className="sess-text-button" onClick={catalog.retry}>
+                  <ControlButton className="sess-text-button" onClick={catalog.retry}>
                     重试
-                  </button>
+                  </ControlButton>
                 </p>
               ) : null}
               {candidates.map((project) => (
-                <button
+                <ControlButton
                   key={project.id}
-                  type="button"
+                  htmlType="button"
                   className="sess-project-option"
                   aria-pressed={project.id === projectId}
                   onClick={() => choose(project)}
@@ -247,7 +250,7 @@ export function ProjectPicker({
                     <small>{project.description || '项目'}</small>
                   </span>
                   {project.id === projectId ? <Check size={16} /> : null}
-                </button>
+                </ControlButton>
               ))}
               {!catalog.loading && !catalog.error && !candidates.length ? (
                 <p className="sess-muted">没有找到项目</p>
@@ -255,8 +258,8 @@ export function ProjectPicker({
             </div>
             <div className="sess-project-picker-footer">
               {allowCreate && catalog.available ? (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="sess-project-option"
                   onClick={() => {
                     setOpen(false);
@@ -265,23 +268,23 @@ export function ProjectPicker({
                 >
                   <Plus size={16} />
                   新建项目
-                </button>
+                </ControlButton>
               ) : null}
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="sess-project-option"
                 aria-pressed={!projectId}
                 onClick={() => choose(null)}
               >
                 <X size={16} />
                 不使用项目{!projectId ? <Check size={16} /> : null}
-              </button>
+              </ControlButton>
             </div>
           </div>
         }
       >
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-project-trigger"
           aria-label={label}
           aria-expanded={open}
@@ -293,7 +296,7 @@ export function ProjectPicker({
             {triggerLabel ?? (projectId ? (selected?.name ?? '项目不可用') : '不使用项目')}
           </span>
           <ChevronDown size={13} />
-        </button>
+        </ControlButton>
       </Popover>
       <CreateProjectDialog
         open={creating}

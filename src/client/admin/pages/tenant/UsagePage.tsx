@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { usageApi, type UsageBreakdown, type UsageQueryParams } from '@tlaic/shared/api';
-import { useTenantUsage } from '@tlaic/shared/hooks';
-import { ProPageContainer, UsageInsightBoard } from '@tlaic/shared/ui';
+import { usageApi, type UsageBreakdown, type UsageQueryParams } from '@keeco/shared/api';
+import { useTenantUsage } from '@keeco/shared/hooks';
+import { ProPageContainer, UsageInsightBoard } from '@keeco/components/advanced';
 import {
   TENANT_USAGE_INSIGHT_SECTIONS,
   agentBreakdownFromSummary,

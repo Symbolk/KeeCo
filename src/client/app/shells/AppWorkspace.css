@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/shells/AppWorkspace.css';
 /* Unified app workspace system.
    Mirrors docs/app desktop comps while exposing Tailwind theme tokens above. */
 .app-site-shell {
@@ -90,14 +91,6 @@
   justify-self: end;
 }
 
-.app-global-search.ant-input-affix-wrapper {
-  height: 34px;
-  color: var(--app-text);
-  background: var(--app-surface);
-  border-color: var(--app-border);
-  border-radius: var(--app-card-radius);
-}
-
 .app-search-shortcut {
   color: var(--app-subtle);
   background: var(--app-bg);
@@ -180,7 +173,12 @@
   gap: 8px;
 }
 
-:where(.market-rail-section, .market-demand-card, .core-module-rail-section, .core-module-left-card) {
+:where(
+  .market-rail-section,
+  .market-demand-card,
+  .core-module-rail-section,
+  .core-module-left-card
+) {
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -193,26 +191,6 @@
   color: var(--app-heading);
   font-size: 14px;
   font-weight: 500;
-}
-
-:where(.market-filter-button, .core-module-rail-section button, .profile-side-nav-item) {
-  min-height: 34px;
-  color: var(--app-text);
-  font-size: 14px;
-  font-weight: 400;
-  border-radius: var(--app-control-radius);
-}
-
-:where(
-  .market-filter-button:hover,
-  .market-filter-button-active,
-  .core-module-rail-section button:hover,
-  .core-module-rail-active,
-  .profile-side-nav-item:hover,
-  .profile-side-nav-item-active
-) {
-  color: var(--app-primary) !important;
-  background: var(--app-primary-soft) !important;
 }
 
 .profile-side-nav {
@@ -241,7 +219,6 @@
 :where(
   .market-hero,
   .market-featured-agent-entry,
-  .market-agent-card,
   .market-entrance-card,
   .market-insight-panel,
   .core-module-hero,
@@ -267,9 +244,12 @@
   background: var(--app-surface-soft) !important;
 }
 
-:where(.market-agent-card:hover, .market-entrance-card:hover, .core-module-catalog-card:hover) {
+:where(.market-entrance-card:hover, .core-module-catalog-card:hover) {
   border-color: color-mix(in srgb, var(--app-primary) 18%, var(--app-border-soft)) !important;
   box-shadow: var(--app-card-shadow);
+}
+
+:where(.market-agent-card:hover, .market-entrance-card:hover, .core-module-catalog-card:hover) {
   transform: none;
 }
 
@@ -285,20 +265,6 @@
   .profile-stat-card strong
 ) {
   color: var(--app-heading);
-}
-
-:where(
-  .market-hero .ant-typography,
-  .market-featured-agent-copy span,
-  .market-agent-card p,
-  .market-agent-meta,
-  .core-module-hero p,
-  .core-module-catalog-card p,
-  .profile-info-row,
-  .profile-meta-line,
-  .profile-task-row
-) {
-  color: var(--app-muted);
 }
 
 .profile-main-column {
@@ -330,12 +296,6 @@
 .profile-stat-card strong {
   font-size: 25px;
   font-weight: 600;
-}
-
-.profile-stat-card .ant-typography {
-  max-width: 100%;
-  font-size: 12px;
-  line-height: 1.35;
 }
 
 .profile-stat-card > span {
@@ -429,14 +389,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.profile-right-rail .profile-quick-grid button {
-  min-height: 58px;
-}
-
-.profile-right-rail .profile-health-score .ant-progress {
-  margin-inline: auto;
-}
-
 .profile-support-grid {
   display: none;
 }
@@ -472,7 +424,6 @@
   :where(
     .market-hero,
     .market-featured-agent-entry,
-    .market-agent-card,
     .market-entrance-card,
     .market-insight-panel,
     .core-module-hero,
@@ -632,10 +583,6 @@
   display: none;
 }
 
-.app-global-search.ant-input-affix-wrapper {
-  width: clamp(220px, 24vw, 304px);
-}
-
 .market-page,
 .core-module-page,
 .profile-center-page:not(.profile-center-page-embedded),
@@ -725,14 +672,6 @@
   line-height: 1.12 !important;
 }
 
-.market-hero .ant-typography,
-.core-module-hero p,
-.usage-hero p {
-  max-width: 680px;
-  font-size: 14px;
-  line-height: 1.7;
-}
-
 .market-hero-visual img,
 .core-module-hero img {
   width: min(100%, 370px);
@@ -817,12 +756,6 @@
   width: min(100%, 280px);
   max-height: 92px;
   object-fit: contain;
-}
-
-.market-page .market-agent-grid.ant-row {
-  display: flex;
-  width: 100%;
-  max-width: 100%;
 }
 
 .market-agent-card {
@@ -1106,16 +1039,6 @@
     gap: 8px;
   }
 
-  .market-filter-button,
-  .core-module-rail-section button,
-  .profile-side-nav-item,
-  .usage-side-nav-item {
-    flex: 0 0 auto;
-    width: auto;
-    min-width: max-content;
-    white-space: nowrap;
-  }
-
   .market-demand-card,
   .core-module-left-card,
   .usage-left-card {
@@ -1147,12 +1070,6 @@
   .market-featured-agent-status {
     grid-column: 1 / -1;
     justify-content: stretch;
-  }
-
-  .market-featured-agent-status .ant-btn,
-  .core-module-actions .ant-btn,
-  .usage-hero-actions .ant-btn {
-    width: 100%;
   }
 
   .core-module-catalog-grid,
@@ -1206,9 +1123,3 @@
 }
 
 /* Shared hub tab spacing. */
-.app-page-tabs.ant-tabs .ant-tabs-nav {
-  margin-bottom: 20px;
-}
-.app-page-tabs.ant-tabs .ant-tabs-tab {
-  font-weight: 600;
-}

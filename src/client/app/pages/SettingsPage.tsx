@@ -1,11 +1,11 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { CollaborationDefaultsSettingsPage } from '../shells/CollaborationDefaultsSettings';
+import { UserTaskDefaultsSettingsPage } from '../shells/UserTaskDefaultsSettings';
 
 export default function SettingsPage() {
   const location = useLocation();
   const migratedHref = migratedSettingsHref(location.search);
   if (migratedHref) return <Navigate to={migratedHref} replace />;
-  return <CollaborationDefaultsSettingsPage />;
+  return <UserTaskDefaultsSettingsPage />;
 }
 
 export function migratedSettingsHref(search: string): string | undefined {

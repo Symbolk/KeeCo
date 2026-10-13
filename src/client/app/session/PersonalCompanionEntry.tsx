@@ -1,6 +1,7 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { personalCompanionApi } from './personalCompanionApi';
 
 /** Resolve a server-owned singleton, then enter the ordinary Session page. */
@@ -31,15 +32,18 @@ export default function PersonalCompanionEntry() {
     <div className="sess-load-state">
       <h1>交心</h1>
       {status === 'unauthenticated' ? (
-        <button className="sess-text-button" onClick={() => requestLogin('manual')}>
+        <ControlButton className="sess-text-button" onClick={() => requestLogin('manual')}>
           登录
-        </button>
+        </ControlButton>
       ) : error ? (
         <>
           <p role="alert">{error}</p>
-          <button className="sess-text-button" onClick={() => setRetry((value) => value + 1)}>
+          <ControlButton
+            className="sess-text-button"
+            onClick={() => setRetry((value) => value + 1)}
+          >
             重试
-          </button>
+          </ControlButton>
         </>
       ) : (
         <p role="status">正在打开…</p>

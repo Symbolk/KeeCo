@@ -1,5 +1,5 @@
-import { Alert, Button } from 'antd';
-import type { ApiError } from '@tlaic/shared/api';
+import { Alert, Button } from '@keeco/components/basic';
+import type { ApiError } from '@keeco/shared/api';
 
 export function PartialDataStrip({
   usageError,

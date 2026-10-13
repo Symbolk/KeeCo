@@ -1,14 +1,18 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — shows a pinned file revision in the page. Every read goes
  * through the authorized resource-content route; HTML runs only in the
  * isolated frame, SVG only as an image, Markdown without raw HTML.
  */
 
-import { useEffect, useMemo, useState, type JSX } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { useCallback, useEffect, useState, type JSX } from 'react';
 import { File, FileCode2, FileImage, FileSpreadsheet, FileText, Presentation } from 'lucide-react';
-import { HtmlArtifactFrame } from './HtmlArtifactPreview';
+import {
+  FileMediaPreview,
+  FileTextPreview,
+  FileVisualPreview,
+  filePreviewKind
+} from '../workspace/FileVisualPreview';
 import { OfficePreviewSurface, useOfficePreview } from '../../shared/agent/OfficePreview';
 import { artifactImageType, artifactKind, type ArtifactKind } from './artifactPayload';
 import {
@@ -137,15 +141,6 @@ function Failure({ message }: { message: string }) {
   );
 }
 
-function prettyText(text: string, name?: string): string {
-  if (!/\.json$/i.test(name ?? '')) return text;
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
 function TextualPreview({
   sessionId,
   resourceId,
@@ -162,25 +157,15 @@ function TextualPreview({
   mode: 'preview' | 'source';
 }) {
   const { text, error } = useResourceText(sessionId, resourceId, versionRef);
-  const shown = useMemo(
-    () => (text === undefined ? undefined : prettyText(text, name)),
-    [text, name]
-  );
   if (error) return <Failure message={error} />;
-  if (shown === undefined) return <Loading />;
-  if (mode === 'source' || kind === 'text' || kind === 'svg')
-    return (
-      <pre className="sess-artifact-source" aria-label={`${name} 源码`}>
-        {shown}
-      </pre>
-    );
-  if (kind === 'html') return <HtmlArtifactFrame source={shown} name={name} />;
+  if (text === undefined) return <Loading />;
   return (
-    <article className="sess-artifact-doc sess-message-markdown" aria-label={name}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
-        {shown}
-      </ReactMarkdown>
-    </article>
+    <FileTextPreview
+      name={name}
+      kind={filePreviewKind(name) === 'table' ? 'table' : kind}
+      text={text}
+      mode={mode}
+    />
   );
 }
 
@@ -200,11 +185,7 @@ function ImagePreview({
   const { url, error } = useResourceObjectUrl(sessionId, resourceId, versionRef, mediaType);
   if (error) return <Failure message={error} />;
   if (!url) return <Loading />;
-  return (
-    <div className="sess-artifact-canvas">
-      <img src={url} alt={name} />
-    </div>
-  );
+  return <FileMediaPreview name={name} kind="image" url={url} />;
 }
 
 function PdfPreview({
@@ -221,11 +202,7 @@ function PdfPreview({
   const { url, error } = useResourceObjectUrl(sessionId, resourceId, versionRef, 'application/pdf');
   if (error) return <Failure message={error} />;
   if (!url) return <Loading />;
-  return (
-    <div className="sess-artifact-frame">
-      <iframe title={`PDF 预览：${name}`} src={url} />
-    </div>
-  );
+  return <FileMediaPreview name={name} kind="pdf" url={url} />;
 }
 
 function DocumentPreview({
@@ -240,12 +217,6 @@ function DocumentPreview({
   onClose: () => void;
 }) {
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
-  useEffect(() => {
-    if (officeWorkspaceAvailable) {
-      openOfficePreview({ documentId, name });
-      onOfficeOpen?.();
-    }
-  }, [documentId, name, officeWorkspaceAvailable, openOfficePreview, onOfficeOpen]);
   if (!officeWorkspaceAvailable)
     return (
       <div className="sess-artifact-office">
@@ -257,7 +228,56 @@ function DocumentPreview({
         />
       </div>
     );
-  return <Loading />;
+  return (
+    <div className="sess-artifact-placeholder">
+      <p>在文档标签页查看和编辑当前内容。</p>
+      <ControlButton
+        htmlType="button"
+        className="sess-text-button"
+        onClick={async () => {
+          if ((await openOfficePreview({ documentId, name })) !== false) onOfficeOpen?.();
+        }}
+      >
+        打开当前文档
+      </ControlButton>
+    </div>
+  );
+}
+
+function MediaResourcePreview({
+  sessionId,
+  resourceId,
+  versionRef,
+  description
+}: {
+  sessionId: string;
+  resourceId: string;
+  versionRef: string;
+  description: SessionResourceDescription;
+}) {
+  const [error, setError] = useState('');
+  const loadBlob = useCallback(
+    (signal: AbortSignal) =>
+      readSessionResourceBlob(
+        sessionId,
+        resourceId,
+        versionRef,
+        description.mediaType || 'application/octet-stream',
+        signal
+      ),
+    [sessionId, resourceId, versionRef, description.mediaType]
+  );
+  return error ? (
+    <Failure message={error} />
+  ) : (
+    <FileVisualPreview
+      name={description.name || '文件'}
+      mediaType={description.mediaType || ''}
+      sizeBytes={description.contentLength}
+      loadBlob={loadBlob}
+      onFailure={setError}
+    />
+  );
 }
 
 export function ArtifactPreview({
@@ -281,6 +301,15 @@ export function ArtifactPreview({
 }): JSX.Element {
   const name = description.name || '文件';
   const kind = artifactKind(description.name, description.mediaType);
+  if (['audio', 'video'].includes(filePreviewKind(name, description.mediaType)))
+    return (
+      <MediaResourcePreview
+        sessionId={sessionId}
+        resourceId={resourceId}
+        versionRef={versionRef}
+        description={description}
+      />
+    );
   if (kind === 'image' || (kind === 'svg' && mode === 'preview'))
     return (
       <ImagePreview
@@ -329,7 +358,6 @@ export function ArtifactPreview({
       <span className="sess-artifact-glyph">
         <ArtifactIcon kind={kind} size={28} />
       </span>
-      <strong>{name}</strong>
       <span>这种文件暂时无法在页面中预览，可以下载后查看。</span>
     </div>
   );

@@ -1,3 +1,6 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, History, MessageSquare } from 'lucide-react';
@@ -12,13 +15,13 @@ import { useSessionView } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import SessionComposerInput from './SessionComposerInput';
 import SessionStart from './SessionStart';
-import type { AgentInputComposerModelSource } from '../../shared/ui';
+import type { AgentInputComposerModelSource } from '@keeco/components/index';
 import SessionTimeline from './SessionTimeline';
 import SubmissionRecovery from './SubmissionRecovery';
-import InteractionDock from './InteractionDock';
+import InteractionDock from '../genui/InteractionDock';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import { openQuestions, orderedItems } from './sessionReducer';
-import { pendingApprovals } from './approvalPresentation';
+import { pendingApprovals } from '../genui/approvalPresentation';
 import { answerSessionQuestions, decideRunApproval } from './sessionApi';
 import './session.css';
 
@@ -80,6 +83,8 @@ export default function SessionAgentDebugConversation({
   const scope = `agent-debug:${agentId ?? 'unsaved'}:${generation}`;
   const session = useSessionView(sessionId, { scope, onCreated: setSessionId });
   const [value, setValue] = useState('');
+  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string>();
   const [bottomRequest, setBottomRequest] = useState(0);
@@ -104,9 +109,9 @@ export default function SessionAgentDebugConversation({
     queryKey: queryKeys.agentLifecycle.debugSessions(agentId ?? 'unsaved'),
     enabled: Boolean(agentId) && Boolean(user) && historyOpen,
     queryFn: () =>
-      apiGet<{ sessions: DebugSessionHistoryEntry[] }>(
-        `/api/v1/agents/session-debug-sessions?agentId=${encodeURIComponent(agentId!)}`
-      )
+      apiGet<{ sessions: DebugSessionHistoryEntry[] }>('/api/v1/agents/session-debug-sessions', {
+        query: { agentId }
+      })
   });
   const questions = openQuestions(session.state);
   const approvals = pendingApprovals(orderedItems(session.state));
@@ -138,6 +143,7 @@ export default function SessionAgentDebugConversation({
       const result = await session.submit({
         text,
         attachments: submitRefs,
+        plugins: sessionPlugins.current,
         agentDebug: intent.current.reference
       });
       if (!result.ok) {
@@ -161,14 +167,14 @@ export default function SessionAgentDebugConversation({
       {historyOpen ? (
         <aside className="sess-history" aria-label="调试历史">
           <div className="sess-history-tools">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-text-button"
               disabled={debugHistory.isFetching}
               onClick={() => void debugHistory.refetch()}
             >
               刷新
-            </button>
+            </ControlButton>
           </div>
           <div className="sess-history-scroll">
             <section className="sess-history-group">
@@ -187,8 +193,8 @@ export default function SessionAgentDebugConversation({
                 <ul>
                   {debugHistory.data.sessions.map((entry) => (
                     <li key={entry.sessionId}>
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="sess-history-entry"
                         aria-current={entry.sessionId === sessionId ? 'page' : undefined}
                         title={entry.title || '未命名调试'}
@@ -203,7 +209,7 @@ export default function SessionAgentDebugConversation({
                         <MessageSquare size={14} aria-hidden />
                         <span>{entry.title || '未命名调试'}</span>
                         <small>{new Date(entry.updatedAt).toLocaleDateString()}</small>
-                      </button>
+                      </ControlButton>
                     </li>
                   ))}
                 </ul>
@@ -215,21 +221,21 @@ export default function SessionAgentDebugConversation({
       <div className="sess-debug-column">
         <header className="sess-header">
           {onClose ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-icon-button"
               aria-label="返回配置"
               onClick={onClose}
             >
               <ArrowLeft size={17} />
-            </button>
+            </ControlButton>
           ) : null}
           <div className="sess-header-main">
             <h1>调试</h1>
             <span className="sess-status">当前草稿</span>
           </div>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-icon-button"
             aria-label={historyOpen ? '收起调试历史' : '查看调试历史'}
             aria-pressed={historyOpen}
@@ -237,9 +243,9 @@ export default function SessionAgentDebugConversation({
             onClick={() => setHistoryOpen((current) => !current)}
           >
             <History size={17} />
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             className="sess-text-button"
             disabled={busy || !sessionId}
             onClick={() => {
@@ -250,7 +256,7 @@ export default function SessionAgentDebugConversation({
             }}
           >
             新建调试
-          </button>
+          </ControlButton>
         </header>
         <div className="sess-conversation" data-start={showStart || undefined}>
           {showStart ? null : (
@@ -314,6 +320,7 @@ export default function SessionAgentDebugConversation({
               <SessionComposerInput
                 value={value}
                 onValueChange={setValue}
+                pluginControl={sessionPlugins.control}
                 onSubmit={submit}
                 submitPending={busy}
                 placeholder="输入消息，调试当前草稿…"

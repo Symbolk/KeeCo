@@ -1,3 +1,4 @@
+
 .app-header-topbar .app-header-search-slot {
   display: flex;
   align-items: center;
@@ -12,23 +13,6 @@
   pointer-events: none;
 }
 
-.app-header-topbar .app-header-doc-search.ant-select {
-  flex: 0 1 44%;
-  width: 44%;
-  min-width: 0;
-  margin-inline-start: auto;
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-}
-
-.app-header-topbar .app-header-doc-search .app-header-search.ant-input-affix-wrapper {
-  flex: 1 1 auto;
-  width: 100%;
-  max-width: none;
-  margin-inline-start: 0;
-}
-
 .app-header-topbar .app-header-search-slot-active {
   opacity: 0;
   transform: translateY(-8px) scale(0.98);
@@ -41,47 +25,6 @@
 .app-header-topbar .app-header-search-slot-visible {
   opacity: 1;
   transform: translateY(0) scale(1);
-}
-
-.app-header-topbar .app-header-search.ant-input-affix-wrapper {
-  flex: 0 1 360px;
-  width: min(100%, 360px);
-  max-width: 360px;
-  min-width: 0;
-  height: 36px;
-  margin-inline-start: auto;
-  padding: 0 10px 0 12px;
-  color: var(--app-heading, #0f172a);
-  background: var(--app-surface, #ffffff);
-  border: 1px solid var(--app-border-soft, #e2e8f0) !important;
-  border-radius: 8px !important;
-  box-shadow: none !important;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.app-header-topbar .app-header-search.ant-input-affix-wrapper:hover,
-.app-header-topbar .app-header-search.ant-input-affix-wrapper-focused,
-.app-header-topbar .app-header-search.ant-input-affix-wrapper:focus,
-.app-header-topbar .app-header-search.ant-input-affix-wrapper:focus-within {
-  background: var(--app-surface, #ffffff);
-  border-color: var(--app-border-soft, #e2e8f0) !important;
-  box-shadow: none !important;
-  outline: none !important;
-}
-
-.app-header-topbar .app-header-search .ant-input-prefix {
-  margin-inline-end: 8px;
-  color: var(--app-subtle, #94a3b8);
-}
-
-.app-header-topbar .app-header-search .ant-input-suffix {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: 6px;
 }
 
 .app-header-topbar .app-header-search-kbd {
@@ -103,48 +46,6 @@
   user-select: none;
 }
 
-.app-header-topbar .app-header-search .ant-input {
-  height: 34px;
-  color: var(--app-heading, #0f172a);
-  font-size: 13px;
-  line-height: 34px;
-  background: transparent;
-}
-
-.app-header-topbar .app-header-search .ant-input::placeholder {
-  color: var(--app-subtle, #94a3b8);
-}
-
-.app-header-topbar .app-header-search .ant-input-clear-icon {
-  color: var(--app-subtle, #94a3b8);
-  font-size: 12px;
-}
-
-.app-header-topbar .app-header-search .ant-input-clear-icon:hover {
-  color: var(--app-muted, #64748b);
-}
-
-.app-docs-search-popup.ant-select-dropdown {
-  padding: 6px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 10px;
-  box-shadow:
-    0 8px 24px color-mix(in srgb, var(--app-heading, #0f172a) 8%, transparent),
-    0 1px 2px color-mix(in srgb, var(--app-heading, #0f172a) 4%, transparent);
-}
-
-.app-docs-search-popup .ant-select-item {
-  min-height: 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  line-height: 1.35;
-}
-
-.app-docs-search-popup .ant-select-item-option-active:not(.ant-select-item-option-disabled),
-.app-docs-search-popup .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
 .app-docs-search-popup .rc-virtual-list-holder-inner {
   gap: 2px;
 }
@@ -160,11 +61,6 @@
 .app-docs-search-option > svg {
   margin-top: 2px;
   color: var(--app-subtle, #94a3b8);
-}
-
-.app-docs-search-popup .ant-select-item-option-active .app-docs-search-option > svg,
-.app-docs-search-popup .ant-select-item-option-selected .app-docs-search-option > svg {
-  color: var(--app-primary, #7c3aed);
 }
 
 .app-docs-search-option-body {
@@ -194,19 +90,6 @@
   white-space: nowrap;
 }
 
-.app-docs-search-popup .ant-select-item-empty {
-  padding: 12px 10px;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
-}
-
-@media (max-width: 1200px) {
-  .app-header-topbar.app-header-topbar-docs .app-header-doc-search.ant-select {
-    flex-basis: 100%;
-    width: 100%;
-  }
-}
-
 @media (max-width: 992px) {
   .app-header-topbar .app-header-search-kbd {
     display: none;
@@ -217,9 +100,5 @@
   .app-header-topbar .app-header-search-slot-active {
     transition: none;
     transform: none;
-  }
-
-  .app-header-topbar .app-header-search.ant-input-affix-wrapper {
-    transition: none;
   }
 }

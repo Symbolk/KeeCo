@@ -14,6 +14,7 @@ export interface AccountWorkContext {
   kind: 'personal' | 'organization' | 'team' | 'platform';
   state: WorkContextState;
   requiresEnterpriseAuthentication: boolean;
+  teams?: { id: string; name: string }[];
 }
 export type ParticipationFailure =
   | 'context_unavailable'
@@ -67,7 +68,6 @@ function context(row: ContextRow): AccountWorkContext {
 export class AccountParticipationService {
   constructor(private readonly pool: Pool) {}
 
-
   /** Compatibility catalog containers are private only when the account owns
    * their sole subject. No tenant kind or selected UI context grants access. */
   async ownsResourceCatalog(actor: { tenantId: string; userId: string }): Promise<boolean> {
@@ -91,7 +91,25 @@ export class AccountParticipationService {
       `${contextQuery} WHERE m.account_id=$1 AND ($2::boolean OR m.user_id=$3) ORDER BY m.linked_at, m.user_id`,
       [accountId, independent, typeof authenticatedUserId === 'string' ? authenticatedUserId : null]
     );
-    return { accountId, contexts: result.rows.map(context) };
+    const teams = await this.pool.query<{ user_id: string; id: string; name: string }>(
+      `SELECT u.id AS user_id,t.id,t.name FROM identity_account_memberships m
+       JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+       JOIN identity_tenants org ON org.id=m.tenant_id AND org.status='active'
+       JOIN team_members tm ON tm.user_id=u.id
+       JOIN teams t ON t.id=tm.team_id AND t.tenant_id=m.tenant_id
+       WHERE m.account_id=$1 AND m.status='linked' AND ($2::boolean OR m.user_id=$3)
+       ORDER BY t.name,t.id`,
+      [accountId, independent, typeof authenticatedUserId === 'string' ? authenticatedUserId : null]
+    );
+    return {
+      accountId,
+      contexts: result.rows.map((row) => ({
+        ...context(row),
+        teams: teams.rows
+          .filter((team) => team.user_id === row.user_id)
+          .map(({ id, name }) => ({ id, name }))
+      }))
+    };
   }
 
   async resolve(

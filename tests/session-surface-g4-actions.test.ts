@@ -1,3 +1,5 @@
+import { InMemoryGenuiStore } from '@keeco/genui';
+import { GenuiSurfaces, createGenuiActionHandlers, type SessionDocumentChangePort } from '@keeco/genui';
 /**
  * G4 (handoff 2026-10-01 §1.2 / line 375): the production surface action
  * kinds beyond session.input — branch adoption, resource rebind, document
@@ -10,22 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import {
-  InMemorySessionAdmission,
-  InMemorySessionResourceStore,
-  InMemorySessionStore,
-  SessionDelegation,
-  SessionDelivery,
-  SessionFork,
-  SessionResources,
-  SessionService,
-  SessionSurfaces,
-  createMemorySessionCore,
-  createSessionSurfaceHandlers,
-  type SessionActorRef,
-  type SessionDocumentChangePort,
-  type SessionExecutionPort
-} from '@keeco/session';
+import { InMemorySessionAdmission, InMemorySessionResourceStore, InMemorySessionStore, SessionDelegation, SessionDelivery, SessionFork, SessionResources, SessionService, createMemorySessionCore, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
 
 const TENANT = 'tenant-g4';
 const WORKSPACE = 'ws-g4';
@@ -107,10 +94,11 @@ interface World {
   fork: SessionFork;
   resources: SessionResources;
   resourceStore: InMemorySessionResourceStore;
+  genuiStore: InMemoryGenuiStore;
   delivery: SessionDelivery;
   documents: ReturnType<typeof fakeDocuments>;
   clock: { now: number };
-  surfaces: SessionSurfaces;
+  surfaces: GenuiSurfaces;
   digests: Map<string, { digest: string; contentLength: number }>;
 }
 
@@ -127,6 +115,7 @@ function world(): World {
   });
   const { digests, authority } = fakeAuthority();
   const resourceStore = new InMemorySessionResourceStore();
+  const genuiStore = new InMemoryGenuiStore();
   const resources = new SessionResources({ store, resources: resourceStore, authority });
   const fork = new SessionFork({ store });
   const delivery = new SessionDelivery({
@@ -136,10 +125,10 @@ function world(): World {
   });
   const documents = fakeDocuments();
   const clock = { now: Date.parse('2026-10-01T00:00:00Z') };
-  const surfaces = new SessionSurfaces({
+  const surfaces = new GenuiSurfaces({
     store,
-    surfaces: resourceStore,
-    handlers: createSessionSurfaceHandlers({
+    surfaces: genuiStore,
+    handlers: createGenuiActionHandlers({
       sessions: service,
       questions: delegations,
       workspaceId: WORKSPACE,
@@ -157,6 +146,7 @@ function world(): World {
     fork,
     resources,
     resourceStore,
+    genuiStore,
     delivery,
     documents,
     clock,
@@ -369,7 +359,7 @@ describe('G4 surface actions reuse their owners (WRITTEN, NOT RUN)', () => {
 
     // A lost acknowledgement recovers from the receipt without re-committing.
     const lost = await admit(w, sessionId, 'session.document.change');
-    const claimed = await w.resourceStore.claimAction({
+    const claimed = await w.genuiStore.claimAction({
       tenantId: TENANT,
       sessionId,
       surfaceId: lost.surfaceId,
@@ -395,10 +385,10 @@ describe('G4 surface actions reuse their owners (WRITTEN, NOT RUN)', () => {
     });
     expect(viaPort.outcome).toBe('committed');
     w.clock.now += 31_000;
-    const restarted = new SessionSurfaces({
+    const restarted = new GenuiSurfaces({
       store: w.store,
-      surfaces: w.resourceStore,
-      handlers: createSessionSurfaceHandlers({
+      surfaces: w.genuiStore,
+      handlers: createGenuiActionHandlers({
         sessions: w.service,
         questions: new SessionDelegation({
           store: w.store,
@@ -570,10 +560,10 @@ describe('G4 surface actions reuse their owners (WRITTEN, NOT RUN)', () => {
     const sessionId = await startSession(w);
     // A handler map built without the document owner must refuse to publish
     // an action nobody can execute — the whitelist IS the validation.
-    const bare = new SessionSurfaces({
+    const bare = new GenuiSurfaces({
       store: w.store,
-      surfaces: new InMemorySessionResourceStore(),
-      handlers: createSessionSurfaceHandlers({
+      surfaces: new InMemoryGenuiStore(),
+      handlers: createGenuiActionHandlers({
         sessions: w.service,
         questions: new SessionDelegation({
           store: w.store,

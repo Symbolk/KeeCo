@@ -1,0 +1,141 @@
+.sess-collaboration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.sess-collaboration > .sess-workspace {
+  grid-column: 1;
+  grid-row: 1;
+}
+.sess-collaboration > .sess-tabs {
+  grid-column: 2;
+  grid-row: 1;
+}
+.sess-collaboration[data-full='true'] > .sess-workspace {
+  display: none;
+}
+.sess-collaboration[data-full='true'] > .sess-tabs {
+  grid-column: 1 / -1;
+}
+.sess-collaboration[data-document-layout='stacked'] > .sess-tabs {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  z-index: 5;
+}
+.sess-collaboration[data-document-layout='stacked']:has(> .sess-tabs:not([hidden]))
+  > .sess-workspace {
+  visibility: hidden;
+}
+.sess-tabs {
+  container: workspace / inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--sess-border);
+  background: var(--tlaic-color-bg-container, #fff);
+}
+.sess-tabs[hidden],
+.sess-tab-panel[hidden] {
+  display: none;
+}
+.sess-tab-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.sess-tab-panel > :is(.sess-changes-card, .sess-hl-card) {
+  position: static;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.sess-tab-panel > .sess-side-content {
+  height: 100%;
+  box-sizing: border-box;
+}
+.sess-tab-panel:has(> :is(.sess-artifact-detail, .sess-artifacts)),
+.sess-tab-document {
+  display: flex;
+  flex-direction: column;
+}
+.sess-tab-document > .office-preview-dock {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
+.sess-tab-document .office-preview-surface {
+  height: 100%;
+}
+.sess-tab-start {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: clamp(28px, 6vw, 80px) 24px;
+}
+.sess-tab-start-mark {
+  display: inline-flex;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--sess-subtle);
+  color: var(--sess-accent);
+}
+.sess-tab-start h2 {
+  margin: 20px 0 8px;
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--sess-text);
+}
+.sess-tab-start p {
+  margin: 0;
+  color: var(--sess-muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+.sess-tab-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin-top: 28px;
+}
+.sess-tab-tools button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.sess-tabs > .sess-tab-panel[hidden] {
+  display: none;
+}
+.sess-files-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.sess-file-sources {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--sess-border);
+}
+.sess-files-pane > div {
+  flex: 1;
+  min-height: 0;
+}
+.sess-files-pane > div[hidden] {
+  display: none;
+}
+
+/* Resizing temporarily suspends editor hit testing. */
+.sess-tabs[data-resizing='true'] :is(iframe, .sess-tab-panel *) {
+  pointer-events: none !important;
+}

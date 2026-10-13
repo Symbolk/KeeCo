@@ -12,7 +12,7 @@ const { settings, save } = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue({})
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAsrSettings: () => ({ data: settings, isLoading: false, error: null }),
   useUpdateAsrSettings: () => ({ mutateAsync: save, isPending: false })
 }));
@@ -24,10 +24,26 @@ vi.mock('react-i18next', () => ({
 afterEach(cleanup);
 beforeEach(() => {
   save.mockClear();
+  settings.provider = 'aliyun_dashscope';
+  settings.enabled = true;
   settings.providerConfig.apiKey = { configured: true, last4: 'ab12' };
 });
 
 describe('ASR secret mask presentation', () => {
+  it('renders an unconfigured account without a provider and requires a selection before saving', () => {
+    settings.provider = '';
+    settings.enabled = false;
+    render(
+      <AntdApp>
+        <AsrPanel tenantEnabled canManage />
+      </AntdApp>
+    );
+    expect(screen.getByRole('combobox')).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: 'settings.asr.save' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
   it('shows a readable mask and preserves the saved secret when saving unrelated settings', async () => {
     render(
       <AntdApp>

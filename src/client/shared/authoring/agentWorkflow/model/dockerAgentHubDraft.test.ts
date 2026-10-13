@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SandboxRuntimePackageImageInspection } from '@tlaic/shared/api';
+import type { SandboxRuntimePackageImageInspection } from '@keeco/shared/api';
 import {
   applyRegisteredPackageBaseline,
   artifactDependencyDigest,

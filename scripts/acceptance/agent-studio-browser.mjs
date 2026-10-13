@@ -7,8 +7,8 @@
 import { createServer } from 'node:http';
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
@@ -24,6 +24,11 @@ import {
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 const verify = process.argv.includes('--verify');
+const supervised = process.argv.includes('--supervised');
+const fixtureIndex = process.argv.indexOf('--definition-fixture');
+const fixturePath = fixtureIndex < 0 ? null : process.argv[fixtureIndex + 1];
+if (fixtureIndex >= 0 && (!fixturePath || fixturePath.startsWith('--')))
+  throw Error('--definition-fixture requires a bundled client factory path');
 const sandboxConfigIndex = process.argv.indexOf('--opensandbox-config');
 const sandboxConfigPath = sandboxConfigIndex < 0 ? null : process.argv[sandboxConfigIndex + 1];
 if (sandboxConfigIndex >= 0 && (!sandboxConfigPath || sandboxConfigPath.startsWith('--')))
@@ -38,7 +43,7 @@ const realModel = realModelIndex < 0 ? undefined : process.argv[realModelIndex +
 if (realModelIndex >= 0 && (!realModel || realModel.startsWith('--')))
   throw Error('--real-model requires an exact configured shared model ID');
 const proxyToken = randomBytes(32).toString('hex');
-const { AbortController, AbortSignal } = globalThis;
+const { AbortController, AbortSignal, fetch, setTimeout } = globalThis;
 let pool, app, closing, sourcePool, liveCall, liveBinding;
 const sourcePrincipal = { tenantId: 'local', userId: newEntityId() };
 let modelRequests = 0;
@@ -281,7 +286,52 @@ try {
     ...(opensandbox ? { opensandbox } : {})
   });
   await new Promise((done) => model.listen(0, '127.0.0.1', done));
-  app = (await buildApp(config)).app;
+  if (supervised) {
+    const filename = resolve(directory, 'api.json');
+    writeFileSync(filename, JSON.stringify(config), { mode: 0o600 });
+    const child = spawn(process.execPath, ['apps/api/dist/index.js', '--config', filename], {
+      stdio: 'inherit'
+    });
+    const exited = new Promise((done) => child.once('exit', done));
+    app = {
+      async close() {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        child.kill('SIGTERM');
+        await exited;
+      },
+      async listen() {},
+      async inject({ method, url, headers = {}, payload }) {
+        const response = await fetch('http://127.0.0.1:' + port + url, {
+          method,
+          headers: {
+            ...headers,
+            ...(payload === undefined ? {} : { 'content-type': 'application/json' })
+          },
+          ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+          signal: AbortSignal.timeout(30000)
+        });
+        const body = await response.text();
+        return {
+          statusCode: response.status,
+          headers: { 'set-cookie': response.headers.getSetCookie() },
+          body,
+          json: () => JSON.parse(body)
+        };
+      }
+    };
+    let ready = false;
+    for (let attempt = 0; attempt < 120 && !ready; attempt++) {
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw Error('Supervised API exited');
+      try {
+        ready = (await app.inject({ method: 'GET', url: '/health/ready' })).statusCode === 200;
+      } catch {
+        /* Startup has not bound the socket yet. */
+      }
+      if (!ready) await new Promise((done) => setTimeout(done, 500));
+    }
+    if (!ready) throw Error('Supervised API readiness timed out');
+  } else app = (await buildApp(config)).app;
   const email = 'agent-studio@example.test',
     password = 'Agent-studio-isolated-123';
   const registered = await app.inject({
@@ -336,10 +386,14 @@ try {
     execFileSync(
       process.execPath,
       [
-        'node_modules/tsx/dist/cli.mjs',
-        '--tsconfig',
-        'src/client/tsconfig.json',
-        'tests/fixtures/agent-definition/from-client.mjs',
+        ...(fixturePath
+          ? [fixturePath]
+          : [
+              'node_modules/tsx/dist/cli.mjs',
+              '--tsconfig',
+              'src/client/tsconfig.json',
+              'tests/fixtures/agent-definition/from-client.mjs'
+            ]),
         JSON.stringify({
           key: 'studio-debug-agent',
           name: 'StudioDebugAgent',
@@ -403,9 +457,10 @@ try {
   const submitted = await post('/api/v1/session-inputs', {
     submissionToken: draft.submissionToken,
     kind: 'advance',
-    text: opensandbox && realModel
-      ? '请使用 sandbox.exec 执行 python -c "print(1 + 1)"，根据输出回答结果，然后完成任务。'
-      : '请回答这个验收问题。',
+    text:
+      opensandbox && realModel
+        ? '请使用 sandbox.exec 执行 python -c "print(1 + 1)"，根据输出回答结果，然后完成任务。'
+        : '请回答这个验收问题。',
     agentDebug: reference
   });
   // The in-process dispatch loop executes the run against the model lane; poll
@@ -418,14 +473,21 @@ try {
     if (opensandbox) {
       // Exercise the existing approval API for this script's synthetic tools;
       // do not weaken the product's approval policy to make a test pass.
-      const runs = await pool.query('SELECT id FROM agent_runs WHERE session_id=$1', [submitted.sessionId]);
+      const runs = await pool.query('SELECT id FROM agent_runs WHERE session_id=$1', [
+        submitted.sessionId
+      ]);
       for (const run of runs.rows) {
         const { approvals } = await get('/api/v1/runs/' + run.id + '/approvals');
         for (const approval of approvals.filter((item) => item.actionable)) {
-          if (!['sandbox.exec', 'sandbox.write_file', 'sandbox.read_file'].includes(approval.capabilityId))
+          if (
+            !['sandbox.exec', 'sandbox.write_file', 'sandbox.read_file'].includes(
+              approval.capabilityId
+            )
+          )
             throw Error('Unexpected tool approval in isolated acceptance');
           await post('/api/v1/runs/' + run.id + '/approvals/' + approval.callId, {
-            decision: 'approved', requestDigest: approval.requestDigest
+            decision: 'approved',
+            requestDigest: approval.requestDigest
           });
         }
       }
@@ -448,6 +510,7 @@ try {
     console.log(
       JSON.stringify({
         verified: true,
+        supervised,
         scenario: opensandbox
           ? realModel
             ? 'debug-snapshot/session/real-model/opensandbox-docker/settlement'

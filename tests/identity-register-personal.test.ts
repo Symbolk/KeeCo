@@ -135,9 +135,16 @@ describePg('self-service registration (PostgreSQL)', () => {
   async function makePgWorld(): Promise<{ pool: Pool; store: PgIdentityStore }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `identity_register_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     return { pool, store: new PgIdentityStore(pool) };
   }
 

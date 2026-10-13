@@ -1,6 +1,8 @@
-import { applicationCatalog } from '../../shared/applications/catalog';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Modal, Select } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { apiCommand } from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Modal, Select } from '@keeco/components/basic';
 import {
   BookOpen,
   FileText,
@@ -11,13 +13,12 @@ import {
   Target,
   X
 } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiCommand } from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
-import { useEditableInputValue } from '../../shared/ui/useEditableInputValue';
-import { desktopApplications } from '../workspace/applications';
+import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
+import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
 
 type Category =
@@ -104,11 +105,11 @@ function WorkspaceSearchPanel({
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [active, setActive] = useState(0);
-  const searchInput = useEditableInputValue(query, (value) => {
+  const changeQuery = (value: string) => {
     setQuery(value);
     setOffset(0);
     setActive(0);
-  });
+  };
   const recent = !query.trim() && category === 'all';
   const requestCategory = recent ? 'sessions' : category;
   useEffect(() => {
@@ -243,13 +244,13 @@ function WorkspaceSearchPanel({
     <Modal
       open
       centered
-      width={600}
+      overlaySize="standard"
       footer={null}
       closable={false}
       onCancel={onClose}
       className="os-search-modal"
       title={title}
-      styles={{ header: { display: 'none' } }}
+      headerHidden
       zIndex={1500}
       afterOpenChange={(visible) => {
         if (visible) input.current?.focus();
@@ -289,9 +290,8 @@ function WorkspaceSearchPanel({
         }}
       >
         <div className="os-search-input-row">
-          <Search size={18} aria-hidden />
-          <input
-            ref={input}
+          <UnifiedSearchInput
+            inputRef={input}
             autoFocus
             type="search"
             role="combobox"
@@ -302,7 +302,8 @@ function WorkspaceSearchPanel({
             aria-label="搜索工作空间内容"
             placeholder={category === 'sessions' ? '搜索会话' : '搜索会话、文件或其他内容'}
             maxLength={120}
-            {...searchInput}
+            value={query}
+            onChange={changeQuery}
           />
           {!sessionsOnly ? (
             <Select<Category>
@@ -313,12 +314,11 @@ function WorkspaceSearchPanel({
               options={categories.map(({ id, label }) => ({ value: id, label }))}
               onChange={changeCategory}
               popupMatchSelectWidth={false}
-              styles={{ popup: { root: { minWidth: 136 } } }}
             />
           ) : null}
-          <button type="button" aria-label="关闭搜索" onClick={onClose}>
+          <ControlButton htmlType="button" aria-label="关闭搜索" onClick={onClose}>
             <X size={16} />
-          </button>
+          </ControlButton>
         </div>
         <div className="os-search-scroll">
           <div id={listId} role="listbox" aria-label="搜索结果" aria-busy={loading}>
@@ -334,8 +334,8 @@ function WorkspaceSearchPanel({
                   const index = items.indexOf(result);
                   const Icon = icons[result.category];
                   return (
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       role="option"
                       id={`${listId}-${index}`}
                       aria-selected={index === selectedIndex}
@@ -363,7 +363,7 @@ function WorkspaceSearchPanel({
                       ) : (
                         <span className="os-search-key-spacer" />
                       )}
-                    </button>
+                    </ControlButton>
                   );
                 })}
               </div>
@@ -377,17 +377,17 @@ function WorkspaceSearchPanel({
           {!signedIn ? (
             <p className="os-search-status">
               登录后可搜索个人和团队工作内容。
-              <button type="button" onClick={onLogin}>
+              <ControlButton htmlType="button" onClick={onLogin}>
                 登录 KeeCo
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           {signedIn && error ? (
             <p className="os-search-status" role="alert">
               搜索暂时不可用。
-              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+              <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           {signedIn && !loading && !error && response.unavailable.length ? (
@@ -406,44 +406,44 @@ function WorkspaceSearchPanel({
             category === 'all' && !recent ? (
               <p className="os-search-status">选择搜索范围可查看更多结果</p>
             ) : recent ? (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="os-search-more"
                 onClick={() => changeCategory('sessions')}
               >
                 显示更多会话
-              </button>
+              </ControlButton>
             ) : (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="os-search-more"
                 onClick={() => setOffset((value) => value + 20)}
               >
                 加载更多结果
-              </button>
+              </ControlButton>
             )
           ) : null}
           <section className="os-search-quick" aria-label="快捷操作">
             <h2>快捷操作</h2>
-            <button type="button" onClick={() => openHref('/session')}>
+            <ControlButton htmlType="button" onClick={() => openHref('/session')}>
               <SquarePen size={16} />
               新会话
-            </button>
+            </ControlButton>
             {!sessionsOnly ? (
-              <button type="button" onClick={() => changeCategory('files')}>
+              <ControlButton htmlType="button" onClick={() => changeCategory('files')}>
                 <Search size={16} />
                 搜索文件
-              </button>
+              </ControlButton>
             ) : null}
-            <button type="button" onClick={() => openHref('/applications')}>
+            <ControlButton htmlType="button" onClick={() => openHref('/applications')}>
               <LayoutGrid size={16} />
               打开应用
-            </button>
+            </ControlButton>
             {query.trim() && onAsk ? (
-              <button type="button" onClick={() => onAsk(query.trim())}>
+              <ControlButton htmlType="button" onClick={() => onAsk(query.trim())}>
                 <Sparkles size={16} />
                 交给 KeeCo 处理
-              </button>
+              </ControlButton>
             ) : null}
           </section>
         </div>

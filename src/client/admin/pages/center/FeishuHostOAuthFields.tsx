@@ -2,6 +2,7 @@ import {
   Button,
   Col,
   Form,
+  FieldActions,
   Input,
   Row,
   Space,
@@ -9,11 +10,11 @@ import {
   Tag,
   Typography,
   type FormInstance
-} from 'antd';
+} from '@keeco/components/basic';
 import { Bot, CheckCircle2, Copy, ExternalLink, MessageCircle, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { HostOAuthSettings } from '@tlaic/shared/api';
+import type { HostOAuthSettings } from '@keeco/shared/api';
 import { getFeishuSetupReadiness, type HostOAuthFormValues } from './hostOAuthForm';
 import { isHostOAuthCallbackUrl } from './hostOAuth';
 
@@ -245,16 +246,24 @@ export function FeishuHostOAuthFields({
                 <Row gutter={[16, 0]}>
                   <Col span={24}>
                     <Form.Item label={t('loginHostDetailPage.channelCallbackUrl')}>
-                      <Space.Compact block>
-                        <Input value={eventCallbackUrl} readOnly />
-                        <Button
-                          icon={<Copy size={16} />}
-                          disabled={!eventCallbackUrl}
-                          onClick={onCopyEventCallback}
-                        >
-                          {t('loginHostDetailPage.copyChannelCallback')}
-                        </Button>
-                      </Space.Compact>
+                      <FieldActions
+                        field={
+                          <Input
+                            aria-label={t('loginHostDetailPage.channelCallbackUrl')}
+                            value={eventCallbackUrl}
+                            readOnly
+                          />
+                        }
+                        actions={
+                          <Button
+                            icon={<Copy size={16} />}
+                            disabled={!eventCallbackUrl}
+                            onClick={onCopyEventCallback}
+                          >
+                            {t('loginHostDetailPage.copyChannelCallback')}
+                          </Button>
+                        }
+                      />
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={12}>
@@ -325,23 +334,30 @@ export function FeishuHostOAuthFields({
                   : t('loginHostDetailPage.saveBeforeBotLink')
               }
             >
-              <Space.Compact block>
-                <Input
-                  value={botLink}
-                  readOnly
-                  placeholder={t('loginHostDetailPage.botShareLinkPlaceholder')}
-                />
-                <Button
-                  loading={botLinkLoading}
-                  disabled={!settings.messagingReady}
-                  onClick={onLoadBotLink}
-                >
-                  {t('loginHostDetailPage.botShareLinkGenerate')}
-                </Button>
-                <Button icon={<Copy size={16} />} disabled={!botLink} onClick={onCopyBotLink}>
-                  {t('loginHostDetailPage.copyChannelCallback')}
-                </Button>
-              </Space.Compact>
+              <FieldActions
+                field={
+                  <Input
+                    aria-label={t('loginHostDetailPage.botShareLink')}
+                    value={botLink}
+                    readOnly
+                    placeholder={t('loginHostDetailPage.botShareLinkPlaceholder')}
+                  />
+                }
+                actions={
+                  <>
+                    <Button
+                      loading={botLinkLoading}
+                      disabled={!settings.messagingReady}
+                      onClick={onLoadBotLink}
+                    >
+                      {t('loginHostDetailPage.botShareLinkGenerate')}
+                    </Button>
+                    <Button icon={<Copy size={16} />} disabled={!botLink} onClick={onCopyBotLink}>
+                      {t('loginHostDetailPage.copyChannelCallback')}
+                    </Button>
+                  </>
+                }
+              />
             </Form.Item>
 
             <div className="channel-capability-summary">
@@ -354,7 +370,6 @@ export function FeishuHostOAuthFields({
                   <Tag>{t('loginHostDetailPage.channelCapabilityReply')}</Tag>
                   <Tag>{t('loginHostDetailPage.channelCapabilityBoundUser')}</Tag>
                 </Space>
-                <Text type="secondary">{t('loginHostDetailPage.channelUnsupported')}</Text>
               </div>
             </div>
           </Space>

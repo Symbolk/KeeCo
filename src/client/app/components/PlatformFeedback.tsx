@@ -1,8 +1,8 @@
-import { App, Button, Form, Input, Modal, QRCode, Select } from 'antd';
+import { App, Button, Form, Input, Modal, QRCode, Select } from '@keeco/components/basic';
 import { QrCode } from 'lucide-react';
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useSubmitFeedback } from '@tlaic/shared/hooks';
+import { useSubmitFeedback } from '@keeco/shared/hooks';
 
 type PlatformFeedbackVariant = 'card' | 'host';
 

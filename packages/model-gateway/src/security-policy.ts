@@ -1,6 +1,9 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
+// Match the edge proxy ceiling, leaving room for long-context JSON and media.
+export const DEFAULT_GATEWAY_MAX_BODY_BYTES = 128 * 1024 * 1024;
+
 const rule = z.strictObject({
   name: z.string().min(1).max(200),
   pattern: z.string().min(1).max(1000),
@@ -11,7 +14,12 @@ const policyFields = z.strictObject({
   allowTools: z.boolean().default(true),
   dlpEnabled: z.boolean().default(false),
   wafEnabled: z.boolean().default(false),
-  maxBodyBytes: z.number().int().min(0).max(10485760).default(1048576),
+  maxBodyBytes: z
+    .number()
+    .int()
+    .min(0)
+    .max(DEFAULT_GATEWAY_MAX_BODY_BYTES)
+    .default(DEFAULT_GATEWAY_MAX_BODY_BYTES),
   clientMtlsRequired: z.boolean().default(false),
   dlpRules: z.array(rule).max(100).default([]),
   wafRules: z.array(rule).max(100).default([])
@@ -86,7 +94,8 @@ export function securityPolicyRefusal(
   if (input.output === undefined) {
     if (policy.clientMtlsRequired && !input.mtls) return 'client_mtls_required';
     const text = JSON.stringify(input.body);
-    if (Buffer.byteLength(text ?? '') > (policy.maxBodyBytes || 1048576)) return 'body_too_large';
+    if (Buffer.byteLength(text ?? '') > (policy.maxBodyBytes || DEFAULT_GATEWAY_MAX_BODY_BYTES))
+      return 'body_too_large';
     if (
       !policy.allowTools &&
       typeof input.body === 'object' &&

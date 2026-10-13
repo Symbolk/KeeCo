@@ -106,7 +106,6 @@ import type {
   ObservabilityAlertActionRequest,
   NotificationChannelType,
   ObservabilitySummary,
-  CollaborationDefaultsView,
   CollaborationPluginCatalogView,
   RuntimeModelPreferenceView,
   OpsActionRequest,
@@ -146,16 +145,8 @@ import type {
   MatterView,
   MatterMemberView,
   MatterGoalBindingView,
-  BindMatterGoalRequest,
-  ReviseMatterGoalBindingRequest,
-  CancelMatterGoalBindingRequest,
-  CollaborationMatterBindingView,
   CollaborationMatterContextView,
-  CreateMatterRequest,
-  UpdateMatterRequest,
-  CompleteMatterRequest,
   MatterMemoryView,
-  UpdateMatterMemoryRequest,
   MatterEventView,
   CollaboratorView,
   CollaborationThreadView,
@@ -275,6 +266,19 @@ function asTableQuery<T extends TableQueryParams>(params?: T) {
 // ---- Auth ----
 
 export const authApi = {
+  getAuthMode: () =>
+    apiQuery<{ mode: 'managed' | 'local-default' }>('/api/public/v1/auth-mode', {
+      unauthenticated: true
+    }),
+  localDefault: () =>
+    apiCommand<{ accountId: string }>(
+      '/api/v1/auth/local-default',
+      {},
+      {
+        unauthenticated: true,
+        headers: { 'x-keeco-local-bootstrap': '1' }
+      }
+    ),
   getLoginConfig: () =>
     apiQuery<PublicLoginConfig>('/api/public/v1/login-config', { unauthenticated: true }),
   login: (body: LoginRequest) =>
@@ -305,6 +309,14 @@ export const authApi = {
     `${apiBaseUrl()}/api/center/v1/auth/feishu/authorize?state=${encodeURIComponent(state)}`,
   feishuCallback: (body: FeishuCallbackRequest) =>
     apiCommand<LoginResponse>('/api/center/v1/auth/feishu/callback', body, {
+      unauthenticated: true
+    }),
+  feishuComplete: (
+    body:
+      | { flowToken: string; action: 'bind'; email: string; password: string }
+      | { flowToken: string; action: 'register'; confirm: true }
+  ) =>
+    apiCommand<LoginResponse>('/api/center/v1/auth/feishu/complete', body, {
       unauthenticated: true
     }),
   wecomAuthorizeUrl: (state: string) =>
@@ -1067,12 +1079,6 @@ export const runtimeModelPreferenceApi = {
     apiUpdate<RuntimeModelPreferenceView>('/api/self/v1/runtime/model-preference/update', body)
 };
 
-export const collaborationDefaultsApi = {
-  get: () => apiQuery<CollaborationDefaultsView>('/api/self/v1/collaboration-defaults'),
-  update: (body: CollaborationDefaultsView) =>
-    apiUpdate<CollaborationDefaultsView>('/api/self/v1/collaboration-defaults/update', body)
-};
-
 export const sessionPluginCatalogApi = {
   get: () => apiQuery<CollaborationPluginCatalogView>('/api/v1/session-plugins')
 };
@@ -1452,21 +1458,8 @@ export const collaborationsApi = {
 };
 
 export const mattersApi = {
-  openCollaboration: (matterId: string) =>
-    apiCommand<import('./types').MatterCollaborationEntryView>(
-      '/api/self/v1/matter/collaboration',
-      {
-        matterId
-      }
-    ),
-  capture: (input: import('./types').CaptureMatterRequest) =>
-    apiCommand<import('./types').CapturedMatter>('/api/self/v1/matters/capture', input),
   memory: (matterId: string) =>
     apiQuery<MatterMemoryView>('/api/self/v1/matter-memory', { query: { matterId } }),
-  updateMemory: (input: UpdateMatterMemoryRequest) =>
-    apiCommand<MatterMemoryView>('/api/self/v1/matter-memory/update', input),
-  complete: (input: CompleteMatterRequest) =>
-    apiCommand<MatterView>('/api/self/v1/matter/complete', input),
   events: (matterId: string, after = 0) =>
     apiQuery<ListResponse<MatterEventView>>('/api/self/v1/matter-events', {
       query: { matterId, after, limit: 100 }
@@ -1477,67 +1470,22 @@ export const mattersApi = {
     }),
   get: (matterId: string) => apiQuery<MatterView>('/api/self/v1/matter', { query: { matterId } }),
   stats: () => apiQuery<import('./types').MatterStatsView>('/api/self/v1/matter-stats'),
-  updateWorkspace: (input: import('./types').UpdateMatterWorkspaceRequest) =>
-    apiCommand<import('./types').MatterWorkspaceUpdateResponse>(
-      '/api/self/v1/matter-workspace/update',
-      input
-    ),
   documents: (matterId: string) =>
     apiQuery<import('./types').MatterDocumentsResponse>('/api/self/v1/matter-documents', {
       query: { matterId }
     }),
-  create: (input: CreateMatterRequest) => apiCommand<MatterView>('/api/self/v1/matters', input),
-  update: (input: UpdateMatterRequest) =>
-    apiUpdate<MatterView>('/api/self/v1/matter/update', input),
   members: (matterId: string) =>
     apiQuery<ListResponse<MatterMemberView>>('/api/self/v1/matter-members', {
       query: { matterId }
     }),
-  addMember: (input: {
-    matterId: string;
-    principalId: string;
-    role: Exclude<MatterMemberView['role'], 'owner'>;
-  }) => apiCommand<MatterMemberView>('/api/self/v1/matter-members', input),
-  removeMember: (input: { matterId: string; principalId: string }) =>
-    apiCommand<MatterMemberView>('/api/self/v1/matter-members/remove', input),
   collaborationContext: (collaborationId: string) =>
     apiQuery<CollaborationMatterContextView>('/api/self/v1/collaboration-matter-context', {
       query: { collaborationId }
     }),
-  bindCollaboration: (input: { collaborationId: string; matterId: string }) =>
-    apiCommand<CollaborationMatterBindingView>('/api/self/v1/collaboration-matter-bindings', input),
   facts: (matterId: string, effectiveOnly = false) =>
     apiQuery<ListResponse<import('./types').MatterFactView>>('/api/self/v1/matter-facts', {
       query: { matterId, effective: effectiveOnly ? 'true' : 'false' }
     }),
-  recordFact: (input: {
-    matterId: string;
-    kind: import('./types').MatterFactView['kind'];
-    key: string;
-    summary: string;
-    sourceRef: string;
-    value?: unknown;
-    occurredAt?: string;
-    confirm?: boolean;
-    supersedes?: string;
-  }) =>
-    apiCommand<ListResponse<import('./types').MatterFactView>>('/api/self/v1/matter-facts', input),
-  observeEvidence: (input: {
-    matterId: string;
-    sourceRef: string;
-    affectedKeys: string[];
-    occurredAt?: string;
-  }) =>
-    apiCommand<ListResponse<import('./types').MatterFactView>>(
-      '/api/self/v1/matter-facts/evidence',
-      input
-    ),
-  relate: (input: {
-    fromMatterId: string;
-    toMatterId: string;
-    kind: import('./types').MatterRelationView['kind'];
-    sourceRef: string;
-  }) => apiCommand<import('./types').MatterRelationView>('/api/self/v1/matter-relations', input),
   impact: (matterId: string, affectedKeys: string[] = []) =>
     apiQuery<ListResponse<import('./types').MatterImpactView>>('/api/self/v1/matter-impact', {
       query: { matterId, affectedKey: affectedKeys }
@@ -1547,36 +1495,15 @@ export const mattersApi = {
       sections: import('./types').MatterReentrySectionView[];
       cursor: import('./types').MatterReentryCursorView;
     }>('/api/self/v1/matter-reentry', { query: { matterId } }),
-  markReentryViewed: (matterId: string, throughEventSequence: number) =>
-    apiCommand<import('./types').MatterReentryCursorView>('/api/self/v1/matter-reentry/viewed', {
-      matterId,
-      throughEventSequence
-    }),
   messageAssignments: (collaborationId: string) =>
     apiQuery<ListResponse<import('./types').MatterMessageAssignmentView>>(
       '/api/self/v1/matter-message-assignments',
       { query: { collaborationId } }
     ),
-  assignMessages: (input: { collaborationId: string; messageIds: string[]; matterId: string }) =>
-    apiCommand<ListResponse<import('./types').MatterMessageAssignmentView>>(
-      '/api/self/v1/matter-message-assignments',
-      input
-    ),
-  unbindCollaboration: (input: { collaborationId: string; matterId: string }) =>
-    apiCommand<CollaborationMatterBindingView>(
-      '/api/self/v1/collaboration-matter-bindings/remove',
-      input
-    ),
   goalBindings: (matterId: string) =>
     apiQuery<ListResponse<MatterGoalBindingView>>('/api/self/v1/matter-goal-bindings', {
       query: { matterId }
-    }),
-  bindGoal: (input: BindMatterGoalRequest) =>
-    apiCommand<MatterGoalBindingView>('/api/self/v1/matter-goal-bindings', input),
-  reviseGoalBinding: (input: ReviseMatterGoalBindingRequest) =>
-    apiCommand<MatterGoalBindingView>('/api/self/v1/matter-goal-bindings/revise', input),
-  cancelGoalBinding: (input: CancelMatterGoalBindingRequest) =>
-    apiCommand<MatterGoalBindingView>('/api/self/v1/matter-goal-bindings/remove', input)
+    })
 };
 
 // ---- Audit ----

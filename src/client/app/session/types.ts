@@ -231,6 +231,8 @@ export type SessionStreamEnvelope =
 // ---- Surfaces (GenUI, contracts sessionSurfaceSchema) ------------------------------
 
 export type SurfaceComponent =
+  | { component: 'intent_suggestion'; suggestionId: string }
+  | { component: 'web_search'; engine: 'baidu'; query: string }
   | { component: 'a2ui'; jsonl: string }
   | { component: 'text'; text: string }
   | { component: 'table'; columns: string[]; rows: unknown[][] }
@@ -298,11 +300,7 @@ export interface SessionAttachmentRef {
   sizeBytes: number;
 }
 
-export interface SessionPluginSelection {
-  installationId: string;
-  controlVersion: number;
-  operations: string[];
-}
+export type { SessionPluginSelection } from '@keeco/contracts';
 
 // ---- Members (US11 target write path) -----------------------------------------------
 

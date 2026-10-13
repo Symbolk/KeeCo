@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 
 const uploaded = vi.hoisted(() => vi.fn());
-vi.mock('@tlaic/shared/api/agentAttachments', () => ({ uploadAgentAttachment: uploaded }));
+vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: uploaded }));
 const refetch = vi.fn();
 
 const resolveUnknownEffect = vi.fn();
@@ -29,7 +29,7 @@ let executions = [
   }
 ];
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useRuntimeExecutions: () => ({
     data: executions,
     isLoading: false,

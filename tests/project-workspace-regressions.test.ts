@@ -40,10 +40,18 @@ type Internals = {
     manifest: Record<string, { version: number; digest: string }>
   ): Promise<WorkspaceSyncReport>;
   materialize(actor: unknown, id: string, root: string): Promise<unknown>;
+  verifyMaterializedFiles(
+    directory: string,
+    temporaryRoot: string,
+    files: unknown[]
+  ): Promise<void>;
 };
 function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
   const manager = new ProjectWorkspaceManager({} as Pool, { directory: tree });
   const internal = manager as unknown as Internals;
+  // Container visibility is covered by the real Git acceptance; these tests
+  // isolate manifest/CAS semantics without needing a Docker-shared directory.
+  vi.spyOn(internal, 'verifyMaterializedFiles').mockResolvedValue();
   internal.files = {
     aliveVersions: vi.fn().mockResolvedValue(versions),
     remove: vi.fn(),
@@ -54,6 +62,25 @@ function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
 }
 
 describe('workspace review regressions', () => {
+  it('does not publish the manifest when the sandbox cannot read the saved snapshot', async () => {
+    const { tree } = await temporary();
+    await mkdir(path.join(tree, '.git'));
+    const previous = { 'source.txt': { version: 1, digest: 'previous' } };
+    await writeFile(`${tree}.manifest.json`, JSON.stringify(previous));
+    const { internal } = fixture(tree);
+    internal.files.snapshotForWorkspace.mockResolvedValue([
+      { path: 'source.txt', content: Buffer.from('saved'), version: 2 }
+    ]);
+    vi.mocked(internal.verifyMaterializedFiles).mockRejectedValueOnce(new Error('mount mismatch'));
+    await expect(internal.materialize(actor, 'project', tree)).rejects.toThrow('mount mismatch');
+    expect(JSON.parse(await readFile(`${tree}.manifest.json`, 'utf8'))).toEqual(previous);
+    await internal.materialize(actor, 'project', tree);
+    expect(internal.verifyMaterializedFiles).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(await readFile(`${tree}.manifest.json`, 'utf8'))['source.txt'].version).toBe(
+      2
+    );
+  });
+
   it('does not infer deletions from a truncated directory walk', async () => {
     const { tree } = await temporary();
     for (let i = 0; i < 5001; i++)

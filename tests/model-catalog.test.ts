@@ -111,6 +111,25 @@ function catalogContract(
       h = harness(await makeStore());
     });
 
+    it('clears explicitly unknown capacities while preserving omitted fields and pricing', async () => {
+      const { modelId } = await seedPlatformModel(h.service);
+      await h.service.updateModel(ADMIN_T1, modelId, {
+        contextLength: 1000000,
+        maxOutputTokens: 48000
+      });
+      const before = await h.store.getModel('t1', modelId);
+      await h.service.updateModel(ADMIN_T1, modelId, { maxOutputTokens: null });
+      const outputUnknown = await h.store.getModel('t1', modelId);
+      expect(outputUnknown).toMatchObject({ contextLength: 1000000, maxOutputTokens: null });
+      expect(outputUnknown?.pricing).toEqual(before?.pricing);
+      expect(outputUnknown?.providerId).toBe(before?.providerId);
+      await h.service.updateModel(ADMIN_T1, modelId, { contextLength: null });
+      expect(await h.store.getModel('t1', modelId)).toMatchObject({
+        contextLength: null,
+        maxOutputTokens: null
+      });
+    });
+
     it('masks credentials in every provider view (plaintext and ciphertext absent)', async () => {
       const provider = await h.service.createProvider(ADMIN_T1, {
         providerKey: 'openai-main',
@@ -559,11 +578,16 @@ function catalogContract(
       const seeded = await seedPlatformModel(h.service, { apiKey: 'sk-disco-0008' });
       h.fakeFetch.impl = (async () =>
         json(200, {
-          data: [{ id: 'm-1', owned_by: 'org' }, { id: 'm-2' }, { nope: true }, 'junk']
+          data: [
+            { id: 'm-1', owned_by: 'org', context_length: 1000000, max_output_tokens: 48000 },
+            { id: 'm-2', context_length: -1, max_output_tokens: 'unknown' },
+            { nope: true },
+            'junk'
+          ]
         })) as typeof fetch;
       const found = await h.service.discoverModels(ADMIN_T1, seeded.providerId);
       expect(found).toEqual([
-        { upstreamModelId: 'm-1', ownedBy: 'org' },
+        { upstreamModelId: 'm-1', ownedBy: 'org', contextLength: 1000000, maxOutputTokens: 48000 },
         { upstreamModelId: 'm-2', ownedBy: null }
       ]);
       h.fakeFetch.impl = (async () =>

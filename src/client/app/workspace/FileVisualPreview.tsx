@@ -1,3 +1,4 @@
+import { PdfContent } from '../../shared/agent/PdfContent';
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -71,31 +72,39 @@ export function FileVisualPreview({
   if (!content) return <p role="status">正在渲染文件…</p>;
   if (kind === 'html')
     return <HtmlArtifactFrame source={content.text ?? ''} name={name} onFailure={onFailure} />;
+  if (['image', 'svg', 'pdf', 'audio', 'video'].includes(kind))
+    return <FileMediaPreview name={name} kind={kind} url={content.url} onFailure={onFailure} />;
+  return <FileTextPreview name={name} kind={kind} text={content.text ?? ''} />;
+}
+
+export function FileMediaPreview({
+  name,
+  kind,
+  url,
+  onFailure = () => {}
+}: {
+  name: string;
+  kind: string;
+  url?: string;
+  onFailure?: (message: string) => void;
+}) {
   if (kind === 'image' || kind === 'svg')
     return (
       <div className="file-visual-canvas">
         <img
-          src={content.url}
+          src={url}
           alt={name}
           onError={() => onFailure('图像无法渲染，文件可能损坏或格式不受支持。')}
         />
       </div>
     );
-  if (kind === 'pdf')
-    return (
-      <iframe
-        className="file-visual-frame"
-        title={`PDF 预览：${name}`}
-        src={content.url}
-        onError={() => onFailure('PDF 无法渲染。')}
-      />
-    );
+  if (kind === 'pdf') return <PdfContent name={name} url={url} onFailure={onFailure} />;
   if (kind === 'audio')
     return (
       <audio
         className="file-visual-audio"
         controls
-        src={content.url}
+        src={url}
         onError={() => onFailure('音频编码暂不支持，无法播放。')}
       />
     );
@@ -104,20 +113,51 @@ export function FileVisualPreview({
       <video
         className="file-visual-video"
         controls
-        src={content.url}
+        src={url}
         onError={() => onFailure('视频编码暂不支持，无法播放。')}
       />
     );
-  if (['markdown', 'text'].includes(kind) && !content.text?.trim())
+  return null;
+}
+
+export function FileTextPreview({
+  name,
+  kind,
+  text,
+  mode = 'preview'
+}: {
+  name: string;
+  kind: string;
+  text: string;
+  mode?: 'preview' | 'source';
+}) {
+  let shown = text;
+  if (/\.json$/i.test(name)) {
+    try {
+      shown = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      /* Preserve invalid source verbatim. */
+    }
+  }
+  if (mode === 'source' || kind === 'svg')
+    return (
+      <pre className="file-visual-text" aria-label={name + ' 源码'}>
+        {shown}
+      </pre>
+    );
+  if (kind === 'html') return <HtmlArtifactFrame source={text} name={name} />;
+  if (['markdown', 'text'].includes(kind) && !text?.trim())
     return <p className="file-system-empty">空白文件</p>;
   if (kind === 'markdown')
     return (
       <article className="file-visual-markdown">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{content.text ?? ''}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>
+          {text ?? ''}
+        </ReactMarkdown>
       </article>
     );
   if (kind === 'table') {
-    const rows = parseDelimitedText(content.text ?? '', /\.tsv$/i.test(name) ? '\t' : ',');
+    const rows = parseDelimitedText(text ?? '', /\.tsv$/i.test(name) ? '\t' : ',');
     return (
       <div className="file-visual-table">
         {rows.length >= 2000 && <p>仅显示前 2000 行</p>}
@@ -135,7 +175,7 @@ export function FileVisualPreview({
       </div>
     );
   }
-  return <pre className="file-visual-text">{content.text}</pre>;
+  return <pre className="file-visual-text">{shown}</pre>;
 }
 
 /** CSV quotes and embedded newlines are data, never interpreted as formulas. */

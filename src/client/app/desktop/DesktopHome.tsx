@@ -1,25 +1,22 @@
-import {
-  type ModelParameterValue,
-  type PluginCombinationView,
-  type RuntimeModeView
-} from '@tlaic/shared/api';
-import { apiGet } from '@tlaic/shared/api/client';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api/types';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@tlaic/shared/hooks';
+import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
+import { type ModelParameterValue, type RuntimeModeView } from '@keeco/shared/api';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@keeco/shared/hooks';
 import { useQuery } from '@tanstack/react-query';
 import {
   AgentInputComposer,
   removeComposerModeTags,
   type AgentInputComposerParticipant
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import {
   Bell,
   BookOpen,
   ChevronRight,
   Heart,
   MessageSquare,
-  Plug,
   Search,
   Settings2,
   type LucideIcon
@@ -30,11 +27,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
-import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
-import { useCollaborationDefaults } from '../pages/collaborationDefaults';
+import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
+import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import type { ComposerLaunchOptions } from '../pages/composerLaunchOptions';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
-import { PluginCombinationModal } from '../pages/PluginCombinationModal';
 import { submitSessionOneShot } from '../session/handoff';
 import { listSessions } from '../session/sessionApi';
 import SubmissionRecovery from '../session/SubmissionRecovery';
@@ -90,29 +86,29 @@ export default function DesktopHome({
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
+  const defaultModel = useUserDefaultModel();
   const queryOptions = { enabled: signedIn, retry: false };
   const agents = useAgentCatalog(undefined, queryOptions);
-  const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
   const runtimeModes = useRuntimeModes(signedIn);
-  const [defaults] = useCollaborationDefaults();
+  const [defaults] = useUserTaskDefaults();
   const [composerOptions, setComposerOptions] = useState<Partial<ComposerLaunchOptions>>({});
   const permission = composerOptions.permission ?? defaults.permission;
-  const modelId = composerOptions.modelId ?? defaults.modelId;
+  const modelId = composerOptions.modelId ?? 'auto';
+  const models = useSelfExecutionModels({
+    enabled: signedIn,
+    includePersonalProviders: true,
+    scopeKey: user?.accountId,
+    selectedModelId:
+      modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId
+  });
   const thinking = composerOptions.thinking ?? defaults.thinking;
   const speed = composerOptions.speed ?? defaults.speed;
   const [modelParameters, setModelParameters] = useState<Record<string, ModelParameterValue>>({});
   const [runtimeMode, setRuntimeMode] = useState<RuntimeModeView>();
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [pluginSelection, setPluginSelection] = useState<PluginCombinationView>();
-  const pluginCombination = pluginSelection ?? {
-    // Legacy collaboration defaults contain catalog IDs, not installed
-    // capabilities. Direct sessions discover their tools through the runtime.
-    collaborationPluginIds: [],
-    agentOverrides: []
-  };
-  const [capabilityMode, setCapabilityMode] = useState<'auto' | 'manual'>('auto');
+  const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(selectedPlugins, setSelectedPlugins);
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
   const [prompt, setPrompt] = useState('');
@@ -138,7 +134,8 @@ export default function DesktopHome({
     enabled: signedIn && centered,
     retry: false
   });
-  const recentSessions = recent.data?.sessions.filter((session) => !session.personalCompanion).slice(0, 4) ?? [];
+  const recentSessions =
+    recent.data?.sessions.filter((session) => !session.personalCompanion).slice(0, 4) ?? [];
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -215,36 +212,19 @@ export default function DesktopHome({
       return;
     }
     if (sendingRef.current) return;
-    if (participants.length && pluginCombination.agentOverrides.length) {
-      // Structural, not pending work: an installed agent's publication owns
-      // its plugin set, so per-agent plugin overrides cannot apply — the
-      // server refuses them for agent-bound runs by design. Session-level
-      // plugins still ride the mainline. Never silently dropped.
-      setSendError(
-        '所选智能体的插件集由其发布自带，暂不支持逐智能体插件调整；会话级插件仍会生效。草稿和选项会保留。'
-      );
+    if (sessionPlugins.drift) {
+      setSendError('所选插件已不可用，请检查配置或移除。');
       return;
     }
     sendingRef.current = true;
     setSending(true);
     setSendError(undefined);
     try {
-      const selected = participants.length ? pluginCombination.collaborationPluginIds : [];
-      const catalog = selected.length
-        ? await apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
-        : { items: [] };
-      const plugins = selected.map((id) => {
-        const item = catalog.items.find((entry) => entry.id === id);
-        if (!item?.selectable || !item.installationHandle || !item.installationControlVersion)
-          throw new Error(`${item?.name ?? '所选插件'}当前不可用，请检查是否已启用。`);
-        return {
-          installationId: item.installationHandle,
-          controlVersion: item.installationControlVersion,
-          operations: item.abilities.map((ability) => ability.id)
-        };
-      });
+      const plugins = sessionPlugins.current;
       const selectedModel = models.data?.find(
-        (model) => (model.modelCatalogId || model.modelId) === modelId
+        (model) =>
+          (model.modelCatalogId || model.modelId) ===
+          (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
       );
       const controls = new Set(
         resolveModelParameterProfile(
@@ -256,7 +236,10 @@ export default function DesktopHome({
       // Automatic selection leaves provider-specific parameters to the server.
       const handoff = await submitSessionOneShot(trimmed, {
         ...(user?.id ? { userId: user.id } : {}),
-        ...(modelId !== 'auto' ? { modelId } : {}),
+        // A single installed agent owns its published model selection, just
+        // as it does in SessionComposerAdapter. Defaults apply to the main
+        // assistant only (including the coordinator for several agents).
+        ...(participants.length !== 1 && modelId !== 'auto' ? { modelId } : {}),
         files: files.map((item) => item.file),
         plugins,
         // G1: one agent = the direct mainline binding; several = one
@@ -291,7 +274,7 @@ export default function DesktopHome({
       setPrompt((current) => (current.trim() === trimmed ? '' : current));
       const sent = new Set(files.map((item) => item.file));
       setFiles((current) => current.filter((item) => !sent.has(item.file)));
-      setPluginSelection(undefined);
+      setSelectedPlugins([]);
       setParticipants([]);
       setKnowledgeIds([]);
       setRuntimeMode(undefined);
@@ -309,7 +292,7 @@ export default function DesktopHome({
     composer.current?.focus();
   }
   const account = (
-    <button
+    <ControlButton
       className="os-account"
       aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
       onClick={() =>
@@ -317,11 +300,11 @@ export default function DesktopHome({
       }
     >
       {signedIn ? user?.name?.slice(0, 2) || '我' : '登录'}
-    </button>
+    </ControlButton>
   );
   const desktopActions = (
     <div className="os-topbar-actions">
-      <button
+      <ControlButton
         ref={searchButton}
         aria-label="搜索工作空间"
         aria-expanded={searchOpen}
@@ -330,26 +313,26 @@ export default function DesktopHome({
         }}
       >
         <Search size={19} />
-      </button>
+      </ControlButton>
       <Link to="/notifications" aria-label="通知中心">
         <Bell size={19} />
       </Link>
       <Link to="/settings?section=appearance" aria-label="系统设置">
         <Settings2 size={19} />
       </Link>
-      <button
+      <ControlButton
         aria-label={applicationCatalog.applications.name}
         title={applicationCatalog.applications.name}
         onClick={() => navigate('/applications')}
       >
         <SharedApplicationGlyph icon={applicationCatalog.applications.icon} size={19} />
-      </button>
+      </ControlButton>
       {account}
     </div>
   );
   const dockActions = (
     <div className="os-topbar-actions">
-      <button
+      <ControlButton
         ref={searchButton}
         aria-label="搜索工作空间"
         aria-expanded={searchOpen}
@@ -359,7 +342,7 @@ export default function DesktopHome({
       >
         <ApplicationIcon index={6} icon={Search} tone="slate" />
         <span>搜索</span>
-      </button>
+      </ControlButton>
       <Link to="/notifications" aria-label="通知中心">
         <ApplicationIcon index={6} icon={Bell} tone="slate" />
         <span>{applicationCatalog.notifications.name}</span>
@@ -367,7 +350,7 @@ export default function DesktopHome({
     </div>
   );
   const dockAccount = (
-    <button
+    <ControlButton
       aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
       onClick={() =>
         signedIn ? navigate(applicationCatalog.profile.href) : requestLogin('manual')
@@ -375,7 +358,7 @@ export default function DesktopHome({
     >
       <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
       <span>{signedIn ? applicationCatalog.profile.name : '未登录'}</span>
-    </button>
+    </ControlButton>
   );
 
   const sessionComposeCard = (
@@ -442,12 +425,22 @@ export default function DesktopHome({
         onModelProvidersReload={models.reloadProviders}
         onModelProviderSelect={models.loadProviderModels}
         modelsLoading={models.isLoading}
-        modelsError={signedIn && models.error ? '模型列表加载失败，请重试。' : undefined}
+        modelsError={
+          signedIn && models.error
+            ? '模型列表加载失败，请重试。'
+            : modelId === 'auto'
+              ? defaultModel.errorMessage
+              : undefined
+        }
         onModelsReload={() => {
-          if (signedIn) void models.refetch();
-          else requestLogin('manual');
+          if (signedIn) {
+            void models.refetch();
+            void defaultModel.refetch();
+          } else requestLogin('manual');
         }}
         modelId={signedIn ? modelId : 'auto'}
+        defaultModelLabel={defaultModel.label}
+        defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
         onModelChange={(value) => {
           setComposerOptions((current) => ({ ...current, modelId: value }));
           setModelParameters({});
@@ -490,17 +483,6 @@ export default function DesktopHome({
           ) : undefined
         }
         extensionActions={[
-          ...(mobile
-            ? [
-                {
-                  id: 'plugins',
-                  label: '工具',
-                  description: '选择本次会话使用的插件',
-                  icon: Plug,
-                  onSelect: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
-                }
-              ]
-            : []),
           {
             id: 'knowledge',
             label: '知识库',
@@ -509,16 +491,8 @@ export default function DesktopHome({
             onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
           }
         ]}
-        pluginControl={
-          mobile
-            ? undefined
-            : {
-                count: pluginCombination.collaborationPluginIds.length,
-                label: capabilityMode === 'auto' ? '按需调用' : '插件',
-                detail: '选择本次会话使用的插件',
-                onOpen: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
-              }
-        }
+
+        pluginControl={sessionPlugins.control}
         agentsLoading={agents.isLoading}
         agents={agentItems}
         selectedParticipants={participants}
@@ -541,22 +515,11 @@ export default function DesktopHome({
         submitPending={sending}
         submitDisabled={!prompt.trim() || sending}
       />
-      {pluginsOpen && (
-        <PluginCombinationModal
-          title="本次会话的插件"
-          open
-          directCollaboration={!participants.length}
-          capabilityMode={capabilityMode}
-          onCapabilityModeChange={setCapabilityMode}
-          combination={pluginCombination}
-          agents={participants.map(({ id, name }) => ({ id, name }))}
-          onChange={setPluginSelection}
-          onClose={() => setPluginsOpen(false)}
-        />
-      )}
       {signedIn ? (
         <Link className="personal-companion-invite" to="/session/heart-to-heart">
-          <span className="personal-companion-invite-icon"><Heart size={21} aria-hidden /></span>
+          <span className="personal-companion-invite-icon">
+            <Heart size={21} aria-hidden />
+          </span>
           <span className="personal-companion-invite-copy">
             <strong>交心</strong>
             <small>说说近况，聊聊你的习惯和偏好</small>
@@ -564,7 +527,11 @@ export default function DesktopHome({
           <ChevronRight className="personal-companion-invite-arrow" size={17} aria-hidden />
         </Link>
       ) : null}
-      <SessionRecommendations onSelect={preparePrompt} disabled={!signedIn} identityKey={user?.id} />
+      <SessionRecommendations
+        onSelect={preparePrompt}
+        disabled={!signedIn}
+        identityKey={user?.id}
+      />
     </section>
   );
 
@@ -651,9 +618,9 @@ export default function DesktopHome({
               {recent.error && (
                 <p className="os-recent-sessions-error" role="status">
                   暂时无法加载最近会话
-                  <button type="button" onClick={() => void recent.refetch()}>
+                  <ControlButton htmlType="button" onClick={() => void recent.refetch()}>
                     重试
-                  </button>
+                  </ControlButton>
                 </p>
               )}
               <ul>

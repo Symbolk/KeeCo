@@ -17,7 +17,7 @@ const api = vi.hoisted(() => ({
   assign: vi.fn(),
   changed: vi.fn()
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
 vi.mock('./projectApi', () => ({

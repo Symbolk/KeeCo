@@ -1,5 +1,7 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Switch } from 'antd';
+import { Modal, Switch } from '@keeco/components/basic';
 import { Pencil } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -89,30 +91,30 @@ export function MemoryDocument({
         </Heading>
         <div className="sess-project-actions">
           {onBrowse ? (
-            <button className="sess-text-button" onClick={onBrowse}>
+            <ControlButton className="sess-text-button" onClick={onBrowse}>
               查看记忆
-            </button>
+            </ControlButton>
           ) : (
-            <button className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
+            <ControlButton className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
               刷新
-            </button>
+            </ControlButton>
           )}
-          <button
+          <ControlButton
             className="sess-text-button"
             disabled={!active || !document || Boolean(error)}
             onClick={edit}
           >
             <Pencil size={14} />
             编辑记忆
-          </button>
+          </ControlButton>
         </div>
       </div>
       {error ? (
         <p role="alert">
           {error}
-          <button className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
+          <ControlButton className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
             重试
-          </button>
+          </ControlButton>
         </p>
       ) : !document ? (
         <p role="status" className="sess-muted">
@@ -146,13 +148,13 @@ export function MemoryDocument({
         mask={{ closable: !busy }}
         keyboard={!busy}
         okButtonProps={{ disabled: !active }}
-        width={720}
+        overlaySize="standard"
       >
         {editor ? (
           <div className="sess-project-form">
             <label>
               记忆正文
-              <textarea
+              <MultilineInput
                 rows={14}
                 maxLength={1_000_000}
                 value={editor.memory.text}

@@ -48,6 +48,9 @@ export interface ModelGenerateRequest {
   /** Host diagnostics callback, preserved through metering wrappers; never sent upstream. */
   onContextBudget?: (assessment: import('./context-budget.js').ContextBudgetAssessment) => void;
   beforeDispatch?: (request: ModelGenerateRequest, signal?: AbortSignal) => Promise<void>;
+  /** Resource admission immediately before each inference HTTP request.
+   * Authorization/counting validations must not spend inference reservations. */
+  beforeInferenceDispatch?: (request: ModelGenerateRequest, signal?: AbortSignal) => Promise<void>;
   /** Internal provider recovery ordinal; never supplied by the end user. Keeps
    * additional HTTP generations separately metered under one durable attempt. */
   recoveryAttempt?: number;

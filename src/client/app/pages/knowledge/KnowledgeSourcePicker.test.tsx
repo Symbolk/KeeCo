@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { KnowledgeBase } from '@tlaic/shared/api';
+import type { KnowledgeBase } from '@keeco/shared/api';
 import { KnowledgeSourcePicker } from './KnowledgeSourcePicker';
 
 const queries = vi.hoisted(() => ({ list: vi.fn(), refetch: vi.fn() }));
-vi.mock('@tlaic/shared/hooks', () => ({ useKnowledgeBases: queries.list }));
+vi.mock('@keeco/shared/hooks', () => ({ useKnowledgeBases: queries.list }));
 
 function base(id: string, name: string, enabled = true): KnowledgeBase {
   return {

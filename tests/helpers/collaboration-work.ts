@@ -3,7 +3,7 @@ import {
   CollaborationWorkService,
   type CollaborationStore,
   type ParticipantRole
-} from '@keeco/collaboration';
+} from './retired-collaboration/index.js';
 
 export async function workFixture(store: CollaborationStore) {
   const scope = { tenantId: 'work-tenant', workspaceId: 'work-space' };

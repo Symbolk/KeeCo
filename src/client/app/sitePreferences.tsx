@@ -9,7 +9,7 @@ import {
   type ResolvedThemeMode,
   type ThemeMode,
   type ThemeSelectionId
-} from '@tlaic/shared/theme';
+} from '@keeco/shared/theme';
 
 export interface AppSitePreferences {
   themeMode: ThemeMode;

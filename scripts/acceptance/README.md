@@ -1,5 +1,58 @@
 # 验收数据隔离
 
+## 开放基准过程可视化
+
+`node scripts/acceptance/evaluation-visibility.mjs` 在独立 TEST 临时 schema、附件目录和 cookie 中运行创建／优化评价服务，经真实 HTTP 验证进度、失败／停止、证据权限与重启恢复。模型和基准为明确标注的协议替身，不是能力成绩。`--browser` 保留 4327 测试服务并连接工作区 Vite；`SIGUSR1` 释放浏览器观察暂停点，`SIGTERM` 清理。验收范围和真实 Docker 复测限制见 [可视化验收记录](../../docs/reviews/2026-10-13-evaluation-visibility.md)。
+
+## 统一账号认证主线（P1）
+
+`node scripts/acceptance/feishu-email-link.mjs`：受信飞书回调邮箱自动关联验收。独立 TEST schema、附件和 cookie，飞书响应为明确的协议替身。覆盖旧账号与个人账号、新邮箱自动注册和并发去重、企业邮箱、原密码及角色保留、并发幂等、邮箱歧义、绑定冲突、停用、单次状态、客户端伪造邮箱及审计回滚；不向线上发起测试登录。结束清理，结果 `.local/feishu-email-link-result.json`。
+
+使用 Node 24，先执行 `npm run build:server`。`node scripts/acceptance/identity-mainline.mjs` 在独立 TEST 临时 schema、附件目录和 cookie 中检查 default 自动初始化、真实 HTTP 来源限制及服务重启后的账号/项目连续性。增加 `--browser` 时在 `http://127.0.0.1:4326/` 保持环境供浏览器验证，前端代理当前工作区 5173；SIGINT/SIGTERM 清理。不得修改日常配置或指向共享 schema。
+
+`node scripts/acceptance/feishu-registration.mjs` 使用明确标记的飞书协议替身；未绑定回调后由测试主动选择注册或证明原账号，不把回调即开户作为成功条件。线上迁移和成员修复不属于此入口。完整范围、命令及限制见 [P1 回执](../../docs/reviews/2026-10-13-identity-mainline-p1.md)。
+
+## 生产模型协议完整验收
+
+停用路由恢复：导出脚本可增加第三个参数，明确列出最多 20 个停用路由 UUID，只读导出，不改变生产状态。`ACCEPTANCE_RECOVERY=1` 仅在独立测试库中启用明确选择的路由及其模型，禁止与 `all` 联用。`ACCEPTANCE_NON_STREAMING=1` 验收 Chat/Messages JSON 三轮，`ACCEPTANCE_THINKING=enabled` 显式开启 Messages 思考；默认不追加轮次引导提示。`production-protocol-recovery-diagnose.mjs` 的 claude/kimi/kimi-replay/qwen/models 模式只做有界合成上游对照，不算网关结算通过。
+
+`scripts/maintenance/restore-model-protocols.mjs CONFIG PLAN RECEIPT --preview|--apply` 校验隔离流式和非流式通过证据及文件散列、路由和模型完整快照；仅恢复精确路由并写审计，模型必须已启用。`production-protocol-quarantine-check.mjs` 同时在独立数据库验证停用/恢复预览回滚、证据篡改与旧快照拒绝、审计和其他模型不变。恢复后使用只读 `production-protocol-recovery-state.mjs` 核对本轮 5 条恢复、79 条启用、Qwen 仍未修复以及价格未变。最新证据见 `docs/reviews/2026-10-13-production-protocol-recovery.md`。
+
+`production-protocol-export.mjs CONFIG PRIVATE_DIRECTORY` 仅在生产宿主运行，通过单连接只读一致性事务读取当前启用模型、路由、价格、汇率和对应供应商；只复制目录，不复制用户、Key、会话或余额。供应商凭据以本轮随机测试密钥重封，私有文件权限 0600、目录 0700，不得提交或带离生产宿主，结束销毁。
+
+`production-protocol-e2e.mjs PRIVATE_DIRECTORY TEST_DATABASE_URL [all|ROUTE_IDS] [REPORT_SUFFIX]` 必须使用独立 PostgreSQL 实例，数据库名匹配 `keeco_protocol_test_*`。用生产实际镜像启动真实 HTTP API，随机 TEST schema、独立附件目录和 cookie，注册合成账号并创建测试 Key；权威 ID 由 `@keeco/ids` 生成，目录中的关联重新映射。每条路由最多三次真实请求、两路并发，验证两轮工具结果回传、最终回答消费第二轮随机结果、SSE 正常终止，以及逐请求权威输入/缓存/输出用量、价格快照、精确金额、预占结算和用户/租户账本对账。`ACCEPTANCE_PROFILE=auto` 使用自动工具选择、不强制关闭思考，输出上限 8192；默认 forced 上限 4096。`ACCEPTANCE_CONTINUATION=explicit` 在工具结果后追加用户下一步指令，结果保留该模式，不将引导式多轮验收声明为自主任务规划质量评测。
+
+只读目录使用生产凭据可能产生供应商费用，但全部 KeeCo 业务写入和扣费均在测试数据库。失败未知用量保留 uncertain，不能伪造零费用 settled。脚本 finally 清理 schema 和附件；容器/数据库实例、网络和私有目录由调用方负责清理，强制终止后的遗留也须核验。完整 `.sse` 和请求只包含合成内容；证据保留前排除所有 `*.private.json`。
+
+`production-protocol-diagnose.mjs` 只作最多五条精确路由的直接上游故障对照，不能计作完整网关通过。`production-protocol-replay.mjs PRIVATE_DIRECTORY REPORT_SUFFIX...` 在无外网容器中回放本轮合成响应，检查字节透传和最终计量。`node --test scripts/acceptance/production-protocol-wire.test.mjs` 验证验收解析器的稀疏工具索引、截断和失败流判定。
+
+## 其他隔离入口
+
+- `node scripts/acceptance/feishu-team-link.mjs`：独立 TEST schema、附件目录、cookie 验证人工核实的飞书账号与历史企业成员关联；保留个人主体、历史用户、团队及角色，拒绝错误外部身份，覆盖预览、重复执行、重复登录、同邮箱不自动合并及退出企业后不自动加回。结束自动清理。
+- `node scripts/acceptance/model-protocol-plan.mjs PLAN_JSON`：将模型协议修复计划映射到独立 TEST schema 和模拟上游，经真实 Bearer 网关逐条验收新增协议；验证原默认路由和调用方输出参数保留、失效计划拒绝和不可用模型停用。使用独立附件目录和 cookie，结束自动清理；不调用真实模型。
+
+- `node scripts/acceptance/feishu-registration.mjs`：编译当前 API 后，用独立测试库的随机 schema、附件目录、cookie 和模拟飞书上游验收首次开户、重复与并发登录、无邮箱、邮箱重名、应用身份隔离、历史绑定、退出企业、删除个人资料后的登录、停用与冲突拒绝、事务失败回滚及重试。包含从 0241 的增量迁移与重复执行验证。结束清理 schema、附件，报告 `.local/feishu-registration-result.json`；不向生产发起测试登录。
+
+- `node scripts/acceptance/projects-browser.mjs --office --verify-office`：真实 Office/PDF/HTML 验收。先编译当前工作区 API；独立 TEST schema、附件目录和 cookie。通过生产 Office HTTP 接口创建、保存、回读和导出再导入 DOCX/XLSX/PPTX；验证两页 PDF 的原始字节、摘要和只读拒绝；HTML 导入和源码保存；所有文档在原有文件目录可见；渲染器独立 CSP 不放开主应用权限。成功、异常和退出均清理。去掉 `--verify-office` 后在 4321 保留真实浏览器环境，从会话「浏览文件 → 我的文件」打开，检查标签切换、原生编辑、保存、关闭取消与放弃重开；网页通过悬浮「渲染网页／编辑源码」切换。Office 导出/再导入会留下同名附件和文档，卡片的「附件／文档」标识可区分。PDF 当前只支持阅读，不把禁用保存计为编辑通过。浏览器证据见 `docs/reviews/2026-10-13-office-workbench-acceptance.md`。
+
+- `node scripts/acceptance/projects-browser.mjs --git --verify-git`：真实 Git 工作区 API 验收，使用 Docker 中的 `keeco-project-runtime:local`（可通过 `KEECO_PROJECT_SANDBOX_IMAGE` 指定已安装镜像），覆盖文件树、版本条件保存与冲突、暂存/未暂存差异、显式路径提交、历史回读及保留其他暂存文件。先编译当前工作区 API。独立 TEST schema、附件目录、Git 仓库与 cookie，成功/失败均清理。去掉 `--verify-git` 后在 4321 保留浏览器环境，预置 README.md 已暂存、src/main.ts 未暂存、src/untracked.ts 未跟踪；用输出账号登录后，从会话「浏览文件 → 项目文件」进入编辑，再进入「源代码管理」检查差异与历史。退出发送 SIGINT/SIGTERM，回收本轮容器、仓库、附件与 schema。
+
+  Docker 必须共享临时目录。本机 Colima 已共享 `.local/project-runtime`，运行时可在命令前设置 `TMPDIR="$PWD/.local/project-runtime"`；脚本仍在其下创建并清理本轮随机子目录，不使用日常项目仓库，不修改 Docker 配置。
+
+- `node scripts/acceptance/projects-browser.mjs --workbench`：统一文件工作区验收，预置个人 Markdown 文档、项目代码和 HTML；验证原生编辑、保存回读、多文档草稿保留、项目文件树和未启用 Git 的真实提示。使用当前 5173 源码，独立 schema、附件目录与 cookie，退出清理。
+
+  `projects-browser.mjs` 可通过 `KEECO_ACCEPTANCE_UI_UPSTREAM` 指向当前工作区另起的临时 Vite（例如 `http://127.0.0.1:5179`）。适用于其他源码热更新干扰尺寸、草稿与标签切换验收时；该实例仍读取当前工作区源码，只关闭自身 HMR/文件监听，修改待验收代码后须重启并刷新。此选项仅改变隔离验收 API 的前端代理，不修改日常 8080 / 4310 / 5173 服务。结束时一并关闭临时 Vite、删除专用缓存。
+
+- `node scripts/acceptance/session-tabs-browser.mjs`：4328 端口的会话协作标签页前端验收，使用真实标签栏和分栏组件。独立 TEST schema、临时附件目录与 cookie；业务 API 全部拒绝，退出自动清理。覆盖拖动、完整视图、窄屏与标签内草稿保留，不替代完整会话 API 验收。
+
+- `node scripts/acceptance/model-pricing.mjs`：先构建 API，在独立 TEST 临时 schema、附件目录和 cookie 中核验个人与共享模型的管理、用户、文档接口价格一致，确认读取不改变原始十进制定价。`--browser` 在 4326 保留环境，4327 为本轮浏览器设置测试 cookie；前端使用工作区 5173，文档需先构建。结束发送 SIGINT/SIGTERM 清理，不调用真实供应商。
+
+- `node scripts/acceptance/gateway-body-limit.mjs`：先构建 API，在独立 TEST 临时 schema、附件目录和 cookie 中验证约 80 MB 的 Bearer/个人网关请求到达本地模拟上游，显式 1 MiB 策略仍拒绝、0 回退到 128 MiB、超过 128 MiB 被拒绝；结束清理，结果写入 `.local/image-validation.json`。不调用真实供应商。镜像验收设置 `GATEWAY_ACCEPTANCE_PROXY` 指向同一隔离网络的 Caddy，可验证代理及实际 HTTP 链路；此模式 API 在容器内监听 4310。
+
+- `node scripts/acceptance/documentation.mjs`：在独立测试 PostgreSQL 中创建临时数据库、个人账号、附件目录和 cookie，遍历文档页面与引用资源，校验匿名/无效/退出会话及缺失路径；成功和失败均清理。先构建 API 和 `npm run build:docs`。加 `--browser` 在 4326 提供真实隔离 API，4325 仅为本轮测试浏览器设置临时 cookie；SIGINT/SIGTERM 后清理。加 `--bridge` 将同一套验收通过独立文档服务执行，验证向主 API 实时转发会话校验的部署方式。
+
+- `node scripts/acceptance/unified-plugin-catalog.mjs`：独立测试 PostgreSQL 临时数据库、附件和 cookie；验证商店与会话目录一致，以及 Office＋foundation＋monitor(capacity=17) 在默认会话、调试 Agent、已发布 Agent 中通过真实 Cordis Loader 装配并持久化 DOCX；断言缺少依赖和错误配置被拒绝。模型为本地确定性协议模拟，结束清理。先编译当前 API。`--browser` 在 4328 留存隔离环境，4329 为本轮浏览器设置临时 cookie；需从当前工作区 `src/client` 启动独立 Vite（`npx vite --host 127.0.0.1 --port 5189 --strictPort`），退出 SIGINT/SIGTERM 清理。不得将浏览器验收指向日常共享库。
+
 Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-creators.mjs --research --real-model sophnet/GLM-5.2`。真实模型逐轮创建项目、Agent、四个研究 Skill、HTML Skill；正式发布后执行网页读取、HTML 保存/打开、反馈修订、记忆写入与新会话验证、临时简讯、定时任务及一次性到点验证。仅在独立 TEST 临时 schema、附件目录、cookie 中写入，来源是脚本中明确列出的五个具体页面；不把模型知识当成已读取资料。共享模型目录只读，调用可能计费，每个进程最多 180 次请求，每次最多 8192 输出 tokens / 180 秒。
 
 添加 `--research-browser` 在 4323 保留浏览器验收环境。失败时关闭服务并将隔离环境的恢复信息保存在权限为 0600 的 `.local/research-isolated-checkpoint.json`；修复代码、重新编译后用同一命令加 `--research-resume` 恢复，不在共享库重建实体。成功后浏览器验收完成发送 SIGINT/SIGTERM，清理 schema、附件、恢复文件与服务。恢复文件只含合成测试环境凭据，不得加入发布包。报告 `.local/agent-research-acceptance.json` 仅在所有断言完成后标记 passed；失败和模型实际输出会保留用于复审。
@@ -12,6 +65,10 @@ Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-crea
 
 可用隔离入口：
 
+- `node scripts/acceptance/conversational-creators.mjs --creator-auto-optimize --personal-only --question-continuation --session-auto-compaction`：验证会话跨轮自动摘要的生成、持久化和后续消费，核对原始输入不变，再走创建、自动修复、发布与同会话使用。使用确定性模型协议替身及独立 TEST 数据库、临时 schema、附件和 cookie，结束清理；不评价真实模型摘要质量。报告中的 `automaticContext.verified` 必须为 `true`。
+
+- `node scripts/acceptance/document-operations.mjs`：用实际 HTTP API、会话工具调度和确定性模型协议替身，验证中文 DOCX 创建/修改、缺少 documentId、111 条命令、提案确认、旧选区拒绝、重新选择后的继续编辑。需要已编译的服务、发布清单，以及 `.local/test-database.yaml` 指向名称匹配 `keeco_document_test_*` 的独立数据库；每次另建临时 schema、附件目录和 cookie。仅通过正常审批接口确认精确匹配的合成调用，不绕过产品授权。报告 `.local/document-operations-acceptance.json`（可用 `DOCUMENT_REPORT` 指定路径），结束清理 schema、附件和模拟服务；不调用真实供应商，不评价模型生成质量。
+
 - `node scripts/acceptance/personal-companion.mjs`：交心与当前记忆的四轮完整链路（读取、保存、覆盖、遗忘、继续），使用确定性模型协议模拟器和实际 API/工具/数据库；不会调用真实供应商。默认结束清理。`--browser` 在 4324 保留独立浏览器环境，完成后发送 SIGINT/SIGTERM 清理 schema、附件、cookie 对应数据和模拟服务。
 
 - `node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2`：真实模型九轮交心验收，包含首次问候、长期偏好、临时要求、不记住、闲聊、更正、次日问候、回忆和删除。只读解析日常目录中已授权且无供应商预算上限的共享模型，实际调用可能产生费用；业务数据全部使用独立 TEST schema、附件和 cookie。最多 36 次供应商请求，每次 2048 输出 token、90 秒超时，供应商失败停止验收；不注入模型回复或工具选择。只自动批准合成测试用户的 memory.write，不绕过产品审批。次日通过回拨隔离数据时间验证，模型现场生成回复。结果在 `.local/personal-companion-real-model.json`，`passed` 仅代表列出的数据断言，自然度必须人工阅读原话。
@@ -21,6 +78,7 @@ Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-crea
   `--collaboration` 覆盖任务需求记录、Skill 保留草稿、Agent 继续优化、重复选择幂等、旧确认失效、真人重新准备确认以及同一实体发布；23 次确定性请求，报告 `.local/conversational-authoring-collaboration.json`。可与 `--browser` 组合查看带需求摘要的评审卡。
   `--split-publication` 额外覆盖仅发布配套 Skill、重复确认幂等、原会话使用该 Skill、再确认发布保留的 Agent，验证最终复用同一 Skill 修订。确定性模式还在原会话发送修改要求，实际调用 revise → test → prepare，核对 Agent 身份不变、技能不重发、正式修订包含修改后的指令；结果保存至 `.local/conversational-creators-split-publication.json`。
   `--cancel-during-test` 单独运行取消验收：暂停确定性上游的一次候选评测，通过真实会话 API 发送“取消”，验证上游连接中止、后续 Agent 测试不启动、两份草稿保留且没有发布；报告为 `.local/conversational-creators-cancellation.json`。不能与真实模型、浏览器保留或分步发布模式组合。
+  `--pause-during-test --personal-only` 通过会话停止 API 验证父运行取消、上游连接中止、Creator 显示 `test_interrupted`、两份草稿保留且没有发布；报告为 `.local/conversational-creators-pause.json`。自动优化验收还覆盖模型容量经实际 API 显式清空为 null、恢复及 PostgreSQL 持久化。
   加上 `--resume-after-cancel` 继续覆盖真人恢复、原草稿 ID、取消/恢复来源审计、重新测试、全新确认、发布及同会话使用。默认确定性自动清理模式还去除创建者目录角色，验证其他账号不能发现、读取或确认其资源；完成发布后加入/退出独立测试团队，验证团队上下文也能使用四个会话指令、个人上下文不能读取团队技能、退出后团队权限失效但个人资源仍可运行。所有数据仍仅位于临时 TEST schema。
   添加 `--real-model deepseek/deepseek-flash` 使用已授权共享模型进行实际生成与执行，可能产生供应商费用。来源目录为单连接只读事务；仅支持无 spend cap 的共享模型，最多 36 次调用、每次 2048 输出 tokens、60 秒超时，输入只包含合成销售数据。检查后续运行 `succeeded`、预期输出和正式修订绑定，不只检查会话是否结束。此模式不能与 `--browser` 合用，结束自动清理。
 
@@ -87,6 +145,8 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 - `--optimizer-browser`：同样隔离，在 4323 留下待采用的 Agent 优化卡片供 UI 验收；报告不声称自动采用已经完成，结束 SIGINT/SIGTERM 会清理 schema、附件、cookie 所属测试环境及模拟服务。
 
 - `node scripts/acceptance/conversational-creators.mjs --creator-auto-optimize`：独立 TEST 临时 schema 内验收创建测试失败自动触发优化插件、原实体修复、技能依赖刷新、复测、真人确认发布与原会话试用。使用显式测试计数器和确定性模型替身，共 30 次调用；结束自动清理，不可与其他 Creator 模式混用。报告 `.local/conversational-creators-auto-optimization.json`。
+  `--personal-only` 可用于只验收个人创建闭环和跨账号隔离，不运行额外的团队资源场景；报告中 `teamBoundaryRequested: false` 明确记录此范围，不代表团队能力通过。
+  `--question-continuation` 在确定性模式下追加真实提问、回答及自动续行，核验原账号认证信息、模型版本绑定和两次运行的成功终态，可与 `--creator-auto-optimize --personal-only` 组合。报告中的 `questionContinuation` 单独记录结果，仍使用临时 TEST schema 并自动清理。
 
 - `--organization` 可与 `--creator-auto-optimize` 或 `--optimizers` 组合，在隔离数据库内将创建者空间设为组织类型，验证四个指令的闭环不依赖空间类型。组织目录读取保留原目录角色；`tests/session-authoring-access-isolated.pg.test.ts` 独立验证无目录角色的组织成员仍可使用全部指令，以及停用账号身份、退出成员关系和停用空间的拒绝。
 
@@ -122,3 +182,41 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 ### GenUI 共享控件样式
 
 `node scripts/acceptance/genui-controls-browser.mjs` 在专用测试库临时 schema 中创建通用 A2UI（普通/主要/文字按钮、多选、标签、嵌套卡片、弹窗）、传统表单及问答/审批样例。使用脚本打印的地址与临时账号，分别验收电脑、390px 与 320px 手机布局，检查选中、禁用、焦点与长文案换行。原生媒体播放器保留浏览器控件。此脚本不配置真实模型，动作执行依赖对应服务，不用于验证模型或业务执行结果；浏览器只操作本地选项、切换、弹窗和草稿。SIGINT/SIGTERM 结束时清理 schema 与附件目录。
+
+### 共享表单控件与确认弹窗
+
+`node scripts/acceptance/ui-controls-browser.mjs` 在 4327 提供纯前端控件验收页，引用当前工作区 5173 的组件和样式。使用独立测试库临时 schema、独立附件目录和 cookie，拒绝业务 API 和所有非 GET 请求。覆盖普通/密码/多行输入、禁用与校验状态、Ant Select、统一搜索、文字按钮和删除/退出确认；支持明暗主题及 320px 窄屏。页面只更新内存中的操作计数，不执行真实删除或退出。SIGINT/SIGTERM 清理临时 schema、目录及 Vite 入口。该入口不替代业务流程验收。
+
+- `node scripts/acceptance/login-devices-browser.mjs`：在 4326 代理当前工作区 Vite，提供登录设备管理验收账号及不同客户端记录。独立 TEST schema、附件与 Cookie；使用真实登录、主设备、禁止和恢复 API，不伪造在线状态。SIGINT/SIGTERM 或受控异常退出清理。后端自动化覆盖见 `tests/login-devices-isolated.pg.test.ts`（含历史迁移、并发唯一主设备、多设备 WebSocket、禁用撤销与跨账号拒绝）。
+  可设置 `KEECO_DEVICES_ACCEPTANCE_UI` 为待验收的前端构建目录，仅让此隔离验收服务读取静态产物；日常 8080 服务仍必须运行当前工作区 Vite。
+
+## ctx.genui 迁移与首个协议
+
+- `node scripts/acceptance/genui-loop.mjs`：完整 API、个人模型网关、执行账本与 GenUI 所有者的隔离闭环。确定性本地模型生成百度卡片和信息卡，验证消息投影、回答进入实际模型上下文、重复动作去重、持久问题自动续行、许可摘要拒绝、批准后写入与拒绝无副作用；本轮 7 个运行全部收敛。独立 TEST schema、附件、Cookie 和模拟供应商均自动清理，报告 `.local/genui-loop.json`。
+- `node scripts/acceptance/genui-loop.mjs --browser`：4324 提供同一真实链路的个人测试账号，从应用商店点击“百度一下”或“了解你的需要”后发送即可生成。发送“测试授权：请记住回答先给结论”与“测试拒绝：不要记住这个样本”分别验证真实 `memory.write` 待批准和拒绝分支。只操作本轮合成个人记忆；SIGINT/SIGTERM 关闭并清理，报告 `.local/genui-loop-browser.json`。不调用外部模型，不评价真实模型选择协议的成功率。
+- `node scripts/acceptance/genui-controls-browser.mjs --verify`：使用完整 API 装配，验证个人登录、GenUI 协议目录、百度卡片创建与数据库回读、旧读取 URL 兼容、非法参数及伪造授权卡拒绝。自动清理临时 schema、附件目录、cookie 所属环境和服务。
+- 不加 `--verify` 时在 4324 保留浏览器验收环境，包含 A2UI、信息收集/授权面板和百度搜索卡片；结束发送 SIGINT/SIGTERM 清理。面板中的历史合成审批只用于展示，不代表真实授权已被批准。
+- 设计、所有权迁移及后续社区边界见 `docs/plans/2026-10-12-cordis-genui-design.md`。
+
+## ctx.h2h / ctx.intentRouter
+
+- `node scripts/acceptance/intent-router.mjs`：当前 API 构建下，使用独立 TEST 数据库临时 schema、附件目录、cookie 与模型配置，验证交心、桌面普通会话、项目会话的建议协议。模型为本地确定性工具协议服务；覆盖真实模型网关、Cordis 工具、GenUI、候选授权、无点击无目标副作用、编辑摘要、并发幂等、同名候选、项目外新对话、过期与权限撤销、交心旧执行绑定拒绝。该验收不代表真实模型的自然语言识别质量已评估。
+- 加 `--browser` 完成接口断言后，保留临时环境并打印随机端口和测试账号供浏览器点击验收；结束发送 SIGINT/SIGTERM，清理 schema、附件和服务。日常库与测试库端点必须不同。结果保存于 `.local/intent-router-acceptance.json`。
+- 旧交心工作场景脚本保留为历史验收资料；本次交心只负责相互理解，任务通过 `intent.suggest` 展示去向，由用户点击进入可编辑草稿，不自动执行。
+
+
+- `node scripts/acceptance/resource-remediation.mjs`：并发/清理/预算/归档/SQLite 整改验收。先构建当前工作区，PG 使用独立 TEST 库的唯一临时 schema；实际 API 使用独立附件目录、cookie 和本地模型/对象存储替身。覆盖 PG 双连接池原子预留、SQLite 强杀恢复及队列上限、真实 Cordis 清理失败回执、SSE 合并、实际 API 自动归档与模型预算拒绝；结束清理。S3 仅运行本地协议替身，明确跳过真实存储测试。JSON 结果写入 `docs/reviews/evidence/2026-10-13-resource-remediation/`，不调用真实模型。
+
+- 资源整改入口另覆盖完整 Session 检查点/后缀与损坏回放、1千/1万/10万事实、双实例公平调度及真实 outbox 用户轮转。证据按测试文件去重，后续定向报告覆盖此前同文件结果；不是累加重复执行次数。
+- `node scripts/acceptance/sandbox-resource-limits.mjs /private/opensandbox.json`：仅对本轮专用 OpenSandbox server 与配套 [资源镜像](../../deploy/opensandbox/README.md) 运行。显式私有配置须含 opensandbox 连接与 workspace image；不使用日常数据库。创建 180 秒 TTL、拒绝外网的独立沙箱，主动触发 CPU/内存/PID/FD/临时盘/只读根限制，finally 删除沙箱；专用 server、转发和私有凭据由调用者清理。勿指向其他用户的执行环境或以探针成功替代实际超限验证。
+
+- 资源整改续批新增最小驻留工作集、历史分页/异步 fork、SQLite SessionPersistence 和 profile 释放、真实插件宿主 CPU 卡死重启及挂载容量检查。`resource-remediation.mjs` 的当前输出目录为 `docs/reviews/evidence/2026-10-13-resource-remediation-continuation/`。
+- `agent-studio-browser.mjs --verify --supervised` 使用正式 `apps/api/dist/index.js` 子进程，经真实 HTTP 验收同一隔离链路。运行在不含开发依赖的镜像中时，使用 `--definition-fixture /private/client-factory.mjs`，该文件必须由本工作区 `tests/fixtures/agent-definition/from-client.mjs` 通过 esbuild（Node / ESM / client tsconfig）打包，不能手写替代规范。镜像须单独挂载 TEST 数据库配置、测试脚本及私有沙箱连接；数据库使用专用实例/临时 schema，禁止挂入日常 API 配置。测试结束移除容器、临时目录和私有配置。
+
+## SkillsBench 原生评分器校准
+
+`node scripts/acceptance/skillsbench-calibration.mjs CONFIG.yaml` 使用固定上游提交和 BenchFlow TaskRuntime，验证空产物为 0、上游 oracle 为 1。配置结构与 `evaluation.skillsbench` 相同，也可直接以该对象为 YAML 根。仅校准执行 / verifier 协议，不调用真实模型、不出具 KeeCo 能力成绩。临时目录和容器结束清理，结果摘要 `.local/skillsbench-calibration-result.json`。实现与限制见 `docs/reviews/2026-10-13-skill-benchmark-implementation.md`。
+
+## 默认模型与历史模块退役
+
+`node scripts/acceptance/model-defaults-browser.mjs` 使用独立 TEST 临时 schema、附件目录和 cookie，在 4328 启动本地个人账号及两个合成模型，前端代理当前工作区 5173。验证设置保存、首页/交心跟随默认、首页显式选择向 Session 交接；不调用真实供应商。SIGINT/SIGTERM 清理全部临时资源。数据库迁移、原始记录及绑定保留、写拒绝、实际执行绑定由 `tests/model-defaults-retirement-isolated.pg.test.ts` 验证。

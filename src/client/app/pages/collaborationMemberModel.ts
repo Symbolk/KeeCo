@@ -1,4 +1,4 @@
-import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
+import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@keeco/shared/api';
 import { COLLABORATION_HOST_NAME } from './collaborationHost';
 
 export type CollaborationMemberFilter = 'all' | 'human' | 'agent' | 'ondemand';

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectMemoryView } from '@keeco/contracts';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }));
 vi.mock('../../shared/api/projectMemory', () => ({ projectMemoryApi: api }));
 import { ProjectMemory } from './ProjectMemory';

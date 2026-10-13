@@ -55,6 +55,15 @@ describe('Creator contributions in an owner-mounted worker', () => {
       );
       expect(owner.target.canExecute('skill_creator_test')).toBe(true);
       expect(owner.target.describeCapability?.('agent_creator_create')).toBeTruthy();
+      expect(owner.target.describeCapability?.('agent_creator_test')?.executionTimeoutMs).toBe(
+        900_000
+      );
+      expect(owner.target.describeCapability?.('skill_creator_test')?.executionTimeoutMs).toBe(
+        900_000
+      );
+      expect(
+        owner.target.describeCapability?.('agent_creator_read')?.executionTimeoutMs
+      ).toBeUndefined();
       expect(() => owner.contribute(tools)).toThrow('native_tool_contributions_already_bound');
     } finally {
       await fiber.dispose();

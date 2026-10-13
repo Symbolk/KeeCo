@@ -1,7 +1,7 @@
 /** Read-only translation of old URLs. Opening a link never submits a message. */
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { apiGet } from '@tlaic/shared/api';
+import { apiGet } from '@keeco/shared/api';
 import { useSignedIn } from '../guestAccess';
 
 export default function LegacySessionRedirect() {

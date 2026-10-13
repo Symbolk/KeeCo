@@ -7,6 +7,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import {
+  DEFAULT_GATEWAY_MAX_BODY_BYTES,
+  GatewayKeyError,
   securityPolicyRefusal,
   type GatewaySecurityPolicyService,
   type GatewayKeyService
@@ -86,18 +88,37 @@ export function registerSelfGatewayRoutes(
         error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
       });
     }
+    const query = request.query as { purpose?: string };
+    const purpose = String(query.purpose ?? '').trim();
+    const params: unknown[] = [actor.tenantId, actor.userId];
+    const purposeClause =
+      purpose === 'general' || purpose === 'coding_agent'
+        ? (params.push(purpose), ` AND purpose = $${params.length}`)
+        : '';
     const rows = await pool.query<QueryResultRow>(
-      `SELECT id, name, token_preview, status, created_at, updated_at FROM gateway_api_keys
-       WHERE tenant_id = $1 AND (service_account_id IS NULL OR service_account_id = '') AND status <> 'revoked'
+      `SELECT id, tenant_id, user_id, name, token_preview, status, purpose, app_kind,
+              expires_at, last_used_at, created_at, updated_at
+       FROM gateway_api_keys
+       WHERE tenant_id = $1 AND user_id = $2
+         AND (service_account_id IS NULL OR service_account_id = '')
+         AND status <> 'revoked'${purposeClause}
        ORDER BY created_at DESC`,
-      [actor.tenantId]
+      params
     );
     return reply.send({
       data: rows.rows.map((row) => ({
         id: row['id'],
+        tenantId: row['tenant_id'],
+        userId: row['user_id'],
         name: row['name'],
-        keyPreview: row['token_preview'],
+        tokenPreview: row['token_preview'],
         status: row['status'],
+        purpose: row['purpose'] ?? 'general',
+        appKind: row['app_kind'] ?? 'api_key',
+        expiresAt: row['expires_at'] ? new Date(String(row['expires_at'])).toISOString() : null,
+        lastUsedAt: row['last_used_at']
+          ? new Date(String(row['last_used_at'])).toISOString()
+          : null,
         createdAt: new Date(String(row['created_at'])).toISOString(),
         updatedAt: new Date(String(row['updated_at'])).toISOString()
       }))
@@ -112,26 +133,40 @@ export function registerSelfGatewayRoutes(
         error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
       });
     }
-    const body = (request.body ?? {}) as { name?: string };
+    const body = (request.body ?? {}) as {
+      name?: string;
+      purpose?: string;
+      expiresAt?: string | null;
+    };
     const name = String(body['name'] ?? '').trim();
     if (name === '') {
       return reply
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'name is required.' } });
     }
+    const purpose = body.purpose === 'coding_agent' ? 'coding_agent' : 'general';
     const created = await keys.create({
       tenantId: actor.tenantId,
       name,
       userId: actor.userId,
+      purpose,
+      expiresAt: body.expiresAt ?? null,
       scopes: {}
     });
     return reply.code(201).send({
       id: created.key.id,
+      tenantId: created.key.tenantId,
+      userId: created.key.userId,
       name: created.key.name,
-      keyPreview: created.key.tokenPreview,
+      tokenPreview: created.key.tokenPreview,
+      purpose: created.key.purpose ?? purpose,
+      appKind: created.key.appKind ?? (purpose === 'coding_agent' ? 'coding_agent' : 'api_key'),
       status: created.key.status,
       token: created.token,
-      createdAt: new Date().toISOString()
+      expiresAt: created.key.expiresAt,
+      lastUsedAt: created.key.lastUsedAt,
+      createdAt: created.key.createdAt,
+      updatedAt: created.key.updatedAt
     });
   });
 
@@ -144,14 +179,47 @@ export function registerSelfGatewayRoutes(
       });
     }
     const body = (request.body ?? {}) as { id?: string };
-    const id = String(body['id'] ?? '').trim();
+    const query = request.query as { id?: string };
+    const id = String(body['id'] ?? query.id ?? '').trim();
     if (id === '') {
       return reply
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'id is required.' } });
     }
-    const revoked = await keys.revoke(actor.tenantId, id);
-    return reply.send({ id: revoked.id, status: revoked.status });
+    try {
+      const owner = await pool.query<QueryResultRow>(
+        `SELECT id FROM gateway_api_keys
+         WHERE tenant_id = $1 AND user_id = $2 AND id = $3
+           AND (service_account_id IS NULL OR service_account_id = '')
+           AND NOT deleted`,
+        [actor.tenantId, actor.userId, id]
+      );
+      if (owner.rowCount !== 1)
+        return reply
+          .code(404)
+          .send({ error: { code: 'gateway_key_not_found', message: 'API key not found.' } });
+      const revoked = await keys.revoke(actor.tenantId, id);
+      return reply.send({
+        id: revoked.id,
+        tenantId: revoked.tenantId,
+        userId: revoked.userId,
+        name: revoked.name,
+        tokenPreview: revoked.tokenPreview,
+        purpose: revoked.purpose ?? 'general',
+        appKind: revoked.appKind ?? 'api_key',
+        status: revoked.status,
+        expiresAt: revoked.expiresAt,
+        lastUsedAt: revoked.lastUsedAt,
+        createdAt: revoked.createdAt,
+        updatedAt: revoked.updatedAt
+      });
+    } catch (error) {
+      if (error instanceof GatewayKeyError)
+        return reply
+          .code(error.code === 'gateway_key_not_found' ? 404 : 400)
+          .send({ error: { code: error.code, message: error.message } });
+      throw error;
+    }
   });
 
   // ---- model listing (OpenAI-compatible shape) ----
@@ -173,7 +241,7 @@ export function registerSelfGatewayRoutes(
   // ---- inference: chat/completions ----
   app.post(
     '/api/self/v1/gateway/chat/completions',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       if (!actor) return reply;
@@ -333,7 +401,7 @@ export function registerSelfGatewayRoutes(
   });
   app.post(
     '/api/self/v1/gateway/models/:model',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       if (!actor) return reply;
@@ -367,7 +435,7 @@ export function registerSelfGatewayRoutes(
   });
   app.post(
     '/api/self/v1/gateway/responses',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       if (!actor) return reply;
@@ -376,7 +444,7 @@ export function registerSelfGatewayRoutes(
   );
   app.post(
     '/api/self/v1/gateway/embeddings',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       if (!actor) return reply;
@@ -385,7 +453,7 @@ export function registerSelfGatewayRoutes(
   );
   app.post(
     '/api/self/v1/gateway/responses/input_tokens',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       return actor
@@ -395,7 +463,7 @@ export function registerSelfGatewayRoutes(
   );
   app.post(
     '/api/self/v1/gateway/anthropic/messages',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       if (!actor) return reply;
@@ -405,7 +473,7 @@ export function registerSelfGatewayRoutes(
   registerNativeMediaRoutes(app, '/api/self/v1/gateway', requireActor, options);
   app.post(
     '/api/self/v1/gateway/anthropic/messages/count_tokens',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireActor(request, reply);
       return actor

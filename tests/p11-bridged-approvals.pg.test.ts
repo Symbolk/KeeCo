@@ -30,6 +30,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { newEntityId } from '@keeco/ids';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `p11apr_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -69,6 +70,26 @@ describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL
     reason: 'p11 fixture ask',
     writerFence: `fence:${runId}`,
     expiresAt: new Date(Date.now() + FUTURE_MS)
+  });
+
+  it('refuses reusing one approved call for another tool or runtime session', async () => {
+    const input = recordInput(newEntityId(), 'approval-call', 'a'.repeat(64));
+    expect((await port.recordPendingApproval(input)).outcome).toBe('recorded');
+    await port.decideApproval({
+      runId: input.runId,
+      callId: input.callId,
+      requestDigest: input.argumentsDigest,
+      decision: 'approved',
+      decidedBy: newEntityId(),
+      now: new Date()
+    });
+    for (const changed of [{ toolName: 'other.tool' }, { runtimeSessionId: newEntityId() }]) {
+      expect(await port.recordPendingApproval({ ...input, ...changed })).toMatchObject({
+        outcome: 'refused',
+        reason: 'digest-mismatch'
+      });
+    }
+    expect((await port.recordPendingApproval(input)).outcome).toBe('replay');
   });
 
   it('records idempotently: fresh → recorded, same digest → resumed, changed digest → refused', async () => {

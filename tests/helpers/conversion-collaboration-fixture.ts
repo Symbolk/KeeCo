@@ -1,4 +1,4 @@
-import type { CollaborationService } from '@keeco/collaboration';
+import type { CollaborationService } from './retired-collaboration/index.js';
 import type {
   CollaborationAdmission,
   CollaborationCanceller,

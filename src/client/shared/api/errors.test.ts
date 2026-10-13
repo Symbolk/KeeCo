@@ -71,6 +71,24 @@ describe('apiOrgValidationIssues', () => {
 });
 
 describe('localizedApiErrorMessage', () => {
+  it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    for (const [code, phrase] of [
+      ['feishu_registration_failed', '账号初始化'],
+      ['external_identity_org_mismatch', '飞书企业身份'],
+      ['oauth_state_invalid', '重新发起飞书登录'],
+      ['bound_user_inactive', '已停用']
+    ]) {
+      const message = localizedApiErrorMessage(
+        new ApiError(403, 'Forbidden', { error: { code } }),
+        i18n.t.bind(i18n),
+        '统一身份认证失败'
+      );
+      expect(message).toContain(phrase);
+      expect(message).not.toContain('Forbidden');
+    }
+  });
   const translations: Record<string, string> = {
     'errors.E100002': '密码错误，请重新输入'
   };

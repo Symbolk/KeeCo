@@ -2,12 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App as AntApp } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkflowPendingActions } from './WorkflowPendingActions';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 
 const decideHumanTask = vi.fn().mockResolvedValue(undefined);
 const signalEvent = vi.fn().mockResolvedValue(undefined);
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useDecideRuntimeHumanTask: () => ({
     isPending: false,
     mutateAsync: decideHumanTask

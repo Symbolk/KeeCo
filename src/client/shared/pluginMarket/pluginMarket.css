@@ -1,3 +1,4 @@
+
 .plugin-composer {
   --plugin-line: color-mix(in srgb, var(--ant-color-border) 82%, transparent);
   display: grid;
@@ -119,11 +120,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.plugin-offer-options .ant-checkbox-wrapper-checked,
-.plugin-offer-options .ant-radio-wrapper-checked {
-  border-color: var(--ant-color-primary-border);
-  background: var(--ant-color-primary-bg);
-}
 
 .plugin-slot__errors {
   display: grid;
@@ -140,13 +136,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.plugin-composer__summary .ant-alert-description .ant-btn {
-  height: auto;
-  padding: 0;
-  white-space: normal;
-  text-align: left;
 }
 
 .is-available {

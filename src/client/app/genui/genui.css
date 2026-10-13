@@ -1,0 +1,11 @@
+.genui-catalog {
+  display: grid;
+  gap: 14px;
+}
+.genui-protocol-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 18px;
+  background: var(--app-surface-soft);
+  border-radius: 10px;
+}

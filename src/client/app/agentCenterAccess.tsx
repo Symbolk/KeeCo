@@ -1,8 +1,8 @@
-import { Button } from 'antd';
+import { Button } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type AgentCatalogView } from '@tlaic/shared/api';
-import { useAgentCatalog } from '@tlaic/shared/hooks';
+import { type AgentCatalogView } from '@keeco/shared/api';
+import { useAgentCatalog } from '@keeco/shared/hooks';
 import type { AgentLaunchContinuation } from './agentLaunchContinuation';
 import { AgentLaunchStage } from './components/AgentLaunchStage';
 import { useSignedIn } from './guestAccess';

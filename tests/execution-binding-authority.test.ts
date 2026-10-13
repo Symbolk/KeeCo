@@ -2,7 +2,7 @@ import {
   CollaborationService,
   InMemoryCollaborationStore,
   InMemoryCollaborationDefaultsStore
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { reasoningProfile, executionPreferenceProfile } from './fixtures/model-parameters.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -1015,6 +1015,48 @@ describe('execution-binding authority: model authority is mandatory (round-4 def
       `resolve:${MODEL_A}`
     ]);
   });
+
+  it('narrows default Office with the selection and rechecks live availability before dispatch', async () => {
+    let available = true;
+    const tool = {
+      capability: 'session.office',
+      capabilityVersion: '1.0.0',
+      sessionPlugin: { cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['session.office#inspect'] },
+      plugin: null,
+      operations: ['inspect']
+    };
+    const fixture = makeAuthority({
+      deps: () => ({
+        sessionPlugins: async () => {
+          if (!available) throw new Error('released');
+          return [tool];
+        }
+      })
+    });
+    fixture.target.register({ ...echoCapability, id: 'session.office' });
+    const result = await fixture.service.submit(
+      { idempotencyKey: 'office-selection', prompt: 'inspect', tools: ['session.office'] },
+      {
+        principal: PRINCIPAL,
+        plugins: [{ cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['session.office#inspect'] }]
+      }
+    );
+    expect(result.outcome).toBe('created');
+    const claim = await fixture.store.claimDispatch({
+      workerId: 'w-harness',
+      leaseTtlMs: 60_000,
+      now: new Date(),
+      selectTarget: () => ({ id: 'harness-target', kind: 'local-trusted' })
+    });
+    expect(claim).not.toBeNull();
+    expect(claim!.run.binding?.tools).toEqual([tool]);
+    expect(await fixture.authority.revalidateForDispatch(claim!)).toEqual({ ok: true });
+    available = false;
+    expect(await fixture.authority.revalidateForDispatch(claim!)).toMatchObject({
+      ok: false,
+      reason: 'plugin_operation_revoked'
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2014,6 +2056,42 @@ describe('execution-binding authority: release configuration is honored (round-4
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: inheritance cross-checks (round-4 defect 4)', () => {
+  it('reseals answer continuation provenance without changing its resource pins', async () => {
+    const fixture = makeAuthority();
+    const sealed = bindingOf(await submit(fixture));
+    const principal = { ...PRINCIPAL, source: 'automation' as const };
+    const continued = bindingOf(await submit(fixture, { existing: sealed, principal }));
+    expect(continued.principal).toEqual(principal);
+    expect(continued.bindingId).not.toBe(sealed.bindingId);
+    expect(continued.closureDigest).not.toBe(sealed.closureDigest);
+    expect(continued.model).toEqual(sealed.model);
+    expect(continued.tools).toEqual(sealed.tools);
+    expect(continued.skills).toEqual(sealed.skills);
+    expect(continued.budget).toEqual(sealed.budget);
+    expect(sealed.principal).toEqual(PRINCIPAL);
+    fixture.state.accounts.set(PRINCIPAL.subject.id, 'disabled');
+    expect(refusalOf(await submit(fixture, { existing: sealed, principal })).reason).toBe(
+      'account_disabled'
+    );
+  });
+
+  it('does not treat a changed delegation as a provenance-only continuation', async () => {
+    const fixture = makeAuthority();
+    const sealed = bindingOf(await submit(fixture));
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          existing: sealed,
+          principal: {
+            ...PRINCIPAL,
+            source: 'automation',
+            delegatedBy: { source: 'http-session', subject: { kind: 'user', id: 'someone-else' } }
+          }
+        })
+      ).reason
+    ).toBe('principal_missing');
+  });
+
   it('returns the SAME binding for the same principal/scope/agent', async () => {
     const fixture = makeAuthority();
     const first = bindingOf(await submit(fixture));

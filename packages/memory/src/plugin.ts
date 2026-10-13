@@ -42,6 +42,19 @@ export class CoreMemoryHost extends Service {
 export function createMemoryPlugin(deps: MemoryPluginDeps): Plugin.Object<MemoryConfig> {
   return {
     name: KEECO_MEM_PLUGIN_NAME,
+    session: {
+      capabilities: ["memory.read","memory.write"],
+      plugin: {
+        name: 'memory-session',
+        inject: ['sessionCapabilities'],
+        apply(ctx) {
+          const host = ctx.get('sessionCapabilities') as {
+            register(context: import('@keeco/cordis').Context, capabilities: readonly string[]): void;
+          };
+          host.register(ctx, ["memory.read","memory.write"]);
+        }
+      }
+    },
     Config: memoryConfigSchema,
     apply(ctx) {
       const host = new CoreMemoryHost(ctx, deps);

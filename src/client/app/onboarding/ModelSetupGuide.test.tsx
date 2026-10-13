@@ -1,13 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authApi, selfModelsApi, selfMaasProvidersApi } from '@tlaic/shared/api';
+import { authApi, selfModelsApi, selfMaasProvidersApi } from '@keeco/shared/api';
 import { ModelSetupWizard, SetupGate } from './ModelSetupGuide';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import { saveModelSetup } from './modelSetup';
 
-vi.mock('@tlaic/shared/auth', () => ({ useAuth: vi.fn() }));
-vi.mock('@tlaic/shared/hooks/useCommunityModelHub', () => ({
+vi.mock('@keeco/shared/auth', () => ({ useAuth: vi.fn() }));
+vi.mock('@keeco/shared/hooks/useCommunityModelHub', () => ({
   useCommunityModelHub: () => ({
     data: {
       catalog: {
@@ -32,7 +32,7 @@ vi.mock('@tlaic/shared/hooks/useCommunityModelHub', () => ({
     }
   })
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   authApi: { workContexts: vi.fn() },
   selfModelsApi: { listExecution: vi.fn() },
   selfMaasProvidersApi: { list: vi.fn().mockResolvedValue({ data: [] }) }

@@ -1,11 +1,11 @@
 import { InfoCircleOutlined } from '@ant-design/icons';
-import { Progress, Tooltip, theme } from 'antd';
+import { Progress, Tooltip, theme } from '@keeco/components/basic';
 import type {
   ObservabilityHealthScore,
   ObservabilitySummary,
   UsageSummary
-} from '@tlaic/shared/api';
-import { asYuan, formatTokens, formatYuanByCurrency } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { asYuan, formatTokens, formatYuanByCurrency } from '@keeco/shared/domain';
 import { AnalysisChartCard } from './AnalysisChartCard';
 import {
   type AnalysisScope,

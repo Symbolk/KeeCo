@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionItemView } from './types';
 import { decideSessionSkillUpgrade, getSessionSkillUpgrade } from './sessionApi';
@@ -110,53 +111,53 @@ export default function SkillUpgradeItem({
       <strong>技能升级 · {view ? labels[view.upgrade.status] : '读取中…'}</strong>
       {view?.canApprove && view.upgrade.status === 'pending' && pendingDecision === undefined ? (
         <>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-chip-button"
             disabled={busy}
             onClick={() => void decide(true)}
           >
             确认发布
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             className="sess-chip-button"
             disabled={busy}
             onClick={() => void decide(false)}
           >
             拒绝
-          </button>
+          </ControlButton>
         </>
       ) : null}
       {view?.canApprove && view.upgrade.status === 'pending' && pendingDecision !== undefined ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-chip-button"
           disabled={busy}
           onClick={() => void decide(pendingDecision)}
         >
           重试{pendingDecision ? '确认发布' : '拒绝'}
-        </button>
+        </ControlButton>
       ) : null}
       {view?.canApprove && ['approved', 'publishing'].includes(view.upgrade.status) ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-chip-button"
           disabled={busy}
           onClick={() => void decide(true)}
         >
           继续发布
-        </button>
+        </ControlButton>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="sess-chip-button"
         disabled={busy}
         onClick={() => void refresh()}
       >
         刷新状态
-      </button>
+      </ControlButton>
     </section>
   );
 }

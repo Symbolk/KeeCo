@@ -1,7 +1,11 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Dropdown, Modal } from 'antd';
-import { Folder, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { SidebarIconButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Dropdown, Modal } from '@keeco/components/basic';
+import { Folder, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import { getSessionDetail, renameSession } from './sessionApi';
 import {
@@ -52,7 +56,7 @@ export function SessionProjectMenu({
         onOpenChange={(open) => setMenuOpen(open ? 'context' : false)}
         menu={menu}
       >
-        <div
+        <SidebarRow
           className="sess-history-row"
           draggable={!!pins.identity}
           onPointerDown={drag.onPointerDown}
@@ -85,17 +89,18 @@ export function SessionProjectMenu({
             onOpenChange={(open) => setMenuOpen(open ? 'button' : false)}
             menu={menu}
           >
-            <button
-              type="button"
+            <SidebarIconButton
+              reveal
+              htmlType="button"
               className="sess-icon-button sess-history-more"
               aria-label={`${session.title || '未命名会话'} 的更多操作`}
               aria-haspopup="menu"
               aria-expanded={!!menuOpen}
             >
               <MoreHorizontal size={15} />
-            </button>
+            </SidebarIconButton>
           </Dropdown>
-        </div>
+        </SidebarRow>
       </Dropdown>
       {error ? (
         <p role="alert" className="sess-muted sess-project-empty">
@@ -194,22 +199,22 @@ export function SessionProjectDialog({
           <div className="sess-project-destination">
             <label className="sess-project-search">
               <Search size={15} />
-              <input
+              <UnifiedSearchInput
                 autoFocus
                 aria-label="搜索目标项目"
                 placeholder="搜索项目"
                 value={search}
                 disabled={busy}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(value) => setSearch(value)}
               />
             </label>
             {catalog.loading ? <p role="status">读取项目…</p> : null}
             {catalog.error ? (
               <p role="alert">
                 {catalog.error}
-                <button className="sess-text-button" onClick={catalog.retry}>
+                <ControlButton className="sess-text-button" onClick={catalog.retry}>
                   重试
-                </button>
+                </ControlButton>
               </p>
             ) : null}
             {!catalog.loading && !catalog.error && !catalog.available ? (
@@ -221,8 +226,8 @@ export function SessionProjectDialog({
             ) : null}
             <div className="sess-project-picker-list">
               {candidates.map((project) => (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="sess-project-option"
                   key={project.id}
                   disabled={busy || catalog.loading || !catalog.available}
@@ -230,7 +235,7 @@ export function SessionProjectDialog({
                 >
                   <Folder size={16} />
                   <span>{project.name}</span>
-                </button>
+                </ControlButton>
               ))}
             </div>
             {!catalog.loading && catalog.available && !candidates.length ? (
@@ -238,15 +243,15 @@ export function SessionProjectDialog({
                 {search ? '没有匹配的项目' : '暂无其他可用项目，可以直接新建。'}
               </p>
             ) : null}
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-text-button"
               disabled={busy || catalog.loading || !catalog.available}
               onClick={() => setCreating(true)}
             >
               <Plus size={15} />
               {session.projectId ? '新建项目并移动' : '新建项目并添加'}
-            </button>
+            </ControlButton>
             <p className="sess-muted">
               移动后消息、草稿和附件保持不变，后续输入将使用目标项目的上下文。
             </p>
@@ -315,7 +320,7 @@ function RenameSessionDialog({
       <div className="sess-project-form">
         <label>
           会话名称
-          <input
+          <TextInput
             autoFocus
             value={title}
             maxLength={200}

@@ -1,0 +1,5 @@
+known violation (baseline): packages/cordis-plugin-loader/src/index.ts:0: yaml-config: services read YAML configuration, not environment variables
+packages/config/src/plugin-configuration.ts:0: yaml-config: services read YAML configuration, not environment variables
+packages/execution-plane/src/project-workspace.ts:0: yaml-config: services read YAML configuration, not environment variables
+packages/websearch/src/proxy-policy.ts:0: yaml-config: services read YAML configuration, not environment variables
+3 boundary violation(s). Fix them or, for pre-existing issues in files you do not own, add a precise KNOWN_VIOLATIONS entry with owner and reason.

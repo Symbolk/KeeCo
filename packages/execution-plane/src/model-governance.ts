@@ -16,6 +16,11 @@ import {
 } from '@keeco/model-gateway';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
 import type { UsageMeter, UsageRecorder } from '@keeco/usage';
+import {
+  reserveProviderBudget,
+  providerBudgetRequest,
+  scheduleProviderCall
+} from './provider-budget.js';
 
 /** The durable attempt key cannot change until historical usage rows are remapped. */
 export function governedModelRequestId(request: ModelGenerateRequest): string {
@@ -214,7 +219,9 @@ export function createTpmAccountingClient(
   inner: ModelClient,
   quotaGuard: QuotaGuard,
   binding: AuthorizedModelBinding,
-  onError?: (message: string) => void
+  onError?: (message: string) => void,
+  requestId?: string,
+  actor?: string
 ): ModelClient {
   const limit = tpmLimitOf(binding);
   const account = async (tokens: number | undefined): Promise<void> => {
@@ -239,11 +246,61 @@ export function createTpmAccountingClient(
   return {
     id: `tpm:${inner.id}`,
     async generate(request: ModelGenerateRequest) {
+      const settlements: Awaited<ReturnType<typeof reserveProviderBudget>>[] = [];
+      const slots: (() => Promise<void>)[] = [];
+      const original = request.beforeInferenceDispatch;
+      const guarded = {
+        ...providerBudgetRequest(binding, request),
+        beforeInferenceDispatch: async (current: ModelGenerateRequest, signal?: AbortSignal) => {
+          if (original) await original(current, signal);
+          signal?.throwIfAborted();
+          // Each HTTP recovery attempt may incur cost. Never reuse a prior
+          // attempt's reservation merely because generate() has not returned.
+          const release = await scheduleProviderCall(
+            quotaGuard,
+            binding,
+            actor ?? binding.resourcePrincipal?.userId ?? binding.provider.tenantId,
+            signal,
+            requestId ?? governedModelRequestId(request)
+          );
+          try {
+            settlements.push(
+              await reserveProviderBudget(
+                quotaGuard,
+                binding,
+                current,
+                undefined,
+                requestId ?? governedModelRequestId(request)
+              )
+            );
+            slots.push(release);
+          } catch (error) {
+            await release();
+            throw error;
+          }
+        }
+      };
+      const settle = async (
+        usage: Parameters<Awaited<ReturnType<typeof reserveProviderBudget>>>[0]
+      ) => {
+        await Promise.all(
+          settlements.map((finish, i) => finish(i === settlements.length - 1 ? usage : null))
+        );
+      };
       try {
-        const response = await inner.generate(request);
+        const response = await inner.generate(guarded);
+        await slots
+          .at(-1)?.()
+          .catch(() => onError?.('Provider execution capacity release unconfirmed'));
+        await settle(response.usage ?? null).catch((reason) =>
+          onError?.(`Provider budget settlement unconfirmed: ${String(reason)}`)
+        );
         await account(response.usage?.totalTokens);
         return response;
       } catch (error) {
+        await settle(isProviderHttpError(error) ? (error.usage ?? null) : null).catch((reason) =>
+          onError?.(`Provider budget settlement unconfirmed: ${String(reason)}`)
+        );
         await account(isProviderHttpError(error) ? error.usage?.totalTokens : undefined);
         throw error;
       }
@@ -345,7 +402,14 @@ export function createGovernedDispatchModelClient(
       }
       // Outermost: tpm accounting sees the settled response (or the
       // burned usage on a provider error) after meter/trace.
-      return createTpmAccountingClient(client, quotaGuard, binding, options.onError);
+      return createTpmAccountingClient(
+        client,
+        quotaGuard,
+        binding,
+        options.onError,
+        requestId,
+        principal.userId
+      );
     }
   });
 }
@@ -420,7 +484,14 @@ export function createGovernedAdHocModelCall(
           { sink: options.traceSink, onError: (message) => options.onError?.(message) }
         );
       // Outermost: the same provider tpm accounting the dispatch path uses.
-      return createTpmAccountingClient(client, options.quotaGuard, binding, options.onError);
+      return createTpmAccountingClient(
+        client,
+        options.quotaGuard,
+        binding,
+        options.onError,
+        requestId,
+        principal.userId
+      );
     }
   });
 }

@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { EntryContextOption } from '@tlaic/shared/api';
+import type { EntryContextOption } from '@keeco/shared/api';
 import { EntryContextControl } from './EntryContextControl';
 const mocks = vi.hoisted(() => ({ list: vi.fn(), changed: vi.fn() }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   getEntryContextOptions: (...args: unknown[]) => mocks.list(...args),
   knowledgeBaseCanRetrieve: () => true
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useKnowledgeBases: () => ({ data: [], isLoading: false })
 }));
 afterEach(cleanup);

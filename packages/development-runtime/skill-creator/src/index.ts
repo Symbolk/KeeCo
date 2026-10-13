@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 
 export const skillCreatorInput = z.strictObject({
+  benchmarkPlanId: z.string().uuid().optional(),
   target: z
     .strictObject({
       skillId: z.string().uuid(),
@@ -26,6 +27,7 @@ export const skillCreatorInput = z.strictObject({
   examples: z
     .array(
       z.strictObject({
+        kind: z.enum(['normal', 'boundary']).optional(),
         input: z.string().trim().min(1).max(8000),
         expectation: z.string().trim().min(1).max(4000)
       })
@@ -75,6 +77,7 @@ export function skillCreatorContribution(): CreatorContribution {
             kind: 'skill',
             key: data.key,
             content: {
+              ...(data.benchmarkPlanId ? { benchmarkPlanId: data.benchmarkPlanId } : {}),
               ...(data.target ? { target: data.target } : {}),
               name: data.name,
               description: data.description,

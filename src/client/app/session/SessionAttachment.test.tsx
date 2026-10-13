@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionAttachment } from './SessionAttachment';
+import { FileOpenProvider } from '../workspace/FileOpenContext';
 const api = vi.hoisted(() => ({ read: vi.fn(), blob: vi.fn(), download: vi.fn() }));
 vi.mock('../../shared/api/agentAttachments', () => ({
   getAgentAttachment: api.read,
@@ -38,16 +39,18 @@ describe('Session attachment preview', () => {
   it('opens the existing Office surface with the server-returned attachment identity', async () => {
     api.read.mockResolvedValue({
       id: 'attachment-1',
-      name: 'source.pdf',
-      mediaType: 'application/pdf',
+      name: 'source.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       sizeBytes: 100,
       status: 'ready'
     });
     render(<SessionAttachment attachmentId="attachment-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'source.pdf' }));
-    expect(screen.getByTestId('office-preview').textContent).toContain('attachment-1 / source.pdf');
+    fireEvent.click(await screen.findByRole('button', { name: 'source.docx' }));
+    expect(screen.getByTestId('office-preview').textContent).toContain(
+      'attachment-1 / source.docx'
+    );
     fireEvent.click(screen.getByRole('button', { name: '关闭文档预览' }));
-    expect(screen.queryByTestId('office-preview')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('office-preview')).toBeNull());
   });
   it('shows an image attachment as a thumbnail and previews it in the page', async () => {
     api.read.mockResolvedValue({
@@ -70,7 +73,7 @@ describe('Session attachment preview', () => {
     expect(screen.getByRole('button', { name: '下载附件' })).toBeTruthy();
     expect(api.download).not.toHaveBeenCalled();
   });
-  it('renders an HTML attachment only inside the isolated frame', async () => {
+  it('opens HTML through the same document owner as Office so editing and rendering share a revision', async () => {
     api.read.mockResolvedValue({
       id: 'page-1',
       name: 'page.html',
@@ -81,10 +84,8 @@ describe('Session attachment preview', () => {
     api.blob.mockResolvedValue(new Blob(['<h1>Uploaded</h1><script>window.x=1</script>']));
     render(<SessionAttachment attachmentId="page-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'page.html' }));
-    const frame = await screen.findByTitle('网页预览：page.html');
-    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
-    expect(frame.getAttribute('srcdoc')).toContain('<h1>Uploaded</h1>');
-    expect(frame.getAttribute('srcdoc')).toContain("connect-src 'none'");
+    expect(screen.getByTestId('office-preview').textContent).toContain('page-1 / page.html');
+    expect(api.blob).not.toHaveBeenCalled();
   });
   it('does not read oversized attachments for preview and leaves download available', async () => {
     api.read.mockResolvedValue({
@@ -96,7 +97,7 @@ describe('Session attachment preview', () => {
     });
     render(<SessionAttachment attachmentId="big-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'huge.png' }));
-    expect(await screen.findByText('文件较大，请下载后查看。')).toBeTruthy();
+    expect(await screen.findByText(/文件超过当前预览大小限制/)).toBeTruthy();
     expect(api.blob).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
     expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png');
@@ -107,6 +108,26 @@ describe('Session attachment preview', () => {
     expect(
       (await screen.findByRole('button', { name: '附件不可读取' })).hasAttribute('disabled')
     ).toBe(true);
-    expect(screen.queryByTestId('office-preview')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('office-preview')).toBeNull());
   });
+});
+
+it('hands attachments to the same workspace file opener without creating a second dialog', async () => {
+  api.read.mockResolvedValue({
+    id: 'document-attachment',
+    name: '报告.docx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    sizeBytes: 12
+  });
+  const openFile = vi.fn(() => true);
+  render(
+    <FileOpenProvider openFile={openFile}>
+      <SessionAttachment attachmentId="document-attachment" />
+    </FileOpenProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '报告.docx' }));
+  expect(openFile).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'document-attachment', kind: 'attachment', name: '报告.docx' })
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

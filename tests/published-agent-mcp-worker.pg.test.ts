@@ -16,7 +16,7 @@ import {
   CollaborationService,
   PgCollaborationStore,
   approvalDecisionDigest
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { configSchema, loadConfig } from '@keeco/config';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { PgPluginPlatformStore } from '@keeco/plugin-platform';

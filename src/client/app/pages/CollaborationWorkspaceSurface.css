@@ -1,13 +1,6 @@
-/* All collaboration views reveal the same scene from CollaborationExperience.css. */
-.agent-home-page[data-workspace-view] {
-  --coll-workspace-card: color-mix(in srgb, var(--app-surface) 94%, transparent);
-  --coll-workspace-border: var(--app-border-soft);
-  --coll-workspace-radius: 10px;
-}
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationWorkspaceSurface.css';
 
-.agent-home-page[data-workspace-view]:not([data-workspace-view='messages']) .agent-home-composer {
-  display: none;
-}
+/* All collaboration views reveal the same scene from CollaborationExperience.css. */
 
 .collaboration-member-workspace:has(> .collaboration-workspace-content) {
   display: grid;
@@ -60,21 +53,6 @@
   flex: 1;
   font-size: 15px;
 }
-.collaboration-workspace-detail-header > button:last-child {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--app-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.collaboration-workspace-detail-header > button:last-child:hover {
-  background: var(--app-surface-soft);
-}
 .collaboration-workspace-detail-body {
   padding: 22px;
 }
@@ -96,17 +74,6 @@
 .collaboration-workspace-content .collaboration-member-stat-copy > small {
   white-space: normal;
   line-height: 1.5;
-}
-.collaboration-workspace-content .collaboration-member-tabs button {
-  height: 34px;
-  background: var(--app-surface);
-  border: 1px solid var(--app-border-soft);
-  border-radius: 8px;
-}
-.collaboration-workspace-content .collaboration-member-tabs button.is-active {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: transparent;
 }
 .collaboration-workspace-content .collaboration-member-table-scroll {
   border: 1px solid var(--app-border-soft);
@@ -165,6 +132,13 @@
 }
 
 /* Collaboration collections share a plain row treatment. */
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-home-page[data-workspace-view] {
+  --coll-workspace-card: color-mix(in srgb, var(--app-surface) 94%, transparent);
+  --coll-workspace-border: var(--app-border-soft);
+  --coll-workspace-radius: 10px;
+}
 .agent-home-page[data-workspace-view]
   :is(
     .collaboration-workspace-intro,

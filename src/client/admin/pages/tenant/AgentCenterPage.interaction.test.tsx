@@ -48,7 +48,7 @@ vi.mock('../../routing', async () => {
   };
 });
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgents: () => ({
     data: [
       {
@@ -70,8 +70,10 @@ vi.mock('./agents/components/AgentGrantCreatePanel', () => ({
   AgentGrantCreatePanel: () => <div>首次授权表单</div>
 }));
 
-vi.mock('@tlaic/shared/ui', async () => {
-  const actual = await vi.importActual<typeof import('@tlaic/shared/ui')>('@tlaic/shared/ui');
+vi.mock('@keeco/components/advanced', async () => {
+  const actual = await vi.importActual<typeof import('@keeco/components/advanced')>(
+    '@keeco/components/advanced'
+  );
   return {
     ...actual,
     DataProTable: (props: AgentTableProps) => {

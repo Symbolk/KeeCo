@@ -3,6 +3,7 @@ import { agentResearchSchema } from '@keeco/contracts';
 import { creatorReferenceMaterials } from '@keeco/creator-runtime';
 
 const example = z.strictObject({
+  kind: z.enum(['normal', 'boundary']).optional(),
   input: z.string().trim().min(1).max(8000),
   expectation: z.string().trim().min(1).max(4000)
 });

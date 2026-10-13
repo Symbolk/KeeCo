@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * Text-selection marking (design §6): selecting text inside one message
  * shows a floating 添加到收藏夹 action; nothing is written until the user
@@ -88,8 +89,8 @@ export function useHighlightSelection(
       role="toolbar"
       aria-label="添加到收藏夹"
     >
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         onClick={() => {
           onMark(target.itemId, target.quote);
           window.getSelection()?.removeAllRanges();
@@ -98,7 +99,7 @@ export function useHighlightSelection(
       >
         <Bookmark size={13} aria-hidden />
         添加到收藏夹
-      </button>
+      </ControlButton>
     </div>
   );
 }

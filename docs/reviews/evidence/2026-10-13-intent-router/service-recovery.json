@@ -1,0 +1,58 @@
+{
+  "/": {
+    "status": 200,
+    "contentType": "text/html",
+    "vite": true
+  },
+  "/health/live": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": "{\"status\":\"alive\"}"
+  },
+  "/health/ready": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": "{\"ready\":true,\"database\":\"ready\",\"release\":\"independent-execution-ec0b687230ac\"}"
+  },
+  "/api/v1/intent-suggestions/readonly-check": {
+    "status": 401,
+    "contentType": "application/json; charset=utf-8",
+    "body": "{\"error\":{\"code\":\"E100002\",\"message\":\"Authentication required\",\"requestId\":\"01a1329e-cd64-7363-a010-f9ed61b0e193\"}}"
+  },
+  "/app/genui/IntentSuggestion.tsx": {
+    "status": 200,
+    "contentType": "text/javascript",
+    "intentSuggestion": true,
+    "digest": "a1f97a5dc6598afecdd836b45aa26699b295e90a0eb9b6193107582364a4e41d"
+  },
+  "viteSourceMatches": true,
+  "schemaStatus": "ready",
+  "migrationHead": "0245_resource_scan_indexes.sql",
+  "lockOwners": [
+    {
+      "application_name": "keeco-runtime-admission",
+      "client_addr": "100.88.137.67",
+      "backend_start": "2026-10-13T00:16:26.062Z",
+      "mode": "ShareLock"
+    }
+  ],
+  "oldInstance": {
+    "host": "tlaic-dev",
+    "container": "keeco-test-api-1",
+    "image": "keeco:test-devices-20261012-r6",
+    "status": "exited",
+    "observedAlreadyStopped": true,
+    "composeDirectory": "/mnt/user/zhoupeng/keeco-test/releases/test-devices-20261012-r6/deploy/test",
+    "database": "tongminglaic",
+    "schema": "keeco"
+  },
+  "workspace": "/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "apiPid": 17751,
+  "devSupervisorPid": 76710,
+  "vitePid": 76744,
+  "applied": [
+    "0243_intent_suggestions.sql",
+    "0244_resource_budget_reservations.sql",
+    "0245_resource_scan_indexes.sql"
+  ]
+}

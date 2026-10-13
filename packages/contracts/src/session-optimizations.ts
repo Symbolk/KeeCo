@@ -1,5 +1,7 @@
 import type { AuthoringRequirementsView } from './authoring-requirements.js';
 export interface SessionOptimizationView {
+  benchmarkProgress?: import('./evaluation.js').EvaluationProgressView;
+  benchmarkEvidence?: import('./evaluation.js').EvaluationEvidenceLink[];
   requirements?: AuthoringRequirementsView;
   id: string;
   kind: 'agent' | 'skill';
@@ -29,6 +31,7 @@ export interface SessionOptimizationView {
     developmentCount: number;
     holdoutCount: number;
     repeats: number;
+    benchmark?: { name: string; limitations: string[] };
   };
   budget: {
     maxIterations: number;
@@ -48,6 +51,7 @@ export interface SessionOptimizationView {
     failure?: string;
   }[];
   baselineEvidence?: OptimizationEvidenceView;
+  noSkillEvidence?: OptimizationEvidenceView;
   bestId?: string;
   final?: {
     baseline: OptimizationEvidenceView;
@@ -77,5 +81,11 @@ export interface OptimizationEvidenceView {
 export interface SessionOptimizationCatalog {
   skills: { id: string; name: string }[];
   agents: { id: string; name: string }[];
-  suites: { id: string; name: string; skillId?: string }[];
+  suites: {
+    id: string;
+    name: string;
+    skillId?: string;
+    benchmark?: boolean;
+    limitations?: string[];
+  }[];
 }

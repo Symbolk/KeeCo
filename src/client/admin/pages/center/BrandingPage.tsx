@@ -1,18 +1,28 @@
-import { App, Button, Form, Image, Popconfirm, Space, Tag, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Form,
+  Image,
+  Modal,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import {
   FooterToolbar,
   ProCard,
   ProForm,
   ProFormSelect,
   ProFormText
-} from '@ant-design/pro-components';
+} from '@keeco/components/advanced/ProControls';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, RotateCcw, Save, Upload as UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useSearchParams } from 'react-router-dom';
 import type { TFunction } from 'i18next';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import {
   brandingApi,
   profileToUpdateRequest,
@@ -21,13 +31,14 @@ import {
   type BrandingAssetSlot,
   type BrandingProfile,
   type UpdateBrandingProfileRequest
-} from '@tlaic/shared/branding';
-import { FormSection, ProPageContainer, QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/branding';
+import { FormSection, QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   BrandingAssetCropUpload,
   type BrandingAssetCropUploadProps,
   type BrandingCropLabels
-} from '../../components/BrandingAssetCropUpload';
+} from '@keeco/components/advanced/BrandingAssetCropUpload';
 import './BrandingPage.css';
 
 const { Text } = Typography;
@@ -113,11 +124,6 @@ export default function BrandingPage() {
   }, [dirty]);
 
   const blocker = useBlocker(dirty);
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm(t('brandingPage.unsavedLeave'))) blocker.proceed();
-    else blocker.reset();
-  }, [blocker, t]);
 
   const saveProfile = async () => {
     try {
@@ -177,6 +183,7 @@ export default function BrandingPage() {
       message.success(t('brandingPage.resetSuccess'));
     } catch (reason) {
       message.error(brandingErrorMessage(reason, 'reset', t));
+      throw reason;
     } finally {
       setBusySlot(null);
     }
@@ -184,6 +191,19 @@ export default function BrandingPage() {
 
   return (
     <ProPageContainer surface="admin" className="branding-page">
+      <Modal
+        open={blocker.state === 'blocked'}
+        title={t('brandingPage.unsavedLeave')}
+        okText="放弃修改并离开"
+        cancelText="继续编辑"
+        okButtonProps={{ danger: true }}
+        onOk={() => {
+          if (blocker.state === 'blocked') blocker.proceed();
+        }}
+        onCancel={() => {
+          if (blocker.state === 'blocked') blocker.reset();
+        }}
+      />
       <QueryState
         isLoading={query.isLoading}
         error={query.error}
@@ -368,9 +388,11 @@ export default function BrandingPage() {
                             description={t('brandingPage.resetConfirmDescription')}
                             okText={t('brandingPage.resetImage')}
                             cancelText={t('brandingPage.cancel')}
-                            onConfirm={() => void resetAsset(definition.slot)}
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => resetAsset(definition.slot)}
                           >
                             <Button
+                              danger
                               icon={<RotateCcw size={15} />}
                               loading={busySlot === definition.slot}
                               disabled={busySlot !== null}
@@ -457,15 +479,8 @@ function BrandAssetThumb({
           disabled={disabled}
           beforeUpload={onUpload}
         >
-          <Button
-            type="text"
-            icon={<UploadIcon size={16} />}
-            loading={busy}
-            disabled={disabled}
-          >
-            {customAsset
-              ? t('brandingPage.assetHoverUpdate')
-              : t('brandingPage.assetHoverUpload')}
+          <Button type="text" icon={<UploadIcon size={16} />} loading={busy} disabled={disabled}>
+            {customAsset ? t('brandingPage.assetHoverUpdate') : t('brandingPage.assetHoverUpload')}
           </Button>
         </BrandingAssetCropUpload>
       </div>

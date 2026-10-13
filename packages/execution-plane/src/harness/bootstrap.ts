@@ -1,3 +1,5 @@
+import { awaitScheduling, type FairScheduler } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 /**
  * Unified entry bootstrap (handoff B01; §27 R02/R05).
  *
@@ -56,6 +58,7 @@ export type HarnessRole = 'api' | 'worker' | 'cli' | 'acp';
 
 /** Inputs to the one canonical target assembly. */
 export interface ExecutionAssemblyInput {
+  readonly scheduler?: FairScheduler;
   readonly modelClient: ModelClient;
   /** Native agent-tools target (API mounts it as its own Cordis plugin row). */
   readonly nativeAgentTools?: ExecutionTarget;
@@ -116,7 +119,62 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
       throw new Error(`Published execution target ${target.id} is not a distinct trusted target`);
     targets.push(target);
   }
-  return targets;
+  if (!input.scheduler) return targets;
+  const scheduler = input.scheduler;
+  return targets.map(
+    (target) =>
+      new Proxy(target, {
+        get(owner, property) {
+          if (property !== 'execute') {
+            const value = Reflect.get(owner, property, owner);
+            return typeof value === 'function' ? value.bind(owner) : value;
+          }
+          return async (...[command, runtime]: Parameters<ExecutionTarget['execute']>) => {
+            // Models have provider admission; workflow.task is an orchestrator waiting
+            // for children and must not occupy their physical execution slots.
+            if (
+              command.capabilityId === 'model.generate' ||
+              command.capabilityId === 'workflow.task'
+            )
+              return owner.execute(command, runtime);
+            let release: (() => Promise<void>) | undefined;
+            try {
+              release = await awaitScheduling(
+                scheduler,
+                {
+                  id: newEntityId(),
+                  requestId: command.attemptId,
+                  resource: 'tool-dispatch',
+                  actor: String(
+                    (
+                      command.input['invocation'] as
+                        { principal?: { subjectId?: string } } | undefined
+                    )?.principal?.subjectId ?? command.authorization.subject
+                  ),
+                  limit: 32,
+                  actorLimit: 4
+                },
+                runtime?.signal
+              );
+            } catch {
+              return {
+                attemptId: command.attemptId,
+                leaseGeneration: command.leaseGeneration,
+                outcome: 'failed',
+                error: {
+                  code: 'resource_dispatch_capacity_exceeded',
+                  message: 'Tool dispatch capacity unavailable'
+                }
+              };
+            }
+            const receipt = await owner.execute(command, runtime);
+            // Unknown external work retains capacity, including thrown transports.
+            if (receipt.outcome !== 'external-unknown') await release();
+            return receipt;
+          };
+        }
+      })
+  );
 }
 
 /** What one entry mounts onto its host generation. */
@@ -787,6 +845,16 @@ export class HarnessBootstrap {
       if (reports.every((report) => report.released)) await this.host.close();
       return reports;
     })();
-    return this.closePromise;
+    const pending = this.closePromise;
+    void pending.then(
+      (reports) => {
+        if (reports.some((report) => !report.released) && this.closePromise === pending)
+          this.closePromise = undefined;
+      },
+      () => {
+        if (this.closePromise === pending) this.closePromise = undefined;
+      }
+    );
+    return pending;
   }
 }

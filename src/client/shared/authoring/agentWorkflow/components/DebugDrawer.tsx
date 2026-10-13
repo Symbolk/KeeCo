@@ -1,4 +1,5 @@
-import { App, Button, Drawer, Grid, Typography } from 'antd';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { App, Button, Drawer, Typography } from '@keeco/components/basic';
 import { Bot, Trash2, UserRound, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -18,13 +19,13 @@ import {
   type WorkflowDebugExecutionAdmission,
   type WorkflowDebugRuntimeRevision,
   type WorkflowExecutionStatus
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import type {
   NamedSchema,
   ScalarValue,
   ValueSchema,
   WorkflowNodeSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import {
   useCancelRuntimeExecution,
   useCompileWorkflowDebugRuntimeRevision,
@@ -32,8 +33,8 @@ import {
   useRuntimeExecutionObservation,
   useRuntimeExecutionResult,
   useTriggerWorkflowDebugRuntimeExecution
-} from '@tlaic/shared/hooks';
-import { AgentInputComposer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { AgentInputComposer } from '@keeco/components/advanced';
 import {
   buildWorkflowRuntimeSnapshot,
   type WorkflowRuntimeSnapshot
@@ -116,7 +117,7 @@ function DebugSurface({
 }: {
   presentation: NonNullable<DebugDrawerProps['presentation']>;
   open: boolean;
-  drawerSize: string;
+  drawerSize: 'standard';
   toolbar?: ReactNode;
   footer: ReactNode;
   onClose: () => void;
@@ -149,7 +150,7 @@ function DebugSurface({
     <Drawer
       open={open}
       onClose={onClose}
-      size={drawerSize}
+      overlaySize={drawerSize}
       title="调试对话"
       extra={toolbar}
       className="agent-workbench-debug-drawer"
@@ -174,7 +175,7 @@ export function DebugDrawer({
   onRuntimeSnapshotChange
 }: DebugDrawerProps) {
   const { message } = App.useApp();
-  const screens = Grid.useBreakpoint();
+
   const sessionWorkflowIdRef = useRef(workflowId);
   const launchInFlightRef = useRef(false);
   const pendingConversationTurnRef = useRef<string | undefined>(undefined);
@@ -546,14 +547,14 @@ export function DebugDrawer({
         {runtimeExecution?.sessionId ? (
           <Link to={`/session/${encodeURIComponent(runtimeExecution.sessionId)}`}>查看会话</Link>
         ) : null}
-        <Button
+        <ConfirmActionButton
           type="text"
           size="small"
           icon={<Trash2 size={15} aria-hidden />}
           aria-label="清空调试对话"
           title="清空"
           disabled={executionActive}
-          onClick={clearConversation}
+          onConfirm={clearConversation}
         />
       </>
     ) : null;
@@ -600,7 +601,7 @@ export function DebugDrawer({
       presentation={presentation}
       open={open}
       onClose={onClose}
-      drawerSize={screens.lg ? '46vw' : screens.md ? '66vw' : '100vw'}
+      drawerSize="standard"
       toolbar={toolbar}
       footer={footer}
     >

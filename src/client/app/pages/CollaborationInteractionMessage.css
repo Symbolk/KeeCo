@@ -146,9 +146,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--app-primary);
 }
 
 .collaboration-interaction-review pre {

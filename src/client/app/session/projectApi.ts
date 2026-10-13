@@ -1,12 +1,13 @@
 import type {
   ProjectCatalogView,
   ProjectFileEntry,
+  ProjectFileView,
   ProjectFileRead,
   ProjectMaterialView,
   ProjectView,
   ProjectWorkspaceStateView
 } from '@keeco/contracts';
-import { apiGet, apiCommand } from '@tlaic/shared/api';
+import { apiGet, apiCommand } from '@keeco/shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
 export const listProjects = () => apiGet<ProjectCatalogView>('/api/v1/projects');
 export const getProject = (id: string) =>
@@ -83,6 +84,17 @@ export const readProjectFile = (id: string, path: string, offset = 0, expectedVe
   apiGet<ProjectFileRead>('/api/v1/projects/' + encodeURIComponent(id) + '/files/entry', {
     query: { path, offset, expectedVersion: expectedVersion }
   });
+export const writeProjectFile = (
+  id: string,
+  path: string,
+  content: string,
+  expectedVersion: number
+) =>
+  apiCommand<{ file: ProjectFileView }>(`/api/v1/projects/${encodeURIComponent(id)}/files/write`, {
+    path,
+    content,
+    expectedVersion
+  });
 /** Execution workspace panel: recorded state, live diff, history readback. */
 export type ProjectWorkspaceStatus = {
   branch: string | null;
@@ -95,10 +107,10 @@ export const getProjectWorkspace = (id: string) =>
   apiGet<{ state: ProjectWorkspaceStateView | null; status: ProjectWorkspaceStatus }>(
     '/api/v1/projects/' + encodeURIComponent(id) + '/workspace'
   );
-export const getProjectWorkspaceDiff = (id: string, path?: string) =>
+export const getProjectWorkspaceDiff = (id: string, path?: string, staged = false) =>
   apiGet<{ exitCode: number | null; patch: string; truncated: boolean; totalBytes: number }>(
     '/api/v1/projects/' + encodeURIComponent(id) + '/workspace/diff',
-    { query: { path: path || undefined } }
+    { query: { path: path || undefined, staged } }
   );
 export const getProjectWorkspaceLog = (id: string, limit = 20) =>
   apiGet<{ exitCode: number | null; entries: string[] }>(

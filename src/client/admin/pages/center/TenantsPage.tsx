@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Checkbox,
+  CopyableText,
   Drawer,
   Form,
   Grid,
@@ -11,11 +12,13 @@ import {
   InputNumber,
   Modal,
   Progress,
+  QueryState,
   Space,
+  StatusTag,
   Tag,
   Typography
-} from 'antd';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import {
   Activity,
   ArrowRight,
@@ -33,10 +36,17 @@ import {
 import { useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { tenantRoute } from '../../routing';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
-import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
-import { ModalFormSection } from '../../components/ModalFormLayout';
+import {
+  ComparisonSummary,
+  DataProTable,
+  ProPageContainer,
+  UsageInsightBoard,
+  type UsageCallVolumePeriod,
+  type UsageInsightMetric,
+  type UsageInsightSummary
+} from '@keeco/components/advanced';
+import { TableActionGroup, useRemoteTableState } from '@keeco/components';
+import { ModalFormSection } from '@keeco/components/advanced/ModalFormLayout';
 import { buildAuditActivitySummary } from '../shared/auditDisplay';
 import {
   type AuditEntry,
@@ -46,9 +56,9 @@ import {
   type UpdateTenantQuotaRequest,
   type UsageBreakdown,
   type UsageTrendPoint
-} from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
-import { formatCostByCurrency, formatFullDateTime, formatTokens } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
+import { formatCostByCurrency, formatFullDateTime, formatTokens } from '@keeco/shared/domain';
 import {
   useCenterAudit,
   useCenterTenantQuota,
@@ -60,18 +70,7 @@ import {
   useTenantsTable,
   useUpdateCenterTenantQuota,
   useUpdateTenant
-} from '@tlaic/shared/hooks';
-import {
-  CopyableText,
-  QueryState,
-  StatusTag,
-  UsageInsightBoard,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth,
-  type UsageCallVolumePeriod,
-  type UsageInsightMetric,
-  type UsageInsightSummary
-} from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
 import {
   PLATFORM_TENANT_ANALYSIS_SECTIONS,
   normalizeUsageInsightTrend,
@@ -133,8 +132,7 @@ function currentMonth(): string {
 
 export default function TenantsPage() {
   const screens = Grid.useBreakpoint();
-  const compactModalWidth = useResponsiveModalWidth('42vw');
-  const quotaModalWidth = useResponsiveModalWidth('68vw');
+
   const { message } = App.useApp();
   const navigate = useNavigate();
   const canViewAudit = useCan('platform.audit.view');
@@ -655,7 +653,7 @@ export default function TenantsPage() {
       <Modal
         title="新增租户"
         open={createOpen}
-        width={compactModalWidth}
+        overlaySize="standard"
         onCancel={() => setCreateOpen(false)}
         onOk={handleCreate}
         confirmLoading={createTenant.isPending}
@@ -679,7 +677,7 @@ export default function TenantsPage() {
       <Modal
         title="编辑租户名称"
         open={Boolean(editTenant)}
-        width={compactModalWidth}
+        overlaySize="standard"
         onCancel={() => setEditTenant(null)}
         onOk={submitEdit}
         confirmLoading={updateTenant.isPending}
@@ -700,7 +698,7 @@ export default function TenantsPage() {
       <Modal
         title={`调整配额${quotaTenant ? `：${quotaTenant.name}` : ''}`}
         open={Boolean(quotaTenant)}
-        width={quotaModalWidth}
+        overlaySize="wide"
         className="admin-form-modal"
         onCancel={() => setQuotaTenant(null)}
         onOk={submitQuota}
@@ -720,64 +718,60 @@ export default function TenantsPage() {
             <Form form={quotaForm} layout="vertical">
               <QuotaDeltaPreview current={quotaQuery.data} next={watchedQuotaValues} />
               <ModalFormSection title="容量边界">
-                <div className="tenant-quota-form-grid">
-                  <Form.Item
-                    label="成员上限"
-                    name="maxUsers"
-                    rules={[{ required: true, message: '请输入成员上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item
-                    label="实例上限"
-                    name="maxInstances"
-                    rules={[{ required: true, message: '请输入实例上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item
-                    label="运行实例上限"
-                    name="maxRunningInstances"
-                    rules={[{ required: true, message: '请输入运行实例上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                </div>
+                <Form.Item
+                  label="成员上限"
+                  name="maxUsers"
+                  rules={[{ required: true, message: '请输入成员上限' }]}
+                >
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item
+                  label="实例上限"
+                  name="maxInstances"
+                  rules={[{ required: true, message: '请输入实例上限' }]}
+                >
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item
+                  label="运行实例上限"
+                  name="maxRunningInstances"
+                  rules={[{ required: true, message: '请输入运行实例上限' }]}
+                >
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
               </ModalFormSection>
               <ModalFormSection title="结算周期与预算">
-                <div className="tenant-quota-form-grid">
-                  <Form.Item
-                    label="每月结算日"
-                    name="billingCycleDay"
-                    extra="这是周期起始日；例如 6 日对应 08-06 至 09-05。短月不存在该日期时以月末为边界。"
-                    rules={[
-                      { required: true, message: '请输入每月结算日' },
-                      { type: 'number', min: 1, max: 31, message: '结算日需为 1–31' }
-                    ]}
-                  >
-                    <InputNumber
-                      min={1}
-                      max={31}
-                      precision={0}
-                      suffix="日"
-                      style={{ width: '100%' }}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    label="Token 上限"
-                    name="monthlyTokenLimit"
-                    rules={[{ required: true, message: '请输入 Token 上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item
-                    label="费用上限（分）"
-                    name="monthlyCostLimitCents"
-                    rules={[{ required: true, message: '请输入费用上限' }]}
-                  >
-                    <InputNumber min={0} precision={0} style={{ width: '100%' }} />
-                  </Form.Item>
-                </div>
+                <Form.Item
+                  label="每月结算日"
+                  name="billingCycleDay"
+                  extra="这是周期起始日；例如 6 日对应 08-06 至 09-05。短月不存在该日期时以月末为边界。"
+                  rules={[
+                    { required: true, message: '请输入每月结算日' },
+                    { type: 'number', min: 1, max: 31, message: '结算日需为 1–31' }
+                  ]}
+                >
+                  <InputNumber
+                    min={1}
+                    max={31}
+                    precision={0}
+                    suffix="日"
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
+                <Form.Item
+                  label="Token 上限"
+                  name="monthlyTokenLimit"
+                  rules={[{ required: true, message: '请输入 Token 上限' }]}
+                >
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item
+                  label="费用上限（分）"
+                  name="monthlyCostLimitCents"
+                  rules={[{ required: true, message: '请输入费用上限' }]}
+                >
+                  <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
               </ModalFormSection>
               <ModalFormSection title="审计确认">
                 <Form.Item
@@ -894,20 +888,17 @@ function QuotaDeltaPreview({
   ];
 
   return (
-    <div className="tenant-quota-delta">
-      <div className="tenant-quota-delta-header">
-        <span>配置项</span>
-        <span>当前配额</span>
-        <span>新配额</span>
-        <span>变更幅度</span>
-      </div>
-      {rows.map((row) => {
+    <ComparisonSummary
+      label="配额变更对比"
+      headings={['配置项', '当前配额', '新配额', '变更幅度']}
+      rows={rows.map((row) => {
         const nextValue = typeof row.next === 'number' ? row.next : row.current;
-        return (
-          <div key={row.key} className="tenant-quota-delta-row">
-            <span>{row.label}</span>
-            <span>{row.format(row.current)}</span>
-            <span>{row.format(nextValue)}</span>
+        return {
+          key: row.key,
+          label: row.label,
+          current: row.format(row.current),
+          next: row.format(nextValue),
+          change: (
             <Tag
               color={
                 nextValue === row.current ? 'default' : nextValue > row.current ? 'green' : 'orange'
@@ -919,10 +910,10 @@ function QuotaDeltaPreview({
                   : '已调整'
                 : quotaChangeLabel(row.current, nextValue)}
             </Tag>
-          </div>
-        );
+          )
+        };
       })}
-    </div>
+    />
   );
 }
 
@@ -1131,9 +1122,8 @@ function TenantGovernanceDrawer({
   onEdit: (tenant: TenantDTO) => void;
   onQuota: (tenant: TenantDTO) => void;
 }) {
-  const drawerWidth = useResponsiveDrawerWidth('44vw');
   return (
-    <Drawer size={drawerWidth} title="租户详情" open={Boolean(tenant)} onClose={onClose}>
+    <Drawer overlaySize="standard" title="租户详情" open={Boolean(tenant)} onClose={onClose}>
       {tenant && governance ? (
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <section className="tenant-drawer-identity">

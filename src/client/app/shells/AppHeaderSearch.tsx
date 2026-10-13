@@ -1,5 +1,3 @@
-import { Input } from 'antd';
-import { Search } from 'lucide-react';
 import {
   createContext,
   useCallback,
@@ -11,7 +9,7 @@ import {
   type ReactNode,
   type RefCallback
 } from 'react';
-import { useEditableInputValue } from '../../shared/ui/useEditableInputValue';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import './AppHeaderSearch.css';
 
 const HEADER_SEARCH_MIN_ROOM_PX = 280;
@@ -70,7 +68,6 @@ export function AppHeaderSearchSlot() {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const hasConfig = Boolean(config);
-  const searchInput = useEditableInputValue(config?.value ?? '', (next) => config?.onChange(next));
 
   useEffect(() => {
     if (elevated && hasConfig) {
@@ -96,17 +93,14 @@ export function AppHeaderSearchSlot() {
         visible ? ' app-header-search-slot-visible' : ''
       }`}
     >
-      <Input
+      <UnifiedSearchInput
         className="app-header-search"
-        allowClear
-        value={searchInput.value}
+        value={config.value}
         placeholder={config.placeholder}
-        prefix={<Search size={15} strokeWidth={2} aria-hidden />}
         aria-label={config.ariaLabel}
-        onChange={searchInput.onChange}
-        onCompositionStart={searchInput.onCompositionStart}
-        onCompositionEnd={searchInput.onCompositionEnd}
-        onPressEnter={(event) => config.onChange(event.currentTarget.value)}
+        onChange={config.onChange}
+        onSearch={config.onChange}
+        showSearchButton={false}
       />
     </div>
   );

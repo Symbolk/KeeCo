@@ -1,0 +1,10 @@
+/* Component-owned appearance for the app/session/SessionCreationCards.css host. Page CSS contains layout only. */
+
+.sess-creation-actions button,
+.sess-creation-use {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+}

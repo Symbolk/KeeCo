@@ -1,3 +1,4 @@
+import type { EvaluationPlan, EvaluationEvidence } from '@keeco/evaluation';
 import type { AuthoringRequirements } from '@keeco/authoring-guidance';
 import type { z } from 'zod';
 import type { OptimizationPin } from '@keeco/optimization-runtime';
@@ -53,6 +54,7 @@ export type CreatorState =
   | 'draft'
   | 'testing'
   | 'test_failed'
+  | 'test_interrupted'
   | 'tested'
   | 'awaiting_confirmation'
   | 'publishing'
@@ -111,6 +113,8 @@ export interface CreatorCandidate {
 }
 
 export interface CreatorExample {
+  /** Boundary examples do not replace the normal delivery path. */
+  kind?: 'normal' | 'boundary' | undefined;
   input: string;
   expectation: string;
 }
@@ -122,7 +126,23 @@ export interface CreatorTestEvidence {
   /** Real runtime/model execution reference. A validator result is insufficient. */
   executionId: string;
   passed: boolean;
-  results: { input: string; output: string; passed: boolean; detail: string }[];
+  results: {
+    input: string;
+    output: string;
+    passed: boolean;
+    detail: string;
+    /** Host receipts, including failed attempts; never supplied by the model. */
+    toolEvidence?: Record<string, unknown>[];
+  }[];
+}
+
+/** Host execution progress, never publication evidence. */
+export interface CreatorTestProgress {
+  exampleIndex: number;
+  total: number;
+  completed: number;
+  phase: 'executing' | 'evaluating' | 'completed';
+  detail?: string;
 }
 
 export interface CreatorPublication {
@@ -147,6 +167,15 @@ export interface CreatorArtifact {
   dependencyDigest?: string;
   candidate?: CreatorCandidate;
   evidence?: CreatorTestEvidence;
+  benchmark?: {
+    progress?: import('@keeco/contracts').EvaluationProgressView;
+    plan: EvaluationPlan;
+    noSkill?: EvaluationEvidence;
+    noSkillFinal?: EvaluationEvidence;
+    development?: EvaluationEvidence;
+    final?: EvaluationEvidence;
+  };
+  testProgress?: CreatorTestProgress & { startedAt: string; updatedAt: string };
   publication?: CreatorPublication;
 }
 
@@ -293,6 +322,7 @@ export interface CreatorDomain {
     dependencies: CreatorArtifact[];
     operationKey: string;
     signal?: AbortSignal;
+    onProgress?: (progress: CreatorTestProgress) => Promise<void>;
     /** Host-only bounded lane for a single automatic repair retest. */
     automaticRepair?: boolean;
     authorizeRepair?: () => Promise<void>;

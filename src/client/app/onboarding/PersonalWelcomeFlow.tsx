@@ -1,5 +1,7 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState, type CSSProperties } from 'react';
-import { Alert, Button, Modal, theme } from 'antd';
+import { Alert, Button, Modal, theme } from '@keeco/components/basic';
 import { ArrowRight, CheckCircle2, LockKeyhole } from 'lucide-react';
 import logo from '../../shared/assets/logo-mark.png';
 import { ModelSetupWizard } from './ModelConnectionForm';
@@ -103,23 +105,23 @@ export function PersonalWelcomeFlow({
                   onConnected={() => setConnected(true)}
                 />
               )}
-              <details className="personal-welcome-help">
-                <summary>还没有 API Key？</summary>
+              <Disclosure className="personal-welcome-help">
+                <Disclosure.Summary>还没有 API Key？</Disclosure.Summary>
                 <p>
                   API Key
                   是模型服务商提供的访问密钥，可以在所选服务商的控制台创建。暂时没有也可以先看看工作台，以后从「个人中心
                   → 模型接入」继续配置。
                 </p>
-              </details>
+              </Disclosure>
             </>
           )}
         </main>
         {!ready && (
           <footer className="personal-welcome-footer">
             <span>设置可以稍后完成。</span>
-            <button type="button" disabled={busy} onClick={onDismiss}>
+            <ControlButton htmlType="button" disabled={busy} onClick={onDismiss}>
               先看看工作台 <ArrowRight size={14} aria-hidden />
-            </button>
+            </ControlButton>
           </footer>
         )}
       </div>
@@ -133,8 +135,8 @@ export function PersonalWelcomeFlow({
       closable={false}
       keyboard={false}
       mask={{ closable: false }}
-      width={740}
-      style={{ top: 24 }}
+      overlaySize="standard"
+
       className="personal-welcome-dialog"
     >
       {content}

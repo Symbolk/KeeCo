@@ -1,0 +1,13 @@
+
+> @keeco/client@0.1.0 test
+> vitest run --environment jsdom app/session/SessionComposerAdapter.test.tsx -t appends an intent summary
+
+
+ RUN  v4.1.9 /Users/zhpeng/workspace/projects/code/company/KeeCo/src/client
+
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 36 skipped (39)
+   Start at  00:11:42
+   Duration  1.32s (transform 363ms, setup 105ms, import 840ms, tests 90ms, environment 229ms)
+

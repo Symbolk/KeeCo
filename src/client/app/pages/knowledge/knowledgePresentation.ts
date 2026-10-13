@@ -4,7 +4,7 @@ import type {
   KnowledgeDocumentStatus,
   KnowledgeScope,
   KnowledgeVisibility
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 export const knowledgeKindLabels: Record<KnowledgeBaseKind, string> = {
   vector: '向量',

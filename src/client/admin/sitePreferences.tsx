@@ -8,7 +8,7 @@ import {
   type ResolvedThemeMode,
   type ThemeMode,
   type ThemePackageId
-} from '@tlaic/shared/theme';
+} from '@keeco/shared/theme';
 
 export interface AdminSitePreferences {
   themeMode: ThemeMode;

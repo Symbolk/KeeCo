@@ -9,12 +9,12 @@ import CenterLandingPage from './pages/center/CenterLandingPage';
 import { enterpriseCapabilities } from './pages/EnterpriseCapabilityPendingPage';
 
 const auth = vi.hoisted(() => ({ permissions: [] as string[] }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { roles: auth.permissions } }),
   hasPermission: (roles: string[], permission: string) => roles.includes(permission),
   ExternalRedirect: () => null
 }));
-vi.mock('@tlaic/shared/auth/core', () => ({
+vi.mock('@keeco/shared/auth/core', () => ({
   RequirePermission: ({ children, perm }: { children: React.ReactNode; perm: string }) =>
     auth.permissions.includes(perm) ? children : <div>无权访问</div>,
   RequireAnyPermission: ({ children, perms }: { children: React.ReactNode; perms: string[] }) =>

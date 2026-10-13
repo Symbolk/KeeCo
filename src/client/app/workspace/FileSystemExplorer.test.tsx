@@ -56,15 +56,24 @@ describe('shared filesystem interactions', () => {
     fireEvent.keyDown(screen.getByLabelText('文件文件区域'), { key: 'a', metaKey: true });
     fireEvent.keyDown(screen.getByLabelText('文件文件区域'), { key: 'Delete' });
     expect(operate).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: '删 除' }));
+    fireEvent.click(await screen.findByRole('button', { name: /删\s*除/ }));
     await waitFor(() => expect(operate).toHaveBeenCalledTimes(2));
     expect(operate.mock.calls[0]![0]).toMatchObject({ action: 'delete', item: items[0] });
   });
-  it('disables writes for a read-only catalog', async () => {
+  it('omits unsupported writes for a read-only catalog', async () => {
     render(<FileSystemExplorer label="产物" items={items} onOpen={vi.fn()} />);
     fireEvent.contextMenu(screen.getByLabelText('产物文件区域'));
-    expect(
-      (await screen.findByRole('menuitem', { name: '新建文件夹' })).getAttribute('aria-disabled')
-    ).toBe('true');
+    await screen.findByRole('menuitem', { name: '打开' });
+    expect(screen.queryByRole('menuitem', { name: '新建文件夹' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '删除' })).toBeNull();
+  });
+  it('omits the repeated root heading and count in a workspace while keeping folder navigation', () => {
+    const props = { compact: true, label: '我的文件', items, onOpen: vi.fn(), onNavigate: vi.fn() };
+    const view = render(<FileSystemExplorer {...props} />);
+    expect(screen.queryByRole('navigation', { name: '文件夹路径' })).toBeNull();
+    expect(screen.queryByText('2 个项目')).toBeNull();
+    view.rerender(<FileSystemExplorer {...props} path={[{ id: 'folder', name: '项目' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: '我的文件' }));
+    expect(props.onNavigate).toHaveBeenCalledWith('');
   });
 });

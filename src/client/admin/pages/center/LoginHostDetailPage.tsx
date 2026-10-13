@@ -1,3 +1,5 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
@@ -12,8 +14,13 @@ import {
   Tag,
   Typography,
   type FormInstance
-} from 'antd';
-import { FooterToolbar, ProForm, ProFormSwitch, ProFormText } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
+import {
+  FooterToolbar,
+  ProForm,
+  ProFormSwitch,
+  ProFormText
+} from '@keeco/components/advanced/ProControls';
 import { Brush, Save } from 'lucide-react';
 import {
   forwardRef,
@@ -25,22 +32,22 @@ import {
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ApiError, loginHostsApi } from '@tlaic/shared/api';
-import type { HostOAuthProvider, LoginHost } from '@tlaic/shared/api';
+import { ApiError, loginHostsApi } from '@keeco/shared/api';
+import type { HostOAuthProvider, LoginHost } from '@keeco/shared/api';
 import {
   useLoginHost,
   useLoginHostOAuth,
   useUpdateLoginHost,
   useUpdateLoginHostOAuth
-} from '@tlaic/shared/hooks';
-import { QueryState } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetail,
   DataProDetailHeader,
   DataProSection
-} from '../../components/DataProDetail';
+} from '@keeco/components/advanced/DataProDetail';
 import { buildFeishuEventCallbackUrl, isHostOAuthCallbackUrl } from './hostOAuth';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';
 import {
@@ -172,15 +179,14 @@ export default function LoginHostDetailPage() {
       <Link to={`/center/branding?hostId=${encodeURIComponent(hostId)}`}>
         <Button icon={<Brush size={16} />}>{t('loginHostDetailPage.openBranding')}</Button>
       </Link>
-      <Button
-        type="primary"
+      <SaveButton
         icon={<Save size={16} />}
         loading={savingAll || update.isPending}
         disabled={!hasPendingChanges || query.isLoading}
         onClick={() => void saveAll()}
       >
         {t('loginHostDetailPage.save')}
-      </Button>
+      </SaveButton>
     </Space>
   );
 
@@ -559,7 +565,7 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
 
   const copyEventCallback = async () => {
     try {
-      await navigator.clipboard.writeText(eventCallbackUrl);
+      if (!(await copyTextToClipboard(eventCallbackUrl))) throw new Error('复制失败');
       message.success(t('loginHostDetailPage.channelCallbackCopied'));
     } catch {
       message.error(t('loginHostDetailPage.channelCallbackCopyFailed'));
@@ -583,7 +589,7 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
 
   const copyBotLink = async () => {
     try {
-      await navigator.clipboard.writeText(botLink);
+      if (!(await copyTextToClipboard(botLink))) throw new Error('复制失败');
       message.success(t('loginHostDetailPage.botShareLinkCopied'));
     } catch {
       message.error(t('loginHostDetailPage.channelCallbackCopyFailed'));

@@ -2,19 +2,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { InstalledPluginPackage } from '@tlaic/shared/api';
+import type { InstalledPluginPackage } from '@keeco/shared/api';
 import { CordisInstallationControls, CordisPackageImport } from './CordisInstallationControls';
 
 const command = vi.hoisted(() => vi.fn());
 const get = vi.hoisted(() => vi.fn());
 const configurationGet = vi.hoisted(() => vi.fn());
-vi.mock('@tlaic/shared/pluginMarket', () => ({ PluginConfigurationForm: () => null }));
-vi.mock('@tlaic/shared/api', async (original) => ({
-  ...(await original<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/pluginMarket', () => ({ PluginConfigurationForm: () => null }));
+vi.mock('@keeco/shared/api', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api')>()),
   pluginConfigurationsApi: { get: configurationGet }
 }));
-vi.mock('@tlaic/shared/api/client', async (original) => ({
-  ...(await original<typeof import('@tlaic/shared/api/client')>()),
+vi.mock('@keeco/shared/api/client', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api/client')>()),
   apiGet: get,
   apiCommand: command
 }));
@@ -73,7 +73,7 @@ describe('Cordis installation controls', () => {
     fireEvent.mouseDown(screen.getByLabelText('插件版本'));
     fireEvent.click(await screen.findByText('回滚到 1.0.0'));
     fireEvent.click(screen.getByRole('button', { name: '切换版本' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^(OK|确\s*定)$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(OK|确\s*[定认])$/ }));
     await waitFor(() =>
       expect(command).toHaveBeenCalledWith(
         '/api/v1/plugin-market/native/version',

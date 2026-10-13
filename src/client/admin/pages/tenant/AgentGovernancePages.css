@@ -1,3 +1,4 @@
+
 /* Agent 中心治理页与智能体列表身份单元（Epic-6.3 / docs-admin aligned）
    仅保留当前页面实际使用的类；颜色一律取自 Ant Design token，不写一次性十六进制。 */
 
@@ -17,27 +18,7 @@
   grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
   gap: 14px;
-  padding: 18px 8px;
-  color: var(--ant-color-text);
-  font: inherit;
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--ant-color-border-secondary);
-}
-
-.agent-access-card:last-child {
-  border-bottom: 0;
-}
-
-.agent-access-card:hover {
-  background: var(--ant-color-fill-quaternary);
-}
-
-.agent-access-card:focus-visible {
-  outline: 2px solid var(--ant-color-primary-border);
-  outline-offset: -2px;
 }
 
 .agent-access-card-icon {
@@ -81,10 +62,4 @@
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.agent-table-name-main > .ant-typography {
-  max-width: 100%;
-  margin: 0;
-  font-size: 12px;
 }

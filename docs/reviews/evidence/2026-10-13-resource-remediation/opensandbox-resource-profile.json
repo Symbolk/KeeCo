@@ -1,0 +1,12 @@
+[
+  {
+    "verified": true,
+    "scenario": "debug-snapshot/session/model/opensandbox-docker/files/denied-egress/settlement",
+    "modelRequests": 5
+  },
+  {
+    "cleaned": true,
+    "schema": "agent_studio_browser_55b6357c527aa3a4",
+    "modelRequests": 5
+  }
+]

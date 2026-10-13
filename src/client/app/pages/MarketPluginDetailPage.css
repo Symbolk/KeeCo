@@ -1,3 +1,4 @@
+
 .market-plugin-detail {
   --plugin-accent: var(--app-primary, #7c3aed);
   min-width: 0;
@@ -10,10 +11,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-.market-plugin-hero-actions .ant-btn {
-  box-shadow: none;
 }
 
 .market-plugin-tab-label {

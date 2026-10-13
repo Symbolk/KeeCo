@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { personalCompanionApi } from './personalCompanionApi';
 import './personalCompanion.css';
@@ -41,9 +42,9 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
     <section className="personal-companion-panel" aria-label="交心">
       <p role="alert">
         {error}{' '}
-        <button className="sess-text-button" onClick={() => setReload((value) => value + 1)}>
+        <ControlButton className="sess-text-button" onClick={() => setReload((value) => value + 1)}>
           重试
-        </button>
+        </ControlButton>
       </p>
     </section>
   );

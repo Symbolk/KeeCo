@@ -350,7 +350,7 @@ export function resolveSpecifier(specifier, fromFile, root, workspaceByPackage, 
   }
   if (specifier.startsWith('node:')) return { type: 'builtin', name: specifier.slice(5) };
   // tsconfig paths aliases apply before package resolution (e.g. the client's
-  // @tlaic/shared/* → src/client/shared/* mapping).
+  // @keeco/shared/* → src/client/shared/* mapping).
   const aliased = aliasResolve(specifier, fromFile, aliasConfigs);
   if (aliased) return { type: 'file', target: aliased, alias: true };
   const top = topLevelName(specifier);

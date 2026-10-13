@@ -203,8 +203,11 @@ export type {
   EmbeddingResponse
 } from '@keeco/agent-protocol';
 export {
+  DEFAULT_GATEWAY_MAX_BODY_BYTES,
   GatewaySecurityPolicyService,
   gatewaySecurityPolicySchema,
   securityPolicyRefusal
 } from './security-policy.js';
 export type { GatewaySecurityPolicy } from './security-policy.js';
+
+export { resolveDefaultModelIdentifier } from './default-model.js';

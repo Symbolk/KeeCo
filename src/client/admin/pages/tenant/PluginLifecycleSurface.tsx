@@ -1,4 +1,5 @@
 import { CordisInstallationControls, CordisPackageImport } from './CordisInstallationControls';
+import { PluginOnlineConfiguration } from '@keeco/shared/pluginMarket/PluginOnlineConfiguration';
 import {
   Alert,
   App as AntApp,
@@ -6,13 +7,13 @@ import {
   Drawer,
   Empty,
   Form,
-  Select,
   Popconfirm,
+  Select,
   Space,
   Spin,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { PlugZap, Power, PowerOff, RefreshCw, Settings, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -21,7 +22,7 @@ import {
   pluginMarketApi,
   type InstalledPluginPackage,
   type PluginConfigurationTarget
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useActivatePluginPackage,
   useDeletePluginConfiguration,
@@ -32,16 +33,15 @@ import {
   useRevokePluginActivation,
   useSavePluginConfiguration,
   useValidatePluginConfiguration
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   CommunityProductCard,
   installedPackageToDisplay,
-  remoteDeploymentToDisplay,
   PluginConfigurationForm,
-  PluginIdentity,
-  PluginStatus
-} from '@tlaic/shared/pluginMarket';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+  PluginProductDetail,
+  PluginStatus,
+  remoteDeploymentToDisplay
+} from '@keeco/shared/pluginMarket';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -56,6 +56,10 @@ export interface PluginLifecycleSurfaceProps {
 export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps) {
   const { message } = AntApp.useApp();
   const [form] = Form.useForm<InstallFormValues>();
+  const [installOpen, setInstallOpen] = useState(false);
+  const [selectedInstallation, setSelectedInstallation] = useState('');
+  const [selectedRemote, setSelectedRemote] = useState('');
+
   const packages = useInstalledPluginPackages(tenantId);
   const installable = useQuery({
     queryKey: ['installable-plugins', tenantId],
@@ -135,73 +139,83 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
           <Title id="installed-plugins-title" level={3}>
             已安装插件
           </Title>
-          <Paragraph type="secondary">
-            查看团队的 插件装配。执行工具还需智能体发布和授权。
-          </Paragraph>
+          <Paragraph type="secondary">查看已安装插件，进入详情配置和管理。</Paragraph>
         </div>
-        <Button
-          type="text"
-          icon={<RefreshCw size={15} />}
-          loading={packages.isFetching}
-          onClick={() => {
-            void packages.refetch();
-            void remotes.refetch();
-          }}
-        >
-          刷新
-        </Button>
+        <Space>
+          <Button type="primary" onClick={() => setInstallOpen(true)}>
+            添加插件
+          </Button>
+          <Button
+            type="text"
+            icon={<RefreshCw size={15} />}
+            loading={packages.isFetching}
+            onClick={() => {
+              void packages.refetch();
+              void remotes.refetch();
+            }}
+          >
+            刷新
+          </Button>
+        </Space>
       </div>
 
-      <section className="plugin-install-card" aria-label="添加插件">
-        {!tenantId ? (
-          <Alert type="warning" showIcon title="请先选择租户，再管理插件生命周期。" />
-        ) : null}
-        {installable.error ? (
-          <Alert
-            type="error"
-            title="插件目录暂时无法读取"
-            action={<Button onClick={() => void installable.refetch()}>重试</Button>}
-          />
-        ) : null}
-        <CordisPackageImport
-          onImported={() => {
-            void installable.refetch();
-            void packages.refetch();
-          }}
-        />
-        <Form form={form} layout="inline" onFinish={() => void onInstall()}>
-          <Form.Item
-            name="releaseHandle"
-            label="添加插件"
-            rules={[{ required: true, message: '请选择插件' }]}
-          >
-            <Select
-              showSearch
-              optionFilterProp="label"
-              placeholder="选择插件"
-              aria-label="选择插件"
-              loading={installable.isLoading}
-              options={installable.data?.data.map((item) => ({
-                value: item.releaseHandle,
-                label: item.name
-              }))}
-              style={{ minWidth: 260 }}
+      <Drawer
+        open={installOpen}
+        onClose={() => setInstallOpen(false)}
+        title="添加插件"
+        overlaySize="wide"
+      >
+        <section className="plugin-install-card" aria-label="添加插件">
+          {!tenantId ? (
+            <Alert type="warning" showIcon title="请先选择租户，再管理插件生命周期。" />
+          ) : null}
+          {installable.error ? (
+            <Alert
+              type="error"
+              title="插件目录暂时无法读取"
+              action={<Button onClick={() => void installable.refetch()}>重试</Button>}
             />
-          </Form.Item>
-          <Form.Item>
-            <Button
-              type="primary"
-              htmlType="submit"
-              icon={<PlugZap size={15} />}
-              loading={install.isPending}
-              disabled={!tenantId}
+          ) : null}
+          <CordisPackageImport
+            onImported={() => {
+              void installable.refetch();
+              void packages.refetch();
+            }}
+          />
+          <Form form={form} layout="inline" onFinish={() => void onInstall()}>
+            <Form.Item
+              name="releaseHandle"
+              label="添加插件"
+              rules={[{ required: true, message: '请选择插件' }]}
             >
-              安装到当前租户
-            </Button>
-          </Form.Item>
-        </Form>
-        <Text type="secondary">目录由平台维护，安装时使用当前登记的插件内容。</Text>
-      </section>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder="选择插件"
+                aria-label="选择插件"
+                loading={installable.isLoading}
+                options={installable.data?.data.map((item) => ({
+                  value: item.releaseHandle,
+                  label: item.name
+                }))}
+                style={{ minWidth: 260 }}
+              />
+            </Form.Item>
+            <Form.Item>
+              <Button
+                type="primary"
+                htmlType="submit"
+                icon={<PlugZap size={15} />}
+                loading={install.isPending}
+                disabled={!tenantId}
+              >
+                安装到当前租户
+              </Button>
+            </Form.Item>
+          </Form>
+          <Text type="secondary">目录由平台维护，安装时使用当前登记的插件内容。</Text>
+        </section>
+      </Drawer>
 
       {packages.error ? (
         <Alert
@@ -223,41 +237,54 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
         <div className="plugin-package-list" aria-label="远程绑定">
           {remotes.data?.items.map((item) => (
             <div className="plugin-package-list__item lk-plugin" key={item.operationHandle}>
-              <CommunityProductCard document={remoteDeploymentToDisplay(item)} />
-              <Space>
-                <Button
-                  size="small"
-                  onClick={() => {
-                    void pluginMarketApi.observeRemote(item.operationHandle).then(
-                      () => {
-                        message.success('已重新探测远程健康。');
-                        void remotes.refetch();
-                      },
-                      (error: unknown) =>
-                        message.error(error instanceof Error ? error.message : '探测失败')
-                    );
-                  }}
-                >
-                  探测健康
-                </Button>
-                <Popconfirm
-                  title="只撤销本地绑定，不会关闭对方服务"
-                  onConfirm={() => {
-                    void pluginMarketApi.uninstallRemote(item.operationHandle).then(
-                      () => {
-                        message.success('本地远程绑定已撤销。');
-                        void remotes.refetch();
-                      },
-                      (error: unknown) =>
-                        message.error(error instanceof Error ? error.message : '卸载失败')
-                    );
-                  }}
-                >
-                  <Button size="small" danger>
-                    卸载本地绑定
-                  </Button>
-                </Popconfirm>
-              </Space>
+              <CommunityProductCard
+                document={remoteDeploymentToDisplay(item)}
+                onOpen={() => setSelectedRemote(item.operationHandle)}
+              />
+              <Drawer
+                open={selectedRemote === item.operationHandle}
+                onClose={() => setSelectedRemote('')}
+                overlaySize="wide"
+                title="插件详情"
+                destroyOnHidden
+              >
+                <PluginProductDetail document={remoteDeploymentToDisplay(item)}>
+                  <Space>
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        void pluginMarketApi.observeRemote(item.operationHandle).then(
+                          () => {
+                            message.success('已重新探测远程健康。');
+                            void remotes.refetch();
+                          },
+                          (error: unknown) =>
+                            message.error(error instanceof Error ? error.message : '探测失败')
+                        );
+                      }}
+                    >
+                      探测健康
+                    </Button>
+                    <Popconfirm
+                      title="只撤销本地绑定，不会关闭对方服务"
+                      onConfirm={async () => {
+                        try {
+                          await pluginMarketApi.uninstallRemote(item.operationHandle);
+                          message.success('本地远程绑定已撤销。');
+                          await remotes.refetch();
+                        } catch (error) {
+                          message.error(error instanceof Error ? error.message : '卸载失败');
+                          throw error;
+                        }
+                      }}
+                    >
+                      <Button size="small" danger>
+                        卸载本地绑定
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                </PluginProductDetail>
+              </Drawer>
             </div>
           ))}
         </div>
@@ -270,37 +297,54 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
           ) : (
             packages.data?.map((plugin) => (
               <div className="plugin-package-list__item lk-plugin" key={plugin.installationHandle}>
-                <CommunityProductCard document={installedPackageToDisplay(plugin)} />
-                <InstalledPluginCard
-                  tenantId={tenantId}
-                  plugin={plugin}
-                  activating={
-                    activate.isPending &&
-                    activate.variables?.request.installationHandle === plugin.installationHandle
-                  }
-                  revoking={
-                    revoke.isPending &&
-                    revoke.variables?.leaseHandle === plugin.activation.leaseHandle
-                  }
-                  onActivate={() =>
-                    activate.mutate({
-                      request: {
-                        installationHandle: plugin.installationHandle
-                      },
-                      idempotencyKey: createClientIdempotencyKey('plugin-activate')
-                    })
-                  }
-                  onRevoke={() => {
-                    if (!plugin.activation.leaseHandle || !plugin.activation.recordDigest) return;
-                    revoke.mutate({
-                      leaseHandle: plugin.activation.leaseHandle,
-                      expectedRecordDigest: plugin.activation.recordDigest,
-                      reason: 'operator_requested'
-                    });
-                  }}
-                  retiring={retiring === plugin.installationHandle}
-                  onRetire={() => onRetire(plugin)}
+                <CommunityProductCard
+                  document={installedPackageToDisplay(plugin)}
+                  onOpen={() => setSelectedInstallation(plugin.installationHandle)}
                 />
+                <Drawer
+                  open={selectedInstallation === plugin.installationHandle}
+                  onClose={() => setSelectedInstallation('')}
+                  overlaySize="wide"
+                  title="插件详情"
+                  destroyOnHidden
+                >
+                  <PluginProductDetail
+                    document={installedPackageToDisplay(plugin)}
+                    documentationFiles={plugin.documentationFiles}
+                  >
+                    <InstalledPluginCard
+                      tenantId={tenantId}
+                      plugin={plugin}
+                      activating={
+                        activate.isPending &&
+                        activate.variables?.request.installationHandle === plugin.installationHandle
+                      }
+                      revoking={
+                        revoke.isPending &&
+                        revoke.variables?.leaseHandle === plugin.activation.leaseHandle
+                      }
+                      onActivate={() =>
+                        activate.mutate({
+                          request: {
+                            installationHandle: plugin.installationHandle
+                          },
+                          idempotencyKey: createClientIdempotencyKey('plugin-activate')
+                        })
+                      }
+                      onRevoke={() => {
+                        if (!plugin.activation.leaseHandle || !plugin.activation.recordDigest)
+                          return;
+                        revoke.mutate({
+                          leaseHandle: plugin.activation.leaseHandle,
+                          expectedRecordDigest: plugin.activation.recordDigest,
+                          reason: 'operator_requested'
+                        });
+                      }}
+                      retiring={retiring === plugin.installationHandle}
+                      onRetire={() => onRetire(plugin)}
+                    />
+                  </PluginProductDetail>
+                </Drawer>
               </div>
             ))
           )}
@@ -332,7 +376,7 @@ function InstalledPluginCard({
   onRetire
 }: InstalledPluginCardProps) {
   const [configuringPluginKey, setConfiguringPluginKey] = useState('');
-  const configurationDrawerWidth = useResponsiveDrawerWidth('56vw');
+
   const active = plugin.activation.status === 'active';
   const unavailable = plugin.activation.status === 'unavailable';
   const hasActiveLease = active || unavailable || plugin.activation.recordedState === 'active';
@@ -349,21 +393,12 @@ function InstalledPluginCard({
   return (
     <section className="plugin-package-card">
       <div className="plugin-package-card__header">
-        <PluginIdentity
-          plugin={{
-            name: plugin.displayName,
-            contract:
-              plugin.activation.plugins.length === 1
-                ? plugin.activation.plugins[0].contract
-                : undefined
-          }}
-          summary={plugin.description || plugin.name}
-          badges={
-            <PluginStatus tone={active ? 'success' : unavailable ? 'warning' : 'neutral'}>
-              {activationLabel(plugin.activation.status)}
-            </PluginStatus>
-          }
-        />
+        <Space>
+          <Text strong>安装管理</Text>
+          <PluginStatus tone={active ? 'success' : unavailable ? 'warning' : 'neutral'}>
+            {activationLabel(plugin.activation.status)}
+          </PluginStatus>
+        </Space>
         {plugin.managedBy === 'composition' ? (
           <Text type="secondary">由运行组合管理</Text>
         ) : hasActiveLease ? (
@@ -426,6 +461,12 @@ function InstalledPluginCard({
           <Tag key={label}>{label}</Tag>
         ))}
       </Space>
+      {plugin.onlineConfigurationKey && (
+        <PluginOnlineConfiguration
+          configurationKey={plugin.onlineConfigurationKey}
+          tenantId={tenantId}
+        />
+      )}
       {configurablePlugins.length ? (
         <Space size={[6, 6]} wrap>
           {configurablePlugins.map((pluginKey) => (
@@ -443,7 +484,7 @@ function InstalledPluginCard({
       <Drawer
         open={Boolean(configuringPluginKey)}
         title={`${plugin.displayName} · 租户配置`}
-        width={configurationDrawerWidth}
+        overlaySize="standard"
         destroyOnHidden
         onClose={() => setConfiguringPluginKey('')}
       >

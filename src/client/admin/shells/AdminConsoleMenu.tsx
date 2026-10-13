@@ -1,7 +1,7 @@
-import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { menuApplications } from '../../shared/menu/registry';
-import { Menu } from 'antd';
-import type { MenuProps } from 'antd';
+import { Menu } from '@keeco/components/basic';
+import type { MenuProps } from '@keeco/components/basic';
 import { Bot, Boxes, Building2, WalletCards, Gauge, Activity } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';

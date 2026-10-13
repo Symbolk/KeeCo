@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 config/local.yaml
+*.plugins.enc*
 .env
 .env.*
 coverage/
@@ -14,6 +15,8 @@ public/ui/
 public/.ui-*/
 docs/site/build/
 docs/site/.docusaurus/
+src/documentation/.docusaurus/
+src/documentation/build/
 docs/market-detail-preview/.docusaurus/
 docs/market-detail-preview/build/
 scripts/acceptance/resource-document/build/

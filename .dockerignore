@@ -30,6 +30,8 @@
 #    trees, build output, keys, uploads and test artifacts never enter.
 **/node_modules
 **/dist
+**/.docusaurus
+**/._*
 **/*.tsbuildinfo
 **/.env
 **/.env.*
@@ -38,6 +40,7 @@
 **/*.pem
 **/*.key
 **/*.p12
+**/*.plugins.enc*
 **/*.crt
 **/*.log
 **/coverage
@@ -50,3 +53,5 @@
 # Deployment files that are not image inputs (compose orchestration stays out).
 deploy/compose.yaml
 deploy/edge
+
+!migrations-sqlite

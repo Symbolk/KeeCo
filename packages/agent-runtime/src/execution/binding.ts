@@ -272,6 +272,16 @@ export interface BoundAgent {
 }
 
 export interface BoundTool {
+  /** User's session-level plugin grant, independent of an Agent publication. */
+  readonly sessionPlugin?: import('@keeco/contracts').SessionPluginSelection;
+  /** Actual Cordis plugin supplying a session-local adapter. Protocol identity,
+   * not a fabricated installation entity; the capability remains a tool pin. */
+  readonly cordis?: {
+    readonly sourceNamespace: string;
+    readonly packageKey: string;
+    readonly version: string;
+    readonly selectionOperations: readonly string[];
+  };
   /** Presentation captured at binding time, never resolved from a newer tool registration. */
   readonly display?: { readonly provider: string; readonly operation: string };
   readonly capability: string;
@@ -371,11 +381,24 @@ export interface ExecutionBinding {
   /** Added only for graph executions; omission preserves historical digests. */
   readonly graph?: BoundGraph;
   readonly tools: readonly BoundTool[];
+  /** Cordis composition is independent of its optional model-facing tools. */
+  readonly pluginComposition?: readonly BoundSessionPlugin[];
   readonly skills: readonly BoundSkill[];
   readonly budget: RunBudget;
   readonly targetRequirements: TargetRequirements;
   readonly compilerVersion: string;
   readonly closureDigest: string;
+}
+
+export interface BoundSessionPlugin {
+  /** Installed modules retain an exact generation reference; credentials and
+   * installation configuration stay with that trusted runtime. */
+  readonly native?: { readonly installationId: string; readonly generationId: string; readonly entryId: string };
+  readonly selection: import('@keeco/contracts').SessionPluginSelection;
+  readonly version: string;
+  readonly entry: { readonly id: string; readonly name: string; readonly config?: unknown };
+  readonly provide: readonly string[];
+  readonly inject: readonly string[];
 }
 
 /**
@@ -761,6 +784,8 @@ export function buildExecutionBinding(
     model: source.model,
     ...(source.graph !== undefined ? { graph: source.graph } : {}),
     tools: source.tools,
+    ...(source.pluginComposition !== undefined
+      ? { pluginComposition: source.pluginComposition } : {}),
     skills: source.skills,
     budget,
     targetRequirements: source.targetRequirements,

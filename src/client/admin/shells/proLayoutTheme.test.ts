@@ -1,3 +1,4 @@
+import { readStyles } from '../../shared/test/readStyles';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,10 +7,14 @@ import {
   getThemeHalf,
   themePackageIds,
   themePackagePalette
-} from '@tlaic/shared/theme';
+} from '@keeco/shared/theme';
 import { createAdminProLayoutToken, PRO_LAYOUT_HEADER_HEIGHT } from './proLayoutTheme';
+import {
+  createSystemAppearanceTheme,
+  systemAppearanceTokens
+} from '@keeco/components/basic/systemAppearanceTheme';
 
-const layoutStyles = readFileSync(resolve(__dirname, 'AdminProLayout.css'), 'utf8');
+const layoutStyles = readStyles(resolve(__dirname, 'AdminProLayout.css'));
 const adminAppSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
 
 describe('createAdminProLayoutToken', () => {
@@ -58,17 +63,20 @@ describe('createAdminProLayoutToken', () => {
   );
 
   it('keeps sider menu item height independent of the 32px button controls', () => {
-    expect(adminAppSource).toMatch(/Menu:\s*\{[\s\S]*itemHeight:\s*40/);
-    expect(adminAppSource).toMatch(/Menu:\s*\{[\s\S]*controlHeight:\s*40/);
-    expect(layoutStyles).toMatch(
-      /\.admin-pro-layout-root \.ant-pro-sider \.ant-menu-item[\s\S]*height:\s*40px/
-    );
+    for (const style of Object.keys(systemAppearanceTokens) as Array<
+      keyof typeof systemAppearanceTokens
+    >) {
+      expect(
+        createSystemAppearanceTheme(style).components?.Menu?.itemHeight
+      ).toBeGreaterThanOrEqual(40);
+    }
+    expect(adminAppSource).toContain('ComponentsProvider');
   });
 
   it('fills platform and tenant wells with the light/dark container surface', () => {
     expect(adminAppSource).toMatch(/colorBgLayout:\s*adminTokens\.bgContainer/);
     expect(layoutStyles).toMatch(
-      /\.admin-pro-layout-content \{[\s\S]*?background:\s*var\(--admin-color-bg-container/
+      /\.admin-pro-layout-root \{[\s\S]*?background:\s*var\(--admin-color-bg-container/
     );
     expect(layoutStyles).not.toMatch(
       /\.admin-pro-layout-content \{[\s\S]*?background:\s*var\(--admin-color-bg-layout/

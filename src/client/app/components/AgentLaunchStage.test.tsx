@@ -1,11 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { App as AntdApp } from 'antd';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentLaunchStage } from './AgentLaunchStage';
-
-const launchProgressStyles = readFileSync(resolve(__dirname, 'AgentLaunchProgress.css'), 'utf8');
 
 describe('AgentLaunchStage', () => {
   beforeEach(stubMatchMedia);
@@ -34,9 +30,7 @@ describe('AgentLaunchStage', () => {
     expect(region.getAttribute('aria-busy')).toBe('false');
     expect(region.querySelector('.agent-launch-progress-warning')).toBeTruthy();
     expect(screen.getByLabelText('智能体启动进度').textContent).toContain('进入智能体');
-    expect(launchProgressStyles).toMatch(
-      /\.agent-launch-progress-warning\s+\.ant-steps-item:nth-child\(2\)\s+\.ant-steps-item-tail::after\s*\{[^}]*--app-warning/s
-    );
+    expect(screen.getByLabelText('智能体启动进度').getAttribute('data-tone')).toBe('warning');
   });
 
   it('keeps details and actions inside the same centered launch region', () => {

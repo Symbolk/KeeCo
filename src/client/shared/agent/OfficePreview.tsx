@@ -1,5 +1,7 @@
+import { FileEditingTab } from './FileEditingState';
+import { SplitHandle } from '@keeco/components/basic';
 import type { DocumentCollaborationState } from '@keeco/contracts';
-import { Button, Popover } from 'antd';
+import { Button, Popover } from '@keeco/components/basic';
 import { Check, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
 import {
   createContext,
@@ -61,14 +63,18 @@ interface SubmittedAnnotationSnapshot {
   updatedAt: string;
 }
 interface WorkspaceValue {
-  openOfficePreview: (file: PreviewFile) => void;
+  openOfficePreview: (file: PreviewFile) => boolean | Promise<boolean>;
   docFile?: PreviewFile;
   resolvedDocumentId?: string;
   setResolvedDocumentId: (id: string | undefined) => void;
   previewVisible: boolean;
+  openRevision: number;
   closeDoc: () => void;
-  canLeave: () => boolean;
-  registerCloseGuard: (guard: (() => boolean) | undefined) => void;
+  canLeave: () => boolean | Promise<boolean>;
+  registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
+  retainDocuments: (enabled: boolean) => void;
+  registerDocumentGuard: (key: string, guard?: () => boolean | Promise<boolean>) => void;
+  canCloseDocument: (file: PreviewFile) => boolean | Promise<boolean>;
   setSelection: (selection?: OfficeSelection) => void;
   selection?: OfficeSelection;
   requestAgentEdit: (
@@ -79,7 +85,7 @@ interface WorkspaceValue {
   focusSelection: (selection: OfficeSelection) => void;
   focusRequest?: OfficeFocusRequest;
   collaborationId?: string;
-  setCollaborationId: (collaborationId?: string) => void;
+  setCollaborationId: (collaborationId?: string, options?: { restorePreview: boolean }) => void;
   annotations: OfficeModificationAnnotation[];
   collaborationState: DocumentCollaborationState;
   getCollaborationState: (documentId: string) => DocumentCollaborationState;
@@ -141,7 +147,7 @@ const previewStoragePrefix = 'tlaic.office-preview.v1:';
 const maxAnnotations = 100;
 const maxAnnotationLength = 1000;
 const emptyOfficeAnnotations: OfficeModificationAnnotation[] = [];
-const noopOfficePreview = () => undefined;
+const noopOfficePreview = () => false;
 const noopOfficeCollaborationId = () => undefined;
 const noopOfficeClearAgentRequest = () => undefined;
 const noopOfficeResolveAnnotations = () => undefined;
@@ -279,6 +285,7 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   const [file, setFile] = useState<PreviewFile>();
   const [resolvedDocumentId, setResolvedDocumentId] = useState<string>();
   const [previewVisible, setPreviewVisible] = useState(false);
+  const [openRevision, setOpenRevision] = useState(0);
   const [selection, setSelection] = useState<OfficeSelection>();
   const [agentRequest, setAgentRequest] = useState<OfficeAgentRequest>();
   const [focusRequest, setFocusRequest] = useState<OfficeFocusRequest>();
@@ -286,7 +293,23 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   const [annotations, setAnnotations] = useState<OfficeModificationAnnotation[]>([]);
   const [submittedAnnotationsRevision, setSubmittedAnnotationsRevision] = useState(0);
   const [proposalReview, setProposalReview] = useState<OfficeProposalReviewState>();
-  const closeGuard = useRef<(() => boolean) | undefined>(undefined);
+  const closeGuard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
+  const retaining = useRef(false);
+  const documentGuards = useRef(new Map<string, () => boolean | Promise<boolean>>());
+  const retainDocuments = useCallback((enabled: boolean) => {
+    retaining.current = enabled;
+  }, []);
+  const registerDocumentGuard = useCallback(
+    (key: string, guard?: () => boolean | Promise<boolean>) => {
+      if (guard) documentGuards.current.set(key, guard);
+      else documentGuards.current.delete(key);
+    },
+    []
+  );
+  const canCloseDocument = useCallback(
+    (target: PreviewFile) => documentGuards.current.get(previewIdentity(target))?.() ?? true,
+    []
+  );
   const proposalReviewActions = useRef<OfficeProposalReviewActions | undefined>(undefined);
   const submittedAnnotations = useRef(new Map<string, SubmittedAnnotationSnapshot>());
   const annotationsRef = useRef(annotations);
@@ -295,13 +318,15 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   const collaborationIdRef = useRef(collaborationId);
   fileRef.current = file;
   collaborationIdRef.current = collaborationId;
-  const openOfficePreview = useCallback((next: PreviewFile) => {
+  const openOfficePreview = useCallback(async (next: PreviewFile) => {
     if (previewIdentity(next) && previewIdentity(next) === previewIdentity(fileRef.current)) {
+      setOpenRevision((value) => value + 1);
       setPreviewVisible(true);
       writePreviewFile(collaborationIdRef.current, next);
       return true;
     }
-    if (closeGuard.current && !closeGuard.current()) return false;
+    if (!retaining.current && closeGuard.current && !(await closeGuard.current())) return false;
+    setOpenRevision((value) => value + 1);
     setSelection(undefined);
     setFocusRequest(undefined);
     setProposalReview(undefined);
@@ -319,16 +344,20 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     setFocusRequest(undefined);
     writePreviewFile(collaborationIdRef.current);
   }, []);
-  const registerCloseGuard = useCallback((guard: (() => boolean) | undefined) => {
-    closeGuard.current = guard;
-  }, []);
-  const setCollaborationId = useCallback((next?: string) => {
+  const registerCloseGuard = useCallback(
+    (guard: (() => boolean | Promise<boolean>) | undefined) => {
+      closeGuard.current = guard;
+    },
+    []
+  );
+  const setCollaborationId = useCallback((next?: string, options?: { restorePreview: boolean }) => {
     const normalized = next?.trim();
     if (normalized === collaborationIdRef.current) return;
     collaborationIdRef.current = normalized || undefined;
     setActiveCollaborationId(normalized || undefined);
     setAnnotations(normalized ? readAnnotations(normalized) : []);
-    const restoredFile = normalized ? readPreviewFile(normalized) : undefined;
+    const restoredFile =
+      normalized && options?.restorePreview !== false ? readPreviewFile(normalized) : undefined;
     setResolvedDocumentId(restoredFile?.documentId);
     setFile(restoredFile);
     setPreviewVisible(Boolean(restoredFile));
@@ -455,14 +484,14 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     [annotations]
   );
   const focusSelection = useCallback(
-    (target: OfficeSelection) => {
+    async (target: OfficeSelection) => {
       const current = fileRef.current;
       const sameDocument =
         current?.documentId === target.documentId ||
         (Boolean(target.attachmentId) && current?.attachmentId === target.attachmentId);
       const source =
         sameDocument && current ? current : { documentId: target.documentId, name: target.name };
-      if (openOfficePreview(source)) {
+      if (await openOfficePreview(source)) {
         setFocusRequest({ id: createClientCorrelationToken(), selection: target });
       }
     },
@@ -629,7 +658,11 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     }),
     [annotations, submittedAnnotationsRevision]
   );
-  const canLeave = useCallback(() => closeGuard.current?.() ?? true, []);
+  const canLeave = useCallback(async () => {
+    if (!retaining.current) return await (closeGuard.current?.() ?? true);
+    for (const guard of documentGuards.current.values()) if (!(await guard())) return false;
+    return true;
+  }, []);
   const value = useMemo<WorkspaceValue>(
     () => ({
       openOfficePreview,
@@ -637,9 +670,13 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       resolvedDocumentId,
       setResolvedDocumentId,
       previewVisible,
+      openRevision,
       closeDoc,
       canLeave,
       registerCloseGuard,
+      retainDocuments,
+      registerDocumentGuard,
+      canCloseDocument,
       setSelection,
       selection,
       requestAgentEdit,
@@ -677,9 +714,13 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       file,
       resolvedDocumentId,
       previewVisible,
+      openRevision,
       closeDoc,
       canLeave,
       registerCloseGuard,
+      retainDocuments,
+      registerDocumentGuard,
+      canCloseDocument,
       selection,
       requestAgentEdit,
       requestAgentEdits,
@@ -717,15 +758,33 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
 /** The parent grid owns the split. No component floats over the conversation. */
 export function OfficePreviewDock({
   resize,
-  agentEditing = true
+  agentEditing = true,
+  actionsContainer,
+  files
 }: {
   resize?: OfficePreviewResize;
   agentEditing?: boolean;
+  actionsContainer?: HTMLElement | null;
+  files?: PreviewFile[];
 }) {
   const workspace = useContext(WorkspaceContext);
   const drag = useRef<{ x: number; width: number } | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
-  if (!workspace?.docFile) return null;
+  const retain = workspace?.retainDocuments;
+  const hasTabHost = files !== undefined;
+  useEffect(() => {
+    retain?.(hasTabHost);
+    return () => retain?.(false);
+  }, [retain, hasTabHost]);
+  if (!workspace || (!workspace.docFile && !files?.length)) return null;
+  const retainedFiles =
+    files &&
+    (workspace.docFile
+      ? [
+          ...files.filter((file) => previewIdentity(file) !== previewIdentity(workspace.docFile)),
+          workspace.docFile
+        ]
+      : files);
   return (
     <aside
       className={`office-preview-dock${dragging ? ' is-resizing' : ''}`}
@@ -733,11 +792,9 @@ export function OfficePreviewDock({
       hidden={!workspace.previewVisible}
     >
       {resize ? (
-        <div
-          className="office-preview-resizer"
-          data-edge={resize.edge}
-          role="separator"
-          tabIndex={0}
+        <SplitHandle
+          edge={resize.edge ?? 'right'}
+          active={dragging}
           aria-label="调整文档预览宽度"
           aria-orientation="vertical"
           aria-valuenow={resize.width}
@@ -797,14 +854,110 @@ export function OfficePreviewDock({
           }}
         />
       ) : null}
-      <OfficePreviewSurface
-        key={previewIdentity(workspace.docFile)}
-        {...workspace.docFile}
-        agentEditing={agentEditing}
-        onClose={workspace.closeDoc}
-        docked
-      />
+      {retainedFiles ? (
+        retainedFiles.map((file) => (
+          <RetainedOfficeDocument
+            key={`${workspace.collaborationId}:${previewIdentity(file)}`}
+            file={file}
+            workspace={workspace}
+            active={previewIdentity(file) === previewIdentity(workspace.docFile)}
+            agentEditing={agentEditing}
+            actionsContainer={actionsContainer}
+          />
+        ))
+      ) : workspace.docFile ? (
+        <OfficePreviewSurface
+          key={previewIdentity(workspace.docFile)}
+          {...workspace.docFile}
+          agentEditing={agentEditing}
+          actionsContainer={actionsContainer}
+          onClose={workspace.closeDoc}
+          docked
+        />
+      ) : null}
     </aside>
+  );
+}
+
+/** Keep each editor alive; only the selected document publishes conversation state. */
+function RetainedOfficeDocument({
+  file,
+  workspace,
+  active,
+  agentEditing,
+  actionsContainer
+}: {
+  file: PreviewFile;
+  workspace: WorkspaceValue;
+  active: boolean;
+  agentEditing: boolean;
+  actionsContainer?: HTMLElement | null;
+}) {
+  const current = useRef({ workspace, active });
+  current.current = { workspace, active };
+  const cache = useRef<{
+    id?: string;
+    selection?: OfficeSelection;
+    review?: OfficeProposalReviewState;
+    actions?: OfficeProposalReviewActions;
+  }>({ id: file.documentId });
+  const key = previewIdentity(file);
+  const setResolvedDocumentId = useCallback((id?: string) => {
+    cache.current.id = id;
+    if (current.current.active) current.current.workspace.setResolvedDocumentId(id);
+  }, []);
+  const setSelection = useCallback((selection?: OfficeSelection) => {
+    cache.current.selection = selection;
+    if (current.current.active) current.current.workspace.setSelection(selection);
+  }, []);
+  const setProposalReview = useCallback((review?: OfficeProposalReviewState) => {
+    cache.current.review = review;
+    if (current.current.active) current.current.workspace.setProposalReview(review);
+  }, []);
+  const registerProposalReviewActions = useCallback((actions?: OfficeProposalReviewActions) => {
+    cache.current.actions = actions;
+    if (current.current.active) current.current.workspace.registerProposalReviewActions(actions);
+  }, []);
+  const registerGuard = workspace.registerDocumentGuard;
+  const registerCloseGuard = useCallback(
+    (guard?: () => boolean | Promise<boolean>) => registerGuard(key, guard),
+    [key, registerGuard]
+  );
+  useEffect(() => {
+    if (!active) return;
+    const host = current.current.workspace;
+    host.setResolvedDocumentId(cache.current.id);
+    host.setSelection(cache.current.selection);
+    host.setProposalReview(cache.current.review);
+    host.registerProposalReviewActions(cache.current.actions);
+  }, [active]);
+  const value = {
+    ...workspace,
+    docFile: file,
+    resolvedDocumentId: cache.current.id,
+    setResolvedDocumentId,
+    setSelection,
+    setProposalReview,
+    registerProposalReviewActions,
+    registerCloseGuard,
+    focusRequest: active ? workspace.focusRequest : undefined
+  };
+  return (
+    <div className="office-retained-document" hidden={!active}>
+      <WorkspaceContext.Provider value={value}>
+        <FileEditingTab
+          tabKey={`${file.documentId ? 'document' : 'attachment'}:${file.documentId || file.attachmentId}`}
+        >
+          <OfficePreviewSurface
+            {...file}
+            onClose={workspace.closeDoc}
+            docked
+            agentEditing={agentEditing && active}
+            actionsContainer={active ? actionsContainer : null}
+          />
+        </FileEditingTab>
+      </WorkspaceContext.Provider>
+    </div>
   );
 }
 
@@ -819,7 +972,7 @@ export function useOfficePreview() {
         (source.attachmentId && Object.hasOwn(documentReferences, source.attachmentId)
           ? documentReferences[source.attachmentId]
           : undefined);
-      open(documentId ? { ...source, documentId, attachmentId: undefined } : source);
+      return open(documentId ? { ...source, documentId, attachmentId: undefined } : source);
     },
     [documentReferences, open]
   );
@@ -827,11 +980,13 @@ export function useOfficePreview() {
     openOfficePreview,
     closeOfficePreview: workspace?.closeDoc ?? noopOfficePreview,
     officePreviewOpen: Boolean(workspace?.docFile && workspace.previewVisible),
+    officeOpenRevision: workspace?.openRevision ?? 0,
     officeSelection: workspace?.selection,
     officeFile: workspace?.docFile,
     officeDocumentId: workspace?.resolvedDocumentId,
     officeWorkspaceAvailable: Boolean(workspace),
     canLeaveOfficeDocument: workspace?.canLeave,
+    canCloseOfficeDocument: workspace?.canCloseDocument,
     officeCollaborationKey: workspace?.collaborationId,
     officeCollaborationState: workspace?.collaborationState,
     getOfficeCollaborationState: workspace?.getCollaborationState,
@@ -995,6 +1150,7 @@ export function OfficeConversationReview() {
           size="small"
           disabled={disabled}
           loading={review.busy === 'reject'}
+          danger={stale}
           onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
         >
           {stale ? '移除' : '不采用'}
@@ -1034,7 +1190,8 @@ export function OfficePreviewSurface({
   onClose: () => void;
   docked?: boolean;
   agentEditing?: boolean;
-  registerCloseGuard?: (guard: (() => boolean) | undefined) => void;
+  actionsContainer?: HTMLElement | null;
+  registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
   const workspace = useContext(WorkspaceContext);
   return (

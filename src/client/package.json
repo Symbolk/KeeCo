@@ -15,14 +15,15 @@
     "test": "vitest run --environment jsdom",
     "test:node": "node --test ./*.test.mjs",
     "lint": "eslint .",
-    "docs:verify": "node ../../docs/site/scripts/verify-docs-map.mjs",
-    "docs:build": "npm run docs:verify && docusaurus build ../../docs/site"
+    "docs:verify": "node ../documentation/scripts/verify-docs-map.mjs",
+    "docs:build": "npm run docs:verify && docusaurus build ../documentation --out-dir ../../dist/documentation"
   },
   "dependencies": {
     "@a2ui/lit": "0.12.0",
     "@a2ui/web_core": "0.12.0",
     "@ant-design/icons": "6.3.2",
     "@ant-design/pro-components": "3.1.14-6",
+    "@cfworker/json-schema": "4.1.1",
     "@flowgram.ai/form-materials": "^1.0.12",
     "@flowgram.ai/free-layout-editor": "^1.0.12",
     "@flowgram.ai/free-lines-plugin": "^1.0.12",

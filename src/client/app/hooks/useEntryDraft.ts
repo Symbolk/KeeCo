@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { EntryContextOption } from '@tlaic/shared/api';
-import type { AgentInputComposerAttachment } from '@tlaic/shared/ui';
+import type { EntryContextOption } from '@keeco/shared/api';
+import type { AgentInputComposerAttachment } from '@keeco/components/advanced';
 import type { EntryMode } from '../components/EntryModeControl';
 
 export interface EntryDraft {

@@ -1,7 +1,15 @@
 import { readFile, stat } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { PlatformPluginConfiguration } from './plugin-configuration.js';
+export {
+  platformPluginConfiguration,
+  platformPluginSettings,
+  isPlatformPluginSettingsKey,
+  PlatformPluginConfiguration
+} from './plugin-configuration.js';
 
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
@@ -79,6 +87,11 @@ const s3Connection = (defaultPrefix: string) =>
   });
 
 export const configSchema = z.strictObject({
+  /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
+  evaluation: z.strictObject({ skillsbench: z.unknown().optional() }).optional(),
+  /** Persistent encrypted online Cordis settings, shared by all service roles.
+   * Only deployment configuration can set this path. */
+  pluginConfigurationFile: z.string().refine(isAbsolute).optional(),
   /** Additional provider counting is opt-in and shares the authorized generation destination. */
   modelGateway: z
     .strictObject({
@@ -108,8 +121,18 @@ export const configSchema = z.strictObject({
     })
     .optional(),
   server: z
-    .strictObject({ host: host.default('127.0.0.1'), port: port.default(4310) })
+    .strictObject({
+      host: host.default('127.0.0.1'),
+      port: port.default(4310),
+      trustedProxyAddresses: z
+        .array(z.string().refine((value) => isIP(value) !== 0, 'Expected a proxy IP address'))
+        .max(32)
+        .default(['127.0.0.1', '::1'])
+    })
     .prefault({}),
+  persistentMountLimits: z.array(z.strictObject({
+    directory: z.string().min(1), maxBytes: z.number().int().positive(), maxInodes: z.number().int().positive()
+  })).max(16).default([]),
   logging: z
     .strictObject({ level: z.enum(['silent', 'error', 'warn', 'info', 'debug']).default('info') })
     .prefault({}),
@@ -272,6 +295,30 @@ export const configSchema = z.strictObject({
    *  consumer of the artifact plane follow the same choice. */
   artifacts: z
     .strictObject({
+      limits: z
+        .strictObject({
+          maxObjectBytes: z
+            .number()
+            .int()
+            .positive()
+            .max(128 * 1024 * 1024)
+            .default(128 * 1024 * 1024),
+          maxStoredBytes: z
+            .number()
+            .int()
+            .positive()
+            .safe()
+            .default(100 * 1024 ** 3),
+          maxOwnerStoredBytes: z
+            .number()
+            .int()
+            .positive()
+            .safe()
+            .default(10 * 1024 ** 3),
+          maxUploads: z.number().int().min(1).max(128).default(32),
+          maxOwnerUploads: z.number().int().min(1).max(32).default(4)
+        })
+        .prefault({}),
       /** Local root for harness packages; also stores blobs when s3 is absent. */
       directory: z.string().trim().min(1).max(1024).nullable().default(null),
       /** S3-compatible blob backend; takes precedence for all artifact bytes.
@@ -619,6 +666,9 @@ export const configSchema = z.strictObject({
    *  live in PostgreSQL, never in YAML. */
   identity: z
     .strictObject({
+      /** Explicit deployment posture; never inferred from a failed login. */
+      mode: z.enum(['managed', 'local-default']).default('managed'),
+      localOrigin: z.url().optional(),
       cookieName: z
         .string()
         .regex(/^[A-Za-z0-9_-]{1,64}$/)
@@ -694,6 +744,7 @@ export const configSchema = z.strictObject({
   /** Web-tool transport: standard proxy routing; DNS overrides apply only to direct requests. */
   websearch: z
     .strictObject({
+      defaultProvider: z.enum(['duckduckgo', 'bing']).default('duckduckgo'),
       proxyMode: z.enum(['auto', 'direct', 'proxy']).default('auto'),
       proxyUrl: z
         .string()
@@ -845,7 +896,10 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
     throw new Error(`Invalid configuration fields: ${fields}`);
   }
-  return result.data;
+  return new PlatformPluginConfiguration(
+    result.data.pluginConfigurationFile ?? `${filename}.plugins.enc`,
+    result.data
+  ).load();
 }
 
 export function apiOrigin(config: AppConfig): string {

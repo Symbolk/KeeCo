@@ -1,5 +1,14 @@
-import { Alert, App, Button, Descriptions, Drawer, Space, Tag, Typography } from 'antd';
-import type { ProColumns } from '@ant-design/pro-components';
+import {
+  Alert,
+  App,
+  Button,
+  Descriptions,
+  Drawer,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import type { ProColumns } from '@keeco/components/advanced/ProControls';
 import { useMemo, useState } from 'react';
 import type {
   ObservabilityScope,
@@ -7,15 +16,14 @@ import type {
   SandboxDiagnosticBundle,
   SandboxFleetOperationPlan,
   SandboxRepairPreview
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useSandboxDiagnose,
   useSandboxFleet,
   useSandboxFleetDryRun,
   useSandboxRepairPreview
-} from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 
 interface SandboxPageProps {
   scope: ObservabilityScope;
@@ -88,7 +96,7 @@ export function SandboxFleetGovernancePage({ scope }: SandboxPageProps) {
         title: '操作',
         valueType: 'option',
         render: (_, record) => [
-          <a
+          <Button
             key="detail"
             onClick={() => {
               setSelectedId(record.id);
@@ -97,7 +105,7 @@ export function SandboxFleetGovernancePage({ scope }: SandboxPageProps) {
             }}
           >
             详情
-          </a>
+          </Button>
         ]
       }
     ],
@@ -169,7 +177,7 @@ export function SandboxFleetGovernancePage({ scope }: SandboxPageProps) {
       </Space>
 
       <Drawer
-        size="42%"
+        overlaySize="standard"
         title="Sandbox 详情"
         open={Boolean(selected)}
         onClose={() => {

@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const invocationStyles = readFileSync(
-  resolve(__dirname, 'CollaborationRunInvocationTrace.css'),
-  'utf8'
-);
-const messageStyles = readFileSync(resolve(__dirname, 'CollaborationRunMessages.css'), 'utf8');
+const invocationStyles = readStyles(resolve(__dirname, 'CollaborationRunInvocationTrace.css'));
+const messageStyles = readStyles(resolve(__dirname, 'CollaborationRunMessages.css'));
 
 function rule(styles: string, selector: string) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

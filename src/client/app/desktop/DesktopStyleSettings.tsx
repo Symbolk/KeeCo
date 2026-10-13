@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SystemAppearancePreview } from '../../shared/systemAppearance/SystemAppearancePreview';
 import { Check, Monitor, Smartphone } from 'lucide-react';
 import {
@@ -28,9 +30,9 @@ export default function DesktopStyleSettings() {
               ? (['web', 'system', 'windows', 'macos'] as const)
               : (['system', 'android', 'ios'] as const)
             ).map((value) => (
-              <button
+              <ControlButton
                 key={value}
-                type="button"
+                htmlType="button"
                 aria-pressed={preferences[device] === value}
                 onClick={() => setPreferences({ [device]: value } as Partial<DesktopPreferences>)}
               >
@@ -44,15 +46,15 @@ export default function DesktopStyleSettings() {
                   <small>{styleDescriptions[value]}</small>
                 </span>
                 {preferences[device] === value && <Check size={17} aria-hidden="true" />}
-              </button>
+              </ControlButton>
             ))}
           </div>
         </fieldset>
       ))}
-      <details className="desktop-style-preview-details">
-        <summary>查看组件预览</summary>
+      <Disclosure className="desktop-style-preview-details">
+        <Disclosure.Summary>查看组件预览</Disclosure.Summary>
         <SystemAppearancePreview />
-      </details>
+      </Disclosure>
     </section>
   );
 }

@@ -1,5 +1,7 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import GenuiCatalogPage from './GenuiCatalogPage';
 import { MarketDetailBack, marketDetailOrigin } from './MarketDetailBack';
-import { Button, Card, Col, Flex, Row, Skeleton, Spin } from 'antd';
+import { Button, Card, Col, Flex, Row, Skeleton, Spin } from '@keeco/components/basic';
 import {
   BadgeCheck,
   Bot,
@@ -16,22 +18,20 @@ import {
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { type AgentCatalogView, type Workflow } from '@tlaic/shared/api';
-import { workflowNodeKindTitle } from '@tlaic/shared/agent';
-import { EnterpriseCatalogSurface } from '@tlaic/shared/pluginMarket';
-import { WorkflowCreateModal } from '@tlaic/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
-import { hasPermission, useAuth } from '@tlaic/shared/auth';
-import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/domain';
-import { useAgentCatalog, useSelfWorkflows } from '@tlaic/shared/hooks';
+import { type AgentCatalogView, type Workflow } from '@keeco/shared/api';
+import { workflowNodeKindTitle } from '@keeco/shared/agent';
+import { EnterpriseCatalogSurface } from '@keeco/shared/pluginMarket';
+import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
+import { hasPermission, useAuth } from '@keeco/shared/auth';
+import { formatFullDateTime, resolveAgentEffectiveProfile } from '@keeco/shared/domain';
+import { useAgentCatalog, useSelfWorkflows } from '@keeco/shared/hooks';
+import { CatalogBrowseControls, CatalogViewControls, QueryState } from '@keeco/components/basic';
 import {
   CreateActionsDropdown,
-  CatalogBrowseControls,
-  CatalogViewControls,
   CatalogItem,
   OpenSkillImportDrawer,
-  QueryState,
   type CreateAction
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import {
@@ -41,7 +41,7 @@ import {
   marketWorkflowEditorHref,
   marketplaceTabFromPath
 } from './marketRoutes';
-import type { CatalogBrowseOption } from '@tlaic/shared/ui';
+import type { CatalogBrowseOption } from '@keeco/components/basic';
 import MaasPage from './MaasPage';
 import SkillsHubPage from './SkillsHubPage';
 import { MarketPanel, marketPanelHref } from '../workspace/WorkspaceAppPanels';
@@ -165,7 +165,9 @@ function MarketPageContent() {
           <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
         }
       >
-        {activeTab === 'models' ? (
+        {activeTab === 'genui' ? (
+          <GenuiCatalogPage />
+        ) : activeTab === 'models' ? (
           <MaasPage embedded />
         ) : activeTab === 'plugins' ? (
           <PluginLibraryPanel />
@@ -354,13 +356,15 @@ function AgentCardGrid({
   onEdit: (agent: MarketAgent) => void;
 }) {
   return (
-    <Row gutter={[16, 16]} className="market-agent-grid" data-layout={layout}>
-      {agents.map((agent) => (
-        <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
-          <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
-        </Col>
-      ))}
-    </Row>
+    <CatalogLayout layout={layout} surface="plain">
+      <Row gutter={[16, 16]} className="market-agent-grid" data-layout={layout}>
+        {agents.map((agent) => (
+          <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
+            <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
+          </Col>
+        ))}
+      </Row>
+    </CatalogLayout>
   );
 }
 
@@ -453,17 +457,19 @@ function WorkflowMarketplacePanel() {
         }}
       >
         {(data) => (
-          <div className="market-plugin-grid" data-layout={layout}>
-            {data.map((workflow) => (
-              <WorkflowMarketCard
-                key={workflow.id}
-                workflow={workflow}
-                onOpen={() =>
-                  navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`)
-                }
-              />
-            ))}
-          </div>
+          <CatalogLayout layout={layout} surface="plain">
+            <div className="market-plugin-grid" data-layout={layout}>
+              {data.map((workflow) => (
+                <WorkflowMarketCard
+                  key={workflow.id}
+                  workflow={workflow}
+                  onOpen={() =>
+                    navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`)
+                  }
+                />
+              ))}
+            </div>
+          </CatalogLayout>
         )}
       </QueryState>
     </section>
@@ -475,8 +481,7 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
   const nodeCount = workflow.graph?.nodeCount ?? 0;
   return (
     <CatalogItem
-      className="market-plugin-card market-plugin-card"
-      actionsClassName="market-plugin-actions"
+      className="market-plugin-card"
       item={{
         title: workflow.name,
         description: workflow.description?.trim() || '',
@@ -551,7 +556,7 @@ function AgentGridSkeleton({ count }: { count: number }) {
           <Card
             className="market-agent-card market-agent-card-skeleton"
             variant="outlined"
-            styles={{ body: { padding: 16 } }}
+            bodySpacing="compact"
           >
             <Flex gap={12} align="center">
               <Skeleton.Avatar active shape="square" size={48} />
@@ -584,7 +589,6 @@ function AgentCard({
   return (
     <CatalogItem
       className="market-agent-card"
-      actionsClassName="market-agent-actions"
       ariaLabel={`${agent.name}，查看详情`}
       item={{
         title: agent.name,

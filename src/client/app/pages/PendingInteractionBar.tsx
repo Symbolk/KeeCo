@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowUp, LoaderCircle, Square } from 'lucide-react';
 import { collaborationInteractionAnchor } from './CollaborationRunMessages';
 import { openCollaborationTranscriptDetails } from './collaborationTranscriptNavigation';
@@ -39,17 +40,17 @@ export function PendingInteractionBar({
         <span className="agent-pending-interaction-dot" aria-hidden />
       )}
       <span className="agent-pending-interaction-label">{label}</span>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         onClick={() => jumpToInteraction(interactionId)}
         aria-label={`${label}，定位到对应消息`}
       >
         <ArrowUp size={13} aria-hidden />
         定位
-      </button>
+      </ControlButton>
       {onStop ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="agent-pending-interaction-stop"
           aria-label={stopPending ? '正在停止当前执行' : '停止当前执行'}
           disabled={stopDisabled || stopPending}
@@ -61,7 +62,7 @@ export function PendingInteractionBar({
             <Square size={12} aria-hidden />
           )}
           {stopPending ? '正在停止' : '停止'}
-        </button>
+        </ControlButton>
       ) : null}
     </div>
   );

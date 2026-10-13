@@ -1,4 +1,4 @@
-import { computeCostPicos, parsePriceToPicos } from './pricing.js';
+import { computeCostPicos, parsePriceToPicos, resolvePricingAt } from './pricing.js';
 import { formatPicos, picosToMicros } from './money.js';
 import { MonthlyBudgetError, type MonthlyBudgetService } from './monthly-budget.js';
 import type { UsageStore } from './port.js';
@@ -54,7 +54,8 @@ export class UsageMeter implements UsageRecorder {
   constructor(
     private readonly store: UsageStore,
     private readonly pricing: UsagePricingResolver | null = null,
-    private readonly monthly: MonthlyBudgetService | null = null
+    private readonly monthly: MonthlyBudgetService | null = null,
+    private readonly now: () => Date = () => new Date()
   ) {}
 
   /** Authorize the estimated legacy monthly charge before any upstream send. */
@@ -66,20 +67,25 @@ export class UsageMeter implements UsageRecorder {
     pricing: Record<string, unknown> | null;
     estimatedTokens: number | null;
   }): Promise<void> {
-    if (!this.monthly || !(await this.monthly.isManaged(input.tenantId))) return;
+    const pricing = resolvePricingAt(input.pricing, this.now());
+    if (!this.monthly || !(await this.monthly.isManaged(input.tenantId))) {
+      if (input.pricing?.timeOfDayPricing !== undefined)
+        throw new MonthlyBudgetError('billing_price_snapshot_required', 503);
+      return;
+    }
     if (!input.subjectUserId) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
     if (input.estimatedTokens === null)
       throw new MonthlyBudgetError('billing_media_price_unavailable', 503);
     if (!Number.isSafeInteger(input.estimatedTokens) || input.estimatedTokens < 0)
       throw new MonthlyBudgetError('invalid_billing_estimate', 400);
-    const price = computeCostPicos(input.pricing, {
+    const price = computeCostPicos(pricing, {
       promptTokens: 0,
       completionTokens: 0,
       totalTokens: 0
     });
     if (!price) throw new MonthlyBudgetError('billing_price_unavailable', 503);
-    const inputRate = parsePriceToPicos(input.pricing?.inputPer1k) ?? 0n;
-    const outputRate = parsePriceToPicos(input.pricing?.outputPer1k) ?? 0n;
+    const inputRate = parsePriceToPicos(pricing?.inputPer1k) ?? 0n;
+    const outputRate = parsePriceToPicos(pricing?.outputPer1k) ?? 0n;
     await this.monthly.reserve({
       tenantId: input.tenantId,
       userId: input.subjectUserId,
@@ -90,7 +96,7 @@ export class UsageMeter implements UsageRecorder {
         ((inputRate > outputRate ? inputRate : outputRate) * BigInt(input.estimatedTokens) + 500n) /
           1000n
       ),
-      pricingSnapshot: input.pricing!,
+      pricingSnapshot: pricing!,
       modelCatalogId: input.modelCatalogId
     });
   }

@@ -3,7 +3,7 @@ import {
   ReferenceMaterialChangedError,
   type AgentContextAssemblyRequest
 } from '@keeco/agent-runtime';
-import type { OuterRunPrincipal } from './collaboration-legacy-vocabulary.js';
+
 import { isDeepStrictEqual } from 'node:util';
 import { parseResourceMemoryMaterials, type ResourceMemoryProvider } from '@keeco/memory';
 
@@ -11,7 +11,7 @@ export interface AgentMemoryContexts {
   getOuterRun(id: string): Promise<{
     tenantId: string;
     workspaceId: string;
-    principal: OuterRunPrincipal | null;
+    principal: { subjectKind: string; subjectId: string } | null;
     collaborationId: string;
   } | null>;
 }

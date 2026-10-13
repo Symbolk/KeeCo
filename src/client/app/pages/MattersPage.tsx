@@ -1,11 +1,13 @@
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
-import { Alert, Button, Input, Select, Skeleton } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import type { MatterListParams, MatterState } from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { useMatters } from '@keeco/shared/hooks';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Alert, Button, Select, Skeleton } from '@keeco/components/basic';
 import { ArrowDown, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import type { MatterListParams, MatterState } from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
-import { useMatters } from '@tlaic/shared/hooks';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { GuestAccessEmpty } from '../guestAccess';
 import './MattersPage.css';
 
@@ -60,13 +62,13 @@ export default function MattersPage() {
   }
 
   return (
-    <main className="matters-page" aria-label="事项">
+    <main className="matters-page" aria-label="历史事项">
       <WindowToolbar as="header" className="matters-page-heading">
         <div>
-          {!embedded && <h1>事项</h1>}
-          {!embedded && <p>查看和跟进你负责、参与的事项。</p>}
+          {!embedded && <h1>历史事项</h1>}
+          {!embedded && <p>查看你负责、参与的历史事项。记录已转为只读。</p>}
         </div>
-        <Link className="matters-start-link" to="/agent">
+        <Link className="matters-start-link" to="/">
           <SquarePen size={15} aria-hidden />
           开始任务
         </Link>
@@ -79,16 +81,16 @@ export default function MattersPage() {
           <div className="matters-toolbar">
             <nav className="matters-relationship tm-option-switch" aria-label="事项范围">
               {relationships.map((item) => (
-                <button
+                <ControlButton
                   key={item.value}
-                  type="button"
+                  htmlType="button"
                   aria-pressed={relationship === item.value}
                   onClick={() =>
                     changeFilter('relationship', item.value === 'all' ? '' : item.value)
                   }
                 >
                   {item.label}
-                </button>
+                </ControlButton>
               ))}
             </nav>
             <div className="matters-query-controls">
@@ -98,7 +100,8 @@ export default function MattersPage() {
                 options={[{ value: '', label: '全部状态' }, ...states]}
                 onChange={(value) => changeFilter('state', value)}
               />
-              <Input.Search
+              <UnifiedSearchInput
+                type="search"
                 key={keyword}
                 aria-label="搜索事项"
                 placeholder="搜索标题或背景"

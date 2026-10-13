@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/OfficeEditor.css';
 .office-document-editor .office-preview-stage.is-pptx {
   padding: 0;
 }
@@ -60,18 +61,7 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  padding: 0;
-  border-radius: 3px;
-  border: 1px solid #ceb553;
-  background: #fff0a5;
-  color: #6d581f;
   cursor: pointer;
-}
-.office-pdf-note-marker.is-draft {
-  border-style: dashed;
-}
-.office-pdf-note-marker[aria-pressed='true'] {
-  outline: 2px solid var(--app-primary, #7c3aed);
 }
 .office-pdf-note-editor {
   flex-shrink: 0;
@@ -79,29 +69,10 @@
   border-top: 1px solid var(--app-border-soft, #e5e7eb);
   background: var(--app-surface, white);
 }
-.office-pdf-note-editor textarea {
-  display: block;
-  width: 100%;
-  min-height: 64px;
-  resize: vertical;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 6px;
-  padding: 8px;
-  font: inherit;
-}
 .office-pdf-note-editor > div {
   display: flex;
   gap: 8px;
   margin-top: 6px;
-}
-.office-pdf-note-editor button,
-.office-pdf-error button {
-  cursor: pointer;
-  font: inherit;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 6px;
-  padding: 4px 9px;
-  background: var(--app-surface, white);
 }
 .office-pdf-note-editor p {
   margin: 0 0 6px;
@@ -132,55 +103,6 @@
   padding-left: 8px;
   border-left: 1px solid var(--app-border-soft, #edf0f4);
 }
-.office-edit-toolbar button,
-.office-edit-toolbar select,
-.office-edit-toolbar summary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 3px 7px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  font: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.office-edit-toolbar button:hover:not(:disabled),
-.office-edit-toolbar select:hover:not(:disabled) {
-  background: var(--app-surface-soft, #f4f5f7);
-}
-.office-edit-toolbar button[aria-pressed='true'] {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f5f1fe);
-}
-.office-edit-toolbar button:disabled,
-.office-edit-toolbar select:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.office-edit-toolbar input[type='number'] {
-  width: 48px;
-  border: 1px solid var(--app-border-soft, #e6e8ec);
-  border-radius: 4px;
-  padding: 3px;
-  font: inherit;
-}
-.office-edit-toolbar input[type='color'] {
-  width: 23px;
-  height: 24px;
-  border: 0;
-  padding: 2px;
-  background: transparent;
-  cursor: pointer;
-}
-.office-edit-toolbar select {
-  max-width: 118px;
-  border-color: var(--app-border-soft, #e6e8ec);
-}
 
 /* Filmstrip thumbnails are wrapped so a right-click opens the page menu. */
 .office-slide-thumbnail-item {
@@ -210,12 +132,6 @@
 }
 
 /* The gallery separates schematic theme signatures from source-bound renders. */
-.office-theme-gallery-overlay.ant-popover {
-  position: fixed !important;
-  inset: 12px auto auto 50% !important;
-  transform: translateX(-50%) !important;
-  max-width: 100vw;
-}
 .office-visual-standards-picker {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -287,17 +203,6 @@
   color: var(--app-text-secondary, #65747c);
   font-size: 10px;
 }
-.office-theme-discovery input[type='search'] {
-  width: 100%;
-  min-height: 34px;
-  padding: 7px 10px;
-  border: 1px solid var(--app-border-soft, #dbe2e6);
-  border-radius: 7px;
-  color: var(--app-text, #1d2b36);
-  background: var(--app-surface, #fff) !important;
-  font: inherit;
-  font-size: 12px;
-}
 .office-theme-gallery {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -312,36 +217,14 @@
   align-content: start;
   gap: 8px;
   min-width: 0;
-  padding: 7px;
   text-align: left;
-  color: var(--app-text, #1d2b36);
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #dce3e7);
-  border-radius: 9px;
-  box-shadow: 0 2px 7px #2032460a;
-  font: inherit;
-  cursor: pointer;
   transition:
     border-color 0.16s ease,
     box-shadow 0.16s ease,
     transform 0.16s ease;
 }
 .office-theme-card:hover {
-  border-color: var(--app-primary, #4872a0);
-  box-shadow: 0 7px 18px #20324620;
   transform: translateY(-1px);
-}
-.office-theme-card.is-active {
-  border-color: var(--app-primary, #4872a0);
-  box-shadow:
-    0 0 0 1px var(--app-primary, #4872a0),
-    0 7px 18px #20324616;
-}
-.office-theme-card:focus-visible,
-.office-theme-preview-pages button:focus-visible,
-.office-theme-preview > button:focus-visible {
-  outline: 2px solid var(--app-primary, #4872a0);
-  outline-offset: 2px;
 }
 .office-theme-card-specimen {
   display: grid;
@@ -525,22 +408,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
 }
-.office-theme-preview-pages button {
-  display: grid;
-  min-width: 0;
-  padding: 5px;
-  gap: 4px;
-  color: var(--app-text-secondary, #65747c);
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #dce3e7);
-  border-radius: 6px;
-  cursor: pointer;
-}
-.office-theme-preview-pages button[aria-pressed='true'] {
-  color: var(--app-text, #1d2b36);
-  border-color: var(--app-primary, #4872a0);
-  box-shadow: inset 0 0 0 1px var(--app-primary, #4872a0);
-}
 .office-theme-preview-pages img {
   display: block;
   width: 100%;
@@ -556,20 +423,6 @@
 }
 .office-theme-preview [role='alert'] {
   color: var(--app-danger, #c62828);
-}
-.office-theme-preview > button {
-  justify-self: end;
-  padding: 8px 15px;
-  border: 0;
-  border-radius: 6px;
-  color: #fff;
-  background: var(--app-primary, #4872a0);
-  font-weight: 650;
-  cursor: pointer;
-}
-.office-theme-preview > button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 .office-visual-standards-picker > p {
   margin: 0;
@@ -617,33 +470,6 @@
   font-size: 11px;
   color: var(--app-text-secondary, #5b6b7c);
 }
-.office-color-row {
-  display: grid;
-  grid-template-columns: repeat(8, 22px);
-  gap: 5px;
-}
-.office-color-cell {
-  position: relative;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  cursor: pointer;
-}
-.office-color-cell:hover {
-  transform: scale(1.08);
-}
-.office-color-cell.is-active {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 1px;
-}
-.office-color-check {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  color: #fff;
-  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.6));
-}
 .office-color-custom {
   display: inline-flex;
   align-items: center;
@@ -651,15 +477,6 @@
   margin-top: 2px;
   font-size: 12px;
   color: var(--app-text-secondary, #5b6b7c);
-}
-.office-color-custom input[type='color'] {
-  width: 30px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--app-border-soft, #edf0f4);
-  border-radius: 5px;
-  background: transparent;
-  cursor: pointer;
 }
 
 /* Toolbar grouping separators and color trigger dots. */
@@ -715,12 +532,6 @@
 .office-insert-table {
   position: relative;
 }
-.office-insert-table summary {
-  list-style: none;
-}
-.office-insert-table summary::-webkit-details-marker {
-  display: none;
-}
 .office-insert-table > div {
   position: absolute;
   z-index: 20;
@@ -741,59 +552,15 @@
   box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
   writing-mode: horizontal-tb;
 }
-.office-insert-table > div button,
-.office-insert-table > div input,
-.office-insert-table > div label {
-  width: 100%;
-  justify-content: flex-start;
-  white-space: nowrap;
-}
 .office-insert-table label {
   display: grid;
   gap: 4px;
   color: var(--app-text-secondary, #5b6b7c);
   font-size: 11px;
 }
-.office-insert-table input {
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 1px solid var(--app-border-soft, #e6e8ec);
-  border-radius: 6px;
-  font: inherit;
-}
 
 /* Ant Design 6 keeps the surface on *-container. Global design-overrides still
  * paint *-content as a second card, which reads as a nested background. */
-.office-float-overlay.ant-popover .ant-popover-content,
-.office-float-overlay.ant-popover .ant-popover-title,
-.office-float-overlay.ant-popover .ant-popover-inner,
-.office-float-overlay.ant-popover .ant-popover-inner-content,
-.office-float-dropdown.ant-dropdown,
-.office-float-dropdown .ant-dropdown-menu-container,
-.office-float-modal .ant-modal-content,
-.office-float-modal .ant-modal-header,
-.office-float-modal .ant-modal-body,
-.office-float-modal .ant-modal-footer {
-  background: transparent !important;
-  box-shadow: none !important;
-  filter: none !important;
-  border-radius: 0;
-}
-
-.office-float-overlay.ant-popover .ant-popover-container,
-.office-float-dropdown .ant-dropdown-menu,
-.office-float-modal .ant-modal-container {
-  background: var(--app-surface, #ffffff) !important;
-}
-
-.office-float-overlay textarea,
-.office-float-overlay select,
-.office-float-overlay input:not([type='color']):not([type='checkbox']):not([type='radio']),
-.office-float-modal textarea,
-.office-float-modal .ant-input,
-.office-float-modal .ant-input-outlined {
-  background: transparent;
-}
 .office-file-input {
   position: absolute;
   width: 1px;
@@ -832,23 +599,6 @@
   color: var(--app-muted, #697386);
   font-size: 11px;
 }
-.office-chart-composer input,
-.office-chart-composer select {
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
-  color: var(--app-text, #263246);
-  font: inherit;
-  background: transparent;
-  border: 1px solid var(--app-border, #dfe4eb);
-  border-radius: 7px;
-  outline: none;
-}
-.office-chart-composer input:focus,
-.office-chart-composer select:focus {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 45%, #dfe4eb);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 10%, transparent);
-}
 .office-chart-series {
   display: grid;
   gap: 7px;
@@ -857,25 +607,6 @@
   display: grid;
   grid-template-columns: 120px 1fr 30px;
   gap: 7px;
-}
-.office-chart-series-row button,
-.office-chart-composer footer button {
-  display: inline-flex;
-  min-height: 30px;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 9px;
-  color: var(--app-text, #374151);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--app-border-soft, #e2e6ec);
-  border-radius: 7px;
-}
-.office-chart-series-row button {
-  padding: 0;
 }
 .office-chart-composer footer {
   display: flex;
@@ -887,15 +618,6 @@
   flex: 1;
   color: var(--app-danger, #c2413b);
   font-size: 10.5px;
-}
-.office-chart-composer footer button.is-primary {
-  color: #fff;
-  background: var(--app-primary, #6d28d9);
-  border-color: var(--app-primary, #6d28d9);
-}
-.office-chart-composer button:disabled {
-  cursor: default;
-  opacity: 0.42;
 }
 .office-ppt-board {
   position: relative;
@@ -955,16 +677,10 @@
 .office-ppt-proposal-collapse {
   display: inline-flex;
   align-items: center;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
 }
 .office-ppt-proposal-peek {
   gap: 8px;
   min-width: 0;
-  padding: 0 5px 0 1px;
 }
 .office-ppt-proposal-peek > svg {
   flex: 0 0 auto;
@@ -972,16 +688,9 @@
 }
 .office-ppt-proposal-collapse {
   gap: 2px;
-  padding: 0;
 }
 .office-ppt-proposal-collapse > svg {
   color: var(--app-muted, #727d8b);
-}
-.office-ppt-proposal-peek:focus-visible,
-.office-ppt-proposal-collapse:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-primary, #7c3aed) 45%, transparent);
-  outline-offset: 2px;
-  border-radius: 8px;
 }
 .office-ppt-proposal-review.is-stale .office-ppt-proposal-icon {
   color: #9a6700;
@@ -1018,27 +727,15 @@
   gap: 1px;
   color: var(--app-muted, #727d8b);
 }
-.office-ppt-proposal-pagination .ant-btn {
-  width: 24px;
-  min-width: 24px;
-  padding-inline: 0;
-}
 .office-ppt-proposal-pagination small {
   min-width: 25px;
   text-align: center;
   font-size: 10.5px;
 }
-.office-ppt-proposal-detail.ant-btn {
-  flex-shrink: 0;
-  color: var(--app-primary, #6d28d9);
-}
 .office-ppt-proposal-actions {
   gap: 5px;
   padding-left: 7px;
   border-left: 1px solid var(--app-border-soft, #e4e7ec);
-}
-.office-ppt-proposal-actions .ant-btn {
-  box-shadow: none;
 }
 .office-ppt-proposal-decision,
 .office-ppt-handoff-notice {
@@ -1081,12 +778,6 @@
     transform: translate(-50%, 0) scale(1);
   }
 }
-.office-ppt-proposal-popover .ant-popover-inner,
-.office-ppt-proposal-popover .ant-popover-container {
-  width: min(460px, calc(100vw - 32px));
-  max-height: min(440px, calc(100vh - 80px));
-  overflow: auto;
-}
 .office-ppt-proposal-popover .office-proposal-diff {
   max-height: 340px;
 }
@@ -1111,9 +802,6 @@
   }
   .office-ppt-proposal-copy small {
     display: none;
-  }
-  .office-ppt-proposal-review .ant-btn {
-    padding-inline: 7px;
   }
 }
 @container document-pane (max-width: 460px) {
@@ -1175,16 +863,7 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 0 7px;
-  color: #ffffff;
-  font: inherit;
-  font-size: 10px;
-  font-weight: 700;
   cursor: pointer;
-  background: var(--app-primary, #7c3aed);
-  border: 2px solid var(--app-surface, #ffffff);
-  border-radius: 999px 999px 999px 7px;
-  box-shadow: 0 5px 14px color-mix(in srgb, var(--app-primary, #7c3aed) 28%, transparent);
   transition:
     transform 140ms ease,
     box-shadow 140ms ease;
@@ -1193,20 +872,9 @@
 .office-ppt-annotation-bubble:hover,
 .office-ppt-annotation-bubble:focus-visible {
   transform: translateY(calc(-50% - 1px));
-  box-shadow: 0 7px 18px color-mix(in srgb, var(--app-primary, #7c3aed) 38%, transparent);
-  outline: none;
 }
 .office-ppt-annotation-bubble.is-processing {
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 78%, #667085);
   animation: office-annotation-processing 1600ms ease-in-out infinite;
-}
-.office-ppt-annotation-bubble.is-review {
-  color: #286957;
-  background: #effaf5;
-  border-color: #ffffff;
-  box-shadow:
-    0 0 0 1px #9ed2bf,
-    0 6px 16px rgb(40 105 87 / 0.22);
 }
 @keyframes office-annotation-processing {
   0%,
@@ -1228,23 +896,9 @@
   height: 25px;
   align-items: center;
   gap: 5px;
-  padding: 0 8px;
-  color: var(--app-primary, #6d28d9);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 600;
   cursor: pointer;
-  background: color-mix(in srgb, var(--app-surface, #ffffff) 94%, transparent);
-  border: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 24%, #dbe1ea);
-  border-radius: 7px;
-  box-shadow: 0 5px 16px rgb(15 23 42 / 0.12);
   backdrop-filter: blur(8px);
   animation: office-annotation-action-arrive 130ms ease-out both;
-}
-.office-ppt-annotation-quick-add:hover,
-.office-ppt-annotation-quick-add:focus-visible {
-  background: var(--app-primary-soft, #f4efff);
-  outline: none;
 }
 @keyframes office-annotation-action-arrive {
   from {
@@ -1260,18 +914,10 @@
   display: block;
   width: 100%;
   height: 100%;
-  padding: 0;
-  border: 0;
   text-align: left;
-  background: transparent;
   cursor: move;
   touch-action: none;
 }
-.office-ppt-hit-target:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 2px;
-}
-.office-ppt-text-input,
 .office-ppt-draft-text {
   display: block;
   width: 100%;
@@ -1288,41 +934,16 @@
   line-height: 1.2;
 }
 .office-ppt-text-input {
-  outline: none;
-  background: var(--tlaic-color-bg-container, #ffffff);
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  resize: none;
+  white-space: pre-wrap;
+  overflow: hidden;
 }
 .office-ppt-object.is-editing {
   z-index: 2;
-}
-.office-ppt-handle {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--app-primary, #7c3aed);
-  background: var(--tlaic-color-bg-container, #fff);
-  border-radius: 1px;
-  touch-action: none;
-  z-index: 3;
-}
-.office-ppt-handle.is-nw {
-  left: -5px;
-  top: -5px;
-  cursor: nwse-resize;
-}
-.office-ppt-handle.is-ne {
-  right: -5px;
-  top: -5px;
-  cursor: nesw-resize;
-}
-.office-ppt-handle.is-sw {
-  left: -5px;
-  bottom: -5px;
-  cursor: nesw-resize;
-}
-.office-ppt-handle.is-se {
-  right: -5px;
-  bottom: -5px;
-  cursor: nwse-resize;
 }
 .office-editor-note {
   margin: 0;
@@ -1343,21 +964,6 @@
 }
 .office-proposal-locate {
   float: right;
-  padding: 1px 6px;
-  border: 0;
-  border-radius: 5px;
-  color: var(--app-primary, #6d28d9);
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.office-proposal-locate:hover {
-  background: color-mix(in srgb, var(--app-primary, #6d28d9) 10%, transparent);
-}
-.office-proposal-locate:focus-visible {
-  outline: 2px solid var(--app-primary, #6d28d9);
-  outline-offset: 2px;
 }
 .office-proposal-change > div,
 .office-proposal-format > div {
@@ -1369,16 +975,6 @@
 }
 .office-proposal-format {
   margin-top: 6px;
-}
-.office-proposal-format summary {
-  padding: 4px 6px;
-  border-radius: 4px;
-  color: var(--app-muted, #667080);
-  cursor: pointer;
-}
-.office-proposal-format summary:focus-visible {
-  outline: 2px solid var(--app-primary, #6d28d9);
-  outline-offset: 2px;
 }
 .office-proposal-change .is-before {
   background: #faf2f1;
@@ -1398,34 +994,12 @@
 .office-proposals-summary details {
   font-size: 12px;
 }
-.office-proposals-summary summary {
-  cursor: pointer;
-}
 .office-inline-annotation {
   display: inline-flex;
   height: 24px;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
-  color: var(--app-primary, #6d28d9);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 600;
   cursor: pointer;
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 24%, #dbe1ea);
-  border-radius: 7px;
-}
-.office-inline-annotation.has-notes,
-.office-inline-annotation.is-review {
-  color: #ffffff;
-  background: var(--app-primary, #7c3aed);
-  border-color: var(--app-primary, #7c3aed);
-}
-.office-inline-annotation.is-review {
-  color: #286957;
-  background: #effaf5;
-  border-color: #9ed2bf;
 }
 .office-upgrade-banner {
   margin: 0;
@@ -1473,25 +1047,7 @@
   justify-content: center;
   gap: 5px;
   height: 24px;
-  padding: 0 8px;
-  border: 1px solid #9acbbb;
-  border-radius: 6px;
-  color: #286957;
-  background: #effaf5;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
   white-space: nowrap;
-  cursor: pointer;
-}
-.office-inline-proposal-trigger:hover,
-.office-inline-proposal-trigger[aria-expanded='true'] {
-  background: #dcf3e9;
-  border-color: #66ad94;
-}
-.office-inline-proposal-trigger:focus-visible {
-  outline: 2px solid #286957;
-  outline-offset: 2px;
 }
 .office-inline-proposal-trigger.is-compact {
   position: absolute;
@@ -1500,11 +1056,6 @@
   right: 3px;
   width: 20px;
   height: 20px;
-  padding: 0;
-  border-radius: 5px;
-}
-.office-inline-proposal-overlay.ant-popover {
-  max-width: min(440px, calc(100vw - 24px));
 }
 .office-inline-proposal-panel {
   width: min(400px, calc(100vw - 56px));
@@ -1543,15 +1094,6 @@
   border-top: 1px solid var(--app-border-soft, #edf0f4);
   padding-top: 8px;
 }
-.office-inline-proposal-all > summary {
-  color: #286957;
-  cursor: pointer;
-  font-weight: 600;
-}
-.office-inline-proposal-all > summary:focus-visible {
-  outline: 2px solid #286957;
-  outline-offset: 2px;
-}
 .office-inline-proposal-hint {
   margin: 10px 0 0;
   color: var(--app-muted, #667080);
@@ -1572,57 +1114,13 @@
   padding-top: 12px;
   border-top: 1px solid var(--app-border-soft, #edf0f4);
 }
-.office-inline-proposal-panel > footer button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 8px;
-  border: 1px solid var(--app-border-soft, #dfe3ea);
-  border-radius: 6px;
-  color: var(--app-text-secondary, #5b6b7c);
-  background: var(--app-surface, #fff);
-  font: inherit;
-  cursor: pointer;
-}
-.office-inline-proposal-panel > footer button.is-primary {
-  color: #fff;
-  border-color: #286957;
-  background: #286957;
-}
-.office-inline-proposal-panel > footer button.is-partial {
-  color: #286957;
-  border-color: #9acbbb;
-  background: #effaf5;
-}
-.office-inline-proposal-panel > footer button:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-.office-inline-proposal-panel > footer button:focus-visible {
-  outline: 2px solid #286957;
-  outline-offset: 2px;
-}
 .office-word-reference-select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
-  padding: 0;
-  border: 1px solid var(--app-border-soft, #dfe3ea);
-  border-radius: 5px;
-  color: var(--app-text-secondary, #5b6b7c);
-  background: var(--app-surface, #fff);
   cursor: pointer;
-}
-.office-word-reference-select[aria-pressed='true'] {
-  border-color: var(--app-primary, #7c3aed);
-  color: var(--app-primary, #7c3aed);
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 10%, var(--tlaic-color-bg-container, #fff));
-}
-.office-word-reference-select:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 2px;
 }
 .office-grid-table td {
   position: relative;
@@ -1741,37 +1239,14 @@
   font-size: 12px;
   text-align: center;
 }
-.office-formula-bar input {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  outline: none;
-  font: inherit;
-  font-size: 13px;
-  background: transparent;
-}
 .office-formula-bar form {
   flex: 0 0 72px;
-}
-.office-formula-bar form input {
-  width: 100%;
-  padding: 4px 6px;
-  background: var(--tlaic-color-bg-container, #fff);
-  border: 1px solid #e1e6ec;
-  border-radius: 4px;
 }
 .office-grid-status {
   margin: 0;
   padding: 8px 12px;
   color: #677587;
   font-size: 12px;
-}
-.office-grid-status button {
-  margin-left: 8px;
-  border: 0;
-  background: transparent;
-  color: #286957;
-  cursor: pointer;
 }
 .office-grid-scroll {
   flex: 1;
@@ -1799,17 +1274,6 @@
   border-bottom: 1px solid #e6ebef;
   padding: 0;
 }
-.office-grid-table td input {
-  display: block;
-  width: 112px;
-  height: 27px;
-  background: transparent;
-  border: 0;
-  outline: none;
-  padding: 3px 6px;
-  color: inherit;
-  font: inherit;
-}
 .office-grid-table td.is-active {
   box-shadow: inset 0 0 0 1.5px #368476;
   background: #f6fbf8;
@@ -1826,29 +1290,11 @@
   flex-wrap: wrap;
   flex-shrink: 0;
 }
-.office-sheet-tabs button,
-.office-grid-pages button {
-  border: 0;
-  border-radius: 4px 4px 0 0;
-  padding: 6px 12px;
-  background: transparent;
-  color: #5b6b7c;
-  cursor: pointer;
-  white-space: nowrap;
-}
 
 .office-sheet-tabs {
   flex-wrap: nowrap;
   overflow-x: auto;
   background: transparent;
-}
-.office-sheet-tabs button {
-  flex-shrink: 0;
-  border-radius: 0;
-}
-.office-grid-pages button:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 .office-grid-pages small {
   color: #7b8492;
@@ -1869,25 +1315,6 @@
   align-items: center;
   gap: 6px;
   color: var(--app-primary, #7c3aed);
-}
-.office-annotation-popover > header > button {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  place-items: center;
-  padding: 0;
-  color: var(--app-muted, #7b8492);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-.office-annotation-popover > header > button:hover,
-.office-annotation-popover > header > button:focus-visible {
-  color: var(--app-text, #263246);
-  background: var(--app-surface-subtle, #f4f5f8);
-  outline: none;
 }
 .office-annotation-popover > header strong {
   color: var(--app-heading, #182235);
@@ -1942,26 +1369,6 @@
   display: flex;
   gap: 2px;
 }
-.office-annotation-popover li > span button {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--app-muted, #7b8492);
-  cursor: pointer;
-}
-.office-annotation-popover li > span button:hover:not(:disabled) {
-  background: var(--app-surface-subtle, #f4f5f8);
-  color: var(--app-text, #263246);
-}
-.office-annotation-popover li > span button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
 .office-annotation-popover li > span .is-rebind {
   width: auto;
   min-width: 58px;
@@ -1982,65 +1389,24 @@
   width: fit-content;
   align-items: center;
   gap: 5px;
-  padding: 4px 0;
-  color: var(--app-primary, #7c3aed);
-  font: inherit;
-  font-size: 11px;
   cursor: pointer;
-  background: transparent;
-  border: 0;
 }
 .office-annotation-popover-add:disabled {
   cursor: default;
-  opacity: 0.45;
 }
 .office-annotation-ai-action {
   display: inline-flex;
   min-height: 30px;
   align-items: center;
   gap: 5px;
-  padding: 0 10px;
-  color: #ffffff;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
   cursor: pointer;
-  background: var(--app-primary, #6d28d9);
-  border: 0;
-  border-radius: 8px;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--app-primary, #7c3aed) 22%, transparent);
 }
 .office-annotation-ai-action:disabled {
-  color: var(--app-muted, #98a1af);
   cursor: default;
-  background: var(--app-surface-subtle, #f1f3f6);
-  box-shadow: none;
 }
 .office-annotation-composer {
   display: grid;
   gap: 6px;
-}
-.office-annotation-composer textarea {
-  display: block;
-  width: 100%;
-  min-height: 78px;
-  padding: 9px 10px;
-  color: var(--app-text, #263246);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-  resize: vertical;
-  background: transparent;
-  border: 1px solid var(--app-border, #dfe3ea);
-  border-radius: 9px;
-  outline: none;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease;
-}
-.office-annotation-composer textarea:focus {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 55%, #dfe3ea);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 10%, transparent);
 }
 .office-annotation-composer > small {
   justify-self: end;
@@ -2052,38 +1418,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 5px;
-}
-.office-annotation-composer-actions button {
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  gap: 4px;
-  padding: 0 9px;
-  color: var(--app-text, #374151);
-  font: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--app-border-soft, #e3e7ed);
-  border-radius: 7px;
-}
-.office-annotation-composer-actions button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 35%, #e3e7ed);
-}
-.office-annotation-composer-actions button.is-primary {
-  color: #ffffff;
-  background: var(--app-primary, #6d28d9);
-  border-color: var(--app-primary, #6d28d9);
-}
-.office-annotation-composer-actions button.is-delete {
-  margin-right: auto;
-  color: var(--app-danger, #c2413b);
-  background: transparent;
-  border-color: transparent;
-}
-.office-annotation-composer-actions button:disabled {
-  cursor: default;
-  opacity: 0.45;
 }
 .office-modification-annotation-editor {
   display: grid;
@@ -2157,33 +1491,9 @@
   font-size: 12px;
   color: var(--office-text-secondary, #5e7288);
 }
-.office-authoring-row select {
-  flex: 1;
-}
 .office-authoring-colors {
   display: inline-flex;
   gap: 6px;
-}
-.office-theme-authoring input[type='color'] {
-  width: 26px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--office-border, #d7dee8);
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-.office-theme-authoring button {
-  border: 1px solid var(--office-border, #d7dee8);
-  border-radius: 4px;
-  background: transparent;
-  font-size: 12px;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-.office-theme-authoring button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 .office-theme-authoring-actions {
   display: flex;
@@ -2198,10 +1508,6 @@
 }
 .office-theme-authoring .office-theme-authoring-apply {
   align-self: flex-end;
-  padding: 6px 12px;
-  border-color: var(--app-primary, #1677ff);
-  color: #fff;
-  background: var(--app-primary, #1677ff);
 }
 @media (max-width: 620px) {
   .office-theme-authoring-controls {

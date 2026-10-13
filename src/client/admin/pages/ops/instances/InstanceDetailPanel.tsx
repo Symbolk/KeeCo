@@ -1,10 +1,20 @@
 /**
  * 右面板：选中实例的详情 —— 基本信息 / 容器卡 / 监控（3 图）/ 操作 / 事件与审计。
  */
-import { Button, Card, Descriptions, Empty, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import {
+  Button,
+  Card,
+  Descriptions,
+  Empty,
+  Space,
+  Tabs,
+  Tag,
+  Tooltip,
+  Typography
+} from '@keeco/components/basic';
 import { Download, Power, Terminal } from 'lucide-react';
-import type { OpsAuditTrailRow, OpsInstanceRow, OpsRuntimeEvent } from '@tlaic/shared/api';
-import { CopyableText } from '@tlaic/shared/ui';
+import type { OpsAuditTrailRow, OpsInstanceRow, OpsRuntimeEvent } from '@keeco/shared/api';
+import { CopyableText } from '@keeco/components/basic';
 import { InstanceMonitorCharts } from './InstanceMonitorCharts';
 import {
   auditTimeline,

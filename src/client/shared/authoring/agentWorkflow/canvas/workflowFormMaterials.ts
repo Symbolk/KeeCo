@@ -1,4 +1,4 @@
-import type { WorkflowNativeNodeKind } from '@tlaic/shared/agent-lifecycle';
+import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
 
 export type WorkflowFormMaterial = keyof typeof import('@flowgram.ai/form-materials');
 

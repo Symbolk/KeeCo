@@ -5,7 +5,7 @@ import {
   LocalTrustedTarget,
   passthroughAgentContextComposer
 } from '@keeco/agent-runtime';
-import { CollaborationService, InMemoryCollaborationStore } from '@keeco/collaboration';
+import { CollaborationService, InMemoryCollaborationStore } from './helpers/retired-collaboration/index.js';
 
 function latch() {
   let release!: () => void;

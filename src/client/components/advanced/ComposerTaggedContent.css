@@ -1,0 +1,45 @@
+.composer-tagged-content {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer-tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.composer-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--app-primary, #7c3aed) 78%, #1e1b4b);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 16%, var(--app-surface, #ffffff));
+  border-radius: 999px;
+}
+
+.composer-tag-chip.is-command {
+  color: color-mix(
+    in srgb,
+    var(--app-primary, #7c3aed) 70%,
+    var(--tlaic-color-text-heading, #0f172a)
+  );
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 22%, var(--app-surface, #ffffff));
+}
+
+.agent-home-user-message .composer-tag-chip {
+  color: #5b21b6;
+  background: color-mix(
+    in srgb,
+    var(--app-primary, #7c3aed) 18%,
+    var(--tlaic-color-bg-container, #ffffff)
+  );
+}

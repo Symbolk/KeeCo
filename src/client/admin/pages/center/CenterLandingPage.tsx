@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom';
-import { hasPermission, useAuth } from '@tlaic/shared/auth';
+import { hasPermission, useAuth } from '@keeco/shared/auth';
 import { buildCenterNavigation } from '../../navigation';
 import ManagementAccessEmptyPage from '../ManagementAccessEmptyPage';
 import RestoredManagementCapabilityPage from '../RestoredManagementCapabilityPage';

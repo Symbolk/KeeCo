@@ -1,3 +1,4 @@
+
 .tm-login-screen,
 .tm-login-screen * {
   box-sizing: border-box;
@@ -62,19 +63,8 @@
   align-items: center;
   justify-content: center;
   min-height: 36px;
-  padding: 0 12px;
   gap: 7px;
-  color: #e3dbff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
   white-space: nowrap;
-  border: 1px solid rgb(186 160 255 / 20%);
-  border-radius: 8px;
-  background: rgb(16 8 34 / 66%);
-  box-shadow: 0 8px 28px rgb(6 1 16 / 28%);
-  cursor: pointer;
   transition:
     color 160ms ease,
     border-color 160ms ease,
@@ -84,17 +74,7 @@
 }
 
 .tm-login-language-button:hover {
-  color: #fff;
-  border-color: rgb(203 168 255 / 42%);
-  background: rgb(32 16 62 / 80%);
   transform: translateY(-1px);
-}
-
-.tm-login-language-button:focus-visible,
-.tm-login-link-button:focus-visible,
-.tm-login-social-button:focus-visible {
-  outline: 3px solid rgb(167 120 255 / 32%);
-  outline-offset: 2px;
 }
 
 .tm-login-showcase {
@@ -306,16 +286,7 @@
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 0 8px 10px;
   gap: 6px;
-  color: var(--tm-login-card-muted);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 520;
-  border: 0;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  cursor: pointer;
   transition:
     color 160ms ease,
     font-weight 160ms ease;
@@ -327,28 +298,8 @@
   bottom: -1px;
   left: 0;
   height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: transparent;
   content: '';
   transition: background 160ms ease;
-}
-
-.tm-login-mode-tab:hover {
-  color: var(--tm-login-card-heading);
-}
-
-.tm-login-mode-tab.is-active {
-  color: var(--tm-login-card-heading);
-  font-weight: 650;
-}
-
-.tm-login-mode-tab.is-active::after {
-  background: var(--tm-login-primary);
-}
-
-.tm-login-mode-tab:focus-visible {
-  outline: 2px solid var(--tm-login-accent-line);
-  outline-offset: -2px;
 }
 
 .tm-login-mode-beta {
@@ -362,128 +313,6 @@
   letter-spacing: 0.02em;
 }
 
-.tm-login-otp-row {
-  display: flex;
-  width: 100%;
-}
-
-.tm-login-card .tm-login-otp-row .ant-input {
-  min-height: 52px;
-  color: #ece6ff;
-  border-color: var(--tm-login-card-border);
-  border-radius: 10px 0 0 10px !important;
-  background: transparent !important;
-}
-
-.tm-login-card .tm-login-otp-row .ant-input:hover,
-.tm-login-card .tm-login-otp-row .ant-input:focus {
-  border-color: var(--tm-login-primary-hover);
-  background: transparent !important;
-  box-shadow: none;
-}
-
-.tm-login-otp-row .ant-btn {
-  min-width: 118px;
-  min-height: 52px;
-  color: var(--tm-login-card-body);
-  font-weight: 620;
-  border-color: var(--tm-login-card-border);
-  border-radius: 0 10px 10px 0 !important;
-  background: rgb(255 255 255 / 4%);
-}
-
-.tm-login-otp-row .ant-btn:not(:disabled):hover {
-  color: #fff;
-  border-color: var(--tm-login-accent-line) !important;
-  background: var(--tm-login-accent-wash);
-}
-
-.tm-login-otp-row .ant-btn:disabled {
-  color: var(--tm-login-card-muted);
-  border-color: var(--tm-login-card-border);
-  background: rgb(255 255 255 / 2%);
-}
-
-.tm-login-form .ant-form-item {
-  margin-bottom: 19px;
-}
-
-.tm-login-form .ant-form-item-label {
-  padding-bottom: 7px;
-}
-
-.tm-login-form .ant-form-item-label > label {
-  height: auto;
-  color: var(--tm-login-card-heading);
-  font-size: 13px;
-  font-weight: 620;
-}
-
-/* Three classes: the employee shell restyles inputs with an equally specific
-   selector declared after this file. */
-.tm-login-card .tm-login-form .ant-input-affix-wrapper {
-  min-height: 52px;
-  padding: 0 14px;
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-border);
-  border-radius: 10px;
-  background: transparent !important;
-  box-shadow: none;
-  transition:
-    border-color 160ms ease,
-    background 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.tm-login-card .tm-login-form .ant-input-affix-wrapper:hover {
-  border-color: var(--tm-login-accent-line);
-  background: transparent !important;
-}
-
-.tm-login-card .tm-login-form .ant-input-affix-wrapper-focused {
-  border-color: var(--tm-login-primary-hover);
-  background: transparent !important;
-  box-shadow: 0 0 0 3px rgb(139 92 246 / 18%);
-}
-
-.tm-login-form .ant-input-affix-wrapper-status-error,
-.tm-login-form .ant-input-affix-wrapper-status-error:hover,
-.tm-login-form .ant-input-affix-wrapper-status-error-focused {
-  background: transparent !important;
-}
-
-.tm-login-form .ant-input-prefix {
-  margin-right: 10px;
-  color: #8c80ab;
-}
-
-.tm-login-form .ant-input,
-.tm-login-form .ant-input-password,
-.tm-login-form .ant-input-password input {
-  color: #ece6ff;
-  font-size: 14px;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.tm-login-form .ant-input-affix-wrapper input:-webkit-autofill,
-.tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:hover,
-.tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:focus,
-.tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:active {
-  -webkit-text-fill-color: #ece6ff;
-  caret-color: #ece6ff;
-  transition: background-color 99999s ease-out;
-  box-shadow: 0 0 0 1000px transparent inset !important;
-}
-
-.tm-login-form .ant-input::placeholder {
-  color: #7e7399;
-}
-
-.tm-login-form .ant-input-password-icon {
-  color: #9184b0;
-}
-
 .tm-login-options {
   display: flex;
   align-items: center;
@@ -493,91 +322,17 @@
   gap: 16px;
 }
 
-.tm-login-options .ant-checkbox-wrapper {
-  color: var(--tm-login-card-body);
-  font-size: 13px;
-}
-
 /* Remember-me box. Ant Design v6 paints the box on .ant-checkbox itself (there
    is no .ant-checkbox-inner) from the app's primary token, so these need three
    classes to outweigh the token rules injected after this file. */
-.tm-login-options .ant-checkbox-wrapper .ant-checkbox {
-  border-color: var(--tm-login-card-border);
-  background: rgb(255 255 255 / 5%);
-}
-
-.tm-login-options .ant-checkbox-wrapper:hover .ant-checkbox {
-  border-color: var(--tm-login-accent-line);
-}
 
 /* Selected state stays a tinted outline rather than a solid fill: a solid
    accent block here competes with the submit button for attention.
    The hover selectors need .tm-login-card because Ant Design's own
    wrapper:hover rule is just as specific and is injected later. */
-.tm-login-options .ant-checkbox-wrapper .ant-checkbox-checked,
-.tm-login-card .tm-login-options .ant-checkbox-wrapper:hover .ant-checkbox-checked {
-  border-color: var(--tm-login-primary-hover);
-  background: rgb(139 92 246 / 26%);
-}
-
-.tm-login-card .tm-login-options .ant-checkbox-wrapper:hover .ant-checkbox-checked {
-  border-color: #c4b5fd;
-  background: rgb(139 92 246 / 38%);
-}
-
-.tm-login-card .tm-login-options .ant-checkbox-wrapper .ant-checkbox-checked::after {
-  border-color: #ded1ff;
-}
-
-.tm-login-options .ant-checkbox-wrapper .ant-checkbox:focus-visible,
-.tm-login-options .ant-checkbox-wrapper .ant-checkbox-input:focus-visible + .ant-checkbox {
-  outline: 2px solid var(--tm-login-accent-line);
-  outline-offset: 2px;
-}
-
-.tm-login-options .ant-checkbox-label {
-  color: var(--tm-login-card-body);
-  font-size: 13px;
-}
-
-.tm-login-link-button {
-  padding: 4px 0;
-  color: #c3a7ff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.tm-login-link-button:hover {
-  color: #ddccff;
-}
-
-.tm-login-link-button:disabled {
-  color: var(--tm-login-card-muted);
-  cursor: not-allowed;
-}
 
 /* Three classes: Ant Design's solid-variant rule is injected after this file,
    so a two-class selector loses on equal specificity. */
-.tm-login-form .ant-btn.ant-btn-primary {
-  min-height: 52px;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 650;
-  border-color: transparent;
-  border-radius: 8px;
-  background: var(--tm-login-primary);
-  box-shadow: 0 10px 28px rgb(124 58 237 / 32%);
-}
-
-.tm-login-form .ant-btn.ant-btn-primary:not(:disabled):hover {
-  border-color: transparent;
-  background: var(--tm-login-primary-hover);
-  box-shadow: 0 12px 32px rgb(139 92 246 / 40%);
-}
 
 .tm-login-social-divider {
   display: grid;
@@ -585,18 +340,6 @@
   align-items: center;
   margin: 26px 0 16px;
   gap: 12px;
-}
-
-.tm-login-social-divider > span:not(.ant-typography) {
-  height: 1px;
-  background: var(--tm-login-card-split);
-}
-
-.tm-login-social-divider .ant-typography {
-  margin: 0;
-  color: var(--tm-login-card-muted);
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 .tm-login-social-grid {
@@ -670,35 +413,14 @@
   justify-content: center;
   min-width: 0;
   min-height: 44px;
-  padding: 0 9px;
   gap: 7px;
   overflow: hidden;
-  color: var(--tm-login-card-body);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
-  border: 1px solid var(--tm-login-card-split);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 2.8%);
-  cursor: pointer;
   transition:
     color 150ms ease,
     border-color 150ms ease,
     background 150ms ease;
-}
-
-.tm-login-social-button:hover:not(:disabled) {
-  color: #fff;
-  border-color: var(--tm-login-accent-line);
-  background: var(--tm-login-accent-wash);
-}
-
-.tm-login-social-button:disabled {
-  color: var(--tm-login-card-muted);
-  background: rgb(255 255 255 / 2%);
-  cursor: not-allowed;
 }
 
 .tm-login-social-mark {
@@ -752,25 +474,6 @@
   background: radial-gradient(ellipse at 60% 50%, transparent 42%, rgb(120 105 160 / 12%) 118%);
 }
 
-.tm-login-screen--light .tm-login-language-button {
-  color: #4a3f66;
-  border-color: rgb(120 100 160 / 22%);
-  background: rgb(255 255 255 / 76%);
-  box-shadow: 0 12px 34px rgb(90 70 130 / 12%);
-}
-
-.tm-login-screen--light .tm-login-language-button:hover {
-  color: var(--tlaic-color-primary-hover, #6d28d9);
-  border-color: rgb(139 92 246 / 34%);
-  background: rgb(255 255 255 / 92%);
-}
-
-.tm-login-screen--light .tm-login-language-button:focus-visible,
-.tm-login-screen--light .tm-login-link-button:focus-visible,
-.tm-login-screen--light .tm-login-social-button:focus-visible {
-  outline-color: rgb(139 92 246 / 24%);
-}
-
 .tm-login-screen--light .tm-login-showcase-top img {
   filter: drop-shadow(0 9px 22px rgb(80 60 120 / 16%));
 }
@@ -792,7 +495,12 @@
 }
 
 .tm-login-screen--light .tm-login-hero-title em {
-  background: linear-gradient(100deg, var(--tlaic-color-primary, #7c3aed) 0%, #c026d3 48%, #0891b2 110%);
+  background: linear-gradient(
+    100deg,
+    var(--tlaic-color-primary, #7c3aed) 0%,
+    #c026d3 48%,
+    #0891b2 110%
+  );
   background-clip: text;
   -webkit-background-clip: text;
   filter: none;
@@ -818,142 +526,6 @@
 .tm-login-screen--light .tm-login-error {
   border-color: rgb(220 38 38 / 20%);
   background: rgb(254 226 226 / 66%);
-}
-
-.tm-login-screen--light .tm-login-otp-row .ant-input {
-  color: #2f2749;
-  border-color: rgb(124 58 237 / 24%);
-  background: rgb(255 255 255 / 42%) !important;
-}
-
-.tm-login-screen--light .tm-login-otp-row .ant-input:hover,
-.tm-login-screen--light .tm-login-otp-row .ant-input:focus {
-  border-color: var(--tm-login-primary);
-  background: rgb(255 255 255 / 62%) !important;
-}
-
-.tm-login-screen--light .tm-login-otp-row .ant-btn {
-  color: var(--tm-login-card-body);
-  border-color: rgb(124 58 237 / 24%);
-  background: rgb(255 255 255 / 42%);
-}
-
-.tm-login-screen--light .tm-login-otp-row .ant-btn:not(:disabled):hover {
-  color: #5b21b6;
-  border-color: rgb(124 58 237 / 36%) !important;
-  background: rgb(244 237 255 / 78%);
-}
-
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper {
-  color: var(--tm-login-card-body);
-  border-color: rgb(124 58 237 / 24%);
-  background: rgb(255 255 255 / 42%) !important;
-}
-
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper:hover {
-  border-color: rgb(124 58 237 / 44%);
-  background: rgb(255 255 255 / 62%) !important;
-}
-
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper-focused {
-  border-color: var(--tm-login-primary);
-  background: rgb(255 255 255 / 72%) !important;
-  box-shadow: 0 0 0 3px rgb(124 58 237 / 14%);
-}
-
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper-status-error,
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper-status-error:hover,
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper-status-error-focused {
-  background: rgb(255 255 255 / 62%) !important;
-}
-
-.tm-login-screen--light .tm-login-form .ant-input-prefix,
-.tm-login-screen--light .tm-login-form .ant-input-password-icon {
-  color: #8a80a6;
-}
-
-.tm-login-screen--light .tm-login-form .ant-input,
-.tm-login-screen--light .tm-login-form .ant-input-password,
-.tm-login-screen--light .tm-login-form .ant-input-password input {
-  color: #2f2749;
-}
-
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill,
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:hover,
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:focus,
-.tm-login-screen--light .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:active {
-  -webkit-text-fill-color: #2f2749;
-  caret-color: #2f2749;
-}
-
-.tm-login-screen--light .tm-login-form .ant-input::placeholder {
-  color: #857c9e;
-}
-
-.tm-login-screen--light .tm-login-options .ant-checkbox-wrapper .ant-checkbox {
-  border-color: rgb(124 58 237 / 30%);
-  background: rgb(255 255 255 / 62%);
-}
-
-.tm-login-screen--light .tm-login-options .ant-checkbox-wrapper .ant-checkbox-checked,
-.tm-login-screen--light
-  .tm-login-card
-  .tm-login-options
-  .ant-checkbox-wrapper:hover
-  .ant-checkbox-checked {
-  border-color: var(--tm-login-primary);
-  background: rgb(124 58 237 / 16%);
-}
-
-.tm-login-screen--light
-  .tm-login-card
-  .tm-login-options
-  .ant-checkbox-wrapper:hover
-  .ant-checkbox-checked {
-  background: rgb(124 58 237 / 24%);
-}
-
-.tm-login-screen--light
-  .tm-login-card
-  .tm-login-options
-  .ant-checkbox-wrapper
-  .ant-checkbox-checked::after {
-  border-color: var(--tlaic-color-primary-hover, #6d28d9);
-}
-
-.tm-login-screen--light .tm-login-link-button {
-  color: var(--tlaic-color-primary-hover, #6d28d9);
-}
-
-.tm-login-screen--light .tm-login-link-button:hover {
-  color: #5b21b6;
-}
-
-.tm-login-screen--light .tm-login-form .ant-btn.ant-btn-primary {
-  background: var(--tm-login-primary);
-  box-shadow: 0 12px 28px rgb(124 58 237 / 26%);
-}
-
-.tm-login-screen--light .tm-login-form .ant-btn.ant-btn-primary:not(:disabled):hover {
-  background: var(--tm-login-primary-hover);
-  box-shadow: 0 14px 32px rgb(124 58 237 / 32%);
-}
-
-.tm-login-screen--light .tm-login-social-button {
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-split);
-  background: rgb(255 255 255 / 34%);
-}
-
-.tm-login-screen--light .tm-login-social-button:hover:not(:disabled) {
-  color: #5b21b6;
-  border-color: rgb(124 58 237 / 28%);
-  background: rgb(244 237 255 / 74%);
-}
-
-.tm-login-screen--light .tm-login-social-button:disabled {
-  color: var(--tm-login-card-muted);
-  background: rgb(255 255 255 / 22%);
 }
 
 /* Ambient motion scene. Rendered only when no brand background image is set. */
@@ -1241,11 +813,6 @@
   background: var(--app-bg, var(--admin-color-bg-layout, #f7f4fb));
 }
 
-.tm-auth-processing-screen .ant-result {
-  width: 100%;
-  padding: 32px 16px;
-}
-
 .tm-transition-screen,
 .tm-transition-screen * {
   box-sizing: border-box;
@@ -1327,20 +894,6 @@
   object-fit: contain;
 }
 
-.tm-transition-eyebrow.ant-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  margin: 0;
-  color: var(--tm-transition-body);
-  font-size: 13px;
-  font-weight: 650;
-  background: var(--tm-transition-surface);
-  border-color: var(--tm-transition-border);
-  border-radius: 999px;
-}
-
 .tm-transition-stage {
   position: relative;
   z-index: 1;
@@ -1366,13 +919,6 @@
   padding: clamp(44px, 5vw, 64px);
   background: linear-gradient(145deg, var(--tm-transition-primary-soft), var(--tm-transition-fill));
   border-right: 1px solid var(--tm-transition-split);
-}
-
-.tm-transition-copy .tm-transition-eyebrow.ant-tag {
-  align-self: flex-start;
-  color: var(--tm-transition-primary);
-  background: var(--tm-transition-surface);
-  border-color: var(--tm-transition-split);
 }
 
 .tm-transition-copy h1 {
@@ -1634,74 +1180,11 @@
   white-space: nowrap;
 }
 
-.tm-transition-password-form .ant-form-item {
-  margin-bottom: 18px;
-}
-
-.tm-transition-password-form .ant-form-item-label {
-  padding-bottom: 8px;
-}
-
-.tm-transition-password-form .ant-form-item-label > label {
-  color: var(--tm-transition-heading);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.tm-transition-password-form .ant-input-affix-wrapper {
-  min-height: 48px;
-  padding-inline: 13px;
-  color: var(--tm-transition-body);
-  background: var(--tm-transition-surface);
-  border-color: var(--tm-transition-border);
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.tm-transition-password-form .ant-input-affix-wrapper:hover,
-.tm-transition-password-form .ant-input-affix-wrapper-focused {
-  border-color: var(--tm-transition-primary);
-  box-shadow: 0 0 0 3px var(--tm-transition-primary-soft);
-}
-
-.tm-transition-password-form .ant-input-prefix {
-  margin-right: 10px;
-  color: var(--tm-transition-muted);
-}
-
-.tm-transition-password-form .ant-input,
-.tm-transition-password-form .ant-input-password input {
-  color: var(--tm-transition-body);
-  background: transparent;
-}
-
 .tm-transition-actions {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
   margin-top: 12px;
-}
-
-.tm-transition-actions .ant-btn,
-.tm-transition-panel > .ant-btn {
-  min-height: 44px;
-  padding-inline: 18px;
-  border-radius: 8px;
-  font-weight: 650;
-}
-
-.tm-transition-actions .ant-btn-primary,
-.tm-transition-panel > .ant-btn-primary {
-  min-width: 132px;
-  background: var(--tm-transition-primary);
-  border-color: var(--tm-transition-primary);
-  box-shadow: none;
-}
-
-.tm-transition-actions .ant-btn-primary:not(:disabled):hover,
-.tm-transition-panel > .ant-btn-primary:not(:disabled):hover {
-  background: var(--tm-transition-primary-hover);
-  border-color: var(--tm-transition-primary-hover);
 }
 
 @media (max-width: 979px) {
@@ -1832,10 +1315,6 @@
   .tm-transition-actions {
     flex-direction: column-reverse;
   }
-
-  .tm-transition-actions .ant-btn {
-    width: 100%;
-  }
 }
 
 @media (min-width: 1024px) {
@@ -1902,8 +1381,6 @@
     top: 16px;
     right: 16px;
     min-height: 34px;
-    padding: 0 10px;
-    font-size: 12px;
   }
 
   .tm-login-showcase {
@@ -1957,10 +1434,6 @@
     margin-bottom: 18px;
   }
 
-  .tm-login-otp-row .ant-btn {
-    min-width: 104px;
-  }
-
   .tm-login-card-brand {
     margin-bottom: 24px;
   }
@@ -1972,9 +1445,7 @@
 
   .tm-login-social-button {
     min-height: 42px;
-    padding: 0 5px;
     gap: 5px;
-    font-size: 11px;
   }
 
   .tm-login-social-mark {
@@ -2062,167 +1533,11 @@
   margin-bottom: 10px;
 }
 
-.tm-login-screen--dialog .tm-login-form .ant-form-item {
-  margin-bottom: 12px;
-}
-
-.tm-login-screen--dialog .tm-login-card .tm-login-form .ant-input-affix-wrapper,
-.tm-login-screen--dialog .tm-login-form .ant-btn.ant-btn-primary {
-  min-height: 44px;
-}
-
 .tm-login-screen--dialog .tm-login-social-divider {
   margin: 16px 0 12px;
 }
 
-.tm-login-screen--dialog .tm-login-form .ant-input,
-.tm-login-screen--dialog .tm-login-form .ant-input-password,
-.tm-login-screen--dialog .tm-login-form .ant-input-password input,
-.tm-login-screen--dialog .tm-login-otp-row .ant-input {
-  color: var(--tm-login-card-heading);
-}
-
-.tm-login-screen--dialog .tm-login-form .ant-input::placeholder {
-  color: var(--tm-login-card-muted);
-}
-
-.tm-login-screen--dialog .tm-login-form .ant-input-prefix,
-.tm-login-screen--dialog .tm-login-form .ant-input-password-icon {
-  color: var(--tm-login-card-muted);
-}
-
-.tm-login-screen--dialog .tm-login-card .tm-login-form .ant-input-affix-wrapper,
-.tm-login-screen--dialog .tm-login-otp-row .ant-input {
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-border);
-  background: var(--tlaic-color-bg-container, var(--app-surface, #ffffff)) !important;
-}
-
-.tm-login-screen--dialog .tm-login-card .tm-login-form .ant-input-affix-wrapper:hover,
-.tm-login-screen--dialog .tm-login-otp-row .ant-input:hover,
-.tm-login-screen--dialog .tm-login-otp-row .ant-input:focus {
-  border-color: var(--tm-login-accent-line);
-  background: var(--tlaic-color-bg-container, var(--app-surface, #ffffff)) !important;
-}
-
-.tm-login-screen--dialog .tm-login-card .tm-login-form .ant-input-affix-wrapper-focused {
-  border-color: var(--tm-login-primary);
-  background: var(--tlaic-color-bg-container, var(--app-surface, #ffffff)) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tm-login-primary) 16%, transparent);
-}
-
-.tm-login-screen--dialog .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill,
-.tm-login-screen--dialog .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:hover,
-.tm-login-screen--dialog .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:focus,
-.tm-login-screen--dialog .tm-login-form .ant-input-affix-wrapper input:-webkit-autofill:active {
-  -webkit-text-fill-color: var(--tm-login-card-heading);
-  caret-color: var(--tm-login-card-heading);
-}
-
-.tm-login-screen--dialog .tm-login-otp-row .ant-btn {
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-border);
-  background: var(--tlaic-color-bg-fill, var(--app-surface-soft, rgb(255 255 255 / 42%)));
-}
-
-.tm-login-screen--dialog .tm-login-otp-row .ant-btn:not(:disabled):hover {
-  color: var(--tm-login-primary);
-  border-color: var(--tm-login-accent-line) !important;
-  background: var(--tm-login-accent-wash);
-}
-
-.tm-login-screen--dialog .tm-login-options .ant-checkbox-wrapper .ant-checkbox {
-  border-color: var(--tm-login-card-border);
-  background: var(--tlaic-color-bg-container, var(--app-surface, #ffffff));
-}
-
-.tm-login-screen--dialog .tm-login-options .ant-checkbox-wrapper .ant-checkbox-checked,
-.tm-login-screen--dialog
-  .tm-login-card
-  .tm-login-options
-  .ant-checkbox-wrapper:hover
-  .ant-checkbox-checked {
-  border-color: var(--tm-login-primary);
-  background: var(--tm-login-accent-wash);
-}
-
-.tm-login-screen--dialog
-  .tm-login-card
-  .tm-login-options
-  .ant-checkbox-wrapper
-  .ant-checkbox-checked::after {
-  border-color: var(--tm-login-primary);
-}
-
-.tm-login-screen--dialog .tm-login-link-button {
-  color: var(--tm-login-primary);
-}
-
-.tm-login-screen--dialog .tm-login-link-button:hover {
-  color: var(--tm-login-primary-hover);
-}
-
-.tm-login-screen--dialog .tm-login-form .ant-btn.ant-btn-primary {
-  background: var(--tm-login-primary);
-  box-shadow: none;
-}
-
-.tm-login-screen--dialog .tm-login-form .ant-btn.ant-btn-primary:not(:disabled):hover {
-  background: var(--tm-login-primary-hover);
-  box-shadow: none;
-}
-
-.tm-login-screen--dialog .tm-login-social-button {
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-split);
-}
-
-.tm-login-screen--dialog .tm-login-social-button:hover:not(:disabled) {
-  color: var(--tm-login-primary);
-  border-color: var(--tm-login-accent-line);
-  background: var(--tm-login-accent-wash);
-}
-
-.tm-login-dialog.ant-modal,
-.tm-login-dialog .ant-modal {
-  top: auto;
-  max-width: min(30rem, calc(100vw - 2rem));
-  padding-bottom: 0;
-}
-
-.tm-login-dialog .ant-modal-container {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 2rem);
-  padding: 0;
-  overflow: hidden;
-  background: var(--tlaic-color-bg-elevated, var(--app-surface, #ffffff));
-  border: 1px solid var(--tlaic-color-border, var(--app-border-soft, #e2e8f0));
-  border-radius: 16px;
-  box-shadow: var(--tlaic-shadow-modal, 0 24px 64px rgb(15 23 42 / 16%));
-}
-
-.tm-login-dialog .ant-modal-body {
-  min-height: 0;
-  padding: 2.5rem clamp(1.25rem, 4vw, 2rem) 1.75rem;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-}
-
-.tm-login-dialog .ant-modal-close {
-  top: 8px;
-  inset-inline-end: 8px;
-  width: 44px;
-  height: 44px;
-  color: var(--tlaic-color-text-secondary, var(--app-muted, #64748b));
-}
-
 @media (max-width: 480px) {
-  .tm-login-screen--dialog .tm-login-form .ant-input,
-  .tm-login-screen--dialog .tm-login-form .ant-input-password input {
-    font-size: 16px;
-  }
-
   .tm-login-screen--dialog .tm-login-options {
     flex-wrap: wrap;
   }

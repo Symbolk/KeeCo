@@ -1,4 +1,29 @@
-import { App, Button, Dropdown, Empty, Input, Modal, Switch, Tag, Typography } from 'antd';
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import {
+  useAgentCatalog,
+  useAgentExecutionResult,
+  useAutomationRuns,
+  useAutomationTasks,
+  useCreateAutomationTask,
+  useDeleteAutomationTask,
+  useSetAutomationTaskEnabled,
+  useUpdateAutomationTask
+} from '@keeco/shared/hooks';
+import { CatalogViewControls, QueryState } from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  App,
+  Button,
+  Dropdown,
+  Empty,
+  Modal,
+  Switch,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import dayjs from 'dayjs';
 import {
   BellRing,
   CalendarClock,
@@ -11,28 +36,13 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react';
-import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  useAgentCatalog,
-  useAgentExecutionResult,
-  useAutomationRuns,
-  useAutomationTasks,
-  useCreateAutomationTask,
-  useDeleteAutomationTask,
-  useSetAutomationTaskEnabled,
-  useUpdateAutomationTask
-} from '@tlaic/shared/hooks';
-import { CatalogItem, CatalogViewControls, QueryState } from '@tlaic/shared/ui';
-import { AutomationEditorModal } from './AutomationEditorModal';
 import SessionMessageText from '../session/SessionMessageText';
-import {
-  automationConversationPath,
-  automationTaskFromTemplate,
-  automationTemplates,
-  type AutomationTemplate
-} from './automationTemplates';
+import { ResourceExplorer } from '../workspace/ResourceExplorer';
+import { automationSections, type AutomationSection } from '../workspace/ResourcePanels';
+import { AutomationEditorModal } from './AutomationEditorModal';
+import './AutomationPage.css';
 import {
   formatFrequency,
   fromAutomationRunWire,
@@ -41,9 +51,12 @@ import {
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { ResourceExplorer } from '../workspace/ResourceExplorer';
-import { automationSections, type AutomationSection } from '../workspace/ResourcePanels';
-import './AutomationPage.css';
+import {
+  automationConversationPath,
+  automationTaskFromTemplate,
+  automationTemplates,
+  type AutomationTemplate
+} from './automationTemplates';
 
 const { Text, Title } = Typography;
 
@@ -278,13 +291,12 @@ export default function AutomationPage() {
         ) : (
           <>
             <div className="automation-explorer-tools">
-              <Input
-                prefix={<Search size={15} />}
+              <UnifiedSearchInput
                 type="search"
                 aria-label="搜索已安排任务"
                 placeholder="搜索已安排任务"
                 value={searchValue}
-                onChange={(event) => setSearchValue(event.target.value)}
+                onChange={(value) => setSearchValue(value)}
                 allowClear
               />
               <CatalogViewControls
@@ -430,54 +442,57 @@ function TaskList({
   }
 
   return (
-    <section className="automation-task-list" aria-label="已安排任务列表" data-layout={layout}>
-      {tasks.map((task) => (
-        <CatalogItem
-          key={task.id}
-          className={`automation-task-row${task.enabled ? '' : ' is-paused'}`}
-          titleActionLabel={`编辑 ${task.name}`}
-          item={{
-            title: task.name,
-            description: task.prompt,
-            icon: <CalendarClock size={20} />,
-            source: task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体'),
-            tags: [
-              formatFrequency(task.frequency),
-              task.modelId === 'auto' ? '自动模型' : task.modelId
-            ],
-            status: task.enabled ? '已开启' : '已暂停',
-            meta:
-              task.enabled && task.nextDueAt
-                ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
-                : undefined
-          }}
-          onOpen={() => onEdit(task)}
-          actions={
-            <>
-              <Switch
-                size="small"
-                checked={task.enabled}
-                aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
-                onChange={(enabled) => onEnabledChange(task, enabled)}
-              />
-              <Button
-                type="text"
-                icon={<Pencil size={15} />}
-                aria-label={`编辑 ${task.name}`}
-                onClick={() => onEdit(task)}
-              />
-              <Button
-                type="text"
-                danger
-                icon={<Trash2 size={15} />}
-                aria-label={`删除 ${task.name}`}
-                onClick={() => onRemove(task)}
-              />
-            </>
-          }
-        />
-      ))}
-    </section>
+    <CatalogLayout layout={layout} surface="outlined" density="comfortable">
+      <section className="automation-task-list" aria-label="已安排任务列表" data-layout={layout}>
+        {tasks.map((task) => (
+          <CatalogItem
+            key={task.id}
+            className="automation-task-row"
+            muted={!task.enabled}
+            titleActionLabel={`编辑 ${task.name}`}
+            item={{
+              title: task.name,
+              description: task.prompt,
+              icon: <CalendarClock size={20} />,
+              source: task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体'),
+              tags: [
+                formatFrequency(task.frequency),
+                task.modelId === 'auto' ? '自动模型' : task.modelId
+              ],
+              status: task.enabled ? '已开启' : '已暂停',
+              meta:
+                task.enabled && task.nextDueAt
+                  ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
+                  : undefined
+            }}
+            onOpen={() => onEdit(task)}
+            actions={
+              <>
+                <Switch
+                  size="small"
+                  checked={task.enabled}
+                  aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
+                  onChange={(enabled) => onEnabledChange(task, enabled)}
+                />
+                <Button
+                  type="text"
+                  icon={<Pencil size={15} />}
+                  aria-label={`编辑 ${task.name}`}
+                  onClick={() => onEdit(task)}
+                />
+                <Button
+                  type="text"
+                  danger
+                  icon={<Trash2 size={15} />}
+                  aria-label={`删除 ${task.name}`}
+                  onClick={() => onRemove(task)}
+                />
+              </>
+            }
+          />
+        ))}
+      </section>
+    </CatalogLayout>
   );
 }
 
@@ -495,8 +510,8 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
         {automationTemplates.map((template) => {
           const Icon = suggestionIcons[template.id as keyof typeof suggestionIcons] ?? Sparkles;
           return (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="automation-suggestion-row"
               key={template.id}
               onClick={() => onSelect(template)}
@@ -518,7 +533,7 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
                 <MessageCircleMore size={15} aria-hidden />
                 对话创建
               </span>
-            </button>
+            </ControlButton>
           );
         })}
       </div>
@@ -562,11 +577,21 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
                   run.status === 'succeeded' ? 'green' : run.status === 'failed' ? 'red' : 'blue'
                 }
               >
-                {{ pending: '等待执行', running: '执行中', succeeded: '已完成', failed: '失败', skipped: '已跳过' }[run.status]}
+                {
+                  {
+                    pending: '等待执行',
+                    running: '执行中',
+                    succeeded: '已完成',
+                    failed: '失败',
+                    skipped: '已跳过'
+                  }[run.status]
+                }
               </Tag>
               {run.reason ? <Text type="secondary">{run.reason}</Text> : null}
               {run.executionId && run.status === 'succeeded' ? (
-                <Button type="link" onClick={() => setSelected(run)}>查看结果</Button>
+                <Button type="link" onClick={() => setSelected(run)}>
+                  查看结果
+                </Button>
               ) : run.sessionId && run.conversationId ? (
                 <Button
                   type="link"
@@ -583,36 +608,63 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
           ))}
         </div>
       )}
-      {selected?.executionId ? <AutomationResult run={selected} onClose={() => setSelected(undefined)} /> : null}
+      {selected?.executionId ? (
+        <AutomationResult run={selected} onClose={() => setSelected(undefined)} />
+      ) : null}
     </section>
   );
 }
 
 function AutomationResult({ run, onClose }: { run: AutomationRunRecord; onClose(): void }) {
   const result = useAgentExecutionResult(run.executionId);
-  return <Modal open title={`${run.automationName} · 执行结果`} footer={null} onCancel={onClose}>
-    <QueryState isLoading={result.isLoading} error={result.error} data={result.data}
-      isEmpty={() => false} onRetry={() => void result.refetch()}>
-      {(data) => {
-        let payload: unknown = data.payload;
-        if (typeof payload === 'string') {
-          try { payload = JSON.parse(payload); } catch { /* Plain text result. */ }
-        }
-        const text = payload && typeof payload === 'object' && !Array.isArray(payload)
-          ? ['answer', 'output', 'content', 'text'].map((key) => (payload as Record<string, unknown>)[key]).find((value) => typeof value === 'string')
-          : payload;
-        return <div>
-          {data.reports?.length ? <ul aria-label="已保存的 HTML 报告">
-            {data.reports.map(report => <li key={report.artifactId}>
-              <a href={report.previewUrl} target="_blank" rel="noopener noreferrer">打开报告：{report.title}</a>
-              {' · '}<a href={report.downloadUrl}>下载 HTML</a>
-            </li>)}
-          </ul> : null}
-          <SessionMessageText text={typeof text === 'string' ? text : JSON.stringify(payload, null, 2)} />
-        </div>;
-      }}
-    </QueryState>
-  </Modal>;
+  return (
+    <Modal open title={`${run.automationName} · 执行结果`} footer={null} onCancel={onClose}>
+      <QueryState
+        isLoading={result.isLoading}
+        error={result.error}
+        data={result.data}
+        isEmpty={() => false}
+        onRetry={() => void result.refetch()}
+      >
+        {(data) => {
+          let payload: unknown = data.payload;
+          if (typeof payload === 'string') {
+            try {
+              payload = JSON.parse(payload);
+            } catch {
+              /* Plain text result. */
+            }
+          }
+          const text =
+            payload && typeof payload === 'object' && !Array.isArray(payload)
+              ? ['answer', 'output', 'content', 'text']
+                  .map((key) => (payload as Record<string, unknown>)[key])
+                  .find((value) => typeof value === 'string')
+              : payload;
+          return (
+            <div>
+              {data.reports?.length ? (
+                <ul aria-label="已保存的 HTML 报告">
+                  {data.reports.map((report) => (
+                    <li key={report.artifactId}>
+                      <a href={report.previewUrl} target="_blank" rel="noopener noreferrer">
+                        打开报告：{report.title}
+                      </a>
+                      {' · '}
+                      <a href={report.downloadUrl}>下载 HTML</a>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <SessionMessageText
+                text={typeof text === 'string' ? text : JSON.stringify(payload, null, 2)}
+              />
+            </div>
+          );
+        }}
+      </QueryState>
+    </Modal>
+  );
 }
 
 function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
@@ -630,5 +682,5 @@ function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-export { automationConversationPath, automationTemplates as templates, formatFrequency };
+export { automationConversationPath, formatFrequency, automationTemplates as templates };
 export type { AutomationRunRecord, AutomationTask };

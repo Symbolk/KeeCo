@@ -1,0 +1,57 @@
+/* Component-owned appearance for the app/pages/collaborationArtifactWorkspace.css host. Page CSS contains layout only. */
+
+.artifact-empty-compose {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--app-heading);
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--app-surface-soft);
+  border: 0;
+  border-radius: 8px;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.artifact-create-hint button,
+.artifact-discussion button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.artifact-empty-compose:hover {
+  background: var(--app-border);
+}
+
+.artifact-detail-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.artifact-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  transition: background 0.16s ease;
+}
+select.artifact-sort-label {
+  height: 32px;
+}
+.artifact-pagination button {
+  min-height: 32px;
+}
+.artifact-group-pagination button {
+  width: 32px;
+  height: 32px;
+}

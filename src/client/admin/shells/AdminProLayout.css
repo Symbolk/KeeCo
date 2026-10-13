@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/shells/AdminProLayout.css';
+
 /* Ant Design Pro mix/light shell — tokens come from theme package via ProLayout */
 
 .admin-pro-layout-root {
@@ -13,53 +15,13 @@
   background: var(--admin-color-bg-container, #ffffff) !important;
 }
 
-.admin-pro-layout-root .ant-pro-layout {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--admin-color-bg-container, #ffffff) !important;
-}
-
-.admin-pro-layout-root .ant-layout,
-.admin-pro-layout-root .ant-pro-layout .ant-layout {
-  flex: 1 1 auto;
-  min-height: 0 !important;
-  height: auto !important;
-  overflow: hidden;
-  background: transparent !important;
-}
-
 /* Pro WrapContent — this is the viewport scrollport under the fixed header */
-.admin-pro-layout-root .ant-layout-content.ant-pro-layout-content,
-.admin-pro-layout-root .ant-pro-layout-content {
-  flex: 1 1 auto;
-  min-height: 0 !important;
-  height: auto !important;
-  overflow: auto !important;
-  overscroll-behavior: contain;
-  background: var(--admin-color-bg-container, #ffffff) !important;
-}
 
 .app-theme:has(.admin-console-shell) {
   background: var(--admin-color-bg-container, #ffffff) !important;
 }
 
 /* Header — flat white bar like Pro welcome */
-.admin-pro-layout-root .ant-pro-layout-header,
-.admin-pro-layout-root .ant-layout-header,
-.admin-pro-layout-root .ant-pro-top-nav-header {
-  border-bottom: 1px solid var(--admin-color-split, #f0f0f0) !important;
-  box-shadow: none !important;
-  background: var(--admin-color-bg-container, #ffffff) !important;
-}
-
-.admin-pro-layout-root .ant-pro-global-header {
-  /* Logo rail owns the left 208px; keep only right padding for actions */
-  padding-inline: 0 16px;
-  background: transparent;
-}
 
 .admin-pro-layout-header-content {
   display: flex;
@@ -86,16 +48,6 @@
   flex-wrap: nowrap;
 }
 
-.admin-pro-header-breadcrumb .ant-breadcrumb-link,
-.admin-pro-header-breadcrumb .admin-pro-breadcrumb-link {
-  color: var(--admin-color-text-secondary, #64748b);
-}
-
-.admin-pro-header-breadcrumb li:last-child .ant-breadcrumb-link {
-  color: var(--admin-color-text-heading, #0f172a);
-  font-weight: 650;
-}
-
 .admin-pro-breadcrumb-link {
   color: inherit;
   text-decoration: none;
@@ -105,10 +57,6 @@
 .admin-pro-breadcrumb-link:focus-visible {
   color: var(--admin-color-primary, #7c3aed);
   outline: none;
-}
-
-.admin-pro-header-breadcrumb .ant-breadcrumb-separator {
-  color: var(--admin-color-text-tertiary, #94a3b8);
 }
 
 .admin-pro-header-search-slot {
@@ -122,131 +70,9 @@
   height: 100%;
 }
 
-.admin-pro-layout-root .admin-pro-layout-search.admin-console-search.ant-select,
-.admin-pro-layout-root .admin-pro-layout-search {
-  display: flex;
-  flex: 1 1 auto !important;
-  align-items: center;
-  width: 100% !important;
-  max-width: none !important;
-  min-width: 0 !important;
-  height: 36px !important;
-  margin: 0 !important;
-  line-height: normal;
-}
-
-.admin-pro-header-search-slot .admin-pro-layout-search .ant-select-content {
-  align-items: center;
-  height: 36px;
-  line-height: normal;
-}
-
-.admin-pro-header-search-slot
-  .admin-pro-layout-search
-  .admin-pro-layout-search-control.ant-input-affix-wrapper {
-  width: 100%;
-  height: 36px;
-  padding: 0 10px 0 12px;
-  color: var(--admin-color-text-heading, #0f172a);
-  background: var(--admin-color-bg-container, #ffffff);
-  border: 1px solid var(--admin-color-split, #f0f0f0);
-  border-radius: 6px;
-  box-shadow: none;
-}
-
-.admin-pro-header-search-slot .admin-pro-layout-search .ant-input-prefix {
-  margin-inline-end: 8px;
-  color: var(--admin-color-text-tertiary, #94a3b8);
-}
-
-.admin-pro-header-search-slot .admin-pro-layout-search .ant-input-suffix {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: 6px;
-}
-
-.admin-pro-header-search-slot .admin-pro-layout-search .ant-input {
-  height: 34px;
-  color: var(--admin-color-text-heading, #0f172a);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 34px;
-  background: transparent;
-}
-
-.admin-pro-header-search-slot .admin-pro-layout-search .ant-input::placeholder {
-  color: var(--admin-color-text-tertiary, #94a3b8);
-}
-
-.admin-pro-layout-search-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 20px;
-  padding: 0 6px;
-  color: var(--admin-color-text-tertiary, #94a3b8);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  background: var(--admin-color-bg-fill, #f5f5f5);
-  border: 1px solid var(--admin-color-split, #f0f0f0);
-  border-radius: 4px;
-  pointer-events: none;
-  user-select: none;
-}
-
 /* Sider — light rail, no purple gradients */
-.admin-pro-layout-root .ant-pro-sider,
-.admin-pro-layout-root .ant-layout-sider,
-.admin-pro-layout-root .ant-pro-sider-menu {
-  background: var(--admin-color-bg-container, #ffffff) !important;
-  border-right: 1px solid var(--admin-color-split, #f0f0f0) !important;
-  box-shadow: none !important;
-}
-
-.admin-pro-layout-root .ant-pro-sider .ant-menu,
-.admin-pro-layout-root .ant-pro-sider-menu .ant-menu {
-  background: transparent !important;
-  border-inline-end: 0 !important;
-}
-
-.admin-pro-layout-root .ant-pro-sider .ant-menu-item,
-.admin-pro-layout-root .ant-pro-sider .ant-menu-submenu-title {
-  height: 40px;
-  margin-inline: 8px;
-  line-height: 40px;
-  border-radius: 6px;
-  width: calc(100% - 16px);
-}
 
 /* Top-header brand: match sider width, center logo, hide title text */
-.admin-pro-layout-root .ant-pro-global-header-logo,
-.admin-pro-layout-root .ant-pro-top-nav-header-logo,
-.admin-pro-layout-root .ant-pro-global-header-logo > a,
-.admin-pro-layout-root .ant-pro-top-nav-header-logo > a,
-.admin-pro-layout-root .ant-pro-global-header-logo > span,
-.admin-pro-layout-root .ant-pro-top-nav-header-logo > span {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  box-sizing: border-box;
-  width: var(--admin-pro-sider-width) !important;
-  min-width: var(--admin-pro-sider-width) !important;
-  max-width: var(--admin-pro-sider-width) !important;
-  height: var(--admin-pro-header-height);
-  margin: 0 !important;
-  margin-inline-end: 0 !important;
-  padding: 0 12px !important;
-  cursor: pointer;
-}
-
-.admin-pro-layout-root .ant-pro-global-header-logo h1,
-.admin-pro-layout-root .ant-pro-top-nav-header-logo h1 {
-  display: none !important;
-}
 
 .admin-pro-layout-logo-slot {
   display: flex;
@@ -269,49 +95,10 @@
   object-position: center;
 }
 
-.admin-pro-layout-root .ant-pro-global-header-logo img,
-.admin-pro-layout-root .ant-pro-top-nav-header-logo img {
-  height: 52px !important;
-  max-height: 52px !important;
-}
-
-.admin-pro-layout-root-collapsed .ant-pro-global-header-logo,
-.admin-pro-layout-root-collapsed .ant-pro-top-nav-header-logo,
-.admin-pro-layout-root-collapsed .ant-pro-global-header-logo > a,
-.admin-pro-layout-root-collapsed .ant-pro-top-nav-header-logo > a,
-.admin-pro-layout-root-collapsed .ant-pro-global-header-logo > span,
-.admin-pro-layout-root-collapsed .ant-pro-top-nav-header-logo > span {
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
-  padding: 0 8px !important;
-}
-
-.admin-pro-layout-root-collapsed .admin-pro-layout-logo,
-.admin-pro-layout-root-collapsed .ant-pro-global-header-logo img,
-.admin-pro-layout-root-collapsed .ant-pro-top-nav-header-logo img {
-  max-width: 52px;
-  height: 40px !important;
-  max-height: 40px !important;
-}
-
 /* Ensure mix sider does not keep an empty brand strip */
-.admin-pro-layout-root .ant-pro-sider-logo {
-  display: none !important;
-}
 
 /* Inner page host: grow with content; scrolling happens on .ant-layout-content.
  * Keep the gray gutter tight — list/form pages should not float in a wide frame. */
-.admin-pro-layout-root > .ant-pro-layout .admin-pro-layout-content,
-.admin-pro-layout-content {
-  box-sizing: border-box;
-  min-height: 0;
-  height: auto;
-  overflow: visible;
-  padding: var(--admin-content-padding-block, 8px) var(--admin-content-padding-inline, 16px)
-    var(--admin-content-padding-bottom, 16px);
-  background: var(--admin-color-bg-container, #ffffff) !important;
-}
 
 /* Header right: search | site navigation | avatar. */
 .admin-pro-header-right {
@@ -325,15 +112,6 @@
   z-index: 2;
 }
 
-.admin-pro-layout-root .ant-pro-global-header,
-.admin-pro-layout-root .ant-layout-header {
-  overflow: visible;
-}
-
-.admin-pro-layout-root .ant-pro-global-header-collapsed-button {
-  color: var(--admin-color-text-secondary, #64748b);
-}
-
 .admin-pro-account-trigger {
   display: inline-flex;
   align-items: center;
@@ -341,17 +119,7 @@
   max-width: 180px;
   height: 36px;
   margin: 0;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--admin-color-text-heading, #0f172a);
-  cursor: pointer;
   transition: background 0.2s ease;
-}
-
-.admin-pro-account-trigger:hover {
-  background: var(--admin-color-bg-fill, #f5f5f5);
 }
 
 .admin-pro-account-avatar {
@@ -369,22 +137,7 @@
   white-space: nowrap;
 }
 
-.admin-pro-account-dropdown .ant-dropdown-menu {
-  min-width: 220px;
-  padding: 4px;
-}
-
-.admin-pro-account-dropdown .ant-dropdown-menu-item-group-title {
-  padding: 8px 12px 4px;
-}
-
 /* Logout stays a quiet danger entry: no hover highlight block. */
-html .ant-dropdown.admin-pro-account-dropdown .ant-dropdown-menu-item-danger:hover,
-html
-  .ant-dropdown.admin-pro-account-dropdown
-  .ant-dropdown-menu-item-danger.ant-dropdown-menu-item-active {
-  background: transparent !important;
-}
 
 @media (max-width: 991px) {
   .admin-pro-header-search-slot {
@@ -422,69 +175,18 @@ html
 
   .admin-pro-account-trigger {
     width: 40px;
-    padding-inline: 6px;
   }
 }
 
 /* -------------------------------------------------------------------------
  * Neutralize legacy shell chrome that fights ProLayout (purple sider, etc.)
  * ------------------------------------------------------------------------- */
-.admin-pro-layout-root .app-sider,
-.admin-pro-layout-root .ant-pro-sider,
-.admin-pro-layout-root .ant-layout-sider {
-  background: var(--admin-color-bg-container, #ffffff) !important;
-  border-right: 1px solid var(--admin-color-split, #f0f0f0) !important;
-  box-shadow: none !important;
-}
-
-.admin-pro-layout-root .app-sider .ant-menu,
-.admin-pro-layout-root .ant-pro-sider .ant-menu {
-  color: var(--admin-color-text-body, #334155) !important;
-  background: transparent !important;
-}
-
-.admin-pro-layout-root .app-sider .ant-menu-item,
-.admin-pro-layout-root .app-sider .ant-menu-submenu-title,
-.admin-pro-layout-root .ant-pro-sider .ant-menu-item,
-.admin-pro-layout-root .ant-pro-sider .ant-menu-submenu-title {
-  color: var(--admin-color-text-body, #334155) !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-
-.admin-pro-layout-root .app-sider .ant-menu-item:hover,
-.admin-pro-layout-root .app-sider .ant-menu-submenu-title:hover,
-.admin-pro-layout-root .ant-pro-sider .ant-menu-item:hover,
-.admin-pro-layout-root .ant-pro-sider .ant-menu-submenu-title:hover {
-  color: var(--admin-color-text-heading, #0f172a) !important;
-  background: var(--admin-color-bg-fill, #f5f5f5) !important;
-}
-
-.admin-pro-layout-root .app-sider .ant-menu-item-selected,
-.admin-pro-layout-root .ant-pro-sider .ant-menu-item-selected {
-  color: var(--admin-color-primary-on-soft, var(--admin-color-primary, #7c3aed)) !important;
-  background: var(--admin-color-primary-soft, #f3e8ff) !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
 
 /* Flatten AI-era card chrome inside Pro shell: keep borders, drop hover lift */
-.admin-pro-layout-root .admin-ui-card.panel,
-.admin-pro-layout-root .admin-data-card.panel {
-  box-shadow: none;
-  border: 0;
-  border-radius: 0;
-}
 
 .admin-pro-layout-root .admin-ui-card.panel:hover,
 .admin-pro-layout-root .admin-data-card.panel:hover {
-  box-shadow: none !important;
   transform: none !important;
-}
-
-.admin-pro-layout-root .admin-ui-card > .ant-card-head,
-.admin-pro-layout-root .admin-data-card > .ant-card-head {
-  background: var(--admin-color-bg-container, #ffffff) !important;
 }
 
 /* KPI / table chrome: drop lift + fake gradients from design-overrides */
@@ -499,16 +201,7 @@ html
   transform: none !important;
 }
 
-.admin-pro-layout-root .app-data-table .ant-table-thead > tr > th,
-.admin-pro-layout-root .ant-table-wrapper:not(.app-data-table) .ant-table-thead > tr > th {
-  background: var(--admin-color-bg-fill, #f5f5f5) !important;
-}
-
 /* Search hover uses theme primary, not hardcoded --admin-ui-blue */
-.admin-pro-layout-root .admin-console-search .ant-input-affix-wrapper:hover,
-.admin-pro-layout-root .admin-console-search .ant-input-affix-wrapper:focus-within {
-  border-color: var(--admin-color-primary, #7c3aed) !important;
-}
 
 /* Legacy custom nav (if any leftover) — theme primary instead of #0b63ff */
 .admin-pro-layout-root .admin-console-nav-item.admin-console-nav-item-active {

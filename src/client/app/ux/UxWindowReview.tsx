@@ -2,4 +2,4 @@
 export {
   WindowResize as UxWindowResize,
   type WindowSize as ReviewSize
-} from '../workspace/WindowResize';
+} from '@keeco/components/advanced/WindowResize';

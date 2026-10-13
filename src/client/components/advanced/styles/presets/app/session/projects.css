@@ -1,0 +1,28 @@
+/* Component-owned appearance for the app/session/projects.css host. Page CSS contains layout only. */
+.sess-project-form textarea {
+  resize: vertical;
+}
+.sess-project-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+.sess-project-assignment select {
+  max-width: 240px;
+}
+.sess-project-search input {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 720px) {
+  .sess-project-tree-row,
+  .sess-project-tree-name {
+    min-height: 44px;
+  }
+  .sess-project-option,
+  .sess-project-trigger,
+  .sess-project-tabs button {
+    min-height: 44px;
+  }
+}

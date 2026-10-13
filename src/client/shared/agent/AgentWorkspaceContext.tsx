@@ -1,4 +1,5 @@
-import { Button } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button } from '@keeco/components/basic';
 import { Bot, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import {
   createContext,
@@ -233,9 +234,9 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
 
   if (!panelVisible) {
     return (
-      <button
+      <ControlButton
         className="agent-workspace-reopen agent-workspace-reopen-global"
-        type="button"
+        htmlType="button"
         onClick={() => {
           setPanelVisible(true);
           setPanelCollapsed(false);
@@ -243,7 +244,7 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
       >
         <Bot size={16} />
         <span>{openWorkspaces.length}</span>
-      </button>
+      </ControlButton>
     );
   }
 
@@ -288,12 +289,12 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
           const completedAway = workspaceHasCompletedAway(workspace);
           const lastCollaboration = workspaceLastCollaboration(workspace);
           return (
-            <button
+            <ControlButton
               className={`agent-workspace-item${running ? ' agent-workspace-item-running' : ''}${
                 completedAway ? ' agent-workspace-item-completed-away' : ''
               }`}
               key={workspace.agentId}
-              type="button"
+              htmlType="button"
               onClick={() => navigate(`/agent?id=${encodeURIComponent(workspace.agentId)}`)}
             >
               <GlobalWorkspaceAvatar workspace={workspace} />
@@ -312,7 +313,7 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
                 </span>
               )}
               {(running || completedAway) && <i aria-label={running ? '正在执行' : '已完成'} />}
-            </button>
+            </ControlButton>
           );
         })}
       </div>

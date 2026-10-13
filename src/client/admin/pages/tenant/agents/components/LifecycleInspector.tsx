@@ -1,4 +1,14 @@
-import { Alert, App, Button, Descriptions, Empty, Space, Tag, Tooltip, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Descriptions,
+  Empty,
+  Space,
+  Tag,
+  Tooltip,
+  Typography
+} from '@keeco/components/basic';
 import { CheckCircle2, FlaskConical, PackageCheck, Rocket } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -8,9 +18,9 @@ import {
   useAgentRevisions,
   useRequestAgentAdmission,
   useStartAgentValidation
-} from '@tlaic/shared/hooks';
-import type { ConstructionRunStatus, ValidationEvidence } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/hooks';
+import type { ConstructionRunStatus, ValidationEvidence } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 
 const { Paragraph, Text } = Typography;
 

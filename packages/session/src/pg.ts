@@ -727,7 +727,11 @@ export class PgSessionStore
   async listSessions(
     scope: SessionScope,
     principalId: string,
-    options?: { limit?: number; cursor?: string; subjects?: readonly { tenantId: string; userId: string }[] }
+    options?: {
+      limit?: number;
+      cursor?: string;
+      subjects?: readonly { tenantId: string; userId: string }[];
+    }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }> {
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const cursor = options?.cursor;
@@ -1501,6 +1505,7 @@ export class PgSessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      compactedOnly?: boolean;
       itemIds?: readonly string[];
     }
   ): Promise<SessionItemView[]> {
@@ -1510,6 +1515,7 @@ export class PgSessionStore
        WHERE session_id = $1 AND tenant_id = $2 AND through_seq > $3 AND through_seq < $5
          AND ${RECOVERY_ITEM_SQL}
          AND ($7::text[] IS NULL OR id = ANY($7::text[]))
+         AND (NOT $8::boolean OR payload->>'compacted'='true')
          AND (NOT $6::boolean OR (kind='question' AND payload->>'status'='open')
            OR (kind='call' AND payload->'approval'->>'status'='pending'))
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
@@ -1521,7 +1527,8 @@ export class PgSessionStore
         limit,
         options?.beforeSeq ?? Number.MAX_SAFE_INTEGER,
         options?.actionableOnly ?? false,
-        options?.itemIds ?? null
+        options?.itemIds ?? null,
+        options?.compactedOnly ?? false
       ]
     );
     return result.rows.map(mapItemRow);

@@ -1,0 +1,20 @@
+{
+  "test": {
+    "status": 200,
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-8da237ef0e39"
+  },
+  "production": {
+    "status": 200,
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-8da237ef0e39"
+  },
+  "local": {
+    "status": 200,
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-e494ba650415"
+  }
+}

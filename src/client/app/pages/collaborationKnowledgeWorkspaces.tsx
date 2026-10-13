@@ -1,6 +1,16 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
-import { Empty, Select, Skeleton, Tabs } from 'antd';
+import {
+  CatalogBrowseControls,
+  CatalogViewControls,
+  ConfirmActionButton,
+  Empty,
+  Select,
+  Skeleton,
+  Tabs
+} from '@keeco/components/basic';
 import { Check, FolderOpen, Puzzle } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import type {
@@ -8,14 +18,9 @@ import type {
   ExecutionPluginCatalogItemView,
   MatterView,
   PluginCombinationView
-} from '@tlaic/shared/api';
-import { useCollaborationPluginCatalog } from '@tlaic/shared/hooks';
-import {
-  CatalogBrowseControls,
-  CatalogItem,
-  CatalogViewControls,
-  useResponsiveDrawerWidth
-} from '@tlaic/shared/ui';
+} from '@keeco/shared/api';
+import { useCollaborationPluginCatalog } from '@keeco/shared/hooks';
+import { CatalogItem } from '@keeco/components/advanced';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import {
   normalizeCombination,
@@ -24,9 +29,9 @@ import {
 } from './PluginCombinationModal';
 import { PluginDetailDrawer } from './PluginDetailDrawer';
 import {
-  PluginGlyph,
   executionPluginCatalogItemData,
-  pluginCategoryLabel
+  pluginCategoryLabel,
+  PluginGlyph
 } from './pluginPresentation';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
 import './collaborationMemberWorkspace.css';
@@ -121,7 +126,6 @@ export function CollaborationAbilityWorkspace({
   const [detailId, setDetailId] = useState<string>();
   const [configPlugin, setConfigPlugin] = useState<ExecutionPluginCatalogItemView | null>(null);
   const [combinationOpen, setCombinationOpen] = useState(false);
-  const drawerWidth = useResponsiveDrawerWidth('44vw');
 
   const items = catalog.data?.items ?? [];
   const enabledIdList = combination.collaborationPluginIds;
@@ -170,6 +174,32 @@ export function CollaborationAbilityWorkspace({
     onCombinationChange(toggleCollaborationPlugin(combination, plugin.id));
   }
 
+  function abilityAction(
+    plugin: ExecutionPluginCatalogItemView,
+    useLabel = '启用',
+    context?: string
+  ) {
+    return enabledIds.has(plugin.id) ? (
+      <ConfirmActionButton
+        aria-label={context ? `停用${context} ${plugin.name}` : undefined}
+        confirmTitle={`停用 ${plugin.name}？`}
+        confirmContent="后续任务将不再使用此会话能力，已开始的任务保留原组合。"
+        onConfirm={() => toggle(plugin)}
+      >
+        停用
+      </ConfirmActionButton>
+    ) : (
+      <ControlButton
+        type="primary"
+        aria-label={context ? `启用${context} ${plugin.name}` : undefined}
+        disabled={!plugin.selectable}
+        onClick={() => toggle(plugin)}
+      >
+        {useLabel}
+      </ControlButton>
+    );
+  }
+
   return (
     <section
       className="collaboration-member-workspace collaboration-ability-workspace"
@@ -183,13 +213,13 @@ export function CollaborationAbilityWorkspace({
             <p>按需使用智能体、技能、工具和工作流，一起完成更复杂的任务。</p>
           </div>
           <div className="ability-banner-controls">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="collaboration-member-btn is-primary"
               onClick={() => setCombinationOpen(true)}
             >
               <Puzzle size={14} aria-hidden /> 管理搭配
-            </button>
+            </ControlButton>
           </div>
         </header>
         <div className="collaboration-member-stats">
@@ -269,8 +299,8 @@ export function CollaborationAbilityWorkspace({
           <aside className="ability-filter-sidebar" aria-label="能力筛选">
             <strong>场景</strong>
             {['全部', ...new Set(items.map(abilityScene))].map((label) => (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 key={label}
                 aria-pressed={scene === label}
                 onClick={() => setScene(label)}
@@ -281,12 +311,12 @@ export function CollaborationAbilityWorkspace({
                     ? items.length
                     : items.filter((item) => abilityScene(item) === label).length}
                 </small>
-              </button>
+              </ControlButton>
             ))}
             <strong>来源</strong>
             {['all', ...new Set(items.map((item) => item.providerName))].map((label) => (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 key={label}
                 aria-pressed={provider === label}
                 onClick={() => setProvider(label)}
@@ -297,7 +327,7 @@ export function CollaborationAbilityWorkspace({
                     ? items.length
                     : items.filter((item) => item.providerName === label).length}
                 </small>
-              </button>
+              </ControlButton>
             ))}
             <strong>状态</strong>
             {(
@@ -307,14 +337,14 @@ export function CollaborationAbilityWorkspace({
                 { value: 'available', label: '未启用' }
               ] as const
             ).map((item) => (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 key={item.value}
                 aria-pressed={status === item.value}
                 onClick={() => setStatus(item.value)}
               >
                 {item.label}
-              </button>
+              </ControlButton>
             ))}
           </aside>
           <div className="ability-collection-results">
@@ -363,29 +393,22 @@ export function CollaborationAbilityWorkspace({
                         <small>可在当前会话中启用</small>
                       </div>
                     </header>
-                    <div className="collaboration-catalog-list" data-layout={layout}>
-                      {recommended.map((item) => (
-                        <CatalogItem
-                          key={item.id}
-                          ariaLabel={`查看能力 ${item.name}`}
-                          item={executionPluginCatalogItemData(
-                            item,
-                            enabledIds.has(item.id) ? '已启用' : '推荐'
-                          )}
-                          onOpen={() => setDetailId(item.id)}
-                          actions={
-                            <button
-                              type="button"
-                              className="collaboration-member-btn is-soft"
-                              aria-label={`${enabledIds.has(item.id) ? '停用' : '启用'}推荐能力 ${item.name}`}
-                              onClick={() => toggle(item)}
-                            >
-                              {enabledIds.has(item.id) ? '✓ 已启用' : '+ 启用'}
-                            </button>
-                          }
-                        />
-                      ))}
-                    </div>
+                    <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
+                      <div className="collaboration-catalog-list" data-layout={layout}>
+                        {recommended.map((item) => (
+                          <CatalogItem
+                            key={item.id}
+                            ariaLabel={`查看能力 ${item.name}`}
+                            item={executionPluginCatalogItemData(
+                              item,
+                              enabledIds.has(item.id) ? '已启用' : '推荐'
+                            )}
+                            onOpen={() => setDetailId(item.id)}
+                            actions={abilityAction(item, '启用', '推荐能力')}
+                          />
+                        ))}
+                      </div>
+                    </CatalogLayout>
                   </section>
                 ) : null}
 
@@ -396,36 +419,29 @@ export function CollaborationAbilityWorkspace({
                       <small>目录、启用状态与提供方</small>
                     </div>
                   </header>
-                  <div
-                    className="collaboration-catalog-list"
-                    data-layout={layout}
-                    aria-label="可用能力列表"
-                  >
-                    {filtered.map((item) => {
-                      const enabled = enabledIds.has(item.id);
-                      return (
-                        <CatalogItem
-                          key={item.id}
-                          ariaLabel={`查看能力 ${item.name}`}
-                          item={executionPluginCatalogItemData(
-                            item,
-                            enabled ? '已启用' : item.selectable ? '未启用' : '不可用'
-                          )}
-                          onOpen={() => setDetailId(item.id)}
-                          actions={
-                            <button
-                              type="button"
-                              className={`collaboration-member-btn ${enabled ? 'is-soft' : 'is-primary'} is-compact`}
-                              disabled={!enabled && !item.selectable}
-                              onClick={() => toggle(item)}
-                            >
-                              {enabled ? '停用' : '启用'}
-                            </button>
-                          }
-                        />
-                      );
-                    })}
-                  </div>
+                  <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
+                    <div
+                      className="collaboration-catalog-list"
+                      data-layout={layout}
+                      aria-label="可用能力列表"
+                    >
+                      {filtered.map((item) => {
+                        const enabled = enabledIds.has(item.id);
+                        return (
+                          <CatalogItem
+                            key={item.id}
+                            ariaLabel={`查看能力 ${item.name}`}
+                            item={executionPluginCatalogItemData(
+                              item,
+                              enabled ? '已启用' : item.selectable ? '未启用' : '不可用'
+                            )}
+                            onOpen={() => setDetailId(item.id)}
+                            actions={abilityAction(item)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </CatalogLayout>
                 </section>
               </>
             )}
@@ -441,25 +457,14 @@ export function CollaborationAbilityWorkspace({
       </div>
       <Drawer
         className="collaboration-member-drawer"
-        size={drawerWidth}
+        overlaySize="standard"
         open={Boolean(detail)}
         onClose={() => setDetailId(undefined)}
         destroyOnHidden
         title={<span id={ABILITY_DRAWER_TITLE_ID}>能力详情</span>}
         aria-label="能力详情"
         aria-labelledby={ABILITY_DRAWER_TITLE_ID}
-        extra={
-          detail ? (
-            <button
-              type="button"
-              className={`collaboration-member-btn ${enabledIds.has(detail.id) ? 'is-soft' : 'is-primary'}`}
-              disabled={!enabledIds.has(detail.id) && !detail.selectable}
-              onClick={() => toggle(detail)}
-            >
-              {enabledIds.has(detail.id) ? '停用' : '在当前会话中使用'}
-            </button>
-          ) : null
-        }
+        extra={detail ? abilityAction(detail, '在当前会话中使用') : null}
       >
         {detail ? (
           <div className="collaboration-member-drawer-body">
@@ -530,29 +535,31 @@ export function CollaborationAbilityWorkspace({
                       {detail.surfaces.length ? (
                         <section className="collaboration-member-drawer-card" aria-label="输出形式">
                           <h4>输出形式</h4>
-                          <div className="collaboration-catalog-list" data-layout="list">
-                            {detail.surfaces.map((surface) => (
-                              <CatalogItem
-                                key={surface}
-                                item={{
-                                  title:
-                                    (
-                                      {
-                                        card: '内容卡片',
-                                        form: '表单',
-                                        table: '表格',
-                                        link: '参考链接',
-                                        artifact: '成果文件'
-                                      } as Record<string, string>
-                                    )[surface] || '内容输出',
-                                  description: '插件支持的内容输出形式',
-                                  icon: <Puzzle size={20} aria-hidden />,
-                                  source: detail.providerName || '会话能力',
-                                  tags: ['输出形式']
-                                }}
-                              />
-                            ))}
-                          </div>
+                          <CatalogLayout layout="list" surface="outlined" iconTone="transparent">
+                            <div className="collaboration-catalog-list" data-layout="list">
+                              {detail.surfaces.map((surface) => (
+                                <CatalogItem
+                                  key={surface}
+                                  item={{
+                                    title:
+                                      (
+                                        {
+                                          card: '内容卡片',
+                                          form: '表单',
+                                          table: '表格',
+                                          link: '参考链接',
+                                          artifact: '成果文件'
+                                        } as Record<string, string>
+                                      )[surface] || '内容输出',
+                                    description: '插件支持的内容输出形式',
+                                    icon: <Puzzle size={20} aria-hidden />,
+                                    source: detail.providerName || '会话能力',
+                                    tags: ['输出形式']
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </CatalogLayout>
                         </section>
                       ) : null}
                     </div>
@@ -566,13 +573,13 @@ export function CollaborationAbilityWorkspace({
                       <p className="collaboration-member-drawer-note">
                         个人配置仅供你使用，不影响其他成员的配置。
                       </p>
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="collaboration-member-btn is-soft"
                         onClick={() => setConfigPlugin(detail)}
                       >
                         打开配置
-                      </button>
+                      </ControlButton>
                     </div>
                   ) : (
                     <Empty description="此能力无需额外配置，启用后即可在当前会话中使用。" />

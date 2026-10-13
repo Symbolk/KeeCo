@@ -1,4 +1,4 @@
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 
 /** A missing response cannot establish whether a server mutation took effect. */
 export function collaborationRequestFeedback(error: unknown, unconfirmed: string): string {

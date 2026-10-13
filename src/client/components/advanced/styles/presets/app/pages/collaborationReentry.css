@@ -1,0 +1,6 @@
+/* Component-owned appearance for the app/pages/collaborationReentry.css host. Page CSS contains layout only. */
+
+.collaboration-reentry-content > button {
+  margin-top: 12px;
+  min-height: 40px;
+}

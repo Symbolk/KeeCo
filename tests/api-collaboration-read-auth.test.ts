@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
-import { registerCollaborationObservationRoutes } from '../apps/api/src/collaboration-observations.js';
+import { registerCollaborationObservationRoutes } from './helpers/retired-api/collaboration-observations.js';
 import { registerCollaborationDefaultsRoutes } from '../apps/api/src/collaboration-defaults.js';
-import { registerCollaborationResourceRoutes } from '../apps/api/src/collaboration-resources.js';
+import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
 import { registerDocumentCollaborationRoutes } from '../apps/api/src/document-collaboration.js';
 
 // None of these route modules may rely on a global prefix gate or a local fallback actor.

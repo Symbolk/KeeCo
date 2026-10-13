@@ -1,5 +1,5 @@
-import { type AuditEntry } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import { type AuditEntry } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 
 export type AuditActivityTone = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'teal';
 

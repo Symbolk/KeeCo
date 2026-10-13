@@ -1,4 +1,6 @@
-import { Dropdown, Input, Popover } from 'antd';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Dropdown, Popover } from '@keeco/components/basic';
 import {
   ArrowUpRight,
   Bot,
@@ -19,8 +21,8 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CollaborationAvatar } from './collaborationAvatar';
-import { CollaborationTitle } from './CollaborationTitle';
 import { CollaborationSignature } from './CollaborationHomeCompanion';
+import { CollaborationTitle } from './CollaborationTitle';
 import {
   collaborationSearchPreview,
   groupCollaborationWorkspaceSearchItems,
@@ -123,15 +125,15 @@ export function CollaborationWorkspaceHeader({
         <div className="agent-home-collaboration-header-end">
           {pendingApproval ? (
             <span className="collaboration-approval-notice" role="status" aria-live="polite">
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 onClick={pendingApproval.onOpen}
                 aria-label={'查看待授权操作：' + pendingApproval.title}
                 title={pendingApproval.title}
               >
                 <ShieldAlert size={15} aria-hidden />
                 待授权
-              </button>
+              </ControlButton>
             </span>
           ) : null}
           <Popover
@@ -152,14 +154,14 @@ export function CollaborationWorkspaceHeader({
                 aria-label="搜索当前会话"
               >
                 <div className="agent-home-collaboration-search-bar">
-                  <Input
+                  <UnifiedSearchInput
                     allowClear
                     autoFocus
-                    prefix={<Search size={16} aria-hidden />}
+
                     placeholder="搜索当前会话…"
                     aria-label="搜索关键词"
                     value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
+                    onChange={(value) => setSearchQuery(value)}
                   />
                 </div>
                 {sections.length ? (
@@ -176,8 +178,8 @@ export function CollaborationWorkspaceHeader({
                             const ItemIcon = collaborationSearchItemIcon(item.kind);
                             return (
                               <li key={`${item.kind}:${item.id}`}>
-                                <button
-                                  type="button"
+                                <ControlButton
+                                  htmlType="button"
                                   onClick={() => {
                                     onSearchSelect(item);
                                     setSearchOpen(false);
@@ -190,7 +192,7 @@ export function CollaborationWorkspaceHeader({
                                     <small>{item.description || section.label}</small>
                                   </span>
                                   <ArrowUpRight size={13} aria-hidden />
-                                </button>
+                                </ControlButton>
                               </li>
                             );
                           })}
@@ -200,23 +202,25 @@ export function CollaborationWorkspaceHeader({
                   </div>
                 ) : (
                   <p>
-                    {searchQuery.trim() ? '当前会话中没有匹配的内容' : '当前会话中还没有可搜索的内容'}
+                    {searchQuery.trim()
+                      ? '当前会话中没有匹配的内容'
+                      : '当前会话中还没有可搜索的内容'}
                   </p>
                 )}
               </div>
             }
           >
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className={`agent-home-collaboration-header-icon${searchOpen ? ' is-active' : ''}`}
               aria-label="搜索"
               aria-expanded={searchOpen}
             >
               <Search size={16} aria-hidden />
-            </button>
+            </ControlButton>
           </Popover>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className={`agent-home-collaboration-header-members${
               collaboratorsOpen ? ' is-active' : ''
             }`}
@@ -226,7 +230,7 @@ export function CollaborationWorkspaceHeader({
           >
             <CollaborationAvatar seed={avatarSeed} size={20} />
             <span aria-hidden>{collaboratorCount}</span>
-          </button>
+          </ControlButton>
           <Dropdown
             trigger={['click']}
             open={menuOpen}
@@ -305,13 +309,13 @@ export function CollaborationWorkspaceHeader({
               }
             }}
           >
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="agent-home-collaboration-header-icon"
               aria-label="更多"
             >
               <MoreHorizontal size={16} aria-hidden />
-            </button>
+            </ControlButton>
           </Dropdown>
         </div>
       </div>
@@ -384,8 +388,8 @@ function WorkspaceTab({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className={`agent-home-collaboration-header-tab is-${tone}${active ? ' is-active' : ''}`}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
@@ -393,6 +397,6 @@ function WorkspaceTab({
     >
       <span>{label}</span>
       {count ? <small>{count}</small> : null}
-    </button>
+    </ControlButton>
   );
 }

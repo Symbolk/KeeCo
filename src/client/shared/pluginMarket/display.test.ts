@@ -1,3 +1,4 @@
+import { readStyles } from '../test/readStyles';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -247,8 +248,8 @@ describe('plugin-display schema', () => {
 describe('VISUAL_BASELINE', () => {
   it('keeps desktop and narrow measurements in the shared Community stylesheet', () => {
     const css =
-      readFileSync(new URL(import.meta.resolve('@linkeedeck/plugin-ui/style.css')), 'utf8') +
-      readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'plugin-ui.css'), 'utf8');
+      readStyles(new URL(import.meta.resolve('@linkeedeck/plugin-ui/style.css'))) +
+      readStyles(join(dirname(fileURLToPath(import.meta.url)), 'plugin-ui.css'));
     expect(css).toContain(`min-height: ${VISUAL_BASELINE.desktop.cardMinHeight}px`);
     expect(css).toContain(`padding: ${VISUAL_BASELINE.desktop.cardPadding}px`);
     expect(css).toContain(`--lk-radius: ${VISUAL_BASELINE.desktop.cardRadius}px`);

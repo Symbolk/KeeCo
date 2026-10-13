@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/systemAppearance/SystemAppearancePreview.css';
 .system-appearance-preview {
   margin-top: 24px;
 }
@@ -19,8 +20,5 @@
 @media (max-width: 600px) {
   .system-appearance-preview-controls {
     grid-template-columns: 1fr 1fr;
-  }
-  .system-appearance-preview-controls > input {
-    grid-column: 1 / -1;
   }
 }

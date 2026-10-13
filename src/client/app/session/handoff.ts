@@ -1,5 +1,6 @@
+import { seedSessionPreferences } from './sessionDraft';
 /** Desktop uses the same one-shot admission as the Session composer. */
-import { uploadAgentAttachment, getAgentAttachment } from '@tlaic/shared/api';
+import { uploadAgentAttachment, getAgentAttachment } from '@keeco/shared/api';
 import {
   AcceptedSessionSubmissionError,
   presentSessionSubmissionError,
@@ -62,6 +63,13 @@ export async function submitSessionOneShot(
       ...(options.runtimeMode ? { runtimeMode: options.runtimeMode } : {}),
       ...(options.executionOptions ? { executionOptions: options.executionOptions } : {})
     });
+    seedSessionPreferences(options.userId, result.sessionId, {
+      modelId: options.modelId ?? 'auto',
+      plugins: options.plugins ?? [],
+      knowledgeBaseIds: options.knowledgeBaseIds ?? [],
+      executionOptions: options.executionOptions ?? {},
+      runtimeMode: options.runtimeMode ?? null
+    }, []);
     return { ok: true, sessionId: result.sessionId };
   } catch (error) {
     return {

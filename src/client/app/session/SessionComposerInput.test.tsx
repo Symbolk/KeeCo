@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import SessionComposerInput from './SessionComposerInput';
-import type { AgentInputComposerCommand } from '../../shared/ui/AgentInputComposer';
+import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
 afterEach(cleanup);
 const commands: AgentInputComposerCommand[] = [
   ['agent-creator', '创建智能体', 'Agent Creator'],

@@ -4,12 +4,12 @@ import {
   parseAgentSpec,
   type AgentSpec,
   type ValueSchema
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import type {
   SandboxPackageManifest,
   SandboxRuntimePackageDraft,
   SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { createCatalogNode } from './agentDraftFactory';
 import {
   parseImageRef,

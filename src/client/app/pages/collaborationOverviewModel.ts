@@ -1,5 +1,5 @@
-import type { CollaborationRunView } from '@tlaic/shared/api';
-import { parseAskHumanHelpSchema } from '@tlaic/shared/agent';
+import type { CollaborationRunView } from '@keeco/shared/api';
+import { parseAskHumanHelpSchema } from '@keeco/shared/agent';
 import { isCollaborationWorkArtifact } from './collaborationArtifactView';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 

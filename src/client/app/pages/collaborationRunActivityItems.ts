@@ -3,7 +3,7 @@ import type {
   CollaborationRunLifecycleEvent,
   CollaborationRunPlanningProgress,
   CollaborationRunView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { pluginLifecyclePresentation } from './pluginLifecyclePresentation';
 
 export type CollaborationRunActivityItemKind = CollaborationRunActivityView['kind'];

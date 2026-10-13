@@ -1,3 +1,4 @@
+import { type GenuiStore } from '@keeco/genui';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { Pool } from 'pg';
 import type { SessionItemView } from '@keeco/contracts';
@@ -7,14 +8,11 @@ import {
   sessionModelMessageItemId
 } from '@keeco/execution-plane';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type {
-  SessionAdmissionStore,
-  SessionSurfaceStore,
-  SessionTenantScope
-} from '@keeco/session';
+import type { SessionAdmissionStore, SessionTenantScope } from '@keeco/session';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
+  agentProfile?: { agentId: string; name: string } | null;
 };
 type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'>;
 type NativeMessageCall = Pick<
@@ -29,12 +27,12 @@ interface HydrationSources {
   };
   ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
   admission: Pick<SessionAdmissionStore, 'getInput'>;
-  resources: Pick<SessionSurfaceStore, 'getSurface'>;
+  resources: Pick<GenuiStore, 'getSurface'>;
   runBelongsToSession: (runId: string, sessionId: string) => Promise<boolean>;
 }
 
-/** Read only this page's message receipts, never model prompts, bindings or
- * driver transcripts. Every batch is fenced by tenant and session binding. */
+/** Read this page's receipts and the sealed agent's public name, never model
+ * prompts or full bindings. Every batch is fenced by tenant and session. */
 export async function hydratePgSessionItems(
   pool: Pool,
   scope: SessionTenantScope,
@@ -43,7 +41,7 @@ export async function hydratePgSessionItems(
 ): Promise<SessionItemView[]> {
   const requested = items.flatMap((item) => {
     const payload = item.payload as Record<string, unknown> | null;
-    return item.kind === 'agent_message' && typeof payload?.['runId'] === 'string'
+    return typeof payload?.['runId'] === 'string'
       ? [{ runId: payload['runId'], sessionId: item.sessionId, callId: payload['callId'] ?? null }]
       : [];
   });
@@ -61,8 +59,16 @@ export async function hydratePgSessionItems(
   const [runs, native, legacy] = await Promise.all([
     pool.query<MessageRun & { sessionId: string | null }>(
       `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.output, r.status, r.failure,
+       CASE WHEN r.binding#>>'{agent,agentId}' IS NOT NULL THEN jsonb_build_object(
+         'agentId', r.binding#>>'{agent,agentId}',
+         'name', COALESCE(NULLIF(a.canonical_spec#>>'{metadata,name}', ''), '智能体')
+       ) ELSE NULL END AS "agentProfile",
        jsonb_build_object('sessionContext', jsonb_build_object('sessionId', r.input#>>'{sessionContext,sessionId}')) AS input
-       FROM agent_runs r WHERE ${bound})`,
+       FROM agent_runs r LEFT JOIN agent_revisions a
+         ON a.id=r.binding#>>'{agent,revisionId}' AND a.tenant_id=r.tenant_id
+         AND a.agent_id=r.binding#>>'{agent,agentId}'
+         AND a.revision_digest=r.binding#>>'{agent,revisionDigest}'
+       WHERE ${bound})`,
       args
     ),
     pool.query<NativeMessageCall & { runId: string }>(
@@ -123,16 +129,30 @@ export async function hydrateSessionItems(
     return value;
   };
   const hydrate = async (item: SessionItemView): Promise<SessionItemView> => {
-    const payload = (item.payload ?? {}) as Record<string, unknown>;
-    if (item.kind === 'agent_message' && typeof payload['runId'] === 'string') {
-      const run = await getRun(payload['runId']);
+    let payload = (item.payload ?? {}) as Record<string, unknown>;
+    let run: MessageRun | null = null;
+    if (typeof payload['runId'] === 'string') {
+      const candidate = await getRun(payload['runId']);
       if (
-        !run ||
-        run.tenantId !== scope.tenantId ||
-        (run.input.sessionContext?.sessionId !== item.sessionId &&
-          !(await belongs(run.id, item.sessionId)))
-      )
-        return item;
+        candidate &&
+        candidate.tenantId === scope.tenantId &&
+        (candidate.input.sessionContext?.sessionId === item.sessionId ||
+          (await belongs(candidate.id, item.sessionId)))
+      ) {
+        run = candidate;
+        payload = { ...payload, agentProfile: run.agentProfile ?? null };
+        // Older terminal runs can retain an unexecuted approval intent. It
+        // cannot be approved or dispatched; repair the read projection without
+        // rewriting the historical approval decision or executing its effect.
+        if (item.kind === 'call' && ['succeeded', 'failed', 'canceled'].includes(run.status) &&
+            payload['status'] === 'intended') {
+          payload = { ...payload, status: 'canceled' };
+        }
+        item = { ...item, payload };
+      }
+    }
+    if (item.kind === 'agent_message' && typeof payload['runId'] === 'string') {
+      if (!run) return item;
       if (typeof payload['callId'] === 'string') {
         const callId = payload['callId'];
         const exactItem = item.itemId === sessionModelMessageItemId(run.id, callId);

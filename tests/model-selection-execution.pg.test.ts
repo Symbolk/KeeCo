@@ -12,7 +12,7 @@ import {
   CollaborationService,
   PgCollaborationStore,
   type EntryPlanRecord
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 

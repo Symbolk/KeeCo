@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
 import { invokeOffice, type OfficeDocument } from '../api/office';
 import { OfficeProposalChanges } from './OfficeProposalChanges';
@@ -106,9 +108,9 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
           <strong>版本对比</strong>
           <small>当前 v{document.version}</small>
         </div>
-        <button type="button" onClick={onClose}>
+        <ControlButton htmlType="button" onClick={onClose}>
           收起版本对比
-        </button>
+        </ControlButton>
       </header>
       {hasHistory ? (
         <>
@@ -135,7 +137,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
           >
             <label>
               原版本
-              <input
+              <TextInput
                 ref={beforeField}
                 type="number"
                 min={1}
@@ -149,7 +151,7 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             <span aria-hidden>→</span>
             <label>
               对照版本
-              <input
+              <TextInput
                 type="number"
                 min={2}
                 max={document.version}
@@ -159,11 +161,11 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
                 onChange={(event) => setAfterInput(event.target.value)}
               />
             </label>
-            <button type="submit">比较</button>
+            <ControlButton htmlType="submit">比较</ControlButton>
             {pair.after < document.version ? (
-              <button type="button" onClick={compareLatest}>
+              <ControlButton htmlType="button" onClick={compareLatest}>
                 比较最新两版
-              </button>
+              </ControlButton>
             ) : null}
           </form>
           {formError ? <p role="alert">{formError}</p> : null}
@@ -176,9 +178,9 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
           {visible?.error ? (
             <div role="alert">
               <p>{visible.error}</p>
-              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+              <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
                 重试版本对比
-              </button>
+              </ControlButton>
             </div>
           ) : null}
           {visible?.before && visible.after ? (

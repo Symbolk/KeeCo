@@ -12,7 +12,7 @@
 .instances-left {
   background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--ant-color-border-secondary);
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 190px);
@@ -20,7 +20,7 @@
 
 .instances-left-search {
   padding: 10px 12px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -36,21 +36,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.2s;
   margin-bottom: 2px;
-}
-
-.instances-left-item:hover {
-  background: #f5f5f5;
-}
-
-.instances-left-item-selected,
-.instances-left-item-selected:hover {
-  background: #e6f4ff;
-  box-shadow: inset 2px 0 0 #1677ff;
 }
 
 .instances-left-item-dot {
@@ -76,7 +62,7 @@
 .instances-left-item-id {
   font-weight: 600;
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--ant-color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -85,7 +71,7 @@
 
 .instances-left-item-meta {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   margin-top: 3px;
   white-space: nowrap;
   overflow: hidden;
@@ -99,7 +85,7 @@
 .instances-left-item-resourcebar {
   height: 4px;
   border-radius: 2px;
-  background: #f0f0f0;
+  background: var(--ant-color-border-secondary);
   overflow: hidden;
 }
 
@@ -107,14 +93,14 @@
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: #1677ff;
+  background: var(--ant-color-primary);
 }
 
 /* ---------- 右面板 ---------- */
 .instances-right {
   background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--ant-color-border-secondary);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -127,11 +113,6 @@
   align-items: center;
   justify-content: center;
   min-height: 320px;
-}
-
-.instances-card {
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
 }
 
 .instances-head {
@@ -148,13 +129,9 @@
 }
 
 .instances-head-meta {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   font-size: 12px;
   margin-top: 2px;
-}
-
-.instances-descriptions .ant-descriptions-item-label {
-  width: 90px;
 }
 
 .instances-head-actions {
@@ -169,7 +146,7 @@
 }
 
 .instances-detail-footer-time {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
   font-size: 12px;
 }
 
@@ -196,7 +173,7 @@
 
 .instances-event-meta {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--ant-color-text-tertiary);
 }
 
 /* ---------- 监控（3 小图 + 放大弹窗） ---------- */
@@ -218,18 +195,6 @@
   }
 }
 
-.instances-monitor-card {
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  padding: 10px 12px;
-  cursor: zoom-in;
-  transition: box-shadow 0.2s;
-}
-
-.instances-monitor-card:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
 .instances-monitor-card-head {
   display: flex;
   justify-content: space-between;
@@ -238,17 +203,17 @@
 
 .instances-monitor-card-title {
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--ant-color-text-secondary);
 }
 
 .instances-monitor-zoom {
-  color: rgba(0, 0, 0, 0.35);
+  color: var(--ant-color-text-quaternary);
 }
 
 .instances-monitor-value {
   font-size: 26px;
   font-weight: 600;
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--ant-color-text);
   margin: 4px 0 2px;
 }
 

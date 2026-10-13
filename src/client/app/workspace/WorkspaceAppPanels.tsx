@@ -1,43 +1,45 @@
-import { applicationCatalog } from '../../shared/applications/catalog';
-import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { useAuth } from '@keeco/shared/auth';
 import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronRight,
-  Clock3,
-  Folder,
-  Users,
-  Compass,
-  Sparkles,
-  Bot,
-  Server,
-  Workflow,
-  Search,
-  X
-} from 'lucide-react';
-import { useAuth } from '@tlaic/shared/auth';
-import {
+  useAgentCatalog,
   useKnowledgeBases,
   useMatters,
   usePluginCatalogPreview,
-  useAgentCatalog,
-  useSelfWorkflows,
   useSelfSkills,
+  useSelfWorkflows,
   useStandardPackageSkills
-} from '@tlaic/shared/hooks';
-import { ResourceExplorer } from './ResourceExplorer';
-import { FileSystemExplorer } from './FileSystemExplorer';
-import { CompactFilesBrowser } from './CompactFilesBrowser';
-import { ApplicationIcon } from './applications';
-import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
-import { marketPluginHref, marketWorkflowEditorHref } from '../pages/marketRoutes';
+} from '@keeco/shared/hooks';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  ChevronRight,
+  Clock3,
+  Compass,
+  Folder,
+  Server,
+  Sparkles,
+  Users,
+  Workflow,
+  X
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { applicationCatalog } from '../../shared/applications/catalog';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import '../desktop/DesktopHome.css';
+import { marketPluginHref, marketWorkflowEditorHref } from '../pages/marketRoutes';
+import { ApplicationIcon } from './applications';
+import { CompactFilesBrowser } from './CompactFilesBrowser';
+import { FileSystemExplorer } from './FileSystemExplorer';
+import { ResourceExplorer } from './ResourceExplorer';
 import './WorkspaceAppPanels.css';
+import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
 
 export type FilesSection = 'self' | 'tenant' | 'results';
-export type MarketSection = 'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows';
+export type MarketSection =
+  'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows' | 'genui';
 export const filesPanelHref = (section: FilesSection) => `/files?section=${section}`;
 export const marketPanelHref = (section: MarketSection) =>
   section === 'explore' ? '/market?view=explore' : `/market/${section}`;
@@ -132,6 +134,7 @@ const marketSectionNames: Record<MarketSection, string> = {
   agents: '智能体',
   plugins: '插件',
   skills: '技能',
+  genui: 'GenUI',
   workflows: '工作流',
   models: '模型'
 };
@@ -243,6 +246,7 @@ export function MarketPanel({
       { value: 'explore' as const, label: '探索能力', icon: Compass },
       { value: 'plugins' as const, label: '插件', icon: applicationCatalog.plugins.icon },
       { value: 'skills' as const, label: '技能', icon: Sparkles },
+      { value: 'genui' as const, label: 'GenUI', icon: Sparkles },
       { value: 'agents' as const, label: '智能体', icon: Bot },
       { value: 'models' as const, label: '模型', icon: applicationCatalog.models.icon },
       { value: 'workflows' as const, label: '工作流', icon: Workflow }
@@ -265,18 +269,24 @@ export function MarketPanel({
               {[
                 ...categories,
                 {
+                  value: 'genui' as const,
+                  title: 'GenUI',
+                  description: '模型生成的交互界面、表单与授权卡片',
+                  icon: Sparkles
+                },
+                {
                   value: 'models' as const,
                   title: '模型',
                   description: applicationCatalog.models.description,
                   icon: applicationCatalog.models.icon
                 }
               ].map((item) => (
-                <button key={item.value} onClick={() => onChange(item.value)}>
+                <ControlButton key={item.value} onClick={() => onChange(item.value)}>
                   <ApplicationIcon index={0} icon={item.icon} />
                   <strong>{item.title}</strong>
                   <small>{item.description}</small>
                   <ChevronRight size={16} />
-                </button>
+                </ControlButton>
               ))}
             </div>
           </>
@@ -291,36 +301,36 @@ export function MarketPanel({
       {(section !== 'explore' || actions) && (
         <div className="market-widget-toolbar">
           {section !== 'explore' && (
-            <button
+            <ControlButton
               className="market-widget-back"
-              type="button"
+              htmlType="button"
               onClick={() => onChange('explore')}
             >
               <ArrowLeft size={14} aria-hidden="true" />
               返回能力入口
-            </button>
+            </ControlButton>
           )}
           {actions}
         </div>
       )}
       {section !== 'explore' && section !== 'models' && signedIn && (
         <label className="market-widget-search">
-          <Search size={14} aria-hidden="true" />
-          <input
+          <UnifiedSearchInput
+            allowClear={false}
             type="search"
             aria-label={`筛选${marketSectionNames[section]}列表`}
             placeholder="筛选当前列表"
             value={filterValue}
-            onChange={(event) => setFilter({ section, value: event.target.value })}
+            onChange={(value) => setFilter({ section, value: value })}
           />
           {filterValue && (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               aria-label="清除筛选"
               onClick={() => setFilter({ section, value: '' })}
             >
               <X size={13} />
-            </button>
+            </ControlButton>
           )}
         </label>
       )}
@@ -343,15 +353,15 @@ export function MarketPanel({
                 </>
               );
               return (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   key={item.value}
                   data-market-category={item.value}
                   aria-label={'浏览' + item.title}
                   onClick={() => onChange(item.value)}
                 >
                   {content}
-                </button>
+                </ControlButton>
               );
             })}
           </div>

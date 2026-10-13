@@ -1,22 +1,23 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyOutlined } from '@ant-design/icons';
-import { App, Button, Tabs, Tag } from 'antd';
+import { App, Button, Tabs, Tag } from '@keeco/components/basic';
 import { ArrowUpRight, BookOpen, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ResourceFileBrowser } from '../../shared/ui/resourceDocument/ResourceFileBrowser';
-import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
+import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useSelfSkillAsset,
   useSelfSkill,
   useSelfSkillRevision,
   useRecordSkillDiscovery
-} from '@tlaic/shared/hooks';
-import { QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import type { ApiError, SkillAssetEntryView, TenantSkillView } from '@tlaic/shared/api';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import type { ApiError, SkillAssetEntryView, TenantSkillView } from '@keeco/shared/api';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { marketProductStatus } from './MarketProductCard';
 import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
@@ -355,7 +356,7 @@ function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
                   icon={<CopyOutlined />}
                   onClick={async () => {
                     try {
-                      await navigator.clipboard.writeText(example.prompt);
+                      if (!(await copyTextToClipboard(example.prompt))) throw new Error('复制失败');
                       void message.success('使用示例已复制');
                     } catch {
                       void message.error('复制失败，请选择文字复制');
@@ -393,12 +394,8 @@ function SkillActions({ skill }: { skill: TenantSkillView }) {
   const prompt = `请使用“${skill.name}”协助完成当前任务。`;
 
   async function copyText(text: string, ok: string) {
-    if (!navigator.clipboard?.writeText) {
-      void message.error('当前环境无法复制');
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
       void message.success(ok);
     } catch {
       void message.error('复制失败，请手动复制');

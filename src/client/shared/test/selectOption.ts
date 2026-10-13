@@ -1,0 +1,18 @@
+import { fireEvent, waitFor, within } from '@testing-library/react';
+
+/** Exercise Ant's actual popup. rc-util reuses IDs under NODE_ENV=test. */
+export async function selectOption(control: HTMLElement, label: string | RegExp) {
+  fireEvent.mouseDown(control);
+  const option = await waitFor(() => {
+    const popup = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-dropdown'))
+      .filter((node) => !node.className.includes('-hidden') && !node.className.includes('-leave'))
+      .at(-1);
+    if (!popup) throw new Error('Select popup is not open');
+    return within(popup).getByText(label, { selector: '.ant-select-item-option-content' });
+  });
+  fireEvent.click(option);
+}
+
+export function selectedOption(control: HTMLElement) {
+  return control.closest('.ant-select')?.querySelector('.ant-select-content')?.textContent;
+}

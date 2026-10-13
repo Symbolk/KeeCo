@@ -1,0 +1,4 @@
+/* Component-owned appearance for the shared/agent/OfficeDocumentHistory.css host. Page CSS contains layout only. */
+.office-document-history input {
+  width: 74px;
+}

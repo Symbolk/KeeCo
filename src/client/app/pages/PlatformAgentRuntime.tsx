@@ -1,7 +1,9 @@
-import { Alert, Button, Flex, Input, Tag, Typography } from 'antd';
-import { Play, Unplug } from 'lucide-react';
-import { useState } from 'react';
-import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
+import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
+import {
+  createClientCorrelationToken,
+  type ExecutionPluginCatalogView,
+  type PlatformJsonValue
+} from '@keeco/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionPlugins,
@@ -9,15 +11,22 @@ import {
   useCancelAgentExecution,
   useReviseAgentExecutionPlugins,
   useTriggerAgentExecution
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
-  createClientCorrelationToken,
-  type ExecutionPluginCatalogView,
-  type PlatformJsonValue
-} from '@tlaic/shared/api';
-import { WorkspaceSurfaceBody } from './WorkspaceSurfaceBody';
+  Alert,
+  Select as AntSelect,
+  Button,
+  Flex,
+  Input,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import { Play, Unplug } from 'lucide-react';
+import { useState } from 'react';
 import { resolveArtifactWorkspace } from './artifactWorkspaceRoute';
 import './PlatformAgentRuntime.css';
+import { WorkspaceSurfaceBody } from './WorkspaceSurfaceBody';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -146,14 +155,13 @@ export function PlatformAgentRuntime({
             <Text type="secondary">插件仅用于本次运行</Text>
             <Flex gap={8}>
               {running && current ? (
-                <Button
+                <ConfirmActionButton
                   type="text"
-                  danger
                   loading={cancel.isPending}
-                  onClick={() => void cancelExecution()}
+                  onConfirm={() => cancelExecution()}
                 >
                   取消执行
-                </Button>
+                </ConfirmActionButton>
               ) : null}
               <Button
                 type="primary"
@@ -291,28 +299,30 @@ export function PlatformAgentRuntime({
                         </Tag>
                         {canRevisePlugins && plugin.removable ? (
                           <>
-                            <select
+                            <AntSelect
                               className="platform-agent-runtime__replace"
                               aria-label={`替换${plugin.name}`}
                               value=""
                               disabled={revisePlugins.isPending || replacements.length === 0}
-                              onChange={(event) => {
-                                const nextId = event.target.value;
+                              onChange={(selectedValue) => {
+                                const nextId = selectedValue;
                                 const next = replacements.find(
                                   (candidate) => candidate.id === nextId
                                 );
                                 if (next) void replacePlugin(plugin.id, next.id, next.name);
                               }}
-                            >
-                              <option value="" disabled>
-                                {replacements.length ? '替换为…' : '暂无同类替换'}
-                              </option>
-                              {replacements.map((candidate) => (
-                                <option key={candidate.id} value={candidate.id}>
-                                  {candidate.name}
-                                </option>
-                              ))}
-                            </select>
+                              options={[
+                                {
+                                  value: '',
+                                  disabled: true,
+                                  label: <>{replacements.length ? '替换为…' : '暂无同类替换'}</>
+                                },
+                                ...replacements.map((candidate) => ({
+                                  value: String(candidate.id),
+                                  label: <>{candidate.name}</>
+                                }))
+                              ]}
+                            />
                             <Button
                               size="small"
                               type="text"

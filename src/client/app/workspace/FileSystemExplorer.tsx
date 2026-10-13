@@ -1,5 +1,6 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Dropdown, Input, Modal, type MenuProps } from 'antd';
+import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
 import {
   ChevronRight,
   Copy,
@@ -16,7 +17,7 @@ import {
   Scissors,
   Trash2
 } from 'lucide-react';
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import './FileSystemExplorer.css';
 
 export interface FileSystemItem {
@@ -73,7 +74,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   toolbar,
   children,
   compact = false,
-  showItemCount = true
+  showItemCount = !compact
 }: FileSystemExplorerProps<T>) {
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>('grid');
   const layout = controlledLayout ?? localLayout;
@@ -157,165 +158,191 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   function menu(targets: T[]): MenuProps {
     const writable = Boolean(onOperation) && !busy;
     return {
-      items: [
-        {
-          key: 'open',
-          label: '打开',
-          disabled: targets.length !== 1,
-          onClick: () => targets[0] && onOpen(targets[0])
-        },
-        { type: 'divider' },
-        {
-          key: 'refresh',
-          label: '刷新',
-          icon: <RefreshCw size={15} />,
-          disabled: !onRefresh || busy,
-          onClick: () => void refresh()
-        },
-        {
-          key: 'view',
-          label: '查看方式',
-          children: [
-            {
-              key: 'list',
-              label: `${layout === 'list' ? '✓ ' : ''}列表`,
-              icon: <List size={15} />,
-              onClick: () => view('list')
-            },
-            {
-              key: 'grid',
-              label: `${layout === 'grid' ? '✓ ' : ''}卡片`,
-              icon: <LayoutGrid size={15} />,
-              onClick: () => view('grid')
-            }
-          ]
-        },
-        { type: 'divider' },
-        {
-          key: 'new-folder',
-          label: '新建文件夹',
-          icon: <FolderPlus size={15} />,
-          disabled: !writable,
-          onClick: () => ask('create-folder')
-        },
-        {
-          key: 'new-file',
-          label: '新建文件',
-          icon: <FilePlus size={15} />,
-          disabled: !writable,
-          onClick: () => ask('create-file')
-        },
-        { type: 'divider' },
-        {
-          key: 'cut',
-          label: '剪切',
-          icon: <Scissors size={15} />,
-          disabled: !writable || !targets.length,
-          onClick: () => copy(targets, true)
-        },
-        {
-          key: 'copy',
-          label: '复制',
-          icon: <Copy size={15} />,
-          disabled: !writable || !targets.length,
-          onClick: () => copy(targets, false)
-        },
-        {
-          key: 'paste',
-          label: '粘贴',
-          disabled: !writable || !clipboard,
-          onClick: () => void paste()
-        },
-        {
-          key: 'rename',
-          label: '重命名',
-          icon: <Pencil size={15} />,
-          disabled: !writable || targets.length !== 1,
-          onClick: () => ask('rename', targets)
-        },
-        ...(onDownload
-          ? [
+      items: (
+        [
+          {
+            key: 'open',
+            label: '打开',
+            disabled: targets.length !== 1,
+            onClick: () => targets[0] && onOpen(targets[0])
+          },
+          { type: 'divider' },
+          {
+            key: 'refresh',
+            label: '刷新',
+            icon: <RefreshCw size={15} />,
+            disabled: !onRefresh || busy,
+            onClick: () => void refresh()
+          },
+          {
+            key: 'view',
+            label: '查看方式',
+            children: [
               {
-                key: 'download',
-                label: '下载',
-                icon: <Download size={15} />,
-                disabled: targets.length !== 1 || targets[0]?.folder,
-                onClick: () => targets[0] && void download(targets[0])
+                key: 'list',
+                label: `${layout === 'list' ? '✓ ' : ''}列表`,
+                icon: <List size={15} />,
+                onClick: () => view('list')
+              },
+              {
+                key: 'grid',
+                label: `${layout === 'grid' ? '✓ ' : ''}卡片`,
+                icon: <LayoutGrid size={15} />,
+                onClick: () => view('grid')
               }
             ]
-          : []),
-        { type: 'divider' },
-        {
-          key: 'delete',
-          label: '删除',
-          danger: true,
-          icon: <Trash2 size={15} />,
-          disabled: !writable || !targets.length,
-          onClick: () => ask('delete', targets)
-        }
-      ]
+          },
+          { type: 'divider' },
+          {
+            key: 'new-folder',
+            label: '新建文件夹',
+            icon: <FolderPlus size={15} />,
+            disabled: !writable,
+            onClick: () => ask('create-folder')
+          },
+          {
+            key: 'new-file',
+            label: '新建文件',
+            icon: <FilePlus size={15} />,
+            disabled: !writable,
+            onClick: () => ask('create-file')
+          },
+          { type: 'divider' },
+          {
+            key: 'cut',
+            label: '剪切',
+            icon: <Scissors size={15} />,
+            disabled: !writable || !targets.length,
+            onClick: () => copy(targets, true)
+          },
+          {
+            key: 'copy',
+            label: '复制',
+            icon: <Copy size={15} />,
+            disabled: !writable || !targets.length,
+            onClick: () => copy(targets, false)
+          },
+          {
+            key: 'paste',
+            label: '粘贴',
+            disabled: !writable || !clipboard,
+            onClick: () => void paste()
+          },
+          {
+            key: 'rename',
+            label: '重命名',
+            icon: <Pencil size={15} />,
+            disabled: !writable || targets.length !== 1,
+            onClick: () => ask('rename', targets)
+          },
+          ...(onDownload
+            ? [
+                {
+                  key: 'download',
+                  label: '下载',
+                  icon: <Download size={15} />,
+                  disabled: targets.length !== 1 || targets[0]?.folder,
+                  onClick: () => targets[0] && void download(targets[0])
+                }
+              ]
+            : []),
+          { type: 'divider' },
+          {
+            key: 'delete',
+            label: '删除',
+            danger: true,
+            icon: <Trash2 size={15} />,
+            disabled: !writable || !targets.length,
+            onClick: () => ask('delete', targets)
+          }
+        ] satisfies NonNullable<MenuProps['items']>
+      ).filter((item, index, all) => {
+        const available = (entry: typeof item) => {
+          if (entry.type === 'divider') return true;
+          if (entry.key === 'refresh') return Boolean(onRefresh);
+          if (
+            ['new-folder', 'new-file', 'cut', 'copy', 'paste', 'rename', 'delete'].includes(
+              String(entry.key)
+            )
+          )
+            return Boolean(onOperation);
+          return true;
+        };
+        if (!available(item)) return false;
+        if (item.type !== 'divider') return true;
+        const before = all.slice(0, index).filter(available).at(-1);
+        const after = all.slice(index + 1).find(available);
+        return (
+          before?.type !== 'divider' &&
+          Boolean(before) &&
+          after?.type !== 'divider' &&
+          Boolean(after)
+        );
+      })
     };
   }
   return (
     <div className={`file-system-explorer${compact ? ' is-compact' : ''}`}>
       <WindowToolbar disabled={compact} className="file-system-toolbar">
-        <nav className="file-system-path" aria-label="文件夹路径">
-          <button
-            type="button"
-            onClick={() => onNavigate?.('')}
-            aria-current={!path.length ? 'page' : undefined}
-          >
-            <Home size={16} />
-            <span>{label}</span>
-          </button>
-          {path.map((part, index) => (
-            <span className="file-system-crumb" key={part.id}>
-              <ChevronRight size={14} />
-              <button
-                type="button"
-                onClick={() => onNavigate?.(part.id)}
-                aria-current={index === path.length - 1 ? 'page' : undefined}
-                title={part.name}
-              >
-                {part.name}
-              </button>
-            </span>
-          ))}
-        </nav>
+        {(!compact || path.length > 0) && (
+          <nav className="file-system-path" aria-label="文件夹路径">
+            <ControlButton
+              htmlType="button"
+              onClick={() => onNavigate?.('')}
+              aria-current={!path.length ? 'page' : undefined}
+            >
+              <Home size={16} />
+              <span>{label}</span>
+            </ControlButton>
+            {path.map((part, index) => (
+              <span className="file-system-crumb" key={part.id}>
+                <ChevronRight size={14} />
+                <ControlButton
+                  htmlType="button"
+                  onClick={() => onNavigate?.(part.id)}
+                  aria-current={index === path.length - 1 ? 'page' : undefined}
+                  title={part.name}
+                >
+                  {part.name}
+                </ControlButton>
+              </span>
+            ))}
+          </nav>
+        )}
         <div className="file-system-tools" role="group" aria-label="文件显示方式">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             aria-label="卡片视图"
             title="卡片视图"
             aria-pressed={layout === 'grid'}
             onClick={() => view('grid')}
           >
             <LayoutGrid size={17} />
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             aria-label="列表视图"
             title="列表视图"
             aria-pressed={layout === 'list'}
             onClick={() => view('list')}
           >
             <List size={17} />
-          </button>
+          </ControlButton>
           {onRefresh && (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               aria-label="刷新文件列表"
               title="刷新"
               disabled={busy || loading}
               onClick={() => void refresh()}
             >
               <RefreshCw size={17} />
-            </button>
+            </ControlButton>
           )}
           <Dropdown menu={menu(selection)} trigger={['click']}>
-            <button type="button" aria-label="文件操作" title="文件操作">
+            <ControlButton htmlType="button" aria-label="文件操作" title="文件操作">
               <MoreHorizontal size={18} />
-            </button>
+            </ControlButton>
           </Dropdown>
           {toolbar}
         </div>
@@ -404,8 +431,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       if (!selected.includes(item.id)) setSelected([item.id]);
                     }}
                   >
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       title={item.name}
                       aria-label={item.name}
                       aria-pressed={selected.includes(item.id)}
@@ -434,7 +461,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       <time>{item.modified || '—'}</time>
                       <small>{item.folder ? '文件夹' : item.type || '文件'}</small>
                       <small>{item.folder ? '—' : item.size || '—'}</small>
-                    </button>
+                    </ControlButton>
                   </div>
                 </Dropdown>
               ))}

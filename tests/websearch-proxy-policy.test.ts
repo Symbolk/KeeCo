@@ -93,7 +93,14 @@ describe('portable web proxy routing', () => {
 describe('deployment configuration', () => {
   const schema = configSchema.shape.websearch;
   it('has machine-independent defaults and accepts legacy explicit proxy configuration', () => {
-    expect(schema.parse(undefined)).toEqual({ proxyMode: 'auto', noProxy: '', dnsServers: [] });
+    expect(schema.parse(undefined)).toEqual({
+      defaultProvider: 'duckduckgo',
+      proxyMode: 'auto',
+      noProxy: '',
+      dnsServers: []
+    });
+    expect(schema.parse({ defaultProvider: 'bing' }).defaultProvider).toBe('bing');
+    expect(schema.safeParse({ defaultProvider: 'unknown' }).success).toBe(false);
     expect(schema.parse({ proxyUrl }).proxyMode).toBe('auto');
     expect(schema.parse({ proxyMode: 'proxy', proxyUrl }).proxyUrl).toBe(proxyUrl);
   });

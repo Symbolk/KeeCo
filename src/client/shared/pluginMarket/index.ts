@@ -7,3 +7,4 @@ export * from './PluginVisual';
 export * from './PluginContractFilter';
 export * from './CommunityVisual';
 export * from './EnterpriseCatalogSurface';
+export * from './PluginProductDetail';

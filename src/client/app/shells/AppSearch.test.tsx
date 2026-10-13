@@ -16,8 +16,8 @@ const sharedMock = vi.hoisted(() => ({
   usePluginMarketOffers: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -37,7 +37,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('../session/sessionApi', () => ({ listSessions: vi.fn() }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   usePluginMarketOffers: (...args: unknown[]) => sharedMock.usePluginMarketOffers(...args)

@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { workflowApi } from '@tlaic/shared/api';
+import { workflowApi } from '@keeco/shared/api';
 import { WorkflowReleaseDrawer } from './WorkflowReleaseDrawer';
 
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   workflowApi: {
     listProductionReleases: vi.fn(),
     validateProductionCandidate: vi.fn(),

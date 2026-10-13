@@ -75,11 +75,18 @@ describe('ArtifactPane', () => {
       expect.any(AbortSignal)
     );
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
-    expect(frame.getAttribute('srcdoc')).toContain('<h1>Saved source</h1>');
-    expect(frame.getAttribute('srcdoc')!.indexOf('Content-Security-Policy')).toBeLessThan(
-      frame.getAttribute('srcdoc')!.indexOf('Saved source')
+    const post = vi.spyOn((frame as HTMLIFrameElement).contentWindow!, 'postMessage');
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        source: (frame as HTMLIFrameElement).contentWindow,
+        data: { type: 'keeco-html-ready' }
+      })
     );
-    expect(frame.getAttribute('srcdoc')).toContain("connect-src 'none'");
+    expect(post).toHaveBeenCalledWith(
+      { type: 'keeco-html-source', html: expect.stringContaining('<h1>Saved source</h1>') },
+      '*'
+    );
   });
   it('switches between rendered view and source without reading again', async () => {
     vi.mocked(describeSessionResource).mockResolvedValue({
@@ -294,6 +301,7 @@ describe('ArtifactPane', () => {
     });
     const onClose = vi.fn();
     render(<ArtifactPane artifacts={[artifact('v1')]} onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('button', { name: '打开当前文档' }));
     await waitFor(() =>
       expect(officeWorkspace.open).toHaveBeenCalledExactlyOnceWith({
         documentId: 'saved-doc',
@@ -314,4 +322,29 @@ describe('ArtifactPane', () => {
     expect(screen.queryByText(/document:doc|artifact:/)).toBeNull();
     expect(screen.queryByRole('button', { name: '在文档区打开' })).toBeNull();
   });
+});
+
+it('uses the content action host without a duplicate file heading and downloads the pinned version', async () => {
+  vi.mocked(describeSessionResource).mockResolvedValue({
+    name: 'canvas.html',
+    contentLength: 20,
+    digest: 'digest'
+  });
+  vi.mocked(readSessionResourceText).mockResolvedValue('<h1>Canvas</h1>');
+  vi.mocked(downloadSessionResource).mockResolvedValue(undefined);
+  const host = render(<div data-testid="artifact-actions" />);
+  render(
+    <ArtifactPane
+      artifacts={[artifact('v1')]}
+      actionsContainer={host.getByTestId('artifact-actions')}
+    />
+  );
+  await screen.findByTitle('网页预览：canvas.html');
+  expect(screen.queryByRole('heading', { name: 'canvas.html' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: '文件夹路径' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '更多文件操作' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '下载' }));
+  await waitFor(() =>
+    expect(downloadSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v1')
+  );
 });

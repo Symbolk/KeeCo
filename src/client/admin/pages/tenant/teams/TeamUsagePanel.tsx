@@ -1,8 +1,8 @@
-import { Space } from 'antd';
-import { type MemberGovernanceItem, type TeamGovernanceNode } from '@tlaic/shared/api';
-import { directChildTeamIds, teamSubtreeIds } from '@tlaic/shared/domain';
-import { useMembersGovernance, useTeams, useTenantUsage } from '@tlaic/shared/hooks';
-import { UsageInsightBoard } from '@tlaic/shared/ui';
+import { Space } from '@keeco/components/basic';
+import { type MemberGovernanceItem, type TeamGovernanceNode } from '@keeco/shared/api';
+import { directChildTeamIds, teamSubtreeIds } from '@keeco/shared/domain';
+import { useMembersGovernance, useTeams, useTenantUsage } from '@keeco/shared/hooks';
+import { UsageInsightBoard } from '@keeco/components/advanced';
 import { useMemo } from 'react';
 import {
   agentBreakdownFromSummary,

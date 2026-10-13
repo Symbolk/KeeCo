@@ -1,11 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { EntryRoutingDecision } from '@tlaic/shared/api';
+import type { EntryRoutingDecision } from '@keeco/shared/api';
 import { useEntryPreparation } from '../hooks/useEntryPreparation';
 import { EntryPreparation } from './EntryPreparation';
 
 const route = vi.hoisted(() => vi.fn());
-vi.mock('@tlaic/shared/api', () => ({ resolveSuperEntry: route }));
+vi.mock('@keeco/shared/api', () => ({ resolveSuperEntry: route }));
 const related: EntryRoutingDecision = {
   target: { kind: 'matter', id: 'project' },
   targetInfo: {

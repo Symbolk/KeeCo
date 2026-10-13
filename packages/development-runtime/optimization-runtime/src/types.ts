@@ -1,3 +1,9 @@
+import type {
+  EvaluationPlan,
+  EvaluationEvidence,
+  EvaluationPort,
+  DevelopmentFeedback
+} from '@keeco/evaluation';
 import type { AuthoringRequirements } from '@keeco/authoring-guidance';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -60,6 +66,7 @@ export interface OptimizationExample {
   weight: number;
 }
 export interface OptimizationSuite {
+  benchmark?: EvaluationPlan;
   id: string;
   digest: string;
   repeats: number;
@@ -79,6 +86,7 @@ export interface OptimizationTrial {
   modelFingerprint: string;
 }
 export interface OptimizationEvidence {
+  benchmark?: EvaluationEvidence;
   id: string;
   candidateDigest: string;
   suiteDigest: string;
@@ -98,6 +106,8 @@ export interface OptimizationCandidate {
   failure?: string;
 }
 export interface OptimizationJob extends OptimizationActor {
+  benchmarkProgress?: import('@keeco/contracts').EvaluationProgressView;
+  benchmarkReceipts?: { label: string; evidence: EvaluationEvidence }[];
   /** Model-authored task notes; never trusted human authorization. */
   requirements?: AuthoringRequirements;
   id: string;
@@ -110,6 +120,7 @@ export interface OptimizationJob extends OptimizationActor {
   suite?: OptimizationSuite;
   budget: OptimizationBudget;
   baselineEvidence?: OptimizationEvidence;
+  noSkillEvidence?: OptimizationEvidence;
   candidates: OptimizationCandidate[];
   bestId?: string;
   final?: {
@@ -146,6 +157,7 @@ export interface OptimizationJob extends OptimizationActor {
   failure?: string;
 }
 export interface OptimizationObservation {
+  benchmarkFeedback?: DevelopmentFeedback;
   instruction: string;
   development: readonly OptimizationExample[];
   failures: readonly string[];
@@ -179,6 +191,7 @@ export interface OptimizationStore {
   ): Promise<T>;
 }
 export interface OptimizationPorts {
+  evaluation?: EvaluationPort;
   authorize(actor: OptimizationActor): Promise<void>;
   capture(
     actor: OptimizationActor,

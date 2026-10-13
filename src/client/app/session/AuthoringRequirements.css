@@ -7,16 +7,6 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.sess-authoring-requirements summary {
-  cursor: pointer;
-  font-weight: 500;
-  min-height: 24px;
-}
-.sess-authoring-requirements summary:focus-visible {
-  outline: 2px solid var(--sess-accent, #8265cc);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
 .sess-authoring-requirements p {
   margin: 8px 0;
 }

@@ -47,8 +47,8 @@ it('opens only the latest result even when an older event arrives later, without
     />
   );
   expect(screen.getAllByRole('button', { name: '旅行总结.pdf' })).toHaveLength(1);
-  expect(screen.getByRole('region', { name: '文件变更' }).textContent).not.toMatch(
-    /产物|版本|v[12]|个文件/
+  expect(screen.getByRole('region', { name: '产物与变更' }).textContent).not.toMatch(
+    /版本|v[12]|个文件/
   );
   fireEvent.click(screen.getByRole('button', { name: '旅行总结.pdf' }));
   expect(onOpen).toHaveBeenCalledWith('file', 'v2');
@@ -81,4 +81,29 @@ it('supports Escape to dismiss the card', () => {
   );
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('keeps unfinished form values while collapsed and ignores Escape until reopened', () => {
+  const onClose = vi.fn();
+  const panel = (hidden: boolean) => (
+    <SessionChangesCard
+      artifacts={[]}
+      hidden={hidden}
+      onOpen={vi.fn()}
+      onClose={onClose}
+      onOpenWorkingFile={vi.fn()}
+    >
+      <input aria-label="候选配置" defaultValue="" />
+    </SessionChangesCard>
+  );
+  const view = render(panel(false));
+  fireEvent.change(screen.getByRole('textbox', { name: '候选配置' }), {
+    target: { value: '保留填写内容' }
+  });
+  view.rerender(panel(true));
+  expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(onClose).not.toHaveBeenCalled();
+  view.rerender(panel(false));
+  expect(screen.getByRole('textbox', { name: '候选配置' })).toHaveProperty('value', '保留填写内容');
 });

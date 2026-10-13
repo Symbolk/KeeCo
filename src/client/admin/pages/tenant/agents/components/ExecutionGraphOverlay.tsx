@@ -1,16 +1,16 @@
-import { Space, Tag, Typography } from 'antd';
+import { Space, Tag, Typography } from '@keeco/components/basic';
 import type {
   WorkflowNodeOverlayMetrics,
   WorkflowNodeRunView,
   WorkflowObservationLinkage
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   buildWorkflowNodeRunDisplayLabels,
   formatWorkflowNodeLatency,
   workflowFailurePresentation,
   workflowObservationLinkageLabel,
   workflowNodeRuntimePresentation
-} from '@tlaic/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
 
 const { Text } = Typography;
 

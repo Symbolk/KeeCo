@@ -1,6 +1,3 @@
-import { Button, Col, Form, Input, InputNumber, Radio, Row, Select, Space, Switch } from 'antd';
-import { SandboxUnitInputNumber } from './SandboxUnitInputNumber';
-import { Plus, Trash2 } from 'lucide-react';
 import type {
   SandboxPackageConfigProjectionTarget,
   SandboxPackageInitializationAction,
@@ -9,13 +6,27 @@ import type {
   SandboxPackageServiceSpec,
   SandboxPackageStorageSlotSpec,
   SandboxPackageStorageWriter
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   formatOctalMode,
   parseOctalMode,
   validateAbsolutePath,
   validateJsonPointer
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestFormat';
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestFormat';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import {
+  Button,
+  Col,
+  Form,
+  Input,
+  InputNumber,
+  Radio,
+  Row,
+  Select,
+  Space,
+  Switch
+} from '@keeco/components/basic';
+import { Plus, Trash2 } from 'lucide-react';
 import { SandboxLockedControl } from './SandboxLockedControl';
 import {
   CONFIG_IMPACT_OPTIONS,
@@ -32,6 +43,7 @@ import {
   STORAGE_CLASS_OPTIONS,
   STORAGE_WRITER_OPTIONS
 } from './sandboxManifestConstants';
+import { UnitInputNumber } from '@keeco/components/basic';
 
 export interface SandboxManifestDeclarationTabProps {
   manifest: SandboxPackageManifest;
@@ -338,12 +350,11 @@ export function SandboxManifestDeclarationTab({
                     onChange(patchSpec(manifest, { services: next }));
                   }}
                 />
-                <Button
-                  danger
+                <ConfirmActionButton
                   type="link"
                   icon={<Trash2 size={14} />}
                   disabled={disabled || services.length <= 1}
-                  onClick={() => {
+                  onConfirm={() => {
                     const next = services.filter((_, i) => i !== index);
                     if (!next.some((item) => item.primary) && next[0]) {
                       next[0] = { ...next[0], primary: true };
@@ -352,7 +363,7 @@ export function SandboxManifestDeclarationTab({
                   }}
                 >
                   删除服务
-                </Button>
+                </ConfirmActionButton>
               </div>
             ))}
             <Button
@@ -492,7 +503,7 @@ export function SandboxManifestDeclarationTab({
                 </Col>
                 <Col xs={24} md={4}>
                   <Form.Item label="容量">
-                    <SandboxUnitInputNumber
+                    <UnitInputNumber
                       aria-label={`存储容量 ${index + 1}`}
                       min={1}
                       className="agent-sandbox-full-width"
@@ -534,12 +545,11 @@ export function SandboxManifestDeclarationTab({
                   </Form.Item>
                 </Col>
               </Row>
-              <Button
-                danger
+              <ConfirmActionButton
                 type="link"
                 icon={<Trash2 size={14} />}
                 disabled={disabled}
-                onClick={() =>
+                onConfirm={() =>
                   onChange(
                     patchSpec(manifest, {
                       storage: storage.filter((_, i) => i !== index)
@@ -548,7 +558,7 @@ export function SandboxManifestDeclarationTab({
                 }
               >
                 删除存储
-              </Button>
+              </ConfirmActionButton>
             </div>
           ))}
           <Button
@@ -653,12 +663,11 @@ export function SandboxManifestDeclarationTab({
                   </Form.Item>
                 </Col>
               </Row>
-              <Button
-                danger
+              <ConfirmActionButton
                 type="link"
                 icon={<Trash2 size={14} />}
                 disabled={disabled}
-                onClick={() =>
+                onConfirm={() =>
                   onChange(
                     patchSpec(manifest, {
                       initialization: initialization.filter((_, i) => i !== index)
@@ -667,7 +676,7 @@ export function SandboxManifestDeclarationTab({
                 }
               >
                 删除初始化
-              </Button>
+              </ConfirmActionButton>
             </div>
           ))}
           <Button
@@ -825,11 +834,10 @@ export function SandboxManifestDeclarationTab({
                                     />
                                   </Col>
                                   <Col xs={24} md={2}>
-                                    <Button
-                                      danger
+                                    <ConfirmActionButton
                                       type="text"
                                       icon={<Trash2 size={14} />}
-                                      onClick={() => {
+                                      onConfirm={() => {
                                         mappingOps.remove(mappingIndex);
                                         const next = [...projections];
                                         next[index] = {
@@ -867,11 +875,10 @@ export function SandboxManifestDeclarationTab({
                           </Space>
                         )}
                       </Form.List>
-                      <Button
-                        danger
+                      <ConfirmActionButton
                         type="link"
                         icon={<Trash2 size={14} />}
-                        onClick={() => {
+                        onConfirm={() => {
                           remove(index);
                           onChange(
                             patchSpec(manifest, {
@@ -881,7 +888,7 @@ export function SandboxManifestDeclarationTab({
                         }}
                       >
                         删除投影
-                      </Button>
+                      </ConfirmActionButton>
                     </div>
                   );
                 })}
@@ -954,7 +961,7 @@ export function SandboxManifestDeclarationTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="启动宽限">
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="启动宽限"
               min={0}
               className="agent-sandbox-full-width"
@@ -979,7 +986,7 @@ export function SandboxManifestDeclarationTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="停止截止">
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="停止截止"
               min={1}
               className="agent-sandbox-full-width"

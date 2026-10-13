@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
-import { usageApi, type UsageQueryParams } from '@tlaic/shared/api';
-import { usePlatformUsage } from '@tlaic/shared/hooks';
-import { ProPageContainer, UsageInsightBoard } from '@tlaic/shared/ui';
+import { usageApi, type UsageQueryParams } from '@keeco/shared/api';
+import { usePlatformUsage } from '@keeco/shared/hooks';
+import { ProPageContainer, UsageInsightBoard } from '@keeco/components/advanced';
 import {
   PLATFORM_USAGE_INSIGHT_SECTIONS,
   normalizeUsageInsightTrend,

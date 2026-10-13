@@ -1,0 +1,83 @@
+import { apiCommand, apiGet, apiResponse, apiErrorFromResponse } from '@keeco/shared/api';
+import type {
+  SessionAnswerResult,
+  SessionSurfaceView,
+  SurfaceActionRequestView,
+  SurfaceActionResult
+} from '../session/types';
+
+export interface GenuiDescriptor {
+  generation?: 'model' | 'host-only';
+  protocol: string;
+  version: string;
+  title: string;
+  description: string;
+  source: string;
+  tags: string[];
+  inputSchema: Record<string, unknown>;
+  guidance: string;
+  interaction: 'external-navigation' | 'session-action';
+  example: { protocol: string; version: string; data: Record<string, unknown> };
+}
+export const getGenuiCatalog = () =>
+  apiGet<{ items: GenuiDescriptor[] }>('/api/v1/genui/protocols');
+export const getSurface = (surfaceId: string) =>
+  apiGet<{ surface: SessionSurfaceView }>(
+    `/api/v1/genui/surfaces/${encodeURIComponent(surfaceId)}`
+  );
+export async function actOnSurface(
+  surfaceId: string,
+  body: SurfaceActionRequestView
+): Promise<SurfaceActionResult> {
+  const response = await apiResponse(
+    `/api/v1/genui/surfaces/${encodeURIComponent(surfaceId)}/actions`,
+    { method: 'POST', body }
+  );
+  if (response.status === 409) {
+    const conflict = (await response.json()) as { dataRevision: number };
+    return { outcome: 'conflict', dataRevision: conflict.dataRevision };
+  }
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return ((await response.json()) as { result: SurfaceActionResult }).result;
+}
+
+export function answerSessionQuestions(
+  sessionId: string,
+  answers: { questionId: string; answer: string }[]
+): Promise<SessionAnswerResult> {
+  return apiCommand<SessionAnswerResult>(
+    `/api/v1/genui/sessions/${encodeURIComponent(sessionId)}/questions/answers`,
+    { answers }
+  );
+}
+
+export function answerSessionQuestion(
+  sessionId: string,
+  questionId: string,
+  input: { answer: unknown; followUp?: boolean }
+): Promise<SessionAnswerResult> {
+  return apiCommand<SessionAnswerResult>(
+    `/api/v1/genui/sessions/${encodeURIComponent(sessionId)}/questions/${encodeURIComponent(
+      questionId
+    )}/answers`,
+    input
+  );
+}
+
+/**
+ * Decide a pending tool approval surfaced by a call item. The
+ * requestDigest comes verbatim from the item's approval payload — the
+ * server refuses a stale digest, so a raced or repeated decision can
+ * never apply blindly. Approving resumes the parked run through the
+ * same durable approvals port the run ledger owns.
+ */
+export function decideRunApproval(
+  runId: string,
+  callId: string,
+  input: { requestDigest: string; decision: 'approved' | 'rejected' }
+): Promise<{ outcome: string }> {
+  return apiCommand(
+    `/api/v1/genui/runs/${encodeURIComponent(runId)}/permissions/${encodeURIComponent(callId)}`,
+    input
+  );
+}

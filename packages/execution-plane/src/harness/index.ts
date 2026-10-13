@@ -167,3 +167,4 @@ export {
 } from './workflow-session.js';
 export * from './current-context.js';
 export type { GovernedHistoryProjection } from './models.js';
+export { sessionPluginAdapters, sessionPluginComposition, GraphSessionCompositions, type GraphSessionCompositionPort } from './session-plugins.js';

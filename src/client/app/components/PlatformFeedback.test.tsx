@@ -8,8 +8,8 @@ const sharedMock = vi.hoisted(() => ({
   useSubmitFeedback: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useSubmitFeedback: sharedMock.useSubmitFeedback

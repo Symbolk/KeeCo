@@ -506,7 +506,12 @@ it('uses the returned filename for Office activity subjects and retains sibling 
 });
 
 it('shows declared plugin and operation while retaining the protocol identity', () => {
-  for (const provider of ['Agent Creator', 'Skill Creator', 'Agent Optimizer', 'Skill Optimizer']) {
+  for (const [provider, label] of [
+    ['Agent Creator', '创建智能体'],
+    ['Skill Creator', '创建技能'],
+    ['Agent Optimizer', '优化智能体'],
+    ['Skill Optimizer', '优化技能']
+  ]) {
     const view = presentCall({
       tool: 'opaque_internal_identifier',
       activity: {
@@ -517,7 +522,7 @@ it('shows declared plugin and operation while retaining the protocol identity', 
         toolDisplay: { provider, operation: 'create' }
       }
     });
-    expect(view.label).toBe(`${provider} 调用 create 工具`);
+    expect(view.label).toBe(`${label} · 保存草稿`);
   }
   expect(presentCall({ tool: 'skill_creator_create' }).label).toBe('使用工具');
 });
@@ -528,5 +533,5 @@ it('uses the same declared display for live events before history hydration', ()
       tool: 'opaque_tool',
       toolDisplay: { provider: 'Skill Creator', operation: 'test' }
     }).label
-  ).toBe('Skill Creator 调用 test 工具');
+  ).toBe('创建技能 · 测试草稿');
 });

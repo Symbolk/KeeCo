@@ -36,24 +36,6 @@
   align-items: center;
   gap: 4px;
   width: fit-content;
-  min-height: 32px;
-  padding: 3px 0;
-  cursor: pointer;
-  list-style: none;
-}
-
-.matter-fact-details > summary::-webkit-details-marker {
-  display: none;
-}
-
-.matter-fact-details > summary:hover {
-  color: var(--app-primary);
-}
-
-.matter-fact-details > summary:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 3px;
-  border-radius: 4px;
 }
 
 .matter-fact-details[open] > summary > svg {

@@ -7,6 +7,11 @@ import {
 import type { QuotaGuard } from '@keeco/quota';
 import type { UsageMeter } from '@keeco/usage';
 import { createSpendCappedRecorder, enforceSpendGate, enforceTpmGate } from './model-governance.js';
+import {
+  reserveProviderBudget,
+  boundNativeProviderRequest,
+  scheduleProviderCall
+} from './provider-budget.js';
 
 /** Media and embedding operations share the language gateway's authorization and accounting. */
 export function createGovernedNativeModelCall(
@@ -20,6 +25,7 @@ export function createGovernedNativeModelCall(
   return createNativeModelCall({
     ...options,
     onStart: async (binding, principal, request) => {
+      const bounds = boundNativeProviderRequest(binding, request);
       if (binding.provider.rpmLimit !== null && binding.provider.rpmLimit >= 1)
         await options.quotaGuard.enforceRequest({
           tenantId: binding.model.tenantId,
@@ -76,8 +82,26 @@ export function createGovernedNativeModelCall(
         }
       };
       await trace(base);
+      let releaseSlot: (() => Promise<void>) | undefined;
+      let settlement: Awaited<ReturnType<typeof reserveProviderBudget>> | undefined;
       return {
         beforeDispatch: async () => {
+          releaseSlot ??= await scheduleProviderCall(
+            options.quotaGuard,
+            binding,
+            principal.userId,
+            request.signal,
+            requestId
+          );
+          if (request.operation !== 'count_tokens') {
+            settlement ??= await reserveProviderBudget(
+              options.quotaGuard,
+              binding,
+              undefined,
+              bounds,
+              requestId
+            );
+          }
           if (!options.usageMeter || request.operation === 'count_tokens') return;
           // Multipart/media estimates require their own unit pricing. Do not
           // silently treat media bytes as language tokens.
@@ -107,6 +131,14 @@ export function createGovernedNativeModelCall(
           });
         },
         settle: async (receipt) => {
+          if (receipt.dispatched === false || !receipt.errorCode) await releaseSlot?.();
+          await settlement?.(
+            receipt.dispatched === false
+              ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+              : (receipt.usage ?? null)
+          ).catch((error) =>
+            options.onError?.(`Provider budget settlement unconfirmed: ${String(error)}`)
+          );
           const usage = receipt.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
           const errorCode = receipt.errorCode ?? (receipt.usage ? null : 'usage_unavailable');
           if (options.usageMeter && request.operation !== 'count_tokens') {
@@ -127,7 +159,12 @@ export function createGovernedNativeModelCall(
                 providerId: binding.provider.id,
                 protocol: binding.route.protocol,
                 status: receipt.status,
-                errorCode: receipt.usage ? errorCode : 'usage_unavailable',
+                errorCode:
+                  receipt.dispatched === false
+                    ? 'admission_refused'
+                    : receipt.usage
+                      ? errorCode
+                      : 'usage_unavailable',
                 usage
               });
             } catch {

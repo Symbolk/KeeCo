@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
-import type { CollaborationResourceService } from '@keeco/execution-plane';
-import { registerCollaborationResourceRoutes } from '../apps/api/src/collaboration-resources.js';
+import type { CollaborationResourceService } from './helpers/retired-execution/index.js';
+import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
 
 describe('C5 retired resource writes', () => {
   it('directs authenticated writes to Session resources without invoking the old catalog', async () => {

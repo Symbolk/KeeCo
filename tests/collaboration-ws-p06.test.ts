@@ -13,12 +13,12 @@ import {
   type SessionExecutionPort
 } from '@keeco/session';
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
-import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
+import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import {
   CHANNEL_PROTOCOL,
   RUNTIME_PROTOCOL,
   registerCollaborationWebSockets
-} from '../apps/api/src/collaboration-ws.js';
+} from './helpers/retired-api/collaboration-ws.js';
 
 /**
  * P06 legacy runtime commands — US11 slice (b): the retired outer-run

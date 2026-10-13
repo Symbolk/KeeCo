@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../../shared/auth', () => ({ useAuth: () => ({ user: { id: 'person' } }) }));
 vi.mock('../../shared/api', async (importOriginal) => {
-  // Same resolved module as '@tlaic/shared/api' (vite alias): keep the real
+  // Same resolved module as '@keeco/shared/api' (vite alias): keep the real
   // exports so useSessionAttachments' named imports survive, replace only the
   // network entry points the debug transport exercises.
   const actual = await importOriginal<typeof import('../../shared/api')>();
@@ -81,8 +82,12 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
 });
 const mount = (ui: ReactElement) =>
-  render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
-const remount = mount;
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>
+  );
+const _remount = mount;
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
@@ -90,8 +95,44 @@ beforeEach(() => {
   mocks.api.mockResolvedValue(reference);
   mocks.submit.mockResolvedValue({ ok: true, sessionId: 'session' });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.unstubAllGlobals();
+});
 describe('shared Session draft debug transport', () => {
+  it('loads debug history through the real query transport and switches to the selected session', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sessions: [
+            {
+              sessionId: 'saved-debug-session',
+              title: '已保存的调试',
+              lifecycle: 'active',
+              updatedAt: '2026-10-13T00:00:00Z'
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetch);
+    mount(
+      <SessionAgentDebugConversation
+        agentId="agent"
+        spec={spec}
+        agentProfile={{ name: '研究助手' }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '查看调试历史' }));
+    fireEvent.click(await screen.findByText('已保存的调试'));
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/agents/session-debug-sessions?agentId=agent'),
+      expect.any(Object)
+    );
+    expect(mocks.view.mock.lastCall?.[0]).toBe('saved-debug-session');
+  });
   it('uses the shared centered start surface until a debug session is created', async () => {
     const { container } = mount(
       <SessionAgentDebugConversation
@@ -124,6 +165,7 @@ describe('shared Session draft debug transport', () => {
       expect(mocks.submit).toHaveBeenCalledWith({
         text: '第一轮',
         attachments: [],
+        plugins: [],
         agentDebug: reference
       })
     );
@@ -135,11 +177,13 @@ describe('shared Session draft debug transport', () => {
     const changed = { ...spec, instructions: { ...spec.instructions, system: '新的指令' } };
     rerender(
       <QueryClientProvider client={queryClient}>
-        <SessionAgentDebugConversation
-          agentId="agent"
-          spec={changed}
-          agentProfile={{ name: '研究助手' }}
-        />
+        <MemoryRouter>
+          <SessionAgentDebugConversation
+            agentId="agent"
+            spec={changed}
+            agentProfile={{ name: '研究助手' }}
+          />
+        </MemoryRouter>
       </QueryClientProvider>
     );
     await waitFor(() =>

@@ -162,29 +162,15 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--system-control-radius, 8px);
-  background: transparent;
-  color: var(--app-muted, #73809a);
-  cursor: pointer;
-  font-size: 13px;
   text-align: left;
   transition:
     background-color 120ms ease,
     color 120ms ease;
 }
 
-.management-shell-more:hover,
-.management-shell-collapse:hover {
-  background: color-mix(in srgb, var(--app-primary-soft, #eeebff) 60%, transparent);
-  color: var(--app-heading, #1a2045);
-}
-
 .management-shell.is-collapsed .management-shell-more,
 .management-shell.is-collapsed .management-shell-collapse {
   justify-content: center;
-  padding-inline: 0;
 }
 
 .management-shell-body {
@@ -195,15 +181,9 @@
   overflow: auto;
 }
 
-.management-shell-body > .admin-page-container {
-  padding: 20px 24px;
-}
 
 /* compact（≤767px）：侧栏折叠为顶部横向小菜单条。 */
 @media (max-width: 767px) {
-  .management-shell-body > .admin-page-container {
-    padding: 16px;
-  }
 
   .management-shell {
     flex-direction: column;
@@ -229,7 +209,11 @@
     padding-bottom: 2px;
   }
 
-  .management-shell-link,
+  .management-shell-link {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .management-shell-more,
   .management-shell-collapse {
     flex-shrink: 0;

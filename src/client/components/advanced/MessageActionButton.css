@@ -1,0 +1,23 @@
+.keeco-message-action.ant-btn {
+  color: var(--ant-color-text-secondary);
+  border-radius: 7px;
+}
+.keeco-message-action.ant-btn:not(:disabled):hover {
+  color: var(--ant-color-text);
+  background: color-mix(in srgb, var(--ant-color-primary) 7%, transparent);
+}
+.keeco-message-action.ant-btn[data-state='copied'],
+.keeco-message-action.ant-btn[data-state='marked'] {
+  color: var(--ant-color-success);
+}
+.keeco-message-action.ant-btn[data-state='failed'] {
+  color: var(--ant-color-error);
+}
+.keeco-message-action-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+.keeco-message-action-glyph > svg + svg {
+  margin-left: -5px;
+  margin-top: 11px;
+}

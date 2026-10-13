@@ -1,0 +1,48 @@
+.keeco-color-picker-panel {
+  max-width: calc(100vw - 56px);
+  max-height: calc(100dvh - 56px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* A short touch viewport cannot fit the panel on either side of its trigger. */
+@media (max-width: 767px), (max-height: 600px) {
+  .keeco-color-picker-popup {
+    position: fixed !important;
+    inset: 50% auto auto 50% !important;
+    transform: translate(-50%, -50%) !important;
+    max-width: calc(100vw - 24px);
+  }
+}
+.keeco-choice-input-card:is(.ant-checkbox-wrapper, .ant-radio-wrapper) {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+}
+.keeco-choice-input-card > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-choice-input-card:is(.ant-checkbox-wrapper-checked, .ant-radio-wrapper-checked) {
+  border-color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+.keeco-choice-input-card:has(input:focus-visible) {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+.keeco-choice-input-card:not(.ant-checkbox-wrapper-disabled, .ant-radio-wrapper-disabled):hover {
+  border-color: var(--ant-color-primary-hover);
+}
+.keeco-choice-input-card:is(.ant-checkbox-wrapper-disabled, .ant-radio-wrapper-disabled) {
+  color: var(--ant-color-text-disabled);
+  background: var(--ant-color-bg-container-disabled);
+  border-color: var(--ant-color-border);
+}

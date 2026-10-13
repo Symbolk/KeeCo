@@ -1,0 +1,12 @@
+{
+  "release": "independent-execution-8da237ef0e39",
+  "passed": true,
+  "temporarySchemasRemoved": true,
+  "checks": {
+    "artifacts": 4692,
+    "identity": 4,
+    "feishu": 12,
+    "documentationPages": 92,
+    "documentationAssets": 115
+  }
+}

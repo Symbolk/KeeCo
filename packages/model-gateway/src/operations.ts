@@ -9,21 +9,19 @@ import {
 } from '@keeco/model-adapters';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ProviderCredentialResolver } from './credentials.js';
+import { currentProviderOrFail, type ModelAccessPolicy, type ModelPrincipal } from './resolver.js';
 import {
-  currentProviderOrFail,
-  resolveAuthorizedModel,
-  validateAuthorizedModelBinding,
-  type AuthorizedModelBinding,
-  type ModelAccessPolicy,
-  type ModelPrincipal
-} from './resolver.js';
+  resolveNativeBinding,
+  validateNativeBinding,
+  type AuthorizedNativeBinding
+} from './native-binding.js';
 
 export interface NativeModelCallDeps {
   store: ModelCatalogStore;
   policy: ModelAccessPolicy;
   credentials: ProviderCredentialResolver;
   onStart?: (
-    binding: AuthorizedModelBinding,
+    binding: AuthorizedNativeBinding,
     principal: ModelPrincipal,
     request: NativeModelRequest
   ) => Promise<{
@@ -36,10 +34,9 @@ export interface NativeModelCallDeps {
 export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCall {
   return async (input) => {
     const embedding = input.request.protocol === 'openai.embeddings';
+    const protocol = lookupProtocol(input.request.protocol);
     if (
-      !lookupProtocol(input.request.protocol)?.operations.some(
-        (item) => item.name === (input.request.operation ?? 'inference')
-      )
+      !protocol?.operations.some((item) => item.name === (input.request.operation ?? 'inference'))
     )
       throw new ProviderHttpError(
         'provider_unsupported_protocol',
@@ -60,12 +57,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       userId: input.userId,
       ...(input.accountAuthentication ? { accountAuthentication: input.accountAuthentication } : {})
     };
-    const binding = await resolveAuthorizedModel(
+    const binding = await resolveNativeBinding(
       deps.store,
       deps.policy,
       principal,
       input.modelIdentifier,
-      input.request.protocol
+      protocol.id
     );
     const provider = await currentProviderOrFail(
       (id) => deps.store.getProvider(binding.provider.tenantId, id),
@@ -73,6 +70,15 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     );
     const apiKey = deps.credentials.resolve(provider);
     const lifecycle = await deps.onStart?.(binding, principal, input.request);
+    const validate = async () => {
+      await validateNativeBinding(deps.store, deps.policy, principal, binding);
+      const current = await currentProviderOrFail(
+        (id) => deps.store.getProvider(binding.provider.tenantId, id),
+        binding
+      );
+      if (current.credentialRef !== provider.credentialRef)
+        throw new Error('provider_credential_changed');
+    };
     let receipt: NativeReceipt | undefined;
     const result = await executeNativeModel({
       binding: {
@@ -83,16 +89,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       },
       request: input.request,
       beforeDispatch: async () => {
-        await validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding);
-        const current = await currentProviderOrFail(
-          (id) => deps.store.getProvider(binding.provider.tenantId, id),
-          binding
-        );
-        // Refuse rotation between decryption and dispatch; the caller may start a fresh call.
-        if (current.credentialRef !== provider.credentialRef)
-          throw new Error('provider_credential_changed');
+        await validate();
         await input.request.validateInput?.(input.request.signal);
         await lifecycle?.beforeDispatch?.();
+        // Scheduling can wait: recheck revocation, ownership, limits and credentials after admission.
+        await input.request.validateInput?.(input.request.signal);
+        await validate();
       },
       onSettled: (settled) => {
         if (embedding && settled.status === 'succeeded') {

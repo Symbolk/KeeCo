@@ -2,12 +2,12 @@ import { awaitScheduling } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
 import { computeCostPicos, decimalToPicos, resolvePricingAt, type TokenUsage } from '@keeco/usage';
-import type { AuthorizedModelBinding } from '@keeco/model-gateway';
+import type { AuthorizedModelBinding, AuthorizedNativeBinding } from '@keeco/model-gateway';
 import type { ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { NativeModelRequest } from '@keeco/agent-protocol';
 
 export function boundNativeProviderRequest(
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   request: NativeModelRequest
 ): { input: number; output: number } | undefined {
   if (
@@ -98,7 +98,7 @@ export function providerBudgetRequest(
 /** Upper-bound admission, distinct from billing. Unknown usage retains the hold. */
 export async function reserveProviderBudget(
   quota: QuotaGuard,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   request?: ModelGenerateRequest,
   bounds?: { input: number; output: number },
   requestId?: string
@@ -212,7 +212,7 @@ class ProviderBudgetError extends Error {
 /** Shared by direct gateway, native operations, workflow and harness model calls. */
 export async function scheduleProviderCall(
   quota: QuotaGuard,
-  binding: AuthorizedModelBinding,
+  binding: Pick<AuthorizedModelBinding, 'provider'>,
   actor: string,
   signal?: AbortSignal,
   requestId?: string

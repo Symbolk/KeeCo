@@ -140,7 +140,7 @@ const FEATURED_MODEL_AUTHORS = [
 ] as const;
 
 type MaasScope = 'tenant' | 'personal';
-type ProviderStatus = 'connected' | 'warning' | 'disabled';
+type ProviderStatus = 'enabled' | 'warning' | 'disabled';
 type ModelStatus = 'enabled' | 'disabled';
 type ApiGatewayMode = 'self-session' | 'api-credential';
 type ModelAuthorFilterId = 'all' | (typeof FEATURED_MODEL_AUTHORS)[number]['id'];
@@ -1104,6 +1104,10 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                 </Button>
               }
             >
+              <Paragraph type="secondary">
+                可直接使用“供应商标识/上游模型名”调用，例如 zai/glm-5.3，无需新建个人模型。
+                “已启用”表示配置处于启用状态，不代表已验证上游连接或模型权限。
+              </Paragraph>
               {providerQueryError ? (
                 renderRetryableQueryError(providerQueryError, retryProviderQueries)
               ) : (
@@ -1951,8 +1955,8 @@ function resolveApiOrigin() {
 }
 
 function providerStatusTag(status: ProviderStatus) {
-  const color = status === 'connected' ? 'green' : status === 'warning' ? 'orange' : 'default';
-  const label = status === 'connected' ? '已连接' : status === 'warning' ? '需检查' : '已停用';
+  const color = status === 'enabled' ? 'green' : status === 'warning' ? 'orange' : 'default';
+  const label = status === 'enabled' ? '已启用' : status === 'warning' ? '需检查' : '已停用';
   return <Tag color={color}>{label}</Tag>;
 }
 
@@ -2010,7 +2014,7 @@ function createTenantProviders(models: AuthorizedModel[]): MaasProvider[] {
         'provider',
       name: model.providerName || model.providerId,
       baseUrl: model.baseUrl || '租户控制台托管',
-      status: 'connected',
+      status: 'enabled',
       scope: 'tenant',
       referenceProviderId: referenceProvider?.id
     });
@@ -2071,7 +2075,7 @@ function mapSelfMaasProvider(provider: SelfMaasProviderView): MaasProvider {
     providerKey: provider.providerKey || normalizedProviderKey(provider.name || provider.id),
     name: provider.name,
     baseUrl: provider.baseUrl,
-    status: provider.status === 'active' ? 'connected' : 'disabled',
+    status: provider.status === 'active' ? 'enabled' : 'disabled',
     scope: 'personal',
     rpmLimit: provider.rpmLimit,
     tpmLimit: provider.tpmLimit

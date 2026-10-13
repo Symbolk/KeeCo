@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+个人供应商直通：`npx vitest run tests/personal-provider-native.test.ts tests/personal-provider-native-isolated.pg.test.ts`。先执行 `npm run build:server`；完整 API 测试使用独立 TEST 数据库临时 schema、独立附件目录和 cookie，本地模拟上游覆盖无需模型记录的 Messages、流式、count_tokens、用量与追踪，以及跨账号、Key 权限/撤销、供应商停用、RPM 和不可核验预算拒绝。结束检查 schema 和附件目录已清理，不调用真实供应商。实现与限制见 `docs/reviews/2026-10-14-personal-provider-native.md`。
+
 `node scripts/acceptance/org-sync-login-events.mjs`：在独立 TEST 临时 schema、附件和 cookie 中验证当前 Host 的飞书凭据读取、邮箱唯一关联、团队复用、手工成员保留，以及密码登录审计、历史会话回填、筛选分页和权限。飞书响应为协议替身；缺失字段或邮箱歧义必须停止同步。结束清理，结果 `.local/org-sync-login-events-result.json`。
 
 ## 开放基准过程可视化

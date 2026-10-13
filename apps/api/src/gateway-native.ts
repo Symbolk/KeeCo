@@ -218,6 +218,10 @@ export async function nativeGatewayInference(
         'This model has no route for the requested API protocol. Use a model with a matching route or configure a supported route; retrying this request will not help.',
       model_route_unavailable: 'This model has no available route to an active provider.',
       modelhub_credential_unavailable: 'The model provider credential is unavailable.',
+      provider_budget_operation_unverifiable:
+        'The provider has a strict token or spending budget, but this operation has no verified model capacity. The gateway cannot safely admit it under that budget.',
+      provider_budget_pricing_unavailable:
+        'The provider has a spending budget, but verified model pricing is unavailable.',
       provider_http_error: 'The upstream model provider rejected the request.',
       provider_timeout: 'The upstream model provider timed out.',
       provider_unreachable: 'The upstream model provider could not be reached.'

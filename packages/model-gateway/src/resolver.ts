@@ -373,7 +373,7 @@ export async function validateAuthorizedModelBinding(
  */
 export async function currentProviderOrFail(
   read: (providerId: string) => Promise<ProviderRecord | null>,
-  binding: AuthorizedModelBinding
+  binding: Pick<AuthorizedModelBinding, 'provider'>
 ): Promise<ProviderRecord> {
   let current: ProviderRecord | null;
   try {

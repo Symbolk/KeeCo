@@ -147,7 +147,8 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         headers,
         payload: { model: 'embedding', messages: [{ role: 'user', content: 'wrong route' }] }
       });
-      expect(wrongOperation.statusCode).toBe(503);
+      expect(wrongOperation.statusCode, wrongOperation.body).toBe(400);
+      expect(wrongOperation.json().error.code).toBe('model_protocol_mismatch');
       expect(received).toHaveLength(2);
       const available = await api.app.inject({
         url: '/api/self/v1/models?view=execution',

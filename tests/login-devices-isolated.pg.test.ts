@@ -261,7 +261,7 @@ describePg('isolated device login and concurrent WebSockets', () => {
       `INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,expires_at) VALUES($1,$2,1,'independent-session-digest',now()+interval '1 day')`,
       [independentId, accountId]
     );
-    expect(await migrate(pool, resolve('migrations'), schema)).toEqual(['0242_login_devices.sql']);
+    expect(await migrate(pool, resolve('migrations'), schema, { throughVersion: '0242' })).toEqual(['0242_login_devices.sql']);
     const devices = (
       await pool.query('SELECT * FROM identity_login_devices WHERE account_id=$1', [accountId])
     ).rows;

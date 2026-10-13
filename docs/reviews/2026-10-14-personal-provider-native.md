@@ -21,4 +21,4 @@
 - 本地 4310 API 工作目录为当前 KeeCo 工作区，5173 为工作区 `src/client`；8080 返回 Vite 页面，`/health/ready` 返回 ready。未变更运行配置或切换检出目录。
 - `tsc -p tsconfig.tools.json --noEmit` 未全绿：报告 68 处其他模块/测试错误，包括 BudgetHost 重复声明、AgentReleaseRecord 缺少 audience、旧测试引用已移除接口等；新增个人供应商文件没有类型诊断。输出保存在本地 `.local/personal-provider-tools-typecheck.log`，不将这次验证声明为全仓通过。
 
-本次仅修改当前工作区，未提交或部署生产。
+修复已提交，并于 2026-10-14 按 test 验收、合并 master、生产拉取 master 后构建的流程上线。真实 `zai/glm-5.3` 隔离调用返回 200，发布与清理证据见 [发布记录](2026-10-14-personal-provider-release.md)。

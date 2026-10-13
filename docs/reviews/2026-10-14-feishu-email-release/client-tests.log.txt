@@ -1,0 +1,13 @@
+
+> @keeco/client@0.1.0 test
+> vitest run --environment jsdom shared/auth/AuthProcessingPage.test.tsx
+
+
+ RUN  v4.1.9 /Users/zhpeng/workspace/projects/code/company/KeeCo/src/client
+
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  01:14:55
+   Duration  1.18s (transform 271ms, setup 98ms, import 633ms, tests 181ms, environment 211ms)
+

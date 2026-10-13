@@ -1,0 +1,7 @@
+(node:1) [FSTDEP022] FastifyWarning: The router options for maxParamLength property access is deprecated. Please use "options.routerOptions" instead for accessing router options. The router options will be removed in `fastify@6`.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS automatic_default_uuid_v7_without_registration
+(node:1) [FSTDEP022] FastifyWarning: The router options for maxParamLength property access is deprecated. Please use "options.routerOptions" instead for accessing router options. The router options will be removed in `fastify@6`.
+PASS restart_preserves_account_session_and_project
+PASS unauthenticated_cross_origin_and_remote_forwarding_rejected
+PASS one_personal_account_without_enterprise

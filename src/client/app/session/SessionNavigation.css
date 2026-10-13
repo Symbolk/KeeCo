@@ -65,9 +65,6 @@
   flex: 1;
   min-width: 0;
   text-align: start;
-  padding: 0;
-  line-height: 1.55;
-  font-size: 13px;
 }
 .sess-navigation-excerpt strong,
 .sess-navigation-excerpt span {
@@ -86,16 +83,11 @@
   margin-top: 5px;
 }
 .sess-navigation-mark {
-  padding: 4px;
-  border-radius: 4px;
   display: flex;
   min-width: 28px;
   min-height: 28px;
   align-items: center;
   justify-content: center;
-}
-.sess-navigation .sess-navigation-mark[aria-pressed='true'] {
-  color: var(--sess-accent);
 }
 @container (max-width: 540px) {
   .sess-navigation {

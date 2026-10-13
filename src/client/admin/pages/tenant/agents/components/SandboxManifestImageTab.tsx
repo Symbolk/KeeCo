@@ -24,6 +24,7 @@ import {
   Button,
   Col,
   Form,
+  FieldActions,
   Input,
   Row,
   Select,
@@ -222,23 +223,27 @@ export function SandboxManifestImageTab({
             label="探测用标签"
             help="摘要为空时用仓库:标签探测；有有效摘要时直接探测当前摘要引用"
           >
-            <Space.Compact block>
-              <Input
-                aria-label="探测用标签"
-                value={probeTag}
-                placeholder="latest"
-                disabled={disabled || inspectionLoading}
-                onChange={(event) => setProbeTag(event.target.value)}
-              />
-              <Button
-                aria-label="探测镜像"
-                disabled={probeDisabled}
-                loading={inspectionLoading}
-                onClick={() => onProbeImage?.(buildProbeReference(repository, digest, probeTag))}
-              >
-                探测镜像
-              </Button>
-            </Space.Compact>
+            <FieldActions
+              field={
+                <Input
+                  aria-label="探测用标签"
+                  value={probeTag}
+                  placeholder="latest"
+                  disabled={disabled || inspectionLoading}
+                  onChange={(event) => setProbeTag(event.target.value)}
+                />
+              }
+              actions={
+                <Button
+                  aria-label="探测镜像"
+                  disabled={probeDisabled}
+                  loading={inspectionLoading}
+                  onClick={() => onProbeImage?.(buildProbeReference(repository, digest, probeTag))}
+                >
+                  探测镜像
+                </Button>
+              }
+            />
           </Form.Item>
         </Col>
         {inspectionError ? (

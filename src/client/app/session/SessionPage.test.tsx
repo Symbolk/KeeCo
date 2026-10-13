@@ -1,3 +1,4 @@
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({default: () => null}));
 import {
   act,
   cleanup,
@@ -326,6 +327,8 @@ it('archives an idle session through its current revision', async () => {
   open();
   await menu();
   fireEvent.click(await screen.findByRole('menuitem', { name: '归档会话' }));
+  expect(mocks.archive).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: '归档会话' }));
   expect(await screen.findByText('新会话入口')).toBeTruthy();
   expect(mocks.archive).toHaveBeenCalledWith('session-one', 7);
 });

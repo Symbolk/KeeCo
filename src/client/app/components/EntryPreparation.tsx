@@ -32,7 +32,7 @@ export function EntryPreparation({
     <Modal
       open
       title={title}
-      width={560}
+      overlaySize="standard"
       className="entry-preparation"
       onCancel={() => onChoose('cancel')}
       maskClosable={false}

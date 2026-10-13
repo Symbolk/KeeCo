@@ -50,6 +50,17 @@ export interface SessionCreationView {
       startedAt: string;
       updatedAt: string;
     };
+    benchmark?: {
+      progress?: import('./evaluation.js').EvaluationProgressView;
+      evidence?: import('./evaluation.js').EvaluationEvidenceLink[];
+      name: string;
+      noSkillScore?: number;
+      developmentScore?: number;
+      finalScore?: number;
+      passed?: boolean;
+      evidenceIds: string[];
+      limitations: string[];
+    };
     tests: {
       input: string;
       expectation: string;

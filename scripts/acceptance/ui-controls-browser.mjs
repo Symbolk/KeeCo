@@ -44,21 +44,60 @@ try {
   writeFileSync(
     entry,
     `
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App, Button, ComponentsProvider as ConfigProvider, Input, InputNumber, Select, Space, SaveButton, theme } from '@keeco/components/basic';
-import { AgentInputComposer, DesktopDock, ApplicationWindow, ApplicationTitlebar, WindowControls } from '@keeco/components/advanced';
+import { App, Button, ComponentsProvider as ConfigProvider, Input, InputNumber, Select, Space, CopyButton, SaveButton, Modal, Drawer, Form, FormSection, DatePicker, theme } from '@keeco/components/basic';
+import { AgentInputComposer, DesktopDock, ApplicationWindow, ApplicationTitlebar, WindowControls, ChartCanvas } from '@keeco/components/advanced';
+import { SessionPluginComposer } from '@keeco/components/advanced/SessionPluginComposer';
+import { AgentInputRequestCard } from './app/pages/AgentInputRequestCard';
+import { AskHumanHelpCard } from './shared/agent/AskHumanHelpCard';
+import { ModalForm, DrawerForm } from '@keeco/components/advanced/OverlayForms';
 import '@keeco/components/mobile';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { CatalogViewControls } from '@keeco/components/basic/CatalogViewControls';
+import { themePackagePalette } from '@keeco/shared/theme';
+import { createComponentThemeStyle } from '@keeco/components/basic/themeStyle';
+import { applyThemeToDocument } from '@keeco/shared/themeDom';
 import './admin/styles.css';
 import './app/styles.css';
+// Real production composition dialog; local catalog only, all API writes remain blocked.
+function PluginCompositionReview() {
+ const [open, setOpen] = useState(false);
+ const items = Array.from({length:8},(_,i)=>({id:'review-plugin-'+i,name:'插件 '+(i+1),summary:'用于核验真实会话插件组合弹窗的长内容、搜索与移动布局。',abilities:[],selectable:true,selection:{cordis:{sourceNamespace:'ui-review',packageKey:'plugin-'+i},operations:[]}}));
+ const [selected, setSelected] = useState([items[0].selection]);
+ return <><Button onClick={()=>setOpen(true)}>会话插件组合验收</Button><SessionPluginComposer open={open} onClose={()=>setOpen(false)} items={items} selected={selected} onChange={setSelected} loading={false} onReload={()=>{}}/></>;
+}
+function OverlayReview() {
+ const [kind, setKind] = useState('');
+ const [count, setCount] = useState(0);
+ const { modal } = App.useApp();
+ const content = <><Form.Item label="名称" name="name" initialValue="移动端验收"><Input aria-label="弹窗名称"/></Form.Item><Select aria-label="弹窗选项" defaultValue="one" options={[{value:'one',label:'选项一'},{value:'two',label:'选项二'}]}/>{Array.from({length:24},(_,i)=><p key={i}>第 {i+1} 项：长内容在共享弹窗内部滚动，底部操作保持可见。</p>)}</>;
+ return <><Space wrap><Button onClick={()=>setKind('modal')}>宽版弹窗</Button><Button onClick={()=>setKind('drawer')}>详情抽屉</Button><Button onClick={()=>setKind('modalForm')}>表单弹窗</Button><Button onClick={()=>setKind('drawerForm')}>表单抽屉</Button><Button onClick={()=>modal.confirm({title:'命令确认',content:'确认后才执行',onOk:()=>setCount(c=>c+1)})}>命令确认</Button></Space><output aria-label="表单提交次数">{count}</output>
+ <Modal open={kind==='modal'} title="宽版内容预览" overlaySize="full" onCancel={()=>setKind('')} onOk={()=>setKind('')}><Form>{content}</Form></Modal>
+ <Drawer open={kind==='drawer'} title="详情抽屉预览" overlaySize="wide" onClose={()=>setKind('')} footer={<Button onClick={()=>setKind('')}>完成</Button>}><Form>{content}</Form></Drawer>
+ <ModalForm open={kind==='modalForm'} onOpenChange={open=>{if(!open)setKind('')}} title="共享表单弹窗" overlaySize="wide" onFinish={async()=>{setCount(c=>c+1);return true;}}>{content}</ModalForm>
+ <DrawerForm open={kind==='drawerForm'} onOpenChange={open=>{if(!open)setKind('')}} title="共享表单抽屉" overlaySize="wide" onFinish={async()=>{setCount(c=>c+1);return true;}}>{content}</DrawerForm>
+ </>;
+}
+function VisualizationReview() {
+ const [open,setOpen]=useState(false);
+ return <><Button onClick={()=>setOpen(true)}>图表与日期范围验收</Button><Modal title="图表与日期范围" open={open} onCancel={()=>setOpen(false)} footer={<SaveButton onClick={()=>setOpen(false)}/>} overlaySize="standard"><FormSection columns={1}><DatePicker.RangePicker showTime placeholder={['范围开始时间','范围结束时间']}/><ChartCanvas ariaLabel="验收用量趋势" height={240} option={{animation:false,grid:{left:40,right:16,bottom:32,top:24,containLabel:true},tooltip:{trigger:'axis'},xAxis:{type:'category',data:['周一','周二','周三']},yAxis:{type:'value'},series:[{type:'line',data:[2,5,3]}]}}/></FormSection></Modal></>;
+}
+function InteractionReview() {
+ const [open,setOpen]=useState(false),[answer,setAnswer]=useState(''),[submitted,setSubmitted]=useState(0);
+ return <><Button onClick={()=>setOpen(true)}>人工输入控件验收</Button><Modal title="人工输入控件" open={open} onCancel={()=>setOpen(false)} footer={null} overlaySize="standard"><section className="collaboration-experience-active"><AgentInputRequestCard request={{id:'review-input',prompt:'请选择处理方式',options:['检查所有应用','检查管理台'],selectionMode:'single'}} value={answer} pending={false} onChange={setAnswer} onSubmit={()=>setSubmitted(n=>n+1)}/><AskHumanHelpCard schema={{version:'1',id:'review-human',title:'补充检查范围',fields:[{id:'scope',type:'multi_select',label:'检查范围',required:true,options:[{value:'light',label:'明亮主题',description:'检查输入、选择和提交状态'},{value:'dark',label:'暗色主题'}]}]}} onSubmit={()=>setSubmitted(n=>n+1)}/><output aria-label="人工输入提交次数">{submitted}</output></section></Modal></>;
+}
+function DraftQueueReview() {
+ const [open,setOpen]=useState(false),[value,setValue]=useState('');
+ return <><Button onClick={()=>setOpen(true)}>候选消息队列验收</Button><Modal open={open} title="候选消息队列" onCancel={()=>setOpen(false)} footer={null} overlaySize="standard"><AgentInputComposer value={value} onValueChange={setValue} onSubmit={()=>{}} execution={{busy:true,append:{onSteer:async()=>{},onQueue:async()=>{}}}} features={{voice:false,model:false,permission:false,agents:false,files:false,runtimeModes:false,extensions:false}} /></Modal></>;
+}
 function Review() {
  const [dark,setDark]=useState(false), [query,setQuery]=useState(''), [count,setCount]=useState(0), [sort,setSort]=useState('default');
+ useEffect(() => applyThemeToDocument(createComponentThemeStyle(themePackagePalette('default', dark ? 'dark' : 'light'), dark ? 'dark' : 'light'), dark ? 'dark' : 'light'), [dark]);
  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token:{ colorPrimary:'#7c3aed',controlHeight:38,borderRadius:8 } }} button={{color:'default',variant:'text'}}>
  <App><main className={'self-theme '+(dark?'theme-dark':'')} style={{padding:20,minHeight:'100vh',color:dark?'#eee':'#222',background:dark?'#111827':'#fff'}}>
- <h1>KeeCo 共享组件 · basic / advanced</h1><Button onClick={()=>setDark(!dark)}>切换主题</Button>
+ <h1>KeeCo 共享组件 · basic / advanced</h1><OverlayReview/><PluginCompositionReview/><VisualizationReview/><InteractionReview/><DraftQueueReview/><Button onClick={()=>setDark(!dark)}>切换主题</Button>
  <div style={{display:'grid',gap:16,maxWidth:650}}>
  <Input aria-label="普通输入" placeholder="输入内容"/><Input.Password aria-label="密码" placeholder="密码"/>
  <Input.TextArea aria-label="文本域" placeholder="多行输入" rows={3}/>
@@ -70,7 +109,7 @@ function Review() {
  <UnifiedSearchInput aria-label="即时搜索" value={query} onChange={setQuery}/>
  <UnifiedSearchInput aria-label="提交搜索" value={query} onChange={setQuery} onSearch={()=>setCount(count+1)}/>
  <UnifiedSearchInput aria-label="禁用搜索" disabled value="禁用内容" onSearch={()=>setCount(count+1)}/>
- <Space wrap><Button type="text" autoInsertSpace={false}>复制</Button><SaveButton/>
+ <Space wrap><CopyButton value="KeeCo 共享组件"/><SaveButton/>
  <ConfirmActionButton onConfirm={()=>setCount(count+1)}>删除条目</ConfirmActionButton>
  <ConfirmActionButton confirmTitle="退出当前账号？" onConfirm={()=>setCount(count+1)}>退出登录</ConfirmActionButton></Space>
  <output aria-label="已确认操作次数">{count}</output>

@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ChevronRight } from 'lucide-react';
 import type { MatterFactView } from '@keeco/shared/api';
 import './matterFactPresentation.css';
@@ -31,11 +32,11 @@ export function MatterFactDetails({
   recordKey?: string;
 }) {
   return (
-    <details className="matter-fact-details">
-      <summary>
+    <Disclosure className="matter-fact-details">
+      <Disclosure.Summary>
         <ChevronRight size={12} aria-hidden />
         来源与时间
-      </summary>
+      </Disclosure.Summary>
       <dl>
         <div>
           <dt>来源</dt>
@@ -62,6 +63,6 @@ export function MatterFactDetails({
           </div>
         ) : null}
       </dl>
-    </details>
+    </Disclosure>
   );
 }

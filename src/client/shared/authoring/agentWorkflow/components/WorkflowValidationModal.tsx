@@ -1,4 +1,4 @@
-import { Alert, Button, Grid, Modal } from '@keeco/components/basic';
+import { Alert, Button, Modal } from '@keeco/components/basic';
 import { AlertCircle } from 'lucide-react';
 import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
 import { presentWorkflowIssue } from '../model/workflowIssuePresentation';
@@ -29,13 +29,11 @@ export function WorkflowValidationModal({
   onClose,
   onSelectIssue
 }: WorkflowValidationModalProps) {
-  const screens = Grid.useBreakpoint();
-
   return (
     <Modal
       open={open}
       title="校验结果"
-      width={screens.lg ? '40vw' : screens.md ? '56vw' : '92vw'}
+      overlaySize="compact"
       footer={null}
       onCancel={onClose}
       className="agent-workbench-validation-modal"

@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import type { ButtonProps } from '@keeco/components/basic';
 import {
   Alert,
   App,
@@ -10,17 +12,18 @@ import {
   Form,
   Input,
   Modal,
+  QueryState,
   Row,
   Select,
   Space,
   Tag,
   Tooltip,
-  Typography
+  Typography,
+  UnifiedSearchInput
 } from '@keeco/components/basic';
-import type { ButtonProps } from '@keeco/components/basic';
 import { CheckCircle2, Download, FileSearch, Save } from 'lucide-react';
-import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
 import { useMemo, useState, type Key, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -30,7 +33,7 @@ import {
   TableActionGroup,
   TableQueryForm,
   type TableActionItem
-} from '../../components/DataTable';
+} from '@keeco/components';
 import {
   type AuditEntry,
   type ObservabilityRiskTodo,
@@ -48,7 +51,6 @@ import {
   useTenantAudit,
   useTenantUsage
 } from '@keeco/shared/hooks';
-import { QueryState, UnifiedSearchInput, useResponsiveDrawerWidth } from '@keeco/components/basic';
 
 const { Text } = Typography;
 
@@ -115,7 +117,7 @@ interface RiskTodoPageProps {
 
 export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) {
   const { message } = App.useApp();
-  const detailDrawerWidth = useResponsiveDrawerWidth('42vw');
+
   const navigate = useNavigate();
   const canManage = useCan(scope === 'platform' ? 'tenant.manage' : 'quota.manage');
   const canViewAudit = useCan(scope === 'platform' ? 'platform.audit.view' : 'audit.view');
@@ -435,8 +437,8 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                 <div className="risk-project-list">
                   {inProgressRisks.slice(0, 8).map((item) => (
                     <div key={item.key} className="risk-project-list-item">
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="risk-project-card"
                         onClick={() => openRiskDetail(item)}
                       >
@@ -452,7 +454,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                           <span>{item.owner}</span>
                           <SlaTag seconds={item.slaSeconds} />
                         </div>
-                      </button>
+                      </ControlButton>
                     </div>
                   ))}
                 </div>
@@ -465,8 +467,8 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
               ) : (
                 <div className="risk-activity-feed">
                   {riskActivities.map((entry) => (
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       key={entry.id}
                       className="risk-activity-feed-item"
                       onClick={() => navigate(auditTraceUrl(scope, entry))}
@@ -481,7 +483,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                         </strong>
                         <small>{formatFullDateTime(entry.createdAt)}</small>
                       </span>
-                    </button>
+                    </ControlButton>
                   ))}
                 </div>
               )}
@@ -508,9 +510,9 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                   <RiskInlineEmpty text="暂无风险域分布" />
                 ) : (
                   domainStats.map(([domain, count]) => (
-                    <button
+                    <ControlButton
                       key={domain}
-                      type="button"
+                      htmlType="button"
                       className="risk-distribution-row risk-distribution-row-button"
                       onClick={() => applyQuickFilter({ domain })}
                     >
@@ -524,7 +526,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                         />
                       </div>
                       <span className="risk-bar-count">{count}</span>
-                    </button>
+                    </ControlButton>
                   ))
                 )}
               </div>
@@ -554,15 +556,15 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                     color: 'blue' as const
                   }
                 ].map((item) => (
-                  <button
+                  <ControlButton
                     key={item.key}
-                    type="button"
+                    htmlType="button"
                     className="risk-sla-compact-item"
                     onClick={() => applyQuickFilter({ sla: item.key })}
                   >
                     <Tag color={item.color}>{item.count}</Tag>
                     <span>{item.label}</span>
-                  </button>
+                  </ControlButton>
                 ))}
               </div>
             </Card>
@@ -573,9 +575,9 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                   <RiskInlineEmpty text="暂无负责人负载" />
                 ) : (
                   ownerStats.map(([owner, count]) => (
-                    <button
+                    <ControlButton
                       key={owner}
-                      type="button"
+                      htmlType="button"
                       className="risk-distribution-row risk-distribution-row-button"
                       onClick={() => applyQuickFilter({ owner })}
                     >
@@ -592,7 +594,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                         />
                       </div>
                       <span className="risk-bar-count">{count}</span>
-                    </button>
+                    </ControlButton>
                   ))
                 )}
               </div>
@@ -766,14 +768,14 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
                     key: 'title',
                     width: 260,
                     render: (_value, record) => (
-                      <button
+                      <ControlButton
                         className="risk-title-button"
-                        type="button"
+                        htmlType="button"
                         onClick={() => openRiskDetail(record)}
                       >
                         <strong>{record.title}</strong>
                         <small>{record.reason}</small>
-                      </button>
+                      </ControlButton>
                     )
                   },
                   {
@@ -841,7 +843,7 @@ export default function RiskTodoPage({ scope = 'platform' }: RiskTodoPageProps) 
       <Drawer
         className="risk-detail-drawer"
         title="风险详情"
-        size={detailDrawerWidth}
+        overlaySize="standard"
         open={Boolean(activeRisk)}
         destroyOnHidden
         onClose={() => setSelectedRiskKey(null)}
@@ -1023,10 +1025,10 @@ function RiskDetailPanel({
           <p className="risk-timeline-empty">暂无关联审计记录。</p>
         ) : (
           item.auditTrail.slice(0, 6).map((entry) => (
-            <button
+            <ControlButton
               key={entry.id}
               className="risk-timeline-link"
-              type="button"
+              htmlType="button"
               onClick={() => navigate(auditTraceUrl(scope, entry))}
             >
               <FileSearch size={15} />
@@ -1035,7 +1037,7 @@ function RiskDetailPanel({
                 {entry.actorEmail || entry.actorId || '系统'} ·{' '}
                 {formatFullDateTime(entry.createdAt)}
               </small>
-            </button>
+            </ControlButton>
           ))
         )}
       </section>

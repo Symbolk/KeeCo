@@ -70,19 +70,9 @@ describe('plugin combination footer styles', () => {
     expect(pluginCombinationStyles).not.toMatch(/\.plugin-combination-footer\s+span\s*\{/);
   });
 
-  it('keeps the modal close affordance compact and aligned with the surface', () => {
-    expect(pluginCombinationStyles).toMatch(
-      /\.plugin-combination-modal \.ant-modal-close\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px;[^}]*border-radius:\s*8px;/s
-    );
-  });
-
-  it('removes Ant shell padding so the catalog owns the full compact surface', () => {
-    expect(pluginCombinationStyles).toMatch(
-      /\.plugin-combination-modal\.ant-modal \.ant-modal-container\s*\{[^}]*padding:\s*0;/s
-    );
-    expect(pluginCombinationStyles).toMatch(
-      /\.plugin-combination-modal \.ant-modal-body\s*\{[^}]*padding:\s*0;/s
-    );
+  it('leaves modal geometry and close affordance to the shared overlay', () => {
+    expect(pluginCombinationStyles).not.toMatch(/\.ant-modal-(?:close|container|body)\b/);
+    expect(pluginCombinationStyles).not.toMatch(/\.plugin-combination-modal\s*\{[^}]*(?:width|height|padding):/s);
   });
 
   it('renders a quiet market end state instead of page buttons', () => {

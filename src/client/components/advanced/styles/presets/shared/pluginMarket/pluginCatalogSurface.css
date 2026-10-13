@@ -1,40 +1,7 @@
 /* Component-owned appearance for the shared/pluginMarket/pluginCatalogSurface.css host. Page CSS contains layout only. */
-
-.plugin-catalog-search.ant-input-affix-wrapper {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-}
-.plugin-catalog-search .ant-input-prefix {
-  margin-inline-end: 10px;
-}
 .plugin-catalog-layout button {
   width: 32px;
   height: 32px;
-  padding: 0;
-}
-
-.plugin-catalog-layout button:focus-visible,
-.plugin-catalog-tag:focus-visible,
-.plugin-catalog-card .ant-btn:focus-visible {
-  outline: 2px solid var(--plugin-accent);
-  outline-offset: 3px;
-}
-.plugin-catalog-card footer .ant-btn {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
-  color: var(--plugin-muted);
-  border-radius: 7px;
-}
-.plugin-catalog-card:hover footer .ant-btn {
-  color: var(--plugin-accent);
-  background: var(--plugin-soft);
-}
-.plugin-detail-summary .ant-typography {
-  margin: 0;
 }
 @media (max-width: 480px) {
   .plugin-catalog-layout button {

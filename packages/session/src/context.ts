@@ -191,12 +191,36 @@ export class SessionContextService {
   ): Promise<ContextSnapshot> {
     const reader = this.runs.createContextReader?.(scope.tenantId, sessionId);
     const historyFrom = options.historyFromInputSeq ?? 0;
-    const inputs = await this.loadInputs(scope, sessionId);
-    const allItems = await this.loadItems(scope, sessionId);
     const position = options.position ?? {
       audience: 'members' as const,
       historyFromInputSeq: historyFrom
     };
+    // Resolve the newest visible summary before materializing history. A
+    // restricted member must never use an owner's private summary as anchor.
+    const candidates = await this.store.listItems(scope, sessionId, {
+      compactedOnly: true,
+      beforeSeq:
+        options.throughEventSeq === undefined
+          ? Number.MAX_SAFE_INTEGER
+          : options.throughEventSeq + 1,
+      limit: 64
+    });
+    const anchor = candidates.find((item) => {
+      const payload = this.payloadOf(item);
+      return (
+        payload.compacted === true &&
+        Number.isSafeInteger(payload.throughSeq) &&
+        Number(payload.throughSeq) >= 0 &&
+        contentVisible(position, item.audience, contentSourceInputSeq(item.payload)) &&
+        (options.beforeInputSeq === undefined ||
+          typeof payload.createdAtInputSeq !== 'number' ||
+          payload.createdAtInputSeq < options.beforeInputSeq)
+      );
+    });
+    const afterEventSeq = anchor ? Number(this.payloadOf(anchor).throughSeq) : undefined;
+    const inputs = await this.loadInputs(scope, sessionId, afterEventSeq);
+    const allItems = await this.loadItems(scope, sessionId, afterEventSeq);
+    if (anchor && !allItems.some((item) => item.itemId === anchor.itemId)) allItems.push(anchor);
     const items = allItems.filter((item) => {
       const sourceInputSeq = contentSourceInputSeq(item.payload);
       const answeringInputSeq = this.payloadOf(item).answeringInputSeq;
@@ -268,7 +292,10 @@ export class SessionContextService {
     // only when a run demonstrably adopted them — claim evidence, not intent.
     const visibleInputs = inputs.filter(
       (input) =>
-        !isCompanionGreetingActor({ type: input.actorType, authorityCeiling: input.authorityCeiling }) &&
+        !isCompanionGreetingActor({
+          type: input.actorType,
+          authorityCeiling: input.authorityCeiling
+        }) &&
         input.inputSeq >= position.historyFromInputSeq &&
         (options.throughEventSeq === undefined || itemSeq.has(`input:${input.id}`)) &&
         (options.beforeInputSeq === undefined ||
@@ -565,6 +592,23 @@ export class SessionContextService {
         compactedThroughSeq
       }
     };
+    // Never silently truncate authoritative history. Explicit rejection asks
+    // the caller to compact or narrow the view while durable facts stay intact.
+    const inputChars = sections
+      .filter((s) => s.role === 'input')
+      .reduce((sum, s) => sum + s.text.length, 0);
+    const agentChars = sections
+      .filter((s) => s.role === 'agent')
+      .reduce((sum, s) => sum + s.text.length, 0);
+    if (
+      inputChars > (options.budgets?.inputChars ?? 8 * 1024 * 1024) ||
+      agentChars > (options.budgets?.agentChars ?? 8 * 1024 * 1024) ||
+      Buffer.byteLength(canonical(sections)) > 16 * 1024 * 1024
+    )
+      throw new SessionError(
+        'invalid_request',
+        '会话上下文超过资源预算，请先压缩历史或缩小读取范围。'
+      );
     if (options.record !== undefined) {
       await this.store.appendEvents(scope, sessionId, [
         {
@@ -677,21 +721,30 @@ export class SessionContextService {
   async compactAutomatically(
     scope: SessionTenantScope,
     sessionId: string,
-    input: CompactContextInput & { sourceDigest: string; beforeInputSeq: number; modelId: string; planRunIds?: readonly string[] }
+    input: CompactContextInput & {
+      sourceDigest: string;
+      beforeInputSeq: number;
+      modelId: string;
+      planRunIds?: readonly string[];
+    }
   ): Promise<{ eventId: string }> {
     const session = await this.store.getSession(scope, sessionId);
     const members = await this.store.listMemberships(scope, sessionId);
-    const position = session && readingPositionOf(session, members, input.actor.type, input.actor.id);
+    const position =
+      session && readingPositionOf(session, members, input.actor.type, input.actor.id);
     if (!position || position.historyFromInputSeq > 1)
       throw new SessionError('permission_denied', '自动压缩需要完整历史访问权限。');
     const snapshot = await this.buildSnapshot(scope, sessionId, {
-      position: { ...position, audience: 'members' }, beforeInputSeq: input.beforeInputSeq,
+      position: { ...position, audience: 'members' },
+      beforeInputSeq: input.beforeInputSeq,
       ...(input.planRunIds ? { planRunIds: input.planRunIds } : {})
     });
     if (snapshot.digest !== input.sourceDigest)
       throw new SessionError('invalid_request', '压缩期间会话上下文已改变，请重试。');
     return this.recordCompaction(scope, sessionId, input, {
-      sourceDigest: input.sourceDigest, modelId: input.modelId, beforeInputSeq: input.beforeInputSeq
+      sourceDigest: input.sourceDigest,
+      modelId: input.modelId,
+      beforeInputSeq: input.beforeInputSeq
     });
   }
 
@@ -756,9 +809,17 @@ export class SessionContextService {
           throughSeq: input.throughSeq,
           compacted: true,
           sourceInputSeq: 1,
-          createdAtInputSeq: automatic ? automatic.beforeInputSeq - 1 : Math.max(1, session.nextInputSeq - 1),
-          ...(automatic ? { automatic: true, sourceDigest: automatic.sourceDigest, modelId: automatic.modelId,
-            text: '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。' } : {})
+          createdAtInputSeq: automatic
+            ? automatic.beforeInputSeq - 1
+            : Math.max(1, session.nextInputSeq - 1),
+          ...(automatic
+            ? {
+                automatic: true,
+                sourceDigest: automatic.sourceDigest,
+                modelId: automatic.modelId,
+                text: '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。'
+              }
+            : {})
         },
         occurredAt: input.now
       }
@@ -773,16 +834,22 @@ export class SessionContextService {
 
   private async loadInputs(
     scope: SessionTenantScope,
-    sessionId: string
+    sessionId: string,
+    afterEventSeq?: number
   ): Promise<SessionInputRecord[]> {
     const inputs: SessionInputRecord[] = [];
     let afterInput = 0;
+    let bytes = 0;
     for (;;) {
       const page = await this.admission.listInputs(scope, sessionId, {
         afterSeq: afterInput,
+        ...(afterEventSeq === undefined ? {} : { afterEventSeq }),
         limit: 1000
       });
+      bytes += Buffer.byteLength(canonical(page));
       inputs.push(...page);
+      if (inputs.length > 10_000 || bytes > 16 * 1024 * 1024)
+        throw new SessionError('invalid_request', '会话历史超过读取预算，请先压缩历史。');
       if (page.length < 1000) break;
       afterInput = page[page.length - 1]!.inputSeq;
     }
@@ -791,19 +858,24 @@ export class SessionContextService {
 
   private async loadItems(
     scope: SessionTenantScope,
-    sessionId: string
+    sessionId: string,
+    afterEventSeq?: number
   ): Promise<SessionItemView[]> {
     const items: SessionItemView[] = [];
     // -1 is the store's from-the-start sentinel (both twins filter
     // through_seq > afterSeq): starting at 0 would drop an item folded from
     // event seq 0 — a bare-fixture session's first item.
-    let afterItem = -1;
+    let afterItem = afterEventSeq ?? -1;
+    let bytes = 0;
     for (;;) {
       const page = await this.store.listItems(scope, sessionId, {
         afterSeq: afterItem,
         limit: 1000
       });
+      bytes += Buffer.byteLength(canonical(page));
       items.push(...page);
+      if (items.length > 10_000 || bytes > 16 * 1024 * 1024)
+        throw new SessionError('invalid_request', '会话投影超过读取预算，请先压缩历史。');
       if (page.length < 1000) break;
       afterItem = this.throughOf(page[page.length - 1]!);
     }

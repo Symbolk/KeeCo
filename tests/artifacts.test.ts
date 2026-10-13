@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -73,7 +74,9 @@ function contractSuite(
       expect(record.status).toBe('available');
       expect(record.digest).toBe(digestOf(body));
       expect(record.sizeBytes).toBe(new TextEncoder().encode(body).byteLength);
-      expect(record.blobKey).toMatch(/^objects\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{64}$/);
+      expect(record.blobKey).toMatch(
+        /^objects\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{64}\.[0-9a-f-]{36}$/
+      );
 
       const opened = await service.open('t1', record.id);
       const bytes = await collect(opened.stream);
@@ -211,12 +214,16 @@ describe('artifact service (filesystem blobs)', () => {
 });
 
 describe('artifact service (metadata commit failure cleanup)', () => {
-  it('rolls bytes back when the metadata commit fails', async () => {
+  it('retains a recoverable intent and collects unreferenced bytes after metadata failure', async () => {
     const inner = new InMemoryArtifactMetaStore();
     const blobs = new InMemoryBlobStore();
     // Fault injection: the available-transition update fails once.
     const faulting: ArtifactMetaStore = {
       ...inner,
+      storageUsage: (owner) => inner.storageUsage(owner),
+      coordinate: (key, work) => inner.coordinate(key, () => work(faulting)),
+      listInterrupted: (before, limit) => inner.listInterrupted(before, limit),
+      findLiveBlob: (digest) => inner.findLiveBlob(digest),
       updateStatus: async (tenantId, id, patch, now) =>
         patch.status === 'available' ? false : inner.updateStatus(tenantId, id, patch, now),
       insert: (record, key) => inner.insert(record, key),
@@ -238,21 +245,34 @@ describe('artifact service (metadata commit failure cleanup)', () => {
         createdBy: 'u1'
       })
     ).rejects.toMatchObject({ code: 'artifact_metadata_commit_failed' });
-    expect(blobs.blobs.size).toBe(0); // bytes rolled back, never leaked
+    await service.collectGarbage();
+    expect(blobs.blobs.size).toBe(0);
   });
 });
 
 const databaseConfig = resolve('.local/test-database.yaml');
 describe.runIf(existsSync(databaseConfig))('artifact service (pg meta)', () => {
   let pool: Pool;
-
-  beforeEach(async () => {
-    if (!pool) {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'), config.database.schema);
+  let admin: Pool;
+  const schema = 'artifact_' + newEntityId().replaceAll('-', '');
+  beforeAll(async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    admin = createPool({ ...config.database, maxConnections: 1 }, () => {});
+    pool = createPool({ ...config.database, schema }, () => {});
+    await migrate(pool, resolve('migrations'), schema);
+  });
+  afterAll(async () => {
+    await pool?.end();
+    if (admin) {
+      try {
+        await admin.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
+      } finally {
+        await admin.end();
+      }
     }
+  });
+  beforeEach(async () => {
     await pool.query('DELETE FROM artifacts');
   });
 

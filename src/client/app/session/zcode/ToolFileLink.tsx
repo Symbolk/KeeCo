@@ -39,10 +39,10 @@ export default function ToolFileLink({
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            if (file.documentId && office.officeWorkspaceAvailable) {
-              office.openOfficePreview({ documentId: file.documentId, name: file.name });
-            } else if (file.resourceId && file.versionRef && onOpenArtifact) {
+            if (file.resourceId && file.versionRef && onOpenArtifact) {
               onOpenArtifact(file.resourceId, file.versionRef);
+            } else if (file.documentId && office.officeWorkspaceAvailable) {
+              office.openOfficePreview({ documentId: file.documentId, name: file.name });
             } else {
               setOpen(true);
             }
@@ -57,7 +57,7 @@ export default function ToolFileLink({
         open={open}
         onCancel={() => setOpen(false)}
         footer={null}
-        width={880}
+        overlaySize="wide"
         className="sess-tool-file-preview"
       >
         <p className="sess-tool-file-path">{file.path}</p>

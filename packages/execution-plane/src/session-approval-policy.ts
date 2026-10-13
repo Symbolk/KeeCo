@@ -16,6 +16,7 @@ const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'genui.catalog',
   'genui.publish',
   'session.prompt',
+  'intent.suggest',
   'session.resource.link',
   'session.title'
 ]);
@@ -97,12 +98,14 @@ export function createPgSessionApprovalPolicy(
              AND c.capability_id=ANY($3::text[])
              AND c.input->>'operation' IN ('create','transact','compose','undo')
            UNION ALL
-           SELECT origin.session_id, c.receipt->'result' AS result
+           SELECT origin.session_id,
+             COALESCE(c.receipt->'result'->'value', c.receipt->'result') AS result
            FROM agent_runs origin JOIN agent_call_correlations c ON c.run_id=origin.id
            WHERE origin.tenant_id=$2 AND c.kind='tool' AND c.dispatch_state='completed'
-             AND c.provider_or_tool=ANY($3::text[])
+             AND COALESCE(c.intent->'executionPin'->>'capability', c.provider_or_tool)=ANY($3::text[])
              AND c.receipt->>'outcome'='succeeded'
-             AND c.intent->'arguments'->>'operation' IN ('create','transact','compose','undo')
+             AND COALESCE(c.intent->'executionPin'->>'operation', c.intent->'arguments'->>'operation')
+                 IN ('create','transact','compose','undo')
          ) SELECT 1 FROM agent_runs current JOIN receipts ON receipts.session_id=current.session_id
            CROSS JOIN latest
           WHERE current.id=$1 AND current.tenant_id=$2 AND current.session_id IS NOT NULL

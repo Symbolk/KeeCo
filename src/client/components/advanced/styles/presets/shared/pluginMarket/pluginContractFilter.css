@@ -3,13 +3,6 @@
 .plugin-contract-filter button {
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 3px 9px;
-  font-size: 11px;
-}
-
-.plugin-contract-filter button:focus-visible {
-  outline: 2px solid var(--app-primary, var(--tlaic-color-primary, var(--ant-color-primary)));
-  outline-offset: 1px;
 }
 .plugin-contract-filter button .plugin-contract-tag > span:last-child {
   max-width: 150px;

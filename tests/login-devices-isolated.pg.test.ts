@@ -10,6 +10,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   hashPassword,
+  hashSessionToken,
   LoginDeviceService,
   PgIdentityStore,
   describeLoginDevice
@@ -123,6 +124,96 @@ describe('device labels', () => {
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('isolated device login and concurrent WebSockets', () => {
+  it('recognizes the actual browser instead of counting 79 historical sessions as devices', async () => {
+    const { pool, app, cookieName, first, login, connect } = await world();
+    const original = (await pool.query('SELECT * FROM identity_account_sessions LIMIT 1')).rows[0];
+    const client = await pool.connect();
+    let oldToken = '';
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE identity_login_devices SET key_hash=NULL,is_primary=false');
+      for (let index = 0; index < 78; index++) {
+        const id = newEntityId(),
+          token = 'acs_' + randomBytes(32).toString('base64url');
+        if (index === 0) oldToken = token;
+        await client.query(
+          `INSERT INTO identity_login_devices(id,account_id,user_agent,first_ip,last_ip,is_primary) VALUES($1,$2,$3,'172.18.0.8','172.18.0.8',$4)`,
+          [id, original.account_id, desktop, index === 0]
+        );
+        await client.query(
+          `INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,expires_at,device_id) VALUES($1,$2,$3,$4,now()+$5::interval,$6)`,
+          [
+            newEntityId(),
+            original.account_id,
+            original.credential_version,
+            hashSessionToken(token),
+            index < 3 ? '1 day' : '-1 day',
+            id
+          ]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    const sessionOnly = first.split('; ')[0]!;
+    const headers = {
+      cookie: sessionOnly,
+      'user-agent': desktop,
+      'x-forwarded-for': '123.118.217.165'
+    };
+    const responses = await Promise.all([
+      app.inject({ url: '/api/v1/account/devices', headers }),
+      app.inject({ url: '/api/v1/account/devices', headers })
+    ]);
+    for (const response of responses) {
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().data).toHaveLength(1);
+      expect(response.json().data[0]).toMatchObject({
+        id: original.device_id,
+        current: true,
+        primary: true,
+        lastIp: '123.118.217.165'
+      });
+      expect(response.json().legacySessions).toBe(3);
+    }
+    const claimed = responses.find((response) => response.headers['set-cookie'])!;
+    const browserCookie = sessionOnly + '; ' + cookies(claimed);
+    const reLogin = await login(browserCookie);
+    expect(reLogin.statusCode, reLogin.body).toBe(200);
+    const list = await app.inject({
+      url: '/api/v1/account/devices',
+      headers: { cookie: browserCookie }
+    });
+    expect(list.json().data).toHaveLength(1);
+    expect(list.json().data[0].id).toBe(original.device_id);
+    // No forwarded address from a trusted proxy is shown as an end-user IP.
+    expect(list.json().data[0].lastIp).toBeNull();
+    const oldSocket = await connect(`${cookieName}=${oldToken}`);
+    const closed = once(oldSocket, 'close');
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/account/devices/revoke-legacy',
+          headers: { cookie: browserCookie }
+        })
+      ).statusCode
+    ).toBe(200);
+    await closed;
+    expect(
+      (
+        await app.inject({ url: '/api/v1/account/devices', headers: { cookie: browserCookie } })
+      ).json().legacySessions
+    ).toBe(0);
+    expect(await new LoginDeviceService(pool).session(oldToken)).toBeNull();
+    expect((await pool.query('SELECT count(*) FROM identity_login_devices')).rows[0].count).toBe(
+      '79'
+    );
+  }, 60_000);
   it('migrates historical sessions without changing credentials or session identity', async () => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw Error('Independent test database required');

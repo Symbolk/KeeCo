@@ -1,3 +1,4 @@
+import { evaluationFixture } from './evaluation-fixture.js';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -9,6 +10,7 @@ import {
   budgetSchema,
   optimizationDigest as digest,
   optimizationModelView,
+  optimizationView,
   type OptimizationPorts,
   type OptimizationSuite
 } from '@keeco/optimization-runtime';
@@ -399,4 +401,50 @@ it('shares versioned collaboration guidance and keeps task notes out of the prop
     expect(strategy.instruction).toContain('authoring-requirements@1.0.0');
     expect(strategy.instruction).toContain('不要存秘密');
   }
+});
+
+it('runs the native benchmark inside Skill optimization and keeps the small-sample adoption gate', async () => {
+  const b = await evaluationFixture();
+  const f = setup();
+  f.ports.evaluation = b.service;
+  f.suite.benchmark = b.plan;
+  f.suite.development = [];
+  f.suite.holdout = [];
+  f.ports.generate = vi.fn(async (input) => ({
+    content:
+      input.responseFormat === 'json_object'
+        ? JSON.stringify({ instruction: 'fixed', hypothesis: 'repair' })
+        : '{}',
+    totalTokens: 10,
+    modelFingerprint: 'fixed-model'
+  }));
+  const ready = await f.prepare({ maxIterations: 1 });
+  const job = await f.service.run(f.actor, ready.id, ready.version);
+  expect(job.benchmarkProgress).toMatchObject({
+    phase: 'completed',
+    role: 'candidate',
+    purpose: 'final',
+    completed: 1
+  });
+  expect(job.benchmarkReceipts).toHaveLength(5);
+  expect(optimizationView(job).benchmarkEvidence).toHaveLength(5);
+  expect(optimizationModelView(job)).not.toHaveProperty('benchmarkEvidence');
+  expect(optimizationModelView(job)).not.toHaveProperty('benchmarkProgress');
+  expect(job.state).toBe('no_improvement');
+  expect(job.candidates[0]?.development?.score).toBe(1);
+  expect(job.final?.reasons).toContain('insufficient_independent_cases');
+  expect(b.seen.map((i) => i.task.purpose)).toEqual([
+    'development',
+    'development',
+    'development',
+    'final',
+    'final'
+  ]);
+  const proposals = vi
+    .mocked(f.ports.generate)
+    .mock.calls.filter(([i]) => i.responseFormat === 'json_object');
+  expect(JSON.stringify(proposals)).toContain('benchmarkFeedback');
+  expect(JSON.stringify(proposals)).not.toContain('final-secret');
+  expect(JSON.stringify(optimizationModelView(job))).not.toContain('final-secret');
+  expect(f.ports.adopt).not.toHaveBeenCalled();
 });

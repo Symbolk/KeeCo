@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
 import { ImagePlus, Rocket, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -320,8 +322,8 @@ export function ConversationalConfigPanel({
                   beforeUpload={uploadAvatar}
                   disabled={disabled}
                 >
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     className="agent-studio-avatar-current"
                     aria-label="上传自定义头像"
                     disabled={disabled}
@@ -330,7 +332,7 @@ export function ConversationalConfigPanel({
                     <span className="agent-studio-avatar-upload-overlay">
                       <ImagePlus size={16} aria-hidden />
                     </span>
-                  </button>
+                  </ControlButton>
                 </Upload>
                 <Popover
                   trigger="click"
@@ -344,9 +346,9 @@ export function ConversationalConfigPanel({
                       aria-label="选择头像"
                     >
                       {DEFAULT_AGENT_AVATARS.map((avatar) => (
-                        <button
+                        <ControlButton
                           key={avatar.id}
-                          type="button"
+                          htmlType="button"
                           role="option"
                           aria-selected={avatarUrl === avatar.src}
                           aria-label={avatar.label}
@@ -359,7 +361,7 @@ export function ConversationalConfigPanel({
                           }}
                         >
                           <img src={avatar.src} alt="" />
-                        </button>
+                        </ControlButton>
                       ))}
                     </div>
                   }
@@ -484,10 +486,7 @@ export function ConversationalConfigPanel({
             >
               {publishLabel}
             </Button>
-            <Button
-              type="text"
-              color="primary"
-              variant="text"
+            <SaveButton
               htmlType="button"
               icon={<Save size={15} />}
               loading={saveLoading}
@@ -500,7 +499,7 @@ export function ConversationalConfigPanel({
               }
             >
               保存
-            </Button>
+            </SaveButton>
           </div>
         </footer>
       </Form>

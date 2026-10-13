@@ -13,8 +13,8 @@ vi.mock('@keeco/shared/hooks', () => ({
   useSelfExecutionModels: () => ({ data: [] }),
   useCollaborationRuntimeStatus: () => 'connected'
 }));
-vi.mock('../pages/collaborationDefaults', () => ({
-  useCollaborationDefaults: () => [
+vi.mock('../pages/userTaskDefaults', () => ({
+  useUserTaskDefaults: () => [
     {
       pluginIds: ['plugin'],
       permission: 'always_ask',

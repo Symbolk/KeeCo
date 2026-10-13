@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Input, InputNumber, Select, Switch } from '@keeco/components/basic';
 import Ajv2020 from 'ajv/dist/2020';
@@ -182,10 +183,10 @@ export function PluginConfigEditor({
         <p role="alert">插件配置声明暂时无法解析，请检查插件版本与说明。</p>
       ) : null}
       {simple ? (
-        <details>
-          <summary>高级配置（JSON）</summary>
+        <Disclosure>
+          <Disclosure.Summary>高级配置（JSON）</Disclosure.Summary>
           {textEditor}
-        </details>
+        </Disclosure>
       ) : (
         textEditor
       )}

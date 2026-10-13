@@ -10,7 +10,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react';
-import { App, Button, Modal } from '@keeco/components/basic';
+import { App, Button, Modal, PageErrorBoundary } from '@keeco/components/basic';
 import { ArrowLeft, ChevronLeft, ChevronRight, LayoutGrid, X } from 'lucide-react';
 import {
   matchRoutes,
@@ -21,7 +21,6 @@ import {
   type RouteObject
 } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
-import { PageErrorBoundary } from '@keeco/components/basic';
 import { isDesktopHome, useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';
 import { resolveManagementRoute } from '../../shared/menu/resolve';
@@ -38,7 +37,6 @@ import { WindowControls } from '@keeco/components/advanced/WindowControls';
 import { WindowResize } from '@keeco/components/advanced/WindowResize';
 import { fitWindow } from '@keeco/components/advanced/windowGeometry';
 import { MinimizedApplicationCard } from './MinimizedApplicationCard';
-
 import '@keeco/components/mobile';
 
 interface ApplicationWindowState {
@@ -645,7 +643,7 @@ export default function DesktopWorkspace({
         onCancel={() => setSwitcherOpen(false)}
         footer={null}
         title="应用"
-        width={640}
+        overlaySize="standard"
         className="workspace-applications-modal"
       >
         <div className="workspace-applications-grid">

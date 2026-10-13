@@ -7,21 +7,6 @@
 .session-plugin-composer section {
   min-width: 0;
 }
-.session-plugin-composer input,
-.session-plugin-composer textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-}
-.session-plugin-composer textarea {
-  min-height: 120px;
-  font-family: monospace;
-  margin-top: 8px;
-}
 .session-plugin-composer__list {
   max-height: 52vh;
   overflow-y: auto;
@@ -31,7 +16,11 @@
 .session-plugin-composer__list article,
 .session-plugin-composer__list li {
   padding: 14px 2px;
-  border-bottom: 1px solid var(--border-color, #eee);
+  border-bottom: 1px solid var(--tlaic-color-split);
+}
+.session-plugin-composer__list article > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .session-plugin-composer__list article {
   display: flex;
@@ -45,32 +34,13 @@
   opacity: 0.75;
   margin: 6px 0;
 }
-.session-plugin-composer button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  min-width: 32px;
-  min-height: 32px;
-  cursor: pointer;
-  border-radius: 6px;
-}
-.session-plugin-composer button:hover {
-  background: var(--hover-bg, #8881);
-}
-.session-plugin-composer button:focus-visible {
-  outline: 2px solid var(--primary-color, #8055dd);
-}
-.session-plugin-composer button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 .session-plugin-composer__selected {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.session-plugin-composer__selected span {
+.session-plugin-composer__actions {
   display: flex;
 }
 .session-plugin-composer summary {
@@ -81,7 +51,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  margin-top: 20px;
+  flex-wrap: wrap;
 }
 @media (max-width: 640px) {
   .session-plugin-composer {

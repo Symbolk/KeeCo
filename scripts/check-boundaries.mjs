@@ -176,10 +176,8 @@ export async function runBoundaryCheck(rootDir) {
     if (!isSourceFileName(file)) continue;
     if (/^(?:apps|packages|src\/client)\//.test(rel) && !CLIENT_TEST_NOISE.test(rel)) {
       const source = await readFile(file, 'utf8');
-      // WorkItem was formally abandoned on 2026-10-06. The frozen historical
-      // package remains only for migration/regression evidence; production
-      // imports of it are independently forbidden by the graph checks.
-      if (!rel.startsWith('packages/collaboration/')) {
+      // Retired writers may exist only in historical test fixtures.
+      {
         const workWriter =
           /\b(?:INSERT\s+INTO|UPDATE)\s+(?:session_work_items|collaboration_work(?:_receipts)?)\b/i.test(
             source
@@ -382,19 +380,23 @@ export async function runBoundaryCheck(rootDir) {
       const retiredWorkImport =
         spec === '@keeco/collaboration' ||
         spec?.startsWith('@keeco/collaboration/') ||
+        spec === '@keeco/matter' ||
+        spec?.startsWith('@keeco/matter/') ||
+        (spec ?? '').includes('tests/helpers/retired-') ||
         ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
-          relPath(rootDir, resolved.target).startsWith('packages/collaboration/'));
+          ['packages/collaboration/', 'packages/matter/', 'tests/helpers/retired-'].some((prefix) =>
+            relPath(rootDir, resolved.target).startsWith(prefix)
+          ));
       if (
         retiredWorkImport &&
         /^(?:apps|packages|src\/client)\//.test(rel) &&
-        !rel.startsWith('packages/collaboration/') &&
         !CLIENT_TEST_NOISE.test(rel)
       )
         push(
           rel,
           ref.line,
           'retired-work-items',
-          'Production cannot import the retired Collaboration runtime, including its historical WorkItem service.'
+          'Production cannot import retired Collaboration/Matter implementations or their historical test fixtures; use Session or the read-only legacy-history port.'
         );
 
       if (

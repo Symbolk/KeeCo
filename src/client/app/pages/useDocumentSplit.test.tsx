@@ -141,3 +141,36 @@ it('observes the replacement workspace when document resolution remounts the col
   expect(screen.getByTestId('scope-workspace').getAttribute('data-layout')).toBe('stacked');
   expect(observe).toHaveBeenLastCalledWith(screen.getByTestId('scope-workspace'));
 });
+
+it('uses the session ratio after scope changes and clamps it without overwriting the preference', () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    width: 1200
+  } as DOMRect);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  const onRatioChange = vi.fn();
+  function Workspace({ ratio }: { ratio: number }) {
+    const split = useDocumentSplit(true, 'right', true, { ratio, onRatioChange });
+    return (
+      <section ref={split.ref} style={split.style} data-testid="persist-split">
+        <button onClick={split.resize?.onReset}>reset</button>
+      </section>
+    );
+  }
+  const view = render(<Workspace ratio={0.4} />);
+  expect(screen.getByTestId('persist-split').style.getPropertyValue('--agent-home-doc-track')).toBe(
+    '480px'
+  );
+  view.rerender(<Workspace ratio={0.8} />);
+  expect(screen.getByTestId('persist-split').style.getPropertyValue('--agent-home-doc-track')).toBe(
+    '880px'
+  );
+  expect(onRatioChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('reset'));
+  expect(onRatioChange).toHaveBeenCalledWith(undefined);
+});

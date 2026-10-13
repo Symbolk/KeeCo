@@ -5,8 +5,8 @@ import { type AuditEntry, type AuditQueryParams } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useTenantAudit } from '@keeco/shared/hooks';
 import { QueryState, CopyableText } from '@keeco/components/basic';
-import { DataTable } from '../../components/DataTable';
-import { AdminPageHeader } from '../../components/AdminPageHeader';
+import { DataTable } from '@keeco/components';
+import { AdminPageHeader } from '@keeco/components/advanced/AdminPageHeader';
 import { AuditDetailDrawer } from '../shared/AuditDetailDrawer';
 import { auditPayloadSummary } from '../shared/auditDisplay';
 

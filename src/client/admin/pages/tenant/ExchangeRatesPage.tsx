@@ -1,6 +1,6 @@
 import { App, Button, Card, Space, Typography } from '@keeco/components/basic';
 import { RefreshCcw } from 'lucide-react';
-import { DataTable } from '../../components/DataTable';
+import { DataTable } from '@keeco/components';
 import { type ExchangeRate } from '@keeco/shared/api';
 import { useExchangeRates, useSyncExchangeRate } from '@keeco/shared/hooks';
 import '../shared/UsageQuotaPages.css';

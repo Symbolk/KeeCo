@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
 import { Files, FileSpreadsheet, FileText, Presentation } from 'lucide-react';
 import { downloadAgentAttachment } from '../api/agentAttachments';
@@ -63,23 +64,23 @@ export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
               <strong title={name}>{name}</strong>
               <span className="message-file-group-actions">
                 {previewable ? (
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     aria-label={`查看 ${name}`}
                     onClick={() => openOfficePreview({ attachmentId: file.attachmentId, name })}
                   >
                     查看
-                  </button>
+                  </ControlButton>
                 ) : null}
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   disabled={busyId === file.attachmentId}
                   aria-busy={busyId === file.attachmentId || undefined}
                   aria-label={`下载 ${name}`}
                   onClick={() => void download(file.attachmentId, name)}
                 >
                   {busyId === file.attachmentId ? '下载中' : '下载'}
-                </button>
+                </ControlButton>
               </span>
             </li>
           );

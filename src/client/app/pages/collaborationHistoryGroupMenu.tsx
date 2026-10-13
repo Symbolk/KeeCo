@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { Check, ListFilter } from 'lucide-react';
 import type { CollaborationHistoryGroupMode } from './collaborationHistoryGroups';
@@ -33,9 +34,14 @@ export function CollaborationHistoryGroupMenu({
         }
       }}
     >
-      <button type="button" className={className} aria-label="会话分组" aria-haspopup="menu">
+      <ControlButton
+        htmlType="button"
+        className={className}
+        aria-label="会话分组"
+        aria-haspopup="menu"
+      >
         <ListFilter size={16} strokeWidth={1.75} aria-hidden />
-      </button>
+      </ControlButton>
     </Dropdown>
   );
 }

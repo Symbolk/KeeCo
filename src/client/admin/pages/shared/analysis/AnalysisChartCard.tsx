@@ -26,7 +26,7 @@ export function AnalysisChartCard({
       className="analysis-chart-card"
       variant="borderless"
       loading={loading}
-      styles={{ body: { padding: 20 } }}
+      bodySpacing="compact"
     >
       <div className="analysis-chart-card-meta">
         <span className="analysis-chart-card-title">{title}</span>

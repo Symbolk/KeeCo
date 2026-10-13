@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import type { ReactNode } from 'react';
@@ -47,8 +48,8 @@ export function ResourceExplorer<T extends string>({
         {!embedded && <div className="resource-sidebar-title">{title}</div>}
         <nav aria-label={`${title}分类`}>
           {sections.map((item) => (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               key={item.value}
               aria-current={section === item.value ? 'page' : undefined}
               onClick={() => onChange(item.value)}
@@ -58,7 +59,7 @@ export function ResourceExplorer<T extends string>({
               <item.icon size={16} aria-hidden="true" />
               <span>{item.label}</span>
               {item.count !== undefined && <small>{item.count}</small>}
-            </button>
+            </ControlButton>
           ))}
         </nav>
       </aside>
@@ -67,13 +68,13 @@ export function ResourceExplorer<T extends string>({
           {(!embedded || path) && (
             <nav className="resource-path" aria-label={`${title}路径`}>
               {Icon && <Icon size={16} aria-hidden="true" />}
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 aria-label={(active?.label ?? title) + '，返回根目录'}
                 onClick={() => onChange(section)}
               >
                 {active?.label ?? title}
-              </button>
+              </ControlButton>
               {path && (
                 <>
                   <ChevronRight size={14} aria-hidden="true" />
@@ -102,24 +103,24 @@ export function ExplorerLayoutSwitch({
 }) {
   return (
     <div className="resource-layout-switch tm-option-switch" aria-label="显示方式">
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         aria-label="平铺视图"
         title="平铺视图"
         aria-pressed={value === 'grid'}
         onClick={() => onChange('grid')}
       >
         <LayoutGrid size={16} />
-      </button>
-      <button
-        type="button"
+      </ControlButton>
+      <ControlButton
+        htmlType="button"
         aria-label="列表视图"
         title="列表视图"
         aria-pressed={value === 'list'}
         onClick={() => onChange('list')}
       >
         <List size={16} />
-      </button>
+      </ControlButton>
     </div>
   );
 }

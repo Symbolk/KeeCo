@@ -789,3 +789,27 @@ describe('model catalog API', () => {
     await app.close();
   });
 });
+
+describe('account default model API', () => {
+  it('uses one effective default for settings and admission, preserves unavailable choices and clears to auto', async () => {
+    const app = await server();
+    try {
+      const provider = (await app.inject({ method: 'POST', url: '/api/self/v1/maas/providers', headers: userA,
+        payload: { providerKey: 'personal-default', name: 'Personal', baseUrl: 'https://example.invalid/v1', apiKey: 'test-secret' } })).json().data;
+      expect(provider?.id).toBeTruthy();
+      const model = (await app.inject({ method: 'POST', url: '/api/self/v1/maas/models', headers: userA,
+        payload: { providerId: provider.id, modelId: 'preferred', upstreamModelId: 'preferred', displayName: 'Preferred' } })).json().data;
+      const saved = await app.inject({ method: 'POST', url: '/api/self/v1/models/default', headers: userA, payload: { defaultModelId: model.id } });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.json()).toMatchObject({ defaultModelId: model.id, effectiveModelId: model.id, available: true, displayName: 'Preferred' });
+      const denied = await app.inject({ method: 'POST', url: '/api/self/v1/models/default', headers: userB, payload: { defaultModelId: model.id } });
+      expect(denied.statusCode).toBe(403);
+      await app.inject({ method: 'POST', url: `/api/self/v1/maas/models/update?id=${model.id}`, headers: userA, payload: { status: 'disabled' } });
+      const unavailable = await app.inject({ url: '/api/self/v1/models/default', headers: userA });
+      expect(unavailable.json()).toMatchObject({ defaultModelId: model.id, effectiveModelId: model.id, available: false });
+      const cleared = await app.inject({ method: 'POST', url: '/api/self/v1/models/default', headers: userA, payload: { defaultModelId: 'auto' } });
+      expect(cleared.statusCode).toBe(200);
+      expect(cleared.json()).toMatchObject({ defaultModelId: 'auto' });
+    } finally { await app.close(); }
+  });
+});

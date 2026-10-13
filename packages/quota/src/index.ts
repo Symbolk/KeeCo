@@ -45,6 +45,8 @@ export interface RateWindow {
 
 /** Tenant-scoped window factory — the exact shape P08's createRateLimiter returns. */
 export interface RateWindowFactory {
+  readonly scheduler?: import('@keeco/storage').FairScheduler;
+  readonly reservations?: import('./reservations.js').BudgetReservationStore;
   forTenant(tenantId: string): RateWindow;
 }
 
@@ -110,6 +112,7 @@ export class InMemoryRateWindow implements RateWindow {
 export function createInMemoryRateWindows(now: () => number = () => Date.now()): RateWindowFactory {
   const windows = new Map<string, InMemoryRateWindow>();
   return {
+    reservations: new MemoryBudgetReservations(now),
     forTenant(tenantId: string): RateWindow {
       let window = windows.get(tenantId);
       if (!window) {
@@ -138,6 +141,7 @@ export interface QuotaDecision extends RateWindowResult {
 
 export class QuotaExceededError extends Error {
   readonly code = 'quota_exceeded' as const;
+  readonly httpStatus = 429;
   readonly retryAfterMs: number;
   constructor(subject: string, retryAfterMs: number) {
     super(`quota exceeded for ${subject}; retry in ${retryAfterMs}ms`);
@@ -158,6 +162,12 @@ export class QuotaExceededError extends Error {
  * deterministic, collision-free, and valid for every backend.
  */
 export class QuotaGuard {
+  get scheduler() {
+    return this.windows.scheduler;
+  }
+  get reservations() {
+    return this.windows.reservations;
+  }
   constructor(
     private readonly windows: RateWindowFactory,
     private readonly now: () => number = () => Date.now()
@@ -213,3 +223,12 @@ export class QuotaGuard {
 }
 
 export { createPgRateWindows } from './pg.js';
+import { MemoryBudgetReservations } from './reservations.js';
+export { MemoryBudgetReservations, PgBudgetReservations } from './reservations.js';
+export type {
+  BudgetReservation,
+  BudgetReservationStore,
+  BudgetReservationMaintenance,
+  PendingBudgetReservation
+} from './reservations.js';
+export { SqliteBudgetReservations } from './sqlite-reservations.js';

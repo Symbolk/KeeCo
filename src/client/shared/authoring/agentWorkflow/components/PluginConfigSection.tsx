@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type {
   AgentSpec,
   DependencyRequirement,
@@ -6,7 +7,7 @@ import type {
 import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@keeco/shared/api';
 import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@keeco/shared/hooks';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { App, Button, Drawer, Empty, Grid, Space, Tag, Typography } from '@keeco/components/basic';
+import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
 import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PluginCompositionSelector, PluginIdentity, PluginStatus } from '../../../pluginMarket';
@@ -309,7 +310,7 @@ export function PluginConfigSection({
   onChange
 }: PluginConfigSectionProps) {
   const { message } = App.useApp();
-  const screens = Grid.useBreakpoint();
+
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
   const [mcpTools, setMcpTools] = useState<AgentPluginView[]>([]);
   const [mcpLoading, setMcpLoading] = useState(false);
@@ -788,7 +789,7 @@ export function PluginConfigSection({
               ? '技能市场'
               : '自建技能'
         }
-        size={screens.lg ? '50vw' : '100vw'}
+        overlaySize="standard"
         destroyOnHidden
       >
         <UnifiedSearchInput
@@ -822,8 +823,8 @@ export function PluginConfigSection({
               const unavailable = !project.revisionDigest || !project.available;
               return (
                 <li key={project.projectId}>
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     className={selected ? 'is-selected' : undefined}
                     aria-pressed={selected}
                     disabled={disabled || unavailable}
@@ -845,7 +846,7 @@ export function PluginConfigSection({
                       metadata={project.catalogSource === 'platform' ? '平台提供' : undefined}
                     />
                     {selected ? <X size={14} aria-hidden /> : null}
-                  </button>
+                  </ControlButton>
                 </li>
               );
             })}
@@ -860,7 +861,7 @@ export function PluginConfigSection({
           if (!open) marketComposerTrigger.current?.focus();
         }}
         title="配置智能体插件"
-        size={screens.lg ? '68vw' : '100vw'}
+        overlaySize="wide"
         destroyOnHidden
       >
         {currentAgentId ? (

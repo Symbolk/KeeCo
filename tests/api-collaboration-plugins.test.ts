@@ -1,7 +1,7 @@
 import type { AgentPluginView, PluginAudience } from '@keeco/agent-platform';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { registerCollaborationPluginRoutes } from '../apps/api/src/collaboration-plugins.js';
+import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
 import type { CordisPluginDocument } from '../apps/api/src/cordis-plugin-catalog.js';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';

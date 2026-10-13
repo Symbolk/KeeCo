@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
@@ -418,15 +419,14 @@ export function PluginCompositionSelector({
             )
           ) : null}
         </Space>
-        <Button
-          type="primary"
+        <SaveButton
           icon={<Save size={15} />}
           loading={publishing}
           disabled={disabled || previewing || blockingLocalViolations.length > 0}
           onClick={() => void publish()}
         >
           {t('pluginMarket.selector.publish', { defaultValue: '检查并保存装配' })}
-        </Button>
+        </SaveButton>
       </div>
     </div>
   );

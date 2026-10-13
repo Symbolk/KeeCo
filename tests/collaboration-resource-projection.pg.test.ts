@@ -17,9 +17,9 @@ import {
 import type {
   CollaborationResourceService,
   CollaborationResourceProjection
-} from '@keeco/execution-plane';
+} from './helpers/retired-execution/index.js';
 import { PgSessionResourceAuthority } from '../packages/execution-plane/src/session-resource-authority.js';
-import { registerCollaborationResourceRoutes } from '../apps/api/src/collaboration-resources.js';
+import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 

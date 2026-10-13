@@ -1,137 +1,31 @@
 /* Component-owned appearance for the shared/agent/OfficeEditor.css host. Page CSS contains layout only. */
-
-.office-pdf-note-editor textarea:not(.ant-input) {
-  display: block;
-  width: 100%;
-  min-height: 64px;
-  resize: vertical;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 6px;
-  padding: 8px;
-  font: inherit;
-}
-.office-pdf-note-editor button:not(.ant-btn),
-.office-pdf-error button:not(.ant-btn) {
-  cursor: pointer;
-  font: inherit;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 6px;
-  padding: 4px 9px;
-  background: var(--app-surface, white);
-}
-.office-edit-toolbar button:not(.ant-btn),
-.office-edit-toolbar select,
 .office-edit-toolbar summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   min-height: 28px;
-  padding: 3px 7px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  font: inherit;
   cursor: pointer;
   white-space: nowrap;
 }
-.office-edit-toolbar button:not(.ant-btn):hover:not(:disabled),
-.office-edit-toolbar select:hover:not(:disabled) {
-  background: var(--app-surface-soft, #f4f5f7);
-}
-.office-edit-toolbar button:not(.ant-btn)[aria-pressed='true'] {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f5f1fe);
-}
-.office-edit-toolbar button:not(.ant-btn):disabled,
-.office-edit-toolbar select:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 .office-edit-toolbar input:not([class*='ant-'])[type='number'] {
   width: 48px;
-  border: 1px solid var(--app-border-soft, #e6e8ec);
-  border-radius: 4px;
-  padding: 3px;
-  font: inherit;
 }
 .office-edit-toolbar input:not([class*='ant-'])[type='color'] {
   width: 23px;
   height: 24px;
-  border: 0;
-  padding: 2px;
-  background: transparent;
-  cursor: pointer;
 }
 .office-edit-toolbar select {
   max-width: 118px;
-  border-color: var(--app-border-soft, #e6e8ec);
-}
-.office-theme-gallery-overlay.ant-popover {
-  position: fixed !important;
-  inset: 12px auto auto 50% !important;
-  transform: translateX(-50%) !important;
-  max-width: 100vw;
 }
 .office-theme-discovery input:not([class*='ant-'])[type='search'] {
   width: 100%;
   min-height: 34px;
-  padding: 7px 10px;
-  border: 1px solid var(--app-border-soft, #dbe2e6);
-  border-radius: 7px;
-  color: var(--app-text, #1d2b36);
-  background: var(--app-surface, #fff) !important;
-  font: inherit;
-  font-size: 12px;
-}
-.office-theme-card:focus-visible,
-.office-theme-preview-pages button:not(.ant-btn):focus-visible,
-.office-theme-preview > button:not(.ant-btn):focus-visible {
-  outline: 2px solid var(--app-primary, #4872a0);
-  outline-offset: 2px;
-}
-.office-theme-preview-pages button:not(.ant-btn) {
-  display: grid;
-  min-width: 0;
-  padding: 5px;
-  gap: 4px;
-  color: var(--app-text-secondary, #65747c);
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #dce3e7);
-  border-radius: 6px;
-  cursor: pointer;
-}
-.office-theme-preview-pages button:not(.ant-btn)[aria-pressed='true'] {
-  color: var(--app-text, #1d2b36);
-  border-color: var(--app-primary, #4872a0);
-  box-shadow: inset 0 0 0 1px var(--app-primary, #4872a0);
-}
-.office-theme-preview > button:not(.ant-btn) {
-  justify-self: end;
-  padding: 8px 15px;
-  border: 0;
-  border-radius: 6px;
-  color: #fff;
-  background: var(--app-primary, #4872a0);
-  font-weight: 650;
-  cursor: pointer;
-}
-.office-theme-preview > button:not(.ant-btn):disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 .office-color-custom input:not([class*='ant-'])[type='color'] {
   width: 30px;
   height: 22px;
-  padding: 0;
-  border: 1px solid var(--app-border-soft, #edf0f4);
-  border-radius: 5px;
-  background: transparent;
-  cursor: pointer;
 }
-.office-insert-table > div button:not(.ant-btn),
-.office-insert-table > div input:not([class*='ant-']),
 .office-insert-table > div label {
   width: 100%;
   justify-content: flex-start;
@@ -139,328 +33,27 @@
 }
 .office-insert-table input:not([class*='ant-']) {
   min-height: 28px;
-  padding: 4px 8px;
-  border: 1px solid var(--app-border-soft, #e6e8ec);
-  border-radius: 6px;
-  font: inherit;
-}
-.office-float-overlay.ant-popover .ant-popover-content,
-.office-float-overlay.ant-popover .ant-popover-title,
-.office-float-overlay.ant-popover .ant-popover-inner,
-.office-float-overlay.ant-popover .ant-popover-inner-content,
-.office-float-dropdown.ant-dropdown,
-.office-float-dropdown .ant-dropdown-menu-container,
-.office-float-modal .ant-modal-content,
-.office-float-modal .ant-modal-header,
-.office-float-modal .ant-modal-body,
-.office-float-modal .ant-modal-footer {
-  background: transparent !important;
-  box-shadow: none !important;
-  filter: none !important;
-  border-radius: 0;
-}
-
-.office-float-overlay.ant-popover .ant-popover-container,
-.office-float-dropdown .ant-dropdown-menu,
-.office-float-modal .ant-modal-container {
-  background: var(--app-surface, #ffffff) !important;
-}
-
-.office-float-overlay textarea:not(.ant-input),
-.office-float-overlay select,
-.office-float-overlay
-  input:not([class*='ant-']):not([type='color']):not([type='checkbox']):not([type='radio']),
-.office-float-modal textarea:not(.ant-input),
-.office-float-modal .ant-input,
-.office-float-modal .ant-input-outlined {
-  background: transparent;
 }
 .office-chart-composer input:not([class*='ant-']),
 .office-chart-composer select {
   width: 100%;
   min-height: 32px;
-  padding: 5px 8px;
-  color: var(--app-text, #263246);
-  font: inherit;
-  background: transparent;
-  border: 1px solid var(--app-border, #dfe4eb);
-  border-radius: 7px;
-  outline: none;
-}
-.office-chart-composer input:not([class*='ant-']):focus,
-.office-chart-composer select:focus {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 45%, #dfe4eb);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 10%, transparent);
-}
-.office-chart-series-row button:not(.ant-btn),
-.office-chart-composer footer button:not(.ant-btn) {
-  display: inline-flex;
-  min-height: 30px;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 9px;
-  color: var(--app-text, #374151);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--app-border-soft, #e2e6ec);
-  border-radius: 7px;
-}
-.office-chart-series-row button:not(.ant-btn) {
-  padding: 0;
-}
-.office-chart-composer footer button:not(.ant-btn).is-primary {
-  color: #fff;
-  background: var(--app-primary, #6d28d9);
-  border-color: var(--app-primary, #6d28d9);
-}
-.office-chart-composer button:not(.ant-btn):disabled {
-  cursor: default;
-  opacity: 0.42;
-}
-.office-ppt-proposal-pagination .ant-btn {
-  width: 24px;
-  min-width: 24px;
-  padding-inline: 0;
-}
-.office-ppt-proposal-detail.ant-btn {
-  flex-shrink: 0;
-  color: var(--app-primary, #6d28d9);
-}
-.office-ppt-proposal-actions .ant-btn {
-  box-shadow: none;
-}
-.office-ppt-proposal-popover .ant-popover-inner,
-.office-ppt-proposal-popover .ant-popover-container {
-  width: min(460px, calc(100vw - 32px));
-  max-height: min(440px, calc(100vh - 80px));
-  overflow: auto;
-}
-@container document-pane (max-width: 620px) {
-  .office-ppt-proposal-review .ant-btn {
-    padding-inline: 7px;
-  }
-}
-.office-inline-proposal-overlay.ant-popover {
-  max-width: min(440px, calc(100vw - 24px));
-}
-.office-inline-proposal-panel > footer button:not(.ant-btn) {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 8px;
-  border: 1px solid var(--app-border-soft, #dfe3ea);
-  border-radius: 6px;
-  color: var(--app-text-secondary, #5b6b7c);
-  background: var(--app-surface, #fff);
-  font: inherit;
-  cursor: pointer;
-}
-.office-inline-proposal-panel > footer button:not(.ant-btn).is-primary {
-  color: #fff;
-  border-color: #286957;
-  background: #286957;
-}
-.office-inline-proposal-panel > footer button:not(.ant-btn).is-partial {
-  color: #286957;
-  border-color: #9acbbb;
-  background: #effaf5;
-}
-.office-inline-proposal-panel > footer button:not(.ant-btn):disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-.office-inline-proposal-panel > footer button:not(.ant-btn):focus-visible {
-  outline: 2px solid #286957;
-  outline-offset: 2px;
 }
 .office-formula-bar input:not([class*='ant-']) {
   min-width: 0;
   flex: 1;
-  border: 0;
-  outline: none;
-  font: inherit;
-  font-size: 13px;
-  background: transparent;
 }
 .office-formula-bar form input:not([class*='ant-']) {
   width: 100%;
-  padding: 4px 6px;
-  background: var(--tlaic-color-bg-container, #fff);
-  border: 1px solid #e1e6ec;
-  border-radius: 4px;
-}
-.office-grid-status button:not(.ant-btn) {
-  margin-left: 8px;
-  border: 0;
-  background: transparent;
-  color: #286957;
-  cursor: pointer;
 }
 .office-grid-table td input:not([class*='ant-']) {
   display: block;
   width: 112px;
   height: 27px;
-  background: transparent;
-  border: 0;
-  outline: none;
-  padding: 3px 6px;
-  color: inherit;
-  font: inherit;
-}
-.office-sheet-tabs button:not(.ant-btn),
-.office-grid-pages button:not(.ant-btn) {
-  border: 0;
-  border-radius: 4px 4px 0 0;
-  padding: 6px 12px;
-  background: transparent;
-  color: #5b6b7c;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.office-sheet-tabs button:not(.ant-btn) {
-  flex-shrink: 0;
-  border-radius: 0;
-}
-.office-grid-pages button:not(.ant-btn):disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.office-annotation-popover > header > button:not(.ant-btn) {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  place-items: center;
-  padding: 0;
-  color: var(--app-muted, #7b8492);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-.office-annotation-popover > header > button:not(.ant-btn):hover,
-.office-annotation-popover > header > button:not(.ant-btn):focus-visible {
-  color: var(--app-text, #263246);
-  background: var(--app-surface-subtle, #f4f5f8);
-  outline: none;
-}
-.office-annotation-popover li > span button:not(.ant-btn) {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--app-muted, #7b8492);
-  cursor: pointer;
-}
-.office-annotation-popover li > span button:not(.ant-btn):hover:not(:disabled) {
-  background: var(--app-surface-subtle, #f4f5f8);
-  color: var(--app-text, #263246);
-}
-.office-annotation-popover li > span button:not(.ant-btn):disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.office-annotation-composer textarea:not(.ant-input) {
-  display: block;
-  width: 100%;
-  min-height: 78px;
-  padding: 9px 10px;
-  color: var(--app-text, #263246);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-  resize: vertical;
-  background: transparent;
-  border: 1px solid var(--app-border, #dfe3ea);
-  border-radius: 9px;
-  outline: none;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease;
-}
-.office-annotation-composer textarea:not(.ant-input):focus {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 55%, #dfe3ea);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 10%, transparent);
-}
-.office-annotation-composer-actions button:not(.ant-btn) {
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  gap: 4px;
-  padding: 0 9px;
-  color: var(--app-text, #374151);
-  font: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--app-border-soft, #e3e7ed);
-  border-radius: 7px;
-}
-.office-annotation-composer-actions button:not(.ant-btn):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 35%, #e3e7ed);
-}
-.office-annotation-composer-actions button:not(.ant-btn).is-primary {
-  color: #ffffff;
-  background: var(--app-primary, #6d28d9);
-  border-color: var(--app-primary, #6d28d9);
-}
-.office-annotation-composer-actions button:not(.ant-btn).is-delete {
-  margin-right: auto;
-  color: var(--app-danger, #c2413b);
-  background: transparent;
-  border-color: transparent;
-}
-.office-annotation-composer-actions button:not(.ant-btn):disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-.office-authoring-row .ant-select {
-  flex: 1;
 }
 .office-theme-authoring input:not([class*='ant-'])[type='color'] {
   width: 26px;
   height: 22px;
-  padding: 0;
-  border: 1px solid var(--office-border, #d7dee8);
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-.office-theme-authoring button:not(.ant-btn) {
-  border: 1px solid var(--office-border, #d7dee8);
-  border-radius: 4px;
-  background: transparent;
-  font-size: 12px;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-.office-theme-authoring button:not(.ant-btn):disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.office-edit-toolbar .ant-select {
-  min-width: 88px;
-  max-width: 100%;
 }
 
 /* Toggle state belongs to the editor controls, without replacing Ant disabled/focus states. */
-.office-edit-toolbar .ant-btn[aria-pressed='true']:not(:disabled),
-.office-theme-preview-pages .ant-btn[aria-pressed='true']:not(:disabled) {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f5f1fe);
-}
-.office-theme-preview-pages .ant-btn {
-  display: grid;
-  height: auto;
-  min-width: 0;
-  padding: 5px;
-  gap: 4px;
-}

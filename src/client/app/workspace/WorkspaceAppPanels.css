@@ -28,16 +28,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 0;
-  border: 0;
-  color: var(--os-muted);
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.market-widget-back:hover {
-  color: var(--os-accent);
 }
 .desktop-workspace .os-market .compact-market-categories {
   height: 100%;

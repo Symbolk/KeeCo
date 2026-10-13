@@ -45,6 +45,16 @@ const baseResources = {
   'zh-CN': {
     translation: {
       errors: {
+        oauth_state_invalid: '登录授权已过期或已使用，请返回登录页重新发起飞书登录。',
+        oauth_origin_invalid: '登录回调来源不匹配，请从当前站点重新发起飞书登录。',
+        feishu_disabled: '飞书登录暂未启用，请联系平台管理员。',
+        feishu_exchange_failed: '飞书授权验证失败，请返回登录页重新授权。',
+        feishu_identity_failed: '暂时无法获取飞书身份信息，请重新授权后再试。',
+        feishu_registration_failed: '账号初始化暂时失败，请重新发起飞书登录；若仍失败，请联系平台管理员。',
+        external_identity_org_mismatch: '飞书企业身份与已有绑定不一致，请使用原飞书身份登录或联系管理员。',
+        external_identity_unbound: '该外部身份尚未关联账号，请联系平台管理员。',
+        bound_user_inactive: '该账号或其访问权限已停用，请联系管理员。',
+        account_unavailable: '该账号暂不可用，请联系管理员。',
         E100001: '账号不存在，请检查后重新输入',
         E100002: '密码错误，请重新输入',
         E100003: '账号已停用，请联系管理员',
@@ -240,7 +250,7 @@ const baseResources = {
         processingDescription: '正在验证身份并准备工作区，请稍候。',
         processingIdentity: '正在进行统一身份认证',
         processingSlow: '处理时间比预期稍长，请继续等待。',
-        processingFailed: '统一身份认证失败',
+        processingFailed: '登录未完成',
         backToLogin: '返回登录',
         unsigned: '未登录',
         unsignedHint: '登录后可同步会话与个人能力',
@@ -564,6 +574,16 @@ const baseResources = {
   'en-US': {
     translation: {
       errors: {
+        oauth_state_invalid: 'This authorization has expired or was already used. Start Feishu sign-in again.',
+        oauth_origin_invalid: 'The callback origin does not match. Start sign-in from this site again.',
+        feishu_disabled: 'Feishu sign-in is not enabled. Contact the platform administrator.',
+        feishu_exchange_failed: 'Feishu authorization could not be verified. Start sign-in again.',
+        feishu_identity_failed: 'Could not retrieve your Feishu identity. Authorize again and retry.',
+        feishu_registration_failed: 'Account setup could not be completed. Start Feishu sign-in again, or contact the platform administrator if this persists.',
+        external_identity_org_mismatch: 'Your Feishu organization does not match the existing identity. Use the original Feishu identity or contact an administrator.',
+        external_identity_unbound: 'This external identity is not linked to an account. Contact the platform administrator.',
+        bound_user_inactive: 'This account or its access has been disabled. Contact an administrator.',
+        account_unavailable: 'This account is unavailable. Contact an administrator.',
         E100001: 'Account not found. Check the account and try again.',
         E100002: 'Incorrect password. Try again.',
         E100003: 'This account is inactive. Contact your administrator.',

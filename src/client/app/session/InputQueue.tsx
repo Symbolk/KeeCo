@@ -1,3 +1,7 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { MultilineInput } from '@keeco/components/basic/TextFields';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import { ListOrdered, Paperclip, Pencil, X } from 'lucide-react';
 import type { SessionInputView } from './types';
@@ -42,7 +46,7 @@ function QueueRow({
             if (text.trim() && !pending) void act(() => onEdit(input.id, text.trim()));
           }}
         >
-          <textarea
+          <MultilineInput
             aria-label={`编辑排队消息 ${input.inputSeq}`}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -54,22 +58,22 @@ function QueueRow({
             autoFocus
           />
           <div className="sess-queue-actions">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-dock-button"
               disabled={pending}
               onClick={() => setEditing(false)}
             >
               取消
-            </button>
-            <button
-              type="submit"
-              className="sess-dock-button"
+            </ControlButton>
+            <SaveButton
+              htmlType="submit"
+
               data-variant="primary"
               disabled={pending || !text.trim()}
             >
               保存
-            </button>
+            </SaveButton>
           </div>
         </form>
       ) : (
@@ -83,8 +87,8 @@ function QueueRow({
             ) : null}
           </div>
           <div className="sess-queue-actions">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-queue-icon"
               aria-label={`编辑排队消息 ${input.inputSeq}`}
               title="编辑"
@@ -96,17 +100,17 @@ function QueueRow({
               }}
             >
               <Pencil size={13} aria-hidden />
-            </button>
-            <button
-              type="button"
+            </ControlButton>
+            <ConfirmActionButton
+              htmlType="button"
               className="sess-queue-icon"
               aria-label={`删除排队消息 ${input.inputSeq}`}
               title="删除"
               disabled={pending}
-              onClick={() => void act(() => onWithdraw(input.id))}
+              onConfirm={() => act(() => onWithdraw(input.id))}
             >
               <X size={14} aria-hidden />
-            </button>
+            </ConfirmActionButton>
           </div>
         </>
       )}

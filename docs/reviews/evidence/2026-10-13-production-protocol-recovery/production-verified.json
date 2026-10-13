@@ -1,0 +1,41 @@
+{
+  "at": "2026-10-13T08:40:43.803Z",
+  "enabledModels": 31,
+  "enabledRoutes": 79,
+  "restored": [
+    {
+      "id": "01a12b3a-1118-7709-97a4-67ab3eb24ff3",
+      "model": "claude-fable-5",
+      "protocol": "openai.chat"
+    },
+    {
+      "id": "01a13410-aad7-71d8-9e30-f833a705f644",
+      "model": "claude-opus-4-6",
+      "protocol": "openai.chat"
+    },
+    {
+      "id": "01a13410-aad7-71d8-9e30-fcc00e16d3f1",
+      "model": "claude-opus-4-7",
+      "protocol": "openai.chat"
+    },
+    {
+      "id": "01a13410-aad8-70d8-8868-efa9b227f9ff",
+      "model": "claude-opus-4-8",
+      "protocol": "openai.chat"
+    },
+    {
+      "id": "01a13410-aad8-70d8-8868-f3a47a3d2780",
+      "model": "claude-sonnet-4-6",
+      "protocol": "openai.chat"
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "01a12b3a-1115-706b-b29d-86f45df5f277",
+      "model": "qwen3-coder-plus",
+      "protocol": "openai.chat"
+    }
+  ],
+  "exactRouteStateMatch": true,
+  "modelsAndPricingUnchanged": true
+}

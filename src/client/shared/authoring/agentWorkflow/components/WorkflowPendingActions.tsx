@@ -127,6 +127,7 @@ export function WorkflowPendingActions({
       message.success('事件已发送，工作流将继续运行');
     } catch (error) {
       setActionError(runtimeActionErrorMessage(error));
+      throw error;
     }
   };
 
@@ -148,6 +149,7 @@ export function WorkflowPendingActions({
       message.success(approved ? '已通过，工作流将继续运行' : '已提交拒绝决定，执行状态即将更新');
     } catch (error) {
       setActionError(runtimeActionErrorMessage(error));
+      throw error;
     }
   };
 
@@ -272,7 +274,7 @@ export function WorkflowPendingActions({
                       onChange={({ target: { value } }) =>
                         setAnswerDrafts((current) => ({ ...current, [wait.id]: value }))
                       }
-                      style={{ width: 260 }}
+                      style={{ width: 260, maxWidth: '100%' }}
                       onPressEnter={() => answerQuestion(wait)}
                     />
                     <Button type="primary" loading={answering} onClick={() => answerQuestion(wait)}>

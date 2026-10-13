@@ -14,7 +14,7 @@ import {
   builtinTestCapabilities,
   type RunStore
 } from '@keeco/agent-runtime';
-import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
+import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,

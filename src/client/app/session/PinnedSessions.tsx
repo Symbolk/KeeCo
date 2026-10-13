@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pin } from 'lucide-react';
@@ -55,13 +56,13 @@ export function PinnedSessions({
               {failed.includes(id) ? (
                 <>
                   会话暂不可用{' '}
-                  <button
+                  <ControlButton
                     className="sess-text-button"
                     onClick={() => setRetry((value) => value + 1)}
                   >
                     重试
-                  </button>
-                  <button
+                  </ControlButton>
+                  <ControlButton
                     className="sess-text-button"
                     onClick={() => {
                       try {
@@ -72,7 +73,7 @@ export function PinnedSessions({
                     }}
                   >
                     取消置顶
-                  </button>
+                  </ControlButton>
                 </>
               ) : (
                 <span role="status">读取置顶会话…</span>

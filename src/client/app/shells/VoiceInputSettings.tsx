@@ -1,3 +1,5 @@
+import { ChoiceCard } from '@keeco/components/basic/ChoiceCard';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   asrProviderFields,
   asrProviderKeys,
@@ -7,8 +9,8 @@ import {
   type AsrPreferenceMode,
   type AsrProviderKey
 } from '@keeco/shared/api';
-import { Button, Input, Select, Button as TextButton } from '@keeco/components/basic';
-import { Check, Globe, Radio } from 'lucide-react';
+import { Button, Input, Select } from '@keeco/components/basic';
+import { Globe, Radio } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import './VoiceInputSettings.css';
@@ -157,27 +159,17 @@ export function VoiceInputSettings() {
             </div>
             <div className="voice-settings-modes" role="radiogroup" aria-label="识别方式">
               {modes.map(({ value, label, hint, icon: Icon }) => (
-                <TextButton
-                  autoInsertSpace={false}
+                <ChoiceCard
                   key={value}
-                  htmlType="button"
-                  role="radio"
-                  aria-label={label}
-                  aria-checked={saved.mode === value}
+                  name="voice-recognition-mode"
+                  value={value}
+                  label={label}
+                  description={hint}
+                  checked={saved.mode === value}
                   disabled={saving}
-                  className="voice-settings-mode"
-                  onClick={() => void selectMode(value)}
-                  type="text"
-                >
-                  <Icon size={21} aria-hidden />
-                  <span>
-                    <strong>{label}</strong>
-                    <small>{hint}</small>
-                  </span>
-                  <span className="voice-settings-check" aria-hidden>
-                    {saved.mode === value ? <Check size={14} /> : null}
-                  </span>
-                </TextButton>
+                  icon={<Icon size={21} />}
+                  onChange={() => void selectMode(value)}
+                />
               ))}
             </div>
           </section>
@@ -214,7 +206,6 @@ export function VoiceInputSettings() {
                     value={provider}
                     disabled={saving}
                     getPopupContainer={() => document.body}
-                    styles={{ popup: { root: { zIndex: 1800 } } }}
                     onChange={(value) => {
                       setProvider(value);
                       setDraft({});
@@ -270,14 +261,9 @@ export function VoiceInputSettings() {
                 </div>
                 <footer className="voice-settings-footer">
                   <p>已保存的密钥留空可保留原值。更换服务后需重新填写。</p>
-                  <Button
-                    type="primary"
-                    htmlType="submit"
-                    loading={saving}
-                    disabled={!complete || !dirty}
-                  >
+                  <SaveButton htmlType="submit" loading={saving} disabled={!complete || !dirty}>
                     保存语音服务
-                  </Button>
+                  </SaveButton>
                 </footer>
               </form>
             </section>

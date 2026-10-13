@@ -1,6 +1,7 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
-  App,
   Alert,
+  App,
   Button,
   Drawer,
   Empty,
@@ -15,7 +16,7 @@ import {
   Upload,
   type UploadFile
 } from '@keeco/components/basic';
-import { ProCard } from '@ant-design/pro-components';
+import { ProCard } from '@keeco/components/advanced/ProControls';
 import {
   Box,
   Clock3,
@@ -34,7 +35,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { agentLifecycleApi, type SandboxRuntimePackageImageInspection } from '@keeco/shared/api';
-import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 import {
   isRegistryOciImageSource,
   OCI_IMAGE_SOURCES,
@@ -306,7 +306,7 @@ export function OciImageSelectionStep({
   const [source, setSource] = useState<OciImageSourceKind>(initialSource);
   const [detailOpen, setDetailOpen] = useState(false);
   const [archiveFiles, setArchiveFiles] = useState<UploadFile[]>([]);
-  const drawerWidth = useResponsiveDrawerWidth('56vw');
+
   const [localImages, setLocalImages] = useState<
     Array<{ reference: string; imageId: string; sizeBytes: number; createdAt: string }>
   >([]);
@@ -366,14 +366,13 @@ export function OciImageSelectionStep({
             </Button>
           ) : null}
           {agentExists && onContinue ? <Button onClick={onContinue}>下一步：配置</Button> : null}
-          <Button
-            type="primary"
+          <SaveButton
             loading={pending}
             disabled={!selectedSource.available}
             onClick={() => void form.submit()}
           >
             {agentExists ? '保存并重新解析' : '连接并解析镜像'}
-          </Button>
+          </SaveButton>
         </div>
       }
     >
@@ -518,7 +517,7 @@ export function OciImageSelectionStep({
         title="解析详情"
         placement="right"
         open={detailOpen}
-        size={drawerWidth}
+        overlaySize="standard"
         className="oci-image-inspection-drawer"
         onClose={() => setDetailOpen(false)}
       >

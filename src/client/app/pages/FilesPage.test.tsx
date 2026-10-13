@@ -145,6 +145,7 @@ describe('desktop-style file browser', () => {
     );
     fireEvent.doubleClick(screen.getByRole('button', { name: /调研报告/ }));
     await screen.findByLabelText('文档渲染器');
+    fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
     expect(screen.getByRole('button', { name: '列表视图' }).getAttribute('aria-pressed')).toBe(
       'true'
     );
@@ -154,7 +155,7 @@ describe('desktop-style file browser', () => {
       })
     );
     await screen.findByRole('button', { name: /项目资料/ });
-    expect(screen.getByLabelText('页面地址').textContent).toBe('/files?layout=list');
+    await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files?layout=list'));
   });
   it('opens file content directly without a details toggle or sidebar', async () => {
     render(
@@ -169,7 +170,7 @@ describe('desktop-style file browser', () => {
     );
     expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
     expect(screen.queryByRole('button', { name: '详情' })).toBeNull();
-    const destination = '/files?folderId=folder&fileId=doc&fileKind=document';
+    const destination = '/files?folderId=folder';
     expect(screen.getByLabelText('页面地址').textContent).toBe(destination);
     expect(request.mock.calls.some(([, options]) => options.query?.parentId === 'folder')).toBe(
       true
@@ -197,7 +198,7 @@ describe('desktop-style file browser', () => {
     expect(screen.getByLabelText('页面地址').textContent).toBe(
       '/files?folderId=folder&layout=list'
     );
-    expect(screen.queryByLabelText('文档渲染器')).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText('文档渲染器')).toBeNull());
   });
   it('returns to the root from breadcrumbs without duplicate navigation controls', async () => {
     render(
@@ -215,6 +216,6 @@ describe('desktop-style file browser', () => {
     );
     await screen.findByRole('button', { name: /项目资料/ });
     await waitFor(() => expect(screen.queryByRole('button', { name: /调研报告/ })).toBeNull());
-    expect(screen.getByLabelText('页面地址').textContent).toBe('/files');
+    await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files'));
   });
 });

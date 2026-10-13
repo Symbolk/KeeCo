@@ -1,0 +1,75 @@
+/* Component-owned appearance for the admin/components/DataProDetail.css host. Page CSS contains layout only. */
+
+.data-pro-detail-stack.ant-space,
+.data-pro-detail-stack > .ant-space-item {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-pro-section .ant-pro-card-body,
+.data-pro-section .ant-pro-card-header,
+.data-pro-descriptions.ant-descriptions,
+.data-pro-descriptions .ant-descriptions-view,
+.data-pro-section .ant-table-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-pro-section.ant-pro-card {
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.data-pro-section .ant-pro-card-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.data-pro-section .ant-pro-card-title,
+.data-pro-section .ant-pro-card-extra {
+  max-width: 100%;
+}
+
+.data-pro-section .ant-pro-card-extra .ant-space {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.data-pro-descriptions .ant-descriptions-item-content,
+.data-pro-descriptions .ant-descriptions-item-label,
+.data-pro-section a,
+.data-pro-section .ant-typography {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.data-pro-descriptions .ant-descriptions-view > table {
+  width: 100% !important;
+  table-layout: fixed;
+}
+
+.data-pro-section .ant-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.data-pro-detail-stack {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-pro-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}

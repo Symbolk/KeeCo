@@ -43,7 +43,7 @@ import {
   STORAGE_CLASS_OPTIONS,
   STORAGE_WRITER_OPTIONS
 } from './sandboxManifestConstants';
-import { SandboxUnitInputNumber } from './SandboxUnitInputNumber';
+import { UnitInputNumber } from '@keeco/components/basic';
 
 export interface SandboxManifestDeclarationTabProps {
   manifest: SandboxPackageManifest;
@@ -503,7 +503,7 @@ export function SandboxManifestDeclarationTab({
                 </Col>
                 <Col xs={24} md={4}>
                   <Form.Item label="容量">
-                    <SandboxUnitInputNumber
+                    <UnitInputNumber
                       aria-label={`存储容量 ${index + 1}`}
                       min={1}
                       className="agent-sandbox-full-width"
@@ -961,7 +961,7 @@ export function SandboxManifestDeclarationTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="启动宽限">
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="启动宽限"
               min={0}
               className="agent-sandbox-full-width"
@@ -986,7 +986,7 @@ export function SandboxManifestDeclarationTab({
         </Col>
         <Col xs={24} md={8}>
           <Form.Item label="停止截止">
-            <SandboxUnitInputNumber
+            <UnitInputNumber
               aria-label="停止截止"
               min={1}
               className="agent-sandbox-full-width"

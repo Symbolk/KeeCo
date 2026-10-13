@@ -95,7 +95,7 @@ describe('confirmed automation creation form', () => {
     expect((screen.getByLabelText('任务描述') as HTMLTextAreaElement).value).toBe(props.candidate);
     expect(screen.getByText(/执行时区/)).toBeTruthy();
     expect(mocks.create).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '取 消' }));
+    fireEvent.click(screen.getByRole('button', { name: /取\s*消/ }));
     expect(mocks.closed).toHaveBeenCalledOnce();
     expect(mocks.create).not.toHaveBeenCalled();
   });

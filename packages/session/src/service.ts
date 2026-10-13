@@ -494,7 +494,7 @@ export class SessionService {
                 ? '创建命令需要作为下一轮发送，请将发送模式设为排队。'
                 : preflight.reason === 'session_command_requires_default_assistant'
                   ? '创建命令由会话助手执行，请移除当前智能体选择后重试。'
-              : preflight.reason
+                  : preflight.reason
         };
       }
       debugRunLimit = preflight.debugRunLimit;
@@ -513,7 +513,9 @@ export class SessionService {
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
-          ...(preflight.commandBinding === undefined ? {} : { commandBinding: preflight.commandBinding }),
+          ...(preflight.commandBinding === undefined
+            ? {}
+            : { commandBinding: preflight.commandBinding }),
           ...(preflight.referenceContext === undefined
             ? {}
             : { referenceContext: preflight.referenceContext }),
@@ -931,8 +933,20 @@ export class SessionService {
   // ---- Helpers -------------------------------------------------------------------------
 
   private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
+    if (accepted.outcome === 'queue_capacity_exceeded')
+      return {
+        ok: false,
+        code: 'queue_capacity_exceeded',
+        status: 429,
+        message: '待处理输入已达资源上限，请等待任务完成或取消排队输入。'
+      };
     if (accepted.outcome === 'debug_quota_exceeded')
-      return { ok: false, code: 'debug_quota_exceeded', status: 429, message: '调试任务并发已达上限，请等待正在运行的调试完成。' };
+      return {
+        ok: false,
+        code: 'debug_quota_exceeded',
+        status: 429,
+        message: '调试任务并发已达上限，请等待正在运行的调试完成。'
+      };
     if (accepted.outcome === 'execution_service_conflict')
       return {
         ok: false,

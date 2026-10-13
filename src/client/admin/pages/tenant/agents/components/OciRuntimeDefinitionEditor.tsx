@@ -1,3 +1,5 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import Ajv, { type ErrorObject } from 'ajv';
 import {
   Alert,
@@ -908,11 +910,11 @@ export const OciRuntimeDefinitionEditor = forwardRef<
                 })
               }
             />
-            <Button
+            <ConfirmActionButton
               type="text"
               aria-label={`删除环境变量 ${index + 1}`}
               icon={<Trash2 size={15} />}
-              onClick={() =>
+              onConfirm={() =>
                 commit({
                   ...values,
                   environment: values.environment.filter((_, itemIndex) => itemIndex !== index)
@@ -1020,11 +1022,11 @@ export const OciRuntimeDefinitionEditor = forwardRef<
                 }
               />
             </Space>
-            <Button
+            <ConfirmActionButton
               type="text"
               aria-label={`删除安装参数 ${index + 1}`}
               icon={<Trash2 size={15} />}
-              onClick={() =>
+              onConfirm={() =>
                 commit({
                   ...values,
                   operatorConfig: values.operatorConfig.filter(
@@ -1088,14 +1090,13 @@ export const OciRuntimeDefinitionEditor = forwardRef<
       footer={
         <div className="agent-import-studio-actions agent-import-studio-section-actions">
           <Button onClick={onBack}>上一步</Button>
-          <Button
-            type="primary"
+          <SaveButton
             icon={dirty ? <Save size={16} /> : <Code2 size={16} />}
             loading={pending}
             onClick={() => void submit()}
           >
             {dirty ? '保存并继续' : '进入发布'}
-          </Button>
+          </SaveButton>
         </div>
       }
     >

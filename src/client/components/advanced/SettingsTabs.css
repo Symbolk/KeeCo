@@ -1,0 +1,12 @@
+/* Component-owned appearance for the admin/components/SettingsTabs.css host. Page CSS contains layout only. */
+
+.admin-settings-tabs .ant-tabs-nav {
+  margin-bottom: 20px;
+}
+
+.admin-settings-tabs .ant-tabs-tab {
+  font-weight: 600;
+}
+
+/* Plain antd line tabs with the marketplace treatment: semibold labels and
+   consistent spacing below the nav. Deliberately nothing else. */

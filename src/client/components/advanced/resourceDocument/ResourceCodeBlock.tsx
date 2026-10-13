@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { IconButton, copyTextToClipboard } from '../../basic';
 import Prism from '../../../shared/agent/prismRuntime';
 import 'prismjs/components/prism-bash';
 import 'prismjs/components/prism-json';
@@ -43,8 +44,7 @@ export const ResourceCodeBlock = memo(function ResourceCodeBlock({
   }, [code, language]);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(code);
-      setCopyState('done');
+      setCopyState((await copyTextToClipboard(code)) ? 'done' : 'failed');
     } catch {
       setCopyState('failed');
     }
@@ -56,15 +56,13 @@ export const ResourceCodeBlock = memo(function ResourceCodeBlock({
         <pre className="codeBlock" tabIndex={0}>
           <code className="codeBlockLines">{highlighted}</code>
         </pre>
-        <button
-          type="button"
+        <IconButton
           className="resource-document-copy"
           onClick={() => void copy()}
-          aria-label={copyState === 'done' ? '代码已复制' : '复制代码'}
+          label={copyState === 'done' ? '代码已复制' : '复制代码'}
           title="复制代码"
-        >
-          {copyState === 'done' ? <Check size={16} /> : <Copy size={16} />}
-        </button>
+          icon={copyState === 'done' ? <Check size={16} /> : <Copy size={16} />}
+        />
       </div>
       {copyState === 'failed' && <p role="status">复制失败，请选中代码后复制。</p>}
     </div>

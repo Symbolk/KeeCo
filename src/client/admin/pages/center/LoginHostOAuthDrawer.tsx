@@ -1,9 +1,14 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   App,
   Button,
   Drawer,
   Form,
+  FormFull,
+  FormSection,
   Input,
+  QueryState,
   Space,
   Switch,
   Typography
@@ -18,16 +23,10 @@ import {
   type ForwardedRef
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, loginHostsApi } from '@keeco/shared/api';
 import type { HostOAuthProvider, LoginHost } from '@keeco/shared/api';
+import { ApiError, loginHostsApi } from '@keeco/shared/api';
 import { useLoginHostOAuth, useUpdateLoginHostOAuth } from '@keeco/shared/hooks';
-import {
-  FormFull,
-  FormSection,
-  QueryState,
-  useResponsiveDrawerWidth
-} from '@keeco/components/basic';
-import { SettingsTabs } from '../../components/SettingsTabs';
+import { SettingsTabs } from '@keeco/components/advanced/SettingsTabs';
 import { buildFeishuEventCallbackUrl, isHostOAuthCallbackUrl, providerLabel } from './hostOAuth';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';
 import {
@@ -62,22 +61,23 @@ export function LoginHostOAuthDrawer({
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const [activeProvider, setActiveProvider] = useState<HostOAuthProvider>('feishu');
-  const [oauthDirtyTick, setOauthDirtyTick] = useState(0);
+  const [dirtyProviders, setDirtyProviders] = useState<Partial<Record<HostOAuthProvider, boolean>>>(
+    {}
+  );
   const [savingAll, setSavingAll] = useState(false);
   const oauthRefs = useRef<Partial<Record<HostOAuthProvider, SectionSaveHandle | null>>>({});
-  const width = useResponsiveDrawerWidth('min(90vw, 840px)');
+
   const open = Boolean(host);
 
   useEffect(() => {
+    setDirtyProviders({});
     if (!host) return;
     for (const provider of OAUTH_PROVIDERS) {
       if (!isLoginMethodEnabled(host, provider)) oauthRefs.current[provider] = null;
     }
   }, [host]);
 
-  const anyOauthDirty =
-    oauthDirtyTick >= 0 &&
-    OAUTH_PROVIDERS.some((provider) => oauthRefs.current[provider]?.isDirty());
+  const anyOauthDirty = OAUTH_PROVIDERS.some((provider) => dirtyProviders[provider]);
 
   const saveAll = async () => {
     setSavingAll(true);
@@ -89,7 +89,6 @@ export function LoginHostOAuthDrawer({
         }
       }
       message.success(t('loginHostDetailPage.saveSuccess'));
-      setOauthDirtyTick((value) => value + 1);
     } catch (reason) {
       if (isFormValidationError(reason)) return;
       message.error(
@@ -109,6 +108,7 @@ export function LoginHostOAuthDrawer({
       title: t('loginHostDetailPage.unsavedTitle'),
       content: t('loginHostDetailPage.unsavedDescription'),
       okText: t('loginHostDetailPage.unsavedDiscard'),
+      okButtonProps: { danger: true },
       cancelText: t('loginHostDetailPage.unsavedStay'),
       onOk: () => onClose()
     });
@@ -118,20 +118,19 @@ export function LoginHostOAuthDrawer({
     <Drawer
       open={open}
       onClose={requestClose}
-      width={width}
+      overlaySize="wide"
       title={host ? `${host.displayName} · ${t('loginHostsPage.oauthTitle')}` : ''}
       footer={
         <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button onClick={requestClose}>{t('loginHostDetailPage.cancel')}</Button>
-          <Button
-            type="primary"
+          <SaveButton
             icon={<Save size={16} />}
             loading={savingAll}
             disabled={!anyOauthDirty}
             onClick={() => void saveAll()}
           >
             {t('loginHostDetailPage.save')}
-          </Button>
+          </SaveButton>
         </Space>
       }
     >
@@ -147,13 +146,16 @@ export function LoginHostOAuthDrawer({
               children:
                 loginMethodEnabled || provider === 'feishu' ? (
                   <HostOAuthSectionForm
+                    key={`${host.id}:${provider}`}
                     hostId={host.id}
                     hostname={host.hostname}
                     provider={provider}
                     ref={(handle) => {
                       oauthRefs.current[provider] = handle;
                     }}
-                    onDirtyChange={() => setOauthDirtyTick((value) => value + 1)}
+                    onDirtyChange={(dirty) =>
+                      setDirtyProviders((previous) => ({ ...previous, [provider]: dirty }))
+                    }
                   />
                 ) : (
                   <Text type="secondary">
@@ -180,7 +182,7 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
     hostId: string;
     hostname: string;
     provider: HostOAuthProvider;
-    onDirtyChange: () => void;
+    onDirtyChange: (dirty: boolean) => void;
   },
   ref: ForwardedRef<SectionSaveHandle>
 ) {
@@ -212,7 +214,7 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
         );
         form.setFieldsValue(hostOAuthSettingsToForm(saved));
         setDirty(false);
-        onDirtyChange();
+        onDirtyChange(false);
       }
     }),
     [dirty, form, onDirtyChange, provider, query.data, update]
@@ -224,7 +226,7 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
 
   const copyText = async (text: string, successKey: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
       message.success(t(successKey));
     } catch {
       message.error(t('loginHostDetailPage.channelCallbackCopyFailed'));
@@ -258,7 +260,7 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
           layout="vertical"
           onValuesChange={() => {
             setDirty(true);
-            onDirtyChange();
+            onDirtyChange(true);
           }}
         >
           {provider === 'feishu' ? (

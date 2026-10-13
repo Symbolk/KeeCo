@@ -4,7 +4,6 @@ import type {
   SandboxPackageManifest,
   SandboxRuntimePackageDraftValidation
 } from '@keeco/shared/api';
-import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 import {
   diffCanonicalJsonLines,
   formatCanonicalJson
@@ -38,7 +37,6 @@ export function SandboxManifestPreviewDrawer({
   digest,
   onJumpToIssue
 }: SandboxManifestPreviewDrawerProps) {
-  const drawerSize = useResponsiveDrawerWidth('56vw');
   const [mode, setMode] = useState<PreviewMode>('diff');
 
   const currentJson = useMemo(() => formatCanonicalJson(current), [current]);
@@ -59,7 +57,7 @@ export function SandboxManifestPreviewDrawer({
       open={open}
       onClose={onClose}
       title="运行包清单预览"
-      size={drawerSize}
+      overlaySize="standard"
       destroyOnHidden
       className="agent-sandbox-manifest-preview-drawer"
       footer={

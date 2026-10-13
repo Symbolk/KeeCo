@@ -3,7 +3,7 @@ import { App as AntdApp, Form } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ModelDetailPage from './ModelDetailPage';
-import { ModelNativeCapabilitiesFields } from '../../components/ModelNativeCapabilitiesFields';
+import { ModelNativeCapabilitiesFields } from '@keeco/components/advanced/ModelNativeCapabilitiesFields';
 
 it('saves the chosen native search interface under its protocol without modifying other capabilities', async () => {
   const save = vi.fn();

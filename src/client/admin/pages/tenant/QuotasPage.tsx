@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
@@ -382,14 +383,14 @@ export default function QuotasPage() {
                         保存后立即更新租户上限；最近更新 {formatFullDateTime(data.updatedAt)}
                       </Text>
                     </div>
-                    <Button
+                    <SaveButton
                       icon={<Save size={16} />}
-                      type="primary"
+
                       loading={updateQuota.isPending}
                       onClick={handleSave}
                     >
                       保存更改
-                    </Button>
+                    </SaveButton>
                   </div>
                 </Space>
               </Form>
@@ -525,13 +526,9 @@ export default function QuotasPage() {
                       />
                     </Form.Item>
                   </section>
-                  <Button
-                    type="primary"
-                    loading={upsertPolicy.isPending}
-                    onClick={handleSavePolicy}
-                  >
+                  <SaveButton loading={upsertPolicy.isPending} onClick={handleSavePolicy}>
                     保存策略
-                  </Button>
+                  </SaveButton>
                 </Form>
               </Card>
 

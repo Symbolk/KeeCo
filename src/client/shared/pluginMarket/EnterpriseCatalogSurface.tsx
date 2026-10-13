@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Select as AntSelect, Modal } from '@keeco/components/basic';
@@ -297,13 +299,13 @@ function EnterpriseCatalog({
             }
           />
           {catalogQuery.hasNextPage && (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={catalogQuery.isFetchingNextPage}
               onClick={() => void catalogQuery.fetchNextPage()}
             >
               {catalogQuery.isFetchingNextPage ? '正在加载' : '加载更多'}
-            </button>
+            </ControlButton>
           )}
         </>
       )}
@@ -318,8 +320,8 @@ function EnterpriseCatalog({
                   <div key={policy.sourceId}>
                     <span>{policy.sourceId}</span>
                     <span>{policy.enabled ? '已开放' : '未开放'}</span>
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       disabled={updateSourcePolicy.isPending}
                       onClick={() =>
                         updateSourcePolicy.mutate({
@@ -330,7 +332,7 @@ function EnterpriseCatalog({
                       }
                     >
                       {policy.enabled ? '停用来源' : '开放来源'}
-                    </button>
+                    </ControlButton>
                   </div>
                 ))}
               </div>
@@ -370,7 +372,7 @@ function EnterpriseCatalog({
                   onChange={(value) => setSearchInput(value)}
                 />
               </label>
-              <button type="submit">搜索</button>
+              <ControlButton htmlType="submit">搜索</ControlButton>
             </form>
             {sourceStatus === 'unconfigured' && <p>当前插件来源尚未配置，企业目录可独立使用。</p>}
             {sourceStatus === 'disabled' && <p>当前插件来源尚未对本企业开放。</p>}
@@ -397,13 +399,13 @@ function EnterpriseCatalog({
               />
             )}
             {communitySearch.hasNextPage && (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 disabled={communitySearch.isFetchingNextPage}
                 onClick={() => void communitySearch.fetchNextPage()}
               >
                 更多社区结果
-              </button>
+              </ControlButton>
             )}
           </section>
           <section className="lk-community-search" aria-label="社区交接">
@@ -417,7 +419,7 @@ function EnterpriseCatalog({
             >
               <label>
                 <span className="sr-only">社区交接链接</span>
-                <input
+                <TextInput
                   type="url"
                   required
                   value={handoff}
@@ -425,9 +427,9 @@ function EnterpriseCatalog({
                   onChange={(event) => setHandoff(event.target.value)}
                 />
               </label>
-              <button type="submit" disabled={importRelease.isPending}>
+              <ControlButton htmlType="submit" disabled={importRelease.isPending}>
                 核对发行
-              </button>
+              </ControlButton>
             </form>
             {hubError && <p role="status">{hubError}</p>}
             {hubIntent && (
@@ -436,8 +438,8 @@ function EnterpriseCatalog({
                   {hubIntent.releaseId} ·{' '}
                   {hubIntent.sourceStatus === 'ok' ? '发行已核对' : '来源未配置或发行不可用'}
                 </p>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   disabled={
                     hubIntent.sourceStatus !== 'ok' ||
                     importRelease.isPending ||
@@ -446,7 +448,7 @@ function EnterpriseCatalog({
                   onClick={() => importRelease.mutate(hubIntent)}
                 >
                   引入企业市场
-                </button>
+                </ControlButton>
               </div>
             )}
           </section>
@@ -455,9 +457,9 @@ function EnterpriseCatalog({
       {importRelease.isPending && !selected && (
         <p role="status">
           正在下载并校验社区签名包…{' '}
-          <button type="button" onClick={() => importController.current?.abort()}>
+          <ControlButton htmlType="button" onClick={() => importController.current?.abort()}>
             取消请求
-          </button>
+          </ControlButton>
         </p>
       )}
       {importRelease.isError && <p role="alert">引入失败，请确认目录管理权限并重新核对发行。</p>}
@@ -466,7 +468,7 @@ function EnterpriseCatalog({
         open={Boolean(selected)}
         title={selectedFromCatalog ? '插件详情' : '社区插件详情'}
         footer={null}
-        width={1000}
+        overlaySize="wide"
         onCancel={() => setSelected(null)}
         destroyOnHidden
       >
@@ -521,15 +523,15 @@ function EnterpriseCatalog({
                   企业目录{localEntry.context.admission === 'admitted' ? '已批准版本' : '已有版本'}{' '}
                   {localEntry.release?.version ?? '待准入'}。
                   {onOpen && (
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       onClick={() => {
                         setSelected(null);
                         onOpen(localEntry);
                       }}
                     >
                       查看企业条目
-                    </button>
+                    </ControlButton>
                   )}
                 </p>
               )}
@@ -550,9 +552,12 @@ function EnterpriseCatalog({
               {!selectedFromCatalog && importRelease.isPending && (
                 <p role="status">
                   正在下载并校验社区签名包…{' '}
-                  <button type="button" onClick={() => importController.current?.abort()}>
+                  <ControlButton
+                    htmlType="button"
+                    onClick={() => importController.current?.abort()}
+                  >
                     取消请求
-                  </button>
+                  </ControlButton>
                 </p>
               )}
               {!selectedFromCatalog && (importRelease.isSuccess || selectedImported) && (

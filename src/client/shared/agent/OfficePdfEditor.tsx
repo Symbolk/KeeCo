@@ -1,3 +1,4 @@
+import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as TextButton } from '@keeco/components/basic';
 import {
@@ -9,9 +10,9 @@ import {
   ScanSearch,
   Trash2
 } from 'lucide-react';
-import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { useEffect, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { useEffect, useState } from 'react';
+import { loadPdf, usePdfPage } from './pdfRendering';
 import { createClientCorrelationToken } from '../api/idempotency';
 import { invokeOffice, type OfficeSelection, type PdfRegion } from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
@@ -21,7 +22,6 @@ type Props = {
   session: OfficeSession;
   onSelection: (selection: Partial<OfficeSelection>) => void;
 } & OfficeCollaborationProps;
-type Viewport = ReturnType<PDFPageProxy['getViewport']>;
 type NoteDraft = { xPt: number; yPt: number; text: string; clientRef: string; page: number };
 type RegionDrag = { pointerId: number; startX: number; startY: number; endX: number; endY: number };
 
@@ -45,7 +45,6 @@ export default function OfficePdfEditor({
 }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1);
-  const [viewport, setViewport] = useState<Viewport>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [placing, setPlacing] = useState(false);
@@ -54,10 +53,6 @@ export default function OfficePdfEditor({
   const [regionDrag, setRegionDrag] = useState<RegionDrag>();
   const [note, setNote] = useState<NoteDraft>();
   const [selectedNote, setSelectedNote] = useState<number>();
-  const [rendering, setRendering] = useState(true);
-  const [bounds, setBounds] = useState({ width: 0, height: 0 });
-  const frame = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const document = session.document;
   const inspect = document?.result?.inspect;
   const readOnlyReason =
@@ -71,6 +66,7 @@ export default function OfficePdfEditor({
         : undefined);
   const count = inspect?.pageCount ?? 1;
   const currentPage = Math.min(page, count);
+  const { viewport, rendering, renderError, frame, canvas } = usePdfPage(pdf, currentPage);
   const pageData = inspect?.pages?.find((item) => item.page === currentPage);
   const locked = Boolean(
     session.busy ||
@@ -104,9 +100,7 @@ export default function OfficePdfEditor({
     let active = true;
     let destroy: (() => Promise<void>) | undefined;
     setPdf(undefined);
-    setViewport(undefined);
     setError('');
-    setRendering(true);
     void (async () => {
       const rendered = await invokeOffice('render', { documentId: document.documentId });
       if (rendered.version !== document.version || rendered.digest !== document.digest)
@@ -116,16 +110,12 @@ export default function OfficePdfEditor({
       const bytes =
         rendered.result.pdfBytes ??
         Uint8Array.from(atob(rendered.result.pdfBase64!), (character) => character.charCodeAt(0));
-      const engine = await import('pdfjs-dist');
       if (!active) return;
-      engine.GlobalWorkerOptions.workerSrc = workerUrl;
-      const loading = engine.getDocument({
-        data: bytes,
-        enableXfa: false,
-        useSystemFonts: true,
-        stopAtErrors: true,
-        maxImageSize: 32_000_000
-      });
+      const loading = await loadPdf(bytes);
+      if (!active) {
+        await loading.destroy();
+        return;
+      }
       destroy = () => loading.destroy();
       const loaded = await loading.promise;
       if (loaded.numPages !== document.result?.inspect?.pageCount) {
@@ -136,7 +126,6 @@ export default function OfficePdfEditor({
     })().catch((reason) => {
       if (active) {
         setError(reason instanceof Error ? reason.message : 'PDF 无法载入。');
-        setRendering(false);
       }
     });
     return () => {
@@ -144,65 +133,6 @@ export default function OfficePdfEditor({
       void destroy?.().catch(() => {});
     };
   }, [document?.documentId, document?.version, document?.digest, retry]);
-
-  useEffect(() => {
-    const element = frame.current;
-    if (!element) return;
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect) setBounds({ width: rect.width, height: rect.height });
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!pdf || !canvas.current || !bounds.width || !bounds.height) return;
-    let active = true;
-    let cancel: (() => void) | undefined;
-    setRendering(true);
-    setError('');
-    void (async () => {
-      const pdfPage = await pdf.getPage(currentPage);
-      if (!active || !canvas.current) return;
-      const original = pdfPage.getViewport({ scale: 1 });
-      const scale = Math.min(bounds.width / original.width, bounds.height / original.height);
-      const next = pdfPage.getViewport({ scale: Math.max(0.05, scale) });
-      const ratio = Math.min(
-        window.devicePixelRatio || 1,
-        2,
-        Math.sqrt(16_000_000 / (next.width * next.height)),
-        8192 / next.width,
-        8192 / next.height
-      );
-      const target = canvas.current;
-      const context = target.getContext('2d');
-      if (!context) throw new Error('浏览器无法创建 PDF 画布。');
-      target.width = Math.ceil(next.width * ratio);
-      target.height = Math.ceil(next.height * ratio);
-      const task = pdfPage.render({
-        canvas: target,
-        canvasContext: context,
-        viewport: next,
-        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
-      });
-      cancel = () => task.cancel();
-      await task.promise;
-      if (active) {
-        setViewport(next);
-        setRendering(false);
-      }
-    })().catch((reason) => {
-      if (active) {
-        setError(reason instanceof Error ? reason.message : '页面渲染失败。');
-        setRendering(false);
-      }
-    });
-    return () => {
-      active = false;
-      cancel?.();
-    };
-  }, [pdf, currentPage, bounds]);
 
   useEffect(() => {
     if (focus?.page && focus.page !== currentPage) setPage(focus.page);
@@ -262,65 +192,77 @@ export default function OfficePdfEditor({
     return { left: `${Math.min(x1, x2)}px`, top: `${Math.min(y1, y2)}px` };
   };
   return (
-    <div className="office-pdf-editor">
+    <div className="office-pdf-editor office-content-surface" tabIndex={-1}>
       <div
-        className="office-edit-toolbar"
+        className="office-edit-toolbar office-context-actions office-hover-actions"
         aria-label={inspect?.editable === false ? 'PDF 阅读工具' : 'PDF 编辑工具'}
       >
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label="PDF 上一页"
-          disabled={currentPage <= 1}
-          onClick={() => setPage(currentPage - 1)}
-          type="text"
-        >
-          <ChevronLeft size={14} />
-        </TextButton>
-        <span>
-          {currentPage} / {count}
-        </span>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label="PDF 下一页"
-          disabled={currentPage >= count}
-          onClick={() => setPage(currentPage + 1)}
-          type="text"
-        >
-          <ChevronRight size={14} />
-        </TextButton>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection}
-          title={session.dirty ? '先保存或撤销当前修改再引用' : undefined}
-          onClick={() => {
-            if (referenceTarget) onReferenceSelection?.(referenceTarget);
-          }}
-          type="text"
-        >
-          <Quote size={14} />
-          {selectedRegion ? '引用选中区域' : '引用本页'}
-        </TextButton>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={referenceBlocked || !viewport || rendering}
-          aria-pressed={selectingRegion}
-          onClick={() => {
-            setSelectingRegion(!selectingRegion);
-            setRegionDrag(undefined);
-            setSelectedRegion(undefined);
-            setPlacing(false);
-            setSelectedNote(undefined);
-            onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
-          }}
-          type="text"
-        >
-          <ScanSearch size={14} />
-          框选引用区域
-        </TextButton>
+        {currentPage > 1 ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label="PDF 上一页"
+            disabled={currentPage <= 1}
+            onClick={() => setPage(currentPage - 1)}
+            type="text"
+          >
+            <ChevronLeft size={14} />
+          </TextButton>
+        ) : null}
+        {count > 1 ? (
+          <span>
+            {currentPage} / {count}
+          </span>
+        ) : null}
+        {currentPage < count ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label="PDF 下一页"
+            disabled={currentPage >= count}
+            onClick={() => setPage(currentPage + 1)}
+            type="text"
+          >
+            <ChevronRight size={14} />
+          </TextButton>
+        ) : null}
+        {!referenceBlocked && !session.dirty && referenceTarget && onReferenceSelection ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={
+              referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection
+            }
+            title={session.dirty ? '先保存或撤销当前修改再引用' : undefined}
+            onClick={() => {
+              if (referenceTarget) onReferenceSelection?.(referenceTarget);
+            }}
+            type="text"
+          >
+            <Quote size={14} />
+            {selectedRegion ? '引用选中区域' : '引用本页'}
+          </TextButton>
+        ) : null}
+        {onReferenceSelection && !referenceBlocked && viewport && !rendering ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={referenceBlocked || !viewport || rendering}
+            aria-pressed={selectingRegion}
+            onClick={() => {
+              setSelectingRegion(!selectingRegion);
+              setRegionDrag(undefined);
+              setSelectedRegion(undefined);
+              setPlacing(false);
+              setSelectedNote(undefined);
+              onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+            }}
+            type="text"
+          >
+            <ScanSearch size={14} />
+            框选引用区域
+          </TextButton>
+        ) : null}
         {selectedRegion ? (
           <TextButton
             autoInsertSpace={false}
@@ -334,49 +276,56 @@ export default function OfficePdfEditor({
             选择整页
           </TextButton>
         ) : null}
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={locked || !viewport || rendering}
-          aria-pressed={placing}
-          onClick={() => {
-            setPlacing(!placing);
-            setSelectedNote(undefined);
-            setSelectingRegion(false);
-            setRegionDrag(undefined);
-          }}
-          type="text"
-        >
-          <MessageSquarePlus size={14} />
-          添加批注
-        </TextButton>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={locked || session.dirty}
-          onClick={() =>
-            void session.run('transact', {
-              commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
-            })
-          }
-          type="text"
-        >
-          <RotateCw size={14} />
-          旋转页面
-        </TextButton>
-        <ConfirmActionButton
-          htmlType="button"
-          disabled={locked || session.dirty || count <= 1}
-          onConfirm={() => {
-            void session.run('transact', {
-              commands: [{ type: 'deletePdfPage', page: currentPage }]
-            });
-          }}
-          type="text"
-        >
-          <Trash2 size={14} />
-          删除页面
-        </ConfirmActionButton>
+        {!locked && viewport && !rendering ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={locked || !viewport || rendering}
+            aria-pressed={placing}
+            onClick={() => {
+              setPlacing(!placing);
+              setSelectedNote(undefined);
+              setSelectingRegion(false);
+              setRegionDrag(undefined);
+            }}
+            type="text"
+          >
+            <MessageSquarePlus size={14} />
+            添加批注
+          </TextButton>
+        ) : null}
+        {!locked && !session.dirty ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={locked || session.dirty}
+            onClick={() =>
+              void session.run('transact', {
+                commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
+              })
+            }
+            type="text"
+          >
+            <RotateCw size={14} />
+            旋转页面
+          </TextButton>
+        ) : null}
+        {!locked && !session.dirty && count > 1 ? (
+          <ConfirmActionButton
+            htmlType="button"
+            disabled={locked || session.dirty || count <= 1}
+            onConfirm={async () => {
+              const completed = await session.run('transact', {
+                commands: [{ type: 'deletePdfPage', page: currentPage }]
+              });
+              if (!completed) throw new Error('页面删除未完成');
+            }}
+            type="text"
+          >
+            <Trash2 size={14} />
+            删除页面
+          </ConfirmActionButton>
+        ) : null}
         <OfficeAnnotationChrome
           target={selectionForTarget?.({
             page: currentPage,
@@ -385,7 +334,7 @@ export default function OfficePdfEditor({
           annotations={collaborationAnnotations}
           submittedAnnotationIds={submittedAnnotationIds}
           proposalReviewScopes={proposalReviewScopes}
-          locked={locked}
+          locked={referenceBlocked}
           onAdd={onAddAnnotation}
           onUpdate={onUpdateAnnotation}
           onRebind={onRebindAnnotation}
@@ -400,10 +349,12 @@ export default function OfficePdfEditor({
           <span className="office-edit-hint">已选中来源区域，可在上方引用</span>
         ) : null}
       </div>
-      {readOnlyReason ? <p className="office-editor-note">{readOnlyReason}</p> : null}
-      {error ? (
+      {readOnlyReason && inspect?.readOnlyCode !== 'unsupported' ? (
+        <p className="office-editor-note">{readOnlyReason}</p>
+      ) : null}
+      {error || renderError ? (
         <div role="alert" className="office-pdf-error">
-          {error}
+          {error || renderError}
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
@@ -567,7 +518,7 @@ export default function OfficePdfEditor({
             }
           }}
         >
-          <textarea
+          <MultilineInput
             autoFocus
             aria-label="PDF 批注内容"
             placeholder="写下批注，不会覆盖原文…"
@@ -608,19 +559,20 @@ export default function OfficePdfEditor({
       ) : selected ? (
         <aside className="office-pdf-note-editor">
           <p>{selected.text}</p>
-          <ConfirmActionButton
-            htmlType="button"
-            disabled={locked || !selected.editable}
-            onConfirm={() => {
-              session.stage(`pdf-remove:${selected.annotationId}`, [
-                { type: 'removePdfNote', page: currentPage, annotationId: selected.annotationId }
-              ]);
-              setSelectedNote(undefined);
-            }}
-            type="text"
-          >
-            删除此批注
-          </ConfirmActionButton>
+          {!locked && selected.editable ? (
+            <ConfirmActionButton
+              htmlType="button"
+              onConfirm={() => {
+                session.stage(`pdf-remove:${selected.annotationId}`, [
+                  { type: 'removePdfNote', page: currentPage, annotationId: selected.annotationId }
+                ]);
+                setSelectedNote(undefined);
+              }}
+              type="text"
+            >
+              删除此批注
+            </ConfirmActionButton>
+          ) : null}
         </aside>
       ) : null}
     </div>

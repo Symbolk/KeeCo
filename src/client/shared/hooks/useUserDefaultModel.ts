@@ -1,0 +1,62 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@keeco/shared/auth';
+import { useEffect } from 'react';
+import { apiQuery, apiUpdate } from '../api/client';
+
+export interface UserDefaultModel {
+  defaultModelId: string;
+  effectiveModelId: string | null;
+  displayName: string | null;
+  available: boolean;
+}
+export function useUserDefaultModel() {
+  const { user, status } = useAuth();
+  const accountId = user?.accountId;
+  const key = ['account', accountId, 'default-model'] as const;
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => apiQuery<UserDefaultModel>('/api/self/v1/models/default', { signal }),
+    enabled: status === 'authenticated' && Boolean(accountId),
+    staleTime: 0
+  });
+  useEffect(() => {
+    if (!accountId || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('keeco-default-model:' + accountId);
+    channel.onmessage = () => {
+      void client.invalidateQueries({ queryKey: key });
+    };
+    return () => channel.close();
+  }, [accountId, client]);
+  const save = useMutation({
+    mutationKey: key,
+    onMutate: () => client.cancelQueries({ queryKey: key }),
+    mutationFn: (defaultModelId: string) =>
+      apiUpdate<UserDefaultModel>('/api/self/v1/models/default', { defaultModelId }),
+    onSuccess: async (data) => {
+      await client.cancelQueries({ queryKey: key });
+      client.setQueryData(key, data);
+      if (typeof BroadcastChannel !== 'undefined') {
+        const channel = new BroadcastChannel('keeco-default-model:' + accountId);
+        channel.postMessage('updated');
+        channel.close();
+      }
+    }
+  });
+  return {
+    ...query,
+    save,
+    label: query.isError
+      ? '默认模型读取失败'
+      : query.data?.available
+        ? `${query.data.displayName ?? query.data.effectiveModelId} · 默认`
+        : query.isLoading
+          ? '正在读取默认模型'
+          : '默认模型不可用',
+    errorMessage: query.isError
+      ? '默认模型读取失败，请重试。'
+      : query.data && !query.data.available
+        ? '默认模型不可用，请在设置中选择可用模型。'
+        : undefined
+  };
+}

@@ -45,9 +45,20 @@ run('node_modules/typescript/bin/tsc', ['-b', '--watch', '--preserveWatchOutput'
 let api: ChildProcess;
 let restartingApi = false;
 function startApi() {
-  api = spawn(process.execPath, ['--watch', 'apps/api/dist/index.js', '--config', filename], {
-    stdio: 'inherit'
-  });
+  api = spawn(
+    process.execPath,
+    [
+      '--watch',
+      '--watch-path=apps/api/dist',
+      '--watch-path=packages',
+      'apps/api/dist/index.js',
+      '--config',
+      filename
+    ],
+    {
+      stdio: 'inherit'
+    }
+  );
   const child = api;
   children.push(child);
   child.once('error', () => stop(1));

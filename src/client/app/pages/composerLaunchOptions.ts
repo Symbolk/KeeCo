@@ -4,11 +4,11 @@ import {
   type RuntimeModeView
 } from '@keeco/shared/api';
 import {
-  normalizeCollaborationDefaults,
-  type CollaborationDefaults
-} from './collaborationDefaults';
+  normalizeUserTaskDefaults,
+  type UserTaskDefaults
+} from './userTaskDefaults';
 
-export interface ComposerLaunchOptions extends Omit<CollaborationDefaults, 'pluginIds'> {
+export interface ComposerLaunchOptions extends Omit<UserTaskDefaults, 'pluginIds'> {
   modelParameters: Record<string, ModelParameterValue>;
   runtimeMode?: RuntimeModeView;
   capabilityMode: 'auto' | 'manual';
@@ -19,7 +19,7 @@ export function readComposerLaunchOptions(state: unknown): ComposerLaunchOptions
   const value = state.composerOptions;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const input = value as Record<string, unknown>;
-  const { permission, modelId, thinking, speed } = normalizeCollaborationDefaults(input);
+  const { permission, modelId, thinking, speed } = normalizeUserTaskDefaults(input);
   const parameters = input.modelParameters;
   return {
     permission,

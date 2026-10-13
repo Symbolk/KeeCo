@@ -411,7 +411,7 @@ describe('CoreModulePage feedback cards', () => {
           // Immediately notify as intersecting so catalogs taller than the
           // viewport still load the next chunk in jsdom.
           const callback = observerCallbacks.at(-1);
-          callback?.(
+          queueMicrotask(() => callback?.(
             [
               {
                 isIntersecting: true,
@@ -424,7 +424,7 @@ describe('CoreModulePage feedback cards', () => {
               }
             ],
             this as unknown as IntersectionObserver
-          );
+          ));
         }
         unobserve() {}
         disconnect() {}

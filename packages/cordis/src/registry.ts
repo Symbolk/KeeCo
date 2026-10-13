@@ -352,10 +352,20 @@ export class RegistryService {
       runtime,
       getOuterStack
     );
-    const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>;
-    wrapped.then = (onFulfilled, onRejected) => {
-      return fiber.await().then(onFulfilled, onRejected);
-    };
-    return wrapped;
+    // A prototype clone shadows mutable fields when handle.update() writes
+    // them, while the loader still observes the original fiber. Forward both
+    // state and methods to the authoritative instance; only then is virtual.
+    const then: PromiseLike<Fiber>['then'] = (onFulfilled, onRejected) =>
+      fiber.await().then(onFulfilled, onRejected);
+    return new Proxy(fiber, {
+      get(target, key) {
+        if (key === 'then') return then;
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' && key !== 'constructor' && !Object.hasOwn(target, key)
+          ? value.bind(target)
+          : value;
+      },
+      set: (target, key, value) => Reflect.set(target, key, value, target)
+    }) as Fiber & PromiseLike<Fiber>;
   }
 }

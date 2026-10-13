@@ -1,25 +1,6 @@
 /* Component-owned appearance for the app/session/projects.css host. Page CSS contains layout only. */
-
-.sess-project-form input,
-.sess-project-form textarea {
-  font: inherit;
-  padding: 9px 11px;
-  border: 1px solid var(--tlaic-color-split, #e8eaed);
-  border-radius: 8px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: inherit;
-}
 .sess-project-form textarea {
   resize: vertical;
-}
-.sess-project-form :is(input, textarea):focus {
-  border-color: var(--tlaic-color-primary);
-  box-shadow: 0 0 0 1px var(--tlaic-color-primary);
-  outline: none;
-}
-.sess-project-submit.ant-btn:not(:disabled) {
-  color: var(--tlaic-color-primary);
-  font-weight: 600;
 }
 .sess-project-actions button {
   display: inline-flex;
@@ -28,47 +9,21 @@
   min-height: 32px;
 }
 .sess-project-assignment select {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 5px;
   max-width: 240px;
 }
 .sess-project-search input {
   min-width: 0;
   width: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
 }
-.sess-project-tabs button {
-  font: inherit;
-  font-size: 13px;
-  color: var(--sess-muted);
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  padding: 8px 2px 10px;
-}
-.sess-project-tabs button[aria-selected='true'] {
-  color: var(--sess-accent, #7655ec);
-  border-bottom-color: currentColor;
-}
-.sess-project-trigger:focus-visible,
-.sess-project-option:focus-visible,
-.sess-project-tabs button:focus-visible,
-.sess-project-tree-name:focus-visible,
-.sess-project-primary:focus-visible {
+.sess-project-tree-name:focus-visible {
   outline: 2px solid var(--sess-accent, #7655ec);
   outline-offset: 2px;
 }
 @media (max-width: 720px) {
   .sess-project-tree-row,
-  .sess-project-tree-name,
+  .sess-project-tree-name {
+    min-height: 44px;
+  }
   .sess-project-option,
   .sess-project-trigger,
   .sess-project-tabs button {

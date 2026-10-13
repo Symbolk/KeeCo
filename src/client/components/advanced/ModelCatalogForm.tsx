@@ -6,6 +6,7 @@ import {
   Col,
   Descriptions,
   Form,
+  FieldActions,
   Input,
   InputNumber,
   Row,
@@ -358,18 +359,25 @@ export function ModelCatalogForm<T extends object>({
             />
           </Form.Item>
           <Form.Item label={upstreamModelIdLabel} required>
-            <Space.Compact block>
-              <Form.Item
-                name="upstreamModelId"
-                noStyle
-                rules={[{ required: true, message: '请输入模型 ID' }]}
-              >
-                <Input aria-label={upstreamModelIdLabel} placeholder={upstreamModelIdPlaceholder} />
-              </Form.Item>
-              <Button loading={checkingModel} onClick={onCheckModel}>
-                验证
-              </Button>
-            </Space.Compact>
+            <FieldActions
+              field={
+                <Form.Item
+                  name="upstreamModelId"
+                  noStyle
+                  rules={[{ required: true, message: '请输入模型 ID' }]}
+                >
+                  <Input
+                    aria-label={upstreamModelIdLabel}
+                    placeholder={upstreamModelIdPlaceholder}
+                  />
+                </Form.Item>
+              }
+              actions={
+                <Button loading={checkingModel} onClick={onCheckModel}>
+                  验证
+                </Button>
+              }
+            />
           </Form.Item>
           <Form.Item
             label="上游模型名称"

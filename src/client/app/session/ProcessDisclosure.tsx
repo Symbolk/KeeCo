@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { ProcessEntry } from './timelinePresentation';
@@ -31,9 +32,9 @@ export default function ProcessDisclosure({
       aria-label="处理过程"
       data-running={process.running || undefined}
     >
-      <button
+      <ControlButton
         className="sess-process-toggle"
-        type="button"
+        htmlType="button"
         aria-expanded={open}
         aria-disabled={process.attention || undefined}
         onClick={() => {
@@ -42,7 +43,7 @@ export default function ProcessDisclosure({
       >
         <span className="sess-process-label">{label}</span>
         <ChevronRight size={14} className="sess-process-chevron" aria-hidden />
-      </button>
+      </ControlButton>
       {open ? <div className="sess-process-body">{children}</div> : null}
     </section>
   );

@@ -19,8 +19,8 @@ const sharedMock = vi.hoisted(() => ({
   useSelfPluginCatalog: vi.fn(),
   usePluginMarketOffers: vi.fn(),
   useSelfExecutionModels: vi.fn(),
-  useCollaborationDefaultsQuery: vi.fn(),
-  useUpdateCollaborationDefaults: vi.fn(),
+  useUserTaskDefaultsQuery: vi.fn(),
+  useUpdateUserTaskDefaults: vi.fn(),
   useCollaborationPluginCatalog: vi.fn()
 }));
 
@@ -36,8 +36,8 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
     usePluginMarketOffers: sharedMock.usePluginMarketOffers,
     useSelfExecutionModels: sharedMock.useSelfExecutionModels,
-    useCollaborationDefaultsQuery: sharedMock.useCollaborationDefaultsQuery,
-    useUpdateCollaborationDefaults: sharedMock.useUpdateCollaborationDefaults,
+    useUserTaskDefaultsQuery: sharedMock.useUserTaskDefaultsQuery,
+    useUpdateUserTaskDefaults: sharedMock.useUpdateUserTaskDefaults,
     useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
   };
 });
@@ -153,13 +153,13 @@ describe('AppLayout', () => {
     sharedMock.useSelfPluginCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.usePluginMarketOffers.mockReturnValue({ data: { items: [] }, isLoading: false });
     sharedMock.useSelfExecutionModels.mockReturnValue({ data: [], isLoading: false });
-    sharedMock.useCollaborationDefaultsQuery.mockReturnValue({ data: undefined, isLoading: false });
+    sharedMock.useUserTaskDefaultsQuery.mockReturnValue({ data: undefined, isLoading: false });
     sharedMock.useCollaborationPluginCatalog.mockReturnValue({
       data: { items: [] },
       isLoading: false,
       error: null
     });
-    sharedMock.useUpdateCollaborationDefaults.mockReturnValue({
+    sharedMock.useUpdateUserTaskDefaults.mockReturnValue({
       mutate: vi.fn(),
       isPending: false
     });
@@ -642,7 +642,7 @@ describe('AppLayout', () => {
 
   it('opens collaboration defaults on the settings page from the sidebar', async () => {
     const persist = vi.fn();
-    sharedMock.useUpdateCollaborationDefaults.mockReturnValue({
+    sharedMock.useUpdateUserTaskDefaults.mockReturnValue({
       mutate: persist,
       isPending: false
     });
@@ -675,25 +675,17 @@ describe('AppLayout', () => {
     fireEvent.click(within(panel).getByRole('radio', { name: /^稳定$/ }));
 
     expect(
-      within(panel)
-        .getByRole('radio', { name: /^请求批准$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeTruthy();
+      (within(panel).getByRole('radio', { name: /^请求批准$/ }) as HTMLInputElement).checked
+    ).toBe(true);
     expect(
-      within(panel)
-        .getByRole('radio', { name: /^帮我批准$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeNull();
-    expect(
-      within(panel)
-        .getByRole('radio', { name: /^高$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeTruthy();
-    expect(
-      within(panel)
-        .getByRole('radio', { name: /^稳定$/ })
-        .querySelector('.tlaic-appearance-selected-badge')
-    ).toBeTruthy();
+      (within(panel).getByRole('radio', { name: /^帮我批准$/ }) as HTMLInputElement).checked
+    ).toBe(false);
+    expect((within(panel).getByRole('radio', { name: /^高$/ }) as HTMLInputElement).checked).toBe(
+      true
+    );
+    expect((within(panel).getByRole('radio', { name: /^稳定$/ }) as HTMLInputElement).checked).toBe(
+      true
+    );
 
     expect(
       JSON.parse(window.localStorage.getItem('tlaic.app.collaboration-defaults') ?? '{}')

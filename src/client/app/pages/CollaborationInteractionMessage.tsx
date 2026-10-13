@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, ChevronRight, MessageCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type {
   CollaborationApprovalHistoryView,
@@ -308,17 +309,17 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
         </span>
       </header>
       {decision.review ? (
-        <details className="collaboration-interaction-review">
-          <summary>
+        <Disclosure className="collaboration-interaction-review">
+          <Disclosure.Summary>
             <ChevronRight size={13} aria-hidden />
             查看当时的具体变更
-          </summary>
+          </Disclosure.Summary>
           <p>
             {decision.review.operation}
             {decision.review.target ? ` · ${decision.review.target}` : ''}
           </p>
           {decision.review.preview ? <pre>{decision.review.preview}</pre> : null}
-        </details>
+        </Disclosure>
       ) : null}
       {details.length ? (
         <dl className="collaboration-interaction-history-facts">

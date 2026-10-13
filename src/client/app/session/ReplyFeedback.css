@@ -6,9 +6,6 @@
   margin-left: -5px;
   margin-top: 11px;
 }
-.sess-feedback-trigger[data-rating] {
-  color: var(--ant-color-primary, #7656b5);
-}
 .sess-feedback-rating {
   color: var(--ant-color-text-secondary, #777);
   margin: 8px 0 20px;

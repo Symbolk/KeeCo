@@ -1,4 +1,5 @@
-import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { Select as AntSelect, Button as TextButton, OutlineButton } from '@keeco/components/basic';
 import { ListTree, Replace, Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { DocxBlock } from '../api/office';
@@ -66,7 +67,10 @@ export function OfficeWordTools({
   };
   return (
     <>
-      <div className="office-edit-toolbar office-word-navigation" aria-label="文档导航与页面布局">
+      <div
+        className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
+        aria-label="文档导航与页面布局"
+      >
         <TextButton
           autoInsertSpace={false}
           htmlType="button"
@@ -147,13 +151,6 @@ export function OfficeWordTools({
             ]}
           />
         </span>
-        <small>
-          {blocks.reduce(
-            (count, block) => count + [...textOf(block)].filter((char) => !/\s/u.test(char)).length,
-            0
-          )}{' '}
-          字
-        </small>
       </div>
       <div className="office-word-workspace">
         {panel === 'outline' ? (
@@ -173,32 +170,26 @@ export function OfficeWordTools({
                   : /^(Title|Heading[1-6])$/i.test(block.style ?? '')
               )
               .map((block) => (
-                <TextButton
+                <OutlineButton
                   autoInsertSpace={false}
                   htmlType="button"
                   key={block.blockId}
                   aria-current={activeBlock === block.blockId ? 'location' : undefined}
-                  style={{
-                    paddingInlineStart:
-                      12 +
-                      Math.min(
-                        6,
-                        block.outlineLevel ??
-                          Math.max(0, Number(block.style?.match(/Heading([1-6])/i)?.[1] ?? 1) - 1)
-                      ) *
-                        12
-                  }}
+                  depth={
+                    block.outlineLevel ??
+                    Math.max(0, Number(block.style?.match(/Heading([1-6])/i)?.[1] ?? 1) - 1)
+                  }
                   onClick={() => onFocusBlock(block.blockId)}
                   type="text"
                 >
                   {textOf(block) || '空标题'}
-                </TextButton>
+                </OutlineButton>
               ))}
           </nav>
         ) : null}
         {panel === 'find' ? (
           <div className="office-word-find" role="search" aria-label="查找替换文档文字">
-            <input
+            <TextInput
               aria-label="查找内容"
               placeholder="查找文档文字"
               value={query}
@@ -207,7 +198,7 @@ export function OfficeWordTools({
                 setNotice('');
               }}
             />
-            <input
+            <TextInput
               aria-label="替换内容"
               placeholder="替换为"
               value={replacement}

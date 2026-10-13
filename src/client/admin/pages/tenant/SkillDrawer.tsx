@@ -5,7 +5,9 @@ import {
   Drawer,
   Input,
   Modal,
+  QueryState,
   Space,
+  StatusTag,
   Typography
 } from '@keeco/components/basic';
 import { useState } from 'react';
@@ -19,13 +21,7 @@ import {
   useTenantSkills
 } from '@keeco/shared/hooks';
 import { tenantSkillsApi, type SkillAssetEntryView, type TenantSkillView } from '@keeco/shared/api';
-import {
-  QueryState,
-  StatusTag,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth
-} from '@keeco/components/basic';
-import { DataTable } from '../../components/DataTable';
+import { DataTable } from '@keeco/components';
 import SkillRevisionEditorModal from './SkillRevisionEditorModal';
 import { skillRevisionStatus } from './SkillsPage';
 
@@ -57,8 +53,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
   const [assetPreview, setAssetPreview] = useState<{ path: string; body: string } | null>(null);
   const [assetLoading, setAssetLoading] = useState(false);
   const revokeRevision = useRevokeTenantSkillRevision();
-  const drawerWidth = useResponsiveDrawerWidth('46vw');
-  const assetPreviewWidth = useResponsiveModalWidth('56vw');
+
   const revisionQuery = useTenantSkillRevision(skill?.latestRevisionId);
   const revision = revisionQuery.data;
   const manifest = revision?.manifest;
@@ -106,7 +101,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
     <Drawer
       open={Boolean(skill)}
       onClose={onClose}
-      size={drawerWidth}
+      overlaySize="standard"
       title={skill ? `${skill.name} · 技能` : '技能'}
       destroyOnHidden
     >
@@ -251,7 +246,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
       <Modal
         title={assetPreview ? `资产正文 · ${assetPreview.path}` : '资产正文'}
         open={Boolean(assetPreview)}
-        width={assetPreviewWidth}
+        overlaySize="standard"
         footer={null}
         onCancel={() => setAssetPreview(null)}
       >

@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
@@ -221,15 +222,14 @@ export function SandboxInstallationConfigurationPanel({
       )}
 
       <Space>
-        <Button
-          type="primary"
+        <SaveButton
           icon={<Save size={14} />}
           disabled={disabled || !dirty || configuration.schema.length === 0}
           loading={update.isPending}
           onClick={() => void save()}
         >
           保存配置
-        </Button>
+        </SaveButton>
         {dirty ? <Text type="warning">未保存</Text> : <Text type="secondary">已保存</Text>}
       </Space>
     </Space>

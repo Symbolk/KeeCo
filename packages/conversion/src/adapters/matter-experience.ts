@@ -1,4 +1,4 @@
-import type { MatterEvent, MatterService } from '@keeco/matter';
+import type { MatterEvent, MatterHistoryReader } from '@keeco/legacy-history';
 import type { ConversionExperienceResolver } from '../ports.js';
 import { isValidExperience, sealExperience } from '../experience.js';
 import { ConversionError, type ExperienceSnapshot } from '../types.js';
@@ -12,7 +12,7 @@ import { ConversionError, type ExperienceSnapshot } from '../types.js';
  * digest is the same contract the jsonb CHECK and the job row pin.
  *
  * Honest gaps (documented in P21e.md): goal bindings do not exist in
- * `@keeco/matter` yet (legacy batch 6/7c deferred), so `goals` seals as
+ * `@keeco/legacy-history` yet (legacy batch 6/7c deferred), so `goals` seals as
  * []; a matter without a `matter.completed` acceptance event rejects with
  * conversion_experience_not_accepted instead of fabricating one.
  */
@@ -67,13 +67,13 @@ function latestAcceptance(events: MatterEvent[]): {
 }
 
 export function createMatterExperienceResolver(
-  matter: MatterService
+  matter: MatterHistoryReader
 ): ConversionExperienceResolver {
   return {
     async resolve(tenantId, userId, matterId): Promise<ExperienceSnapshot> {
       const actor = { tenantId, userId };
-      let row: Awaited<ReturnType<MatterService['get']>>;
-      let memoryView: Awaited<ReturnType<MatterService['memory']>>;
+      let row: Awaited<ReturnType<MatterHistoryReader['get']>>;
+      let memoryView: Awaited<ReturnType<MatterHistoryReader['memory']>>;
       let events: MatterEvent[];
       try {
         row = await matter.get(actor, matterId);

@@ -6,21 +6,7 @@
   justify-content: center;
   gap: 6px;
   min-height: 36px;
-  padding: 6px 13px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
   white-space: nowrap;
-  cursor: pointer;
-  border-radius: 6px;
-}
-.agent-approval-card footer button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.agent-approval-card footer button:focus-visible {
-  outline: 2px solid var(--coll-accent, var(--app-primary));
-  outline-offset: 2px;
 }
 @media (max-width: 600px) {
   .agent-approval-card footer button {

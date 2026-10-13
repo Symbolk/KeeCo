@@ -21,6 +21,9 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
+  { id: 'keeco-evaluation', name: '@keeco/evaluation' },
+  { id: 'keeco-bench-skillsbench', name: '@keeco/bench-skillsbench' },
   { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
   { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
   { id: 'keeco-agent-creator', name: '@keeco/agent-creator' },
@@ -30,6 +33,8 @@ export const apiProfile = [
   { id: 'keeco-agent-optimizer', name: '@keeco/agent-optimizer' },
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-genui', name: '@keeco/genui' },
+  { id: 'keeco-h2h', name: '@keeco/h2h' },
+  { id: 'keeco-intent-router', name: '@keeco/intent-router' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
   { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
@@ -71,6 +76,9 @@ export const workerCapabilityProfile = [
   platformProfile[1],
   ...apiProfile.filter((entry) =>
     [
+      'keeco-benchmark-registry',
+      'keeco-evaluation',
+      'keeco-bench-skillsbench',
       'keeco-creator-registry',
       'keeco-skill-creator',
       'keeco-agent-creator',

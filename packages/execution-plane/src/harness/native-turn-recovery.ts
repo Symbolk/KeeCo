@@ -221,10 +221,10 @@ export async function finishRecoveredTurn(
   signal.throwIfAborted();
   if (agent.inbox.nextStep.length) return;
   const completionReason =
-    reason ?? recoveredTurnEndReason(agent.session.snapshotEvents(), position.turn);
+    reason ?? recoveredTurnEndReason(agent.session.workingEvents(), position.turn);
   if (
     !agent.session
-      .snapshotEvents()
+      .workingEvents()
       .some(
         (event) =>
           event.type === 'step/end' &&

@@ -1,5 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/admin/shells/AdminShellFoundation.css';
-
 body {
   background: var(--admin-color-bg-layout, #f7f4fb);
 }
@@ -423,13 +421,16 @@ body {
   width: 250px;
 }
 
-.panel,
-.metric-card {
-  overflow: hidden;
+.panel {
   background: transparent;
   box-shadow: none;
   border: 0;
   border-radius: 0;
+}
+
+.panel,
+.metric-card {
+  overflow: hidden;
 }
 
 .admin-brand-logo {

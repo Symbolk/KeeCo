@@ -1,25 +1,8 @@
 /* Component-owned appearance for the app/pages/knowledge/KnowledgeSourcePicker.css host. Page CSS contains layout only. */
 
-.knowledge-source-picker .ant-select {
-  width: 100%;
-}
-
-.knowledge-source-references .ant-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-}
-
 .knowledge-source-references button {
   overflow: hidden;
   max-width: 220px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
 }

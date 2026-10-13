@@ -44,6 +44,26 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('uses the approval request identity while retaining the tool ledger identity', () => {
+    const native = item('native-call:run:tool:runtime-call', {
+      tool: 'files.write',
+      runId: 'run',
+      callId: 'tool:runtime-call',
+      status: 'intended',
+      approval: {
+        callId: 'runtime-call',
+        status: 'pending',
+        requestDigest: digest,
+        mode: 'always_ask'
+      },
+      detail: JSON.stringify({ parameters: JSON.stringify({ path: 'notes.md' }) })
+    });
+    expect(describeApproval(native, [])).toMatchObject({
+      callId: 'runtime-call',
+      requestDigest: digest
+    });
+    expect((native.payload as Record<string, unknown>).callId).toBe('tool:runtime-call');
+  });
   it('describes saving a new research report without exposing internal parameters', () => {
     const request = describeApproval(
       item('report', {

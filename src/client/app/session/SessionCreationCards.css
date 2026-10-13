@@ -81,14 +81,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 62px;
-  padding: 10px 4px;
-  border-radius: 6px;
-  list-style: none;
-  cursor: pointer;
-}
-.sess-creation-details > summary::-webkit-details-marker {
-  display: none;
 }
 .sess-creation-resource:has(.sess-creation-use) summary {
   margin-right: 116px;
@@ -210,10 +202,6 @@
   position: absolute;
   top: 14px;
   right: 0;
-  color: var(--sess-accent);
-}
-.sess-creation-actions .sess-creation-primary {
-  color: var(--sess-accent);
 }
 .sess-creation-error,
 .sess-creation-test-heading span[data-passed='false'],

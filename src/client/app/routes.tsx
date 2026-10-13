@@ -65,7 +65,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MattersPage = lazy(() => import('./pages/MattersPage'));
-const MatterPage = lazy(() => import('./pages/MatterPage'));
+const MatterPage = lazy(() => import('./pages/MatterHistoryPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 

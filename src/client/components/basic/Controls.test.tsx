@@ -4,21 +4,38 @@ import { Button, CopyButton, IconButton, SaveButton } from './Controls';
 import { copyTextToClipboard } from './copyText';
 
 vi.mock('./copyText', () => ({ copyTextToClipboard: vi.fn() }));
-it('defaults secondary actions to text and preserves theme primary actions', () => {
+it('keeps ordinary and theme-colored actions borderless with no filled background', () => {
   render(
     <>
       <Button>返回</Button>
+      <Button type="default">取消编辑</Button>
+      <Button type="dashed">添加条目</Button>
       <SaveButton />
-      <SaveButton primary={false}>保存草稿</SaveButton>
+      <SaveButton {...({ variant: 'solid' } as Record<string, unknown>)}>保存组合</SaveButton>
+      <SaveButton>保存草稿</SaveButton>
+      <Button type="primary">提交</Button>
+      <Button type="primary" danger>
+        危险操作
+      </Button>
       <IconButton label="复制链接" icon={<span />} />
     </>
   );
   expect(screen.getByRole('button', { name: '返回' }).classList.contains('ant-btn-text')).toBe(
     true
   );
-  expect(screen.getByRole('button', { name: '保存' }).classList.contains('ant-btn-primary')).toBe(
-    true
-  );
+  for (const name of ['取消编辑', '添加条目'])
+    expect(screen.getByRole('button', { name }).classList.contains('ant-btn-variant-text')).toBe(
+      true
+    );
+  for (const name of ['保存', '保存组合', '保存草稿', '提交']) {
+    const button = screen.getByRole('button', { name });
+    expect(button.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(button.classList.contains('ant-btn-variant-text')).toBe(true);
+    expect(button.classList.contains('ant-btn-primary')).toBe(false);
+  }
+  expect(
+    screen.getByRole('button', { name: '危险操作' }).classList.contains('ant-btn-color-dangerous')
+  ).toBe(true);
   expect(screen.getByRole('button', { name: '保存草稿' }).classList.contains('ant-btn-text')).toBe(
     true
   );
@@ -35,4 +52,21 @@ it('reports copy success only after the clipboard succeeds', async () => {
   fireEvent.click(screen.getByRole('button', { name: '复制' }));
   await screen.findByRole('button', { name: '已复制' });
   expect(onCopied).toHaveBeenCalledOnce();
+});
+
+it('does not claim a new value was copied when an earlier copy finishes', async () => {
+  let finish!: (copied: boolean) => void;
+  vi.mocked(copyTextToClipboard).mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      })
+  );
+  const onCopied = vi.fn();
+  const view = render(<CopyButton value="old value" onCopied={onCopied} />);
+  fireEvent.click(screen.getByRole('button', { name: '复制' }));
+  view.rerender(<CopyButton value="new value" onCopied={onCopied} />);
+  finish(true);
+  await waitFor(() => expect(onCopied).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('button', { name: '已复制' })).toBeNull();
 });

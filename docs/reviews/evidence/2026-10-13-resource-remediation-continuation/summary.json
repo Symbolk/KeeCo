@@ -1,0 +1,39 @@
+{
+  "timestamp": "2026-10-13T01:39:02.826Z",
+  "scope": "resource-remediation-continuation",
+  "testFiles": 32,
+  "assertions": {
+    "passed": 249,
+    "failed": 0,
+    "pending": 0,
+    "skipped": 2
+  },
+  "backendBuild": "passed",
+  "dockerImageBuild": "passed",
+  "selectedTypecheck": "passed",
+  "selectedLint": "passed",
+  "imageAcceptance": {
+    "supervised": true,
+    "modelRequests": 5,
+    "realModel": false,
+    "dedicatedPostgresContainer": true,
+    "dedicatedSandboxServer": true,
+    "passed": true
+  },
+  "kernelLimits": {
+    "sandbox": true,
+    "persistentBytes": true,
+    "persistentInodes": true
+  },
+  "cleanup": {
+    "remoteTestSchemaCount": 0,
+    "checkpointTestSchemaCount": 0,
+    "temporaryApiDatabaseSandboxAndPrivateConfigRemoved": true
+  },
+  "remainingBoundaries": [
+    "Plugin host process is shared by trusted plugins, not one process per plugin",
+    "Custom message projection functions use bounded full replay",
+    "Persistent quotas are per volume, not per project",
+    "SQLite runtime sessions and storage profile are implemented, not the full lite application or mobile backend"
+  ]
+}

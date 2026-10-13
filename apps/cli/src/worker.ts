@@ -1,5 +1,6 @@
+import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
-import { GenuiSurfaces, createGenuiActionHandlers } from '@keeco/genui';
+import { createGenuiActionHandlers } from '@keeco/genui';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
 import { Context, type Fiber } from '@keeco/cordis';
@@ -11,6 +12,7 @@ import { createPool } from '@keeco/storage';
 import { composeExecutionWorker, runExecutionWorker } from '@keeco/execution-plane';
 import {
   AgentRunOrchestrator,
+  createPgRunToolApprovalPolicy,
   DocumentHostAttachments,
   HarnessBootstrap,
   QueuedRunClaimError,
@@ -38,7 +40,23 @@ import {
   PgRunStore,
   type RunSessionContext
 } from '@keeco/agent-runtime';
-import { PgSessionAdmission, PgSessionStore, SessionDelegation, SessionDelegationPump, SessionFork, SessionGoalContinuation, SessionDelivery, createArtifactExportChannel, SessionResources, PgSessionResourceStore, createSessionCallProvenance, reconcileSessionDocumentVersions, SessionService, SessionTitles, firstInputTextOf } from '@keeco/session';
+import {
+  PgSessionAdmission,
+  PgSessionStore,
+  SessionDelegation,
+  SessionDelegationPump,
+  SessionFork,
+  SessionGoalContinuation,
+  SessionDelivery,
+  createArtifactExportChannel,
+  SessionResources,
+  PgSessionResourceStore,
+  createSessionCallProvenance,
+  reconcileSessionDocumentVersions,
+  SessionService,
+  SessionTitles,
+  firstInputTextOf
+} from '@keeco/session';
 import { catalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
@@ -385,9 +403,15 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   const workerRunOrchestrator =
     lifecycleSurface && workerRunLedger
       ? new AgentRunOrchestrator({
+          executionSlots: executionCapacity(
+            config.runtime.authority,
+            config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
+          ),
           bootstrap: harness,
           ledger: workerRunLedger,
-          ...(workerToolApprovals ? { approvals: { port: workerToolApprovals } } : {})
+          ...(workerToolApprovals ? {
+            approvals: { port: workerToolApprovals, policy: createPgRunToolApprovalPolicy(bootstrapPool!) }
+          } : {})
         })
       : null;
   /**
@@ -599,6 +623,10 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             ),
             calls,
             nativeCalls: await workerRunLedger!.loadCorrelations(runId),
+            approvalMode: run.input.approvalMode ?? 'on_demand',
+            ...(workerToolApprovals
+              ? { nativeApprovals: await workerToolApprovals.listApprovals(runId) }
+              : {}),
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
@@ -993,6 +1021,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     } catch (error) {
       // F02.1 typed refusals: the atomic claim already decided ownership
       // durably — entries branch on the reason, never on message text.
+      if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
       if (error instanceof QueuedRunClaimError) {
         if (error.detail.reason === 'writer-conflict') {
           // A live fence holds the session: another bridge holder owns the
@@ -1163,7 +1192,9 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             tls: config.redis.tls,
             connectTimeoutMs: config.redis.connectTimeoutMs
           })),
-          createRateLimiter(rateRedis, new RedisNamespace(config.redis.keyPrefix)))
+          Object.assign(createRateLimiter(rateRedis, new RedisNamespace(config.redis.keyPrefix)), {
+            scheduler: createPgRateWindows(bootstrapPool).scheduler!, reservations: createPgRateWindows(bootstrapPool).reservations!
+          }))
         : createPgRateWindows(bootstrapPool);
       const capabilityRegistrations = buildWorkerCapabilityRegistrations(
         {

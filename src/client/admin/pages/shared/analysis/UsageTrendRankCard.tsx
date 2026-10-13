@@ -79,7 +79,7 @@ export function UsageTrendRankCard({
       className="analysis-sales-card"
       loading={loading}
       variant="borderless"
-      styles={{ body: { padding: loading ? 24 : 0 } }}
+      bodySpacing={loading ? 'standard' : 'none'}
     >
       <Tabs
         key={i18n.language}

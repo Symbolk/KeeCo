@@ -3,6 +3,7 @@ import path from 'node:path';
 import { App, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { overlayWidth } from '@keeco/components/basic/Overlays';
 import { LoginDialog } from './LoginDialog';
 
 vi.mock('./LoginPage', () => ({
@@ -33,7 +34,8 @@ describe('LoginDialog', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(dialog.className).toContain('tm-login-dialog');
-    expect(dialog.style.width).toBe('96vw');
+    expect(dialog.style.width).toBe(overlayWidth('compact'));
+    expect(dialog.className).toContain('keeco-overlay-modal');
   });
 
   it('renders the themed dialog login surface', () => {
@@ -56,14 +58,10 @@ describe('LoginDialog', () => {
 
   it('caps form width and lets short viewports scroll inside the current modal container', () => {
     const css = readStyles(path.join(__dirname, 'LoginPage.css'));
-    const dialogStyles = css.slice(css.indexOf('.tm-login-dialog.ant-modal'));
-
-    expect(dialogStyles).toMatch(/max-width:\s*min\(30rem,\s*calc\(100vw - 2rem\)\)/);
-    expect(dialogStyles).toMatch(
-      /\.tm-login-dialog \.ant-modal-container\s*\{[^}]*max-height:\s*calc\(100dvh - 2rem\)/s
-    );
-    expect(dialogStyles).toMatch(/\.tm-login-dialog \.ant-modal-body\s*\{[^}]*overflow-y:\s*auto/s);
-    expect(dialogStyles).not.toContain('.ant-modal-content');
+    const overlay = readStyles(path.join(__dirname, '../../components/basic/Overlays.css'));
+    expect(overlay).toMatch(/max-height:\s*calc\(100dvh/);
+    expect(overlay).toMatch(/\.ant-modal-body[^}]*overflow:\s*auto/s);
+    expect(css).not.toMatch(/max-width:\s*min\(30rem/);
   });
 
   it('binds dialog accents to the live console theme tokens', () => {

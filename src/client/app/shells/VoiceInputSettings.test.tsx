@@ -73,11 +73,11 @@ describe('VoiceInputSettings', () => {
     await openSettings();
     fireEvent.click(screen.getByRole('radio', { name: '浏览器识别' }));
     await screen.findByRole('alert');
-    expect(screen.getByRole('radio', { name: '流式识别' }).getAttribute('aria-checked')).toBe(
-      'true'
+    expect((screen.getByRole('radio', { name: '流式识别' }) as HTMLInputElement).checked).toBe(
+      true
     );
-    expect(screen.getByRole('radio', { name: '浏览器识别' }).getAttribute('aria-checked')).toBe(
-      'false'
+    expect((screen.getByRole('radio', { name: '浏览器识别' }) as HTMLInputElement).checked).toBe(
+      false
     );
   });
 

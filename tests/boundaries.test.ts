@@ -182,9 +182,24 @@ describe('boundary guard regressions', () => {
     ]);
   });
 
+  it('blocks retired Matter packages and historical fixture imports from production', async () => {
+    const root = await fixture('retired-matter', {
+      'apps/api/src/matter.ts': 'export * from "@keeco/matter";',
+      'packages/execution-plane/src/old.ts':
+        'export * from "../../../tests/helpers/retired-matter/service.js";',
+      'tests/helpers/retired-matter/service.ts': 'export const historical=true;'
+    });
+    expect(
+      (await runBoundaryCheck(root)).violations
+        .filter((v) => v.rule === 'retired-work-items')
+        .map((v) => v.file)
+        .sort()
+    ).toEqual(['apps/api/src/matter.ts', 'packages/execution-plane/src/old.ts']);
+  });
+
   it('preserves work-item audit reads, purge and immutable historical fixtures', async () => {
     const root = await fixture('historical-work-items', {
-      'packages/collaboration/src/pg.ts':
+      'tests/helpers/retired-collaboration/pg.ts':
         'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
       'packages/identity/src/purge.ts':
         'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',

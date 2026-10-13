@@ -1,5 +1,5 @@
 import { Button, Tag } from '@keeco/components/basic';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';

@@ -414,16 +414,6 @@ em.is-ai {
   justify-content: center;
   width: 28px;
   height: 28px;
-  color: var(--app-muted);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-
-.collaboration-member-more:hover {
-  color: var(--app-heading);
-  background: var(--app-surface-soft);
 }
 
 /* 邀请栏：柔和底、无描边，同 artifact-create-hint。 */
@@ -482,34 +472,6 @@ em.is-ai {
   gap: 6px;
   align-items: center;
   height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
-  cursor: pointer;
-  border: 0;
-  border-radius: 8px;
-}
-
-.collaboration-member-btn.is-primary {
-  color: #fff;
-  background: var(--app-primary);
-}
-
-.collaboration-member-btn.is-primary:hover:not(:disabled) {
-  background: var(--app-primary-hover);
-}
-
-.collaboration-member-btn.is-soft {
-  color: var(--app-heading);
-  background: color-mix(in srgb, var(--app-muted) 10%, var(--app-surface));
-}
-
-.collaboration-member-btn.is-soft:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--app-muted) 16%, var(--app-surface));
-}
-
-.collaboration-member-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 
 /* 加载与空态。 */
@@ -746,17 +708,6 @@ em.is-ai {
 .collaboration-member-item-open {
   flex: none;
   height: 28px;
-  padding: 0 12px;
-  font-size: 13px;
-  color: var(--app-heading);
-  cursor: pointer;
-  background: color-mix(in srgb, var(--app-muted) 10%, var(--app-surface));
-  border: 0;
-  border-radius: 8px;
-}
-
-.collaboration-member-item-open:hover {
-  background: color-mix(in srgb, var(--app-muted) 16%, var(--app-surface));
 }
 
 /* 窄 rail/窄主区下收起次要列（擅长领域、加入时间），拉宽后完整展示。 */

@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { lazy, Suspense, useState } from 'react';
 import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
 import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
@@ -71,13 +72,13 @@ export function PluginDocumentation({
                   current && href ? resolvePluginDocument(current.path, href, files) : undefined;
                 if (target)
                   return (
-                    <button
+                    <ControlButton
                       className="plugin-documentation-link"
-                      type="button"
+                      htmlType="button"
                       onClick={() => setSelected(target.path)}
                     >
                       {children}
-                    </button>
+                    </ControlButton>
                   );
                 if (href && /^(https?:|mailto:)/i.test(href))
                   return (

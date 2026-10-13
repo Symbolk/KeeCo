@@ -1,5 +1,5 @@
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Modal, Popover } from '@keeco/components/basic';
+import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowUp,
@@ -32,7 +32,6 @@ import {
   Play,
   Plus,
   Presentation,
-  Search,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -93,7 +92,6 @@ import {
   insertComposerToken,
   removeComposerToken
 } from './composerTags';
-import { useResponsiveModalWidth } from '../basic/responsiveOverlay';
 import { useSpeechInput } from './useSpeechInput';
 import { useStreamingSpeechInput } from './useStreamingSpeechInput';
 
@@ -448,6 +446,8 @@ export interface AgentInputComposerProps {
   allowSubmitWithModelError?: boolean;
   onModelsReload?: () => void;
   modelId?: string;
+  defaultModelLabel?: string;
+  defaultModelId?: string;
   /** Display a model owned by an enclosing editor without offering per-turn overrides. */
   modelReadOnly?: boolean;
   onModelChange?: (modelId: string) => void;
@@ -496,6 +496,8 @@ export function AgentInputComposer({
   meetingPreparation,
   messageReferences = [],
   modelId = 'auto',
+  defaultModelLabel = '跟随默认模型',
+  defaultModelId,
   modelReadOnly = false,
   models = [],
   modelProviders: suppliedModelProviders = [],
@@ -540,7 +542,6 @@ export function AgentInputComposer({
   thinking = 'standard',
   value
 }: AgentInputComposerProps) {
-  const voiceHelpModalWidth = useResponsiveModalWidth('32vw');
   const enabled = { ...defaultFeatures, ...features };
   const visibleRuntimeMode =
     runtimeModes?.selected?.id !== runtimeModes?.catalog?.defaultId
@@ -750,7 +751,7 @@ export function AgentInputComposer({
     () => [
       {
         value: 'auto',
-        label: '自动选择',
+        label: defaultModelLabel,
         providerName: '系统',
         logoCandidates: [],
         searchText: '自动选择 系统 auto',
@@ -786,7 +787,7 @@ export function AgentInputComposer({
         };
       })
     ],
-    [models]
+    [models, defaultModelLabel]
   );
   const modelProviders = useMemo<AgentInputComposerModelProvider[]>(() => {
     const grouped = new Map<string, AgentInputComposerModelProvider>();
@@ -817,7 +818,8 @@ export function AgentInputComposer({
     );
   }, [modelOptions, suppliedModelProviders]);
   const selectedModelOption = modelOptions.find((option) => option.value === modelId);
-  const personalModelReference = /^personal\/([^/]+)\/(.+)$/.exec(modelId);
+  const effectiveModelId = modelId === 'auto' ? (defaultModelId ?? modelId) : modelId;
+  const personalModelReference = /^personal\/([^/]+)\/(.+)$/.exec(effectiveModelId);
   const personalProviderId = personalModelReference?.[1];
   const restoredProviderRequests = useRef(new Set<string>());
   const personalProviderAvailable = suppliedModelProviders.some(
@@ -827,15 +829,16 @@ export function AgentInputComposer({
     if (
       !personalProviderId ||
       !personalProviderAvailable ||
-      selectedModelOption ||
+      models.some((model) => (model.modelCatalogId || model.modelId) === effectiveModelId) ||
       !onModelProviderSelect ||
-      restoredProviderRequests.current.has(modelId)
+      restoredProviderRequests.current.has(effectiveModelId)
     )
       return;
-    restoredProviderRequests.current.add(modelId);
+    restoredProviderRequests.current.add(effectiveModelId);
     onModelProviderSelect(personalProviderId);
   }, [
-    modelId,
+    effectiveModelId,
+    models,
     personalProviderId,
     personalProviderAvailable,
     selectedModelOption,
@@ -845,7 +848,7 @@ export function AgentInputComposer({
     selectedModelOption?.label ??
     (modelId === 'auto' ? '自动选择' : (personalModelReference?.[2] ?? modelId));
   const selectedModelSource = models.find(
-    (model) => (model.modelCatalogId || model.modelId) === modelId
+    (model) => (model.modelCatalogId || model.modelId) === effectiveModelId
   );
   const parameterProfile = resolveModelParameterProfile(
     selectedModelSource?.protocolCapabilities,
@@ -1552,29 +1555,29 @@ export function AgentInputComposer({
                           role="menu"
                           aria-label="选择发送方式"
                         >
-                          <button
-                            type="button"
+                          <Button
+                            htmlType="button"
                             role="menuitem"
                             disabled={draftActionsDisabled || Boolean(execution?.append?.disabled)}
                             onClick={() => void dispatchComposerDraft(item.id, 'steer')}
                           >
                             <CornerDownRight size={14} aria-hidden />
                             <span>立即发出</span>
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
+                            htmlType="button"
                             role="menuitem"
                             disabled={draftActionsDisabled || Boolean(execution?.append?.disabled)}
                             onClick={() => void dispatchComposerDraft(item.id, 'queue')}
                           >
                             <ListPlus size={14} aria-hidden />
                             <span>排队</span>
-                          </button>
+                          </Button>
                         </div>
                       }
                     >
-                      <button
-                        type="button"
+                      <Button
+                        htmlType="button"
                         aria-label="选择发送方式"
                         title="选择立即发出或排队"
                         disabled={draftActionsDisabled || Boolean(execution?.append?.disabled)}
@@ -1584,26 +1587,26 @@ export function AgentInputComposer({
                         ) : (
                           <ChevronsUpDown size={14} aria-hidden />
                         )}
-                      </button>
+                      </Button>
                     </Popover>
-                    <button
-                      type="button"
+                    <Button
+                      htmlType="button"
                       aria-label="编辑候选消息"
                       title="回到输入框继续编辑"
                       disabled={draftActionsDisabled}
                       onClick={() => editComposerDraft(item.id)}
                     >
                       <Pencil size={14} aria-hidden />
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <ConfirmActionButton
                       aria-label="删除候选消息"
                       title="从候选队列删除"
                       disabled={dispatching}
-                      onClick={() => removeComposerDraft(item.id)}
-                    >
-                      <Trash2 size={14} aria-hidden />
-                    </button>
+                      confirmTitle="删除这条候选消息？"
+                      confirmContent="删除后无法恢复，此操作不会中断正在运行的任务。"
+                      onConfirm={() => removeComposerDraft(item.id)}
+                      icon={<Trash2 size={14} aria-hidden />}
+                    />
                   </div>
                 </li>
               );
@@ -2210,7 +2213,7 @@ export function AgentInputComposer({
                             </span>
                             <span className="agent-home-permission-option-copy">
                               <b>请求批准</b>
-                              <small>编辑外部文件和使用互联网时始终询问</small>
+                              <small>会话内部操作之外的工具调用均先询问</small>
                             </span>
                             {permission === 'always_ask' ? <Check size={17} aria-hidden /> : null}
                           </button>
@@ -2228,7 +2231,7 @@ export function AgentInputComposer({
                             </span>
                             <span className="agent-home-permission-option-copy">
                               <b>帮我批准</b>
-                              <small>仅对检测到的风险操作请求批准</small>
+                              <small>修改已有数据或产生外部影响时询问</small>
                             </span>
                             {permission === 'on_demand' ? <Check size={17} aria-hidden /> : null}
                           </button>
@@ -2244,7 +2247,7 @@ export function AgentInputComposer({
                             </span>
                             <span className="agent-home-permission-option-copy">
                               <b>完全访问权限</b>
-                              <small>可不受限制地访问互联网和您电脑上的任何文件</small>
+                              <small>免除工具调用的批准询问，仍受资源权限和沙箱限制</small>
                             </span>
                             {permission === 'full_access' ? <Check size={17} aria-hidden /> : null}
                           </button>
@@ -2421,7 +2424,7 @@ export function AgentInputComposer({
                                         type="button"
                                         className="agent-home-model-provider-option"
                                         role="menuitemradio"
-                                        aria-label="自动选择，供应商：系统"
+                                        aria-label={`${defaultModelLabel}，供应商：系统`}
                                         aria-checked={modelId === 'auto'}
                                         onClick={() => {
                                           onModelChange('auto');
@@ -2431,8 +2434,8 @@ export function AgentInputComposer({
                                       >
                                         <ModelBrandMark label="系统" logoCandidates={[]} system />
                                         <span className="agent-home-model-option-copy">
-                                          <b>自动选择</b>
-                                          <small>由系统匹配模型</small>
+                                          <b>跟随默认模型</b>
+                                          <small>{defaultModelLabel}</small>
                                         </span>
                                         {modelId === 'auto' ? (
                                           <Check size={16} aria-hidden />
@@ -2481,8 +2484,7 @@ export function AgentInputComposer({
                                       ) : null}
                                     </nav>
                                     <div className="agent-home-model-cascade-models">
-                                      <label className="agent-home-model-search">
-                                        <Search size={15} aria-hidden />
+                                      <div className="agent-home-model-search">
                                         <UnifiedSearchInput
                                           type="search"
                                           aria-label="搜索模型"
@@ -2491,7 +2493,7 @@ export function AgentInputComposer({
                                           onChange={(value) => setModelSearch(value)}
                                           onKeyDown={(event) => event.stopPropagation()}
                                         />
-                                      </label>
+                                      </div>
                                       <div
                                         className="agent-home-model-choice-list"
                                         role="group"
@@ -2885,7 +2887,7 @@ export function AgentInputComposer({
             {enabled.files && onFilesSelected ? (
               <input
                 ref={fileInputRef}
-                className="agent-home-file-input"
+                hidden
                 type="file"
                 multiple
                 accept={AGENT_COMPOSER_FILE_ACCEPT}
@@ -2909,7 +2911,7 @@ export function AgentInputComposer({
       <Modal
         open={voiceHelpOpen}
         title="语音输入不可用"
-        width={voiceHelpModalWidth}
+        overlaySize="compact"
         okText="知道了"
         cancelButtonProps={{ style: { display: 'none' } }}
         onOk={() => setVoiceHelpOpen(false)}
@@ -2936,7 +2938,7 @@ export function AgentInputComposer({
       <Modal
         open={voiceErrorOpen}
         title="语音输入失败"
-        width={voiceHelpModalWidth}
+        overlaySize="compact"
         okText="知道了"
         cancelButtonProps={{ style: { display: 'none' } }}
         onOk={() => {
@@ -3464,7 +3466,7 @@ function ComposerAttachmentList({
   onAttachmentRemove?: (localId: string) => void;
 }) {
   const [previewing, setPreviewing] = useState<AgentInputComposerAttachment | null>(null);
-  const previewModalWidth = useResponsiveModalWidth('72vw');
+
   const previewImage =
     previewing?.previewUrl && isImageComposerAttachment(previewing.name, previewing.mediaType)
       ? previewing.previewUrl
@@ -3546,7 +3548,7 @@ function ComposerAttachmentList({
         title={previewing?.name}
         footer={null}
         centered
-        width={previewModalWidth}
+        overlaySize="wide"
         className="agent-home-attachment-lightbox"
         onCancel={() => setPreviewing(null)}
       >

@@ -7,8 +7,8 @@ import {
   Drawer,
   Empty,
   Form,
-  Select,
   Popconfirm,
+  Select,
   Space,
   Spin,
   Tag,
@@ -36,13 +36,12 @@ import {
 } from '@keeco/shared/hooks';
 import {
   CommunityProductCard,
-  PluginProductDetail,
   installedPackageToDisplay,
-  remoteDeploymentToDisplay,
   PluginConfigurationForm,
-  PluginStatus
+  PluginProductDetail,
+  PluginStatus,
+  remoteDeploymentToDisplay
 } from '@keeco/shared/pluginMarket';
-import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -60,7 +59,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
   const [installOpen, setInstallOpen] = useState(false);
   const [selectedInstallation, setSelectedInstallation] = useState('');
   const [selectedRemote, setSelectedRemote] = useState('');
-  const detailWidth = useResponsiveDrawerWidth('72vw');
+
   const packages = useInstalledPluginPackages(tenantId);
   const installable = useQuery({
     queryKey: ['installable-plugins', tenantId],
@@ -164,7 +163,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
         open={installOpen}
         onClose={() => setInstallOpen(false)}
         title="添加插件"
-        width={detailWidth}
+        overlaySize="wide"
       >
         <section className="plugin-install-card" aria-label="添加插件">
           {!tenantId ? (
@@ -245,7 +244,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
               <Drawer
                 open={selectedRemote === item.operationHandle}
                 onClose={() => setSelectedRemote('')}
-                width={detailWidth}
+                overlaySize="wide"
                 title="插件详情"
                 destroyOnHidden
               >
@@ -268,15 +267,15 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
                     </Button>
                     <Popconfirm
                       title="只撤销本地绑定，不会关闭对方服务"
-                      onConfirm={() => {
-                        void pluginMarketApi.uninstallRemote(item.operationHandle).then(
-                          () => {
-                            message.success('本地远程绑定已撤销。');
-                            void remotes.refetch();
-                          },
-                          (error: unknown) =>
-                            message.error(error instanceof Error ? error.message : '卸载失败')
-                        );
+                      onConfirm={async () => {
+                        try {
+                          await pluginMarketApi.uninstallRemote(item.operationHandle);
+                          message.success('本地远程绑定已撤销。');
+                          await remotes.refetch();
+                        } catch (error) {
+                          message.error(error instanceof Error ? error.message : '卸载失败');
+                          throw error;
+                        }
                       }}
                     >
                       <Button size="small" danger>
@@ -305,7 +304,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
                 <Drawer
                   open={selectedInstallation === plugin.installationHandle}
                   onClose={() => setSelectedInstallation('')}
-                  width={detailWidth}
+                  overlaySize="wide"
                   title="插件详情"
                   destroyOnHidden
                 >
@@ -377,7 +376,7 @@ function InstalledPluginCard({
   onRetire
 }: InstalledPluginCardProps) {
   const [configuringPluginKey, setConfiguringPluginKey] = useState('');
-  const configurationDrawerWidth = useResponsiveDrawerWidth('56vw');
+
   const active = plugin.activation.status === 'active';
   const unavailable = plugin.activation.status === 'unavailable';
   const hasActiveLease = active || unavailable || plugin.activation.recordedState === 'active';
@@ -485,7 +484,7 @@ function InstalledPluginCard({
       <Drawer
         open={Boolean(configuringPluginKey)}
         title={`${plugin.displayName} · 租户配置`}
-        width={configurationDrawerWidth}
+        overlaySize="standard"
         destroyOnHidden
         onClose={() => setConfiguringPluginKey('')}
       >

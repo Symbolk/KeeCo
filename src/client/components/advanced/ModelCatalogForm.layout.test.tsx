@@ -179,9 +179,9 @@ describe('ModelCatalogForm standard layout', () => {
       )
     ).toBeTruthy();
     expect(
-      document.querySelector('[id="inferencePricing_openai.images.generations_unit"]')
+      document.querySelector('[id$="_inferencePricing_openai.images.generations_unit"]')
     ).toBeTruthy();
-    expect(document.querySelector('[id="inferencePricing_openai.audio.speech_unit"]')).toBeNull();
+    expect(document.querySelector('[id$="_inferencePricing_openai.audio.speech_unit"]')).toBeNull();
     expect(screen.queryByLabelText('标准模型资产')).toBeNull();
   });
 

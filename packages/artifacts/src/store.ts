@@ -6,6 +6,16 @@ import type { ArtifactRecord } from './types.js';
  * what bytes existed outlives the bytes.
  */
 export interface ArtifactMetaStore {
+  storageUsage(owner?: {
+    tenantId: string;
+    createdBy?: string;
+  }): Promise<{ bytes: number; uploads: number }>;
+  /** Serialize publication/deletion across every owner of this metadata store.
+   * The scoped store uses the same connection; no transaction spans byte IO. */
+  coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T>;
+  listInterrupted(before: Date, limit: number): Promise<ArtifactRecord[]>;
+  /** Internal dedupe only; never an authorization to expose another owner's record. */
+  findLiveBlob(digest: string): Promise<string | null>;
   /** Insert; (tenant_id, idempotency_key) unique — conflict returns null. */
   insert(record: ArtifactRecord, idempotencyKey: string | null): Promise<ArtifactRecord | null>;
   get(tenantId: string, id: string): Promise<ArtifactRecord | null>;

@@ -65,6 +65,7 @@
 - DeepSeek Harness 本地工作区已从 `5badb150` 快进到本轮 `origin/master` 的 `d743267388641bc76f17c45ce8b4c231aed1d32c`，不再只是 fetch 后读取远端；更新后工作区干净。
 - 新增上游 Cordis 参考：`/Users/zhpeng/workspace/opensource/cordis`，`main` / `c261dd2c13d65b1994adb1cdc10d7dba61542523`，core `4.0.0-rc.10`。Harness 的 `@deepseek-ai/cordis` 为 `4.0.5-alpha.1`，vendor 基线仍是上游 `4.0.0-rc.7` 加本地补丁。
 - [Harness/Cordis 对比与隔离复现](2026-10-12-deepseek-harness-cordis-review.md)：Harness 在重入清理和动态配置上有增强，上游已修复它仍存在的监听器累积及加载期间配置更新问题；两者都没有把进程内插件变成多线程或完整资源隔离运行时。包含 10 类最小复现、资源限额范围及 KeeCo 建议，未修改 KeeCo 内核。
+- [应用级并发、性能与存储评估](2026-10-12-cordis-harness-application-readiness.md)：补充 JSON/Domain 多 owner 一致性、同步数据库/冷历史、排队反压、日志附件增长及集群部署边界；新增 4 类隔离复现，区分事实、规模风险和待压测项。
 
 ## 使用方式
 

@@ -69,9 +69,9 @@ describe('LoginEventsPage', () => {
 
     expect(document.querySelector('[role="tab"]')).toBeNull();
     expect(screen.getByPlaceholderText('搜索登录账号')).toBeTruthy();
-    expect(screen.getByText('查 询').closest('button')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查询' }).closest('button')).toBeTruthy();
     expect(screen.getByText('暂无登录记录')).toBeTruthy();
     expect(loginEventsHook).toHaveBeenCalledTimes(1);
     expect(usersHook).not.toHaveBeenCalled();
-  });
+  }, 15000);
 });

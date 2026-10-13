@@ -313,6 +313,69 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     }
   });
 
+  app.get('/api/v1/account/login-methods', async (request, reply) => {
+    if (!request.accountPrincipal || !options.accounts)
+      return flatError(
+        reply,
+        401,
+        'account_authentication_required',
+        'Independent account authentication required'
+      );
+    return options.accounts.loginMethods(request.accountPrincipal.authentication);
+  });
+  const credentialOperation =
+    (operation: 'setup' | 'unlink') => async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.accountPrincipal || !options.accounts)
+        return flatError(
+          reply,
+          401,
+          'account_authentication_required',
+          'Independent account authentication required'
+        );
+      const body = request.body as {
+        newPassword?: unknown;
+        currentPassword?: unknown;
+        bindingId?: unknown;
+      } | null;
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).some(
+          (key) =>
+            !(operation === 'setup' ? ['newPassword'] : ['bindingId', 'currentPassword']).includes(
+              key
+            )
+        ) ||
+        (operation === 'setup'
+          ? typeof body.newPassword !== 'string' || body.newPassword.length > 256
+          : typeof body.currentPassword !== 'string' ||
+            body.currentPassword.length > 256 ||
+            !isEntityId(body.bindingId))
+      )
+        return flatError(reply, 400, 'invalid_password', 'Invalid credential request');
+      try {
+        if (operation === 'setup')
+          await options.accounts.setInitialPassword(
+            request.accountPrincipal.authentication,
+            body.newPassword as string
+          );
+        else
+          await options.accounts.unlinkFeishu(
+            request.accountPrincipal.authentication,
+            body.bindingId as string,
+            body.currentPassword as string
+          );
+        return { ok: true };
+      } catch (error) {
+        if (error instanceof AccountIdentityError)
+          return flatError(reply, error.statusCode, error.code, error.message);
+        throw error;
+      }
+    };
+  app.post('/api/v1/account/password/setup', credentialOperation('setup'));
+  app.post('/api/v1/account/login-methods/feishu/unlink', credentialOperation('unlink'));
+
   app.get('/api/public/v1/login-config', async (request): Promise<PublicLoginConfig> =>
     options.publicLoginConfig
       ? options.publicLoginConfig(request)
@@ -356,6 +419,33 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         'Invalid registration request'
       );
     }
+    if (options.accounts) {
+      try {
+        const created = await options.accounts.register({
+          ...parsed.data,
+          ...loginDeviceMetadata(request)
+        });
+        setAccountCookie(reply, created.login);
+        return reply.code(201).send({
+          accountId: created.login.principal.authentication.accountId,
+          tenantId: created.tenantId,
+          activeSurface: 'app',
+          requiresSelection: false,
+          candidates: [
+            {
+              tenantId: created.tenantId,
+              tenantName: created.tenantId,
+              role: 'tenant_admin',
+              surface: 'app'
+            }
+          ]
+        });
+      } catch (error) {
+        if (error instanceof AccountIdentityError)
+          return flatError(reply, error.statusCode, error.code, error.message);
+        throw error;
+      }
+    }
     const result = await identity.registerPersonalAccount({
       email: parsed.data.email,
       password: parsed.data.password,
@@ -378,12 +468,6 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       (Date.parse(result.session.expiresAt) - Date.parse(result.session.createdAt)) / 1000
     );
     setSessionCookie(reply, result.sessionToken, ttlSeconds);
-    const promoted = await options.accounts?.activatePersonal(
-      result.user.id,
-      parsed.data.password,
-      loginDeviceMetadata(request)
-    );
-    if (promoted) setAccountCookie(reply, promoted);
     monitor.record({
       layer: 'L1',
       level: 'info',
@@ -434,6 +518,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         );
         const user = contextId ? await identity.userById(contextId) : null;
         return {
+          accountId: account.principal.authentication.accountId,
           ...(user ? { tenantId: user.tenantId } : {}),
           activeSurface: 'app',
           requiresSelection: !user,
@@ -506,6 +591,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     // single-tenant profile returns exactly one candidate, which the client
     // auto-activates without showing a picker.
     return {
+      accountId:
+        promoted?.principal.authentication.accountId ??
+        (await options.accounts?.accountIdForUser(result.user.id)),
       tenantId: result.user.tenantId,
       activeSurface: 'app' as const,
       requiresSelection: false,
@@ -564,7 +652,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   const meHandler = async (request: FastifyRequest, reply: FastifyReply) => {
     const principal = await requirePrincipal(request, reply);
     if (!principal) return reply;
-    return toMe(principal.user);
+    const accountId =
+      ('accountId' in principal ? principal.accountId : undefined) ??
+      (await options.accounts?.accountIdForUser(principal.user.id));
+    if (options.accounts && !accountId)
+      return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
+    return { ...toMe(principal.user), ...(accountId ? { accountId } : {}) };
   };
   app.get('/api/center/v1/me', meHandler);
   app.get('/api/v1/me', meHandler);

@@ -116,6 +116,18 @@
     },
     {
       "path": "../genui"
+    },
+    {
+      "path": "../h2h"
+    },
+    {
+      "path": "../intent-router"
+    },
+    {
+      "path": "../evaluation"
+    },
+    {
+      "path": "../bench-skillsbench"
     }
   ]
 }

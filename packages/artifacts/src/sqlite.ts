@@ -1,0 +1,188 @@
+import { SqliteDatabase, type SqliteValue } from '@keeco/storage';
+import type { ArtifactMetaStore } from './store.js';
+import type { ArtifactRecord } from './types.js';
+
+const decode = (row: Record<string, SqliteValue> | undefined): ArtifactRecord | null => {
+  if (!row) return null;
+  const record = JSON.parse(String(row['record'])) as ArtifactRecord;
+  return {
+    ...record,
+    createdAt: new Date(record.createdAt),
+    updatedAt: new Date(record.updatedAt),
+    deletedAt: record.deletedAt === null ? null : new Date(record.deletedAt)
+  };
+};
+
+/** Same domain protocol as PG. This adapter borrows the desktop's sole DB owner. */
+export class SqliteArtifactMetaStore implements ArtifactMetaStore {
+  async storageUsage(owner?: { tenantId: string; createdBy?: string }) {
+    const result = await this.database.query(
+      `SELECT
+      COALESCE(sum(CASE WHEN status='available' OR (status IN ('failed','deleted') AND blob_key IS NOT NULL) THEN json_extract(record,'$.sizeBytes') ELSE 0 END),0) AS bytes,
+      sum(CASE WHEN status IN ('uploading','verifying') THEN 1 ELSE 0 END) AS uploads
+      FROM artifacts WHERE (? IS NULL OR tenant_id=?) AND (? IS NULL OR json_extract(record,'$.createdBy')=?)`,
+      [
+        owner?.tenantId ?? null,
+        owner?.tenantId ?? null,
+        owner?.createdBy ?? null,
+        owner?.createdBy ?? null
+      ]
+    );
+    return {
+      bytes: Number(result.rows[0]?.['bytes'] ?? 0),
+      uploads: Number(result.rows[0]?.['uploads'] ?? 0)
+    };
+  }
+  constructor(private readonly database: SqliteDatabase) {}
+  async initialize(): Promise<void> {
+    await this.database.migrate('artifacts', 1, [
+      {
+        sql: `CREATE TABLE IF NOT EXISTS artifacts (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
+        status TEXT NOT NULL CHECK(status IN ('uploading','verifying','available','failed','deleted')),
+        digest TEXT, blob_key TEXT, updated_at INTEGER NOT NULL, record TEXT NOT NULL CHECK(json_valid(record)),
+        UNIQUE(tenant_id,idempotency_key))`
+      },
+      { sql: 'CREATE INDEX IF NOT EXISTS artifacts_digest_live ON artifacts(digest,status)' },
+      { sql: 'CREATE INDEX IF NOT EXISTS artifacts_blob_live ON artifacts(blob_key,status)' },
+      { sql: 'CREATE INDEX IF NOT EXISTS artifacts_interrupted ON artifacts(status,updated_at)' }
+    ]);
+  }
+  coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
+    return this.database.coordinate(`artifact:${key}`, () => work(this));
+  }
+  async insert(
+    record: ArtifactRecord,
+    idempotencyKey: string | null
+  ): Promise<ArtifactRecord | null> {
+    const result = await this.database.query(
+      `INSERT INTO artifacts
+      (id,tenant_id,idempotency_key,status,digest,blob_key,updated_at,record) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING record`,
+      [
+        record.id,
+        record.tenantId,
+        idempotencyKey,
+        record.status,
+        record.digest,
+        record.blobKey,
+        record.updatedAt.getTime(),
+        JSON.stringify(record)
+      ]
+    );
+    return decode(result.rows[0]);
+  }
+  async get(tenantId: string, id: string) {
+    return decode(
+      (
+        await this.database.query('SELECT record FROM artifacts WHERE tenant_id=? AND id=?', [
+          tenantId,
+          id
+        ])
+      ).rows[0]
+    );
+  }
+  async findById(id: string) {
+    return decode(
+      (await this.database.query('SELECT record FROM artifacts WHERE id=?', [id])).rows[0]
+    );
+  }
+  async findByIdempotencyKey(tenantId: string, key: string) {
+    return decode(
+      (
+        await this.database.query(
+          'SELECT record FROM artifacts WHERE tenant_id=? AND idempotency_key=?',
+          [tenantId, key]
+        )
+      ).rows[0]
+    );
+  }
+  async findLiveByDigest(tenantId: string, digest: string) {
+    return decode(
+      (
+        await this.database.query(
+          "SELECT record FROM artifacts WHERE tenant_id=? AND digest=? AND status='available' ORDER BY id LIMIT 1",
+          [tenantId, digest]
+        )
+      ).rows[0]
+    );
+  }
+  async findLiveBlob(digest: string): Promise<string | null> {
+    return (
+      ((
+        await this.database.query(
+          "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
+          [digest]
+        )
+      ).rows[0]?.['blob_key'] as string | undefined) ?? null
+    );
+  }
+  async list(tenantId: string, options: { limit: number; status?: string }) {
+    return (
+      await this.database.query(
+        'SELECT record FROM artifacts WHERE tenant_id=? AND (? IS NULL OR status=?) ORDER BY id LIMIT ?',
+        [tenantId, options.status ?? null, options.status ?? null, options.limit]
+      )
+    ).rows.map((row) => decode(row)!);
+  }
+  async updateStatus(
+    tenantId: string,
+    id: string,
+    patch: Parameters<ArtifactMetaStore['updateStatus']>[2],
+    now: Date
+  ): Promise<boolean> {
+    const json = JSON.stringify({ ...patch, updatedAt: now.toISOString() });
+    const sets = ['status=?', 'updated_at=?', 'record=json_patch(record,?)'];
+    const params: SqliteValue[] = [patch.status, now.getTime(), json];
+    // json_patch deletes explicit null properties; json_set preserves the record shape.
+    sets[2] = `record=json_set(record,${Object.keys(JSON.parse(json))
+      .map(() => '?,json(?)')
+      .join(',')})`;
+    params.pop();
+    for (const [key, value] of Object.entries(JSON.parse(json)))
+      params.push(`$.${key}`, JSON.stringify(value));
+    if (patch.digest !== undefined) {
+      sets.push('digest=?');
+      params.push(patch.digest);
+    }
+    if (patch.blobKey !== undefined) {
+      sets.push('blob_key=?');
+      params.push(patch.blobKey);
+    }
+    params.push(tenantId, id, patch.status);
+    return (
+      (
+        await this.database.query(
+          `UPDATE artifacts SET ${sets.join(',')} WHERE tenant_id=? AND id=? AND (status!='deleted' OR ?='deleted')`,
+          params
+        )
+      ).changes === 1
+    );
+  }
+  async countLiveByBlobKey(blobKey: string) {
+    return Number(
+      (
+        await this.database.query(
+          "SELECT count(*) AS n FROM artifacts WHERE blob_key=? AND status NOT IN ('failed','deleted')",
+          [blobKey]
+        )
+      ).rows[0]?.['n'] ?? 0
+    );
+  }
+  async listCollectable(limit: number) {
+    return (
+      await this.database.query(
+        "SELECT record FROM artifacts WHERE blob_key IS NOT NULL AND status IN ('failed','deleted') ORDER BY updated_at,id LIMIT ?",
+        [limit]
+      )
+    ).rows.map((row) => decode(row)!);
+  }
+  async listInterrupted(before: Date, limit: number) {
+    return (
+      await this.database.query(
+        "SELECT record FROM artifacts WHERE status IN ('uploading','verifying') AND updated_at<? ORDER BY updated_at,id LIMIT ?",
+        [before.getTime(), limit]
+      )
+    ).rows.map((row) => decode(row)!);
+  }
+}

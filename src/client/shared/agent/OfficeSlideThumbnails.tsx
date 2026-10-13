@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, type MenuProps } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
@@ -197,24 +198,28 @@ export function OfficeSlideThumbnails({
       hidden={hidden}
       ref={strip}
     >
-      <OfficeRibbon
-        tabs={['幻灯片', '大纲']}
-        value={mode}
-        onChange={setMode}
-        label="幻灯片导航方式"
-      />
-      {actions?.onReference ? (
-        <button
-          type="button"
-          className="office-slide-reference-action"
-          disabled={actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16}
-          title={selectedIndexes.length > 16 ? '一次最多引用 16 页' : undefined}
-          onClick={() => actions.onReference?.(selectedIndexes)}
-        >
-          <Link2 size={13} aria-hidden />
-          引用{selectedIndexes.length > 1 ? ` ${selectedIndexes.length} 页` : '本页'}
-        </button>
-      ) : null}
+      <div className="office-slide-navigation office-context-actions office-hover-actions">
+        <OfficeRibbon
+          tabs={['幻灯片', '大纲']}
+          value={mode}
+          onChange={setMode}
+          label="幻灯片导航方式"
+        />
+        {actions?.onReference ? (
+          <ControlButton
+            htmlType="button"
+            className="office-slide-reference-action"
+            disabled={
+              actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16
+            }
+            title={selectedIndexes.length > 16 ? '一次最多引用 16 页' : undefined}
+            onClick={() => actions.onReference?.(selectedIndexes)}
+          >
+            <Link2 size={13} aria-hidden />
+            引用{selectedIndexes.length > 1 ? ` ${selectedIndexes.length} 页` : '本页'}
+          </ControlButton>
+        ) : null}
+      </div>
       <ol className="office-slide-thumbnails">
         {slides.map((slide, index) => (
           <li key={slide.slideId}>
@@ -329,9 +334,9 @@ function SlideThumbnail({
   const preview = activeSvg || svg;
   const title = slide.elements.find((element) => element.text)?.text || '幻灯片';
   return (
-    <button
+    <ControlButton
       ref={button}
-      type="button"
+      htmlType="button"
       className="office-slide-thumbnail"
       aria-label={`第 ${index + 1} 页：${title}`}
       aria-current={selected ? 'page' : undefined}
@@ -370,6 +375,6 @@ function SlideThumbnail({
       <span className="office-slide-thumbnail-number" aria-hidden hidden={outline}>
         {index + 1}
       </span>
-    </button>
+    </ControlButton>
   );
 }

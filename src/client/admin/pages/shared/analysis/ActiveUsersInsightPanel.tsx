@@ -64,7 +64,7 @@ export function ActiveUsersInsightPanel({
       variant="borderless"
       title={`${periodLabel}活跃用户`}
       extra={<span className="analysis-card-extra-hint">{grainLabel}去重</span>}
-      styles={{ body: { padding: loading ? 24 : 0 } }}
+      bodySpacing={loading ? 'standard' : 'none'}
       style={{ marginTop: 24 }}
     >
       <Row>

@@ -2,11 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 
 /**
- * Long-tail endpoint batch: matter goal bindings, matter reentry cursors,
- * agent-center grants, model protocol route graphs, and org import
+ * Long-tail endpoint batch: agent-center grants, model protocol route graphs, and org import
  * (preview/apply/template). All backed by migration 0065 or existing tables,
- * all literal /api/v1 paths, all honest — the goal bindings project the
- * existing matter_goal_bindings tables, the grants serve the catalog, the
+ * all literal /api/v1 paths. The grants serve the catalog, the
  * route graph is a real tenant-scoped configuration document, and org
  * import returns the template and tracks preview/apply runs.
  */
@@ -40,72 +38,6 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
         message: 'This business operation is not implemented.'
       }
     });
-
-  // ==================== matter goal bindings ====================
-  app.get('/api/self/v1/matter-goal-bindings', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    const matterId = String((request.query as { matterId?: string }).matterId ?? '').trim();
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM matter_goal_bindings WHERE tenant_id = $1 AND ($2 = '' OR matter_id = $2) ORDER BY created_at DESC LIMIT 50`,
-      [actor.tenantId, matterId]
-    );
-    return reply.send({
-      data: rows.rows.map((r) => ({
-        bindingId: r['id'],
-        matterId: r['matter_id'],
-        goalId: r['goal_id'] ?? ''
-      }))
-    });
-  });
-
-  app.post('/api/self/v1/matter-goal-bindings', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    return unavailable(reply);
-  });
-
-  app.post('/api/self/v1/matter-goal-bindings/remove', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    const body = (request.body ?? {}) as { matterId?: string; bindingId?: string };
-    const bindingId = String(body['bindingId'] ?? '').trim();
-    await pool.query(`DELETE FROM matter_goal_bindings WHERE id = $1 AND tenant_id = $2`, [
-      bindingId,
-      actor.tenantId
-    ]);
-    return reply.send({ bindingId, status: 'removed' });
-  });
-
-  app.post('/api/self/v1/matter-goal-bindings/revise', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    return unavailable(reply);
-  });
-
-  // ==================== matter reentry ====================
-  app.get('/api/self/v1/matter-reentry', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    return reply.send({
-      seenFactRevision: 0,
-      seenEventSequence: 0,
-      latestEventSequence: 0,
-      requiresReadRefresh: false
-    });
-  });
-
-  app.get('/api/self/v1/matter-reentry/viewed', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    return reply.send({ seenEventSequences: {} });
-  });
-
-  app.post('/api/self/v1/matter-reentry/viewed', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    return unavailable(reply);
-  });
 
   // ==================== agent-center grants ====================
   app.get('/api/v1/agent-center/grants', async (request, reply) => {

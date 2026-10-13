@@ -163,7 +163,7 @@ export interface Hook extends EventOptions {
  * dispatch and automatically disposes listeners with their owning fiber.
  */
 export class EventsService {
-  _hooks: Record<keyof any, Hook[]> = {};
+  _hooks: Record<keyof any, Hook[]> = Object.create(null);
 
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -175,7 +175,7 @@ export class EventsService {
       if (name === 'internal/update' && !options.global) {
         const hooks = (this.fiber._hooks['internal/update'] ??= new DisposableList());
         const method = options.prepend ? 'unshift' : 'push';
-        return hooks[method](listener);
+        return this.fiber.effect(() => hooks[method](listener), 'ctx.on(internal/update)');
       }
     });
 
@@ -183,11 +183,17 @@ export class EventsService {
       'internal/update',
       function (config, noSave, next) {
         const cbs = [...(this._hooks['internal/update'] || [])];
-        const _next = () => {
-          const cb = cbs.shift() ?? next;
-          return cb.call(this, config, noSave, _next);
+        const dispatch = (index: number): any => {
+          const cb = cbs[index];
+          if (!cb) return next();
+          let called = false;
+          return cb.call(this, config, noSave, () => {
+            if (called) throw new Error('Cordis continuation already called');
+            called = true;
+            return dispatch(index + 1);
+          });
         };
-        return _next();
+        return dispatch(0);
       },
       { global: true, prepend: true }
     );
@@ -277,12 +283,17 @@ export class EventsService {
   waterfall(...args: any[]) {
     const cbs = this.dispatch('waterfall', args);
     const inner = args.pop();
-    const next = () => {
-      const cb = cbs.shift() ?? inner;
-      return cb(...args);
+    const dispatch = (index: number): any => {
+      const cb = cbs[index];
+      if (!cb) return inner(...args);
+      let called = false;
+      return cb(...args, () => {
+        if (called) throw new Error('Cordis continuation already called');
+        called = true;
+        return dispatch(index + 1);
+      });
     };
-    args.push(next);
-    return next();
+    return dispatch(0);
   }
 
   /**
@@ -313,6 +324,10 @@ export class EventsService {
     const index = hooks.findIndex((hook) => hook.callback === callback);
     if (index >= 0) {
       hooks.splice(index, 1);
+      if (hooks.length === 0)
+        for (const key of Reflect.ownKeys(this._hooks)) {
+          if (this._hooks[key] === hooks) delete this._hooks[key];
+        }
       return true;
     }
   }

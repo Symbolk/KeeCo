@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { AdaptiveFormPanel } from '@keeco/components/advanced/AdaptiveFormPanel';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
 import type {
   EnterpriseActionConfig,
@@ -295,8 +297,8 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
             destroyOnHidden
             content={<NodeRuntimeDetails title={nodeTitle} runtime={runtime} />}
           >
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className={`agent-flow-node-runtime ${runtimePresentation.tone}`}
               aria-label={`查看${nodeTitle}节点运行详情`}
               onMouseDown={(event) => event.stopPropagation()}
@@ -318,60 +320,62 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
                 </span>
               ) : null}
               <ChevronRight size={12} className="agent-flow-node-runtime-more" aria-hidden />
-            </button>
+            </ControlButton>
           </Popover>
         </div>
       ) : null}
 
       {!isAuthorizationGroup && expanded ? (
-        <div
-          id={bodyId}
-          className="agent-flow-node-interactive"
-          data-flowgram-node-interactive
-          data-flowgram-node-form-body
-          role="region"
-          aria-label={`${nodeTitle}节点配置`}
-          onMouseDown={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onWheel={(event) => event.stopPropagation()}
-        >
-          <Field<string | undefined>
-            name="displayName"
-            render={({ field }: FieldRenderProps<string | undefined>) => (
-              <label className="agent-flow-node-name-field">
-                <span className="agent-flow-node-field-label">
-                  <span>步骤名称</span>
-                </span>
-                <Input
-                  size="small"
-                  value={field.value ?? ''}
-                  maxLength={80}
-                  disabled={readOnly}
-                  placeholder={title}
-                  aria-label="步骤名称"
-                  onChange={(event) => field.onChange(event.target.value)}
-                  onBlur={() => {
-                    const normalized = field.value?.trim();
-                    if (normalized !== field.value) field.onChange(normalized || undefined);
-                  }}
+        <AdaptiveFormPanel title={`${nodeTitle}节点配置`} onClose={toggleExpand}>
+          <div
+            id={bodyId}
+            className="agent-flow-node-interactive"
+            data-flowgram-node-interactive
+            data-flowgram-node-form-body
+            role="region"
+            aria-label={`${nodeTitle}节点配置`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()}
+            onWheel={(event) => event.stopPropagation()}
+          >
+            <Field<string | undefined>
+              name="displayName"
+              render={({ field }: FieldRenderProps<string | undefined>) => (
+                <label className="agent-flow-node-name-field">
+                  <span className="agent-flow-node-field-label">
+                    <span>步骤名称</span>
+                  </span>
+                  <Input
+                    size="small"
+                    value={field.value ?? ''}
+                    maxLength={80}
+                    disabled={readOnly}
+                    placeholder={title}
+                    aria-label="步骤名称"
+                    onChange={(event) => field.onChange(event.target.value)}
+                    onBlur={() => {
+                      const normalized = field.value?.trim();
+                      if (normalized !== field.value) field.onChange(normalized || undefined);
+                    }}
+                  />
+                </label>
+              )}
+            />
+            <NodeValidationIssues kind={kind} issues={issues} onLocate={locateValidationReason} />
+            {profile.configTitle ? (
+              <NodeFormSection configuration>
+                <NodeConfiguration
+                  kind={kind}
+                  nodeId={id}
+                  validationReasons={validationReasons}
+                  advanced={<NodeDataSettings kind={kind} nodeId={id} profile={profile} compact />}
                 />
-              </label>
+              </NodeFormSection>
+            ) : (
+              <NodeDataSettings kind={kind} nodeId={id} profile={profile} />
             )}
-          />
-          <NodeValidationIssues kind={kind} issues={issues} onLocate={locateValidationReason} />
-          {profile.configTitle ? (
-            <NodeFormSection configuration>
-              <NodeConfiguration
-                kind={kind}
-                nodeId={id}
-                validationReasons={validationReasons}
-                advanced={<NodeDataSettings kind={kind} nodeId={id} profile={profile} compact />}
-              />
-            </NodeFormSection>
-          ) : (
-            <NodeDataSettings kind={kind} nodeId={id} profile={profile} />
-          )}
-        </div>
+          </div>
+        </AdaptiveFormPanel>
       ) : null}
 
       <footer className="agent-flow-node-meta">
@@ -696,8 +700,8 @@ function NodeValidationIssues({
           return (
             <li key={`${issue.code}:${issue.path}:${issue.message}`}>
               {locatable && issue.reason ? (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="agent-flow-node-validation-action"
                   aria-label={`处理：${presentation.title}`}
                   onClick={(event) => {
@@ -708,7 +712,7 @@ function NodeValidationIssues({
                 >
                   {content}
                   <small>去处理</small>
-                </button>
+                </ControlButton>
               ) : (
                 content
               )}

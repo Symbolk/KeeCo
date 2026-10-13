@@ -29,7 +29,7 @@ export const asrProviderFields: Record<
 
 export interface AsrSettings {
   enabled: boolean;
-  provider: AsrProviderKey;
+  provider: AsrProviderKey | '';
   /** Non-secret text or the server's configured/last4 secret mask. */
   providerConfig: Record<string, AsrConfigValue>;
   updatedAt?: string;

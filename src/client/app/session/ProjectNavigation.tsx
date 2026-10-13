@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
@@ -218,8 +219,8 @@ export function ProjectNavigation({
       <section className="sess-project-nav" aria-label="项目">
         <div className="sess-project-heading">
           <h2>
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-section-toggle"
               aria-expanded={!preferences.sectionCollapsed || !!search}
               aria-controls="session-project-list"
@@ -231,7 +232,7 @@ export function ProjectNavigation({
               ) : (
                 <ChevronDown size={13} />
               )}
-            </button>
+            </ControlButton>
           </h2>
           <div className="sess-project-row-actions">
             <Dropdown
@@ -284,12 +285,16 @@ export function ProjectNavigation({
                 }
               }}
             >
-              <button type="button" className="sess-icon-button" aria-label="整理项目侧栏">
+              <ControlButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label="整理项目侧栏"
+              >
                 <MoreHorizontal size={16} />
-              </button>
+              </ControlButton>
             </Dropdown>
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-icon-button"
               aria-label="新建项目"
               disabled={catalog.loading || !catalog.available}
@@ -297,7 +302,7 @@ export function ProjectNavigation({
               onClick={() => setCreating(true)}
             >
               <Plus size={16} />
-            </button>
+            </ControlButton>
           </div>
         </div>
         {notice?.error ? (
@@ -316,17 +321,17 @@ export function ProjectNavigation({
               {catalog.unavailableReason === 'identity_unavailable'
                 ? '暂时无法验证项目权限，请检查登录状态。'
                 : '项目服务暂不可用，请重试。'}
-              <button className="sess-text-button" onClick={catalog.retry}>
+              <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           {catalog.error ? (
             <p role="alert" className="sess-muted">
               {catalog.error}
-              <button className="sess-text-button" onClick={catalog.retry}>
+              <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           {visible.map((project, index) => (
@@ -375,16 +380,19 @@ export function ProjectNavigation({
             <p className="sess-muted sess-project-empty">
               {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
               {!search ? (
-                <button className="sess-text-button" onClick={() => setCreating(true)}>
+                <ControlButton className="sess-text-button" onClick={() => setCreating(true)}>
                   创建第一个项目
-                </button>
+                </ControlButton>
               ) : null}
             </p>
           ) : null}
           {!search && projects.length > limit ? (
-            <button className="sess-text-button" onClick={() => setLimit((value) => value + 8)}>
+            <ControlButton
+              className="sess-text-button"
+              onClick={() => setLimit((value) => value + 8)}
+            >
               显示更多项目
-            </button>
+            </ControlButton>
           ) : null}
         </div>
         <CreateProjectDialog
@@ -564,15 +572,15 @@ function ProjectTreeRow({
               }
             }}
           >
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-icon-button sess-project-toggle"
               aria-label={`${expanded ? '收起' : '展开'}项目 ${project.name}`}
               aria-expanded={expanded}
               onClick={onToggle}
             >
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </button>
+            </ControlButton>
             <Link
               draggable={false}
               className="sess-project-tree-name"
@@ -586,8 +594,8 @@ function ProjectTreeRow({
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
             </Link>
             <div className="sess-project-hover-actions">
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="sess-icon-button sess-project-drag"
                 draggable
                 onPointerDown={drag.onPointerDown}
@@ -609,7 +617,7 @@ function ProjectTreeRow({
                 onDragEnd={() => setDrop(undefined)}
               >
                 <GripVertical size={14} />
-              </button>
+              </ControlButton>
               {project.lifecycle === 'active' ? (
                 <Link
                   className="sess-icon-button"
@@ -628,9 +636,12 @@ function ProjectTreeRow({
       {error ? (
         <p role="alert" className="sess-project-empty">
           {error}
-          <button className="sess-text-button" onClick={() => setRetry((value) => value + 1)}>
+          <ControlButton
+            className="sess-text-button"
+            onClick={() => setRetry((value) => value + 1)}
+          >
             重试
-          </button>
+          </ControlButton>
         </p>
       ) : null}
       {expanded ? (
@@ -658,9 +669,12 @@ function ProjectTreeRow({
             <span className="sess-muted sess-project-empty">暂无会话</span>
           ) : null}
           {!search && matching.length > limit ? (
-            <button className="sess-text-button" onClick={() => setLimit((value) => value + 10)}>
+            <ControlButton
+              className="sess-text-button"
+              onClick={() => setLimit((value) => value + 10)}
+            >
               显示更多会话
-            </button>
+            </ControlButton>
           ) : null}
         </div>
       ) : null}

@@ -89,6 +89,7 @@ export type AcceptSubmissionResult =
   | { outcome: 'submission_conflict' }
   | { outcome: 'draft_invalid' }
   | { outcome: 'debug_quota_exceeded' }
+  | { outcome: 'queue_capacity_exceeded' }
   | { outcome: 'session_not_found' }
   | { outcome: 'session_not_writable' }
   | { outcome: 'execution_service_conflict' }
@@ -246,7 +247,7 @@ export interface SessionAdmissionStore {
   listInputs(
     scope: { tenantId: string },
     sessionId: string,
-    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean }
+    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean; afterEventSeq?: number }
   ): Promise<SessionInputRecord[]>;
 
   withdrawQueuedInput(

@@ -1,8 +1,5 @@
 @import '@keeco/components/advanced/styles/presets/app/pages/CollaborationPluginModal.css';
 /* Plugin library, picker and details share the work surfaces' component language. */
-.plugin-combination-modal {
-  max-width: calc(100vw - 32px);
-}
 .plugin-combination-modal__title {
   display: flex;
   align-items: center;
@@ -162,12 +159,6 @@
   color: var(--app-text-secondary, var(--app-muted));
   font-size: 12px;
 }
-.plugin-combination-scope-panel summary {
-  padding: 8px;
-  color: var(--app-text-secondary, var(--app-muted));
-  font-size: 12px;
-  cursor: pointer;
-}
 .plugin-combination-scope-panel details[open] summary {
   margin-bottom: 8px;
 }
@@ -263,11 +254,6 @@
   margin-top: 3px;
   color: var(--app-text-secondary, var(--app-muted));
   font-size: 11px;
-}
-.plugin-combination-stale .plugin-quiet-action {
-  color: inherit;
-  background: transparent;
-  border-color: transparent;
 }
 .plugin-combination-current-empty,
 .collaboration-plugin-group__empty,
@@ -426,45 +412,17 @@
   justify-content: center;
   gap: 5px;
   min-height: 28px;
-  padding: 3px 8px;
-  color: var(--app-text);
-  font: inherit;
-  font-size: 12px;
   white-space: nowrap;
-  cursor: pointer;
-  background: var(--app-surface);
-  border: 1px solid var(--app-border);
-  border-radius: 7px;
   transition:
     color 160ms ease,
     background-color 160ms ease,
     border-color 160ms ease;
 }
-.plugin-quiet-action.is-add {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: transparent;
-}
-.plugin-combination-choice.is-active .plugin-quiet-action:last-child {
-  color: var(--app-text-secondary, var(--app-muted));
-  border-color: transparent;
-  background: transparent;
-}
-.plugin-quiet-action:focus-visible,
 .plugin-combination-choice-inspect:focus-visible,
 .collaboration-plugin-item-inspect:focus-visible {
   outline: 2px solid var(--app-primary);
   outline-offset: 3px;
   border-radius: 6px;
-}
-.plugin-quiet-action:hover:not(:disabled) {
-  color: var(--app-primary);
-  border-color: color-mix(in srgb, var(--app-primary) 32%, var(--app-border));
-  background: var(--app-primary-soft);
-}
-.plugin-quiet-action:disabled {
-  color: var(--app-text-tertiary, var(--app-subtle));
-  cursor: not-allowed;
 }
 .plugin-combination-unavailable {
   display: grid;
@@ -542,16 +500,6 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--app-text-secondary, var(--app-muted));
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-}
-.plugin-detail-back:hover {
-  color: var(--app-primary);
 }
 .plugin-detail-panel__layout {
   display: grid;
@@ -730,9 +678,6 @@
   }
 }
 @media (max-width: 600px) {
-  .plugin-combination-modal {
-    max-width: calc(100vw - 16px);
-  }
   .collaboration-plugin-modal__body {
     height: auto;
     max-height: calc(100dvh - 126px);
@@ -822,7 +767,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .plugin-combination-choice,
-  .collaboration-plugin-item,
+  .collaboration-plugin-item {
+    transition: none;
+  }
   .plugin-quiet-action {
     transition: none;
   }
@@ -919,22 +866,10 @@
 .is-catalog .plugin-choice-configure {
   width: 30px;
   height: 30px;
-  padding: 0;
-  color: var(--app-muted);
-  background: transparent;
-  border-color: transparent;
 }
 .is-catalog .plugin-choice-toggle {
   min-width: 68px;
   min-height: 30px;
-  background: var(--app-surface);
-  color: var(--app-text);
-  border-color: var(--app-border);
-}
-.is-catalog .plugin-choice-toggle.is-selected {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: transparent;
 }
 .plugin-choice-selected,
 .plugin-choice-remove {

@@ -16,4 +16,5 @@ export { S3ArtifactBlobStore, type S3BlobStoreConfig } from './s3-blob.js';
 export type { ArtifactMetaStore } from './store.js';
 export { InMemoryArtifactMetaStore } from './memory.js';
 export { PgArtifactMetaStore } from './pg.js';
-export { ArtifactService } from './service.js';
+export { SqliteArtifactMetaStore } from './sqlite.js';
+export { ArtifactService, type ArtifactLimits } from './service.js';

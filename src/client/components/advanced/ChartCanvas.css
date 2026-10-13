@@ -1,0 +1,7 @@
+.keeco-chart-canvas {
+  width: 100%;
+  min-width: 0;
+  height: var(--keeco-chart-height, 240px);
+  overflow: hidden;
+  background: transparent;
+}

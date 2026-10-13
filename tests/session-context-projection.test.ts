@@ -120,27 +120,41 @@ describe('US06 item projection (semantic rows, idempotent fold, rebuild)', () =>
     await submit(c, '继续', first.sessionId);
     await c.projection.advance(scope, first.sessionId);
     const source = await c.context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 3 });
-    const recent = source.sections.find(s => s.text === '最近的问题')!;
+    const recent = source.sections.find((s) => s.text === '最近的问题')!;
     expect(recent).toBeDefined();
-    const originalCount = (await c.store.listEvents(scope, first.sessionId, { limit: 1000 })).events.length;
+    const originalCount = (await c.store.listEvents(scope, first.sessionId, { limit: 1000 })).events
+      .length;
     await c.context.compactAutomatically(scope, first.sessionId, {
-      actor: { type: 'human', id: 'u1' }, now: new Date(), throughSeq: recent.seq - 1,
-      summaryText: '此前目标及已验证的进度；还未发布。', sourceDigest: source.digest,
-      beforeInputSeq: 3, modelId: 'sealed-model'
+      actor: { type: 'human', id: 'u1' },
+      now: new Date(),
+      throughSeq: recent.seq - 1,
+      summaryText: '此前目标及已验证的进度；还未发布。',
+      sourceDigest: source.digest,
+      beforeInputSeq: 3,
+      modelId: 'sealed-model'
     });
     const snapshot = await c.context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 3 });
-    expect(snapshot.sections.find(s => s.role === 'summary')?.text).toBe('此前目标及已验证的进度；还未发布。');
-    expect(snapshot.sections.some(s => s.text === '最近的问题')).toBe(true);
-    expect(snapshot.sections.some(s => s.text === '此前工具和回答')).toBe(false);
+    expect(snapshot.sections.find((s) => s.role === 'summary')?.text).toBe(
+      '此前目标及已验证的进度；还未发布。'
+    );
+    expect(snapshot.sections.some((s) => s.text === '最近的问题')).toBe(true);
+    expect(snapshot.sections.some((s) => s.text === '此前工具和回答')).toBe(false);
     const events = (await c.store.listEvents(scope, first.sessionId, { limit: 1000 })).events;
     expect(events.length).toBeGreaterThan(originalCount);
-    const compacted = events.find(e => e.type === 'context.compacted')!;
+    const compacted = events.find((e) => e.type === 'context.compacted')!;
     expect(compacted.actor.type).toBe('service');
     expect(compacted.payload).toMatchObject({ automatic: true, sourceDigest: source.digest });
-    await expect(c.context.compactAutomatically(scope, first.sessionId, {
-      actor: { type: 'human', id: 'u1' }, now: new Date(), throughSeq: recent.seq - 1,
-      summaryText: '过期摘要', sourceDigest: source.digest, beforeInputSeq: 3, modelId: 'sealed-model'
-    })).rejects.toThrow('上下文已改变');
+    await expect(
+      c.context.compactAutomatically(scope, first.sessionId, {
+        actor: { type: 'human', id: 'u1' },
+        now: new Date(),
+        throughSeq: recent.seq - 1,
+        summaryText: '过期摘要',
+        sourceDigest: source.digest,
+        beforeInputSeq: 3,
+        modelId: 'sealed-model'
+      })
+    ).rejects.toThrow('上下文已改变');
   });
 
   it('aggregates events into items: one user_message per input, one agent_message per settled run', async () => {
@@ -563,7 +577,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     ).toEqual([]);
   });
 
-  it('retains all inputs even when an old caller supplies a character budget', async () => {
+  it('rejects an undersized budget without truncating or deleting input history', async () => {
     const c = ctx();
     const first = await submit(c, 'a'.repeat(100));
     if (!first.ok) return;
@@ -572,9 +586,12 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     await submit(c, 'c'.repeat(30), sessionId);
     await c.projection.advance(scope, sessionId);
 
-    const snapshot = await c.context.buildSnapshot(scope, sessionId, {
-      budgets: { inputChars: 140 }
-    });
+    await expect(
+      c.context.buildSnapshot(scope, sessionId, {
+        budgets: { inputChars: 140 }
+      })
+    ).rejects.toThrow('资源预算');
+    const snapshot = await c.context.buildSnapshot(scope, sessionId);
     const inputs = snapshot.sections.filter((section) => section.role === 'input');
     // Budget configuration must no longer remove accepted conversation history.
     expect(inputs.map((section) => section.text).join('')).toBe(
@@ -845,14 +862,27 @@ it('admits a greeting only while idle, deduplicates it, and excludes its trigger
   const c = ctx();
   const first = await submit(c, '最近在读一本书。');
   if (!first.ok) throw new Error('setup failed');
-  const greeting = (afterInputSeq: number, token: string) => c.service.submit(
-    { tenantId: TENANT, workspaceId: WORKSPACE },
-    { type: 'service', id: first.sessionId, authorityCeiling: {
-      tenantId: TENANT, workspaceId: WORKSPACE, trigger: 'companion-greeting',
-      greetingAfterInputSeq: afterInputSeq, onBehalfOf: { userId: actor.id, source: 'http-session' }
-    } },
-    { sessionId: first.sessionId, submissionToken: token, kind: 'advance', text: '内部问候触发事实' }
-  );
+  const greeting = (afterInputSeq: number, token: string) =>
+    c.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      {
+        type: 'service',
+        id: first.sessionId,
+        authorityCeiling: {
+          tenantId: TENANT,
+          workspaceId: WORKSPACE,
+          trigger: 'companion-greeting',
+          greetingAfterInputSeq: afterInputSeq,
+          onBehalfOf: { userId: actor.id, source: 'http-session' }
+        }
+      },
+      {
+        sessionId: first.sessionId,
+        submissionToken: token,
+        kind: 'advance',
+        text: '内部问候触发事实'
+      }
+    );
   expect(await greeting(1, 'greeting-busy')).toMatchObject({ ok: false });
   await settleRun(c, first.sessionId, 'run-1', '这本书怎么样？');
   expect(await greeting(0, 'greeting-stale')).toMatchObject({ ok: false });
@@ -861,9 +891,13 @@ it('admits a greeting only while idle, deduplicates it, and excludes its trigger
   expect(await greeting(1, 'greeting-daily')).toMatchObject({ inputId: accepted.inputId });
   await settleRun(c, first.sessionId, 'run-2', '后来读到哪里了？');
   await c.projection.advance(scope, first.sessionId);
-  expect((await itemsOf(c, first.sessionId)).find((item) => item.itemId === 'input:' + accepted.inputId)?.payload)
-    .toMatchObject({ origin: 'companion-greeting' });
+  expect(
+    (await itemsOf(c, first.sessionId)).find((item) => item.itemId === 'input:' + accepted.inputId)
+      ?.payload
+  ).toMatchObject({ origin: 'companion-greeting' });
   const history = await c.context.buildSnapshot(scope, first.sessionId);
   expect(history.sections.map((section) => section.text).join('\n')).toContain('后来读到哪里了？');
-  expect(history.sections.map((section) => section.text).join('\n')).not.toContain('内部问候触发事实');
+  expect(history.sections.map((section) => section.text).join('\n')).not.toContain(
+    '内部问候触发事实'
+  );
 });

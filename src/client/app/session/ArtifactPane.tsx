@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — ArtifactPane: the session's files, preview first (US10;
  * UX §6.3). Within one conversation a file is shown as its latest result
@@ -30,6 +31,7 @@ import {
   downloadSessionResource,
   type SessionResourceDescription
 } from './sessionApi';
+import { FileTabActions } from '../../shared/agent/FileTabActions';
 import { FileSystemExplorer } from '../workspace/FileSystemExplorer';
 
 export interface ArtifactReference {
@@ -39,6 +41,11 @@ export interface ArtifactReference {
 
 interface ArtifactPaneProps {
   artifacts: SessionItemView[];
+  actionsContainer?: HTMLElement | null;
+  browseOnly?: boolean;
+  onOpen?: (resourceId: string, versionRef: string) => void;
+  onTitle?: (title: string) => void;
+  onBrowse?: () => void;
   /** Opens one file, e.g. from a file card in the timeline. */
   focus?: { resourceId: string; versionRef?: string; key: number };
   onReference?: (reference: ArtifactReference) => void;
@@ -56,13 +63,17 @@ interface ArtifactRow {
 function ArtifactDetail({
   row,
   historical = false,
+  actionsContainer,
   onBack,
+  onTitle,
   onReference,
   onClose
 }: {
   row: ArtifactRow;
   historical?: boolean;
+  actionsContainer?: HTMLElement | null;
   onBack?: () => void;
+  onTitle?: (title: string) => void;
   onReference?: ArtifactPaneProps['onReference'];
   onClose?: () => void;
 }) {
@@ -79,91 +90,103 @@ function ArtifactDetail({
   const heading = description ?? (failed ? undefined : known);
   const kind = artifactKind(heading?.name, heading?.mediaType);
   const name = heading?.name || '文件';
+  useEffect(() => {
+    if (heading?.name) onTitle?.(heading.name);
+  }, [heading?.name, onTitle]);
   const meta = [
     heading ? artifactTypeLabel(kind) : undefined,
     heading ? formatByteSize(heading.contentLength) : undefined,
     row.payload.state === 'stale' ? '待复核' : undefined
   ].filter(Boolean);
+  const actions = (
+    <>
+      {description && artifactHasSource(kind) ? (
+        <>
+          <ControlButton
+            htmlType="button"
+            className="sess-icon-button"
+            aria-label="预览"
+            title="预览"
+            aria-pressed={mode === 'preview'}
+            onClick={() => setMode('preview')}
+          >
+            <Eye size={16} />
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
+            className="sess-icon-button"
+            aria-label="代码"
+            title="代码"
+            aria-pressed={mode === 'source'}
+            onClick={() => setMode('source')}
+          >
+            <Code2 size={16} />
+          </ControlButton>
+        </>
+      ) : null}
+      {onReference && resourceId && versionRef ? (
+        <ControlButton
+          htmlType="button"
+          className="sess-icon-button"
+          aria-label="继续修改"
+          title="引用这份文件继续修改"
+          onClick={() => onReference({ resourceId, versionRef })}
+        >
+          <MessageSquarePlus size={16} />
+        </ControlButton>
+      ) : null}
+      {description?.documentId && officeWorkspaceAvailable && !OFFICE_KINDS.includes(kind) ? (
+        <ControlButton
+          htmlType="button"
+          className="sess-icon-button"
+          aria-label="在文档区打开"
+          title="在文档区打开"
+          onClick={() => openOfficePreview({ documentId: description.documentId!, name })}
+        >
+          <PanelLeftOpen size={16} />
+        </ControlButton>
+      ) : null}
+      {resourceId && versionRef ? (
+        <ControlButton
+          htmlType="button"
+          className="sess-icon-button"
+          aria-label="下载"
+          title="下载"
+          disabled={downloading}
+          onClick={() => {
+            setDownloading(true);
+            setError('');
+            void downloadSessionResource(sessionId, resourceId, versionRef)
+              .catch(() => setError('下载失败，请检查资源权限后重试。'))
+              .finally(() => setDownloading(false));
+          }}
+        >
+          <Download size={16} />
+        </ControlButton>
+      ) : null}
+      {actionsContainer === undefined && onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
+    </>
+  );
   return (
     <section className="sess-artifact-detail" aria-label={name}>
-      <header className="sess-artifact-detail-head">
-        <nav className="file-system-path" aria-label="文件夹路径">
-          <button type="button" aria-label="返回文件列表" onClick={onBack}>
-            文件
-          </button>
-          <span aria-hidden>›</span>
-          <h3 aria-current="page" title={[name, ...meta].join(' · ')}>
-            {name}
-          </h3>
-        </nav>
-        <div className="sess-artifact-actions" role="group" aria-label="文件工具栏">
-          {description && artifactHasSource(kind) ? (
-            <>
-              <button
-                type="button"
-                className="sess-icon-button"
-                aria-label="预览"
-                title="预览"
-                aria-pressed={mode === 'preview'}
-                onClick={() => setMode('preview')}
-              >
-                <Eye size={16} />
-              </button>
-              <button
-                type="button"
-                className="sess-icon-button"
-                aria-label="代码"
-                title="代码"
-                aria-pressed={mode === 'source'}
-                onClick={() => setMode('source')}
-              >
-                <Code2 size={16} />
-              </button>
-            </>
-          ) : null}
-          {onReference && resourceId && versionRef ? (
-            <button
-              type="button"
-              className="sess-icon-button"
-              aria-label="继续修改"
-              title="引用这份文件继续修改"
-              onClick={() => onReference({ resourceId, versionRef })}
-            >
-              <MessageSquarePlus size={16} />
-            </button>
-          ) : null}
-          {description?.documentId && officeWorkspaceAvailable && !OFFICE_KINDS.includes(kind) ? (
-            <button
-              type="button"
-              className="sess-icon-button"
-              aria-label="在文档区打开"
-              title="在文档区打开"
-              onClick={() => openOfficePreview({ documentId: description.documentId!, name })}
-            >
-              <PanelLeftOpen size={16} />
-            </button>
-          ) : null}
-          {resourceId && versionRef ? (
-            <button
-              type="button"
-              className="sess-icon-button"
-              aria-label="下载"
-              title="下载"
-              disabled={downloading}
-              onClick={() => {
-                setDownloading(true);
-                setError('');
-                void downloadSessionResource(sessionId, resourceId, versionRef)
-                  .catch(() => setError('下载失败，请检查资源权限后重试。'))
-                  .finally(() => setDownloading(false));
-              }}
-            >
-              <Download size={16} />
-            </button>
-          ) : null}
-          {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
-        </div>
-      </header>
+      {actionsContainer !== undefined ? (
+        <FileTabActions container={actionsContainer} more={actions} />
+      ) : (
+        <header className="sess-artifact-detail-head">
+          <nav className="file-system-path" aria-label="文件夹路径">
+            <ControlButton htmlType="button" aria-label="返回文件列表" onClick={onBack}>
+              文件
+            </ControlButton>
+            <span aria-hidden>›</span>
+            <h3 aria-current="page" title={[name, ...meta].join(' · ')}>
+              {name}
+            </h3>
+          </nav>
+          <div className="sess-artifact-actions" role="group" aria-label="文件工具栏">
+            {actions}
+          </div>
+        </header>
+      )}
       {error ? (
         <p role="alert" className="sess-artifact-inline-error">
           {error}
@@ -198,20 +221,25 @@ function ArtifactDetail({
 
 function ArtifactCloseButton({ onClose }: { onClose: () => void }) {
   return (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className="sess-icon-button"
       aria-label="关闭面板"
       title="关闭面板"
       onClick={onClose}
     >
       <X size={17} />
-    </button>
+    </ControlButton>
   );
 }
 
 export default function ArtifactPane({
   artifacts,
+  actionsContainer,
+  browseOnly = false,
+  onOpen,
+  onTitle,
+  onBrowse,
   focus,
   onReference,
   onClose
@@ -238,7 +266,9 @@ export default function ArtifactPane({
     if (focus) setOpenResource({ resourceId: focus.resourceId, versionRef: focus.versionRef });
     // Only an explicit open request changes the open file.
   }, [focus?.key]);
-  const active = openResource ?? (files.length === 1 ? { resourceId: files[0]![0] } : null);
+  const active = browseOnly
+    ? null
+    : (openResource ?? (files.length === 1 ? { resourceId: files[0]![0] } : null));
   const latestRow = active ? files.find(([key]) => key === active.resourceId)?.[1] : undefined;
   const pinned = active?.versionRef
     ? artifacts.find((item) => {
@@ -263,10 +293,12 @@ export default function ArtifactPane({
   if (active && activeRow)
     return (
       <ArtifactDetail
+        actionsContainer={actionsContainer}
+        onTitle={onTitle}
         key={`${active.resourceId}:${activeRow.payload.versionRef}`}
         row={activeRow}
         historical={!!active.versionRef && active.versionRef !== latestRow?.payload.versionRef}
-        onBack={files.length > 1 ? () => setOpenResource(null) : undefined}
+        onBack={onBrowse ?? (files.length > 1 ? () => setOpenResource(null) : undefined)}
         onReference={onReference}
         onClose={onClose}
       />
@@ -274,7 +306,11 @@ export default function ArtifactPane({
   return (
     <ArtifactFileList
       files={files}
-      onOpen={(resourceId) => setOpenResource({ resourceId })}
+      onOpen={(resourceId) => {
+        const version = files.find(([id]) => id === resourceId)?.[1].payload.versionRef;
+        if (onOpen && version) onOpen(resourceId, version);
+        else setOpenResource({ resourceId });
+      }}
       onClose={onClose}
     />
   );

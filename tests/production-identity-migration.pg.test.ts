@@ -20,7 +20,8 @@ run('production identity migration in isolated schemas', () => {
     const source = `prod_source_${suffix}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      // Historical importer is frozen on the unified-account schema (P5 gate).
+      await migrate(pool, resolve('migrations'), schema, { throughVersion: '0251' });
       await pool.query(`CREATE SCHEMA ${source};
         CREATE TABLE ${source}.tenants(id text,name text,status text,deleted boolean,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
         CREATE TABLE ${source}.users(id text,tenant_id text,email text,display_name text,status text,deleted boolean,password_hash text,password_reset_required boolean DEFAULT false,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());

@@ -30,8 +30,8 @@ import {
   type SessionActorRef,
   type SessionExecutionPort
 } from '@keeco/session';
-import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
-import { registerCollaborationRoutes } from '../apps/api/src/collaborations.js';
+import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
+import { registerCollaborationRoutes } from './helpers/retired-api/collaborations.js';
 import { readSessionToken } from '../apps/api/src/session-auth.js';
 
 const configPath = resolve('.local/test-database.yaml');

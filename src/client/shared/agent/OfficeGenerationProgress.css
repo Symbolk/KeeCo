@@ -68,15 +68,6 @@
   grid-template-columns: 28px minmax(0, 1fr) auto 14px;
   align-items: start;
   gap: 10px;
-  padding: 14px 16px;
-  cursor: pointer;
-  list-style: none;
-}
-.office-generation-pages summary::-webkit-details-marker {
-  display: none;
-}
-.office-generation-pages summary:hover {
-  background: var(--generation-soft);
 }
 .office-generation-page-number {
   display: grid;
@@ -198,13 +189,6 @@
   align-items: center;
   gap: 6px;
   margin: 0 16px 14px 54px;
-  padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--generation-accent) 25%, transparent);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--generation-accent);
-  cursor: pointer;
-  font: inherit;
 }
 .office-generation.is-compact {
   display: flex;
@@ -229,18 +213,6 @@
 }
 .office-generation-edit {
   flex-shrink: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--color-border, #dfe5ed);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-secondary, #64748b);
-  font: inherit;
-  cursor: pointer;
-}
-.office-generation-edit:hover {
-  border-color: var(--generation-accent);
-  color: var(--generation-accent);
-  background: var(--generation-soft);
 }
 .office-generation .is-spinning {
   animation: office-generation-spin 1s linear infinite;
@@ -268,18 +240,9 @@
 .office-generation-toggle {
   display: grid;
   place-items: center;
-  border: 0;
   flex-shrink: 0;
   width: 28px;
   height: 28px;
-  padding: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.office-generation-toggle:hover {
-  background: var(--generation-soft);
 }
 .office-generation-toggle[aria-expanded='true'] svg {
   transform: rotate(90deg);

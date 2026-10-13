@@ -38,7 +38,7 @@ async function fsBlob(bytes: Uint8Array): Promise<{ store: FsBlobStore; blobKey:
   const staged = await store.putStaging('st-fs', chunksOf(bytes));
   expect(staged.digestHex).toBe(digestHex);
   const blobKey = await store.commit('st-fs', staged.digestHex);
-  expect(blobKey).toBe(blobKeyForDigest(digestHex));
+  expect(blobKey).toBe(blobKeyForDigest(digestHex, 'st-fs'));
   return { store, blobKey };
 }
 

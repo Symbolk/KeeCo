@@ -243,7 +243,7 @@ export function WorkflowPendingActions({
                       onChange={({ target: { value } }) =>
                         setAnswerDrafts((current) => ({ ...current, [wait.id]: value }))
                       }
-                      style={{ width: 260 }}
+                      style={{ width: 260, maxWidth: '100%' }}
                       onPressEnter={() => answerQuestion(wait)}
                     />
                     <Button type="primary" loading={answering} onClick={() => answerQuestion(wait)}>

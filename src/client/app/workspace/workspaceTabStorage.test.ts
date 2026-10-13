@@ -1,0 +1,119 @@
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
+import {
+  readWorkspaceLayout,
+  workspaceLayoutKey,
+  writeWorkspaceLayout
+} from './workspaceTabStorage';
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+const doc: SessionTab = {
+  key: 'document:one',
+  kind: 'document',
+  title: 'report.docx',
+  file: { name: 'report.docx', documentId: 'one' }
+};
+const code: SessionTab = {
+  key: 'project-file:p:main.ts',
+  kind: 'project-file',
+  title: 'main.ts',
+  projectId: 'p',
+  path: 'main.ts'
+};
+it('restores ordered Office and code tabs, selection, full view and split ratio across remounts', () => {
+  const first = renderHook(() => useWorkspaceTabs('account:session:a', true));
+  act(() => {
+    first.result.current.open(doc);
+    first.result.current.open(code);
+    first.result.current.setRatio(0.42);
+  });
+  act(() => {
+    first.result.current.reorder(code.key, doc.key);
+    first.result.current.select(doc.key);
+    first.result.current.toggleFull();
+  });
+  first.unmount();
+  const second = renderHook(() => useWorkspaceTabs('account:session:a', true));
+  expect(second.result.current.tabs).toEqual([code, doc]);
+  expect(second.result.current.active).toBe(doc.key);
+  expect(second.result.current.ratio).toBe(0.42);
+  expect(second.result.current.full).toBe(true);
+});
+it('isolates accounts and sessions and restores hidden/empty workspaces without resurrecting the last Office file', () => {
+  const hook = renderHook(({ scope }) => useWorkspaceTabs(scope, true), {
+    initialProps: { scope: 'user:a' }
+  });
+  act(() => {
+    hook.result.current.open(doc);
+    hook.result.current.setRatio(0.4);
+    hook.result.current.hide();
+  });
+  hook.rerender({ scope: 'user:b' });
+  expect(hook.result.current.tabs).toEqual([]);
+  act(() => hook.result.current.open(code));
+  hook.rerender({ scope: 'user:a' });
+  expect(hook.result.current.tabs).toEqual([doc]);
+  expect(hook.result.current.active).toBeNull();
+  expect(hook.result.current.ratio).toBe(0.4);
+  act(() => hook.result.current.close(doc.key));
+  hook.rerender({ scope: 'other-user:a' });
+  expect(hook.result.current.tabs).toEqual([]);
+  hook.rerender({ scope: 'user:a' });
+  expect(hook.result.current.tabs).toEqual([]);
+  expect(hook.result.current.restored).toBe(true);
+});
+it('does not collide with restored new-tab keys', () => {
+  writeWorkspaceLayout('new', {
+    tabs: [{ key: 'start:1', kind: 'start', title: '新标签页' }],
+    active: 'start:1',
+    full: false
+  });
+  const { result } = renderHook(() => useWorkspaceTabs('new', true));
+  act(() => result.current.newTab());
+  expect(result.current.tabs.map((t) => t.key)).toEqual(['start:1', 'start:2']);
+});
+it('validates corrupt caches, deduplicates keys, and never persists previews or unknown properties', () => {
+  localStorage.setItem(workspaceLayoutKey('broken'), '{');
+  expect(readWorkspaceLayout('broken')).toBeUndefined();
+  localStorage.setItem(
+    workspaceLayoutKey('broken'),
+    JSON.stringify({
+      version: 1,
+      tabs: [null, doc, doc, { key: 'x', kind: 'unknown', title: 'x' }],
+      active: 'missing',
+      ratio: 2
+    })
+  );
+  expect(readWorkspaceLayout('broken')).toEqual({
+    tabs: [doc],
+    active: doc.key,
+    full: false,
+    ratio: undefined
+  });
+  const entry = {
+    id: 'a',
+    kind: 'attachment' as const,
+    name: 'a.html',
+    mediaType: 'text/html',
+    sizeBytes: 2,
+    version: null,
+    updatedAt: '',
+    preview: 'private body'
+  };
+  writeWorkspaceLayout('safe', {
+    tabs: [{ key: 'attachment:a', kind: 'file', title: 'a.html', entry }],
+    active: null,
+    full: false
+  });
+  expect(localStorage.getItem(workspaceLayoutKey('safe'))).not.toContain('private body');
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('quota');
+  });
+  expect(() =>
+    writeWorkspaceLayout('safe', { tabs: [doc], active: doc.key, full: false })
+  ).not.toThrow();
+});

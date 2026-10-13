@@ -1,4 +1,16 @@
-import { Alert, Button, Checkbox, Empty, Modal } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import {
+  Alert,
+  Button,
+  CatalogBrowseControls,
+  CatalogViewControls,
+  Checkbox,
+  Empty,
+  Modal,
+  type CatalogLayout
+} from '@keeco/components/basic';
 import {
   Ban,
   Check,
@@ -12,17 +24,11 @@ import {
 import { useDeferredValue, useEffect, useRef, useState, type Ref } from 'react';
 import type {
   AgentPluginOverrideView,
-  PluginCombinationView,
-  ExecutionPluginCatalogItemView
+  ExecutionPluginCatalogItemView,
+  PluginCombinationView
 } from '@keeco/shared/api';
 import { useSessionPluginCatalog } from '@keeco/shared/hooks';
 import { PluginContractFilter, pluginContractSearchText } from '@keeco/shared/pluginMarket';
-import {
-  CatalogBrowseControls,
-  CatalogViewControls,
-  type CatalogLayout,
-  useResponsiveModalWidth
-} from '@keeco/components/basic';
 import { CatalogItem } from '@keeco/components/advanced';
 import { PluginDetailPanel } from './PluginDetailDrawer';
 import { executionPluginCatalogItemData } from './pluginPresentation';
@@ -74,7 +80,7 @@ export function PluginCombinationModal({
   onInspectPlugin
 }: PluginCombinationModalProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const modalWidth = useResponsiveModalWidth('min(1100px, 88vw)');
+
   const [directoryTab, setDirectoryTab] = useState<'installed' | 'recommended' | 'community'>(
     'installed'
   );
@@ -99,7 +105,7 @@ export function PluginCombinationModal({
         </div>
       }
       open={open}
-      width={modalWidth}
+      overlaySize="wide"
       centered
       footer={null}
       onCancel={onClose}
@@ -126,8 +132,8 @@ export function PluginCombinationModal({
         ) : null}
         <section className="plugin-combination-directory" aria-label="会话插件目录">
           <div className="plugin-combination-directory__tabs" role="tablist" aria-label="插件来源">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               role="tab"
               id="plugin-directory-installed-tab"
               aria-controls="plugin-directory-content"
@@ -135,9 +141,9 @@ export function PluginCombinationModal({
               onClick={() => setDirectoryTab('installed')}
             >
               已安装
-            </button>
-            <button
-              type="button"
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
               role="tab"
               id="plugin-directory-recommended-tab"
               aria-controls="plugin-directory-content"
@@ -145,9 +151,9 @@ export function PluginCombinationModal({
               onClick={() => setDirectoryTab('recommended')}
             >
               推荐
-            </button>
-            <button
-              type="button"
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
               role="tab"
               id="plugin-directory-community-tab"
               aria-controls="plugin-directory-content"
@@ -155,7 +161,7 @@ export function PluginCombinationModal({
               onClick={() => setDirectoryTab('community')}
             >
               社区发现
-            </button>
+            </ControlButton>
           </div>
           <div
             id="plugin-directory-content"
@@ -492,11 +498,11 @@ export function PluginCombinationPanel({
         className="plugin-combination-scope-panel"
         aria-label="插件组合层级"
       >
-        <details>
-          <summary>按成员设置插件</summary>
+        <Disclosure>
+          <Disclosure.Summary>按成员设置插件</Disclosure.Summary>
           <nav className="plugin-combination-scopes tm-option-switch">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className={scope === 'collaboration' ? 'is-active' : undefined}
               onClick={() => setScope('collaboration')}
             >
@@ -505,11 +511,11 @@ export function PluginCombinationPanel({
                 <strong>会话共用</strong>
                 <small>{combination.collaborationPluginIds.length} 项</small>
               </span>
-            </button>
+            </ControlButton>
             {agents.map((agent) => (
-              <button
+              <ControlButton
                 key={agent.id}
-                type="button"
+                htmlType="button"
                 className={scope === agent.id ? 'is-active' : undefined}
                 onClick={() => setScope(agent.id)}
               >
@@ -520,10 +526,10 @@ export function PluginCombinationPanel({
                   <strong>{agent.name}</strong>
                   <small>已选 {effectivePluginIds(combination, agent.id).length} 项</small>
                 </span>
-              </button>
+              </ControlButton>
             ))}
           </nav>
-        </details>
+        </Disclosure>
       </aside>
     ) : null;
 
@@ -596,18 +602,20 @@ export function PluginCombinationPanel({
                 <strong>{unavailableSelectedIds.length} 个已选插件已不在目录中</strong>
                 <small>清理后可重新选择。</small>
               </span>
-              <button
-                type="button"
+              <ConfirmActionButton
+                htmlType="button"
                 className="plugin-quiet-action"
                 aria-label="移除不可用插件"
-                onClick={() =>
+                confirmTitle="清理不可用的插件？"
+                confirmContent="这些插件及其组合配置将从当前选择中移除。"
+                onConfirm={() =>
                   onChange(
                     removeUnavailablePlugins(combination, unavailableSelectedIds, selectedAgent?.id)
                   )
                 }
               >
                 一键清理
-              </button>
+              </ConfirmActionButton>
             </div>
           ) : null}
           {!catalog.isLoading && !catalog.error && visibleMarketChoices.length ? (
@@ -682,19 +690,19 @@ function PluginChoice({
         actions={
           <div className="plugin-combination-choice-actions">
             {canConfigure ? (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="plugin-quiet-action plugin-choice-configure"
                 aria-label={`配置插件 ${plugin.name}`}
                 title={`配置 ${plugin.name}`}
                 onClick={() => onInspect?.(plugin)}
               >
                 <SlidersHorizontal size={15} aria-hidden />
-              </button>
+              </ControlButton>
             ) : null}
             {canToggle ? (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className={`plugin-quiet-action plugin-choice-toggle${active ? ' is-selected' : ' is-add'}`}
                 aria-label={action}
                 aria-pressed={active}
@@ -718,7 +726,7 @@ function PluginChoice({
                     {action}
                   </>
                 )}
-              </button>
+              </ControlButton>
             ) : !canConfigure && !platformManaged ? (
               <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
                 <Ban size={16} aria-hidden />

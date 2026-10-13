@@ -1,7 +1,7 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
-  Button,
   Form,
   Input,
   InputNumber,
@@ -138,15 +138,14 @@ export default function WebSearchPolicyPage() {
       extra={
         activeTab === 'policy' ? (
           <RequirePermission perm="websearch.manage" fallback={null}>
-            <Button
-              type="primary"
+            <SaveButton
               icon={<Save size={16} />}
               disabled={!policy}
               loading={updatePolicy.isPending}
               onClick={() => void onSave()}
             >
               保存策略
-            </Button>
+            </SaveButton>
           </RequirePermission>
         ) : undefined
       }

@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Popover } from '@keeco/components/basic';
 import { Check, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
@@ -152,14 +154,14 @@ export function OfficeInlineProposalReview({
             changeKey={changeKey}
           />
           {proposal.changeCount > 1 ? (
-            <details className="office-inline-proposal-all">
-              <summary>查看提案全部 {proposal.changeCount} 处变化</summary>
+            <Disclosure className="office-inline-proposal-all">
+              <Disclosure.Summary>查看提案全部 {proposal.changeCount} 处变化</Disclosure.Summary>
               <OfficeProposalChanges
                 before={proposal.before}
                 after={proposal.after}
                 stale={false}
               />
-            </details>
+            </Disclosure>
           ) : null}
           {relatedCellLabels.length > 0 ? (
             <p className="office-inline-proposal-related">
@@ -172,8 +174,8 @@ export function OfficeInlineProposalReview({
           ) : null}
           <footer>
             {partialIndexes ? (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="is-partial"
                 disabled={proposal.decisionDisabled}
                 onClick={() => {
@@ -187,10 +189,10 @@ export function OfficeInlineProposalReview({
                   : changeKey.startsWith('cell:')
                     ? '仅采纳此单元格'
                     : '仅采纳此段落'}
-              </button>
+              </ControlButton>
             ) : null}
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={proposal.decisionDisabled}
               onClick={() => {
                 setOpen(false);
@@ -199,9 +201,9 @@ export function OfficeInlineProposalReview({
             >
               <X size={13} aria-hidden />
               不采用整份提案
-            </button>
-            <button
-              type="button"
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
               className="is-primary"
               disabled={proposal.decisionDisabled}
               onClick={() => {
@@ -211,13 +213,13 @@ export function OfficeInlineProposalReview({
             >
               <Check size={13} aria-hidden />
               采纳整份提案
-            </button>
+            </ControlButton>
           </footer>
         </section>
       }
     >
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className={`office-inline-proposal-trigger${compact ? ' is-compact' : ''}`}
         aria-label={`查看${label}的 AI 修改`}
         aria-expanded={open}
@@ -226,7 +228,7 @@ export function OfficeInlineProposalReview({
       >
         <Sparkles size={compact ? 12 : 13} aria-hidden />
         {compact ? null : <span>查看 AI 修改</span>}
-      </button>
+      </ControlButton>
     </Popover>
   );
 }

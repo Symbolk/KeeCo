@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
 import {
   useAgentCatalog,
@@ -280,12 +281,12 @@ export function MarketPanel({
                   icon: applicationCatalog.models.icon
                 }
               ].map((item) => (
-                <button key={item.value} onClick={() => onChange(item.value)}>
+                <ControlButton key={item.value} onClick={() => onChange(item.value)}>
                   <ApplicationIcon index={0} icon={item.icon} />
                   <strong>{item.title}</strong>
                   <small>{item.description}</small>
                   <ChevronRight size={16} />
-                </button>
+                </ControlButton>
               ))}
             </div>
           </>
@@ -300,14 +301,14 @@ export function MarketPanel({
       {(section !== 'explore' || actions) && (
         <div className="market-widget-toolbar">
           {section !== 'explore' && (
-            <button
+            <ControlButton
               className="market-widget-back"
-              type="button"
+              htmlType="button"
               onClick={() => onChange('explore')}
             >
               <ArrowLeft size={14} aria-hidden="true" />
               返回能力入口
-            </button>
+            </ControlButton>
           )}
           {actions}
         </div>
@@ -323,13 +324,13 @@ export function MarketPanel({
             onChange={(value) => setFilter({ section, value: value })}
           />
           {filterValue && (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               aria-label="清除筛选"
               onClick={() => setFilter({ section, value: '' })}
             >
               <X size={13} />
-            </button>
+            </ControlButton>
           )}
         </label>
       )}
@@ -352,15 +353,15 @@ export function MarketPanel({
                 </>
               );
               return (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   key={item.value}
                   data-market-category={item.value}
                   aria-label={'浏览' + item.title}
                   onClick={() => onChange(item.value)}
                 >
                   {content}
-                </button>
+                </ControlButton>
               );
             })}
           </div>

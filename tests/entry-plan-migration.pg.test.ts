@@ -12,7 +12,7 @@ import {
   PgCollaborationStore,
   entryPlanDigest,
   contextSnapshot
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 

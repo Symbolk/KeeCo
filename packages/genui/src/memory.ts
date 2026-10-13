@@ -75,9 +75,7 @@ export class InMemoryGenuiStore implements GenuiStore {
     return this.project(row);
   }
 
-  async claimAction(
-    input: SurfaceActionClaim
-  ): Promise<'claimed' | 'conflict' | 'rejected'> {
+  async claimAction(input: SurfaceActionClaim): Promise<'claimed' | 'conflict' | 'rejected'> {
     const surface = this.surfaces.get(input.surfaceId);
     if (!surface || surface.tenantId !== input.tenantId || surface.sessionId !== input.sessionId)
       return 'rejected';
@@ -168,5 +166,4 @@ export class InMemoryGenuiStore implements GenuiStore {
       ...(row.inputRef !== undefined ? { inputRef: row.inputRef } : {})
     };
   }
-
 }

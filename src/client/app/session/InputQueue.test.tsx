@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import InputQueue from './InputQueue';
 import type { SessionInputView } from './types';
@@ -29,6 +29,11 @@ it('shows content, saves edits in place, and deletes the selected queued input',
     <InputQueue queued={[{ ...input, text: '十一点出发' }]} onEdit={edit} onWithdraw={remove} />
   );
   fireEvent.click(screen.getByRole('button', { name: '删除排队消息 2' }));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /取\s*消/ }));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '删除排队消息 2' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith('q'));
 });
 it('retains an edit when the server rejects it because execution already claimed it', async () => {

@@ -12,14 +12,19 @@ export function documentSplitSize(available: number, ratio?: number) {
 }
 
 /** One split around the entire conversation; its children use their existing responsive layout. */
-export function useDocumentSplit(open: boolean, documentSide: 'left' | 'right' = 'left') {
+export function useDocumentSplit(
+  open: boolean,
+  documentSide: 'left' | 'right' = 'left',
+  preserveRatio = false,
+  layout?: { ratio?: number; onRatioChange: (ratio?: number) => void }
+) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [available, setAvailable] = useState(0);
   const [ratio, setRatio] = useState<number>();
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || preserveRatio) return;
     setRatio(undefined);
-  }, [open]);
+  }, [open, preserveRatio]);
   useLayoutEffect(() => {
     if (!open || !root) return;
     const measure = () => setAvailable(root.getBoundingClientRect().width);
@@ -28,14 +33,19 @@ export function useDocumentSplit(open: boolean, documentSide: 'left' | 'right' =
     observer.observe(root);
     return () => observer.disconnect();
   }, [open, root]);
-  const size = documentSplitSize(available, ratio ?? (documentSide === 'right' ? 0.6 : undefined));
+  const selectedRatio = layout ? layout.ratio : ratio;
+  const updateRatio = layout?.onRatioChange ?? setRatio;
+  const size = documentSplitSize(
+    available,
+    selectedRatio ?? (documentSide === 'right' ? 0.6 : undefined)
+  );
   const onResize = useCallback(
     (width: number) => {
-      if (available > 0) setRatio(Math.min(1, Math.max(0, width / available)));
+      if (available > 0) updateRatio(Math.min(1, Math.max(0, width / available)));
     },
-    [available]
+    [available, updateRatio]
   );
-  const onReset = useCallback(() => setRatio(undefined), []);
+  const onReset = useCallback(() => updateRatio(undefined), [updateRatio]);
   const mode = open ? (available > 0 && size.stacked ? 'stacked' : 'split') : undefined;
   const style: CSSProperties | undefined = !open
     ? undefined

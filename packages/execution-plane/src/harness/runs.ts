@@ -21,6 +21,7 @@
 
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { nativePlanProgressRefusal } from './plan-progress.js';
+import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
   runtimeUsageToReceipt,
@@ -330,6 +331,7 @@ const MAX_ACCEPT_ATTEMPTS = 3;
  */
 export interface BridgeApprovals {
   readonly port: RunToolApprovalPort;
+  readonly policy?: RunToolApprovalPolicy;
   /**
    * The durable approval upper bound for one ask (default 10 minutes): the
    * row's expires_at, evaluated against the database clock — it survives
@@ -356,7 +358,7 @@ export class AgentRunBridge {
   constructor(
     private readonly generation: HarnessGeneration,
     private readonly ledger: RunLedgerPort,
-    approvals?: BridgeApprovals,
+    private readonly approvals?: BridgeApprovals,
     preview?: SessionPreviewPort,
     private readonly sessionPlugins?: (
       binding: import('@keeco/agent-runtime').ExecutionBinding
@@ -487,6 +489,13 @@ export class AgentRunBridge {
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
       const setup = async (agentCtx: Context): Promise<void> => {
+        if (this.approvals) {
+          agentCtx.tools.guard(() =>
+            typeof agentCtx.get('approval')?.check === 'function'
+              ? undefined
+              : 'approval_service_unavailable'
+          );
+        }
         if (input.executionBinding) {
           const adapters = await this.sessionPlugins?.(input.executionBinding) ?? [];
           if ((input.executionBinding.pluginComposition?.length || input.executionBinding.tools.some((tool) => tool.cordis)) && !adapters.length)
@@ -661,7 +670,7 @@ export class AgentRunBridge {
             ...(this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
               ? {
                   recover: async (agent: Agent, signal: AbortSignal) => {
-                    let events = agent.session.snapshotEvents();
+                    let events = agent.session.workingEvents();
                     if (!foldInputProcessing(events).unresolved.size) return;
                     const inputs = await this.ledger.loadRunInputs(ownership.runId);
                     const calls = await this.ledger.loadCorrelations(ownership.runId);
@@ -673,7 +682,7 @@ export class AgentRunBridge {
                           response,
                           AbortSignal.any([signal, hold.abort.signal])
                         );
-                        events = agent.session.snapshotEvents();
+                        events = agent.session.workingEvents();
                       }
                     }
                     const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
@@ -750,7 +759,7 @@ export class AgentRunBridge {
       // (skipping one already queued by a surviving splice), so the same
       // inputId can never queue twice.
       const persisted = await this.ledger.loadRunInputs(ownership.runId);
-      const recoveryEvents = ownedHandle.agent.session.snapshotEvents();
+      const recoveryEvents = ownedHandle.agent.session.workingEvents();
       const proof = foldInputProcessing(recoveryEvents);
       const recoveryCalls = proof.unresolved.size
         ? await this.ledger.loadCorrelations(ownership.runId)
@@ -884,7 +893,7 @@ export class AgentRunBridge {
           await (this.generation.internalContext().get('sessions') as SessionStore).flush(
             ownedHandle.agent.session
           );
-          const proof = foldInputProcessing(ownedHandle.agent.session.snapshotEvents());
+          const proof = foldInputProcessing(ownedHandle.agent.session.workingEvents());
           for (const inputId of proof.completed.keys())
             await this.ledger.acknowledgeInputProcessed({
               runId: ownership.runId,
@@ -1131,7 +1140,7 @@ export class AgentRunBridge {
     }
     // Completed turns confirm processing. Claimed turns cannot be queued
     // twice; persisted pending splices only need their driver woken again.
-    const processing = foldInputProcessing(session.snapshotEvents());
+    const processing = foldInputProcessing(session.workingEvents());
     if (processing.completed.has(input.inputId)) {
       await sessions.flush(session);
       await this.ledger.acknowledgeInputProcessed({
@@ -1295,6 +1304,36 @@ export class BridgeApprovalService implements ApprovalService {
     private readonly approvals: BridgeApprovals
   ) {}
 
+  async check(
+    exec: Parameters<NonNullable<ApprovalService['check']>>[0],
+    facts: Parameters<NonNullable<ApprovalService['check']>>[1]
+  ): Promise<import('@keeco/harness/runtime/tools').PreToolDecision> {
+    const hold = exec.agent ? this.holds.get(String(exec.agent.id)) : undefined;
+    if (!hold || hold.lost) return { kind: 'deny', reason: 'approval_run_context_required' };
+    if (!facts) return { kind: 'deny', reason: 'native_tool_pin_required' };
+    // Recovery consumes a proven receipt; the around-dispatch boundary uses
+    // replayOnly and cannot execute a body on this path.
+    if (hold.toolRecovery?.allowed.has(`tool:${exec.callId}`)) return { kind: 'allow' };
+    if (!this.approvals.policy)
+      return { kind: 'deny', reason: 'approval_policy_unavailable' };
+    const args = exec.arguments;
+    if (!args || typeof args !== 'object' || Array.isArray(args))
+      return { kind: 'deny', reason: 'approval_arguments_invalid' };
+    return this.approvals.policy({
+      runId: hold.ownership.runId,
+      tenantId: hold.ownership.tenantId,
+      ...(facts.executionPin ? { capabilityId: facts.executionPin.capability } : {}),
+      arguments: {
+        ...args,
+        ...(facts.executionPin?.operation !== undefined
+          ? { operation: facts.executionPin.operation }
+          : {})
+      },
+      sideEffect: facts.sideEffect,
+      signal: AbortSignal.any([exec.signal, hold.abort.signal])
+    });
+  }
+
   async request(input: {
     readonly agent: Agent;
     readonly toolName: string;
@@ -1308,6 +1347,7 @@ export class BridgeApprovalService implements ApprovalService {
     // record — a session without a live hold here is not run-driven.
     const hold = this.holds.get(String(input.agent.id));
     if (!hold || hold.lost) return 'unavailable';
+    if (input.signal.aborted || hold.abort.signal.aborted) return 'cancelled';
     // One (run, call) names one ask forever: the digest is over the lossless
     // arguments snapshot the tool registry already froze, so a re-execution
     // of the same dispatch derives the same digest and resumes/replays the
@@ -1327,6 +1367,7 @@ export class BridgeApprovalService implements ApprovalService {
       writerFence: hold.ownership.writerFence,
       expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
     });
+    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
     if (recorded.outcome === 'refused') {
       // Digest mismatch: this callId names a DIFFERENT ask than the recorded
       // row — deciding it here would approve the wrong call. Fail closed.
@@ -1350,6 +1391,7 @@ export class BridgeApprovalService implements ApprovalService {
     const abortFromHold = (): void => waiter.abort();
     input.signal.addEventListener('abort', abortFromCaller, { once: true });
     hold.abort.signal.addEventListener('abort', abortFromHold, { once: true });
+    if (input.signal.aborted || hold.abort.signal.aborted) waiter.abort();
     let decision: Awaited<ReturnType<RunToolApprovalPort['awaitApproval']>>;
     try {
       decision = await this.approvals.port.awaitApproval(
@@ -1361,6 +1403,7 @@ export class BridgeApprovalService implements ApprovalService {
       input.signal.removeEventListener('abort', abortFromCaller);
       hold.abort.signal.removeEventListener('abort', abortFromHold);
     }
+    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
     if (decision === 'approved') return 'allowed-once';
     if (decision === 'rejected') return 'rejected';
     // cancelled (turn/hold) and expired (the durable deadline) both deny
@@ -1648,7 +1691,7 @@ function attachDurableDispatch(
       const session = sessions?.get(SessionId(ownership.runtimeSessionId));
       if (session && sessions) {
         await sessions.flush(session);
-        for (const inputId of foldInputProcessing(session.snapshotEvents()).completed.keys())
+        for (const inputId of foldInputProcessing(session.workingEvents()).completed.keys())
           await ledger.acknowledgeInputProcessed({
             runId: ownership.runId,
             runtimeSessionId: ownership.runtimeSessionId,

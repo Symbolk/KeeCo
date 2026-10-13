@@ -3,6 +3,11 @@ import { App as AntdApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UserManagementPage from './UserManagementPage';
+import { apiCommand } from '@keeco/shared/api';
+vi.mock('@keeco/shared/api', async () => ({
+  ...(await vi.importActual('@keeco/shared/api')),
+  apiCommand: vi.fn()
+}));
 
 const { createUserMutate, deliveryMutate, loginEventsHook } = vi.hoisted(() => ({
   createUserMutate: vi.fn(),
@@ -111,13 +116,13 @@ describe('UserManagementPage', () => {
     );
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByText('统一管理租户用户、登录安全状态与登录记录。')).toBeNull();
-    expect(screen.getByRole('button', { name: '创建用户' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '邀请成员' })).toBeTruthy();
     expect(screen.getByText('研发中心 / 平台组 / 后端团队')).toBeTruthy();
     expect(loginEventsHook).not.toHaveBeenCalled();
   });
 
-  it('collects and submits a tenant initial password when it is not configured', async () => {
-    createUserMutate.mockResolvedValue({});
+  it('invites an existing account instead of setting a shared initial password', async () => {
+    vi.mocked(apiCommand).mockResolvedValue({ code: 'synthetic-invitation' });
     render(
       <AntdApp>
         <MemoryRouter initialEntries={['/tenant/users?tid=Tenant123456']}>
@@ -125,28 +130,18 @@ describe('UserManagementPage', () => {
         </MemoryRouter>
       </AntdApp>
     );
-
-    fireEvent.click(screen.getByRole('button', { name: '创建用户' }));
-    fireEvent.change(screen.getByLabelText('姓名'), { target: { value: '测试用户' } });
-    fireEvent.change(screen.getByLabelText('登录账号'), {
-      target: { value: 'test-user@example.com' }
-    });
-    fireEvent.change(screen.getByLabelText('租户初始密码'), {
-      target: { value: 'TenantPassword.1' }
-    });
-    fireEvent.change(screen.getByLabelText('确认初始密码'), {
-      target: { value: 'TenantPassword.1' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '确认创建' }));
-
+    fireEvent.click(screen.getByRole('button', { name: '邀请成员' }));
+    expect(screen.queryByLabelText('租户初始密码')).toBeNull();
+    expect(apiCommand).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
     await waitFor(() =>
-      expect(createUserMutate).toHaveBeenCalledWith({
-        displayName: '测试用户',
-        email: 'test-user@example.com',
-        role: 'member',
-        defaultInitialPassword: 'TenantPassword.1'
-      })
+      expect(apiCommand).toHaveBeenCalledWith(
+        '/api/v1/enterprise-codes',
+        expect.objectContaining({ label: '成员邀请', expiresAt: expect.any(String) })
+      )
     );
+    expect(createUserMutate).not.toHaveBeenCalled();
+    expect(await screen.findByText('synthetic-invitation')).toBeTruthy();
   });
 
   it('loads the authorized temporary password only after an explicit request', async () => {

@@ -72,7 +72,13 @@ export function creatorModelJob(job: CreatorJob, full = false) {
     // archives in every tool reply. Keep authoring content and real test
     // evidence; immutable executable details stay in the host's store.
     artifacts: job.artifacts.map(
-      ({ candidate, evidence, draft: { authoring: _authoring, ...draft }, ...artifact }) => ({
+      ({
+        candidate,
+        evidence,
+        benchmark: _benchmark,
+        draft: { authoring: _authoring, ...draft },
+        ...artifact
+      }) => ({
         ...artifact,
         draft,
         ...(evidence ? { evidence: full ? evidence : evidenceSummary(evidence) } : {}),

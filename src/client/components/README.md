@@ -20,12 +20,29 @@ import { AgentInputComposer, DesktopDock, ApplicationWindow } from '@keeco/compo
 import '@keeco/components/mobile';
 ```
 
-普通 `Button` 默认无边框文字样式；`type="primary"` 或 Ant Design 的 `color` / `variant` 支持主题色主要操作。`SaveButton` 默认主要操作，可使用 `primary={false}`。图标按钮必须提供可访问名称。删除、危险操作及退出登录使用 `ConfirmActionButton`，只有确认成功才执行回调，异步失败保留弹窗且允许重试。
+普通 `Button` 默认无边框文字样式；`type="primary"` 或 `color="primary"` 只将文字和图标设为主题色，保持透明背景。`SaveButton` 始终使用文字样式（即使旧调用传入填充 `variant`），文字和图标使用主题色，危险操作遵循 danger 语义。其他确有必要的操作才显式选择填充 `variant`。图标按钮必须提供可访问名称。删除、危险操作及退出登录使用 `ConfirmActionButton`，只有确认成功才执行回调，异步失败保留弹窗且允许重试。
+
+`createComponentThemeStyle(palette, mode)` 提供窗口、Dock 和基础控件共用的 CSS 主题变量；通过共享的 `applyThemeToDocument` 应用并在卸载时恢复，业务页无需重写内部样式。
 
 `ComponentsProvider` 集中基础默认值，仍支持现有 ConfigProvider 的全部主题 token。应用不得通过 `.ant-*`、搜索框或 Composer 内部选择器覆盖状态。需要的新外观在组件库内增加属性、插槽、token 或明确的场景样式，不在业务页复制组件实现。
 
 Dock 的 `items` 提供标识、名称、图标、状态与激活回调；窗口提供标题栏、尺寸、可见性和内容插槽。路由、授权、保存数据、窗口生命周期由宿主管理，组件不导入应用页面。Agent 输入通过既有属性回调保持任务提交与附件等功能。
 
-`advanced/styles/presets` 收纳迁移前分布在宿主页面的作用域样式，并由原入口按原加载顺序引用。这里是兼容现有场景的样式归属，不是允许新增全局覆盖的入口；新增组件优先自身类名和主题 token。部分已有组合组件仍使用 `@keeco/shared` 的领域服务，尚不作为完全独立的 npm 包发布。
+`advanced/styles/presets` 仅保留迁移中的业务排版兼容规则；即使文件已移动到组件库，也不能覆盖 basic 控件的外观。边界检查同时检查这里的导入别名、`:is()` / `:where()` 规则与应用样式。新增组件使用自身类名和主题 token。部分已有组合组件仍使用 `@keeco/shared` 的领域服务，尚不作为完全独立的 npm 包发布。
+
+`Card` 使用 `bodySpacing="standard" | "compact" | "none"` 选择正文密度；宿主不再传 `styles.body.padding`。`ChoiceInput presentation="card"` 为单选和多选提供统一卡片选项、选中、禁用及键盘焦点状态。
+
+`FieldActions` 使用 `field` / `actions` 组合输入框与附属操作。空间不足时整组换行，按钮保留点击面积；验证码发送、镜像探测、链接生成与复制使用此组件，不再在页面内覆盖紧凑组宽度。
 
 验证：`components-boundaries.test.mjs` 防止旧命名、反向依赖、应用直接引入 Ant Design 和页面覆盖组件内部选择器；组件交互测试与桌面窗口测试验证行为。验收入口见 `scripts/acceptance/ui-controls-browser.mjs`。
+
+弹窗与抽屉统一使用 `basic` 的 `Modal`、`Drawer`；组合表单使用 `advanced` 的 `ModalForm`、`DrawerForm`。只传 `overlaySize="compact" | "standard" | "wide" | "full"`；导航抽屉可用 `navigation`。尺寸上限、移动端留白、动态视口高度与内部滚动由基础组件管理，页面不再传 `width` / `size`、编写断点计算或覆盖 `style` / `styles`。编辑画布使用 `bodyLayout="canvas"`，隐藏标题区域使用 `headerHidden`。`App.useApp().modal`、`Modal.useModal` 和静态确认方法遵循同样规则，保留原有确认与异步回调。
+
+`overlay-boundaries.test.mjs` 阻止页面重新指定弹窗尺寸、通过 Pro 表单嵌套属性绕过限制，或直接引入原生 Ant 弹窗。共享尺寸样式位于 `basic/Overlays.css`，移动适配随控件加载。
+
+全站核对不能以组件预览代替真实应用入口。应用、菜单、路由及无独立 URL 的浮层清单由 `scripts/audit/ui-surfaces.cjs` 生成，见 `docs/reviews/2026-10-13-ui-surface-inventory.md`；静态扫描和目录迁移均不表示逐页验收完成。
+
+
+`UnitInputNumber` 使用现代数字输入后缀显示单位，不拼接第二个禁用输入框。业务数值、校验与提交保留在宿主；沙箱资源配置也直接消费这一基础控件。
+
+`EditorTabStrip` 提供标签项、标签列表、操作与菜单；宿主传入选中、关闭、键盘和重开策略，不覆盖按钮外观。`EditorActionBar` / `EditorActionGroup` 在编辑器上方独立占位并横向滚动，避免操作栏盖住版本面板或正文里的按钮。表单与弹窗旧的 `destroyOnClose` 在共享层映射到 `destroyOnHidden`。

@@ -1,7 +1,0 @@
-/* Component-owned appearance for the admin/pages/tenant/AgentGovernancePages.css host. Page CSS contains layout only. */
-
-.agent-table-name-main > .ant-typography {
-  max-width: 100%;
-  margin: 0;
-  font-size: 12px;
-}

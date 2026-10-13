@@ -19,7 +19,6 @@ import {
 } from '@keeco/shared/api';
 import type {
   CreateSessionDraftResponse,
-  SessionAnswerResult,
   SessionControlResult,
   SessionDetail,
   SessionEventsPageView,
@@ -32,9 +31,6 @@ import type {
   SessionSubmissionStatus,
   SessionSummary,
   SessionGoalView,
-  SessionSurfaceView,
-  SurfaceActionRequestView,
-  SurfaceActionResult
 } from './types';
 
 const BASE = '/api/v1';

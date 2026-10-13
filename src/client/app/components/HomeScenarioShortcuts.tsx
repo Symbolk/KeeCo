@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
 import type { CollaborationScenario } from '../pages/collaborationScenarios';
@@ -20,15 +21,15 @@ export function HomeScenarioShortcuts({
   return (
     <div className="home-scenario-shortcuts" aria-label="常用任务快捷入口">
       {visible.map((scenario) => (
-        <button
+        <ControlButton
           key={scenario.id}
-          type="button"
+          htmlType="button"
           className="home-scenario-tag"
           disabled={disabled}
           onClick={() => onSelect(scenario)}
         >
           {scenario.title}
-        </button>
+        </ControlButton>
       ))}
       {overflow.length ? (
         <Dropdown
@@ -50,15 +51,15 @@ export function HomeScenarioShortcuts({
             }
           }}
         >
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="home-scenario-tag home-scenario-more"
             aria-label="更多场景"
             aria-haspopup="menu"
             disabled={disabled}
           >
             <MoreHorizontal size={13} aria-hidden />
-          </button>
+          </ControlButton>
         </Dropdown>
       ) : null}
     </div>

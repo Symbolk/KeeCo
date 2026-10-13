@@ -24,6 +24,15 @@ export class LoginDeviceError extends Error {
   }
 }
 
+async function recognizePrimary(client: PoolClient, accountId: string, deviceId: string) {
+  const placeholders = await client.query(
+    'UPDATE identity_login_devices SET is_primary=false WHERE account_id=$1 AND is_primary AND key_hash IS NULL RETURNING id',
+    [accountId]
+  );
+  if (placeholders.rowCount)
+    await client.query('UPDATE identity_login_devices SET is_primary=true WHERE id=$1', [deviceId]);
+}
+
 /** Caller holds the account row lock. Both legacy and independent login use this. */
 export async function bindLoginDevice(
   client: PoolClient,
@@ -45,6 +54,7 @@ export async function bindLoginDevice(
       'UPDATE identity_login_devices SET last_ip=$2,user_agent=$3,last_login_at=now(),last_seen_at=now() WHERE id=$1',
       [existing.id, metadata.ip, metadata.userAgent?.slice(0, 1024) ?? null]
     );
+    await recognizePrimary(client, accountId, existing.id);
     return existing.id;
   }
   const id = newEntityId();
@@ -53,6 +63,7 @@ export async function bindLoginDevice(
     VALUES($1,$2,$3,$4,$5,$5,NOT EXISTS(SELECT 1 FROM identity_login_devices WHERE account_id=$2))`,
     [id, accountId, keyHash, metadata.userAgent?.slice(0, 1024) ?? null, metadata.ip]
   );
+  await recognizePrimary(client, accountId, id);
   return id;
 }
 
@@ -117,19 +128,20 @@ interface DeviceSession {
   account_id: string;
   device_id: string;
   id: string;
+  kind: 'account' | 'legacy';
 }
 /** All authority comes from the session, never a request's account/tenant ID. */
 export class LoginDeviceService {
   constructor(private readonly pool: Pool) {}
   async session(token: string, db: Pool | PoolClient = this.pool): Promise<DeviceSession | null> {
     const result = await db.query<DeviceSession>(
-      `SELECT s.account_id,s.device_id,s.id FROM identity_account_sessions s
+      `SELECT s.account_id,s.device_id,s.id,'account' AS kind FROM identity_account_sessions s
       JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
       JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
       JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
       UNION ALL
-      SELECT m.account_id,s.device_id,s.id FROM identity_sessions s
+      SELECT m.account_id,s.device_id,s.id,'legacy' AS kind FROM identity_sessions s
       JOIN identity_users u ON u.id=s.user_id AND u.status='active'
       JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.authentication_mode='legacy'
@@ -139,6 +151,140 @@ export class LoginDeviceService {
       [hashSessionToken(token)]
     );
     return result.rows[0] ?? null;
+  }
+  /** Historical sessions are not hardware identities. Claim only the session
+   * actually presented by this browser; never merge by IP or user agent. */
+  async recognize(token: string, metadata: LoginDeviceMetadata): Promise<boolean> {
+    if (!metadata.deviceKey) return false;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const initial = await this.session(token, client);
+      if (!initial) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      await client.query('SELECT id FROM identity_accounts WHERE id=$1 FOR UPDATE', [
+        initial.account_id
+      ]);
+      const source = await this.session(token, client);
+      if (!source) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      const old = (
+        await client.query<{ key_hash: string | null }>(
+          'SELECT key_hash FROM identity_login_devices WHERE id=$1',
+          [source.device_id]
+        )
+      ).rows[0]!;
+      if (old.key_hash !== null) {
+        await recognizePrimary(client, source.account_id, source.device_id);
+        await client.query('COMMIT');
+        return false;
+      }
+      const keyHash = hashSessionToken(metadata.deviceKey);
+      const known = (
+        await client.query<{ id: string; blocked_at: Date | null }>(
+          'SELECT id,blocked_at FROM identity_login_devices WHERE account_id=$1 AND key_hash=$2',
+          [source.account_id, keyHash]
+        )
+      ).rows[0];
+      if (known?.blocked_at) throw new LoginDeviceError('DEVICE_BLOCKED');
+      const target = known?.id ?? source.device_id;
+      if (known) {
+        const table = source.kind === 'account' ? 'identity_account_sessions' : 'identity_sessions';
+        await client.query(`UPDATE ${table} SET device_id=$2 WHERE id=$1`, [source.id, target]);
+        await client.query(
+          'UPDATE identity_device_connections SET device_id=$2 WHERE device_id=$1',
+          [source.device_id, target]
+        );
+      } else {
+        await client.query(
+          'UPDATE identity_login_devices SET key_hash=$2,user_agent=$3 WHERE id=$1',
+          [target, keyHash, metadata.userAgent?.slice(0, 1024) ?? null]
+        );
+      }
+      // Replace the automatically chosen historical placeholder, preserving an
+      // already recognized primary device and all original session records.
+      const primary = (
+        await client.query<{ id: string; key_hash: string | null }>(
+          'SELECT id,key_hash FROM identity_login_devices WHERE account_id=$1 AND is_primary',
+          [source.account_id]
+        )
+      ).rows[0];
+      if (primary?.key_hash === null) {
+        await client.query('UPDATE identity_login_devices SET is_primary=false WHERE id=$1', [
+          primary.id
+        ]);
+        await client.query('UPDATE identity_login_devices SET is_primary=true WHERE id=$1', [
+          target
+        ]);
+      }
+      await client.query(
+        'UPDATE identity_login_devices SET last_ip=$2,last_seen_at=now() WHERE id=$1',
+        [target, metadata.ip]
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async legacySessions(token: string): Promise<number> {
+    const source = await this.session(token);
+    if (!source) throw new LoginDeviceError('DEVICE_AUTH_REQUIRED', 401);
+    const result = await this.pool.query<{ count: string }>(
+      `SELECT count(*) FROM (
+      SELECT s.id FROM identity_account_sessions s JOIN identity_login_devices d ON d.id=s.device_id
+      JOIN identity_accounts a ON a.id=d.account_id AND a.authentication_mode='account'
+      JOIN identity_account_credentials c ON c.account_id=a.id AND c.version=s.credential_version
+      WHERE d.account_id=$1 AND d.key_hash IS NULL AND s.revoked_at IS NULL AND s.expires_at>now()
+      UNION ALL SELECT s.id FROM identity_sessions s JOIN identity_login_devices d ON d.id=s.device_id
+      JOIN identity_accounts a ON a.id=d.account_id AND a.authentication_mode='legacy'
+      JOIN identity_users u ON u.id=s.user_id AND u.status='active'
+      LEFT JOIN identity_tenants t ON t.id=u.tenant_id
+      WHERE d.account_id=$1 AND d.key_hash IS NULL AND s.revoked_at IS NULL AND s.expires_at>now()
+      AND (u.tenant_id='' OR t.status='active')
+    ) historical`,
+      [source.account_id]
+    );
+    return Number(result.rows[0]!.count);
+  }
+  async revokeLegacy(token: string): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const initial = await this.session(token, client);
+      if (!initial) throw new LoginDeviceError('DEVICE_AUTH_REQUIRED', 401);
+      await client.query('SELECT id FROM identity_accounts WHERE id=$1 FOR UPDATE', [
+        initial.account_id
+      ]);
+      const source = await this.session(token, client);
+      if (!source) throw new LoginDeviceError('DEVICE_AUTH_REQUIRED', 401);
+      for (const table of ['identity_account_sessions', 'identity_sessions'])
+        await client.query(
+          `UPDATE ${table} s SET revoked_at=now() FROM identity_login_devices d WHERE d.id=s.device_id AND d.account_id=$1 AND d.key_hash IS NULL AND s.revoked_at IS NULL AND s.id<>$2`,
+          [source.account_id, source.id]
+        );
+      await client.query(
+        `DELETE FROM identity_device_connections c USING identity_login_devices d WHERE d.id=c.device_id AND d.account_id=$1 AND d.key_hash IS NULL AND d.id<>$2`,
+        [source.account_id, source.device_id]
+      );
+      await client.query(
+        `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES('',NULL,'account',$1,'account.device.revoke_legacy','account',$1,'{}',now())`,
+        [source.account_id]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
   async touch(token: string, ip: string | null): Promise<void> {
     const source = await this.session(token);
@@ -164,7 +310,7 @@ export class LoginDeviceService {
       online: boolean;
     }>(
       `SELECT d.*, (d.blocked_at IS NULL AND EXISTS(SELECT 1 FROM identity_device_connections c WHERE c.device_id=d.id AND c.expires_at>now())) AS online
-      FROM identity_login_devices d WHERE account_id=$1 ORDER BY is_primary DESC,blocked_at NULLS FIRST,last_seen_at DESC,id`,
+      FROM identity_login_devices d WHERE account_id=$1 AND key_hash IS NOT NULL ORDER BY is_primary DESC,blocked_at NULLS FIRST,last_seen_at DESC,id`,
       [source.account_id]
     );
     return rows.rows.map((d) => ({

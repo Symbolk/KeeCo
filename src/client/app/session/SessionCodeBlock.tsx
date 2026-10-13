@@ -1,3 +1,4 @@
+import { CopyButton } from '@keeco/components/basic/Controls';
 import { Children, isValidElement, useState, type ReactNode } from 'react';
 
 /** Keep code literal and copy the exact source, with an honest clipboard failure. */
@@ -14,20 +15,15 @@ export default function SessionCodeBlock({ children }: { children?: ReactNode })
       <div className="sess-code-head">
         <span>{language}</span>
         {text !== undefined ? (
-          <button
-            type="button"
+          <CopyButton
+            value={text}
+            htmlType="button"
             aria-label="复制代码"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(text);
-                setCopyState('已复制');
-              } catch {
-                setCopyState('复制失败，请手动选择');
-              }
-            }}
+            onCopied={() => setCopyState('复制')}
+            onCopyError={() => setCopyState('复制失败，请手动选择')}
           >
             {copyState}
-          </button>
+          </CopyButton>
         ) : null}
       </div>
       <pre>{children}</pre>

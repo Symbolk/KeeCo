@@ -1,3 +1,5 @@
+import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
+import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { researchCapabilities } from '@keeco/contracts';
@@ -60,6 +62,7 @@ export function createPersonalCreatorServices(options: {
   code?: CreatorCodeArchive;
   research?: ResearchTools;
   optimizers?: OptimizationRegistry;
+  evaluation?: EvaluationPort;
 }) {
   const { pool, skills } = options;
   const sessions = new PgSessionStore(pool);
@@ -119,11 +122,9 @@ export function createPersonalCreatorServices(options: {
         )
       : null;
     const selected = run?.rows[0]?.binding?.model;
-    const preference =
-      (await options.models.getPreference(actor.tenantId, actor.userId, 'personal')) ??
-      (await options.models.getPreference(actor.tenantId, actor.userId, 'tenant'));
+
     const identifier =
-      selected?.modelCatalogId ?? selected?.identifier ?? preference?.defaultModelId;
+      selected?.modelCatalogId ?? selected?.identifier ?? await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor);
     if (!identifier)
       throw new CreatorError('creator_model_required', '请在当前会话选择一个可用模型后再测试。');
     const model = await captureModel(actor, identifier);
@@ -378,6 +379,84 @@ export function createPersonalCreatorServices(options: {
     registry: options.registry,
     authorize,
     domains,
+    ...(options.evaluation
+      ? {
+          evaluation: {
+            service: options.evaluation,
+            call: (actor, candidate, signal, operationId) => {
+              let sequence = 0;
+              return async (instructions, prompt, evaluationSignal) => {
+                await authorize(actor, 'test');
+                const model = candidate.snapshot['model'] as {
+                  identifier: string;
+                  revisionDigest: string;
+                };
+                const pin = await models.resolve(actor, model.revisionDigest);
+                if (
+                  pin.catalogId !== model.identifier ||
+                  !pin.contextWindowTokens ||
+                  pin.contextWindowTokens > creatorRepairBudget.maxInputReservationTokens
+                )
+                  throw new CreatorError('creator_benchmark_model_capacity_required');
+                const fingerprint = modelSemanticDigest({
+                  identifier: pin.catalogId,
+                  modelCatalogId: pin.catalogId,
+                  routeId: pin.providerRouteId,
+                  providerId: pin.providerId,
+                  routeProtocol: pin.upstreamProtocol,
+                  upstreamModelId: pin.upstreamModelId,
+                  providerBaseUrl: pin.baseUrl
+                });
+                const result = await options.modelCall({
+                  tenantId: actor.tenantId,
+                  userId: actor.userId,
+                  modelIdentifier: pin.catalogId,
+                  expectedModelFingerprint: fingerprint,
+                  generate: {
+                    instructions,
+                    transcript: [{ role: 'user', content: prompt }],
+                    tools: [],
+                    stream: false,
+                    signal: evaluationSignal ?? signal,
+                    auditRequestId: operationId + ':' + sequence++,
+                    callBudget: {
+                      maxInputTokens: pin.contextWindowTokens,
+                      inputAccounting: 'capacity-reservation',
+                      maxOutputTokens: Math.min(
+                        8192,
+                        pin.modelOutputTokens || pin.contextWindowTokens
+                      ),
+                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                    },
+                    beforeDispatch: async (request) => {
+                      if (request.recoveryAttempt)
+                        throw new CreatorError('creator_benchmark_retry_blocked');
+                      await authorize(actor, 'test');
+                      await models.resolve(actor, model.revisionDigest);
+                    }
+                  }
+                });
+                if (
+                  !result.usage ||
+                  (result.usage.totalTokens === undefined &&
+                    (result.usage.promptTokens === undefined ||
+                      result.usage.completionTokens === undefined))
+                )
+                  throw new CreatorError('creator_benchmark_usage_missing');
+                return {
+                  content: result.content ?? '',
+                  totalTokens:
+                    result.usage?.totalTokens ??
+                    (result.usage?.promptTokens ?? 0) + (result.usage?.completionTokens ?? 0),
+                  modelFingerprint: result.modelFingerprint
+                };
+              };
+            }
+          } satisfies NonNullable<
+            import('@keeco/creator-runtime').CreatorServiceOptions['evaluation']
+          >
+        }
+      : {}),
     ...(options.optimizers
       ? {
           optimization: {
@@ -418,6 +497,13 @@ export function createPersonalCreatorServices(options: {
                   failures: artifact.evidence!.results.flatMap((result, index) =>
                     result.passed ? [] : [String(index)]
                   ),
+                  ...(artifact.benchmark?.development
+                    ? {
+                        benchmarkFeedback: options.evaluation!.developmentFeedback(
+                          artifact.benchmark.development
+                        )
+                      }
+                    : {}),
                   iteration: 1
                 },
                 async (system, data) => {
@@ -598,6 +684,14 @@ export function createPersonalCreatorServices(options: {
       );
       return {
         scope: 'personal',
+        benchmarks: options.evaluation
+          ? (await options.evaluation.catalog()).map((p) => ({
+              id: p.id,
+              name: p.name,
+              budget: p.budget,
+              limitations: p.limitations
+            }))
+          : [],
         agents: ownedAgents,
         models: accessible,
         skills: await Promise.all(

@@ -13,6 +13,6 @@
     .collaboration-wait-trace,
     .collaboration-execution-feedback
   )
-  :is(h3, h4, p, label, strong, small, span, input, textarea, select, button, table, dl, summary) {
+  :is(h3, h4, p, label, strong, small, span, table, dl) {
   font-size: inherit;
 }

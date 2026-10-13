@@ -218,6 +218,10 @@ export class Fiber {
   protected context: Context;
 
   private _error: any;
+  private _cleanupError: unknown;
+  private _revision = 0;
+  /** A timed-out cleanup is unconfirmed; it is never reported as released. */
+  public cleanupTimeoutMs = 30_000;
   private _runner: EffectRunner<string>;
   private _store: Dict<Impl> = Object.create(null);
 
@@ -239,6 +243,7 @@ export class Fiber {
     getOuterStack: () => string[]
   ) {
     this._config = config;
+    if (runtime) this.cleanupTimeoutMs = parent.fiber.cleanupTimeoutMs;
     const collect = (dispose: Disposable) => {
       this._disposables.push(dispose);
     };
@@ -305,6 +310,7 @@ export class Fiber {
           while (this.inertia) {
             await this.inertia;
           }
+          if (this._cleanupError) throw this._cleanupError;
         };
       }, 'ctx.plugin()');
 
@@ -434,23 +440,83 @@ export class Fiber {
     }
 
     const disposables: Disposable[] = [];
+    const releases = new Map<Disposable, { task: Promise<void>; confirmed: boolean }>();
     let disposing = false;
     let disposalTask: void | Promise<void>;
     const dispose = () => {
       if (disposing) return disposalTask;
       disposing = true;
+      const errors: unknown[] = [];
+      const failed: Disposable[] = [];
+      const attempt = (disposable: Disposable) => {
+        try {
+          let release = releases.get(disposable);
+          if (release?.confirmed) {
+            releases.delete(disposable);
+            return;
+          }
+          if (!release) {
+            const result = runDisposable(disposable);
+            if (!(isObject(result) && 'then' in result)) return;
+            release = { task: Promise.resolve(result).then(() => {}), confirmed: false };
+            const state = release;
+            releases.set(disposable, state);
+            state.task.then(
+              () => {
+                state.confirmed = true;
+              },
+              () => {
+                releases.delete(disposable);
+              }
+            );
+          }
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          return Promise.race([
+            release.task,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('Effect cleanup deadline exceeded')),
+                this.cleanupTimeoutMs
+              );
+            })
+          ])
+            .then(
+              () => {
+                releases.delete(disposable);
+              },
+              (error) => {
+                errors.push(error);
+                failed.push(disposable);
+              }
+            )
+            .finally(() => {
+              if (timer) clearTimeout(timer);
+            });
+        } catch (error) {
+          errors.push(error);
+          failed.push(disposable);
+        }
+      };
+      const finish = () => {
+        if (!errors.length) return;
+        disposables.push(...failed.reverse());
+        disposing = false;
+        disposalTask = undefined;
+        throw new AggregateError(errors, `Effect cleanup failed: ${label}`);
+      };
       let task!: void | Promise<void>;
       for (const disposable of disposables.splice(0).reverse()) {
         if (task) {
-          task = task.then(() => runDisposable(disposable));
+          task = task.then(() => attempt(disposable));
         } else {
-          const result = runDisposable(disposable);
+          const result = attempt(disposable);
           if (isObject(result) && 'then' in result) {
             task = result as any;
           }
         }
       }
-      return (disposalTask = task);
+      if (task) return (disposalTask = task.then(finish));
+      finish();
     };
 
     const meta: EffectMeta = { label, children: [] };
@@ -472,7 +538,6 @@ export class Fiber {
     let resolveSetup: (() => void) | undefined;
     let rejectSetup: ((reason: unknown) => void) | undefined;
     let setupBarrier: Promise<void> | undefined;
-    let setupFailed = false;
     let inFlight: void | Promise<void>;
     let removeWrapper = () => false;
 
@@ -495,21 +560,20 @@ export class Fiber {
     };
 
     const finalizeDisposal = (callback: () => void | Promise<void>) => {
-      let result: void | Promise<void>;
-      try {
-        result = callback();
-      } catch (error) {
-        removeWrapper();
-        throw error;
-      }
+      const result = callback();
       if (isObject(result) && 'then' in result) {
-        const pending = Promise.resolve(result).finally(() => {
-          removeWrapper();
-          if (inFlight === pending) inFlight = undefined;
-        });
+        const pending = Promise.resolve(result)
+          .then(() => {
+            removeWrapper();
+            this._disposables.delete(wrapper);
+          })
+          .finally(() => {
+            if (inFlight === pending) inFlight = undefined;
+          });
         return (inFlight = pending);
       }
       removeWrapper();
+      this._disposables.delete(wrapper);
       return result;
     };
 
@@ -518,7 +582,11 @@ export class Fiber {
         // A synchronous setup failure can race an owner unload that already
         // captured this wrapper but has not invoked it yet. The failed effect is
         // never returned publicly, so let that internal caller await rollback.
-        if (!runner.epoch) return setupFailed ? inFlight : undefined;
+        if (!runner.epoch) {
+          if (inFlight) return inFlight;
+          if (disposables.length) return finalizeDisposal(dispose);
+          return;
+        }
         runner.epoch = false;
         return finalizeDisposal(() => {
           if (executing) return disposeAfter(waitForSetup());
@@ -538,7 +606,6 @@ export class Fiber {
       task = this._execute(runner);
     } catch (reason) {
       executing = false;
-      setupFailed = true;
       runner.epoch = false;
       let cleanup: void | Promise<void>;
       try {
@@ -665,12 +732,13 @@ export class Fiber {
   private async _reload() {
     this.store = { ...this._store };
     const oldEpoch = this._runner.epoch;
+    const revision = this._revision;
     try {
       await Promise.resolve();
       // A disposer queued before this checkpoint may already have invalidated
       // the load. Do not run plugin code for a stale epoch; the state update
       // below will drain any effects collected while the fiber was PENDING.
-      if (this._runner.epoch === oldEpoch) {
+      if (this._runner.epoch === oldEpoch && revision === this._revision) {
         this.config = this._resolveConfig(this._config);
         await this._execute(this._runner);
         this._error = undefined;
@@ -678,11 +746,13 @@ export class Fiber {
     } catch (reason) {
       // impl guarantees that the error is non-null (?)
       this.ctx.logger.error(reason);
-      this._error = reason;
-      this._runner.epoch = INACTIVE;
+      if (revision === this._revision) {
+        this._error = reason;
+        this._runner.epoch = INACTIVE;
+      }
     }
     this._updateState(() => {
-      if (this._runner.epoch === oldEpoch) {
+      if (this._runner.epoch === oldEpoch && revision === this._revision) {
         this.inertia = undefined;
       } else {
         this.inertia = this._unload();
@@ -692,19 +762,38 @@ export class Fiber {
   }
 
   private async _unload() {
+    const failures: unknown[] = [];
     await Promise.all(
       this._disposables.clear().map(async (dispose) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          await composeError(async (info) => {
+          const cleanup = composeError(async (info) => {
             await Promise.resolve();
             info.error = new Error();
             await runDisposable(dispose);
           }, this._runner.getOuterStack);
+          await Promise.race([
+            cleanup,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error(`Cleanup unconfirmed after ${this.cleanupTimeoutMs}ms`)),
+                this.cleanupTimeoutMs
+              );
+            })
+          ]);
         } catch (reason) {
+          failures.push(reason);
+          this._disposables.push(dispose);
           this.ctx.logger.error(reason);
+        } finally {
+          if (timer) clearTimeout(timer);
         }
       })
     );
+    this._cleanupError = failures.length
+      ? new AggregateError(failures, 'Fiber cleanup failed')
+      : undefined;
+    if (failures.length) this._runner.epoch = INACTIVE;
     this.store = undefined;
     this._updateState(() => {
       if (this._runner.epoch === INACTIVE) {
@@ -726,6 +815,7 @@ export class Fiber {
     while (this.inertia) {
       await this.inertia;
     }
+    if (this._cleanupError) throw this._cleanupError;
     if (this._error) throw this._error;
     return this;
   }
@@ -738,6 +828,9 @@ export class Fiber {
    */
   async restart() {
     this.assertActive();
+    this._revision++;
+    if (this._cleanupError && !this.inertia) await this._unload();
+    if (this._cleanupError) throw this._cleanupError;
     this._setEpoch(INACTIVE);
     this._refresh();
     await this.await();
@@ -758,6 +851,7 @@ export class Fiber {
     this.assertActive();
     this._config = config;
     if (this.state !== FiberState.ACTIVE) {
+      this._revision++;
       // Config resolution may access injected services, so defer it until the
       // fiber can activate.
       this._error = undefined;
@@ -766,7 +860,7 @@ export class Fiber {
       return;
     }
     config = this._resolveConfig(config);
-    this.context.waterfall(this, 'internal/update', config, noSave, () => {
+    return this.context.waterfall(this, 'internal/update', config, noSave, () => {
       this.config = config;
       this._error = undefined;
       return this.restart();

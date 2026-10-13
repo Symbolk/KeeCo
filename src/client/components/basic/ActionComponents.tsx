@@ -1,10 +1,11 @@
 import type { ButtonProps, MenuProps } from 'antd';
-import { Alert, Button, Dropdown, Modal, Space, Tooltip, Typography } from 'antd';
+import { Alert, Dropdown, Space, Tooltip, Typography } from 'antd';
+import { Button } from './Controls';
 import { MoreHorizontal } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import './ActionComponents.css';
-import { useResponsiveModalWidth } from './responsiveOverlay';
+import { Modal } from './Overlays';
 
 export type HighImpactTone = 'danger' | 'warning';
 
@@ -35,11 +36,10 @@ export function HighImpactConfirmModal({
   onConfirm
 }: HighImpactConfirmModalProps) {
   const tone = confirm.tone ?? 'danger';
-  const modalWidth = useResponsiveModalWidth('42vw');
 
   return (
     <Modal
-      width={modalWidth}
+      overlaySize="standard"
       title={confirm.title}
       open={open}
       okText={confirm.okText}

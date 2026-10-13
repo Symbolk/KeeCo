@@ -1,3 +1,5 @@
+import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { type ModelParameterValue, type RuntimeModeView } from '@keeco/shared/api';
@@ -26,7 +28,7 @@ import { applicationCatalog } from '../../shared/applications/catalog';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { useCollaborationDefaults } from '../pages/collaborationDefaults';
+import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import type { ComposerLaunchOptions } from '../pages/composerLaunchOptions';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 import { submitSessionOneShot } from '../session/handoff';
@@ -84,14 +86,21 @@ export default function DesktopHome({
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
+  const defaultModel = useUserDefaultModel();
   const queryOptions = { enabled: signedIn, retry: false };
   const agents = useAgentCatalog(undefined, queryOptions);
-  const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
   const runtimeModes = useRuntimeModes(signedIn);
-  const [defaults] = useCollaborationDefaults();
+  const [defaults] = useUserTaskDefaults();
   const [composerOptions, setComposerOptions] = useState<Partial<ComposerLaunchOptions>>({});
   const permission = composerOptions.permission ?? defaults.permission;
-  const modelId = composerOptions.modelId ?? defaults.modelId;
+  const modelId = composerOptions.modelId ?? 'auto';
+  const models = useSelfExecutionModels({
+    enabled: signedIn,
+    includePersonalProviders: true,
+    scopeKey: user?.accountId,
+    selectedModelId:
+      modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId
+  });
   const thinking = composerOptions.thinking ?? defaults.thinking;
   const speed = composerOptions.speed ?? defaults.speed;
   const [modelParameters, setModelParameters] = useState<Record<string, ModelParameterValue>>({});
@@ -213,7 +222,9 @@ export default function DesktopHome({
     try {
       const plugins = sessionPlugins.current;
       const selectedModel = models.data?.find(
-        (model) => (model.modelCatalogId || model.modelId) === modelId
+        (model) =>
+          (model.modelCatalogId || model.modelId) ===
+          (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
       );
       const controls = new Set(
         resolveModelParameterProfile(
@@ -281,7 +292,7 @@ export default function DesktopHome({
     composer.current?.focus();
   }
   const account = (
-    <button
+    <ControlButton
       className="os-account"
       aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
       onClick={() =>
@@ -289,11 +300,11 @@ export default function DesktopHome({
       }
     >
       {signedIn ? user?.name?.slice(0, 2) || '我' : '登录'}
-    </button>
+    </ControlButton>
   );
   const desktopActions = (
     <div className="os-topbar-actions">
-      <button
+      <ControlButton
         ref={searchButton}
         aria-label="搜索工作空间"
         aria-expanded={searchOpen}
@@ -302,26 +313,26 @@ export default function DesktopHome({
         }}
       >
         <Search size={19} />
-      </button>
+      </ControlButton>
       <Link to="/notifications" aria-label="通知中心">
         <Bell size={19} />
       </Link>
       <Link to="/settings?section=appearance" aria-label="系统设置">
         <Settings2 size={19} />
       </Link>
-      <button
+      <ControlButton
         aria-label={applicationCatalog.applications.name}
         title={applicationCatalog.applications.name}
         onClick={() => navigate('/applications')}
       >
         <SharedApplicationGlyph icon={applicationCatalog.applications.icon} size={19} />
-      </button>
+      </ControlButton>
       {account}
     </div>
   );
   const dockActions = (
     <div className="os-topbar-actions">
-      <button
+      <ControlButton
         ref={searchButton}
         aria-label="搜索工作空间"
         aria-expanded={searchOpen}
@@ -331,7 +342,7 @@ export default function DesktopHome({
       >
         <ApplicationIcon index={6} icon={Search} tone="slate" />
         <span>搜索</span>
-      </button>
+      </ControlButton>
       <Link to="/notifications" aria-label="通知中心">
         <ApplicationIcon index={6} icon={Bell} tone="slate" />
         <span>{applicationCatalog.notifications.name}</span>
@@ -339,7 +350,7 @@ export default function DesktopHome({
     </div>
   );
   const dockAccount = (
-    <button
+    <ControlButton
       aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
       onClick={() =>
         signedIn ? navigate(applicationCatalog.profile.href) : requestLogin('manual')
@@ -347,7 +358,7 @@ export default function DesktopHome({
     >
       <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
       <span>{signedIn ? applicationCatalog.profile.name : '未登录'}</span>
-    </button>
+    </ControlButton>
   );
 
   const sessionComposeCard = (
@@ -414,12 +425,22 @@ export default function DesktopHome({
         onModelProvidersReload={models.reloadProviders}
         onModelProviderSelect={models.loadProviderModels}
         modelsLoading={models.isLoading}
-        modelsError={signedIn && models.error ? '模型列表加载失败，请重试。' : undefined}
+        modelsError={
+          signedIn && models.error
+            ? '模型列表加载失败，请重试。'
+            : modelId === 'auto'
+              ? defaultModel.errorMessage
+              : undefined
+        }
         onModelsReload={() => {
-          if (signedIn) void models.refetch();
-          else requestLogin('manual');
+          if (signedIn) {
+            void models.refetch();
+            void defaultModel.refetch();
+          } else requestLogin('manual');
         }}
         modelId={signedIn ? modelId : 'auto'}
+        defaultModelLabel={defaultModel.label}
+        defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
         onModelChange={(value) => {
           setComposerOptions((current) => ({ ...current, modelId: value }));
           setModelParameters({});
@@ -597,9 +618,9 @@ export default function DesktopHome({
               {recent.error && (
                 <p className="os-recent-sessions-error" role="status">
                   暂时无法加载最近会话
-                  <button type="button" onClick={() => void recent.refetch()}>
+                  <ControlButton htmlType="button" onClick={() => void recent.refetch()}>
                     重试
-                  </button>
+                  </ControlButton>
                 </p>
               )}
               <ul>

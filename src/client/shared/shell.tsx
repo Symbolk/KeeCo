@@ -1,3 +1,5 @@
+import { ColorInput } from '@keeco/components/basic/SpecialFields';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TranslationOutlined } from '@ant-design/icons';
 import {
   Badge,
@@ -136,9 +138,9 @@ export function ShellSettings({
     }
 
     return (
-      <button type="button" className="shell-menu-row" onClick={onClick}>
+      <ControlButton htmlType="button" className="shell-menu-row" onClick={onClick}>
         {innerContent}
-      </button>
+      </ControlButton>
     );
   };
 
@@ -180,8 +182,8 @@ export function ShellSettings({
 
       {onLogout && (
         <div className="shell-menu-dev">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="shell-menu-row shell-menu-row-danger"
             onClick={handleLogoutClick}
           >
@@ -191,7 +193,7 @@ export function ShellSettings({
             <span className="shell-menu-copy">
               <span className="shell-menu-label">{t('auth.logout')}</span>
             </span>
-          </button>
+          </ControlButton>
         </div>
       )}
     </div>
@@ -199,10 +201,10 @@ export function ShellSettings({
 
   const appearanceContent = (
     <div className="shell-menu-card">
-      <button type="button" className="shell-menu-back" onClick={() => setPanel('menu')}>
+      <ControlButton htmlType="button" className="shell-menu-back" onClick={() => setPanel('menu')}>
         <ChevronLeft size={16} />
         <span>{t('shell.appearance')}</span>
-      </button>
+      </ControlButton>
 
       <section className="shell-control-group">
         <label className="shell-control-label">
@@ -239,13 +241,11 @@ export function ShellSettings({
                   <span className="shell-color-title">{t(labelKey)}</span>
                   <span className="shell-color-code">{role}</span>
                 </span>
-                <input
-                  className="shell-color-input"
-                  type="color"
+                <ColorInput
                   value={themePalette[role]}
                   aria-label={t(labelKey)}
                   disabled={!onThemePaletteChange}
-                  onChange={(event) => handleThemeColorChange(role, event.target.value)}
+                  onChange={(event) => handleThemeColorChange(role, event)}
                 />
                 <span className="shell-color-value">{themePalette[role].toUpperCase()}</span>
               </label>
@@ -258,10 +258,10 @@ export function ShellSettings({
 
   const siteContent = (
     <div className="shell-menu-card">
-      <button type="button" className="shell-menu-back" onClick={() => setPanel('menu')}>
+      <ControlButton htmlType="button" className="shell-menu-back" onClick={() => setPanel('menu')}>
         <ChevronLeft size={16} />
         <span>{t('shell.siteInfo')}</span>
-      </button>
+      </ControlButton>
 
       <Descriptions
         bordered

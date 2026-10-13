@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Alert, Button, Drawer, Skeleton } from '@keeco/components/basic';
 import { ArrowLeft, Check, LockKeyhole, Plug } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -18,7 +19,6 @@ import {
   PluginProductDetail,
   executionItemToDisplay
 } from '@keeco/shared/pluginMarket';
-import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 import {
   pluginAvailabilityLabel,
   pluginSupportsConfiguration
@@ -32,13 +32,12 @@ export function PluginDetailDrawer({
   plugin?: ExecutionPluginCatalogItemView | null;
   onClose: () => void;
 }) {
-  const width = useResponsiveDrawerWidth('min(720px, 92vw)');
   return (
     <Drawer
       className="plugin-detail-drawer"
       open={Boolean(plugin)}
       onClose={onClose}
-      size={width}
+      overlaySize="standard"
       destroyOnHidden
       title="插件详情"
     >
@@ -65,10 +64,15 @@ export function PluginDetailPanel({
   return (
     <section className="plugin-detail-panel" aria-label={`${plugin.name} · 插件详情`}>
       <div className="plugin-detail-panel__navigation">
-        <button ref={back} type="button" onClick={onClose} className="plugin-detail-back">
+        <ControlButton
+          ref={back}
+          htmlType="button"
+          onClick={onClose}
+          className="plugin-detail-back"
+        >
           <ArrowLeft size={16} aria-hidden />
           返回插件目录
-        </button>
+        </ControlButton>
         <span>插件详情</span>
       </div>
       <PluginProductDetail

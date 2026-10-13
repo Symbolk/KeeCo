@@ -1,0 +1,100 @@
+{
+  "suites": 34,
+  "passed": 254,
+  "failed": 0,
+  "skipped": 2,
+  "reports": [
+    "tests.json",
+    "s3-protocol.json",
+    "additional.json",
+    "p2-final-cases.json",
+    "p2-checkpoint-final.json",
+    "p2-fair-final.json"
+  ],
+  "backendBuild": "passed",
+  "selectedTestTypes": "passed",
+  "lint": {
+    "errors": 0,
+    "warnings": 2
+  },
+  "fullRepositoryToolsTypes": "not clean; unrelated legacy fixture errors remain",
+  "realOpenSandbox": [
+    {
+      "verified": true,
+      "scenario": "debug-snapshot/session/model/opensandbox-docker/files/denied-egress/settlement",
+      "modelRequests": 5
+    },
+    {
+      "cleaned": true,
+      "schema": "agent_studio_browser_55b6357c527aa3a4",
+      "modelRequests": 5
+    }
+  ],
+  "kernelResourceLimits": [
+    {
+      "verified": true,
+      "limits": {
+        "fd_limit": 1021,
+        "disk_enospc": true,
+        "pid_limit": 244,
+        "cpu_throttled": true,
+        "memory_oom_killed": true,
+        "root_readonly": true
+      }
+    },
+    {
+      "cleaned": true
+    }
+  ],
+  "localRuntime": {
+    "verifiedAt": "2026-10-13T00:54:04.068Z",
+    "api": {
+      "pid": 59763,
+      "command": "/Users/zhpeng/.nvm/versions/node/v24.18.0/bin/node apps/api/dist/index.js --config /Users/zhpeng/workspace/projects/code/company/KeeCo/config/local.yaml",
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo"
+    },
+    "vite": {
+      "pid": 76744,
+      "command": "node /Users/zhpeng/workspace/projects/code/company/KeeCo/src/client/node_modules/.bin/vite --host 127.0.0.1",
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client"
+    },
+    "health": {
+      "ready": true,
+      "database": "ready",
+      "release": "independent-execution-ec0b687230ac"
+    },
+    "nginx8080ServesVite": true,
+    "migrations": [
+      {
+        "name": "0249_dispatch_queue_order.sql"
+      },
+      {
+        "name": "0248_dispatch_correlation.sql"
+      },
+      {
+        "name": "0247_session_runtime_checkpoints.sql"
+      },
+      {
+        "name": "0246_fair_resource_dispatch.sql"
+      },
+      {
+        "name": "0245_resource_scan_indexes.sql"
+      },
+      {
+        "name": "0244_resource_budget_reservations.sql"
+      },
+      {
+        "name": "0243_intent_suggestions.sql"
+      }
+    ],
+    "leftoverTestSchemas": [],
+    "remoteApiStopped": true
+  },
+  "isolationCleanup": "temporary TEST schemas, attachments and sandbox containers cleaned; temporary SSH tunnel and private configs removed; original remote test API remains stopped",
+  "limitations": [
+    "Checkpoint retains byte-bounded full history; not a minimal working set or unlimited-history solution",
+    "Trusted plugins share API process; persistent host mounts need filesystem quotas",
+    "SQLite domain adapters do not yet form a complete lite application backend",
+    "No sustained load SLO or production capacity certification"
+  ]
+}

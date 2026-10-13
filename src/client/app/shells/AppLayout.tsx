@@ -1,11 +1,13 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import {
   App,
   Button,
   Drawer,
-  Grid,
   Layout,
   Modal,
+  NameAvatar,
+  PageErrorBoundary,
   Popover,
   Tooltip
 } from '@keeco/components/basic';
@@ -26,16 +28,15 @@ import { isDeckHomePath } from '../pages/agentCollaborationRoute';
 import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../pages/marketRoutes';
 import { type LoginCandidate } from '@keeco/shared/api';
 import {
-  LOGIN_CONTINUE_PATH,
   consoleAccessFromRoles,
+  LOGIN_CONTINUE_PATH,
   loginSurfacePath,
   readLoginContexts,
   useAuth,
   useAuthChallenge
 } from '@keeco/shared/auth';
-import { NameAvatar, PageErrorBoundary } from '@keeco/components/basic';
 import PlatformFeedback from '../components/PlatformFeedback';
-import { createAppChromeStyle, appSiteConfig, resolveAppThemePalette } from '../siteConfig';
+import { appSiteConfig, createAppChromeStyle, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';
 import AppAccountCard from './AppAccountCard';
 import { AppFrameProvider } from './AppFrame';
@@ -196,7 +197,7 @@ export default function AppLayout() {
   if (sandboxMenuVerticalRatioRef.current === null) {
     sandboxMenuVerticalRatioRef.current = readStoredSandboxMenuRatio();
   }
-  const screens = Grid.useBreakpoint();
+
   const isSandboxWorkspace = isSandboxWorkspacePath(location.pathname);
   const isDeckHome = isDeckHomePath(location.pathname);
   const isAuthoringWorkspace = isMarketAuthoringPath(location.pathname);
@@ -446,8 +447,8 @@ export default function AppLayout() {
     <>
       <div className="app-site-header-main">
         <div className="app-brand-cluster">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="app-brand app-header-brand-menu"
             aria-label={mobileNavOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-expanded={mobileNavOpen}
@@ -458,7 +459,7 @@ export default function AppLayout() {
             }}
           >
             <PanelLeft size={18} aria-hidden />
-          </button>
+          </ControlButton>
         </div>
       </div>
 
@@ -467,8 +468,8 @@ export default function AppLayout() {
   );
 
   const guestAccount = (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className={`app-deck-side-account app-deck-side-guest${
         sidebarCollapsed ? ' is-collapsed' : ''
       }`}
@@ -484,7 +485,7 @@ export default function AppLayout() {
           <em>{t('auth.signIn')}</em>
         </span>
       )}
-    </button>
+    </ControlButton>
   );
 
   const signedAccount = (
@@ -609,8 +610,8 @@ export default function AppLayout() {
                       </Button>
                     </Popover>
                   ) : (
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       className="app-sandbox-control-account app-deck-side-guest is-collapsed"
                       aria-label={t('auth.unsigned')}
                       tabIndex={sandboxMenuOpen ? -1 : 0}
@@ -620,13 +621,13 @@ export default function AppLayout() {
                       <span className="app-deck-side-guest-mark" aria-hidden="true">
                         <UserRound size={16} />
                       </span>
-                    </button>
+                    </ControlButton>
                   )}
                 </div>
                 <Drawer
                   title="平台菜单"
                   placement="right"
-                  size={screens.xl ? '16vw' : screens.md ? '34vw' : '72vw'}
+                  overlaySize="navigation"
                   open={sandboxMenuOpen}
                   mask={false}
                   rootClassName="app-sandbox-header-drawer"
@@ -669,8 +670,8 @@ export default function AppLayout() {
               {showAppNav ? (
                 <>
                   {mobileNavOpen ? (
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       className="app-mobile-nav-dismiss"
                       aria-label="关闭侧栏"
                       onClick={() => setMobileNavOpen(false)}

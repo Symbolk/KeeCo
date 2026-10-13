@@ -552,7 +552,7 @@ function AgentGridSkeleton({ count }: { count: number }) {
           <Card
             className="market-agent-card market-agent-card-skeleton"
             variant="outlined"
-            styles={{ body: { padding: 16 } }}
+            bodySpacing="compact"
           >
             <Flex gap={12} align="center">
               <Skeleton.Avatar active shape="square" size={48} />

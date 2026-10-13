@@ -1,3 +1,4 @@
+import { overlayWidth } from '@keeco/components/basic/Overlays';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   InteractiveType,
@@ -36,6 +37,10 @@ import { flowgramPortID } from './flowgramPorts';
 import { WorkflowCanvas } from './WorkflowCanvas';
 
 vi.mock('@flowgram.ai/form-materials', async () => {
+  const { JsonSchemaUtils } = await import('@flowgram.ai/json-schema');
+  return { JsonSchemaUtils, useVariableTree: () => [], JsonSchemaTypePresetProvider: ({ children }: { children: ReactNode }) => <>{children}</> };
+});
+vi.mock('@keeco/components/advanced/WorkflowFields', async () => {
   const { JsonSchemaUtils } = await import('@flowgram.ai/json-schema');
   return {
     JsonSchemaUtils,
@@ -100,7 +105,7 @@ vi.mock('@flowgram.ai/form-materials', async () => {
   };
 });
 
-vi.mock('@monaco-editor/react', () => ({
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({
   default: ({
     value,
     onChange,
@@ -346,6 +351,34 @@ describe('WorkflowCanvas render', () => {
     await waitFor(() => expect(document.activeElement).toBe(shell));
     fireEvent.click(screen.getByRole('button', { name: '读取画布选择' }));
     expect(screen.getByRole('status', { name: '当前画布选择' }).textContent).toBe('compose-answer');
+  });
+
+  it('opens the selected node form from the finder on a phone without reaching an offscreen expand button', async () => {
+    const original = window.matchMedia;
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...original.call(window, query),
+      matches: query === '(max-width: 767px)'
+    }));
+    try {
+      const spec = createGuidedWorkflowSpec({ key: 'phone-finder', name: 'phone-finder', goal: '配置节点', sandbox: false });
+      render(<WorkflowCanvas
+        spec={spec}
+        editor={createDefaultEditorDocument(spec.graph)}
+        issues={[]}
+        revealRequest={{ nodeId: 'compose-answer', requestKey: 'finder:phone' }}
+        onAddNode={() => undefined}
+        onSelect={() => undefined}
+        onDeleteNodes={() => undefined}
+        onDeleteEdges={() => undefined}
+        onViewportChange={() => undefined}
+      />);
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByRole('textbox', { name: '步骤名称' })).toBeTruthy();
+      expect(dialog.textContent).toContain('节点配置');
+    } finally {
+      cleanup();
+      media.mockRestore();
+    }
   });
 
   it('edits a business step name inside the node form and persists it with the workflow', async () => {
@@ -1268,6 +1301,8 @@ describe('WorkflowCanvas render', () => {
     // Wait for the renamed row in the DOM before interacting with that form.
     await screen.findByText(/意图 #3.*escalation/);
     fireEvent.click(screen.getByRole('button', { name: '删除意图3' }));
+    expect(latestIntentDetector()?.intents).toHaveLength(3);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /确\s*认/ }));
     await waitFor(
       () => {
         expect(latestIntentDetector()?.intents.map(({ name }) => name)).toEqual([
@@ -3467,9 +3502,10 @@ describe('WorkflowCanvas render', () => {
     const largeEditor = within(dialog).getByRole('textbox') as HTMLTextAreaElement;
     const modal = dialog.closest<HTMLElement>('.ant-modal');
     const modalBody = largeEditor.closest<HTMLElement>('.ant-modal-body');
-    expect(modal?.style.width).toBe('960px');
-    expect(modalBody?.style.height).toBe('60vh');
-    expect(modalBody?.style.overflow).toBe('hidden');
+    expect(modal?.classList.contains('keeco-overlay-modal')).toBe(true);
+    expect(modal?.style.width).toBe(overlayWidth('wide'));
+    expect(modalBody?.style.height).toBe('');
+    expect(modal?.classList.contains('keeco-overlay-canvas')).toBe(true);
     expect(largeEditor.value).toBe('初始内容 {{start.request.question}}');
 
     const longPrompt = `${'长'.repeat(8_001)} {{ start.request.question }}`;
@@ -3621,10 +3657,11 @@ describe('WorkflowCanvas render', () => {
     const modalContent = fullscreenEditor.closest<HTMLElement>('.ant-modal-container');
     const modalBody = fullscreenEditor.closest<HTMLElement>('.ant-modal-body');
     const modal = fullscreenEditor.closest<HTMLElement>('.ant-modal');
-    expect(modal?.style.width).toBe('960px');
+    expect(modal?.classList.contains('keeco-overlay-modal')).toBe(true);
+    expect(modal?.style.width).toBe(overlayWidth('wide'));
     expect(modalContent?.style.display).not.toBe('grid');
     expect(modalContent?.style.height).not.toBe('100vh');
-    expect(modalBody?.style.height).toBe('60vh');
+    expect(modalBody?.style.height).toBe('');
     const unrestrictedPrompt = '长'.repeat(8_001);
     fireEvent.change(fullscreenEditor, {
       target: { value: unrestrictedPrompt }

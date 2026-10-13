@@ -1,4 +1,5 @@
-import { App, Button, Form, Input, InputNumber, Switch, Typography } from '@keeco/components/basic';
+import { SaveButton } from '@keeco/components/basic/Controls';
+import { App, Form, Input, InputNumber, Switch, Typography } from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { useGatewaySecurityPolicy, useUpdateGatewaySecurityPolicy } from '@keeco/shared/hooks';
@@ -59,14 +60,9 @@ export default function GatewaySecurityPolicyPage() {
       surface="admin"
       className="tenant-data-page"
       extra={
-        <Button
-          type="primary"
-          icon={<Save size={16} />}
-          loading={updatePolicy.isPending}
-          onClick={handleSave}
-        >
+        <SaveButton icon={<Save size={16} />} loading={updatePolicy.isPending} onClick={handleSave}>
           保存
-        </Button>
+        </SaveButton>
       }
     >
       <QueryState

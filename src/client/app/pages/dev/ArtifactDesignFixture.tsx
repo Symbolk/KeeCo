@@ -194,7 +194,7 @@ export default function ArtifactDesignFixture(
         open={Boolean(preview)}
         title={preview?.title}
         footer={null}
-        width={900}
+        overlaySize="wide"
         onCancel={() => setPreview(undefined)}
       >
         {preview && previewUrls[preview.id] ? (

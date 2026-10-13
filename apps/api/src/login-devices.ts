@@ -9,12 +9,14 @@ import { readSessionToken } from './session-auth.js';
 declare module 'fastify' {
   interface FastifyRequest {
     loginDeviceKey: string | null;
+    loginDeviceClaimed: boolean;
+    loginDeviceIp: string | null;
   }
 }
 export function loginDeviceMetadata(request: FastifyRequest) {
   return {
     deviceKey: request.loginDeviceKey ?? undefined,
-    ip: request.ip ?? null,
+    ip: request.loginDeviceIp,
     userAgent: request.headers['user-agent'] ?? null
   };
 }
@@ -22,7 +24,7 @@ export function loginDeviceMetadata(request: FastifyRequest) {
 export function registerLoginDevices(
   app: FastifyInstance,
   pool: Pool,
-  cookie: { name: string; secure: boolean }
+  cookie: { name: string; secure: boolean; trustedProxyAddresses?: readonly string[] }
 ) {
   const devices = new LoginDeviceService(pool);
   const deviceCookie = `${cookie.name}_device`;
@@ -30,11 +32,19 @@ export function registerLoginDevices(
   let stopped = false;
   let sweep: Promise<void> | null = null;
   app.decorateRequest('loginDeviceKey', null);
+  app.decorateRequest('loginDeviceClaimed', false);
+  app.decorateRequest('loginDeviceIp', null);
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/api/')) return;
     const saved = readSessionToken(request.headers.cookie, deviceCookie);
     request.loginDeviceKey =
       saved && /^[A-Za-z0-9_-]{43}$/.test(saved) ? saved : randomBytes(32).toString('base64url');
+    const normalize = (ip: string) => ip.replace(/^::ffff:/, '');
+    const peer = normalize(request.socket.remoteAddress ?? '');
+    const clientIp = normalize(request.ip);
+    const proxies = cookie.trustedProxyAddresses ?? ['127.0.0.1', '::1'];
+    // A trusted hop without a usable forwarded address is not the client IP.
+    request.loginDeviceIp = proxies.includes(peer) && clientIp === peer ? null : clientIp;
   });
   app.addHook('onSend', async (request, reply, payload) => {
     const raw = reply.getHeader('set-cookie');
@@ -44,7 +54,8 @@ export function registerLoginDevices(
     if (
       request.loginDeviceKey &&
       reply.statusCode < 400 &&
-      values.some((v) => v.startsWith(`${cookie.name}=`) && !v.startsWith(`${cookie.name}=;`))
+      (request.loginDeviceClaimed ||
+        values.some((v) => v.startsWith(`${cookie.name}=`) && !v.startsWith(`${cookie.name}=;`)))
     ) {
       reply.removeHeader('set-cookie');
       reply.header('set-cookie', [
@@ -57,11 +68,28 @@ export function registerLoginDevices(
   app.addHook('preHandler', async (request) => {
     if (!request.sessionPrincipal && !request.accountPrincipal) return;
     const token = readSessionToken(request.headers.cookie, cookie.name);
-    if (token) await devices.touch(token, request.ip ?? null);
+    if (token) {
+      // An upgraded socket cannot reliably persist the recognition cookie.
+      // Let a normal authenticated HTTP response perform the claim instead.
+      if (request.headers.upgrade?.toLowerCase() !== 'websocket')
+        request.loginDeviceClaimed = await devices.recognize(token, loginDeviceMetadata(request));
+      await devices.touch(token, request.loginDeviceIp);
+    }
   });
-  app.get('/api/v1/account/devices', async (request) => ({
-    data: await devices.list(readSessionToken(request.headers.cookie, cookie.name) ?? '')
-  }));
+  app.get('/api/v1/account/devices', async (request) => {
+    const token = readSessionToken(request.headers.cookie, cookie.name) ?? '';
+    const [data, legacySessions] = await Promise.all([
+      devices.list(token),
+      devices.legacySessions(token)
+    ]);
+    return { data, legacySessions };
+  });
+  app.post('/api/v1/account/devices/revoke-legacy', async (request) => {
+    await devices.revokeLegacy(readSessionToken(request.headers.cookie, cookie.name) ?? '');
+    await sweep;
+    await revalidate();
+    return { ok: true };
+  });
   app.post('/api/v1/account/devices/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = request.body as { action?: unknown } | null;

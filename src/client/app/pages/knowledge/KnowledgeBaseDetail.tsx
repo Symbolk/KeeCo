@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   App as AntdApp,
   Button,
@@ -494,12 +495,14 @@ function SettingsTab({
           </SettingsField>
         </dl>
         {Object.keys(base.engineConfig ?? {}).length > 0 && (
-          <details className="knowledge-settings-config">
-            <summary className="knowledge-settings-config-label">引擎配置</summary>
+          <Disclosure className="knowledge-settings-config">
+            <Disclosure.Summary className="knowledge-settings-config-label">
+              引擎配置
+            </Disclosure.Summary>
             <pre className="knowledge-config-json">
               {JSON.stringify(base.engineConfig, null, 2)}
             </pre>
-          </details>
+          </Disclosure>
         )}
       </section>
 

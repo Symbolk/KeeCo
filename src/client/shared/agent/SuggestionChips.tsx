@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowUpRight } from 'lucide-react';
 import './SuggestionChips.css';
 
@@ -14,8 +15,8 @@ export function SuggestionChips({
   return (
     <div className="agent-suggestion-chips" role="group" aria-label="下一步建议">
       {suggestions.map((suggestion) => (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="agent-suggestion-chip"
           key={suggestion}
           disabled={disabled || !onSelect}
@@ -23,7 +24,7 @@ export function SuggestionChips({
         >
           <span>{suggestion}</span>
           <ArrowUpRight size={13} aria-hidden />
-        </button>
+        </ControlButton>
       ))}
     </div>
   );

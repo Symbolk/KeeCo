@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -155,6 +156,7 @@ export function PluginConfigurationForm({
         type: 'error',
         message: error instanceof Error ? error.message : '配置操作失败，请稍后重试。'
       });
+      throw error;
     }
   }
 
@@ -291,7 +293,7 @@ export function PluginConfigurationForm({
                   cancelText="取消"
                   onConfirm={() => lifecycle('disable')}
                 >
-                  <Button type="text" size="small">
+                  <Button danger type="text" size="small">
                     停用
                   </Button>
                 </Popconfirm>
@@ -321,9 +323,9 @@ export function PluginConfigurationForm({
             <Button onClick={() => void validate()} loading={pending}>
               验证配置
             </Button>
-            <Button type="primary" onClick={() => void submit()} loading={pending}>
+            <SaveButton onClick={() => void submit()} loading={pending}>
               保存配置
-            </Button>
+            </SaveButton>
           </Space>
         </div>
       </Form>

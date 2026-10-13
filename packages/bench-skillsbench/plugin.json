@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bench-skillsbench",
+  "version": "0.1.0",
+  "description": "在 KeeCo 创建与优化任务内执行 SkillsBench 原生任务和评分器。",
+  "author": { "name": "KeeCo" },
+  "keywords": ["evaluation", "benchmark", "skill"]
+}

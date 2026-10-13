@@ -1,5 +1,12 @@
 /* Component-owned appearance for the app/workspace/WorkspaceAppPanels.css host. Page CSS contains layout only. */
 
+.desktop-workspace .os-market .compact-market-categories > :is(a) {
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--category-color) 10%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--category-color) 3%, var(--os-inner));
+}
+
 .desktop-workspace .os-market .compact-market-categories > :is(a, button) {
   --category-color: #7955cd;
   position: relative;
@@ -7,16 +14,12 @@
   justify-content: flex-start;
   min-height: 48px;
   gap: 9px;
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--category-color) 10%, transparent);
-  border-radius: 12px;
   text-align: left;
-  background: color-mix(in srgb, var(--category-color) 3%, var(--os-inner));
   transition:
     background 150ms ease,
     border-color 150ms ease;
 }
-.desktop-workspace .os-market .compact-market-categories > :is(a, button):hover {
+.desktop-workspace .os-market .compact-market-categories > :is(a):hover {
   border-color: color-mix(in srgb, var(--category-color) 35%, transparent);
   background: color-mix(in srgb, var(--category-color) 10%, var(--os-inner));
 }
@@ -25,15 +28,16 @@
   display: grid;
   place-items: center;
   width: 22px;
-  color: inherit;
 }
 @container market-widget (min-height: 340px) {
+  .desktop-workspace .os-market .compact-market-categories > :is(a) {
+    padding: 14px;
+  }
   .desktop-workspace .os-market .compact-market-categories > :is(a, button) {
     flex-direction: column;
     align-items: flex-start;
     justify-content: center;
     gap: 10px;
-    padding: 14px;
   }
   .desktop-workspace .os-market .compact-market-categories > :is(a, button) > span {
     flex: 0 0 auto;
@@ -45,15 +49,4 @@
     right: 12px;
     color: var(--os-muted);
   }
-}
-.workspace-market-page .os-card-tabs > button {
-  padding: 8px 12px;
-}
-.workspace-market-page .os-market-list > button {
-  padding: 24px 16px;
-  border-bottom: 1px solid var(--os-line);
-  border-radius: 8px;
-}
-.workspace-market-page .os-market-list > button:hover {
-  background: var(--os-inner);
 }

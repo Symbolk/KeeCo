@@ -76,4 +76,16 @@ describe('DataProTable', () => {
     screen.getByRole('button', { name: /重\s*试/ }).click();
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it('uses theme text for generated query and reset actions', () => {
+    render(
+      <DataProTable rowKey="id" columns={[{ title: '名称', dataIndex: 'name' }]} dataSource={[]} />
+    );
+    const query = screen.getByRole('button', { name: '查询' });
+    expect(query.classList.contains('ant-btn-variant-text')).toBe(true);
+    expect(query.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '重置' }).classList.contains('ant-btn-variant-text')
+    ).toBe(true);
+  });
 });

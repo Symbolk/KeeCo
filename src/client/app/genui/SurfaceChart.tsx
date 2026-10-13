@@ -1,43 +1,21 @@
-import { useEffect, useRef } from 'react';
-import { init, use, type EChartsCoreOption } from 'echarts/core';
-import { BarChart, LineChart, PieChart } from 'echarts/charts';
 import {
-  AriaComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent
-} from 'echarts/components';
-import { SVGRenderer } from 'echarts/renderers';
+  ChartCanvas as SharedChartCanvas,
+  type EChartsCoreOption
+} from '@keeco/components/advanced/ChartCanvas';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { useMemo } from 'react';
 import type { SurfaceComponent } from '../session/types';
 
-use([
-  BarChart,
-  LineChart,
-  PieChart,
-  AriaComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-  SVGRenderer
-]);
 type Chart = Extract<SurfaceComponent, { component: 'chart' }>;
 
 /** Plot the supplied coordinates only. Keep a numeric table alongside the
  * chart so no value depends on interpreting a mark or a hover tooltip. */
 export default function SurfaceChart({ chartKind, series }: Chart) {
-  const host = useRef<HTMLDivElement>(null);
   const hasData = series.some((entry) => entry.points.length > 0);
   const invalidPie =
     chartKind === 'pie' && series.some((entry) => entry.points.some((p) => p.y < 0));
   const height = chartKind === 'pie' ? Math.max(300, Math.ceil(series.length / 2) * 260) : 320;
-  useEffect(() => {
-    const element = host.current;
-    if (!element || !hasData || invalidPie) return;
-    const chart = init(element, undefined, {
-      renderer: 'svg',
-      width: element.clientWidth || 640,
-      height
-    });
+  const option = useMemo<EChartsCoreOption>(() => {
     const option: EChartsCoreOption = {
       animation: false,
       aria: { enabled: true },
@@ -72,31 +50,21 @@ export default function SurfaceChart({ chartKind, series }: Chart) {
             }
       )
     };
-    chart.setOption(option);
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? undefined
-        : new ResizeObserver(() => chart.resize({ width: element.clientWidth || 640, height }));
-    observer?.observe(element);
-    return () => {
-      observer?.disconnect();
-      chart.dispose();
-    };
-  }, [chartKind, series, hasData, invalidPie, height]);
+    return option;
+  }, [chartKind, series]);
   return (
     <div className="sess-surface-chart">
       {hasData && !invalidPie ? (
-        <div
-          ref={host}
-          role="img"
-          aria-label={`${chartKind === 'line' ? '折线图' : chartKind === 'bar' ? '柱状图' : '饼图'}，${series.length} 组数据`}
-          style={{ width: '100%', height }}
+        <SharedChartCanvas
+          option={option}
+          height={height}
+          ariaLabel={`${chartKind === 'line' ? '折线图' : chartKind === 'bar' ? '柱状图' : '饼图'}，${series.length} 组数据`}
         />
       ) : (
         <p role="status">{invalidPie ? '饼图无法表示负值，请查看原始数据。' : '暂无图表数据。'}</p>
       )}
-      <details>
-        <summary>查看图表数据</summary>
+      <Disclosure>
+        <Disclosure.Summary>查看图表数据</Disclosure.Summary>
         <table className="sess-surface-table">
           <thead>
             <tr>
@@ -117,7 +85,7 @@ export default function SurfaceChart({ chartKind, series }: Chart) {
             )}
           </tbody>
         </table>
-      </details>
+      </Disclosure>
     </div>
   );
 }

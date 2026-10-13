@@ -54,6 +54,24 @@ function mount() {
   );
 }
 describe('login device management', () => {
+  it('separates old sessions and shows a stable browser device code', async () => {
+    request.mockResolvedValue({ data: [devices[0]], legacySessions: 3 });
+    mount();
+    const primary = await screen.findByRole('article', { name: '主设备 macOS · Safari' });
+    expect(within(primary).getByText('primary')).toBeTruthy();
+    expect(await screen.findByText('还有 3 个旧登录尚未退出')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '退出旧登录' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText('这些登录需要重新验证身份。当前设备和已识别设备不会退出。')
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '退出旧登录' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('/api/v1/account/devices/revoke-legacy', {
+        method: 'POST'
+      })
+    );
+  });
   it('shows truthful online status, protects primary and separates blocked devices', async () => {
     mount();
     const primary = await screen.findByRole('article', { name: '主设备 macOS · Safari' });
@@ -63,7 +81,7 @@ describe('login device management', () => {
     expect(
       within(screen.getByRole('article', { name: 'iOS · Safari' })).getByText('离线')
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '已禁止 1' }));
+    fireEvent.click(screen.getByRole('tab', { name: /已禁止\s*1/ }));
     expect(screen.queryByRole('article', { name: 'iOS · Safari' })).toBeNull();
     const blocked = screen.getByRole('article', { name: 'Windows · Edge' });
     expect(within(blocked).getByRole('button', { name: '恢复访问' })).toBeTruthy();

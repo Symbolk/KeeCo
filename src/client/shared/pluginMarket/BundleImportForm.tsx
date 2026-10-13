@@ -1,3 +1,5 @@
+import { FilePicker, ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { pluginMarketApi } from '../api/pluginMarket';
@@ -28,10 +30,10 @@ export function BundleImportForm({ onImported }: { onImported: () => void }) {
           if (selection && !validationError) upload.mutate({ ...selection, approve: admit });
         }}
       >
-        <label>
-          插件发行包
-          <input
-            type="file"
+        <div>
+          <FilePicker
+            aria-label="插件发行包"
+
             accept=".zip,application/zip,application/vnd.tlaic.plugin-bundle+zip"
             disabled={upload.isPending}
             onChange={(event) => {
@@ -44,29 +46,32 @@ export function BundleImportForm({ onImported }: { onImported: () => void }) {
               );
             }}
           />
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={admit}
-            disabled={upload.isPending}
-            onChange={(event) => {
-              setAdmit(event.target.checked);
-              upload.reset();
-              setSelection((current) =>
-                current ? { ...current, key: createClientIdempotencyKey('plugin-bundle') } : null
-              );
-            }}
-          />{' '}
+        </div>
+        <ChoiceInput
+          type="checkbox"
+          checked={admit}
+          disabled={upload.isPending}
+          onChange={(event) => {
+            setAdmit(event.target.checked);
+            upload.reset();
+            setSelection((current) =>
+              current ? { ...current, key: createClientIdempotencyKey('plugin-bundle') } : null
+            );
+          }}
+        >
+          {' '}
           同时批准并上架到企业目录
-        </label>
-        <button type="submit" disabled={!selection || upload.isPending || upload.isSuccess}>
+        </ChoiceInput>
+        <ControlButton
+          htmlType="submit"
+          disabled={!selection || upload.isPending || upload.isSuccess}
+        >
           {upload.isPending ? '正在上传并校验…' : admit ? '上传并上架' : '上传待审核'}
-        </button>
+        </ControlButton>
         {upload.isPending && (
-          <button type="button" onClick={() => uploadController.current?.abort()}>
+          <ControlButton htmlType="button" onClick={() => uploadController.current?.abort()}>
             取消上传
-          </button>
+          </ControlButton>
         )}
       </form>
       {validationError && <p role="alert">{validationError}</p>}

@@ -29,24 +29,26 @@ export function HtmlArtifactFrame({
 }) {
   const [runtimeError, setRuntimeError] = useState('');
   const frame = useRef<HTMLIFrameElement>(null);
+  const srcDoc = useMemo(() => htmlArtifactDocument(source), [source]);
   useEffect(() => {
     setRuntimeError('');
   }, [source]);
   useEffect(() => {
     const receive = (event: MessageEvent) => {
-      if (
-        event.source !== frame.current?.contentWindow ||
-        event.data?.type !== 'keeco-html-error' ||
-        typeof event.data.message !== 'string'
-      )
+      if (event.source !== frame.current?.contentWindow) return;
+      if (event.data?.type === 'keeco-html-ready') {
+        // The renderer has an opaque sandbox origin; '*' is required, and
+        // delivery is restricted to this exact child window.
+        frame.current?.contentWindow?.postMessage({ type: 'keeco-html-source', html: srcDoc }, '*');
         return;
+      }
+      if (event.data?.type !== 'keeco-html-error' || typeof event.data.message !== 'string') return;
       setRuntimeError(event.data.message.slice(0, 1000));
       onFailure?.('网页运行失败，无法渲染。');
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [onFailure]);
-  const srcDoc = useMemo(() => htmlArtifactDocument(source), [source]);
+  }, [onFailure, srcDoc]);
   return (
     <div className="sess-artifact-frame">
       {runtimeError ? (
@@ -55,11 +57,12 @@ export function HtmlArtifactFrame({
         </p>
       ) : null}
       <iframe
+        key={source}
         ref={frame}
         title={`网页预览：${name}`}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
-        srcDoc={srcDoc}
+        src="/api/self/v1/files/render-html"
       />
     </div>
   );

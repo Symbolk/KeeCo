@@ -125,9 +125,6 @@ export const queryKeys = {
     observation: (executionId: string) =>
       ['runtime', 'agentExecutions', executionId, 'observation'] as const
   },
-  collaborationDefaults: {
-    current: ['self', 'collaborationDefaults'] as const
-  },
   collaborationPluginCatalog: {
     current: ['self', 'collaborationPluginCatalog'] as const
   },

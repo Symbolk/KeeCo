@@ -1,21 +1,4 @@
 /* Component-owned appearance for the app/shells/AppSearch.css host. Page CSS contains layout only. */
-.app-app-search-modal.ant-modal {
-  padding-bottom: 0;
-}
-.app-app-search-modal .ant-modal-content {
-  padding: 0;
-  overflow: hidden;
-  border-radius: 16px;
-  box-shadow: 0 18px 48px color-mix(in srgb, #0f172a 16%, transparent);
-}
-
-.app-app-search-close.ant-btn {
-  width: 1.75rem;
-  min-width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  color: var(--app-muted, #64748b);
-}
 
 .app-app-search-section button {
   display: grid;
@@ -24,22 +7,7 @@
   align-items: center;
   width: 100%;
   min-height: 2.35rem;
-  padding: 0.4rem 0.7rem;
-  color: var(--app-text, #334155);
   text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 0.7rem;
-  cursor: pointer;
-}
-
-.app-app-search-section button:hover,
-.app-app-search-section button:focus-visible {
-  background: color-mix(
-    in srgb,
-    var(--app-surface, #ffffff) 28%,
-    var(--tlaic-color-split, #e2e8f0)
-  );
 }
 
 .app-app-search-section button svg {

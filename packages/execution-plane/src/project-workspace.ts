@@ -1,6 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile
+} from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import {
@@ -15,6 +25,7 @@ import { projectFilePathSchema } from '@keeco/contracts';
 import {
   cleanupProjectSandboxes,
   createProjectSandbox,
+  ProjectSandboxError,
   DEFAULT_PROJECT_IMAGE
 } from './project-sandbox.js';
 
@@ -652,6 +663,7 @@ export class ProjectWorkspaceManager {
       }
     }
     const snapshot = await this.files.snapshotForWorkspace(actor, projectId);
+    const published: Array<{ path: string; digest: string; size: number }> = [];
     const alive = new Set(snapshot.map((row) => row.path));
     for (const row of snapshot) {
       if (ignoredPath(row.path)) continue;
@@ -670,7 +682,10 @@ export class ProjectWorkspaceManager {
           matches = false;
         }
       }
-      if (!matches) await writeFile(target, row.content);
+      if (!matches) {
+        await writeFile(target, row.content);
+        published.push({ path: row.path, digest, size: row.content.length });
+      }
       manifest[row.path] = { version: row.version, digest };
     }
     for (const tracked of Object.keys(manifest)) {
@@ -682,11 +697,59 @@ export class ProjectWorkspaceManager {
       }
       delete manifest[tracked];
     }
+    if (published.length) await this.verifyMaterializedFiles(directory, tmp, published);
     const bootstrap = await this.ensureGitRepository(actor, projectId, directory);
     if (bootstrap)
       manifest[bootstrap.path] = { version: bootstrap.version, digest: bootstrap.digest };
     await writeFile(manifestPath, JSON.stringify(manifest));
     return manifest;
+  }
+
+  /** Opening/streaming inside the VM refreshes shared-mount inode metadata.
+   * Git may otherwise see the old size/mtime and silently skip a saved edit.
+   * Verify EOF, digest and refreshed size before allowing any project command. */
+  private async verifyMaterializedFiles(
+    directory: string,
+    temporaryRoot: string,
+    files: Array<{ path: string; digest: string; size: number }>
+  ): Promise<void> {
+    const temporary = await mkdtemp(path.join(temporaryRoot, 'materialized-'));
+    try {
+      const manifest = path.join(temporary, 'files.json');
+      await writeFile(manifest, JSON.stringify(files));
+      const result = await this.runCommand(
+        directory,
+        [
+          'node',
+          '-e',
+          `const fs=require('node:fs'),crypto=require('node:crypto'),path=require('node:path');
+        (async()=>{
+          const entries=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));
+          for(const entry of entries){
+            const file=path.join('/workspace',entry.path);
+            let verified=false;
+            for(let attempt=0;attempt<3&&!verified;attempt++){
+              const hash=crypto.createHash('sha256');let size=0;
+              for await(const chunk of fs.createReadStream(file)){hash.update(chunk);size+=chunk.length;}
+              const digest=hash.digest('hex'),statSize=fs.statSync(file).size;
+              verified=size===entry.size&&digest===entry.digest&&statSize===size;
+            }
+            if(!verified)throw new Error('project_workspace_mount_content_mismatch');
+          }
+        })().catch(error=>{console.error(error.message);process.exitCode=1;});`,
+          path.posix.join(
+            '/workspace',
+            path.relative(directory, manifest).split(path.sep).join('/')
+          )
+        ],
+        { timeoutMs: 30_000, outputBytes: 4_096, record: false }
+      );
+      if (result.exitCode !== 0) {
+        throw new ProjectSandboxError(new Error(result.stderr.text));
+      }
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
   }
 
   /**

@@ -1,5 +1,7 @@
-import Editor, { type BeforeMount, type OnMount } from '@monaco-editor/react';
-import { installMonacoWorkers } from '@keeco/components/advanced/monacoWorkers';
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { EditorWorkspace } from '@keeco/components/advanced/EditorWorkspace';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import Editor, { type OnMount } from '@keeco/components/advanced/CodeEditor';
 import {
   Alert,
   App,
@@ -29,7 +31,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
-import { useResponsiveModalWidth } from '@keeco/components/basic';
 import {
   agentLifecycleApi,
   ApiError,
@@ -120,7 +121,7 @@ export function OciConfigInjectionWorkspace({
   renderRuntimeDefinition
 }: OciConfigInjectionWorkspaceProps) {
   const { message } = App.useApp();
-  const createModalWidth = useResponsiveModalWidth('50vw');
+
   const files = useMemo(() => readInjectedFiles(manifest), [manifest]);
   const names = useMemo(() => readModelEnvironmentNames(manifest), [manifest]);
   const [editingFile, setEditingFile] = useState<number>();
@@ -261,8 +262,6 @@ export function OciConfigInjectionWorkspace({
     };
   }, [immersive]);
 
-  const beforeEditorMount: BeforeMount = installMonacoWorkers;
-
   function commit(nextFiles: OciInjectedFileDraft[], environmentNames = names) {
     onChange(
       applyOciConfigInjection(manifest, {
@@ -316,13 +315,14 @@ export function OciConfigInjectionWorkspace({
   }
 
   function placeToken(token: string) {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(token).catch(() => undefined);
-    }
+    const copying = copyTextToClipboard(token);
     const editor = editorRef.current;
     const selection = editor?.getSelection();
     if (!current || !editor || !selection) {
-      void message.success(`已复制 ${token}`);
+      void copying.then((copied) => {
+        if (copied) void message.success(`已复制 ${token}`);
+        else void message.error('复制失败，请手动选择后复制');
+      });
       return;
     }
     editor.executeEdits('oci-config-variable', [
@@ -654,8 +654,8 @@ export function OciConfigInjectionWorkspace({
                         : 'oci-config-linked-file'
                     }
                   >
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       className="oci-config-linked-file-open"
                       aria-label={`编辑 ${file.path}`}
                       disabled={disabled}
@@ -671,7 +671,7 @@ export function OciConfigInjectionWorkspace({
                           <Text type="secondary">{formatFileSize(file.content)}</Text>
                         </Space>
                       </span>
-                    </button>
+                    </ControlButton>
                     <Space size={2} className="oci-config-linked-file-actions">
                       <Popconfirm
                         title="删除这个关联文件？"
@@ -705,7 +705,7 @@ export function OciConfigInjectionWorkspace({
             className="oci-config-create-modal"
             open={Boolean(createPhase)}
             title={createModalTitle(createPhase)}
-            width={createModalWidth}
+            overlaySize="standard"
             footer={null}
             destroyOnHidden
             onCancel={closeCreate}
@@ -868,10 +868,17 @@ export function OciConfigInjectionWorkspace({
         </div>
       </div>
       {immersive && current ? (
-        <div className="oci-config-immersive" role="dialog" aria-modal="true" aria-label="全屏编辑">
-          <div className="oci-config-immersive-grid">
-            <div className="oci-config-immersive-main">
-              <div className="oci-config-immersive-bar">
+        <Modal
+          open
+          title="全屏编辑"
+          overlaySize="screen"
+          bodyLayout="canvas"
+          footer={null}
+          onCancel={() => setImmersive(false)}
+        >
+          <EditorWorkspace>
+            <EditorWorkspace.Main>
+              <EditorWorkspace.Toolbar>
                 <div className="oci-config-immersive-title">
                   <span className="oci-config-immersive-file-icon">
                     <FileText size={18} aria-hidden="true" />
@@ -908,7 +915,7 @@ export function OciConfigInjectionWorkspace({
                     完成编辑
                   </Button>
                 </Space>
-              </div>
+              </EditorWorkspace.Toolbar>
               <section className="oci-config-editor-panel oci-config-immersive-editor">
                 <div className="oci-config-immersive-panel-heading">
                   <div>
@@ -932,7 +939,6 @@ export function OciConfigInjectionWorkspace({
                     }
                   >
                     <Editor
-                      beforeMount={beforeEditorMount}
                       onMount={(editor) => {
                         editorRef.current = editor;
                         editor.focus();
@@ -946,8 +952,6 @@ export function OciConfigInjectionWorkspace({
                         automaticLayout: true,
                         ariaLabel: '运行时注入配置编辑器',
                         bracketPairColorization: { enabled: true },
-                        fontSize: 14,
-                        lineHeight: 22,
                         folding: true,
                         glyphMargin: false,
                         lineDecorationsWidth: 8,
@@ -955,7 +959,6 @@ export function OciConfigInjectionWorkspace({
                         lineNumbersMinChars: 3,
                         minimap: { enabled: false },
                         overviewRulerBorder: false,
-                        padding: { top: 14, bottom: 14 },
                         readOnly: disabled,
                         renderLineHighlight: 'line',
                         renderValidationDecorations: 'on',
@@ -976,8 +979,8 @@ export function OciConfigInjectionWorkspace({
                   ) : null}
                 </div>
               </section>
-            </div>
-            <aside className="oci-config-immersive-shelf" aria-label="可插入变量">
+            </EditorWorkspace.Main>
+            <EditorWorkspace.Sidebar aria-label="可插入变量">
               <div className="oci-config-immersive-shelf-heading">
                 <div>
                   <Text strong>可插入变量</Text>
@@ -1095,9 +1098,9 @@ export function OciConfigInjectionWorkspace({
                   />
                 )}
               </section>
-            </aside>
-          </div>
-        </div>
+            </EditorWorkspace.Sidebar>
+          </EditorWorkspace>
+        </Modal>
       ) : null}
       <Modal
         open={variableModalOpen}
@@ -1158,8 +1161,8 @@ function SourceCard({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <ControlButton
+      htmlType="button"
       className={active ? 'oci-config-source-card is-active' : 'oci-config-source-card'}
       disabled={disabled}
       onClick={onClick}
@@ -1169,7 +1172,7 @@ function SourceCard({
         <strong>{title}</strong>
         <small>{description}</small>
       </span>
-    </button>
+    </ControlButton>
   );
 }
 

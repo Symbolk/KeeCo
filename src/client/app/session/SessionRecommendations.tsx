@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import './SessionRecommendations.css';
@@ -56,9 +57,9 @@ export function SessionRecommendations({
   return (
     <div className="session-recommendations" role="group" aria-label="为你推荐">
       {cards.map((card) => (
-        <button
+        <ControlButton
           key={card.id}
-          type="button"
+          htmlType="button"
           disabled={disabled}
           onClick={() => onSelect(card.prompt)}
         >
@@ -69,7 +70,7 @@ export function SessionRecommendations({
             <strong>{card.title}</strong>
             <small>{card.source}</small>
           </span>
-        </button>
+        </ControlButton>
       ))}
     </div>
   );

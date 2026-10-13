@@ -19,6 +19,7 @@ import {
 import { z } from 'zod';
 
 const contentSchema = z.strictObject({
+  benchmarkPlanId: z.string().uuid().optional(),
   target: z
     .strictObject({
       skillId: z.string().uuid(),

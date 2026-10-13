@@ -1,5 +1,5 @@
 import { Button as TextButton } from '@keeco/components/basic';
-import { ChevronLeft, ChevronRight, Link2, Save, TextCursorInput } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Link2, Save, Redo2, Undo2, Code, Eye } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   invokeOffice,
@@ -12,8 +12,10 @@ import {
 import type { CodeEditorFocus } from './OfficeCodeEditor';
 import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
 import './OfficeSourceEditor.css';
+import { FileTabActions } from './FileTabActions';
 import { sourceEditorText, sourceTextSelection, sourceWindowPatch } from './sourceTextPatch';
 import type { OfficeSession } from './useOfficeSession';
+import { HtmlArtifactFrame } from '../../app/session/HtmlArtifactPreview';
 
 const OfficeCodeEditor = lazy(() =>
   import('./OfficeCodeEditor').then((module) => ({ default: module.OfficeCodeEditor }))
@@ -63,6 +65,7 @@ function sourceWindow(view: OfficeDocument, offset: number): SourceWindow {
 
 interface Props {
   session: OfficeSession;
+  actionsContainer?: HTMLElement | null;
   proposal?: OfficeProposalSummary;
   proposalIndex?: number;
   proposalTotal?: number;
@@ -77,6 +80,7 @@ interface Props {
 
 export function OfficeSourceEditor({
   session,
+  actionsContainer,
   proposal,
   proposalIndex = 0,
   proposalTotal = 0,
@@ -89,7 +93,6 @@ export function OfficeSourceEditor({
   focusRequest
 }: Props) {
   const document = session.document;
-  const inputRef = useRef<HTMLTextAreaElement>(null);
   const focusSequence = useRef(0);
   const [codeFocus, setCodeFocus] = useState<
     CodeEditorFocus & { documentId: string; version: number; windowStart: number }
@@ -98,6 +101,7 @@ export function OfficeSourceEditor({
   const offset = offsets[offsets.length - 1] ?? 0;
   const [windowView, setWindowView] = useState<SourceWindow>();
   const [draft, setDraft] = useState('');
+  const [preview, setPreview] = useState(false);
   const latestDraft = useRef('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -111,9 +115,11 @@ export function OfficeSourceEditor({
   const activePatch = proposalPatches[Math.min(proposalPatchIndex, proposalPatches.length - 1)];
 
   useEffect(() => {
-    setOffsets([0]);
+    const start = session.recoverySourceWindow?.result?.inspect?.startCharacter ?? 0;
+    setOffsets(start ? [0, start] : [0]);
     setWindowView(undefined);
     setDraft('');
+    setPreview(false);
     latestDraft.current = '';
   }, [document?.documentId]);
 
@@ -134,22 +140,27 @@ export function OfficeSourceEditor({
     const baseline = document;
     setLoading(true);
     setError('');
+    const recoveryWindow = session.recoverySourceWindow;
     const read =
-      offset === 0
-        ? Promise.resolve(baseline)
-        : invokeOffice('inspect', {
-            documentId: baseline.documentId,
-            targetVersion: baseline.version,
-            sourceOffset: offset
-          });
+      recoveryWindow?.result?.inspect?.startCharacter === offset &&
+      recoveryWindow.version === baseline.version
+        ? Promise.resolve(recoveryWindow)
+        : offset === 0
+          ? Promise.resolve(baseline)
+          : invokeOffice('inspect', {
+              documentId: baseline.documentId,
+              targetVersion: baseline.version,
+              sourceOffset: offset
+            });
     void read
       .then((view) => {
         if (!active) return;
         if (view.version !== baseline.version || view.digest !== baseline.digest)
           throw new Error('原文版本已变化，请刷新后继续。');
         const next = sourceWindow(view, offset);
+        session.rememberSourceWindow?.(view);
         if (session.sourceRebasePending) {
-          const value = latestDraft.current;
+          const value = session.values['source-window'] ?? latestDraft.current;
           const patch = sourceWindowPatch(next.text, value, next.start);
           if (!session.rebaseSource(next.version, next.digest, patch ? [patch] : [], value))
             throw new Error('原文版本已变化，请重新载入后继续。');
@@ -182,7 +193,7 @@ export function OfficeSourceEditor({
     session.sourceRebasePending
   ]);
 
-  // Draft undo/redo changes the shared session state without a textarea event.
+  // Draft undo/redo updates the shared file model independently of editor input.
   useEffect(() => {
     if (!windowView) return;
     latestDraft.current = session.values['source-window'] ?? sourceEditorText(windowView.text);
@@ -212,19 +223,14 @@ export function OfficeSourceEditor({
     const end = sourceEditorText(
       raw.slice(0, selection.endCharacter - windowView.start).join('')
     ).length;
-    if (document?.format === 'code')
-      setCodeFocus({
-        documentId: windowView.documentId,
-        version: windowView.version,
-        windowStart: windowView.start,
-        start,
-        end,
-        sequence: ++focusSequence.current
-      });
-    else {
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(start, end);
-    }
+    setCodeFocus({
+      documentId: windowView.documentId,
+      version: windowView.version,
+      windowStart: windowView.start,
+      start,
+      end,
+      sequence: ++focusSequence.current
+    });
   }, [focusRequest?.id, windowView]);
 
   useEffect(() => {
@@ -242,19 +248,14 @@ export function OfficeSourceEditor({
     const end = sourceEditorText(
       raw.slice(0, Math.min(locatePatch.endCharacter, windowView.next) - windowView.start).join('')
     ).length;
-    if (document?.format === 'code')
-      setCodeFocus({
-        documentId: windowView.documentId,
-        version: windowView.version,
-        windowStart: windowView.start,
-        start,
-        end,
-        sequence: ++focusSequence.current
-      });
-    else {
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(start, end);
-    }
+    setCodeFocus({
+      documentId: windowView.documentId,
+      version: windowView.version,
+      windowStart: windowView.start,
+      start,
+      end,
+      sequence: ++focusSequence.current
+    });
     setLocatePatch(undefined);
   }, [locatePatch, windowView]);
 
@@ -309,74 +310,79 @@ export function OfficeSourceEditor({
     onSelection?.(selection);
   };
 
+  const actions = (
+    <>
+      {/\.html?$/i.test(document?.name ?? '') &&
+      windowView &&
+      !windowView.partial &&
+      windowView.start === 0 ? (
+        <TextButton
+          htmlType="button"
+          type="text"
+          aria-label={preview ? '编辑源码' : '渲染网页'}
+          title={preview ? '编辑源码' : '渲染网页'}
+          onClick={() => setPreview((value) => !value)}
+        >
+          {preview ? <Code size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+        </TextButton>
+      ) : null}
+      {onReference && selected ? (
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          onClick={() => selected && onReference(selected)}
+          disabled={locked || session.dirty || !selected}
+          type="text"
+        >
+          <Link2 size={14} aria-hidden /> 引用选区
+        </TextButton>
+      ) : null}
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label="撤销"
+        title="撤销 · Ctrl/⌘ Z"
+        onClick={() => void session.undo()}
+        disabled={locked || !session.canUndo}
+        type="text"
+      >
+        <Undo2 size={15} aria-hidden />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label="重做"
+        title="重做 · Ctrl/⌘ Shift Z"
+        onClick={() => void session.redo()}
+        disabled={locked || !session.canRedo}
+        type="text"
+      >
+        <Redo2 size={15} aria-hidden />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        className="office-source-save"
+        aria-label="保存"
+        title={session.dirty ? '保存 · Ctrl/⌘ S' : '已保存'}
+        onClick={() => void session.save()}
+        disabled={locked || stale || !session.dirty}
+        type="primary"
+      >
+        <Save size={14} aria-hidden />
+      </TextButton>
+    </>
+  );
   return (
     <section className="office-source-editor" aria-label="文档原文编辑区">
-      <header className="office-source-toolbar">
-        <div className="office-source-identity">
-          <TextCursorInput size={16} aria-hidden />
-          <strong>{document?.name ?? '源文件'}</strong>
-          <span>{windowView?.encoding.toUpperCase() ?? '原文'}</span>
-        </div>
-        <div className="office-source-actions">
-          {onReference ? (
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              onClick={() => selected && onReference(selected)}
-              disabled={locked || session.dirty || !selected}
-              type="text"
-            >
-              <Link2 size={14} aria-hidden /> 引用选区
-            </TextButton>
-          ) : null}
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            onClick={() => void session.undo()}
-            disabled={locked || !session.canUndo}
-            type="text"
-          >
-            撤销
-          </TextButton>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            onClick={() => void session.redo()}
-            disabled={locked || !session.canRedo}
-            type="text"
-          >
-            重做
-          </TextButton>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            className="is-primary"
-            onClick={() => void session.save()}
-            disabled={locked || stale || !session.dirty}
-            type="text"
-          >
-            <Save size={14} aria-hidden /> 保存
-          </TextButton>
-        </div>
-      </header>
-      <div className="office-source-window-status" role="status">
-        {windowView ? (
-          <>
-            <span>
-              字符 {windowView.start + 1}–{windowView.next} / {windowView.total}
-            </span>
-            <span>共 {windowView.lines} 行</span>
-            {selected && !session.dirty ? (
-              <span>
-                已选字符 {selected.startCharacter! + 1}–{selected.endCharacter} · 可引用
-              </span>
-            ) : null}
-            <span>{session.dirty ? '修改待保存' : '已保存'}</span>
-          </>
-        ) : (
-          <span>正在读取原文…</span>
-        )}
-      </div>
+      {actionsContainer !== undefined ? (
+        <FileTabActions container={actionsContainer}>{actions}</FileTabActions>
+      ) : (
+        <header className="office-source-toolbar">{actions}</header>
+      )}
+      <span className="office-source-save-status" role="status">
+        {!windowView ? '正在读取原文…' : session.dirty ? '修改待保存' : '已保存'}
+      </span>
       {stale ? (
         <p className="office-source-warning" role="alert">
           文档已有新版本，当前草稿仍保留。请核对后再保存。
@@ -485,83 +491,63 @@ export function OfficeSourceEditor({
           </div>
         </aside>
       ) : null}
-      {document?.format === 'code' && windowView ? (
-        <Suspense fallback={<div className="office-code-editor-loading">正在载入代码编辑器…</div>}>
-          <OfficeCodeEditor
-            key={`${windowView.documentId}:${windowView.version}:${windowView.start}`}
-            documentId={windowView.documentId}
-            version={windowView.version}
-            windowStart={windowView.start}
-            name={document.name ?? 'source.txt'}
-            value={draft}
-            readOnly={loading || locked}
-            focusRange={
-              codeFocus?.documentId === windowView.documentId &&
-              codeFocus.version === windowView.version &&
-              codeFocus.windowStart === windowView.start
-                ? codeFocus
-                : undefined
-            }
-            onChange={update}
-            onSelection={select}
-          />
-        </Suspense>
+      {windowView ? (
+        <>
+          <div className="office-source-content" hidden={preview}>
+            <Suspense
+              fallback={<div className="office-code-editor-loading">正在载入文件编辑器…</div>}
+            >
+              <OfficeCodeEditor
+                key={`${windowView.documentId}:${windowView.start}`}
+                documentId={windowView.documentId}
+                version={windowView.version}
+                windowStart={windowView.start}
+                name={document?.name ?? 'source.txt'}
+                value={draft}
+                readOnly={loading || locked}
+                focusRange={
+                  codeFocus?.documentId === windowView.documentId &&
+                  codeFocus.version === windowView.version &&
+                  codeFocus.windowStart === windowView.start
+                    ? codeFocus
+                    : undefined
+                }
+                onChange={update}
+                onSelection={select}
+              />
+            </Suspense>
+          </div>
+          {preview && <HtmlArtifactFrame source={draft} name={document?.name ?? 'page.html'} />}
+        </>
       ) : (
-        <textarea
-          ref={inputRef}
-          className="office-source-input"
-          aria-label="编辑文档原文"
-          value={draft}
-          spellCheck={false}
-          wrap="off"
-          readOnly={!windowView || loading || locked}
-          onSelect={(event) =>
-            select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-          }
-          onKeyUp={(event) =>
-            select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-          }
-          onMouseUp={(event) =>
-            select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-          }
-          onChange={(event) => update(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Tab' || event.metaKey || event.ctrlKey || event.altKey) return;
-            event.preventDefault();
-            const start = event.currentTarget.selectionStart;
-            const end = event.currentTarget.selectionEnd;
-            const input = event.currentTarget;
-            const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
-            update(next);
-            requestAnimationFrame(() => input.setSelectionRange(start + 2, start + 2));
-          }}
-        />
+        <div className="office-code-editor-loading">正在读取文件…</div>
       )}
-      <footer className="office-source-pagination">
-        <span>{windowView?.partial ? '长文件按原文窗口分段读取与编辑' : '当前为原文最后一段'}</span>
-        <div>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="上一段原文"
-            disabled={locked || session.dirty || loading || offsets.length === 1}
-            onClick={() => setOffsets((previous) => previous.slice(0, -1))}
-            type="text"
-          >
-            <ChevronLeft size={15} aria-hidden /> 上一段
-          </TextButton>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="下一段原文"
-            disabled={locked || session.dirty || loading || !windowView || !windowView.partial}
-            onClick={() => windowView && setOffsets((previous) => [...previous, windowView.next])}
-            type="text"
-          >
-            下一段 <ChevronRight size={15} aria-hidden />
-          </TextButton>
-        </div>
-      </footer>
+      {windowView?.partial || offsets.length > 1 ? (
+        <footer className="office-source-pagination">
+          <div>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="上一段原文"
+              disabled={locked || session.dirty || loading || offsets.length === 1}
+              onClick={() => setOffsets((previous) => previous.slice(0, -1))}
+              type="text"
+            >
+              <ChevronLeft size={15} aria-hidden /> 上一段
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="下一段原文"
+              disabled={locked || session.dirty || loading || !windowView || !windowView.partial}
+              onClick={() => windowView && setOffsets((previous) => [...previous, windowView.next])}
+              type="text"
+            >
+              下一段 <ChevronRight size={15} aria-hidden />
+            </TextButton>
+          </div>
+        </footer>
+      ) : null}
     </section>
   );
 }

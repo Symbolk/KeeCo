@@ -281,6 +281,9 @@ export interface LoginRequest {
 }
 
 export interface LoginResponse {
+  accountId?: string;
+  bindingRequired?: boolean;
+  flowToken?: string;
   // The session token is delivered via an HttpOnly Set-Cookie header, not in
   // the JSON body, so it is not exfiltrable by XSS. This interface therefore
   // carries no token field.
@@ -487,6 +490,7 @@ export interface ForgotPasswordResponse {
 }
 
 export interface MeResponse {
+  accountId?: string;
   id: string;
   tenantId?: string;
   email: string;
@@ -504,6 +508,7 @@ export interface AccountWorkContext {
   kind: 'personal' | 'organization' | 'team' | 'platform';
   state: 'active' | 'invited' | 'suspended' | 'left';
   requiresEnterpriseAuthentication: boolean;
+  teams?: { id: string; name: string }[];
 }
 
 export interface AccountContextsResponse {
@@ -2783,7 +2788,7 @@ export interface CreateAgentMessageRequest {
   files?: AgentFileMeta[];
 }
 
-export interface CollaborationDefaultsView {
+export interface UserTaskDefaultsView {
   modelPreference: string;
   permissionMode: 'always_ask' | 'on_demand' | 'full_access';
   thinkingEffort: 'low' | 'standard' | 'high';

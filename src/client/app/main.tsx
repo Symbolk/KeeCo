@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import 'antd/dist/reset.css';
+import '@keeco/components/basic/reset.css';
 import '../admin/styles.css';
 import './styles.css';
 import { setClientApp } from '@keeco/shared/api/runtime';

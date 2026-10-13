@@ -5,11 +5,12 @@ import {
   Button,
   Card,
   List,
+  QueryState,
   Space,
   Tag,
   Typography
 } from '@keeco/components/basic';
-import { ModalForm, ProFormText, ProFormTextArea } from '@ant-design/pro-components';
+import { ProFormText, ProFormTextArea } from '@keeco/components/advanced/ProControls';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type EnterpriseAuthProvider, type EnterpriseAuthSettings } from '@keeco/shared/api';
@@ -20,10 +21,10 @@ import {
   useTenantEmailDomains,
   useUpdateEnterpriseAuthSettings
 } from '@keeco/shared/hooks';
-import { QueryState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { useAdminRouteQuery } from '../../routing';
 import '../settings/SettingsPage.css';
+import { ModalForm } from '@keeco/components/advanced/OverlayForms';
 
 const providerOrder: EnterpriseAuthProvider[] = ['feishu', 'dingtalk', 'wecom'];
 
@@ -95,7 +96,8 @@ export default function EnterpriseIntegrationPage() {
             { provider: editingMeta.shortName }
           )}
           open
-          modalProps={{ destroyOnClose: true, width: 520 }}
+          overlaySize="compact"
+          modalProps={{ destroyOnHidden: true }}
           initialValues={{ corpId: editingSetting.corpId ?? '' }}
           loading={update.isPending}
           submitter={{
@@ -274,7 +276,8 @@ function EmailDomainsCard({ canManage }: { canManage: boolean }) {
       <ModalForm<{ domainsText: string }>
         title={t('settings.enterprise.emailDomainsTitle')}
         open={editing}
-        modalProps={{ destroyOnClose: true, width: 520 }}
+        overlaySize="compact"
+        modalProps={{ destroyOnHidden: true }}
         initialValues={{ domainsText: domains.join('\n') }}
         loading={replace.isPending}
         submitter={{

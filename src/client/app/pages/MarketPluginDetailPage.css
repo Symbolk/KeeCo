@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/MarketPluginDetailPage.css';
 
 .market-plugin-detail {
   --plugin-accent: var(--app-primary, #7c3aed);

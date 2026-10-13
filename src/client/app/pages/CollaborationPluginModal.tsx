@@ -10,20 +10,17 @@ import {
   useReviseCollaborationPlugins
 } from '@keeco/shared/hooks';
 import {
+  Alert,
+  Select as AntSelect,
+  Button,
   CatalogBrowseControls,
   CatalogViewControls,
-  useResponsiveModalWidth,
+  Modal,
+  Button as TextButton,
   type CatalogLayout
 } from '@keeco/components/basic';
 import { CatalogItem } from '@keeco/components/advanced';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import {
-  Alert,
-  Select as AntSelect,
-  Button,
-  Modal,
-  Button as TextButton
-} from '@keeco/components/basic';
 import { Ban, Plug } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
@@ -55,7 +52,6 @@ export function CollaborationPluginModal({
   onClose,
   onInspectPlugin
 }: CollaborationPluginModalProps) {
-  const modalWidth = useResponsiveModalWidth('min(960px, 88vw)');
   return (
     <Modal
       className="plugin-combination-modal collaboration-plugin-modal"
@@ -72,7 +68,7 @@ export function CollaborationPluginModal({
         </div>
       }
       open={open}
-      width={modalWidth}
+      overlaySize="wide"
       centered
       footer={null}
       onCancel={onClose}

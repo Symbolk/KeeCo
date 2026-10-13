@@ -1,3 +1,4 @@
+import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Popover, Button as TextButton } from '@keeco/components/basic';
 import { MessageSquareText, Pencil, Plus, Sparkles, X } from 'lucide-react';
@@ -116,7 +117,7 @@ export function OfficeAnnotationChrome({
             <div className="office-annotation-composer">
               <label>
                 <span className="sr-only">批注内容</span>
-                <textarea
+                <MultilineInput
                   autoFocus
                   aria-label="批注内容"
                   maxLength={1000}
@@ -168,7 +169,7 @@ export function OfficeAnnotationChrome({
                     setText('');
                     setEditingId(undefined);
                   }}
-                  type="text"
+                  type="primary"
                 >
                   保存
                 </TextButton>
@@ -184,7 +185,7 @@ export function OfficeAnnotationChrome({
                     onReference?.(target, next);
                     setOpen(false);
                   }}
-                  type="text"
+                  type="primary"
                 >
                   <Sparkles size={12} aria-hidden />
                   保存并交给 AI

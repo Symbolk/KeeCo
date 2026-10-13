@@ -1,10 +1,11 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiQuery, apiRequest } from '@keeco/shared/api';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
-import { invokeOffice } from '../../shared/api/office';
-import { downloadAgentAttachment } from '../../shared/api/agentAttachments';
+import { useFileOpen } from './FileOpenContext';
+import { downloadFileEntry } from './FileDownloadButton';
 import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import {
   FileSystemExplorer,
@@ -20,6 +21,7 @@ export function PersonalFilesBrowser({
   compact?: boolean;
   onLocationChange?: (href: string) => void;
 }) {
+  const openInWorkspace = useFileOpen();
   const [routeParams, setRouteParams] = useSearchParams();
   const [localParams, setLocalParams] = useState(new URLSearchParams());
   const params = compact ? localParams : routeParams;
@@ -35,8 +37,8 @@ export function PersonalFilesBrowser({
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState<FileEntry>();
-  const guard = useRef<(() => boolean) | undefined>(undefined);
-  const registerCloseGuard = useCallback((value: (() => boolean) | undefined) => {
+  const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
+  const registerCloseGuard = useCallback((value: (() => boolean | Promise<boolean>) | undefined) => {
     guard.current = value;
   }, []);
   const canLeave = useCallback(() => guard.current?.() ?? true, []);
@@ -77,16 +79,29 @@ export function PersonalFilesBrowser({
       signal: controller.signal
     })
       .then((value) => {
-        if (!controller.signal.aborted) setOpened(value);
+        if (!controller.signal.aborted) {
+          if (openInWorkspace) {
+            openInWorkspace(value);
+            const consumeLink = (current: URLSearchParams) => {
+              const next = new URLSearchParams(current);
+              next.delete('fileId');
+              next.delete('fileKind');
+              return next;
+            };
+            if (compact) setLocalParams(consumeLink);
+            else setRouteParams(consumeLink, { replace: true });
+          }
+          else setOpened(value);
+        }
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)
           setError(reason instanceof Error ? reason.message : '文件无法打开');
       });
     return () => controller.abort();
-  }, [fileId, fileKind, revision]);
-  function navigate(id: string) {
-    if (!canLeave()) return;
+  }, [fileId, fileKind, revision, openInWorkspace, compact, setRouteParams]);
+  async function navigate(id: string) {
+    if (!(await canLeave())) return;
     const next = new URLSearchParams(params);
     next.delete('fileId');
     next.delete('fileKind');
@@ -99,9 +114,14 @@ export function PersonalFilesBrowser({
       setLoading(true);
     }
   }
-  function open(item: Item) {
+  async function open(item: Item) {
     if (item.entry.kind === 'folder') {
       navigate(item.entry.id);
+      return;
+    }
+    if (!(await canLeave())) return;
+    if (openInWorkspace) {
+      openInWorkspace(item.entry);
       return;
     }
     const next = new URLSearchParams(params);
@@ -125,13 +145,6 @@ export function PersonalFilesBrowser({
       }
     });
   }
-  async function download(entry: FileEntry) {
-    if (entry.kind === 'document') {
-      const result = await invokeOffice('export', { documentId: entry.id });
-      if (!result.attachmentId) throw new Error('文件导出失败');
-      await downloadAgentAttachment(result.attachmentId, entry.name);
-    } else await downloadAgentAttachment(entry.id, entry.name);
-  }
   const items: Item[] = (directory?.data ?? []).map((entry) => ({
     id: `${entry.kind}:${entry.id}`,
     name: entry.name,
@@ -154,7 +167,7 @@ export function PersonalFilesBrowser({
         onOpen={open}
         onRefresh={refresh}
         onOperation={directory?.directoriesReady ? operate : undefined}
-        onDownload={(item) => download(item.entry)}
+        onDownload={(item) => downloadFileEntry(item.entry)}
         layout={layout}
         onLayoutChange={(value) => {
           const next = new URLSearchParams(params);
@@ -165,13 +178,13 @@ export function PersonalFilesBrowser({
         error={error}
         footer={
           directory?.hasMore && (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={loading}
               onClick={() => setOffset((value) => value + 100)}
             >
               加载更多
-            </button>
+            </ControlButton>
           )
         }
       ></FileSystemExplorer>

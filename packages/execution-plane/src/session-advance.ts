@@ -27,6 +27,7 @@ export interface RunFacts {
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
   readonly nativeApprovals?: readonly NativeApprovalFacts[];
+  readonly approvalMode?: import('@keeco/contracts').ToolApprovalMode;
   readonly tools?: readonly import('@keeco/agent-runtime').BoundTool[];
   readonly skills?: readonly {
     skillId: string;
@@ -45,6 +46,8 @@ export interface RunFacts {
 
 export interface NativeApprovalFacts {
   readonly callId: string;
+  readonly toolName?: string;
+  readonly argumentsJson?: string | null;
   readonly argumentsDigest: string;
   readonly status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   readonly requestedAt: string;
@@ -642,12 +645,69 @@ export class SessionAdvance {
       )
         await this.projectPlan(scope, sessionId, run, call.id, call.result, call.updatedAt);
     }
+    // An approval precedes dispatch, so it has no native call receipt yet.
+    // Project the real approval row immediately; execution later updates the
+    // same item. Keep the approval's runtime call ID for decision requests.
+    for (const approval of run.nativeApprovals ?? []) {
+      if (
+        !approval.toolName ||
+        (run.nativeCalls ?? []).some(
+          (call) => call.callId === `tool:${approval.callId}` || call.callId === approval.callId
+        )
+      )
+        continue;
+      const changedAt = approval.decidedAt ?? approval.requestedAt;
+      const callId = `tool:${approval.callId}`;
+      const eventId = `native-approval:${run.runId}:${approval.callId}:${changedAt}:${approval.status}`;
+      await this.appendCallEvent(scope, sessionId, [
+        {
+          eventId,
+          type: 'call.updated',
+          source: { kind: 'run', id: run.runId, eventId },
+          actor: { type: 'service', id: 'run-projection' },
+          itemId: `native-call:${run.runId}:${callId}`,
+          payload: {
+            ...(parentItemId ? { parentItemId } : {}),
+            runId: run.runId,
+            callId,
+            tool: approval.toolName,
+            kind: 'tool',
+            status:
+              approval.status === 'rejected' || approval.status === 'cancelled'
+                ? 'canceled'
+                : 'intended',
+            attemptCount: 0,
+            timelineAt: approval.requestedAt,
+            sourceInputSeq: run.sourceInputSeq ?? null,
+            answeringInputSeq: run.answeringInputSeq ?? null,
+            approval: {
+              callId: approval.callId,
+              status: approval.status,
+              requestDigest: approval.argumentsDigest,
+              requestedAt: approval.requestedAt,
+              decidedAt: approval.decidedAt,
+              decidedBy: approval.decidedBy,
+              ...(run.approvalMode ? { mode: run.approvalMode } : {})
+            },
+            detail: JSON.stringify({
+              kind: 'tool',
+              parameters: approval.argumentsJson ?? null,
+              output: null
+            })
+          },
+          occurredAt: new Date(changedAt)
+        }
+      ]);
+    }
     for (const call of [...(run.nativeCalls ?? [])].sort(
       (a, b) =>
         (a.intentRecordedAt ?? '').localeCompare(b.intentRecordedAt ?? '') ||
         a.callId.localeCompare(b.callId)
     )) {
-      const approval = run.nativeApprovals?.find((candidate) => candidate.callId === call.callId);
+      const approval = run.nativeApprovals?.find(
+        (candidate) =>
+          `tool:${candidate.callId}` === call.callId || candidate.callId === call.callId
+      );
       const changedAt = call.receiptRecordedAt ?? call.intentRecordedAt;
       if (!changedAt) continue;
       const status =
@@ -689,11 +749,13 @@ export class SessionAdvance {
             ...(approval
               ? {
                   approval: {
+                    callId: approval.callId,
                     status: approval.status,
                     requestDigest: approval.argumentsDigest,
                     requestedAt: approval.requestedAt,
                     decidedAt: approval.decidedAt,
-                    decidedBy: approval.decidedBy
+                    decidedBy: approval.decidedBy,
+                    ...(run.approvalMode ? { mode: run.approvalMode } : {})
                   }
                 }
               : {}),

@@ -1,3 +1,5 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button } from '@keeco/components/basic';
@@ -413,7 +415,7 @@ function RemoteBindForm({
     >
       <label>
         远程服务地址
-        <input
+        <TextInput
           value={endpoint}
           onChange={(event) => setEndpoint(event.target.value)}
           placeholder="https://plugin.example/mcp"
@@ -470,12 +472,8 @@ function PluginActions({ detail }: { detail: PluginOfferDetail }) {
   const identity = detail.offer.ref.offerId;
 
   async function copyText(text: string, ok: string) {
-    if (!navigator.clipboard?.writeText) {
-      void message.error('当前环境无法复制');
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
       void message.success(ok);
     } catch {
       void message.error('复制失败，请手动复制');

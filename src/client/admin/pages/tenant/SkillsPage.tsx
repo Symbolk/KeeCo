@@ -5,8 +5,8 @@ import { formatFullDateTime } from '@keeco/shared/domain';
 import { useCreateTenantSkill, useTenantSkills } from '@keeco/shared/hooks';
 import { QueryState, StatusTag } from '@keeco/components/basic';
 import { OpenSkillImportDrawer, ProPageContainer } from '@keeco/components/advanced';
-import { AdminMetricCard } from '../../components/AdminMetricCard';
-import { DataTable } from '../../components/DataTable';
+import { AdminMetricCard } from '@keeco/components/advanced/AdminMetricCard';
+import { DataTable } from '@keeco/components';
 import type { TenantSkillView } from '@keeco/shared/api';
 import SkillDrawer from './SkillDrawer';
 

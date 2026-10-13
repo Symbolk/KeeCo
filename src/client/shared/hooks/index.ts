@@ -48,7 +48,6 @@ import {
   pluginConfigurationsApi,
   providersApi,
   quotaApi,
-  collaborationDefaultsApi,
   sessionPluginCatalogApi,
   collaborationsApi,
   mattersApi,
@@ -133,25 +132,14 @@ import type {
   MatterImpactView,
   MatterReentryCursorView,
   MatterReentrySectionView,
-  MatterRelationView,
   MatterMessageAssignmentView,
   MatterMemberView,
   MatterGoalBindingView,
-  BindMatterGoalRequest,
-  ReviseMatterGoalBindingRequest,
-  CancelMatterGoalBindingRequest,
-  CollaborationMatterBindingView,
   CollaborationMatterContextView,
-  CreateMatterRequest,
-  UpdateMatterRequest,
-  CompleteMatterRequest,
   MatterMemoryView,
-  UpdateMatterMemoryRequest,
   MatterEventView,
   MatterStatsView,
   MatterDocumentsResponse,
-  UpdateMatterWorkspaceRequest,
-  MatterWorkspaceUpdateResponse,
   CollaborationUsageView,
   CollaborationRunView,
   CollaborationRuntimePluginsView,
@@ -227,7 +215,6 @@ import type {
   ObservabilityAlertActionRequest,
   ObservabilityScope,
   ObservabilitySummary,
-  CollaborationDefaultsView,
   CollaborationPluginCatalogView,
   RuntimeModelPreferenceView,
   OpsActionRequest,
@@ -414,6 +401,15 @@ export function useSelfProfile(options?: QueryOpts<MeResponse>) {
     staleTime: 60_000,
     retry: false,
     ...options
+  });
+}
+
+export function useAccountWorkContexts(userId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['auth', 'workContexts', userId],
+    queryFn: authApi.workContexts,
+    enabled: enabled && Boolean(userId),
+    retry: false
   });
 }
 
@@ -1096,22 +1092,6 @@ export function useMatterDocuments(
   });
 }
 
-export function useUpdateMatterWorkspace() {
-  const qc = useQueryClient();
-  return useMutation<MatterWorkspaceUpdateResponse, ApiError, UpdateMatterWorkspaceRequest>({
-    mutationFn: (input) => mattersApi.updateWorkspace(input),
-    onSuccess: (result, variables) => {
-      qc.setQueryData<MatterView>(queryKeys.matters.detail(variables.matterId), (current) =>
-        current
-          ? { ...current, rowVersion: result.rowVersion, workspace: result.workspace }
-          : current
-      );
-      void qc.invalidateQueries({ queryKey: queryKeys.matters.all });
-      void qc.invalidateQueries({ queryKey: ['matters'] });
-    }
-  });
-}
-
 export function useMatterMemory(
   matterId: string | undefined,
   options?: QueryOpts<MatterMemoryView>
@@ -1134,58 +1114,6 @@ export function useMatterEvents(
     queryFn: () => mattersApi.events(matterId ?? '', after),
     ...options,
     enabled: Boolean(matterId) && (options?.enabled ?? true)
-  });
-}
-
-export function useCaptureMatter() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: mattersApi.capture,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-    }
-  });
-}
-
-export function useUpdateMatterMemory() {
-  const queryClient = useQueryClient();
-  return useMutation<MatterMemoryView, ApiError, UpdateMatterMemoryRequest>({
-    mutationFn: mattersApi.updateMemory,
-    onSuccess: (saved) => {
-      queryClient.setQueryData(queryKeys.matters.memory(saved.matterId), saved);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-    }
-  });
-}
-
-export function useCompleteMatter() {
-  const queryClient = useQueryClient();
-  return useMutation<MatterView, ApiError, CompleteMatterRequest>({
-    mutationFn: mattersApi.complete,
-    onSuccess: (saved) => {
-      queryClient.setQueryData(queryKeys.matters.detail(saved.matterId), saved);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-    }
-  });
-}
-
-export function useAddMatterMember() {
-  const queryClient = useQueryClient();
-  return useMutation<MatterMemberView, ApiError, Parameters<typeof mattersApi.addMember>[0]>({
-    mutationFn: mattersApi.addMember,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-    }
-  });
-}
-
-export function useRemoveMatterMember() {
-  const queryClient = useQueryClient();
-  return useMutation<MatterMemberView, ApiError, Parameters<typeof mattersApi.removeMember>[0]>({
-    mutationFn: mattersApi.removeMember,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-    }
   });
 }
 
@@ -1295,28 +1223,6 @@ export function useMatterReentry(
   });
 }
 
-/** Advances the caller's watermark after an actual read. */
-export function useMarkMatterViewed(
-  options?: UseMutationOptions<
-    MatterReentryCursorView,
-    ApiError,
-    { matterId: string; throughEventSequence: number }
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { matterId: string; throughEventSequence: number }) =>
-      mattersApi.markReentryViewed(input.matterId, input.throughEventSequence),
-    ...options,
-    onSuccess: (data, input, context, mutation) => {
-      void queryClient.invalidateQueries({
-        queryKey: ['matters', 'reentry', input.matterId]
-      });
-      void options?.onSuccess?.(data, input, context, mutation);
-    }
-  });
-}
-
 /** Bounded impact projection for one changed matter. */
 export function useMatterImpact(
   matterId: string | undefined,
@@ -1332,25 +1238,6 @@ export function useMatterImpact(
   });
 }
 
-/** Records one typed edge between two accessible matters. */
-export function useRelateMatters(
-  options?: UseMutationOptions<
-    MatterRelationView,
-    ApiError,
-    Parameters<typeof mattersApi.relate>[0]
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: Parameters<typeof mattersApi.relate>[0]) => mattersApi.relate(input),
-    ...options,
-    onSuccess: (data, input, context, mutation) => {
-      void queryClient.invalidateQueries({ queryKey: ['matters', 'impact'] });
-      void options?.onSuccess?.(data, input, context, mutation);
-    }
-  });
-}
-
 /** A matter's structured fact state; effectiveOnly omits proposals and history. */
 export function useMatterFacts(
   matterId: string | undefined,
@@ -1363,203 +1250,6 @@ export function useMatterFacts(
     ...options,
     refetchInterval: false,
     enabled: Boolean(matterId) && (options?.enabled ?? true)
-  });
-}
-
-/** Records one sourced proposal or confirmed fact decision. */
-export function useRecordMatterFact(
-  options?: UseMutationOptions<
-    ListResponse<MatterFactView>,
-    ApiError,
-    Parameters<typeof mattersApi.recordFact>[0]
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: Parameters<typeof mattersApi.recordFact>[0]) =>
-      mattersApi.recordFact(input),
-    ...options,
-    onSuccess: async (data, input, context, mutation) => {
-      // Facts/re-entry and the workspace use separate existing key families.
-      // Refresh both so confirmation cannot leave an old pending summary or
-      // a stale version fence beside the updated decision.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['matters'] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.matters.all })
-      ]);
-      await options?.onSuccess?.(data, input, context, mutation);
-    }
-  });
-}
-
-/** Records one explicit, correctable attribution decision. */
-export function useAssignMatterMessages(
-  options?: UseMutationOptions<
-    ListResponse<MatterMessageAssignmentView>,
-    ApiError,
-    { collaborationId: string; messageIds: string[]; matterId: string }
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { collaborationId: string; messageIds: string[]; matterId: string }) =>
-      mattersApi.assignMessages(input),
-    ...options,
-    onSuccess: (data, input, context, mutation) => {
-      void queryClient.invalidateQueries({
-        queryKey: ['matters', 'message-assignments', input.collaborationId]
-      });
-      void options?.onSuccess?.(data, input, context, mutation);
-    }
-  });
-}
-
-export function useCreateMatter(
-  options?: UseMutationOptions<MatterView, ApiError, CreateMatterRequest>
-) {
-  const queryClient = useQueryClient();
-  return useMutation<MatterView, ApiError, CreateMatterRequest>({
-    ...options,
-    mutationFn: (input) => mattersApi.create(input),
-    onSuccess: (...args) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useUpdateMatter(
-  options?: UseMutationOptions<MatterView, ApiError, UpdateMatterRequest>
-) {
-  const queryClient = useQueryClient();
-  return useMutation<MatterView, ApiError, UpdateMatterRequest>({
-    ...options,
-    mutationFn: (input) => mattersApi.update(input),
-    onSuccess: (...args) => {
-      const updated = args[0];
-      queryClient.setQueryData(queryKeys.matters.detail(updated.matterId), updated);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useBindCollaborationMatter(
-  options?: UseMutationOptions<
-    CollaborationMatterBindingView,
-    ApiError,
-    { collaborationId: string; matterId: string }
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation<
-    CollaborationMatterBindingView,
-    ApiError,
-    { collaborationId: string; matterId: string }
-  >({
-    ...options,
-    mutationFn: (input) => mattersApi.bindCollaboration(input),
-    onSuccess: (...args) => {
-      const variables = args[1];
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.matters.collaborationContext(variables.collaborationId)
-      });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useOpenMatterCollaboration() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (matterId: string) => mattersApi.openCollaboration(matterId),
-    onSuccess: () => {
-      // Reload the summary so its owner display name survives the entry's
-      // smaller Matter contract. This prefix includes collaboration context.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-      void queryClient.invalidateQueries({
-        queryKey: [...queryKeys.collaborationRuns.all, 'list']
-      });
-    }
-  });
-}
-
-export function useUnbindCollaborationMatter(
-  options?: UseMutationOptions<
-    CollaborationMatterBindingView,
-    ApiError,
-    { collaborationId: string; matterId: string }
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation<
-    CollaborationMatterBindingView,
-    ApiError,
-    { collaborationId: string; matterId: string }
-  >({
-    ...options,
-    mutationFn: (input) => mattersApi.unbindCollaboration(input),
-    onSuccess: (...args) => {
-      const variables = args[1];
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.matters.collaborationContext(variables.collaborationId)
-      });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useBindMatterGoal(
-  options?: UseMutationOptions<MatterGoalBindingView, ApiError, BindMatterGoalRequest>
-) {
-  const queryClient = useQueryClient();
-  return useMutation<MatterGoalBindingView, ApiError, BindMatterGoalRequest>({
-    ...options,
-    mutationFn: (input) => mattersApi.bindGoal(input),
-    onSuccess: (...args) => {
-      const variables = args[1];
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.matters.goalBindings(variables.matterId)
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useReviseMatterGoalBinding(
-  options?: UseMutationOptions<MatterGoalBindingView, ApiError, ReviseMatterGoalBindingRequest>
-) {
-  const queryClient = useQueryClient();
-  return useMutation<MatterGoalBindingView, ApiError, ReviseMatterGoalBindingRequest>({
-    ...options,
-    mutationFn: (input) => mattersApi.reviseGoalBinding(input),
-    onSuccess: (...args) => {
-      const variables = args[1];
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.matters.goalBindings(variables.matterId)
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
-
-export function useCancelMatterGoalBinding(
-  options?: UseMutationOptions<MatterGoalBindingView, ApiError, CancelMatterGoalBindingRequest>
-) {
-  const queryClient = useQueryClient();
-  return useMutation<MatterGoalBindingView, ApiError, CancelMatterGoalBindingRequest>({
-    ...options,
-    mutationFn: (input) => mattersApi.cancelGoalBinding(input),
-    onSuccess: (...args) => {
-      const variables = args[1];
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.matters.goalBindings(variables.matterId)
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
-      options?.onSuccess?.(...args);
-    }
   });
 }
 
@@ -4329,9 +4019,14 @@ export function useSelfModels(options?: SelfModelsQueryOpts) {
 
 /** Chat uses current protocol readiness without loading billing price tiers. */
 export function useSelfExecutionModels(
-  options?: SelfModelsQueryOpts & { includePersonalProviders?: boolean }
+  options?: SelfModelsQueryOpts & { includePersonalProviders?: boolean; selectedModelId?: string }
 ) {
-  const { scopeKey, includePersonalProviders = false, ...queryOptions } = options ?? {};
+  const {
+    scopeKey,
+    includePersonalProviders = false,
+    selectedModelId,
+    ...queryOptions
+  } = options ?? {};
   const directory = useQuery<AuthorizedModel[], ApiError>({
     queryKey: [...queryKeys.selfModels, 'execution', ...(scopeKey ? [scopeKey] : [])],
     queryFn: async () => unwrap(await selfModelsApi.listExecution()),
@@ -4339,7 +4034,23 @@ export function useSelfExecutionModels(
     ...queryOptions
   });
   const enabled = includePersonalProviders && queryOptions.enabled !== false;
-  const providers = useSelfMaasProviders({ enabled });
+  const providers = useQuery<SelfMaasProviderView[], ApiError>({
+    queryKey: [...queryKeys.selfMaas.providers, 'composer', scopeKey ?? ''],
+    queryFn: async () => unwrap(await selfMaasProvidersApi.list()),
+    enabled
+  });
+  // Resolve saved catalog IDs as soon as a composer restores its selection.
+  // This is a local catalog read; upstream discovery remains opt-in per provider.
+  const selectedCatalog = useQuery<SelfMaasCatalogView[], ApiError>({
+    queryKey: [...queryKeys.selfMaas.models, 'composer-selection', scopeKey ?? ''],
+    queryFn: async () => unwrap(await selfMaasCatalogApi.list()),
+    enabled:
+      enabled &&
+      Boolean(
+        selectedModelId && selectedModelId !== 'auto' && !selectedModelId.startsWith('personal/')
+      ),
+    staleTime: 60_000
+  });
   const qc = useQueryClient();
   const [requestedProviders, setRequestedProviders] = useState<string[]>([]);
   const providerQueryKey = (id: string) => [
@@ -4410,6 +4121,27 @@ export function useSelfExecutionModels(
       if (loadedProviders.has(model.providerId)) continue;
       merged.set(model.modelCatalogId || model.modelId, model);
     }
+    for (const model of enabled ? (selectedCatalog.data ?? []) : []) {
+      const provider = providers.data?.find((item) => item.id === model.providerId);
+      if (!provider || loadedProviders.has(provider.id)) continue;
+      merged.set(model.id, {
+        ...directory.data?.find((item) => item.modelCatalogId === model.id),
+        ...model,
+        modelCatalogId: model.id,
+        providerName: provider.name,
+        providerKey: provider.providerKey,
+        providerKind: model.providerKind || provider.providerKey || '',
+        baseUrl: provider.baseUrl,
+        unavailableReason:
+          provider.status !== 'active'
+            ? '供应商已停用'
+            : provider.credentialStatus !== 'ok'
+              ? '请先在个人供应商中配置有效凭据'
+              : model.status !== 'enabled'
+                ? '模型已停用'
+                : undefined
+      });
+    }
     if (enabled) {
       for (const [index, query] of personalQueries.entries()) {
         const provider = providers.data?.find((item) => item.id === requestedProviders[index]);
@@ -4444,7 +4176,14 @@ export function useSelfExecutionModels(
       }
     }
     return [...merged.values()];
-  }, [directory.data, enabled, personalQueries, providers.data, requestedProviders]);
+  }, [
+    directory.data,
+    enabled,
+    personalQueries,
+    providers.data,
+    requestedProviders,
+    selectedCatalog.data
+  ]);
 
   function loadProviderModels(providerId: string) {
     if (!enabled || !providers.data?.some((provider) => provider.id === providerId)) return;
@@ -4665,14 +4404,6 @@ export function useDeleteAgentConversation(
   });
 }
 
-export function useCollaborationDefaultsQuery(options?: QueryOpts<CollaborationDefaultsView>) {
-  return useQuery<CollaborationDefaultsView, ApiError>({
-    queryKey: queryKeys.collaborationDefaults.current,
-    queryFn: () => collaborationDefaultsApi.get(),
-    ...options
-  });
-}
-
 export { useRuntimeModes } from './runtimeModes';
 
 export function useSessionPluginCatalog(options?: QueryOpts<CollaborationPluginCatalogView>) {
@@ -4684,20 +4415,6 @@ export function useSessionPluginCatalog(options?: QueryOpts<CollaborationPluginC
   });
 }
 export const useCollaborationPluginCatalog = useSessionPluginCatalog;
-
-export function useUpdateCollaborationDefaults(
-  options?: UseMutationOptions<CollaborationDefaultsView, ApiError, CollaborationDefaultsView>
-) {
-  const qc = useQueryClient();
-  return useMutation<CollaborationDefaultsView, ApiError, CollaborationDefaultsView>({
-    ...options,
-    mutationFn: (body) => collaborationDefaultsApi.update(body),
-    onSuccess: (...args) => {
-      qc.invalidateQueries({ queryKey: queryKeys.collaborationDefaults.current });
-      options?.onSuccess?.(...args);
-    }
-  });
-}
 
 export function useUpdateRuntimeModelPreference(
   options?: UseMutationOptions<

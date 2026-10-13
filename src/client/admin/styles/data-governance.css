@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/admin/styles/data-governance.css';
 /* Admin UI data and governance surfaces. */
 .admin-console-shell .tenant-data-page {
   display: grid;
@@ -23,12 +22,6 @@
   display: grid;
   min-width: 0;
   gap: 4px;
-}
-
-.admin-console-shell .admin-data-card.panel {
-  box-shadow: none;
-  border: 0;
-  border-radius: 0;
 }
 
 .admin-console-shell .app-table-query-grid {

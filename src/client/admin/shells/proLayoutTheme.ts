@@ -1,4 +1,4 @@
-import type { ProLayoutProps } from '@ant-design/pro-components';
+import type { ProLayoutProps } from '@keeco/components/advanced/ProControls';
 import {
   deriveSemanticScale,
   getThemeHalf,

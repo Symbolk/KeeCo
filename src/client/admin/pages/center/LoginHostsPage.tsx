@@ -1,15 +1,14 @@
-import { App, Button, Space, Tag } from '@keeco/components/basic';
-import { ModalForm, ProFormText, type ProColumns } from '@ant-design/pro-components';
+import { App, Button, Space, TableActionGroup, Tag } from '@keeco/components/basic';
+import { ProFormText, type ProColumns } from '@keeco/components/advanced/ProControls';
 import { Globe2, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LoginHost } from '@keeco/shared/api';
 import { useCreateLoginHost, useLoginHosts } from '@keeco/shared/hooks';
-import { TableActionGroup, useResponsiveModalWidth } from '@keeco/components/basic';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { DataProTable } from '@keeco/components/advanced';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { LoginHostBasicDrawer } from './LoginHostBasicDrawer';
 import { LoginHostOAuthDrawer } from './LoginHostOAuthDrawer';
+import { ModalForm } from '@keeco/components/advanced/OverlayForms';
 
 interface CreateHostForm {
   hostname: string;
@@ -19,7 +18,7 @@ interface CreateHostForm {
 export default function LoginHostsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const createModalWidth = useResponsiveModalWidth('min(92vw, 520px)');
+
   const [createOpen, setCreateOpen] = useState(false);
   const [basicHost, setBasicHost] = useState<LoginHost | null>(null);
   const [oauthHost, setOAuthHost] = useState<LoginHost | null>(null);
@@ -170,11 +169,8 @@ export default function LoginHostsPage() {
       <ModalForm<CreateHostForm>
         title={t('loginHostsPage.createTitle')}
         open={createOpen}
-        modalProps={{
-          destroyOnHidden: true,
-          width: createModalWidth,
-          onCancel: () => setCreateOpen(false)
-        }}
+        overlaySize="compact"
+        modalProps={{ destroyOnHidden: true, onCancel: () => setCreateOpen(false) }}
         layout="vertical"
         requiredMark="optional"
         submitTimeout={4000}

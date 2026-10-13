@@ -488,9 +488,14 @@ export * from './session-feedback.js';
 export * from './scoped-memory.js';
 export * from './projects.js';
 export * from './session-creations.js';
+export * from './evaluation.js';
 export * from './session-optimizations.js';
 export * from './highlights.js';
 
 export * from './authoring-requirements.js';
 
 export * from './plugin-documentation.js';
+
+export * from "./intent-router.js";
+
+export * from './h2h.js';

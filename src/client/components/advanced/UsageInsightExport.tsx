@@ -34,7 +34,6 @@ import {
   type UsageInsightExportPayload,
   type UsageInsightExportPhase
 } from './usageInsightExportBuilders';
-import { useResponsiveModalWidth } from '../basic/responsiveOverlay';
 import './UsageInsightExport.css';
 
 const { Text } = Typography;
@@ -66,14 +65,13 @@ export interface UsageInsightExportButtonProps {
 function ExportRouteLeaveGuard({ when }: { when: boolean }) {
   const blocker = useBlocker(when);
 
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    const leave = window.confirm('导出尚未完成，离开后进度会丢失，确定离开吗？');
-    if (leave) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
+  return <Modal open={blocker.state === 'blocked'} title="导出尚未完成，确定离开？"
+    okText="放弃导出并离开" cancelText="继续导出" okButtonProps={{ danger: true }}
+    onOk={() => { if (blocker.state === 'blocked') blocker.proceed(); }}
+    onCancel={() => { if (blocker.state === 'blocked') blocker.reset(); }}>
+    离开后当前导出进度会丢失。
+  </Modal>;
 
-  return null;
 }
 
 export function UsageInsightExportButton({
@@ -105,7 +103,6 @@ export function UsageInsightExportButton({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewFilename, setPreviewFilename] = useState<string | null>(null);
   const dataRouter = useContext(UNSAFE_DataRouterContext);
-  const modalWidth = useResponsiveModalWidth(phase === 'preview' ? '72vw' : '44vw');
 
   const isBusy =
     phase === 'fetching' ||
@@ -352,7 +349,7 @@ export function UsageInsightExportButton({
         mask={{ closable: !isBusy }}
         open={open}
         title={format === 'excel' ? '导出 Excel' : '导出 PNG 长图'}
-        width={modalWidth}
+        overlaySize={phase === 'preview' ? 'wide' : 'standard'}
         onCancel={closeModal}
       >
         {isProgress ? (

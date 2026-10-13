@@ -219,7 +219,6 @@
 :where(
   .market-hero,
   .market-featured-agent-entry,
-  .market-agent-card,
   .market-entrance-card,
   .market-insight-panel,
   .core-module-hero,
@@ -245,9 +244,12 @@
   background: var(--app-surface-soft) !important;
 }
 
-:where(.market-agent-card:hover, .market-entrance-card:hover, .core-module-catalog-card:hover) {
+:where(.market-entrance-card:hover, .core-module-catalog-card:hover) {
   border-color: color-mix(in srgb, var(--app-primary) 18%, var(--app-border-soft)) !important;
   box-shadow: var(--app-card-shadow);
+}
+
+:where(.market-agent-card:hover, .market-entrance-card:hover, .core-module-catalog-card:hover) {
   transform: none;
 }
 
@@ -422,7 +424,6 @@
   :where(
     .market-hero,
     .market-featured-agent-entry,
-    .market-agent-card,
     .market-entrance-card,
     .market-insight-panel,
     .core-module-hero,

@@ -19,7 +19,7 @@ export interface AdminRouteOptions {
 }
 
 export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOptions): void {
-  const { pool, identity, authorize, resolveActor } = options;
+  const { pool, authorize, resolveActor } = options;
 
   const requirePermission = async (
     request: FastifyRequest,
@@ -95,36 +95,15 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/users', async (request, reply) => {
     const actor = await requireOrgActor(request, 'user.create', reply);
     if (!actor) return reply;
-    if (!identity)
-      return reply.code(503).send({
-        error: { code: 'identity_unavailable', message: 'Identity service unavailable.' }
+    return reply
+      .code(409)
+      .send({
+        error: {
+          code: 'member_invitation_required',
+          message:
+            '企业成员请通过邀请码或目录同步加入；账号由本人注册或关联，企业不能代建个人账号。'
+        }
       });
-    const body = (request.body ?? {}) as Record<string, string>;
-    try {
-      const user = await identity.createUser({
-        email: String(body['email'] ?? ''),
-        displayName: String(body['displayName'] ?? body['name'] ?? ''),
-        password: String(body['password'] ?? ''),
-        ...(body['roles']
-          ? {
-              roles: body['roles']
-                .split(',')
-                .map((r: string) => r.trim())
-                .filter(Boolean)
-            }
-          : {})
-      });
-      return reply.code(201).send({
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        status: user.status
-      });
-    } catch (e) {
-      return reply.code(400).send({
-        error: { code: 'invalid_request', message: String(e instanceof Error ? e.message : e) }
-      });
-    }
   });
 
   app.post('/api/v1/users/delete', async (request, reply) => {

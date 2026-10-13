@@ -53,6 +53,23 @@ export class BudgetHost extends Service {
     super(ctx, 'budget');
     const enter = <T>(work: () => Promise<T>) => this.enter(work);
     this.quota = new QuotaGuard({
+      ...(options.windows.scheduler
+        ? {
+            scheduler: {
+              enqueue: (input) => enter(() => options.windows.scheduler!.enqueue(input)),
+              claim: (id) => enter(() => options.windows.scheduler!.claim(id)),
+              release: (id) => enter(() => options.windows.scheduler!.release(id))
+            }
+          }
+        : {}),
+      ...(options.windows.reservations
+        ? {
+            reservations: {
+              reserve: (input) => enter(() => options.windows.reservations!.reserve(input)),
+              settle: (id, actual) => enter(() => options.windows.reservations!.settle(id, actual))
+            }
+          }
+        : {}),
       forTenant: (tenantId) => {
         const inner = options.windows.forTenant(tenantId);
         // P12/B04: forward the read-only peek when the backend provides it

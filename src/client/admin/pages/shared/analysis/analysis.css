@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/admin/pages/shared/analysis/analysis.css';
 
 .analysis-dashboard {
   display: grid;
@@ -127,9 +126,6 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding-inline-end: 8px;
-  color: var(--admin-color-text-secondary, #64748b);
-  font-size: 13px;
 }
 
 .analysis-sales-bar {

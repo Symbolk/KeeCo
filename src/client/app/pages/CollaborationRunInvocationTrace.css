@@ -1,5 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationRunInvocationTrace.css';
-
 .agent-invocation-trace,
 .collaboration-process-stream {
   min-width: 0;
@@ -167,17 +165,6 @@
   min-width: 0;
 }
 
-.collaboration-plugin-disclosure > summary,
-.collaboration-process-line > details > summary {
-  cursor: pointer;
-  list-style: none;
-}
-
-.collaboration-plugin-disclosure > summary::-webkit-details-marker,
-.collaboration-process-line > details > summary::-webkit-details-marker {
-  display: none;
-}
-
 .collaboration-plugin-disclosure[open] > summary .collaboration-event-chevron,
 .collaboration-process-line > details[open] > summary .collaboration-event-chevron {
   transform: rotate(90deg);
@@ -211,26 +198,11 @@
   display: inline-block;
   min-width: 0;
   max-width: min(36ch, 100%);
-  padding: 0;
   overflow: hidden;
-  color: color-mix(in srgb, var(--app-text-secondary, var(--app-muted)) 82%, var(--app-primary));
-  font: inherit;
   text-overflow: ellipsis;
-  text-decoration: underline;
   text-underline-offset: 2px;
   white-space: nowrap;
   vertical-align: bottom;
-  background: transparent;
-  border: 0;
-}
-
-.collaboration-call-file.is-static {
-  text-decoration: none;
-}
-
-.collaboration-call-file:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
 }
 
 .collaboration-call-outcome {

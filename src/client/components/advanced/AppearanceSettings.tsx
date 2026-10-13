@@ -1,4 +1,4 @@
-import { Slider, Switch } from '@keeco/components/basic';
+import { ColorInput, Input, Slider, Switch } from '@keeco/components/basic';
 import { Check, FileText, GripVertical, Monitor, Moon, Rows3, Sun, Type } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -257,18 +257,14 @@ export function AppearanceSettings({
                   <small>{t('settings.appearance.customThemeHint')}</small>
                 </span>
                 <span className="tlaic-appearance-theme-package-custom-controls">
-                  <label className="tlaic-appearance-color-picker">
-                    <span>{t('settings.appearance.customThemePicker')}</span>
-                    <input
-                      type="color"
-                      aria-label={t('settings.appearance.customThemePicker')}
-                      value={normalizeCustomThemeColor(customThemeColor)}
-                      onInput={(event) => applyCustomColor(event.currentTarget.value)}
-                    />
-                  </label>
+                  <ColorInput
+                    aria-label={t('settings.appearance.customThemePicker')}
+                    value={normalizeCustomThemeColor(customThemeColor)}
+                    onChange={applyCustomColor}
+                  />
                   <label className="tlaic-appearance-color-hex">
                     <span className="sr-only">{t('settings.appearance.customThemeHex')}</span>
-                    <input
+                    <Input
                       type="text"
                       aria-label={t('settings.appearance.customThemeHex')}
                       value={customColorDraft}

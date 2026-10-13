@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/AgentDocumentLayout.css';
 /* Only these two siblings participate in file-preview layout. Everything else
  * stays inside the conversation and responds to that container's width. */
 .agent-document-workspace {
@@ -36,4 +35,9 @@
 .agent-document-workspace[data-document-layout='stacked'] > .agent-document-conversation {
   grid-column: 1;
   grid-row: 2;
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-document-conversation .agent-home-main {
+  position: relative;
 }

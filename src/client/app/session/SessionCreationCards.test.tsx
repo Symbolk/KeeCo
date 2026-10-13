@@ -360,3 +360,33 @@ it('shows task assumptions and three choices without asking a second publication
   expect(screen.getByText(/说明想改进的目标/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '确认发布' })).toBeNull();
 });
+
+it('shows native benchmark and no-Skill results separately from requirement examples', () => {
+  render(
+    <SessionCreationCards
+      creations={[
+        {
+          ...job,
+          artifacts: [
+            {
+              ...job.artifacts[0]!,
+              benchmark: {
+                name: 'SkillsBench 文档任务',
+                noSkillScore: 0,
+                developmentScore: 1,
+                finalScore: 1,
+                passed: true,
+                evidenceIds: ['server-evidence'],
+                limitations: ['public tasks']
+              }
+            }
+          ]
+        }
+      ]}
+      onDecision={vi.fn()}
+    />
+  );
+  expect(screen.getByLabelText('开放基准评价').textContent).toContain('技能测试');
+  expect(screen.getByText('历史测试记录').closest('details')?.open).toBe(false);
+  expect(screen.getByLabelText('开放基准评价').textContent).toContain('server-evidence');
+});

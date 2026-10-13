@@ -287,14 +287,25 @@ export function registerSessionEventRoutes(
     let pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined = undefined;
     let unsubscribe: () => void = () => {};
+    const pendingPreviews = new Map<
+      string,
+      { frame: import('@keeco/contracts').SessionPreviewFrame; bytes: number }
+    >();
+    let previewBytes = 0;
     const close = () => {
       if (closed) return;
       closed = true;
       if (pollTimer) clearInterval(pollTimer);
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       unsubscribe();
+      pendingPreviews.clear();
+      previewBytes = 0;
       streams.delete(close);
       reply.raw.end();
+      const destroy = setTimeout(() => {
+        if (!reply.raw.destroyed) reply.raw.destroy();
+      }, 1000);
+      destroy.unref();
     };
 
     /** Synchronous whole-frame write, so frames never interleave on the wire.
@@ -313,7 +324,7 @@ export function registerSessionEventRoutes(
     let tail: Promise<void> = Promise.resolve();
     const enqueue = (step: () => Promise<void>): void => {
       if (closed) return;
-      tail = tail.then(step).catch(() => close());
+      tail = tail.then(() => deadline(step())).catch(() => close());
     };
 
     const poll = async (): Promise<void> => {
@@ -382,7 +393,7 @@ export function registerSessionEventRoutes(
     // is the one re-derived on every poll; a run's visibility is fixed by its
     // source input, so it is decided once per run and access revision.
     // Frames never wait behind a durable page read.
-    const previewRuns = new Map<string, Promise<boolean>>();
+    const previewRuns = new Map<string, { at: number; pending: Promise<boolean> }>();
     const previewAllowed = (frame: import('@keeco/contracts').SessionPreviewFrame) => {
       if (!options.previewVisible)
         return Promise.resolve(access.historyFromInputSeq === 0 && access.audience === 'owner');
@@ -391,19 +402,56 @@ export function registerSessionEventRoutes(
       const at = frame.itemId.indexOf(`:${frame.runId}:`);
       const key = at > 0 ? frame.itemId.slice(0, at + frame.runId.length + 1) : undefined;
       const known = key !== undefined ? previewRuns.get(key) : undefined;
-      if (known) return known;
-      const decided = options.previewVisible(scope, sessionId, frame, access).catch(() => false);
-      if (key !== undefined) previewRuns.set(key, decided);
+      if (known && Date.now() - known.at < 1000) return known.pending;
+      const decided = deadline(options.previewVisible(scope, sessionId, frame, access));
+      if (key !== undefined) {
+        if (previewRuns.size >= 128) previewRuns.delete(previewRuns.keys().next().value!);
+        previewRuns.set(key, { at: Date.now(), pending: decided });
+      }
       return decided;
     };
-    let previewChain: Promise<void> = Promise.resolve();
+    let previewRunning = false;
+    const drainPreviews = async () => {
+      if (previewRunning || closed) return;
+      previewRunning = true;
+      try {
+        while (!closed && pendingPreviews.size) {
+          const [key, entry] = pendingPreviews.entries().next().value!;
+          pendingPreviews.delete(key);
+          previewBytes -= entry.bytes;
+          const position = access;
+          if (await previewAllowed(entry.frame)) {
+            if (
+              position.audience === access.audience &&
+              position.historyFromInputSeq === access.historyFromInputSeq
+            )
+              emit({ kind: 'preview', frame: entry.frame });
+          }
+        }
+      } catch {
+        close();
+      } finally {
+        previewRunning = false;
+      }
+    };
     unsubscribe = hub.subscribe(sessionId, (frame) => {
       if (closed) return;
-      previewChain = previewChain
-        .then(async () => {
-          if (!closed && (await previewAllowed(frame))) emit({ kind: 'preview', frame });
-        })
-        .catch(() => close());
+      const key = JSON.stringify([
+        frame.itemId,
+        frame.attemptId,
+        frame.streamEpoch,
+        frame.contentKind
+      ]);
+      const bytes = Buffer.byteLength(JSON.stringify(frame));
+      previewBytes += bytes - (pendingPreviews.get(key)?.bytes ?? 0);
+      pendingPreviews.set(key, { frame, bytes });
+      // Preview is disposable; retain the newest frame per item while access
+      // is pending. Durable facts continue to resume only through their cursor.
+      if (pendingPreviews.size > 32 || previewBytes > 256 * 1024) {
+        close();
+        return;
+      }
+      void drainPreviews();
     });
 
     streams.add(close);
@@ -422,11 +470,29 @@ export function registerSessionEventRoutes(
     };
     schedulePoll();
     pollTimer = setInterval(schedulePoll, pollIntervalMs);
+    let heartbeatPending = false;
     heartbeatTimer = setInterval(() => {
+      if (closed || heartbeatPending) return;
+      heartbeatPending = true;
       enqueue(async () => {
         emit({ kind: 'heartbeat', at: new Date().toISOString() });
+        heartbeatPending = false;
       });
     }, heartbeatMs);
     return reply;
   };
+}
+
+async function deadline<T>(pending: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('session_stream_deadline')), 5000);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

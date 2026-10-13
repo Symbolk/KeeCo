@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { BookOpen, Download, MoreHorizontal, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -311,8 +312,8 @@ export function MessageFileCard({
   return (
     <section className="message-file-attachment" aria-label={`文件：${name}`}>
       <div className="message-file-card">
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="message-file-card-main"
           onClick={open}
           disabled={busy}
@@ -326,37 +327,37 @@ export function MessageFileCard({
             <strong title={name}>{name}</strong>
             <small>{retrying ? '解析中…' : busy ? '下载中…' : metadata || '文件'}</small>
           </span>
-        </button>
+        </ControlButton>
         <div className="message-file-card-actions">
           {file?.status === 'failed' || file?.status === 'pending' || file?.status === 'partial' ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={busy}
               aria-label={`重新解析 ${name}`}
               onClick={() => void retryParsing()}
             >
               <RotateCcw size={17} aria-hidden />
-            </button>
+            </ControlButton>
           ) : null}
           {readable ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={busy}
               aria-label={`读取全文 ${name}`}
               onClick={openReader}
             >
               <BookOpen size={17} aria-hidden />
-            </button>
+            </ControlButton>
           ) : null}
           {previewable ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               disabled={busy}
               aria-label={`下载 ${name}`}
               onClick={() => void download()}
             >
               <Download size={17} aria-hidden />
-            </button>
+            </ControlButton>
           ) : null}
           <Dropdown
             trigger={['click']}
@@ -379,9 +380,9 @@ export function MessageFileCard({
               }
             }}
           >
-            <button type="button" aria-label={`更多文件操作 ${name}`}>
+            <ControlButton htmlType="button" aria-label={`更多文件操作 ${name}`}>
               <MoreHorizontal size={17} aria-hidden />
-            </button>
+            </ControlButton>
           </Dropdown>
         </div>
       </div>
@@ -396,13 +397,13 @@ export function MessageFileCard({
                   {reader.sourceTruncated ? ' · 来源解析已截断' : ''}
                 </span>
               ) : null}
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 aria-label={`关闭全文 ${name}`}
                 onClick={() => setReaderOpen(false)}
               >
                 <X size={16} aria-hidden />
-              </button>
+              </ControlButton>
             </div>
           </div>
           {reader ? (
@@ -411,14 +412,14 @@ export function MessageFileCard({
             <p className="message-file-reader-status">读取中…</p>
           ) : null}
           {reader?.hasMore ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="message-file-reader-more"
               disabled={readerLoading}
               onClick={() => void loadReaderWindow(reader.nextOffset, true)}
             >
               继续读取
-            </button>
+            </ControlButton>
           ) : null}
           {versionStale ? (
             <div className="message-file-reader-stale" role="alert">
@@ -427,17 +428,21 @@ export function MessageFileCard({
                   ? '文件内容已更新，原读取位置基于旧版本。'
                   : '文件解析版本已更新，原读取位置基于旧版本。'}
               </span>
-              <button type="button" disabled={readerLoading} onClick={rereadCurrentVersion}>
+              <ControlButton
+                htmlType="button"
+                disabled={readerLoading}
+                onClick={rereadCurrentVersion}
+              >
                 按当前版本重新读取
-              </button>
+              </ControlButton>
             </div>
           ) : null}
           {readerError ? (
             <div className="message-file-reader-error" role="alert">
               <span>{readerError}</span>
-              <button type="button" disabled={readerLoading} onClick={retryReader}>
+              <ControlButton htmlType="button" disabled={readerLoading} onClick={retryReader}>
                 重试
-              </button>
+              </ControlButton>
             </div>
           ) : null}
         </div>

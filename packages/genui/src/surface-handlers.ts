@@ -69,7 +69,9 @@ export function createGenuiActionHandlers(options: {
       Object.keys(action.params).some((key) => key !== 'text')
     )
       return { error: 'invalid_input' };
-    const { accountAuthentication } = (action.actor.authorityCeiling ?? {}) as { accountAuthentication?: unknown };
+    const { accountAuthentication } = (action.actor.authorityCeiling ?? {}) as {
+      accountAuthentication?: unknown;
+    };
     const accepted = await options.sessions.submit(
       { tenantId: action.tenantId, workspaceId: options.workspaceId },
       {

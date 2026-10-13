@@ -1,7 +1,7 @@
-import { JsonCodeEditor, PromptEditor, VariableSelector } from '@flowgram.ai/form-materials';
+import { JsonCodeEditor, PromptEditor, VariableSelector } from '@keeco/components/advanced/WorkflowFields';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
 import { type IJsonSchema } from '@flowgram.ai/json-schema';
-import Editor, { type BeforeMount } from '@monaco-editor/react';
+import Editor from '@keeco/components/advanced/CodeEditor';
 import type {
   AgentCallConfig,
   ArtifactConfigurationBinding,
@@ -63,8 +63,6 @@ import {
 } from '@keeco/components/basic';
 import { ChevronDown, ChevronRight, Maximize2, Plus, Settings2, Trash2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { installMonacoWorkers } from '@keeco/components/advanced/monacoWorkers';
-import { useThemeRevision } from '@keeco/components/basic/useThemeRevision';
 import {
   createMemoryAppendRequestExpression,
   createMemoryRecallRequestExpression,
@@ -828,7 +826,6 @@ function PromptTemplateEditorField({
           onChange={handleChange}
           hasError={fieldState.invalid || promptRequired}
           placeholder="输入提示词，可引用上游变量"
-          style={{ minHeight: 156 }}
         >
           <PromptVariableTree
             onInserted={(content) => {
@@ -840,17 +837,9 @@ function PromptTemplateEditorField({
       <Modal
         open={largeEditorOpen}
         title="编辑提示词模板"
-        width={960}
+        overlaySize="wide"
         className="agent-prompt-template-large-editor-modal"
-        styles={{
-          body: {
-            height: '60vh',
-            minHeight: 0,
-            padding: 0,
-            overflow: 'hidden'
-          },
-          footer: { marginTop: 0 }
-        }}
+        bodyLayout="canvas"
         okText="完成"
         okButtonProps={{ 'aria-label': '完成' }}
         cancelButtonProps={{ style: { display: 'none' } }}
@@ -870,7 +859,7 @@ function PromptTemplateEditorField({
               onChange={updateLargeEditorDraft}
               hasError={fieldState.invalid || promptRequired}
               placeholder="输入提示词，可引用上游变量"
-              style={{ height: '100%' }}
+              expanded
             >
               <PromptVariableTree
                 onInserted={(content) => {
@@ -941,11 +930,6 @@ function ModelInstructionsControl({
   value: string;
   onChange: FieldChange<string>;
 }) {
-  useThemeRevision();
-  const editorTheme =
-    typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark')
-      ? 'vs-dark'
-      : 'vs';
   const [draft, setDraft] = useState(value);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const focusedRef = useRef(false);
@@ -1025,17 +1009,9 @@ function ModelInstructionsControl({
       <Modal
         open={fullscreenOpen}
         title="编辑系统提示词"
-        width={960}
+        overlaySize="wide"
         className="agent-model-instructions-modal"
-        styles={{
-          body: {
-            minHeight: 0,
-            height: '60vh',
-            padding: 0,
-            overflow: 'hidden'
-          },
-          footer: { marginTop: 0 }
-        }}
+        bodyLayout="canvas"
         okText="完成"
         okButtonProps={{ 'aria-label': '完成' }}
         cancelButtonProps={{ style: { display: 'none' } }}
@@ -1045,19 +1021,14 @@ function ModelInstructionsControl({
         onOk={closeFullscreen}
       >
         <Editor
-          beforeMount={preparePlainTextMonaco}
           height="100%"
           language="plaintext"
-          theme={editorTheme}
           path={`workflow-node-${nodeId}-system-prompt.txt`}
           value={draft}
           options={{
             ariaLabel: '系统提示词大屏编辑器',
             automaticLayout: true,
-            fontSize: 14,
-            lineHeight: 22,
             minimap: { enabled: false },
-            padding: { top: 16, bottom: 16 },
             scrollBeyondLastLine: false,
             wordWrap: 'on'
           }}
@@ -1067,8 +1038,6 @@ function ModelInstructionsControl({
     </>
   );
 }
-
-const preparePlainTextMonaco: BeforeMount = installMonacoWorkers;
 
 export function patchModelParameters<T extends ModelCallConfig>(
   value: T,
@@ -3875,7 +3844,6 @@ function ExpressionControl({
                   notFoundContent: '变量已不存在'
                 }}
                 includeSchema={variableIncludeSchema ?? expectedSchema}
-                style={{ width: '100%' }}
                 onChange={(path) => {
                   if (!path || path.length === 0) {
                     setPendingMode('ref');
@@ -4160,7 +4128,6 @@ export function WorkflowPredicateControl({
                   placeholder: '选择判断变量',
                   notFoundContent: '变量已不存在'
                 }}
-                style={{ width: '100%' }}
                 onChange={(path) => {
                   if (!path || path.length === 0) {
                     if (canonicalVisual) {

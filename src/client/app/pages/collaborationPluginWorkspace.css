@@ -1,2 +1,255 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/collaborationPluginWorkspace.css';
 /* The collaboration rail is narrow even when the browser viewport is wide. */
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-home-plugin-workspace .plugin-combination-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+}
+
+.agent-home-plugin-workspace .plugin-combination-main {
+  gap: 16px;
+  padding: 4px 0 16px;
+  overflow: visible;
+  scrollbar-gutter: auto;
+  background: transparent;
+}
+
+.agent-home-plugin-workspace .plugin-combination-scope-panel {
+  gap: 8px;
+  padding: 4px 0 14px;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+}
+
+.agent-home-plugin-workspace .plugin-combination-scope-panel > header {
+  padding: 0;
+}
+
+.agent-home-plugin-workspace .plugin-combination-scopes,
+.agent-home-plugin-workspace .collaboration-plugin-picker > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-home-plugin-workspace .plugin-combination-scopes button,
+.agent-home-plugin-workspace .collaboration-plugin-picker button {
+  gap: 6px;
+  max-width: 100%;
+}
+
+.agent-home-plugin-workspace .plugin-combination-avatar,
+.agent-home-plugin-workspace .collaboration-plugin-picker button > span {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.agent-home-plugin-workspace .plugin-combination-scopes strong {
+  font-size: 12px;
+}
+
+.agent-home-plugin-workspace .plugin-combination-current,
+.agent-home-plugin-workspace .plugin-combination-market,
+.agent-home-plugin-workspace .plugin-combination-market-panel {
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-home-plugin-workspace .plugin-combination-list,
+.agent-home-plugin-workspace .collaboration-plugin-group__items {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  border: 0;
+  border-radius: 0;
+}
+
+.agent-home-plugin-workspace .plugin-combination-choice,
+.agent-home-plugin-workspace .collaboration-plugin-item {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 10px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+.agent-home-plugin-workspace .plugin-combination-choice.is-active {
+  background: color-mix(in srgb, var(--app-primary) 2%, var(--app-surface));
+  border-color: color-mix(in srgb, var(--app-primary) 20%, var(--app-border));
+}
+.agent-home-plugin-workspace .plugin-combination-choice:hover,
+.agent-home-plugin-workspace .collaboration-plugin-item:hover {
+  border-color: color-mix(in srgb, var(--app-primary) 35%, var(--app-border));
+}
+
+.agent-home-plugin-workspace .plugin-combination-choice-inspect,
+.agent-home-plugin-workspace .collaboration-plugin-item-inspect {
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.agent-home-plugin-workspace .plugin-icon,
+.agent-home-plugin-workspace .plugin-identity .plugin-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+.agent-home-plugin-workspace .plugin-combination-choice header strong,
+.agent-home-plugin-workspace .collaboration-plugin-item__main strong {
+  flex-basis: 100%;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.agent-home-plugin-workspace .plugin-identity {
+  gap: 10px;
+}
+.agent-home-plugin-workspace .plugin-identity__heading > strong {
+  font-size: 13px;
+}
+.agent-home-plugin-workspace .plugin-combination-stale {
+  flex-wrap: wrap;
+}
+.agent-home-plugin-workspace .plugin-combination-stale > span {
+  min-width: 140px;
+}
+.agent-home-plugin-workspace .plugin-combination-stale .plugin-quiet-action {
+  margin-left: 26px;
+}
+
+.agent-home-plugin-workspace .plugin-combination-choice p,
+.agent-home-plugin-workspace .collaboration-plugin-item__main p {
+  min-height: 0;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.agent-home-plugin-workspace .plugin-combination-choice-actions,
+.agent-home-plugin-workspace .collaboration-plugin-item__actions {
+  flex-direction: row;
+  align-items: center;
+  margin-left: 41px;
+}
+
+.agent-home-plugin-workspace .plugin-quiet-action {
+  min-height: 28px;
+}
+
+.agent-home-plugin-workspace .plugin-detail-panel {
+  overflow: visible;
+  background: transparent;
+}
+
+.agent-home-plugin-workspace .plugin-detail-panel__navigation {
+  gap: 8px;
+  padding: 6px 0 12px;
+  background: transparent;
+}
+
+.agent-home-plugin-workspace .plugin-detail-panel__layout {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.agent-home-plugin-workspace .plugin-detail-overview {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 4px 10px;
+  min-width: 0;
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--app-surface-muted, var(--app-surface-soft));
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+}
+
+.agent-home-plugin-workspace .plugin-detail-overview > .plugin-icon {
+  grid-row: 1 / 3;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+}
+
+.agent-home-plugin-workspace .plugin-detail-overview__kind {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.agent-home-plugin-workspace .plugin-detail-overview h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.agent-home-plugin-workspace .plugin-detail-overview > p,
+.agent-home-plugin-workspace .plugin-detail-provider,
+.agent-home-plugin-workspace .plugin-detail-abilities,
+.agent-home-plugin-workspace .plugin-detail-privacy {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.agent-home-plugin-workspace .plugin-detail-privacy {
+  padding-top: 4px;
+}
+
+.agent-home-plugin-workspace .plugin-detail-settings {
+  padding: 16px 0;
+}
+
+.agent-home-plugin-workspace .plugin-detail-ready {
+  min-height: 180px;
+}
+
+.agent-home-plugin-workspace .plugin-combination-main.is-catalog {
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+}
+.agent-home-plugin-workspace .plugin-picker-toolbar {
+  gap: 10px;
+  padding: 0;
+}
+.agent-home-plugin-workspace .plugin-picker-results {
+  padding: 8px 0;
+  overflow: visible;
+}
+.agent-home-plugin-workspace .is-catalog .plugin-combination-choice {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 6px;
+  border-color: transparent;
+  background: transparent;
+}
+.agent-home-plugin-workspace .is-catalog .plugin-combination-choice.is-active {
+  background: var(--app-primary-soft);
+}
+.agent-home-plugin-workspace .is-catalog .plugin-combination-choice .plugin-identity {
+  gap: 8px;
+}
+.agent-home-plugin-workspace .is-catalog .plugin-combination-choice .plugin-avatar {
+  width: 30px;
+  height: 30px;
+}
+.agent-home-plugin-workspace
+  .is-catalog
+  .plugin-combination-choice
+  .plugin-identity__heading
+  > strong {
+  font-size: 13px;
+}
+.agent-home-plugin-workspace .is-catalog .plugin-combination-choice-actions {
+  flex-direction: column-reverse;
+  gap: 2px;
+  margin: 0;
+}
+.agent-home-plugin-workspace .is-catalog .plugin-choice-toggle {
+  min-width: 60px;
+}

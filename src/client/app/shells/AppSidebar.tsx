@@ -15,7 +15,7 @@ import {
 } from './appNav';
 import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
-import { CollaborationDefaultsSettings } from './CollaborationDefaultsSettings';
+import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
 
 export function AppSidebar({
   collapsed,
@@ -240,7 +240,7 @@ export function AppSidebar({
       {!embedded && (
         <div className="app-app-sidebar-footer">
           {account}
-          <CollaborationDefaultsSettings collapsed={collapsed} onNavigate={onNavigate} />
+          <UserTaskDefaultsSettings collapsed={collapsed} onNavigate={onNavigate} />
         </div>
       )}
       <AppSearch

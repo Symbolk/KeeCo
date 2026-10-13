@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { ProjectMaterialView } from '@keeco/contracts';
@@ -41,20 +42,20 @@ export function ProjectHomeMaterials({
     <section className="sess-project-home-section" aria-label="最近资料">
       <div className="sess-project-section-heading">
         <h3>最近资料</h3>
-        <button type="button" className="sess-text-button" onClick={onBrowse}>
+        <ControlButton htmlType="button" className="sess-text-button" onClick={onBrowse}>
           管理资料
-        </button>
+        </ControlButton>
       </div>
       {error ? (
         <p role="alert">
           {error}
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-text-button"
             onClick={() => setRetry((value) => value + 1)}
           >
             重试
-          </button>
+          </ControlButton>
         </p>
       ) : !materials ? (
         <p role="status" className="sess-muted">
@@ -62,8 +63,8 @@ export function ProjectHomeMaterials({
         </p>
       ) : materials.length ? (
         materials.map((item) => (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             key={item.id}
             className="sess-project-home-material"
             onClick={onBrowse}
@@ -77,7 +78,7 @@ export function ProjectHomeMaterials({
                   ? '来源有更新'
                   : `v${item.pinnedVersion}`}
             </small>
-          </button>
+          </ControlButton>
         ))
       ) : (
         <p className="sess-muted">把参考文档加入项目，让后续会话可以继续使用。</p>

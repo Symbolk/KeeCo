@@ -43,6 +43,7 @@ export * from './context-evidence.js';
 export * from './context-history.js';
 export * from './model-input-size.js';
 export * from './service.js';
+export * from './execution-capacity.js';
 export * from './context-pack.js';
 export * from './context-input.js';
 export * from './context-budget.js';

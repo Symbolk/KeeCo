@@ -29,7 +29,6 @@
 .automation-task-meta,
 .automation-task-actions,
 .automation-suggestion-heading,
-.automation-suggestion-row,
 .automation-suggestion-copy > span,
 .automation-suggestion-action,
 .automation-runs-heading,
@@ -37,6 +36,11 @@
 .automation-field-label,
 .automation-frequency-editor,
 .automation-enabled-setting {
+  display: flex;
+  align-items: center;
+}
+
+.automation-suggestion-row {
   display: flex;
   align-items: center;
 }
@@ -137,8 +141,7 @@
   cursor: pointer;
 }
 
-.automation-task-open:focus-visible,
-.automation-suggestion-row:focus-visible {
+.automation-task-open:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--automation-accent) 58%, transparent);
   outline-offset: -2px;
 }
@@ -291,22 +294,10 @@
 .automation-suggestion-row {
   min-height: 73px;
   gap: 13px;
-  padding: 11px 4px;
-  border: 0;
-  border-bottom: 1px solid var(--automation-soft-line);
-  color: inherit;
-  background: transparent;
   text-align: left;
-  cursor: pointer;
   transition:
     padding 160ms ease,
     background-color 160ms ease;
-}
-
-.automation-suggestion-row:hover {
-  padding-right: 10px;
-  padding-left: 10px;
-  background: color-mix(in srgb, var(--automation-soft) 62%, transparent);
 }
 
 .automation-suggestion-icon {
@@ -542,9 +533,6 @@
     display: none;
   }
 
-  .automation-editor-modal {
-    max-width: calc(100vw - 20px);
-  }
 }
 
 .automation-task-list {

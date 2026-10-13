@@ -1,0 +1,49 @@
+.keeco-floating-controls {
+  position: absolute;
+  z-index: 30;
+  top: 50%;
+  inset-inline-end: 12px;
+  display: grid;
+  max-height: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  gap: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateY(-50%);
+}
+.keeco-floating-controls[data-surface='true'] {
+  padding: 5px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+  box-shadow: var(--ant-box-shadow-tertiary);
+}
+.keeco-floating-controls[data-placement='start'] {
+  inset-inline-start: 12px;
+  inset-inline-end: auto;
+}
+.keeco-floating-controls[data-placement='top-end'] {
+  top: 8px;
+  inset-inline-end: 8px;
+  transform: none;
+}
+.keeco-floating-controls-group {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.keeco-floating-controls-divider {
+  display: block;
+  width: 22px;
+  height: 1px;
+  margin: 2px auto;
+  background: var(--ant-color-split);
+}
+@media (max-width: 767px) {
+  .keeco-floating-controls {
+    inset-inline-end: 8px;
+  }
+  .keeco-floating-controls[data-placement='start'] {
+    inset-inline-start: 8px;
+  }
+}

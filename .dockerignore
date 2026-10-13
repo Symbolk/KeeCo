@@ -53,3 +53,5 @@
 # Deployment files that are not image inputs (compose orchestration stays out).
 deploy/compose.yaml
 deploy/edge
+
+!migrations-sqlite

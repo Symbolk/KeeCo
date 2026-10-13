@@ -73,7 +73,7 @@ describe('Cordis installation controls', () => {
     fireEvent.mouseDown(screen.getByLabelText('插件版本'));
     fireEvent.click(await screen.findByText('回滚到 1.0.0'));
     fireEvent.click(screen.getByRole('button', { name: '切换版本' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^(OK|确\s*定)$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(OK|确\s*[定认])$/ }));
     await waitFor(() =>
       expect(command).toHaveBeenCalledWith(
         '/api/v1/plugin-market/native/version',

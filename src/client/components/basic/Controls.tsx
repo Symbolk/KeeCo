@@ -1,24 +1,41 @@
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save } from 'lucide-react';
-import { forwardRef, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { copyTextToClipboard } from './copyText';
 import { UnifiedSearchInput } from './UnifiedSearchInput';
+import './Controls.css';
 
-/** Secondary actions are text buttons; primary/color/variant remain explicit theme APIs. */
+/** Emphasis colors text and icons; filled surfaces require an explicit variant. */
 export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
-  function Button({ type, color, variant, autoInsertSpace = false, ...props }, ref) {
+  function Button({ type, color, variant, className, autoInsertSpace = false, ...props }, ref) {
     return (
       <AntButton
         {...props}
         ref={ref}
+        className={['keeco-button', className].filter(Boolean).join(' ')}
         autoInsertSpace={autoInsertSpace}
-        type={type ?? (color || variant ? undefined : 'text')}
-        color={color}
-        variant={variant}
+        type={type === 'link' ? 'link' : 'text'}
+        color={color ?? (type === 'primary' ? (props.danger ? 'danger' : 'primary') : undefined)}
+        variant={variant ?? 'text'}
       />
     );
   }
 );
+
+/** Document headings share indentation and keyboard/pointer states with other text actions. */
+export function OutlineButton({
+  depth = 0,
+  ...props
+}: Omit<ButtonProps, 'style' | 'styles' | 'className'> & { depth?: number }) {
+  return (
+    <Button
+      {...props}
+      type="text"
+      className="keeco-outline-button"
+      style={{ '--keeco-outline-depth': Math.max(0, Math.min(6, depth)) } as CSSProperties}
+    />
+  );
+}
 
 export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> {
   label: string;
@@ -43,6 +60,9 @@ export function CopyButton({
   const [copied, setCopied] = useState(false);
   const [pending, setPending] = useState(false);
   const running = useRef(false);
+  const currentValue = useRef(value);
+  currentValue.current = value;
+  useEffect(() => setCopied(false), [value]);
   return (
     <Button
       {...props}
@@ -55,7 +75,7 @@ export function CopyButton({
         setPending(true);
         try {
           const success = await copyTextToClipboard(value);
-          setCopied(success);
+          setCopied(success && currentValue.current === value);
           if (success) onCopied?.();
           else onCopyError?.();
         } catch {
@@ -72,12 +92,19 @@ export function CopyButton({
   );
 }
 
-export interface SaveButtonProps extends ButtonProps {
-  primary?: boolean;
-}
-export function SaveButton({ primary = true, type, children = '保存', ...props }: SaveButtonProps) {
+export type SaveButtonProps = Omit<
+  ButtonProps,
+  'type' | 'variant' | 'color' | 'className' | 'style' | 'styles'
+>;
+export function SaveButton({ children = '保存', ...props }: SaveButtonProps) {
   return (
-    <Button icon={<Save size={16} />} {...props} type={type ?? (primary ? 'primary' : 'text')}>
+    <Button
+      icon={<Save size={16} />}
+      {...props}
+      type="text"
+      color={props.danger ? 'danger' : 'primary'}
+      variant="text"
+    >
       {children}
     </Button>
   );

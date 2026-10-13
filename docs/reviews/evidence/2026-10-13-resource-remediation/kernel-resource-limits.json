@@ -1,0 +1,16 @@
+[
+  {
+    "verified": true,
+    "limits": {
+      "fd_limit": 1021,
+      "disk_enospc": true,
+      "pid_limit": 244,
+      "cpu_throttled": true,
+      "memory_oom_killed": true,
+      "root_readonly": true
+    }
+  },
+  {
+    "cleaned": true
+  }
+]

@@ -37,6 +37,9 @@ export function AccountWorkContexts() {
             <div className="app-settings-row-title">
               <strong>{context.name}</strong>
               <small>{kindLabels[context.kind]}</small>
+              {context.teams?.length ? (
+                <small>{context.teams.map((team) => team.name).join('、')}</small>
+              ) : null}
             </div>
             <span className="settings-status">{stateLabels[context.state]}</span>
           </div>

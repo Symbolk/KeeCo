@@ -65,6 +65,9 @@ export interface ModelResponse {
     totalTokens: number;
     /** Absent when the provider did not report cache usage. */
     cacheReadTokens?: number;
+    /** Explicit upstream billing semantics when a compatibility protocol wraps another wire format. */
+    implicitCacheHitTokens?: number;
+    explicitCacheReadTokens?: number;
     cacheWriteTokens?: number;
     reasoningTokens?: number;
     outputImageTokens?: number;

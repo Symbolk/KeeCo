@@ -903,53 +903,6 @@
   line-height: 1.65;
 }
 
-.agent-home-full-access-content > label {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  color: var(--app-text, #334155);
-  font-size: 13px;
-  line-height: 1.55;
-  cursor: pointer;
-}
-
-.agent-home-full-access-content input {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  accent-color: var(--app-danger, #dc2626);
-}
-
-.agent-home-full-access-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.agent-home-full-access-actions button {
-  min-height: 36px;
-  padding: 0 15px;
-  color: var(--app-text, #334155);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 620;
-  cursor: pointer;
-  background: var(--app-surface, #ffffff);
-  border: 1px solid var(--app-border, #cbd5e1);
-  border-radius: 9px;
-}
-
-.agent-home-full-access-actions button.danger {
-  color: #ffffff;
-  background: var(--app-danger, #dc2626);
-  border-color: var(--app-danger, #dc2626);
-}
-
-.agent-home-full-access-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
 .agent-home-composer-actions {
   display: flex;
   align-items: center;
@@ -1413,37 +1366,8 @@
 }
 
 .agent-home-model-search {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: center;
-  min-height: 38px;
-  gap: 6px;
-  margin: 4px 2px 5px;
-  padding: 0 9px;
-  color: var(--app-muted, #64748b);
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 9px;
-}
-
-.agent-home-model-search:focus-within {
-  color: var(--app-primary, #7c3aed);
-  border-color: var(--app-primary, #7c3aed);
-}
-
-.agent-home-model-search input {
   min-width: 0;
-  height: 34px;
-  padding: 0;
-  color: var(--app-text, #334155);
-  font: inherit;
-  font-size: 12px;
-  background: transparent;
-  border: 0;
-  outline: none;
-}
-
-.agent-home-model-search input::placeholder {
-  color: var(--app-muted, #64748b);
+  margin: 4px 2px 5px;
 }
 
 .agent-home-model-choice-list {
@@ -1859,58 +1783,10 @@
   gap: 2px;
 }
 
-.agent-home-draft-queue-actions button {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
-  color: var(--agent-home-muted);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-}
-
-.agent-home-draft-queue-actions button:hover:not(:disabled) {
-  color: var(--app-heading, #0f172a);
-  background: color-mix(in srgb, var(--app-heading, #0f172a) 6%, transparent);
-}
-
-.agent-home-draft-queue-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
 .agent-home-draft-queue-menu {
   display: grid;
   min-width: 148px;
   padding: 4px;
-}
-
-.agent-home-draft-queue-menu button {
-  display: flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  color: var(--app-heading, #0f172a);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-}
-
-.agent-home-draft-queue-menu button:hover:not(:disabled) {
-  background: var(--app-surface-soft, #f8fafc);
-}
-
-.agent-home-draft-queue-menu button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
 }
 
 @media (hover: hover) {
@@ -2285,7 +2161,7 @@ html:is([data-system-style='ios'], [data-system-style='android'])
 }
 html:is([data-system-style='ios'], [data-system-style='android'])
   :is(.agent-home-model-menu, .agent-home-permission-panel)
-  button {
+  button:not(.ant-input-clear-icon) {
   min-height: 44px;
 }
 html:is([data-system-style='ios'], [data-system-style='android'])

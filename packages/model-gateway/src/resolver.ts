@@ -204,17 +204,20 @@ async function resolveModelRoute(
       continue;
     return { model, route, provider, ...(resourcePrincipal ? { resourcePrincipal } : {}) };
   }
-  const publicDetails =
-    protocol && configuredProtocols.length > 0
-      ? {
-          reason: 'protocol_mismatch',
-          requiredProtocol: protocol,
-          configuredProtocols
-        }
-      : undefined;
+  const protocolMismatch =
+    protocol &&
+    configuredProtocols.length > 0 &&
+    !configuredProtocols.some((configured) => compatibleNativeProtocol(protocol, configured));
+  const publicDetails = protocolMismatch
+    ? {
+        reason: 'protocol_mismatch',
+        requiredProtocol: protocol,
+        configuredProtocols
+      }
+    : undefined;
   throw new CatalogError(
-    'model_route_unavailable',
-    503,
+    protocolMismatch ? 'model_protocol_mismatch' : 'model_route_unavailable',
+    protocolMismatch ? 400 : 503,
     `model ${model.modelId} has no enabled route to an active credentialed provider`,
     publicDetails
   );

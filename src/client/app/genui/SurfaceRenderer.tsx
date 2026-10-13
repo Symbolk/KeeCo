@@ -1,4 +1,7 @@
-import BaiduSearchCard from './BaiduSearchCard';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
+import IntentSuggestion from './IntentSuggestion';
+import BaiduSearchCard from '@keeco/components/advanced/genui/BaiduSearchCard';
 import { Select as AntSelect } from '@keeco/components/basic';
 /**
  * 统一 Session — SurfaceRenderer (US10; contract §8.2/§12.4).
@@ -16,7 +19,7 @@ import type { JSX } from 'react';
 import { useAuth } from '@keeco/shared/auth';
 import { Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import A2uiSurface from './A2uiSurface';
+import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import { actOnSurface, getSurface } from './api';
 import SurfaceChart from './SurfaceChart';
 import type { SessionSurfaceView } from '../session/types';
@@ -266,6 +269,13 @@ function SurfaceContents({
     <section className="sess-surface" data-renderer={view.rendererKey} aria-label="动态界面">
       {view.components.map((component, index) => {
         switch (component.component) {
+          case 'intent_suggestion':
+            return (
+              <IntentSuggestion
+                key={component.suggestionId}
+                suggestionId={component.suggestionId}
+              />
+            );
           case 'web_search':
             return <BaiduSearchCard key={index} query={component.query} />;
           case 'a2ui':
@@ -276,7 +286,8 @@ function SurfaceContents({
                 presentation={view.rendererKey}
                 storageKey={`${storageKey}.a2ui.${index}`}
                 disabled={
-                  (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') &&
+                  (view.rendererKey === 'companion.prompt' ||
+                    view.rendererKey === 'genui:user.prompt@1.0.0') &&
                   (Boolean(applying) ||
                     view.actions.every(
                       (action) =>
@@ -372,7 +383,7 @@ function SurfaceContents({
                         ]}
                       />
                     ) : (
-                      <input
+                      <TextInput
                         type={field.input === 'number' ? 'number' : 'text'}
                         value={String(draftParams[field.key] ?? field.initialValue ?? '')}
                         onChange={(event) =>
@@ -416,9 +427,9 @@ function SurfaceContents({
             const pending = action.state === 'pending';
             const settled = action.state === 'accepted' || action.state === 'rejected';
             return (
-              <button
+              <ControlButton
                 key={action.actionToken}
-                type="button"
+                htmlType="button"
                 className="sess-surface-action"
                 disabled={Boolean(applying) || settled || (stale && !pending)}
                 title={
@@ -443,7 +454,7 @@ function SurfaceContents({
                     : pending
                       ? '核对操作结果'
                       : action.label}
-              </button>
+              </ControlButton>
             );
           })}
         </div>
@@ -455,12 +466,14 @@ function SurfaceContents({
         >
           {notice}
         </p>
-      ) : (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') &&
+      ) : (view.rendererKey === 'companion.prompt' ||
+          view.rendererKey === 'genui:user.prompt@1.0.0') &&
         view.actions.every((action) => action.state === 'accepted') ? (
         <p className="sess-surface-status" role="status">
           已回应
         </p>
-      ) : (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') &&
+      ) : (view.rendererKey === 'companion.prompt' ||
+          view.rendererKey === 'genui:user.prompt@1.0.0') &&
         view.actions.every((action) => expired(action.expiresAt)) ? (
         <p className="sess-surface-status">这张卡片已结束，直接在下面聊也可以。</p>
       ) : null}

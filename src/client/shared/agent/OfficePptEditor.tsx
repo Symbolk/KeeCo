@@ -1,5 +1,12 @@
+import {
+  Select as AntSelect,
+  Popover,
+  ResizeHandle,
+  Button as TextButton
+} from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
+import { MultilineInput } from '@keeco/components/basic/TextFields';
 import {
   AlignCenter,
   AlignLeft,
@@ -8,10 +15,7 @@ import {
   ChartColumn,
   ImagePlus,
   Italic,
-  Lightbulb,
   MessageSquareText,
-  Paintbrush,
-  Palette,
   Pencil,
   Plus,
   Sparkles,
@@ -24,7 +28,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { uploadAgentAttachment } from '../api/agentAttachments';
 import { createClientCorrelationToken } from '../api/idempotency';
 import {
-  invokeOffice,
   sameOfficeSelection,
   sameOfficeSelectionLocation,
   type OfficeCommand,
@@ -37,20 +40,12 @@ import {
 } from '../api/office';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { OfficeRibbon } from './OfficeRibbon';
-import {
-  OfficeColorPicker,
-  OfficeThemeAuthoring,
-  OfficeThemeGallery,
-  type OfficeThemePagePreview
-} from './OfficeStylePickers';
-import { officeVisibleSlides } from './officeGeneration';
+import { OfficeColorPicker } from './OfficeStylePickers';
 import { pptTextCommands } from './officeTextEdit';
 import type { OfficeSession } from './useOfficeSession';
 
 interface Props {
   zoom?: number;
-  toolsVisible?: boolean;
   session: OfficeSession;
   slide: OfficeSlide;
   svg: string;
@@ -193,15 +188,12 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '7A6F5C'
   }
 };
-const EA_FONTS = ['微软雅黑', '宋体', '黑体', '楷体', '仿宋', '思源黑体'];
-const LATIN_FONTS = ['Arial', 'Calibri', 'Segoe UI', 'Times New Roman', 'Georgia', 'Verdana'];
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 72];
 const TEXT_COMMIT_DEBOUNCE = 500;
 
 export function OfficePptEditor({
   session,
   zoom = 1,
-  toolsVisible = true,
   slide,
   svg,
   label,
@@ -220,12 +212,11 @@ export function OfficePptEditor({
   proposalElementIds = [],
   reviewOverlay
 }: Props) {
-  const [ribbon, setRibbon] = useState('开始');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editing, setEditing] = useState('');
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragBounds, setDragBounds] = useState<{ id: string; bounds: Bounds }>();
-  const [theme, setTheme] = useState('');
+  const theme = '';
   const [draftText, setDraftText] = useState<{ id: string; text: string }>();
   const [annotationPanel, setAnnotationPanel] = useState<AnnotationPanel>();
   const [handoffNotice, setHandoffNotice] = useState('');
@@ -239,17 +230,9 @@ export function OfficePptEditor({
   >(undefined);
   const textTimers = useRef(new Map<string, number>());
   const inspect = session.document?.result?.inspect;
-  const visibleSlides = officeVisibleSlides(session.document);
   const themes = useMemo(
     () => ({ ...FALLBACK_THEMES, ...(session.capabilities?.themes ?? {}) }),
     [session.capabilities?.themes]
-  );
-  const guides = useMemo(
-    () =>
-      Object.entries(session.capabilities?.guides ?? {}).filter(
-        (entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].length > 0
-      ),
-    [session.capabilities?.guides]
   );
   const pageWidth = inspect?.pageWidthEmu ?? 9144000;
   const pageHeight = inspect?.pageHeightEmu ?? 5143500;
@@ -323,9 +306,6 @@ export function OfficePptEditor({
       selectionAnchor.current = focusedElementId;
     }
   }, [focusedElementId, slide.slideId]);
-  useEffect(() => {
-    setTheme('');
-  }, [session.document?.version]);
   useEffect(() => {
     const timers = textTimers.current;
     return () => {
@@ -457,7 +437,6 @@ export function OfficePptEditor({
     }
   };
   const themePalette = inspect?.theme ?? themes[theme] ?? themes.business;
-  const authoringTheme = themePalette;
 
   const commitTextNow = (item: OfficeElement, text: string) => {
     const key = `text:${item.elementId}`;
@@ -491,421 +470,65 @@ export function OfficePptEditor({
   };
 
   return (
-    <div className={`office-ppt-editor${toolsVisible ? '' : ' is-tools-collapsed'}`}>
-      <div className="office-ppt-commandbar">
-        <OfficeRibbon
-          tabs={['开始', '插入', '设计']}
-          value={ribbon}
-          onChange={setRibbon}
-          label="演示文稿功能区"
+    <div className="office-ppt-editor office-content-surface">
+      <div
+        className="office-context-actions office-hover-actions office-ppt-insert-actions"
+        aria-label="幻灯片插入"
+      >
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          disabled={locked}
+          aria-label="插入文本框"
+          title="插入文本框"
+          onClick={() =>
+            add({
+              type: 'insertTextBox',
+              slideId: slide.slideId,
+              clientRef: createClientCorrelationToken(),
+              text: '输入文字',
+              xEmu: Math.round(pageWidth * 0.1),
+              yEmu: Math.round(pageHeight * 0.4),
+              cxEmu: Math.round(pageWidth * 0.5),
+              cyEmu: Math.round(pageHeight * 0.2)
+            })
+          }
+          type="text"
+        >
+          <Type size={14} />
+        </TextButton>
+        <FilePicker
+          ref={imageInput}
+          hidden
+
+          accept="image/png,image/jpeg"
+          aria-label="选择要插入的图片"
+          onChange={(event) => void insertImage(event.target.files?.[0])}
         />
-        <OfficePptAdvancedTools
-          session={session}
-          slide={slide}
-          ribbon={ribbon}
-          element={element}
-          pageWidth={pageWidth}
-          pageHeight={pageHeight}
-          theme={theme}
-        />
-        <div className="office-edit-toolbar office-ribbon-panel" aria-label="幻灯片编辑工具">
-          <span className="office-ribbon-group" hidden={ribbon !== '设计'}>
-            <OfficeThemeGallery
-              themes={themes}
-              selected={theme}
-              previewIdentity={`${session.document?.documentId}:${session.document?.version}:${session.document?.digest}:${slide.slideId}`}
-              sourceSlideId={slide.slideId}
-              sourceSvg={svg}
-              disabled={locked}
-              onPreview={async (key) => {
-                const document = session.document;
-                if (!document) throw new Error('文档尚未就绪');
-                const samples: { slideId: string; label: string }[] = [];
-                const addSample = (target: OfficeSlide | undefined, label: string) => {
-                  if (target && !samples.some((sample) => sample.slideId === target.slideId)) {
-                    samples.push({ slideId: target.slideId, label });
-                  }
-                };
-                const currentNumber =
-                  visibleSlides.findIndex((item) => item.slideId === slide.slideId) + 1;
-                addSample(slide, currentNumber > 0 ? `当前页 · ${currentNumber}` : '当前页');
-                addSample(visibleSlides[0], '首页 · 1');
-                addSample(visibleSlides.at(-1), `末页 · ${visibleSlides.length}`);
-                return Promise.all(
-                  samples.map(async (sample): Promise<OfficeThemePagePreview> => {
-                    const view = await invokeOffice('render', {
-                      documentId: document.documentId,
-                      slideId: sample.slideId,
-                      theme: key,
-                      baseVersion: document.version,
-                      baseDigest: document.digest
-                    });
-                    if (
-                      view.documentId !== document.documentId ||
-                      view.version !== document.version ||
-                      view.digest !== document.digest ||
-                      view.result?.themePreview?.theme !== key ||
-                      view.result.themePreview.sourceVersion !== document.version ||
-                      !view.result.svg
-                    )
-                      throw new Error('候选预览与当前文档版本不一致，请重新选择');
-                    return { ...sample, svg: view.result.svg };
-                  })
-                );
-              }}
-              onPreflight={async (key) => {
-                const document = session.document;
-                if (!document) throw new Error('文档尚未就绪');
-                const allSlides = document.result?.inspect?.slides ?? [];
-                const view = await invokeOffice('render', {
-                  documentId: document.documentId,
-                  theme: key,
-                  preflight: true,
-                  baseVersion: document.version,
-                  baseDigest: document.digest
-                });
-                const checked = view.result?.themePreflight;
-                if (
-                  view.documentId !== document.documentId ||
-                  view.version !== document.version ||
-                  view.digest !== document.digest ||
-                  checked?.theme !== key ||
-                  checked.sourceVersion !== document.version ||
-                  checked.sourceDigest !== document.digest ||
-                  checked.totalSlides !== allSlides.length ||
-                  checked.checkedSlides !== allSlides.length ||
-                  !Array.isArray(checked.issues) ||
-                  typeof checked.safeToApply !== 'boolean' ||
-                  checked.issues.some(
-                    (issue) =>
-                      !allSlides.some((item) => item.slideId === issue.slideId) ||
-                      !Number.isSafeInteger(issue.missingCount) ||
-                      issue.missingCount < 0 ||
-                      !Number.isSafeInteger(issue.overflowCount) ||
-                      issue.overflowCount < 0 ||
-                      !Number.isSafeInteger(issue.baselineMissingCount) ||
-                      issue.baselineMissingCount < 0 ||
-                      !Number.isSafeInteger(issue.baselineOverflowCount) ||
-                      issue.baselineOverflowCount < 0 ||
-                      !Number.isSafeInteger(issue.introducedMissingCount) ||
-                      issue.introducedMissingCount < 0 ||
-                      !Number.isSafeInteger(issue.introducedOverflowCount) ||
-                      issue.introducedOverflowCount < 0 ||
-                      !Number.isSafeInteger(issue.worsenedOverflowCount) ||
-                      issue.worsenedOverflowCount < 0 ||
-                      !Number.isSafeInteger(issue.unsupportedVisualCount) ||
-                      issue.unsupportedVisualCount < 0
-                  )
-                )
-                  throw new Error('全篇适配预检与当前文档版本不一致，请重新选择');
-                return {
-                  ...checked,
-                  safeToApply:
-                    checked.safeToApply &&
-                    checked.issues.every(
-                      (issue) =>
-                        issue.introducedMissingCount === 0 &&
-                        issue.introducedOverflowCount === 0 &&
-                        issue.worsenedOverflowCount === 0
-                    ),
-                  issues: checked.issues.map((issue) => ({
-                    ...issue,
-                    label: `第 ${allSlides.findIndex((item) => item.slideId === issue.slideId) + 1} 页`
-                  }))
-                };
-              }}
-              onPick={async (key) => {
-                const document = session.document;
-                if (!document) return false;
-                const saved = await session.apply(
-                  'theme',
-                  [{ type: 'applyTheme', theme: key }],
-                  undefined,
-                  {
-                    version: document.version,
-                    digest: document.digest
-                  }
-                );
-                if (saved) setTheme(key);
-                return saved ?? false;
-              }}
-            >
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                disabled={locked}
-                aria-label="切换演示文稿视觉规范"
-                type="text"
-              >
-                <Palette size={14} />
-                视觉规范
-              </TextButton>
-            </OfficeThemeGallery>
-            <OfficeThemeAuthoring
-              theme={authoringTheme}
-              masterBackground={inspect?.masterBackground}
-              previewIdentity={`${session.document?.documentId}:${session.document?.version}:${session.document?.digest}:${slide.slideId}`}
-              sourceSvg={svg}
-              disabled={locked}
-              onPreview={async (commands) => {
-                const document = session.document;
-                if (!document) throw new Error('文档尚未就绪');
-                const view = await invokeOffice('render', {
-                  documentId: document.documentId,
-                  slideId: slide.slideId,
-                  commands,
-                  baseVersion: document.version,
-                  baseDigest: document.digest
-                });
-                if (
-                  view.documentId !== document.documentId ||
-                  view.version !== document.version ||
-                  view.digest !== document.digest ||
-                  view.result?.themePreview?.sourceVersion !== document.version ||
-                  JSON.stringify(view.result.themePreview.commands) !== JSON.stringify(commands) ||
-                  !view.result.svg
-                )
-                  throw new Error('候选预览与当前文稿或调整项不一致，请重新预览');
-                return view.result.svg;
-              }}
-              onPreflight={async (commands) => {
-                const document = session.document;
-                if (!document) throw new Error('文档尚未就绪');
-                const allSlides = document.result?.inspect?.slides ?? [];
-                const view = await invokeOffice('render', {
-                  documentId: document.documentId,
-                  commands,
-                  preflight: true,
-                  baseVersion: document.version,
-                  baseDigest: document.digest
-                });
-                const checked = view.result?.themePreflight;
-                if (
-                  view.documentId !== document.documentId ||
-                  view.version !== document.version ||
-                  view.digest !== document.digest ||
-                  checked?.sourceVersion !== document.version ||
-                  checked.sourceDigest !== document.digest ||
-                  JSON.stringify(checked.commands) !== JSON.stringify(commands) ||
-                  checked.totalSlides !== allSlides.length ||
-                  checked.checkedSlides !== allSlides.length ||
-                  !Array.isArray(checked.issues) ||
-                  typeof checked.safeToApply !== 'boolean' ||
-                  checked.issues.some(
-                    (issue) =>
-                      !allSlides.some((item) => item.slideId === issue.slideId) ||
-                      !Number.isSafeInteger(issue.missingCount) ||
-                      !Number.isSafeInteger(issue.overflowCount) ||
-                      !Number.isSafeInteger(issue.baselineMissingCount) ||
-                      !Number.isSafeInteger(issue.baselineOverflowCount) ||
-                      !Number.isSafeInteger(issue.introducedMissingCount) ||
-                      !Number.isSafeInteger(issue.introducedOverflowCount) ||
-                      !Number.isSafeInteger(issue.worsenedOverflowCount)
-                  )
-                )
-                  throw new Error('全篇适配预检与当前文稿或调整项不一致，请重新预览');
-                return {
-                  ...checked,
-                  safeToApply:
-                    checked.safeToApply &&
-                    checked.issues.every(
-                      (issue) =>
-                        issue.introducedMissingCount === 0 &&
-                        issue.introducedOverflowCount === 0 &&
-                        issue.worsenedOverflowCount === 0
-                    ),
-                  issues: checked.issues.map((issue) => ({
-                    ...issue,
-                    label: `第 ${allSlides.findIndex((item) => item.slideId === issue.slideId) + 1} 页`
-                  }))
-                };
-              }}
-              onApply={async (commands) => {
-                const document = session.document;
-                if (!document) return false;
-                return (
-                  (await session.apply('custom-theme', commands, undefined, {
-                    version: document.version,
-                    digest: document.digest
-                  })) ?? false
-                );
-              }}
-            >
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                disabled={locked}
-                aria-label="品牌规范"
-                type="text"
-              >
-                <Paintbrush size={14} />
-                品牌规范
-              </TextButton>
-            </OfficeThemeAuthoring>
-          </span>
-          <span className="office-ribbon-group" hidden={ribbon !== '插入'}>
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              disabled={locked}
-              onClick={() =>
-                add({
-                  type: 'insertTextBox',
-                  slideId: slide.slideId,
-                  clientRef: createClientCorrelationToken(),
-                  text: '输入文字',
-                  xEmu: Math.round(pageWidth * 0.1),
-                  yEmu: Math.round(pageHeight * 0.4),
-                  cxEmu: Math.round(pageWidth * 0.5),
-                  cyEmu: Math.round(pageHeight * 0.2)
-                })
-              }
-              type="text"
-            >
-              <Type size={14} />
-              文本框
-            </TextButton>
-            <input
-              ref={imageInput}
-              className="office-file-input"
-              type="file"
-              accept="image/png,image/jpeg"
-              aria-label="选择要插入的图片"
-              onChange={(event) => void insertImage(event.target.files?.[0])}
-            />
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              disabled={locked || uploadingImage}
-              aria-label="插入图片"
-              onClick={() => imageInput.current?.click()}
-              type="text"
-            >
-              <ImagePlus size={14} />
-              {uploadingImage ? '上传中…' : '图片'}
-            </TextButton>
-            <OfficeChartComposer
-              disabled={locked}
-              onSubmit={(draft) =>
-                add({
-                  type: 'insertChart',
-                  slideId: slide.slideId,
-                  clientRef: createClientCorrelationToken(),
-                  ...draft,
-                  xEmu: Math.round(pageWidth * 0.14),
-                  yEmu: Math.round(pageHeight * 0.19),
-                  cxEmu: Math.round(pageWidth * 0.72),
-                  cyEmu: Math.round(pageHeight * 0.64)
-                })
-              }
-            >
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                disabled={locked}
-                aria-label="插入图表"
-                type="text"
-              >
-                <ChartColumn size={14} />
-                图表
-              </TextButton>
-            </OfficeChartComposer>
-          </span>
-          <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              disabled={locked}
-              onClick={() =>
-                add({
-                  type: 'duplicateSlide',
-                  clientRef: createClientCorrelationToken(),
-                  sourceSlideId: slide.slideId,
-                  afterSlideId: slide.slideId
-                })
-              }
-              type="text"
-            >
-              <Plus size={14} />
-              沿用版式
-            </TextButton>
-            <AntSelect
-              aria-label="页面操作"
-              value=""
-              disabled={locked}
-              onChange={(selectedValue) => {
-                const slides = visibleSlides,
-                  index = slides.findIndex((item) => item.slideId === slide.slideId);
-                if (selectedValue === 'up')
-                  add({
-                    type: 'moveSlide',
-                    slideId: slide.slideId,
-                    ...(index > 1 ? { afterSlideId: slides[index - 2]!.slideId } : {})
-                  });
-                else if (selectedValue === 'down')
-                  add({
-                    type: 'moveSlide',
-                    slideId: slide.slideId,
-                    afterSlideId: slides[index + 1]!.slideId
-                  });
-              }}
-              options={[
-                { value: '', label: <>页面操作</> },
-                {
-                  value: 'up',
-                  disabled: visibleSlides[0]?.slideId === slide.slideId,
-                  label: <>上移一页</>
-                },
-                {
-                  value: 'down',
-                  disabled: visibleSlides.at(-1)?.slideId === slide.slideId,
-                  label: <>下移一页</>
-                }
-              ]}
-            />
-            <ConfirmActionButton
-              aria-label="删除本页"
-              confirmContent="删除当前幻灯片，可通过撤销恢复。"
-              disabled={locked || visibleSlides.length < 2}
-              icon={<Trash2 size={14} />}
-              onConfirm={() => add({ type: 'deleteSlide', slideId: slide.slideId })}
-            />
-          </span>
-          {guides.length ? (
-            <Popover
-              trigger="click"
-              placement="bottomRight"
-              classNames={{ root: 'office-float-overlay office-guides-overlay' }}
-              content={
-                <div className="office-guides-popover" aria-label="排版技巧">
-                  {guides.map(([title, items]) => (
-                    <section key={title}>
-                      <strong>{title}</strong>
-                      <ul>
-                        {items.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </section>
-                  ))}
-                </div>
-              }
-            >
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                aria-label="查看排版技巧"
-                type="text"
-              >
-                <Lightbulb size={14} />
-                技巧
-              </TextButton>
-            </Popover>
-          ) : null}
-        </div>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          disabled={locked || uploadingImage}
+          aria-label="插入图片"
+          onClick={() => imageInput.current?.click()}
+          type="text"
+        >
+          <ImagePlus size={14} />
+        </TextButton>
       </div>
+      <OfficePptAdvancedTools
+        session={session}
+        slide={slide}
+        element={element}
+        pageWidth={pageWidth}
+        pageHeight={pageHeight}
+        theme={theme}
+      />
       {selectedIds.length > 1 ? (
-        <div className="office-edit-toolbar is-contextual" aria-label="多选对象操作">
+        <div
+          className="office-edit-toolbar is-contextual office-context-actions"
+          aria-label="多选对象操作"
+        >
           <span className="office-edit-object-name">已选 {selectedIds.length} 个对象</span>
           <TextButton
             autoInsertSpace={false}
@@ -929,7 +552,10 @@ export function OfficePptEditor({
         </div>
       ) : null}
       {element ? (
-        <div className="office-edit-toolbar is-contextual" aria-label="选中对象属性">
+        <div
+          className="office-edit-toolbar is-contextual office-context-actions"
+          aria-label="选中对象属性"
+        >
           <span className="office-edit-object-name" title={element.name}>
             {element.name}
           </span>
@@ -984,26 +610,6 @@ export function OfficePptEditor({
               >
                 <Underline size={14} />
               </TextButton>
-              <AntSelect
-                aria-label="中文字体"
-                value={String(element.fontEa ?? '')}
-                disabled={locked}
-                onChange={(selectedValue) => style({ fontEa: selectedValue })}
-                options={[
-                  { value: '', label: <>中文 · 跟随主题</> },
-                  ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
-                ]}
-              />
-              <AntSelect
-                aria-label="西文字体"
-                value={String(element.fontLatin ?? '')}
-                disabled={locked}
-                onChange={(selectedValue) => style({ fontLatin: selectedValue })}
-                options={[
-                  { value: '', label: <>西文 · 跟随主题</> },
-                  ...LATIN_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
-                ]}
-              />
               <OfficeColorPicker
                 label="文字颜色"
                 value={element.textColor}
@@ -1200,7 +806,7 @@ export function OfficePptEditor({
                 style={rect}
               >
                 {editing === item.elementId ? (
-                  <textarea
+                  <MultilineInput
                     autoFocus
                     aria-label={`编辑 ${item.name}`}
                     className="office-ppt-text-input"
@@ -1337,16 +943,14 @@ export function OfficePptEditor({
                   </>
                 )}
                 {selectedIds.length === 1 && selected === item.elementId && !editing && !locked
-                  ? ['nw', 'ne', 'sw', 'se'].map((handle) => (
-                      <span
+                  ? (['nw', 'ne', 'sw', 'se'] as const).map((handle) => (
+                      <ResizeHandle
                         key={handle}
-                        role="slider"
-                        tabIndex={0}
+                        corner={handle}
                         aria-label={`调整 ${item.name} ${handle} 尺寸`}
                         aria-valuenow={Math.round(item.cxEmu! / 9525)}
                         aria-valuemin={1}
                         aria-valuemax={Math.round(pageWidth / 9525)}
-                        className={`office-ppt-handle is-${handle}`}
                         onPointerDown={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
@@ -1475,7 +1079,7 @@ export function OfficePptEditor({
                           <div className="office-annotation-composer">
                             <label>
                               <span className="sr-only">批注内容</span>
-                              <textarea
+                              <MultilineInput
                                 autoFocus
                                 aria-label="批注内容"
                                 maxLength={1000}
@@ -1552,7 +1156,7 @@ export function OfficePptEditor({
                                     text: ''
                                   });
                                 }}
-                                type="text"
+                                type="primary"
                               >
                                 保存
                               </TextButton>
@@ -1579,7 +1183,7 @@ export function OfficePptEditor({
                                   setAnnotationPanel(undefined);
                                   setHandoffNotice('已加入对话输入框，可补充整体要求后发送');
                                 }}
-                                type="text"
+                                type="primary"
                               >
                                 <Sparkles size={12} aria-hidden />
                                 保存并交给 AI
@@ -1694,6 +1298,13 @@ export function OfficePptEditor({
                           ? 'office-ppt-annotation-bubble'
                           : 'office-ppt-annotation-quick-add'
                       }${annotationProcessing ? ' is-processing' : ''}${annotationUnderReview ? ' is-review' : ''}`}
+                      color={
+                        annotationUnderReview
+                          ? 'gold'
+                          : annotationProcessing
+                            ? 'primary'
+                            : 'default'
+                      }
                       aria-label={
                         locatedAnnotations.length
                           ? `批注 ${item.name} ${locatedAnnotations.length} 条${annotationUnderReview ? '，AI 修改待核对' : annotationProcessing ? '，AI 正在处理' : ''}`

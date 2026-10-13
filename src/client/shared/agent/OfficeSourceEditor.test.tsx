@@ -86,6 +86,37 @@ function session(document: OfficeDocument, overrides: Partial<OfficeSession> = {
   } as unknown as OfficeSession;
 }
 
+it('renders the same HTML draft while retaining the source editor and save owner', async () => {
+  const document = {
+    ...view(0, '<h1>Original</h1>', 17),
+    name: 'page.html',
+    format: 'code' as const
+  };
+  const stage = vi.fn();
+  const save = vi.fn(async () => true);
+  render(<OfficeSourceEditor session={session(document, { stage, save, dirty: true })} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑文档原文' });
+  fireEvent.change(editor, { target: { value: '<h1>Draft</h1>' } });
+  fireEvent.click(screen.getByRole('button', { name: '渲染网页' }));
+  const frame = screen.getByTitle('网页预览：page.html') as HTMLIFrameElement;
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  fireEvent(
+    window,
+    new MessageEvent('message', { source: frame.contentWindow, data: { type: 'keeco-html-ready' } })
+  );
+  expect(post).toHaveBeenCalledWith(
+    { type: 'keeco-html-source', html: expect.stringContaining('<h1>Draft</h1>') },
+    '*'
+  );
+  expect(screen.getByTitle('网页预览：page.html').getAttribute('sandbox')).toBe('allow-scripts');
+  expect(editor.isConnected).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(save).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: '编辑源码' }));
+  expect(screen.getByRole('textbox', { name: '编辑文档原文' })).toBe(editor);
+  expect((editor as HTMLTextAreaElement).value).toBe('<h1>Draft</h1>');
+});
+
 it('stages a precise original-source patch while keeping CRLF out of the textarea', async () => {
   const stage = vi.fn();
   const save = vi.fn(async () => true);
@@ -392,16 +423,23 @@ it('opens a distant source window when locating a proposal patch', async () => {
   })) as HTMLTextAreaElement;
   await waitFor(() => expect(input.value).toBe('first page'));
   fireEvent.click(screen.getByRole('button', { name: '定位第 1 处' }));
-  await waitFor(() => expect(input.value).toBe('older text'));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('older text')
+  );
+  const locatedInput = screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement;
   expect(invokeOffice).toHaveBeenCalledWith('inspect', {
     documentId: 'source-1',
     targetVersion: 4,
     sourceOffset: 20
   });
-  await waitFor(() => expect([input.selectionStart, input.selectionEnd]).toEqual([0, 5]));
+  await waitFor(() =>
+    expect([locatedInput.selectionStart, locatedInput.selectionEnd]).toEqual([0, 5])
+  );
 });
 
-it('updates the textarea after shared-session draft undo', async () => {
+it('updates the file editor after shared-session draft undo', async () => {
   const document = view(0, 'original', 8);
   const { rerender } = render(<OfficeSourceEditor session={session(document)} />);
   const input = (await screen.findByRole('textbox', {
@@ -416,4 +454,47 @@ it('updates the textarea after shared-session draft undo', async () => {
   await waitFor(() => expect(input.value).toBe('changed'));
   rerender(<OfficeSourceEditor session={session(document, { values: {} })} />);
   await waitFor(() => expect(input.value).toBe('original'));
+});
+
+it('keeps save, undo and redo without filename, statistics or single-window pagination', async () => {
+  const save = vi.fn(),
+    undo = vi.fn(),
+    redo = vi.fn();
+  render(
+    <OfficeSourceEditor
+      session={session(view(0, 'hello', 5), {
+        dirty: true,
+        canUndo: true,
+        canRedo: true,
+        save,
+        undo,
+        redo
+      })}
+    />
+  );
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('hello')
+  );
+  expect(screen.queryByText('report.md')).toBeNull();
+  expect(screen.queryByText('UTF-8')).toBeNull();
+  expect(document.querySelector('.office-source-window-status')).toBeNull();
+  expect(screen.queryByRole('button', { name: '下一段原文' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  fireEvent.click(screen.getByRole('button', { name: '重做' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(undo).toHaveBeenCalledOnce();
+  expect(redo).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it('keeps the same editor mounted when a save advances the document version', async () => {
+  const original = view(0, 'text', 4);
+  const { rerender } = render(<OfficeSourceEditor session={session(original)} />);
+  const input = await screen.findByRole('textbox', { name: '编辑文档原文' });
+  rerender(
+    <OfficeSourceEditor session={session({ ...original, version: 5, digest: 'new-digest' })} />
+  );
+  await waitFor(() => expect(screen.getByRole('textbox', { name: '编辑文档原文' })).toBe(input));
 });

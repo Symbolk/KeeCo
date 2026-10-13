@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronRight, Lightbulb, Wrench } from 'lucide-react';
 import { processLineSummary } from './useProcessDisclosure';
@@ -67,17 +68,17 @@ export function CollaborationInlineProcess({
         const latest = active && index === displayEntries.length - 1;
         if (entry.kind === 'reasoning') {
           return (
-            <details key={entry.id} open={latest} className="collaboration-inline-think">
-              <summary aria-label="思考过程">
+            <Disclosure key={entry.id} open={latest} className="collaboration-inline-think">
+              <Disclosure.Summary aria-label="思考过程">
                 <Lightbulb size={14} aria-hidden />
                 <span>思考过程</span>
                 <span className="collaboration-inline-preview" aria-hidden>
                   · {processLineSummary(entry.text, latest).slice(0, 96)}
                 </span>
                 <ChevronRight className="collaboration-inline-chevron" size={14} aria-hidden />
-              </summary>
+              </Disclosure.Summary>
               <ThinkingText text={entry.text} active={latest} />
-            </details>
+            </Disclosure>
           );
         }
         if (entry.kind === 'message')
@@ -94,19 +95,19 @@ export function CollaborationInlineProcess({
             );
           const failed = entry.calls.some((call) => call.status === 'failed');
           return (
-            <details
+            <Disclosure
               key={entry.id}
               className="collaboration-tool-group"
               open={officeGenerationActivities(entry.calls).size > 0 || undefined}
             >
-              <summary>
+              <Disclosure.Summary>
                 <Wrench size={14} aria-hidden />
                 <span>工具调用 · {entry.calls.length} 次</span>
                 {failed ? <span>· 含异常</span> : null}
                 <ChevronRight size={14} aria-hidden className="collaboration-inline-chevron" />
-              </summary>
+              </Disclosure.Summary>
               <CollaborationRunInvocationTrace run={run} items={entry.calls} running={running} />
-            </details>
+            </Disclosure>
           );
         }
         return (

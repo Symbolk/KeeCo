@@ -16,7 +16,7 @@ function walk(dir, ignoreBuild = true) {
     return [file];
   });
 }
-const inputs = [...['apps','packages','src','vendor','public','migrations'].flatMap(p=>walk(p)),
+const inputs = [...['apps','packages','src','vendor','public','migrations','migrations-sqlite'].flatMap(p=>walk(p)),
   'package.json','package-lock.json','.npmrc','tsconfig.json','tsconfig.base.json',
   'deploy/Dockerfile','deploy/project-runtime.Dockerfile','deploy/container.yaml','.dockerignore','scripts/release-manifest.mjs']
   .filter(p=>fs.existsSync(p)).sort();

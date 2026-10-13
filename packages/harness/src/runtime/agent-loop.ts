@@ -71,6 +71,7 @@ import type {
   TurnBoundaryProjection
 } from './agent.js';
 import {
+  Session,
   SessionLogOffset,
   SessionPersistenceNotFoundError,
   SessionPreparation,
@@ -83,7 +84,6 @@ import type {
   EpochHeader,
   ProjectionDefinition,
   RequestContext,
-  Session,
   SessionEvent,
   SessionEventMap,
   SessionHandle,
@@ -366,7 +366,7 @@ export interface SystemPromptDecisionInput {
 
 /** Committed events from the newest backward; the restore scans stop at the first match. */
 function eventsNewestFirst(session: Session): readonly SessionEvent[] {
-  return session.snapshotEvents().toReversed();
+  return session.workingEvents().toReversed();
 }
 
 /**
@@ -1851,7 +1851,7 @@ export class ReactLoopAgent implements Agent {
     }
     Object.freeze(boundaryMessages);
     const boundary = nativeModelBoundary(
-      session.snapshotEvents(),
+      session.workingEvents(),
       new Set(boundaryMessages.map((message) => String(message.id)))
     );
     const request = markAgentLoopRequest(
@@ -2131,6 +2131,7 @@ function validateConfiguredAgents(agents: Config['agents']): void {
 
 /** Concrete agent factory and driver service. */
 export class AgentLoop extends Service implements AgentFactory {
+  private coldRestores = 0;
   static inject = ['agents', 'sessions', 'llm', 'tools', 'systemPrompt', 'sessionProjections'];
 
   /** Runtime schema for declarative agents. */
@@ -2642,6 +2643,12 @@ export class AgentLoop extends Service implements AgentFactory {
   ): Promise<AgentHandle> {
     try {
       const session = preparation.session;
+      if (stored) {
+        const archive = stored.handle;
+        session.setArchiveReader(
+          async (offset, limit) => (await archive.read(offset, limit)).events
+        );
+      }
       let prepared: PreparedAgent;
       try {
         prepared = this.prepare(
@@ -2669,7 +2676,7 @@ export class AgentLoop extends Service implements AgentFactory {
           if (recover) {
             await raceAbort(recover(prepared.agent, prepared.signal), prepared.signal, id);
             prepared.signal.throwIfAborted();
-            for (const event of interruptedTurnClosers(session.snapshotEvents())) {
+            for (const event of interruptedTurnClosers(session.workingEvents())) {
               if (event.type === 'tool/result')
                 session.append(event.type, event.data, {
                   surfaceOp: 'append',
@@ -2737,6 +2744,9 @@ export class AgentLoop extends Service implements AgentFactory {
     persistence: SessionPersistence,
     options: ResumeAgentOptions
   ): Promise<AgentHandle> {
+    if (this.coldRestores >= 4)
+      return Promise.reject(new Error('session_restore_capacity_exceeded'));
+    this.coldRestores++;
     const id = options.resumeSessionId;
     const published = (async () => {
       // The open and read may outlive their owner: race them against caller
@@ -2750,6 +2760,7 @@ export class AgentLoop extends Service implements AgentFactory {
         `agentLoop.resume-load(${id})`
       );
       const fused = AbortSignal.any([
+        AbortSignal.timeout(60_000),
         ...(options.signal === undefined ? [] : [options.signal]),
         ownerAbort.signal,
         this.ownership.signal
@@ -2773,20 +2784,106 @@ export class AgentLoop extends Service implements AgentFactory {
           // back the physically valid log; an interrupted final turn receives
           // synthetic closers (missing tool errors, step/end, turn/end) that
           // are appended through the same handle as an ordinary batch.
-          const coldRead = await handle.read(0, undefined, { signal: fused });
-          fused.throwIfAborted();
-          const persisted = coldRead.events;
-          const closers = options.recover ? [] : interruptedTurnClosers(persisted);
-          if (closers.length > 0) await handle.append(closers);
-          preparation = SessionPreparation.create(
-            this.runtime.ctx.sessions.prepare(id, {
-              seed: [...persisted, ...closers],
-              meta: detachedJson(handle.header, `stored header of session "${id}"`),
-              inheritedEventCount: handle.inheritedEventCount,
-              eventState: coldRead.eventState
-            })
+          let restored: Session | undefined;
+          let offset = 0;
+          const checkpoint = await raceAbortCall(
+            () => handle!.readCheckpoint?.() ?? Promise.resolve(null),
+            fused,
+            id
           );
-          stored = { handle, storedCount: persisted.length + closers.length };
+          if (checkpoint && this.runtime.ctx.sessions.messageProjections.length === 0) {
+            try {
+              restored = Session.fromCheckpoint(
+                id,
+                checkpoint.data,
+                handle.header,
+                handle.inheritedEventCount,
+                this.runtime.ctx.sessionProjections
+              );
+              // Constructor end-seed is an in-process suffix, not persisted yet.
+              if (restored.firstLiveSeq !== checkpoint.seq)
+                throw new Error('checkpoint_cursor_mismatch');
+              offset = checkpoint.seq;
+            } catch {
+              restored = undefined;
+            }
+          }
+          const persisted: SessionEvent[] = [];
+          const replay =
+            restored || this.runtime.ctx.sessions.messageProjections.length > 0
+              ? undefined
+              : Session.beginRestore(
+                  id,
+                  handle.header,
+                  handle.inheritedEventCount,
+                  this.runtime.ctx.sessions.messageProjections
+                );
+          const recoveryFloor = await handle.recoveryFloor?.();
+          let replayed = 0;
+          let bytes = 0;
+          for (;;) {
+            const page = await raceAbortCall(
+              () => handle!.read(offset + replayed, 256, { signal: fused }),
+              fused,
+              id
+            );
+            fused.throwIfAborted();
+            bytes = (replay ? 0 : bytes) + Buffer.byteLength(JSON.stringify(page.events));
+            if (replayed + page.events.length > 1_000_000 || bytes > 16 * 1024 * 1024)
+              throw new Error('session_restore_budget_exceeded');
+            replayed += page.events.length;
+            if (replay) {
+              for (const event of page.events) replay.adoptPersistedEvent(event);
+              const state = replay.checkpoint(
+                this.runtime.ctx.sessionProjections.checkpoint(replay),
+                recoveryFloor
+              );
+              replay.releaseCheckpointHistory(state);
+            } else persisted.push(...structuredClone(page.events));
+            if (page.events.length < 256) break;
+          }
+          fused.throwIfAborted();
+          if (replay) {
+            restored = Session.fromCheckpoint(
+              id,
+              replay.checkpoint(
+                this.runtime.ctx.sessionProjections.checkpoint(replay),
+                recoveryFloor
+              ),
+              handle.header,
+              handle.inheritedEventCount,
+              this.runtime.ctx.sessionProjections
+            );
+          }
+          if (!replay && restored && persisted.length) {
+            // Recreate without a constructor marker before adopting stored suffix.
+            restored = Session.fromCheckpoint(
+              id,
+              checkpoint!.data,
+              handle.header,
+              handle.inheritedEventCount,
+              this.runtime.ctx.sessionProjections,
+              persisted
+            );
+          }
+          const history = restored?.workingEvents() ?? persisted;
+          const closers = options.recover ? [] : interruptedTurnClosers(history);
+          if (closers.length > 0) await handle.append(closers);
+          if (restored) {
+            for (const event of closers) restored.adoptPersistedEvent(event);
+            if (restored.workingEvents().at(-1)?.type !== 'session/end-seed')
+              restored.append('session/end-seed', {});
+            preparation = SessionPreparation.create(restored);
+          } else
+            preparation = SessionPreparation.create(
+              this.runtime.ctx.sessions.prepare(id, {
+                seed: [...persisted, ...closers],
+                meta: detachedJson(handle.header, `stored header of session "${id}"`),
+                inheritedEventCount: handle.inheritedEventCount,
+                eventState: 'detached'
+              })
+            );
+          stored = { handle, storedCount: offset + replayed + closers.length };
           await this.appendUnstoredSuffix(stored, preparation.session);
         } finally {
           await unfollowOwner();
@@ -2812,7 +2909,10 @@ export class AgentLoop extends Service implements AgentFactory {
         await handle?.close().catch(() => {});
       }
     })();
-    this.ownership.trackWrapper(published);
-    return published;
+    const bounded = published.finally(() => {
+      this.coldRestores--;
+    });
+    this.ownership.trackWrapper(bounded);
+    return bounded;
   }
 }

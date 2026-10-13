@@ -1,8 +1,10 @@
+import { evidenceView } from '@keeco/evaluation';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   budgetSchema,
   optimizationView,
+  optimizationBenchmarkReceipts,
   OptimizationError,
   type OptimizationActor
 } from '@keeco/optimization-runtime';
@@ -74,6 +76,18 @@ export function registerSessionOptimizationRoutes(
     run(reply, async () => ({
       optimizations: (await host.service.list(actorOf(req))).map(optimizationView)
     }))
+  );
+  app.get(`${base}/:jobId/evidence/:evidenceId`, (req, reply) =>
+    run(reply, async () => {
+      reply.header('cache-control', 'no-store');
+      const evidenceId = z.object({ evidenceId: z.string().uuid() }).parse(req.params).evidenceId;
+      const job = await host.service.get(actorOf(req), idOf(req));
+      const evidence = optimizationBenchmarkReceipts(job).find(
+        (r) => r.evidence.id === evidenceId
+      )?.evidence;
+      if (!evidence || !job.suite?.benchmark) throw new OptimizationError('optimization_not_found');
+      return { evidence: evidenceView(job.suite.benchmark, evidence) };
+    })
   );
   app.get(`${base}/catalog`, (req, reply) => run(reply, () => host.catalog(actorOf(req))));
   app.post(`${base}/suites`, (req, reply) =>

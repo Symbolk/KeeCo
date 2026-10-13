@@ -1,3 +1,4 @@
+import { deferred } from './helpers/resource-deferred.js';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -7,9 +8,12 @@ import {
   SessionItemProjection,
   SessionPreviewHub
 } from '@keeco/session';
-import { registerSessionEventRoutes } from '../apps/api/src/session-events.js';
+import {
+  registerSessionEventRoutes,
+  type SessionEventRouteOptions
+} from '../apps/api/src/session-events.js';
 
-async function fixture() {
+async function fixture(overrides: Partial<SessionEventRouteOptions> = {}) {
   const store = new InMemorySessionStore(createMemorySessionCore());
   const scope = { tenantId: 'tenant-stream' };
   await store.createSession({
@@ -43,18 +47,64 @@ async function fixture() {
   ]);
   const reader = new SessionEventReader({ store });
   const app = Fastify();
+  const hub = new SessionPreviewHub();
   registerSessionEventRoutes(app, {
     store,
     reader,
     projection: new SessionItemProjection({ store }),
-    hub: new SessionPreviewHub(),
+    hub,
     resolveActor: () => ({ ...scope, userId: 'viewer' }),
-    pollIntervalMs: 10
+    pollIntervalMs: 10,
+    ...overrides
   });
-  return { app, store, reader, scope };
+  return { app, store, reader, scope, hub };
 }
 
 describe('Session event route read boundaries', () => {
+  it('coalesces thousands of previews while permission checking is pending', async () => {
+    const gate = deferred<boolean>();
+    const { app, hub } = await fixture({ previewVisible: () => gate.promise });
+    const abort = new AbortController();
+    let text = '';
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(`${address}/api/v1/sessions/stream-session/events?stream=1`, {
+        signal: abort.signal
+      });
+      const stream = response.body!.getReader();
+      const reading = (async () => {
+        try {
+          for (;;) {
+            const next = await stream.read();
+            if (next.done) break;
+            text += new TextDecoder().decode(next.value);
+          }
+        } catch {
+          /* canceled by test */
+        }
+      })();
+      for (let chunkIndex = 0; chunkIndex < 1000; chunkIndex++)
+        hub.publish({
+          sessionId: 'stream-session',
+          runId: 'r1',
+          itemId: 'message:r1:x',
+          attemptId: 'a1',
+          streamEpoch: 'e1',
+          chunkIndex,
+          delta: 'chunk'
+        });
+      gate.resolve(true);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      abort.abort();
+      await reading;
+      expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(2);
+      expect(text).toContain('"chunkIndex":999');
+    } finally {
+      gate.resolve(false);
+      abort.abort();
+      await app.close();
+    }
+  });
   it('returns structured activity facts from authorized incremental item reads', async () => {
     const { app, store, scope } = await fixture();
     const append = async (status: string, output: unknown) =>

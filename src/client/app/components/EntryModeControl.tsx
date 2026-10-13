@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { ChevronDown, Focus, ScanLine, Sparkles } from 'lucide-react';
 import './EntryModeControl.css';
@@ -62,8 +63,8 @@ export function EntryModeControl({
         onClick: ({ key }) => onChange(key as EntryMode)
       }}
     >
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="entry-toolbar-action entry-mode-trigger"
         aria-label={`超级入口模式：${selected.label}`}
         title={selected.description}
@@ -73,7 +74,7 @@ export function EntryModeControl({
         <Icon size={15} aria-hidden />
         <span>{selected.label}</span>
         <ChevronDown size={13} className="entry-mode-chevron" aria-hidden />
-      </button>
+      </ControlButton>
     </Dropdown>
   );
 }

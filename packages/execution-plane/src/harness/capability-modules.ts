@@ -39,7 +39,7 @@ import type { AgentMemorySource } from '../agent-memory-context.js';
 import type { MemoryCommands } from '@keeco/memory';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { ExecutionInstructionProvider, ExecutionTarget } from '@keeco/agent-runtime';
-import { PgCollaborationLegacyReader } from '../collaboration-legacy-reader.js';
+import { PgHistoricalRunContexts } from '../historical-run-contexts.js';
 import {
   websearchTenantAuthorization,
   type TenantPermissionAuthority
@@ -298,7 +298,7 @@ export function buildWorkerCapabilityRegistrations(
     // reader (US11 slice (c)): unified Session runs carry no collaboration
     // context reference, so only historical in-flight runs still resolve here.
     store: new PgRunStore(pool),
-    memoryContexts: new PgCollaborationLegacyReader(pool).memoryContexts,
+    memoryContexts: new PgHistoricalRunContexts(pool).memoryContexts,
     memory: () => memoryHolder.current,
     memoryCommands: () => memoryCommandsHolder.current,
     web: () => webHolder.current,

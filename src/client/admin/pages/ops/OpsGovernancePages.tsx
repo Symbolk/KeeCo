@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Checkbox,
+  CopyableText,
   Descriptions,
   Drawer,
   Empty,
@@ -11,14 +12,16 @@ import {
   Input,
   Modal,
   Progress,
+  QueryState,
   Space,
+  StatusTag,
   Tag,
   Timeline,
   Tooltip,
   Typography
 } from '@keeco/components/basic';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
-import type { ColumnsType } from 'antd/es/table';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
+import type { ColumnsType } from '@keeco/components/basic/types';
 import {
   Bell,
   Download,
@@ -34,16 +37,15 @@ import {
   Workflow
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { AdminPageHeader } from '../../components/AdminPageHeader';
-import { DataProTable } from '@keeco/components/advanced';
-import { DataTable, DataTableBar, TableActionGroup } from '../../components/DataTable';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { AdminPageHeader } from '@keeco/components/advanced/AdminPageHeader';
+import { DataTable, DataTableBar, TableActionGroup } from '@keeco/components';
 import { buildAuditActivitySummary, translateKnownOperationalText } from '../shared/auditDisplay';
 import {
   type AuditEntry,
+  type ObservabilityActionPayload,
   type ObservabilityAlert,
   type ObservabilityAlertActionRequest,
-  type ObservabilityActionPayload,
   type ObservabilityScope,
   type OpsActionRequest,
   type OpsAlertAction,
@@ -65,12 +67,6 @@ import {
   useRecordOpsCapacityAction,
   useRecordOpsRuntimeEventAction
 } from '@keeco/shared/hooks';
-import {
-  CopyableText,
-  QueryState,
-  StatusTag,
-  useResponsiveDrawerWidth
-} from '@keeco/components/basic';
 
 interface InstanceQueryForm {
   keyword?: string;
@@ -469,6 +465,7 @@ function OpsActionModal({
       okText="提交"
       cancelText="取消"
       confirmLoading={loading}
+      okButtonProps={{ danger: state?.dangerous }}
       onCancel={onCancel}
       onOk={() => {
         form.validateFields().then((values) => {
@@ -545,7 +542,6 @@ function filterInstanceRows(instances: OpsInstanceRow[], filters: InstanceQueryF
 }
 
 export function InstancesRuntimeGovernancePage({ scope }: OpsPageProps) {
-  const detailDrawerWidth = useResponsiveDrawerWidth('44vw');
   const { message } = App.useApp();
   const query = useOpsInstancesRuntime(scope);
   const action = useRecordOpsRuntimeEventAction(scope, {
@@ -806,7 +802,7 @@ export function InstancesRuntimeGovernancePage({ scope }: OpsPageProps) {
       />
 
       <Drawer
-        size={detailDrawerWidth}
+        overlaySize="standard"
         title="运行时详情"
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
@@ -1371,7 +1367,6 @@ export function ObservabilityAlertsGovernancePage({ scope }: OpsPageProps) {
 }
 
 export function RuntimeEventsGovernancePage({ scope }: OpsPageProps) {
-  const eventDrawerWidth = useResponsiveDrawerWidth('48vw');
   const { message } = App.useApp();
   const queryFormRef = useRef<ProFormInstance<RuntimeEventQuery> | undefined>(undefined);
   const query = useOpsRuntimeEvents(scope);
@@ -1616,7 +1611,7 @@ export function RuntimeEventsGovernancePage({ scope }: OpsPageProps) {
       />
 
       <Drawer
-        size={eventDrawerWidth}
+        overlaySize="standard"
         title="事件详情"
         open={Boolean(selected)}
         onClose={() => setSelected(null)}

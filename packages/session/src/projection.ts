@@ -64,6 +64,7 @@ export interface SessionProjectionStore {
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      compactedOnly?: boolean;
       itemIds?: readonly string[];
     }
   ): Promise<SessionItemView[]>;

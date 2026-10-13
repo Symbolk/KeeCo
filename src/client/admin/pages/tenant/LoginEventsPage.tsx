@@ -1,5 +1,5 @@
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
-import { Descriptions, Drawer, Tag } from '@keeco/components/basic';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
+import { CopyableText, Descriptions, Drawer, Tag } from '@keeco/components/basic';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
@@ -12,10 +12,8 @@ import type {
 } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useLoginEventsTable } from '@keeco/shared/hooks';
-import { CopyableText, useResponsiveDrawerWidth } from '@keeco/components/basic';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { DataProTable } from '@keeco/components/advanced';
-import { useRemoteTableState } from '../../components/DataTable';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { useRemoteTableState } from '@keeco/components';
 
 interface LoginEventQueryForm {
   keyword?: string;
@@ -292,9 +290,8 @@ export default function LoginEventsPage() {
 }
 
 function LoginEventDrawer({ event, onClose }: { event?: LoginEventDTO; onClose: () => void }) {
-  const drawerWidth = useResponsiveDrawerWidth('42vw');
   return (
-    <Drawer title="登录详情" size={drawerWidth} open={Boolean(event)} onClose={onClose}>
+    <Drawer title="登录详情" overlaySize="standard" open={Boolean(event)} onClose={onClose}>
       {event ? (
         <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="登录时间">

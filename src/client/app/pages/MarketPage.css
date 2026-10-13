@@ -1,5 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/MarketPage.css';
-
 .market-header {
   display: flex;
   flex-wrap: wrap;
@@ -197,16 +195,7 @@
   height: 100%;
   overflow: hidden;
   cursor: pointer;
-  background: var(--app-surface, #fff);
-  border-color: var(--app-border, #eef0f3) !important;
-  border-radius: 12px;
-  box-shadow: none;
   transition: border-color 0.14s ease;
-}
-
-.market-agent-card:hover,
-.market-agent-card:focus-within {
-  border-color: var(--app-primary-soft, #91caff) !important;
 }
 
 .market-agent-card-inner {
@@ -406,6 +395,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
+
+.market-page .catalog-item.market-plugin-card,
+.market-page .catalog-item.market-product-card {
+  padding: 16px 12px;
+  border-radius: 0;
+  box-shadow: none;
+}
 .market-page .catalog-item.market-agent-card,
 .market-page .catalog-item.market-plugin-card,
 .market-page .catalog-item.market-product-card {
@@ -415,9 +411,6 @@
   height: auto;
   min-height: 76px;
   margin: 0;
-  padding: 16px 12px;
-  border-radius: 0;
-  box-shadow: none;
 }
 .market-page .market-agent-grid[data-layout='list'] .catalog-item,
 .market-page .market-plugin-grid[data-layout='list'] > .catalog-item {

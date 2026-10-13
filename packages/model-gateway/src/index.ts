@@ -209,3 +209,5 @@ export {
   securityPolicyRefusal
 } from './security-policy.js';
 export type { GatewaySecurityPolicy } from './security-policy.js';
+
+export { resolveDefaultModelIdentifier } from './default-model.js';

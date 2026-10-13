@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check, ChevronRight, GitCompare, PencilLine } from 'lucide-react';
 import './collaborationArtifactContinuation.css';
 
@@ -47,14 +48,14 @@ export function CollaborationArtifactContinuation({
           </small>
         </div>
         {onContinueEdit ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="artifact-continuation-edit"
             onClick={() => onContinueEdit(current.version)}
           >
             <PencilLine size={14} aria-hidden />
             继续编辑
-          </button>
+          </ControlButton>
         ) : null}
       </header>
       {stale ? (
@@ -64,8 +65,8 @@ export function CollaborationArtifactContinuation({
         </p>
       ) : null}
       {versions.length > 1 && onCompare ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="artifact-continuation-compare"
           onClick={() =>
             onCompare(Math.max(baseVersion ?? current.version - 1, 1), current.version)
@@ -74,7 +75,7 @@ export function CollaborationArtifactContinuation({
           <GitCompare size={14} aria-hidden />
           比较版本
           <ChevronRight size={13} aria-hidden />
-        </button>
+        </ControlButton>
       ) : null}
       <ol className="artifact-continuation-versions" aria-label="版本历史">
         {versions.map((step) => (

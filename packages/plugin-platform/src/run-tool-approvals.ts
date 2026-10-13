@@ -95,7 +95,11 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       const row = existing.rows[0];
       if (row) {
         await client.query('COMMIT');
-        if (row.arguments_digest !== input.argumentsDigest)
+        if (
+          row.arguments_digest !== input.argumentsDigest ||
+          row.tool_name !== input.toolName ||
+          row.runtime_session_id !== input.runtimeSessionId
+        )
           return { outcome: 'refused', reason: 'digest-mismatch' };
         if (row.status === 'pending') return { outcome: 'resumed', record: toRecord(row) };
         // decided (or cancelled by terminal-run convergence): replay the
@@ -148,16 +152,15 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
         return 'expired';
       }
       await new Promise((resolve) => {
-        const timer = setTimeout(resolve, APPROVAL_POLL_MS);
+        const finish = () => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', finish);
+          resolve(null);
+        };
+        const timer = setTimeout(finish, APPROVAL_POLL_MS);
         timer.unref?.();
-        signal.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve(null);
-          },
-          { once: true }
-        );
+        signal.addEventListener('abort', finish, { once: true });
+        if (signal.aborted) finish();
       });
     }
   }

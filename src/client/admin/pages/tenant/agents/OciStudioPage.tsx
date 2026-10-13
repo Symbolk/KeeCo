@@ -1,3 +1,4 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
   App,
@@ -14,7 +15,7 @@ import {
   Switch,
   Tag
 } from '@keeco/components/basic';
-import { ProCard } from '@ant-design/pro-components';
+import { ProCard } from '@keeco/components/advanced/ProControls';
 import { CheckCircle2, Code2, Play, Rocket, Save, Settings2, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -802,8 +803,7 @@ export default function OciStudioPage() {
                       <div className="agent-import-studio-action-cluster">
                         <Button onClick={() => selectStep('source')}>上一步</Button>
                       </div>
-                      <Button
-                        type="primary"
+                      <SaveButton
                         icon={
                           configurationDirty || definitionDirty ? (
                             <Save size={16} />
@@ -815,7 +815,7 @@ export default function OciStudioPage() {
                         onClick={() => void definitionEditorRef.current?.submit()}
                       >
                         {configurationDirty || definitionDirty ? '保存并继续' : '进入发布'}
-                      </Button>
+                      </SaveButton>
                     </div>
                   }
                 >

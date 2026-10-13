@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { App, Dropdown, Modal, type MenuProps } from '@keeco/components/basic';
@@ -158,8 +159,8 @@ export function SidebarAccountMenu({ user, onLogout, surfaceNavigation }: Sideba
           selectable: false
         }}
       >
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="admin-pro-account-trigger"
           aria-label={t('sidebarAccount.openMenu', { name: userName })}
         >
@@ -172,7 +173,7 @@ export function SidebarAccountMenu({ user, onLogout, surfaceNavigation }: Sideba
           <span className="admin-pro-account-name" title={userName}>
             {userName}
           </span>
-        </button>
+        </ControlButton>
       </Dropdown>
 
       <Modal

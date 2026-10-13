@@ -5,14 +5,16 @@ import {
   Card,
   Modal,
   Popconfirm,
+  QueryState,
   Segmented,
   Space,
+  StatusTag,
   Tag,
   Typography
 } from '@keeco/components/basic';
 import { Brain, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { DataTable } from '../../../components/DataTable';
+import { DataTable } from '@keeco/components';
 import { type CatalogView, type GrantView } from '@keeco/shared/api';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
@@ -29,14 +31,13 @@ import {
   useGrants,
   useTeams
 } from '@keeco/shared/hooks';
-import { QueryState, StatusTag, useResponsiveModalWidth } from '@keeco/components/basic';
 
 const { Text } = Typography;
 
 /** 团队模型池面板：供团队与成员页的团队抽屉使用。 */
 export function TeamModelsPanel({ teamId }: { teamId: string }) {
   const { message } = App.useApp();
-  const pickerModalWidth = useResponsiveModalWidth('64vw');
+
   const catalogQuery = useCatalog();
   const grantsQuery = useGrants();
   const teamsQuery = useTeams();
@@ -124,6 +125,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
       message.success(`已从团队模型池移除 ${model.displayName || model.modelId}`);
     } catch (err) {
       message.error((err as Error).message || '移除失败');
+      throw err;
     }
   };
 
@@ -284,7 +286,7 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
         open={pickerOpen}
         onCancel={() => setPickerOpen(false)}
         footer={null}
-        width={pickerModalWidth}
+        overlaySize="wide"
         destroyOnHidden
       >
         <QueryState

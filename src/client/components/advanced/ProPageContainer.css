@@ -5,6 +5,24 @@
   background: transparent;
 }
 
+.pro-page-container--embedded.admin-page-container { padding: 20px 24px; }
+@media (max-width: 767px) { .pro-page-container--embedded.admin-page-container { padding: 16px; } }
+.pro-page-container--workspace.ant-pro-page-container {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.pro-page-container--workspace :is(.ant-pro-grid-content, .ant-pro-grid-content-children, .ant-pro-page-container-children-container, .ant-pro-page-container-children-content) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* Platform/tenant consoles: do not paint a second surface over the layout gutter. */
 .admin-page-container.ant-pro-page-container,
 .admin-page-container .ant-pro-grid-content,

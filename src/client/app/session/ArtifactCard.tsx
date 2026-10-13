@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import { createHighlight } from '../../shared/api/highlights';
 import { notifyHighlightsChanged } from './highlightsShared';
@@ -76,16 +77,16 @@ export function ArtifactCard({
     );
   return (
     <div data-item-id={item.itemId}>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="sess-file-card"
         data-visual={url ? true : undefined}
         title="打开文件内容"
         onClick={() => onOpen(resourceId, versionRef)}
       >
         {content}
-      </button>
-      <button
+      </ControlButton>
+      <ControlButton
         className="sess-hl-link"
         disabled={markState === '正在标记'}
         onClick={() => {
@@ -104,7 +105,7 @@ export function ArtifactCard({
         }}
       >
         {markState || '添加到收藏夹'}
-      </button>
+      </ControlButton>
     </div>
   );
 }

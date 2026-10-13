@@ -167,6 +167,7 @@ export interface ProviderStreamResult {
 }
 
 interface ProviderPostInput {
+  inference?: boolean;
   url: string;
   headers: Record<string, string>;
   body: unknown;
@@ -182,6 +183,9 @@ export async function postProvider(
   let streaming = false;
   try {
     await validateModelDispatch(input.request, deadline.signal);
+    if (input.inference)
+      await input.request.beforeInferenceDispatch?.(input.request, deadline.signal);
+    deadline.signal.throwIfAborted();
     const result = await send(input, deadline);
     streaming = result.kind === 'stream';
     return result;

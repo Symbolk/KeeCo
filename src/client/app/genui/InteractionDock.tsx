@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 /**
  * 统一 Session — InteractionDock: everything waiting on the user, attached to
  * the top of the composer as one panel (US10/US11; UX §4). Tool approvals and
@@ -73,20 +75,25 @@ function Pager({
   if (total < 2) return null;
   return (
     <nav className="sess-dock-pager" aria-label="切换待处理事项">
-      <button type="button" aria-label="上一项" disabled={index === 0} onClick={() => onMove(-1)}>
+      <ControlButton
+        htmlType="button"
+        aria-label="上一项"
+        disabled={index === 0}
+        onClick={() => onMove(-1)}
+      >
         <ChevronLeft size={15} aria-hidden />
-      </button>
+      </ControlButton>
       <span aria-live="polite">
         {index + 1} / {total}
       </span>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         aria-label="下一项"
         disabled={index === total - 1}
         onClick={() => onMove(1)}
       >
         <ChevronRight size={15} aria-hidden />
-      </button>
+      </ControlButton>
     </nav>
   );
 }
@@ -144,23 +151,23 @@ function ApprovalPage({
         </p>
       ) : null}
       <footer className="sess-dock-actions">
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-dock-button"
           disabled={busy}
           onClick={() => onDecide('rejected')}
         >
           拒绝
-        </button>
-        <button
-          type="button"
+        </ControlButton>
+        <ControlButton
+          htmlType="button"
           className="sess-dock-button"
           data-variant="primary"
           disabled={busy}
           onClick={() => onDecide('approved')}
         >
           批准
-        </button>
+        </ControlButton>
       </footer>
     </article>
   );
@@ -207,9 +214,9 @@ function QuestionPage({
       {options.length ? (
         <div className="sess-dock-options" role="group" aria-label="可选回答">
           {options.map((option, index) => (
-            <button
+            <ControlButton
               key={option}
-              type="button"
+              htmlType="button"
               className="sess-dock-option"
               disabled={busy}
               aria-pressed={draft === option}
@@ -219,12 +226,12 @@ function QuestionPage({
                 {index + 1}
               </span>
               {option}
-            </button>
+            </ControlButton>
           ))}
         </div>
       ) : null}
       <div className="sess-dock-reply">
-        <input
+        <TextInput
           type="text"
           aria-label={options.length ? '其他回答' : '回答'}
           placeholder={options.length ? '其他，请输入…' : '输入回答'}
@@ -236,15 +243,15 @@ function QuestionPage({
               onRespond();
           }}
         />
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-dock-button"
           data-variant="primary"
           disabled={busy || !canSubmit}
           onClick={onRespond}
         >
           {total > 1 ? '提交全部回答' : '回答'}
-        </button>
+        </ControlButton>
       </div>
       {error ? (
         <p className="sess-dock-error" role="alert">

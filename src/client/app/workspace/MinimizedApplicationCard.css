@@ -14,14 +14,7 @@
   gap: 12px;
   width: 100%;
   min-height: 112px;
-  padding: 14px;
-  border: 0;
-  border-radius: var(--system-control-radius, 8px);
-  background: transparent;
-  color: var(--app-heading);
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 .desktop-minimized-restore > span {
   color: var(--app-muted);
@@ -30,8 +23,4 @@
 .desktop-minimized-restore .desktop-minimized-action {
   color: var(--app-primary);
   margin-top: auto;
-}
-.desktop-minimized-restore:hover,
-.desktop-minimized-restore:focus-visible {
-  background: var(--app-primary-soft);
 }

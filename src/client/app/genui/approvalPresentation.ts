@@ -1,6 +1,11 @@
 /** Pending tool approvals described in the user's terms: what changes, where, and why it asks. */
 import type { SessionItemView } from '../session/types';
-import { hasPendingApproval, officeTargetName, presentCall, record } from '../session/callPresentation';
+import {
+  hasPendingApproval,
+  officeTargetName,
+  presentCall,
+  record
+} from '../session/callPresentation';
 
 export type ApprovalMode = 'always_ask' | 'on_demand' | 'full_access';
 
@@ -148,7 +153,7 @@ export function describeApproval(
     return {
       itemId: item.itemId,
       runId: payload.runId,
-      callId: payload.callId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
       action: '保存研究报告',
       target: textOf(report?.title) || 'HTML 报告',
@@ -190,7 +195,7 @@ export function describeApproval(
     return {
       itemId: item.itemId,
       runId: payload.runId,
-      callId: payload.callId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
       action: '创建定时任务',
       target: textOf(task.name),
@@ -222,7 +227,7 @@ export function describeApproval(
   return {
     itemId: item.itemId,
     runId: payload.runId,
-    callId: payload.callId,
+    callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
     requestDigest: approval.requestDigest,
     action: view.label,
     ...(target ? { target } : {}),

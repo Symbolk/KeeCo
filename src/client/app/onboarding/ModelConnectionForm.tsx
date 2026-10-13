@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -237,8 +239,8 @@ export function ModelSetupWizard({
               )}
               <div className="model-setup-services">
                 {visibleServices.map((service) => (
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     key={service.id}
                     disabled={busy || !canConfigure}
                     className={`model-setup-provider ${serviceId === service.id ? 'is-selected' : ''}`}
@@ -263,7 +265,7 @@ export function ModelSetupWizard({
                     {serviceId === service.id && (
                       <Check className="model-setup-provider-check" size={14} aria-hidden />
                     )}
-                  </button>
+                  </ControlButton>
                 ))}
               </div>
               {services.length > 6 && (
@@ -380,9 +382,9 @@ export function ModelSetupWizard({
                 稍后配置
               </Button>
             )}
-            <Button type="primary" htmlType="submit" loading={busy}>
+            <SaveButton htmlType="submit" loading={busy}>
               {busy ? stage : embedded ? '测试并保存连接' : '测试并开始使用'}
-            </Button>
+            </SaveButton>
           </div>
           {!embedded && (
             <Typography.Paragraph type="secondary" className="model-setup-note">
@@ -400,8 +402,8 @@ export function ModelSetupWizard({
       open
       title={<span className="model-setup-accessible-title">模型配置引导</span>}
       footer={null}
-      width={600}
-      style={{ top: 24 }}
+      overlaySize="standard"
+
       closable={false}
       keyboard={false}
       mask={{ closable: false }}

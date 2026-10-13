@@ -1,4 +1,4 @@
-import { loadSessionCapabilities, saveSessionCapabilities } from './sessionDraft';
+import { seedSessionPreferences } from './sessionDraft';
 /** Desktop uses the same one-shot admission as the Session composer. */
 import { uploadAgentAttachment, getAgentAttachment } from '@keeco/shared/api';
 import {
@@ -63,13 +63,13 @@ export async function submitSessionOneShot(
       ...(options.runtimeMode ? { runtimeMode: options.runtimeMode } : {}),
       ...(options.executionOptions ? { executionOptions: options.executionOptions } : {})
     });
-    if (options.plugins?.length) {
-      const scope = `session:${result.sessionId}` as const;
-      saveSessionCapabilities(options.userId, scope, {
-        ...loadSessionCapabilities(options.userId, scope),
-        plugins: options.plugins
-      });
-    }
+    seedSessionPreferences(options.userId, result.sessionId, {
+      modelId: options.modelId ?? 'auto',
+      plugins: options.plugins ?? [],
+      knowledgeBaseIds: options.knowledgeBaseIds ?? [],
+      executionOptions: options.executionOptions ?? {},
+      runtimeMode: options.runtimeMode ?? null
+    }, []);
     return { ok: true, sessionId: result.sessionId };
   } catch (error) {
     return {

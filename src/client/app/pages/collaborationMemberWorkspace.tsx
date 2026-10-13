@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, Empty, Select, Skeleton } from '@keeco/components/basic';
 import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@keeco/shared/api';
 import { CatalogBrowseControls, CatalogViewControls, NameAvatar } from '@keeco/components/basic';
@@ -244,13 +245,13 @@ export function CollaborationMemberWorkspace({
                 }
               />
               {displays.length === 0 && canInvite ? (
-                <button
+                <ControlButton
                   className="collaboration-member-btn is-soft"
-                  type="button"
+                  htmlType="button"
                   onClick={onInvite}
                 >
                   <Plus size={14} aria-hidden /> 邀请成员
-                </button>
+                </ControlButton>
               ) : null}
             </div>
           </section>
@@ -309,8 +310,8 @@ export function CollaborationMemberWorkspace({
                           }
                         }}
                       >
-                        <button
-                          type="button"
+                        <ControlButton
+                          htmlType="button"
                           className="collaboration-member-more"
                           aria-label={`${member.name} 的更多操作`}
                           onClick={(event) => event.stopPropagation()}
@@ -320,7 +321,7 @@ export function CollaborationMemberWorkspace({
                           ) : (
                             <MoreHorizontal size={16} aria-hidden />
                           )}
-                        </button>
+                        </ControlButton>
                       </Dropdown>
                     }
                   />
@@ -339,22 +340,22 @@ export function CollaborationMemberWorkspace({
             <small>邀请团队成员或添加新的智能体能力</small>
           </div>
           <div className="collaboration-member-invite-actions">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="collaboration-member-btn is-primary"
               disabled={!canInvite}
               onClick={onInvite}
             >
               <UserRoundPlus size={14} aria-hidden /> 邀请成员
-            </button>
-            <button
-              type="button"
+            </ControlButton>
+            <ControlButton
+              htmlType="button"
               className="collaboration-member-btn is-soft"
               disabled={!canInvite}
               onClick={onInviteAgents}
             >
               <Bot size={14} aria-hidden /> 添加智能体
-            </button>
+            </ControlButton>
           </div>
         </footer>
       </div>

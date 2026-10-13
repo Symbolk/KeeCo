@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AlertCircle, Clock3 } from 'lucide-react';
 import type { CollaborationRunView } from '@keeco/shared/api';
 import { CollaborationMessageTime } from './CollaborationMessageTime';
@@ -77,14 +79,14 @@ export function CollaborationEventWaitNotice({
       </div>
       <div className="collaboration-event-wait-actions">
         {canStop ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             disabled={pending}
             aria-busy={pending}
             onClick={() => void onStop(run)}
           >
             {pending ? '正在停止…' : '停止等待'}
-          </button>
+          </ControlButton>
         ) : null}
       </div>
     </div>
@@ -108,11 +110,11 @@ export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView
       <ol>
         {run.eventWaits.map((wait) => (
           <li key={wait.id}>
-            <details data-wait-state={wait.state}>
-              <summary>
+            <Disclosure data-wait-state={wait.state}>
+              <Disclosure.Summary>
                 <span>{wait.label}</span>
                 <time dateTime={wait.startedAt}>{formatTime(wait.startedAt)}</time>
-              </summary>
+              </Disclosure.Summary>
               <p>{wait.detail}</p>
               <dl>
                 <dt>{wait.objectType === 'document_version' ? '文档' : '测试对象'}</dt>
@@ -145,7 +147,7 @@ export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView
                   </>
                 ) : null}
               </dl>
-            </details>
+            </Disclosure>
           </li>
         ))}
       </ol>

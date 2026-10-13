@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import type {
   ProjectFileEntry,
   ProjectFileRead,
@@ -13,6 +15,8 @@ import { Archive, FilePlus, FileText, Folder, GitBranch, History, Pencil } from 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileEntry } from '../workspace/FileEntries';
+import { useProjectOpen } from '../workspace/FileOpenContext';
+import { ProjectFileTree } from '../workspace/ProjectFileTree';
 import { HighlightsList } from './HighlightsList';
 import {
   addProjectMaterial,
@@ -126,6 +130,7 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
       setMaterials(result.materials);
     } catch (cause) {
       setError(message(cause));
+      throw cause;
     } finally {
       working.current = false;
       setBusy(false);
@@ -327,6 +332,7 @@ export function ProjectOverview({
       announceProjectsChanged();
     } catch (error) {
       setError(message(error));
+      if (changes.lifecycle === 'archived') throw error;
     } finally {
       setBusy(false);
     }
@@ -382,18 +388,25 @@ export function ProjectOverview({
                 <Pencil size={14} />
                 编辑
               </TextButton>
-              <TextButton
-                autoInsertSpace={false}
-                className="sess-text-button"
-                disabled={busy}
-                onClick={() =>
-                  void save({ lifecycle: project.lifecycle === 'active' ? 'archived' : 'active' })
-                }
-                type="text"
-              >
-                <Archive size={14} />
-                {project.lifecycle === 'active' ? '归档' : '恢复'}
-              </TextButton>
+              {project.lifecycle === 'active' ? (
+                <ConfirmActionButton
+                  disabled={busy}
+                  icon={<Archive size={14} />}
+                  confirmTitle={`归档“${project.name}”？`}
+                  confirmContent="归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。"
+                  onConfirm={() => save({ lifecycle: 'archived' })}
+                >
+                  归档
+                </ConfirmActionButton>
+              ) : (
+                <TextButton
+                  disabled={busy}
+                  icon={<Archive size={14} />}
+                  onClick={() => void save({ lifecycle: 'active' })}
+                >
+                  恢复
+                </TextButton>
+              )}
             </div>
           </header>
 
@@ -459,10 +472,10 @@ export function ProjectOverview({
           {tab === 'files' ? (
             <>
               <ProjectFiles projectId={project.id} />
-              <details className="sess-project-environment">
-                <summary>代码工作区</summary>
+              <Disclosure className="sess-project-environment">
+                <Disclosure.Summary>代码工作区</Disclosure.Summary>
                 <ProjectWorkspacePanel projectId={project.id} />
-              </details>
+              </Disclosure>
             </>
           ) : null}
           {tab === 'settings' ? (
@@ -571,11 +584,11 @@ export function ProjectOverview({
             <div className="sess-project-form">
               <label>
                 项目名称
-                <input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+                <TextInput maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               <label>
                 项目说明
-                <textarea
+                <MultilineInput
                   rows={7}
                   maxLength={12000}
                   value={description}
@@ -593,6 +606,14 @@ export function ProjectOverview({
 
 /** Phase 3 file browser: one-level listings of the database file workspace, with paginated text reads. */
 export function ProjectFiles({ projectId }: { projectId: string }) {
+  const host = useProjectOpen();
+  return host ? (
+    <ProjectFileTree projectId={projectId} />
+  ) : (
+    <StandaloneProjectFiles projectId={projectId} />
+  );
+}
+function StandaloneProjectFiles({ projectId }: { projectId: string }) {
   const [prefix, setPrefix] = useState('');
   const [entries, setEntries] = useState<ProjectFileEntry[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -807,6 +828,17 @@ export function ProjectHighlights({ projectId }: { projectId: string }) {
 
 /** Recorded branch/dirty/last-command facts plus live diff and history readback. */
 export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
+  const host = useProjectOpen();
+  return host ? (
+    <TextButton type="text" onClick={() => host.openGit(projectId)}>
+      <GitBranch size={14} />
+      源代码管理
+    </TextButton>
+  ) : (
+    <StandaloneProjectWorkspacePanel projectId={projectId} />
+  );
+}
+function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
   const [state, setState] = useState<ProjectWorkspaceStateView | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
   const [dirtyFiles, setDirtyFiles] = useState(0);

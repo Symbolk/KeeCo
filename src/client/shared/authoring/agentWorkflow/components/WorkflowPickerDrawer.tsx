@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { App, Button, Drawer, Empty, Space, Tabs, Typography } from '@keeco/components/basic';
 import { Copy, GitBranch, Pencil, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -134,7 +135,7 @@ export function WorkflowPickerDrawer({
       open={open}
       onClose={onClose}
       title="添加工作流"
-      size="50vw"
+      overlaySize="standard"
       destroyOnHidden
       extra={
         <Button
@@ -195,8 +196,8 @@ export function WorkflowPickerDrawer({
                               : 'agent-workflow-picker-row'
                           }
                         >
-                          <button
-                            type="button"
+                          <ControlButton
+                            htmlType="button"
                             className="agent-workflow-picker-select"
                             disabled={disabled}
                             title={description ? `${title} — ${description}` : title}
@@ -220,7 +221,7 @@ export function WorkflowPickerDrawer({
                               <GitBranch size={14} aria-hidden />
                               {selected ? '已选用' : '选用'}
                             </span>
-                          </button>
+                          </ControlButton>
                           <Button
                             type="text"
                             size="small"
@@ -245,8 +246,8 @@ export function WorkflowPickerDrawer({
                 {WORKFLOW_TEMPLATES.map((template) => (
                   <li key={template.id}>
                     <div className="agent-workflow-picker-row">
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="agent-workflow-picker-select"
                         disabled={disabled || createWorkflow.isPending}
                         onClick={() => void copyTemplate(template.id)}
@@ -261,7 +262,7 @@ export function WorkflowPickerDrawer({
                           <Copy size={14} aria-hidden />
                           {creatingTemplate === template.id ? '创建中…' : '复制并选用'}
                         </span>
-                      </button>
+                      </ControlButton>
                     </div>
                   </li>
                 ))}

@@ -1,3 +1,8 @@
+import Fastify from 'fastify';
+import { registerSessionCreatorRoutes } from '../apps/api/src/session-creators.js';
+import { evaluationFixture } from './evaluation-fixture.js';
+import { creatorModelJob } from '../packages/execution-plane/src/creator-tools.js';
+import type { CreatorServiceOptions } from '@keeco/creator-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -16,7 +21,7 @@ import { agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { publicCreation } from '../apps/api/src/session-creators.js';
 
-function fixture() {
+function fixture(evaluation?: CreatorServiceOptions['evaluation'], normalPass = false) {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
   const registry = new CreatorRegistry();
   registry.register(agentCreatorContribution());
@@ -59,7 +64,7 @@ function fixture() {
     },
     async test(input) {
       await input.authorizeRepair?.();
-      const passed = !fails && input.candidate.snapshot.instruction === 'fixed';
+      const passed = normalPass || (!fails && input.candidate.snapshot.instruction === 'fixed');
       tests.push({
         kind,
         bounded: Boolean(input.automaticRepair),
@@ -107,6 +112,7 @@ function fixture() {
     registry,
     domains,
     authorize: async () => {},
+    ...(evaluation ? { evaluation } : {}),
     optimization: {
       pins: () => Object.fromEntries(optimizers.list().map((entry) => [entry.kind, entry.pin])),
       ensure: async (kind, pin) => {
@@ -125,6 +131,7 @@ function fixture() {
     actor,
     service,
     store,
+    registry,
     propose,
     domains,
     tests,
@@ -363,3 +370,82 @@ describe('Creator automatically invokes registered optimization plugins', () => 
     expect(f.tests).toHaveLength(2);
   });
 });
+
+for (const finalFails of [false, true])
+  it(
+    'Skill benchmark development repairs inside Creator; final failure never proposes: ' +
+      finalFails,
+    async () => {
+      const b = await evaluationFixture({ finalFails });
+      const f = fixture({ service: b.service, call: () => b.request.call }, true);
+      const draft = await f.service.create(
+        f.actor,
+        'skill-creator',
+        { ...f.skill, benchmarkPlanId: b.plan.id },
+        'benchmark'
+      );
+      const execute = b.contribution.executeTrial;
+      b.contribution.executeTrial = async (input) => {
+        const live = await f.service.get(f.actor, draft.id);
+        expect(live.artifacts[0]?.benchmark?.progress).toMatchObject({
+          phase: 'preparing',
+          completed: 0,
+          total: 1
+        });
+        return execute(input);
+      };
+      if (finalFails)
+        await expect(f.service.test(f.actor, draft.id, draft.version)).rejects.toThrow(
+          'creator_benchmark_not_passed'
+        );
+      else expect((await f.service.test(f.actor, draft.id, draft.version)).state).toBe('tested');
+      const result = await f.service.get(f.actor, draft.id);
+      expect(f.propose).toHaveBeenCalledTimes(1);
+      expect(b.seen.map((s) => s.task.purpose)).toEqual([
+        'development',
+        'development',
+        'development',
+        'final',
+        'final'
+      ]);
+      expect(result.artifacts[0]!.benchmark?.development?.score).toBe(1);
+      expect(result.artifacts[0]!.benchmark?.final?.score).toBe(finalFails ? 0 : 1);
+      expect(JSON.stringify(f.propose.mock.calls)).not.toContain('final-secret');
+      expect(JSON.stringify(creatorModelJob(result, true))).not.toContain('final-secret');
+      expect(publicCreation(result).artifacts[0]!.benchmark?.finalScore).toBe(finalFails ? 0 : 1);
+      expect(result.artifacts[0]?.benchmark?.progress).toMatchObject({
+        phase: 'completed',
+        purpose: 'final',
+        completed: 1,
+        passed: !finalFails
+      });
+      const links = publicCreation(result).artifacts[0]!.benchmark!.evidence!;
+      expect(links).toHaveLength(4);
+      const app = Fastify();
+      let actor: typeof f.actor | null = f.actor;
+      registerSessionCreatorRoutes(app, {
+        service: f.service,
+        registry: f.registry,
+        resolveActor: () => actor,
+        authorizeCommands: async () => {},
+        hasOtherInteraction: async () => false
+      });
+      try {
+        const response = await app.inject(links[3]!.url);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers['cache-control']).toBe('no-store');
+        expect(response.json().evidence.trials[0].taskKey).toBe('final-secret');
+        actor = { ...f.actor, userId: newEntityId() };
+        expect((await app.inject(links[3]!.url)).statusCode).toBe(404);
+        actor = f.actor;
+        expect(
+          (await app.inject(links[3]!.url.replace(f.actor.sessionId, newEntityId()))).statusCode
+        ).toBe(404);
+        actor = null;
+        expect((await app.inject(links[3]!.url)).statusCode).toBe(401);
+      } finally {
+        await app.close();
+      }
+      expect(f.domains.skill.publish).not.toHaveBeenCalled();
+    }
+  );

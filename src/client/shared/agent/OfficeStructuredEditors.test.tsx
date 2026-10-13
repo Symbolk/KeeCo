@@ -11,7 +11,7 @@ import {
   type OfficeSelection
 } from '../api/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
-import { wordFontFamily } from './OfficeWordText';
+import { wordFontFamily } from '@keeco/components/advanced/OfficeWordText';
 
 vi.mock('../api/office', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/office')>();
@@ -593,8 +593,9 @@ it('references a bounded Excel selection as one range, including cells outside t
       onRequestAgentEdits={onRequestAgentEdits}
     />
   );
-  const selection = await screen.findByRole('textbox', { name: '选择单元格区域' });
+  const selection = await screen.findByRole('textbox', { name: '跳转到单元格' });
   fireEvent.change(selection, { target: { value: 'A1:B2' } });
+  fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
   expect(onRequestAgentEdits.mock.calls[0]?.[0]).toEqual([
     expect.objectContaining({ sheetId: 's1', range: 'A1:B2', version: 1, digest: 'word-1' })
@@ -605,23 +606,27 @@ it('references a bounded Excel selection as one range, including cells outside t
     )
   ).toBe(true);
   fireEvent.change(selection, { target: { value: 'AA100:AB101' } });
+  fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
   expect(onRequestAgentEdits.mock.calls[1]?.[0]).toEqual([
     expect.objectContaining({ sheetId: 's1', range: 'AA100:AB101', version: 1, digest: 'word-1' })
   ]);
   fireEvent.change(selection, { target: { value: 'A1:E4' } });
+  fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
   expect(onRequestAgentEdits.mock.calls[2]?.[0]).toEqual([
     expect.objectContaining({ sheetId: 's1', range: 'A1:E4', version: 1, digest: 'word-1' })
   ]);
   expect(screen.getByText('将作为一个区域引用')).toBeTruthy();
   fireEvent.change(selection, { target: { value: 'A1:A5001' } });
+  fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
   expect(onRequestAgentEdits.mock.calls[3]?.[0]).toEqual([
     expect.objectContaining({ sheetId: 's1', range: 'A1:A5001', version: 1, digest: 'word-1' })
   ]);
-  expect(screen.getByText('大范围可引用；单次区域编辑最多 5000 格')).toBeTruthy();
+  expect(screen.queryByRole('toolbar', { name: '选区编辑' })).toBeNull();
   fireEvent.change(selection, { target: { value: 'B3' } });
+  fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
   expect(onRequestAgentEdits.mock.calls[4]?.[0]).toEqual([
     expect.objectContaining({ sheetId: 's1', cell: 'B3', version: 1, digest: 'word-1' })
@@ -734,14 +739,12 @@ it('merges paragraph format edits and keeps the same paragraph selected after sa
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: '段落样式' }).hasAttribute('disabled')).toBe(false)
   );
-  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
-  expect(screen.getByRole('button', { name: '删除段落' }).hasAttribute('disabled')).toBe(false);
+  expect(screen.queryByRole('button', { name: '删除段落' })).toBeNull();
 });
 
 it('inserts a native table through the same transaction API', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
-  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
   fireEvent.click(screen.getByText('表格', { exact: true }));
   fireEvent.change(screen.getByRole('spinbutton', { name: '插入表格行数' }), {
     target: { value: 2 }
@@ -881,12 +884,8 @@ it('edits calculated formulas while keeping unmounted cell styling disabled', as
   fireEvent.change(screen.getByRole('textbox', { name: '单元格值或公式' }), {
     target: { value: '=A1*3' }
   });
-  expect((screen.getByRole('button', { name: '单元格加粗' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
-  expect(
-    (screen.getByRole('combobox', { name: '单元格数字格式' }) as HTMLSelectElement).disabled
-  ).toBe(true);
+  expect(screen.queryByRole('button', { name: '单元格加粗' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '单元格数字格式' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -969,15 +968,9 @@ it('does not present cached complex formulas as current or allow unsafe sheet re
   expect(
     ((await screen.findByRole('textbox', { name: '数据 B1' })) as HTMLInputElement).value
   ).toBe('待重算');
-  fireEvent.click(screen.getByText('工作表', { exact: true }));
-  expect(screen.getByRole('button', { name: '新增工作表' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '重命名工作表' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '删除工作表' })).toBeTruthy();
-  fireEvent.change(screen.getByRole('textbox', { name: '工作表名称' }), {
-    target: { value: '新名称' }
-  });
-  expect(screen.getByRole('button', { name: '重命名工作表' }).hasAttribute('disabled')).toBe(true);
-  expect(screen.getByRole('button', { name: '新增工作表' }).hasAttribute('disabled')).toBe(false);
+  expect(screen.getByRole('button', { name: '添加工作表' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '重命名工作表' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '删除工作表' })).toBeNull();
 });
 
 it('maps legacy Office extensions onto native editable formats', () => {
@@ -1117,4 +1110,41 @@ it('stages Word run fonts and paragraph spacing through the existing commands', 
       expect.any(String)
     )
   );
+});
+
+it('restores Word content without automatically committing the recovered draft', async () => {
+  const { EditorDraftScope, editorDraftKey } = await import('./editorDraftStorage');
+  const key = editorDraftKey('word-recovery-test', 'office:word');
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      version: 1,
+      data: {
+        baseline: view,
+        draft: {
+          staged: { 'block:p1': [{ type: 'setTextBody', blockId: 'p1', text: 'recovered Word' }] },
+          values: { 'block:p1': 'recovered Word' }
+        },
+        inFlight: { staged: {}, values: {} },
+        sourceRebasePending: false
+      }
+    })
+  );
+  try {
+    render(
+      <EditorDraftScope.Provider value="word-recovery-test">
+        <OfficeDocumentEditor documentId="word" name="a.docx" onClose={() => {}} />
+      </EditorDraftScope.Provider>
+    );
+    await screen.findByText('已恢复未保存草稿');
+    expect((await screen.findByRole('textbox', { name: '编辑第 1 段' })).textContent).toBe(
+      'recovered Word'
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+    });
+    expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

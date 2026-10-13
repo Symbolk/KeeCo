@@ -245,7 +245,7 @@ describe('S3ArtifactBlobStore', () => {
     expect(fake.objects.get('pfx/staging/st-small.part')?.equals(content)).toBe(true);
 
     const blobKey = await store.commit('st-small', staged.digestHex);
-    expect(blobKey).toBe(blobKeyForDigest(staged.digestHex));
+    expect(blobKey).toBe(blobKeyForDigest(staged.digestHex, 'st-small'));
     expect(fake.objects.has('pfx/staging/st-small.part')).toBe(false);
     expect((await collect(await store.openRead(blobKey))).equals(content)).toBe(true);
     expect(await store.listBlobs()).toEqual([blobKey]);
@@ -287,7 +287,7 @@ describe('S3ArtifactBlobStore', () => {
     expect((await collect(await store.openRead(blobKey))).byteLength).toBe(0);
   });
 
-  it('dedupes commit on identical content: drops staging without a second copy', async () => {
+  it('keeps different publication generations separate for delayed-delete fencing', async () => {
     const content = Buffer.from('dedupe me');
     const first = await store.putStaging('st-dup-1', chunksOf(content));
     const blobKey = await store.commit('st-dup-1', first.digestHex);
@@ -295,8 +295,11 @@ describe('S3ArtifactBlobStore', () => {
 
     const second = await store.putStaging('st-dup-2', chunksOf(content));
     expect(second.digestHex).toBe(first.digestHex);
-    expect(await store.commit('st-dup-2', second.digestHex)).toBe(blobKey);
-    expect(fake.copyCount).toBe(copiesBefore);
+    const secondKey = await store.commit('st-dup-2', second.digestHex);
+    expect(secondKey).not.toBe(blobKey);
+    expect(fake.copyCount).toBe(copiesBefore + 1);
+    await store.deleteBlob(blobKey);
+    expect(await collect(await store.openRead(secondKey))).toEqual(content);
     expect(fake.objects.has('pfx/staging/st-dup-2.part')).toBe(false);
   });
 
@@ -454,9 +457,11 @@ describeLive('S3ArtifactBlobStore live round-trip', () => {
       created.push(blobKey);
       expect((await collect(await store!.openRead(blobKey))).equals(content)).toBe(true);
 
-      // Content-addressed dedupe: a second identical commit reuses the blob.
+      // Service-level dedupe shares live generations; direct commits stay distinct.
       const again = await store!.putStaging('live-small-2', chunksOf(content));
-      expect(await store!.commit('live-small-2', again.digestHex)).toBe(blobKey);
+      const secondKey = await store!.commit('live-small-2', again.digestHex);
+      created.push(secondKey);
+      expect(secondKey).not.toBe(blobKey);
 
       const reader = await store!.openByteRead(blobKey);
       let read = 0;

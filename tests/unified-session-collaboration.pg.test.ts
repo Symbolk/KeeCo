@@ -33,7 +33,7 @@ import {
   CollaborationService,
   CollaborationWorkService,
   type SessionJoinMirror
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import {
   PgSessionAdmission,
   PgSessionStore,

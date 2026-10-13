@@ -1,3 +1,4 @@
+import { evidenceLink, evidenceView } from '@keeco/evaluation';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { newEntityId } from '@keeco/ids';
@@ -10,6 +11,17 @@ import {
 } from '@keeco/creator-runtime';
 import type { SessionCreationView, SessionCreatorCommand } from '@keeco/contracts';
 
+function benchmarkEvidence(entry: CreatorJob['artifacts'][number]) {
+  const b = entry.benchmark;
+  return b
+    ? [
+        { label: '开发评价 · 无 Skill 对照', evidence: b.noSkill },
+        { label: '开发评价 · 候选版本', evidence: b.development },
+        { label: '最终验证 · 无 Skill 对照', evidence: b.noSkillFinal },
+        { label: '最终验证 · 候选版本', evidence: b.final }
+      ].flatMap((r) => (r.evidence ? [{ label: r.label, evidence: r.evidence }] : []))
+    : [];
+}
 export function publicCreation(job: CreatorJob): SessionCreationView {
   return {
     id: job.id,
@@ -81,6 +93,37 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
           : {}),
         dependencies: entry.dependencies,
         ...(entry.testProgress ? { testProgress: entry.testProgress } : {}),
+        ...(entry.benchmark
+          ? {
+              benchmark: {
+                name: entry.benchmark.plan.name,
+                ...(entry.benchmark.progress ? { progress: entry.benchmark.progress } : {}),
+                evidence: benchmarkEvidence(entry).map((r) =>
+                  evidenceLink(
+                    r.evidence,
+                    r.label,
+                    `/api/v1/sessions/${job.sessionId}/creations/${job.id}`
+                  )
+                ),
+                ...(entry.benchmark.noSkillFinal
+                  ? { noSkillScore: entry.benchmark.noSkillFinal.score }
+                  : {}),
+                ...(entry.benchmark.development
+                  ? { developmentScore: entry.benchmark.development.score }
+                  : {}),
+                ...(entry.benchmark.final
+                  ? {
+                      finalScore: entry.benchmark.final.score,
+                      passed: entry.benchmark.final.passed
+                    }
+                  : {}),
+                evidenceIds: [entry.benchmark.development?.id, entry.benchmark.final?.id].filter(
+                  (id): id is string => !!id
+                ),
+                limitations: entry.benchmark.plan.limitations
+              }
+            }
+          : {}),
         tests: entry.examples.map((example, index) => ({
           ...example,
           ...entry.evidence?.results[index]
@@ -183,6 +226,21 @@ export function registerSessionCreatorRoutes(
     run(reply, async () => ({
       creations: (await options.service.list(actorOf(request))).map(publicCreation)
     }))
+  );
+  app.get(`${base}/:jobId/evidence/:evidenceId`, (request, reply) =>
+    run(reply, async () => {
+      reply.header('cache-control', 'no-store');
+      const { jobId, evidenceId } = z
+        .object({ jobId: z.string().uuid(), evidenceId: z.string().uuid() })
+        .parse(request.params);
+      const job = await options.service.get(actorOf(request), jobId);
+      for (const artifact of job.artifacts) {
+        const receipt = benchmarkEvidence(artifact).find((r) => r.evidence.id === evidenceId);
+        if (receipt && artifact.benchmark)
+          return { evidence: evidenceView(artifact.benchmark.plan, receipt.evidence) };
+      }
+      throw new CreatorError('creator_not_found');
+    })
   );
   const decision = z.strictObject({
     confirmationId: z.string().uuid(),

@@ -254,11 +254,12 @@ describe('native gateway composition without shared database writes', () => {
         input: [{ role: 'user', content: 'hello' }]
       }
     });
-    expect(result.statusCode).toBe(503);
+    expect(result.statusCode).toBe(400);
     expect(result.json()).toEqual({
       error: {
-        code: 'model_route_unavailable',
-        message: 'The model gateway could not complete this operation.',
+        code: 'model_protocol_mismatch',
+        message:
+          'This model has no route for the requested API protocol. Use a model with a matching route or configure a supported route; retrying this request will not help.',
         details: {
           reason: 'protocol_mismatch',
           requiredProtocol: 'openai.responses',
@@ -268,6 +269,43 @@ describe('native gateway composition without shared database writes', () => {
     });
     expect(f.captured).toHaveLength(0);
   });
+
+  it('keeps provider unavailability distinct from a protocol mismatch', async () => {
+    const f = await fixture('openai.responses');
+    await f.service.updateProvider(actor, f.model.providerId, { status: 'disabled' });
+    const result = await f.app.inject({
+      method: 'POST',
+      url: '/api/gateway/v1/responses',
+      headers: { authorization: 'Bearer test-key' },
+      payload: { model: 'model', input: 'hello' }
+    });
+    expect(result.statusCode).toBe(503);
+    expect(result.json().error).toEqual({
+      code: 'model_route_unavailable',
+      message: 'This model has no available route to an active provider.'
+    });
+    expect(f.captured).toHaveLength(0);
+  });
+
+  it.each([undefined, 128000])(
+    'preserves the caller output limit (%s) without a gateway default',
+    async (limit) => {
+      const f = await fixture('openai.responses', () => ({ output: [] }));
+      const payload = {
+        model: 'model',
+        input: 'hello',
+        ...(limit ? { max_output_tokens: limit } : {})
+      };
+      const result = await f.app.inject({
+        method: 'POST',
+        url: '/api/gateway/v1/responses',
+        headers: { authorization: 'Bearer test-key' },
+        payload
+      });
+      expect(result.statusCode).toBe(200);
+      expect(f.captured[0]?.body).toEqual({ ...payload, model: 'upstream' });
+    }
+  );
 
   it('validates float/base64 vectors, batching, dimensions, indexes and usage', () => {
     const bytes = Buffer.alloc(8);

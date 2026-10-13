@@ -35,8 +35,8 @@ function restoredPages(applicationId: string): ApplicationPage[] {
 }
 
 /**
- * 原管理范围完整保留：17 个大菜单应用 / 46 页（平台 8、控制台 8、个人 1）。
- * 未接通与无用途分别判断；19 个尚未接通页面保留入口并标记 pending。
+ * 管理与个人应用及页面的权威注册表；数量由 menuApplications/countRegistryPages 派生。
+ * 未接通与无用途分别判断，尚未接通页面保留入口并标记 pending。
  */
 
 const platformApplications: DesktopMenuApplication[] = [

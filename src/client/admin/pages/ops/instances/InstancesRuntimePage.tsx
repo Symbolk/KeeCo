@@ -86,6 +86,7 @@ function OpsActionModal({
       okText="提交"
       cancelText="取消"
       confirmLoading={loading}
+      okButtonProps={{ danger: state?.dangerous }}
       onCancel={onCancel}
       onOk={() => {
         form.validateFields().then((values) => {
@@ -115,7 +116,12 @@ function OpsActionModal({
           <Form.Item
             name="acknowledged"
             valuePropName="checked"
-            rules={[{ required: true, message: '请确认操作影响' }]}
+            rules={[
+              {
+                validator: (_, value) =>
+                  value === true ? Promise.resolve() : Promise.reject(new Error('请确认操作影响'))
+              }
+            ]}
           >
             <Checkbox>我已了解该操作的影响并确认继续</Checkbox>
           </Form.Item>

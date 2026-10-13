@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChevronRight, Cpu, Plug } from 'lucide-react';
 import type { CollaborationRunView } from '@keeco/shared/api';
 import { CollaborationActivityProgress } from './CollaborationActivityProgress';
@@ -24,8 +26,8 @@ export function CollaborationRuntimeProcess({
   const progress = latest.process?.progress;
   const visible = activities.slice(-12);
   return (
-    <details className="collaboration-runtime-process" aria-label="运行与能力">
-      <summary>
+    <Disclosure className="collaboration-runtime-process" aria-label="运行与能力">
+      <Disclosure.Summary>
         <span className="collaboration-runtime-process-heading">
           <Cpu size={15} aria-hidden />
           <strong>运行与能力</strong>
@@ -39,7 +41,7 @@ export function CollaborationRuntimeProcess({
             total={progress?.total}
           />
         ) : null}
-      </summary>
+      </Disclosure.Summary>
       <ol aria-label="运行记录">
         {visible.map((activity) => {
           const presentation = presentCollaborationRunActivity(activity);
@@ -72,12 +74,12 @@ export function CollaborationRuntimeProcess({
       <footer>
         <span>{activities.length > 12 ? '显示最近 12 条运行记录' : '随本轮执行更新'}</span>
         {!history && onOpenPlugins ? (
-          <button type="button" onClick={onOpenPlugins}>
+          <ControlButton htmlType="button" onClick={onOpenPlugins}>
             <Plug size={13} aria-hidden />
             查看本轮插件
-          </button>
+          </ControlButton>
         ) : null}
       </footer>
-    </details>
+    </Disclosure>
   );
 }

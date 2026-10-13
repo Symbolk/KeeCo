@@ -19,8 +19,7 @@
     .agent-approval-card,
     .work-component,
     .message-file-group,
-    .message-file-card,
-    .agent-suggestion-chip
+    .message-file-card
   ) {
   font-size: var(--message-body-size);
 }
@@ -65,9 +64,12 @@
   --color-border: var(--app-border);
   --generation-accent: var(--app-primary);
 }
-.agent-invocation-trace .office-generation > header,
-.agent-invocation-trace .office-generation-pages summary {
+.agent-invocation-trace .office-generation > header {
   padding: 8px 0;
+  flex-wrap: wrap;
+}
+
+.agent-invocation-trace .office-generation-pages summary {
   flex-wrap: wrap;
 }
 .agent-invocation-trace .office-generation small {
@@ -84,32 +86,13 @@
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  padding: 4px 8px;
   margin-inline-start: -8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--app-primary);
-  font: inherit;
-  cursor: pointer;
-}
-.agent-invocation-trace .office-generation-retry:hover {
-  background: color-mix(in srgb, var(--app-primary) 6%, transparent);
 }
 .collaboration-operation-records > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 40px;
-  padding: 4px 0;
-  color: var(--app-text-secondary, var(--app-muted));
-  font-size: var(--message-body-size, 16px);
-  list-style: none;
-  cursor: pointer;
-}
-.collaboration-operation-records > summary::-webkit-details-marker {
-  display: none;
 }
 .collaboration-operation-records > summary > svg {
   flex: none;
@@ -117,17 +100,12 @@
 .collaboration-operation-records[open] > summary > svg {
   transform: rotate(90deg);
 }
-.collaboration-operation-records > summary:focus-visible,
-.agent-invocation-trace .office-generation-retry:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
-}
 
 .agent-chat-page[class] .agent-work-process {
   width: 100%;
   font-size: var(--message-body-size);
 }
-.agent-chat-page[class] .agent-work-process :is(strong, small, p, span, summary) {
+.agent-chat-page[class] .agent-work-process :is(strong, small, p, span) {
   font-size: inherit;
 }
 .collaboration-experience-active[class] .collaboration-wait-trace details {

@@ -3,6 +3,12 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+export {
+  SqliteDatabase,
+  type SqliteStatement,
+  type SqliteResult,
+  type SqliteValue
+} from './sqlite.js';
 import type { DatabaseConfig } from '@keeco/config';
 
 export {
@@ -52,11 +58,7 @@ export async function databaseStatus(
   try {
     const objects = await pool.query<{ metadata: boolean; ledger: boolean; sessions: boolean }>(
       'SELECT to_regclass($1) IS NOT NULL AS metadata, to_regclass($2) IS NOT NULL AS ledger, to_regclass($3) IS NOT NULL AS sessions',
-      [
-        `${schema}.keeco_metadata`,
-        `${schema}.keeco_schema_migrations`,
-        `${schema}.sessions`
-      ]
+      [`${schema}.keeco_metadata`, `${schema}.keeco_schema_migrations`, `${schema}.sessions`]
     );
     if (!objects.rows[0]?.metadata || !objects.rows[0].ledger || !objects.rows[0].sessions)
       return 'migration-required';
@@ -65,7 +67,11 @@ export async function databaseStatus(
       `SELECT name, checksum FROM ${quoteSchema(schema)}.keeco_schema_migrations`
     );
     const actual = new Map(applied.rows.map((row) => [row.name, row.checksum]));
-    if (!expected.length || actual.size !== expected.length || expected.some((row) => actual.get(row.name) !== row.checksum))
+    if (
+      !expected.length ||
+      actual.size !== expected.length ||
+      expected.some((row) => actual.get(row.name) !== row.checksum)
+    )
       return 'migration-required';
     const columns = await pool.query<{ present: number }>(
       `SELECT count(*)::int AS present FROM information_schema.columns
@@ -83,29 +89,51 @@ export async function databaseStatus(
 
 let migrationManifest: Promise<{ name: string; checksum: string }[]> | undefined;
 function releaseMigrations() {
-  return migrationManifest ??= (async () => {
+  return (migrationManifest ??= (async () => {
     const directory = fileURLToPath(new URL('../../../migrations/', import.meta.url));
-    const names = (await readdir(directory)).filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort();
-    return Promise.all(names.map(async (name) => ({ name,
-      checksum: createHash('sha256').update(await readFile(join(directory, name))).digest('hex') })));
-  })();
+    const names = (await readdir(directory))
+      .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
+      .sort();
+    return Promise.all(
+      names.map(async (name) => ({
+        name,
+        checksum: createHash('sha256')
+          .update(await readFile(join(directory, name)))
+          .digest('hex')
+      }))
+    );
+  })());
 }
 
 /** Check before mounting writers, not only when a readiness probe eventually arrives. */
 export async function assertReleaseSchema(config: DatabaseConfig): Promise<void> {
   const pool = createPool(config, () => {});
   try {
-    if (await databaseStatus(pool, config.schema) !== 'ready')
-      throw new Error('Database is incompatible with this release; apply its complete migration manifest before startup');
-  } finally { await pool.end(); }
+    if ((await databaseStatus(pool, config.schema)) !== 'ready')
+      throw new Error(
+        'Database is incompatible with this release; apply its complete migration manifest before startup'
+      );
+  } finally {
+    await pool.end();
+  }
 }
 
 export async function releaseIdentity(): Promise<string> {
   try {
-    const value: unknown = JSON.parse(await readFile(new URL('../../../release-manifest.json', import.meta.url), 'utf8'));
-    if (typeof value === 'object' && value !== null && 'release' in value &&
-        typeof value.release === 'string' && /^[a-zA-Z0-9._:-]{1,160}$/.test(value.release)) return value.release;
-  } catch { /* Source checkouts identify themselves explicitly as development. */ }
+    const value: unknown = JSON.parse(
+      await readFile(new URL('../../../release-manifest.json', import.meta.url), 'utf8')
+    );
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'release' in value &&
+      typeof value.release === 'string' &&
+      /^[a-zA-Z0-9._:-]{1,160}$/.test(value.release)
+    )
+      return value.release;
+  } catch {
+    /* Source checkouts identify themselves explicitly as development. */
+  }
   return 'development';
 }
 
@@ -181,8 +209,13 @@ export async function migrate(
         throw new Error(`Applied migration differs or is missing: ${row.name}`);
     }
     const existing = new Set(applied.rows.map((row) => row.name));
-    const lastApplied = applied.rows.at(-1)?.name;
-    if (throughVersion !== undefined && lastApplied && lastApplied.slice(0, 4) > throughVersion)
+    // Reviewed additive hotfixes may ship before an unrelated pending branch.
+    // Their checksums are still mandatory; they do not advance the sequential
+    // migration frontier. Only use this marker for independent additive DDL.
+    const independent = (name: string) => byName.get(name)?.sql.startsWith('-- keeco-independent-migration\n') === true;
+    const lastApplied = applied.rows.filter(row => !independent(row.name)).at(-1)?.name;
+    const head = applied.rows.at(-1)?.name;
+    if (throughVersion !== undefined && head && head.slice(0, 4) > throughVersion)
       throw new Error('Migration head is newer than the requested throughVersion');
     // The UUID v7 numeric-PK migrations rewrite existing rows. Never let an
     // ordinary migration invocation do that on an established schema before
@@ -215,7 +248,7 @@ export async function migrate(
     const executed: string[] = [];
     for (const migration of selected) {
       if (existing.has(migration.name)) continue;
-      if (lastApplied && migration.name < lastApplied)
+      if (lastApplied && migration.name < lastApplied && !independent(migration.name))
         throw new Error('Cannot insert a historical migration');
       await client.query(migration.sql);
       await client.query('INSERT INTO keeco_schema_migrations(name, checksum) VALUES ($1, $2)', [
@@ -255,3 +288,12 @@ export {
   type SigV4Request,
   type SigV4Signature
 } from './s3-store.js';
+export {
+  PgFairScheduler,
+  SqliteFairScheduler,
+  awaitScheduling,
+  SchedulingCapacityError
+} from './fair-scheduler.js';
+export type { FairScheduler, SchedulingRequest } from './fair-scheduler.js';
+
+export { assertPersistentMountLimits, type PersistentMountLimit } from './persistent-mounts.js';

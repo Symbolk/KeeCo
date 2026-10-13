@@ -17,7 +17,7 @@ import {
   nativeTextExecutor,
   cordisPluginAuthority
 } from '../apps/api/src/cordis-native-text.js';
-import { registerCollaborationPluginRoutes } from '../apps/api/src/collaboration-plugins.js';
+import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
 import { resolveSessionPlugins, resolveSessionPluginComposition, resolveSealedSessionModule } from '../apps/api/src/cordis-session-binding.js';
 import { withSessionExecutions } from '../apps/api/src/cordis-plugin-views.js';
 import { nativeExecutorResolver } from '../apps/api/src/cordis-native-executor.js';

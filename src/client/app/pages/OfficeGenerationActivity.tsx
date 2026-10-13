@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { useOfficePreview } from '@keeco/shared/agent';
 import { invokeOffice } from '@keeco/shared/api/office';
@@ -97,13 +98,13 @@ export function OfficeGenerationActivity({
           {error ? '暂时无法读取文档大纲。' : '正在读取文档大纲…'}
         </p>
         {error ? (
-          <button
+          <ControlButton
             className="office-generation-retry"
-            type="button"
+            htmlType="button"
             onClick={() => setRetry((value) => value + 1)}
           >
             重新读取
-          </button>
+          </ControlButton>
         ) : null}
       </section>
     ) : null;

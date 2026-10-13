@@ -1,4 +1,5 @@
-import { Button, Divider, Select, Tag, Typography } from 'antd';
+import { Divider, Select, Tag, Typography } from 'antd';
+import { Button } from './Controls';
 import {
   BadgeCheck,
   Bot,

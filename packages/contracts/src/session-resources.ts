@@ -81,6 +81,7 @@ export type ArtifactValidationState = z.infer<typeof artifactValidationStateSche
  * table/text degradation, never a blank screen and never arbitrary HTML.
  */
 export const surfaceComponentSchema = z.discriminatedUnion('component', [
+  z.strictObject({ component: z.literal('intent_suggestion'), suggestionId: z.string().min(1).max(200) }),
   z.strictObject({
     component: z.literal('web_search'),
     engine: z.literal('baidu'),

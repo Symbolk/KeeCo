@@ -1,3 +1,5 @@
+import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
+import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
 import { PgSessionStore } from '@keeco/session';
@@ -112,6 +114,7 @@ export function createPersonalOptimizationServices(options: {
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
   skills: SkillService;
   ako?: AkoService;
+  evaluation?: EvaluationPort;
 }) {
   const { pool, skills, registry } = options;
   const sessions = new PgSessionStore(pool);
@@ -196,10 +199,10 @@ export function createPersonalOptimizationServices(options: {
           [session.mainRunId, actor.tenantId]
         )
       : null;
-    const preference = await options.models.getPreference(actor.tenantId, actor.userId, 'personal');
+
     const selected = run?.rows[0]?.binding?.model;
     const identifier =
-      selected?.modelCatalogId ?? selected?.identifier ?? preference?.defaultModelId;
+      selected?.modelCatalogId ?? selected?.identifier ?? await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor);
     if (!identifier) throw new OptimizationError('optimization_model_required');
     const binding = await resolveAuthorizedModelById(
       options.models,
@@ -247,6 +250,7 @@ export function createPersonalOptimizationServices(options: {
     return agent;
   };
   const ports: OptimizationPorts = {
+    ...(options.evaluation ? { evaluation: options.evaluation } : {}),
     authorize,
     async capture(actor, kind, id) {
       await authorize(actor);
@@ -326,6 +330,20 @@ export function createPersonalOptimizationServices(options: {
     },
     async suite(actor, kind, targetId, suiteId) {
       await authorize(actor);
+      const benchmark =
+        kind === 'skill'
+          ? (await options.evaluation?.catalog())?.find((plan) => plan.id === suiteId)
+          : undefined;
+      if (benchmark)
+        return {
+          id: benchmark.id,
+          digest: benchmark.digest,
+          repeats: benchmark.repeats,
+          minGain: 0,
+          development: [],
+          holdout: [],
+          benchmark
+        };
       const suite = await ako.getSuite(actor, suiteId);
       if (
         suite.createdBy !== actor.userId ||
@@ -652,11 +670,21 @@ export function createPersonalOptimizationServices(options: {
         agents: (await agents.listAgents(actor.tenantId))
           .filter((a) => a.createdBy === actor.userId)
           .map((a) => ({ id: a.id, name: a.name })),
-        suites: suiteRows.rows.map(({ body }) => ({
-          id: body.id,
-          name: body.name,
-          skillId: body.skillId
-        })),
+        suites: [
+          ...(options.evaluation
+            ? (await options.evaluation.catalog()).map((p) => ({
+                id: p.id,
+                name: p.name,
+                benchmark: true,
+                limitations: p.limitations
+              }))
+            : []),
+          ...suiteRows.rows.map(({ body }) => ({
+            id: body.id,
+            name: body.name,
+            skillId: body.skillId
+          }))
+        ],
         supported: {
           objective: 'quality',
           dimension: 'instruction',

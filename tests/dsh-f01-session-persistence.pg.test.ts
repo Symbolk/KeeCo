@@ -174,7 +174,7 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
       `TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks,
        agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox,
        agent_session_mappings, agent_call_correlations, agent_run_inputs, agent_import_records,
-       agent_run_terminal_events, agent_working_checkpoints, agent_session_logs, agent_session_events CASCADE`
+       agent_working_checkpoints, agent_session_logs, agent_session_events CASCADE`
     );
   });
 

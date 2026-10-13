@@ -1,6 +1,6 @@
 # 多端本地存储分层：完整节点、轻量节点与移动端
 
-日期：2026-10-01。状态：**存储设计，待 D0 验证与实施；当前没有 SQLite 适配器、轻量 profile 或移动端存储代码。**
+日期：2026-10-01。实施状态更新于 2026-10-13：**已有 SQLite 单所有者 worker、附件元数据、预算、公平调度、运行时会话适配器及 desktop-lite-storage 装配；尚无完整轻量应用或移动端存储实现。** 范围与未完成项见[资源整改续批](../reviews/2026-10-13-resource-remediation-continuation.md)。
 
 本文属于[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)，负责“每类设备把哪些数据存在哪里、用什么格式、如何保证与 PG 节点同样的业务语义”。它修订[Cordis 设备互联方案](2026-09-23-cordis-device-network-design.md) 8.1 节“每台电脑安装隔离 PG 实例”的默认做法：个人电脑默认改为轻量节点，PG 保留给完整节点。网络、配对和产品流程不在本文范围。
 
@@ -224,3 +224,9 @@ SQLite 连接参数：`journal_mode=WAL`、`synchronous=NORMAL`（台账提交�
 | L06  | 旧版本程序打开新 schema             | 拒绝启动并提示升级，库文件不被修改                                         |
 | L07  | 手机独立对话后带回节点              | 默认导入为新 Session；满足条件时追加到原 Session；不重放工具和请求         |
 | L08  | 轻量节点升级为完整节点              | 数据逐项导入且幂等，凭据重新加密，旧目录保留为只读备份                     |
+
+## 2026-10-13 实施增量
+
+已落实 Node SQLite 宿主的 OS 单所有者锁、WAL/FULL、worker 有界队列、迁移校验和及迁移前在线备份。除附件元数据、预算、公平调度外，新增 Harness `SessionPersistence` 的 SQLite 适配器和 `desktop-lite-storage` Cordis 装配；真实 AgentFactory 恢复与 profile 关闭排空已验收。
+
+这不等于 D1/D3 全阶段或 L01 已完成：应用 SessionStore、RunStore/outbox、身份、模型目录、记忆、系统密钥库和移动端仍须逐项适配。不做 PG↔SQLite 行复制，不在缺失端口时退化到内存。准确范围及证据见[资源整改续批](../reviews/2026-10-13-resource-remediation-continuation.md)。

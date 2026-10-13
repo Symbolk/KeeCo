@@ -7,13 +7,6 @@
 
 .marketplace-tag-option {
   min-height: 34px;
-  padding: 0 14px;
-  font-size: 13px;
-}
-
-.marketplace-tag-option:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-primary, #1677ff) 34%, transparent);
-  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

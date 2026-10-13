@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
@@ -85,8 +86,8 @@ export function SessionProjectBreadcrumb({
           onClick: () => setOpen(false)
         }}
       >
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-project-session-trigger"
           aria-label="切换项目会话"
           aria-haspopup="menu"
@@ -94,7 +95,7 @@ export function SessionProjectBreadcrumb({
         >
           <span>{children}</span>
           <ChevronDown size={13} />
-        </button>
+        </ControlButton>
       </Dropdown>
     </nav>
   );

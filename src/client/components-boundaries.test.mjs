@@ -1,5 +1,7 @@
+import controlAudit from '../../scripts/audit/control-overrides.cjs';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -19,18 +21,32 @@ async function walk(dir) {
 }
 test('KeeCo component entry points own UI dependencies and styling', async () => {
   const violations = [];
+  const composerClasses = new Set(
+    [
+      ...(
+        await readFile(path.join(root, 'components/advanced/AgentInputComposer.css'), 'utf8')
+      ).matchAll(/\.(agent-home-[\w-]+)/g)
+    ].map((match) => match[1])
+  );
   for (const tree of ['app', 'admin', 'shared', 'components'])
     for (const file of await walk(path.join(root, tree))) {
       if (!/\.(tsx?|css)$/.test(file) || file.includes('.test.')) continue;
       const source = await readFile(file, 'utf8'),
         rel = path.relative(root, file);
+      if (tree !== 'components' && /window\.(confirm|alert|prompt)\s*\(/.test(source))
+        violations.push(`${rel}: native browser dialog bypasses shared overlays`);
+      if (tree !== 'components' && /navigator\.clipboard|document\.execCommand\s*\(/.test(source))
+        violations.push(`${rel}: clipboard interactions must use the shared copy control/helper`);
       if (source.includes('@tlaic/shared')) violations.push(`${rel}: legacy shared alias`);
       if (file.endsWith('.css')) {
         if (tree === 'components') continue;
         postcss.parse(source).walkRules((rule) => {
           if (
-            /\.ant-|\.agent-(?:composer|input-composer|home-)|\.tm-search-input|\.system-window-controls|\.desktop-(?:application-(?:dock|window)|window-)/.test(
+            /\.ant-|\.semi-|\.cm-|\.gedit-m-prompt-editor|\.agent-(?:composer|input-composer)|\.tm-search-input|\.system-window-controls|\.desktop-(?:application-(?:dock|window)|window-)/.test(
               rule.selector
+            ) ||
+            [...rule.selector.matchAll(/\.(agent-home-[\w-]+)/g)].some((match) =>
+              composerClasses.has(match[1])
             )
           )
             violations.push(`${rel}: component selector ${rule.selector}`);
@@ -39,13 +55,45 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
       }
       const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
       function check(n) {
+        if (ts.isJsxAttribute(n) && n.name.getText(sf) === 'onConfirm') {
+          function inspectConfirmation(child) {
+            if (ts.isVoidExpression(child))
+              violations.push(`${rel}: confirmation must return or await asynchronous work`);
+            ts.forEachChild(child, inspectConfirmation);
+          }
+          inspectConfirmation(n);
+        }
         const spec =
           ts.isImportDeclaration(n) || ts.isExportDeclaration(n)
             ? n.moduleSpecifier?.text
             : undefined;
         if (spec) {
-          if (tree !== 'components' && spec === 'antd')
-            violations.push(`${rel}: import basic instead of antd`);
+          if (
+            tree !== 'components' &&
+            (spec === 'antd' ||
+              spec.startsWith('antd/') ||
+              spec === '@ant-design/pro-components' ||
+              spec.startsWith('@a2ui/lit') ||
+              spec.startsWith('echarts/') ||
+              spec.startsWith('@monaco-editor/react') ||
+              spec.startsWith('@douyinfe/semi-ui'))
+          )
+            violations.push(`${rel}: import shared basic/advanced instead of ${spec}`);
+          if (
+            tree !== 'components' &&
+            spec === '@flowgram.ai/form-materials' &&
+            ts.isImportDeclaration(n)
+          ) {
+            const bindings = n.importClause?.namedBindings;
+            if (bindings && ts.isNamedImports(bindings))
+              for (const item of bindings.elements)
+                if (
+                  ['VariableSelector', 'PromptEditor', 'JsonCodeEditor'].includes(
+                    (item.propertyName ?? item.name).text
+                  )
+                )
+                  violations.push(`${rel}: use shared WorkflowFields for ${item.name.text}`);
+          }
           if (tree === 'components' && spec.startsWith('.')) {
             const target = path.relative(root, path.resolve(path.dirname(file), spec));
             if (/^(app|admin)\//.test(target))
@@ -56,9 +104,132 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
           if (rel.startsWith('components/basic/') && spec.startsWith('@keeco/components/advanced'))
             violations.push(`${rel}: basic depends on advanced`);
         }
+        if (tree !== 'components' && (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n))) {
+          const tag = n.tagName.getText(sf);
+          if (
+            tag === 'ConfigProvider' &&
+            n.attributes.properties.some(
+              (a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'button'
+            )
+          )
+            violations.push(`${rel}: button appearance defaults belong in ComponentsProvider`);
+          if (
+            /^[a-z]/.test(tag) &&
+            n.attributes.properties.some(
+              (a) =>
+                ts.isJsxAttribute(a) &&
+                a.name.getText(sf) === 'role' &&
+                a.initializer &&
+                ts.isStringLiteral(a.initializer) &&
+                ([
+                  'button',
+                  'slider',
+                  'switch',
+                  'checkbox',
+                  'radio',
+                  'tab',
+                  'combobox',
+                  'textbox',
+                  'searchbox',
+                  'menuitem',
+                  'dialog'
+                ].includes(a.initializer.text) ||
+                  (a.initializer.text === 'separator' &&
+                    n.attributes.properties.some(
+                      (attribute) =>
+                        ts.isJsxAttribute(attribute) && attribute.name.getText(sf) === 'tabIndex'
+                    )))
+            )
+          )
+            violations.push(`${rel}: interactive DOM role belongs in a shared control`);
+          if (['button', 'input', 'textarea', 'select', 'details', 'summary'].includes(tag))
+            violations.push(`${rel}: native ${tag} bypasses shared controls`);
+          if (
+            n.attributes.properties.some(
+              (attribute) =>
+                ts.isJsxAttribute(attribute) &&
+                attribute.name.getText(sf) === 'role' &&
+                attribute.initializer &&
+                ts.isStringLiteral(attribute.initializer) &&
+                attribute.initializer.text === 'radio'
+            )
+          )
+            violations.push(`${rel}: use Radio/ChoiceCard instead of a button with role=radio`);
+          if (
+            tag === 'a' &&
+            !n.attributes.properties.some(
+              (a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'href'
+            )
+          )
+            violations.push(`${rel}: action without href must use a shared Button`);
+          if (
+            tag === 'Input' &&
+            n.attributes.properties.some(
+              (a) =>
+                ts.isJsxAttribute(a) &&
+                a.name.getText(sf) === 'placeholder' &&
+                /搜索|筛选/.test(a.getText(sf))
+            )
+          )
+            violations.push(`${rel}: use UnifiedSearchInput for standalone search fields`);
+          if (
+            n.attributes.properties.some(
+              (a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'contentEditable'
+            )
+          )
+            violations.push(`${rel}: editable DOM belongs in a shared editor`);
+          if (tag === 'SaveButton') {
+            for (const attr of n.attributes.properties) {
+              if (
+                ts.isJsxAttribute(attr) &&
+                ['type', 'color', 'variant', 'style', 'styles', 'className'].includes(
+                  attr.name.getText(sf)
+                )
+              )
+                violations.push(`${rel}: SaveButton appearance override ${attr.name.getText(sf)}`);
+            }
+          }
+        }
         ts.forEachChild(n, check);
       }
       check(sf);
     }
   assert.deepEqual(violations, []);
+});
+
+test('host control appearance cannot bypass the component library through aliases', () => {
+  assert.deepEqual(controlAudit.findControlOverrides(root), []);
+});
+
+test('appearance audit follows nested positive selectors without treating exclusions as controls', async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), 'keeco-control-selectors-'));
+  try {
+    await Promise.all(['app', 'admin', 'shared'].map((dir) => mkdir(path.join(fixture, dir))));
+    await writeFile(
+      path.join(fixture, 'app', 'Example.tsx'),
+      `
+      import { Button as Action, Card } from '@keeco/components/basic';
+      export const Example = () => <><Action className="example-save" /><Card className="example-card" /></>;
+    `
+    );
+    await writeFile(
+      path.join(fixture, 'app', 'Example.css'),
+      `
+      .page :is(.example-save, .content):hover { background: purple; }
+      .page :where(:is(.example-save), .other) { color: white; }
+      .example-card { border: 0; }
+      .page [role='tab'] { padding: 6px; }
+      .content:not(.example-save) { background: white; }
+      .example-save span { font-weight: 600; }
+    `
+    );
+    const violations = controlAudit.findControlOverrides(fixture);
+    assert.equal(violations.length, 4);
+    assert.ok(violations.some((message) => message.includes('background: purple')));
+    assert.ok(violations.some((message) => message.includes(':where(:is(')));
+    assert.ok(violations.some((message) => message.includes('.example-card')));
+    assert.ok(violations.some((message) => message.includes("[role='tab']")));
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
 });

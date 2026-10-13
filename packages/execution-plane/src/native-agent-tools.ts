@@ -1,3 +1,6 @@
+import { intentSuggestionSchema } from '@keeco/contracts';
+import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
+import { h2hAllows, type H2hService } from '@keeco/h2h';
 import { type GenuiSurfaces, sessionA2uiToolGuidance } from '@keeco/genui';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
@@ -11,11 +14,10 @@ import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/
 import { genuiRequestSchema, type GenuiService } from '@keeco/genui';
 
 export interface NativeSessionCapabilities {
+  h2h?: H2hService;
+  intentRouter?: IntentRouterService;
   automations?: ReturnType<
     typeof import('./session-automation-tools.js').createSessionAutomationTools
-  >;
-  continuation?: ReturnType<
-    typeof import('./session-continuation-tools.js').createSessionContinuationTools
   >;
   media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
   embeddings?: (
@@ -161,6 +163,18 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       key: `${run.id}:${dispatch.callId}`
     };
   };
+  const publishSuggestion: Tool['run'] = async (input, run, _signal, dispatch) => {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.intentRouter) throw new Error('intent_router_unavailable');
+        const suggestion = await ctx.owners.intentRouter.suggest(actorOf(run), ctx.sessionId, ctx.callId, input, run.input.sessionContext!.sourceInputSeq);
+        const published = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          surfaceId: ctx.callId, sourceCallId: ctx.callId, rendererKey: 'intent.suggestion.v1',
+          components: [{ component: 'intent_suggestion', suggestionId: suggestion.id }]
+        });
+        if (published.outcome === 'refused') throw new Error(published.message);
+        return { suggestionId: suggestion.id, candidates: suggestion.candidates, published: true,
+          note: '建议已展示，尚未创建、跳转或发送。用户点击后才执行；没有匹配项时请澄清。不要另造链接或声称已经开始工作。' };
+      };
   return [
     {
       id: 'session.prompt',
@@ -190,22 +204,22 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }
     },
     {
+      id: 'intent.suggest',
+      sideEffect: 'idempotent',
+      description: INTENT_GUIDANCE,
+      schema: intentSuggestionSchema,
+      run: publishSuggestion
+    },
+    {
       id: 'session.continuation',
-      description:
-        'In the personal companion conversation, find relevant existing conversations by title and prepare a new-conversation link. Use only when the current topic would benefit from continuing a concrete task elsewhere, or the user requests it; not for every chat or greeting. Supply a short title search phrase and a concise self-contained task summary (aim for 150–250 Chinese characters), carrying the confirmed goal, blocker, constraints and next step, not a transcript or full prior answer. Return at most one useful recommendation naturally in your reply using the exact returned href. This only prepares a draft link, never creates a conversation or sends a message. Do not claim work has started. Shared destinations do not carry the summary; tell the user if recommending one.',
+      sideEffect: 'idempotent',
+      description: 'Compatibility entry for existing bindings. Prefer intent.suggest. Search authorized conversations and publish a clickable suggestion; never create or navigate automatically.',
       schema: z.strictObject({
         query: z.string().trim().min(1).max(120),
         summary: z.string().trim().min(1).max(2000)
       }),
-      async run(input, run, _signal, dispatch) {
-        const ctx = context(run, dispatch);
-        if (!ctx.owners.continuation) throw new Error('session_continuation_unavailable');
-        return ctx.owners.continuation({
-          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
-          sessionId: ctx.sessionId,
-          query: input['query'] as string,
-          summary: input['summary'] as string
-        });
+      async run(input, run, signal, dispatch) {
+        return publishSuggestion({ kind: 'open_session', query: input['query'], summary: input['summary'] }, run, signal, dispatch);
       }
     },
     {
@@ -1729,6 +1743,11 @@ export class NativeAgentTools implements ExecutionTarget {
       if (!grant?.ok) throw new Error('session_authorization_revoked');
     }
     const arguments_ = tool.schema.parse(toolUserArguments(input));
+    const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
+    if (h2h && current.input.sessionContext && await h2h.isSession(current.input.sessionContext.sessionId)) {
+      if (!h2hAllows(id)) throw new Error('h2h_task_requires_intent_suggestion');
+      if (id === 'memory.write' && arguments_['scope'] !== 'personal') throw new Error('h2h_personal_memory_only');
+    }
     const controller = new AbortController();
     this.controllers.add(controller);
     const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;

@@ -1,4 +1,4 @@
-import { Button as TextButton } from 'antd';
+import { Button as TextButton } from './Controls';
 import { type LucideIcon } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import './CatalogBrowseControls.css';

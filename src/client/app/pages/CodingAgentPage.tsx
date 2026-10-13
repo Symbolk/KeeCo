@@ -1,3 +1,5 @@
+import { copyTextToClipboard as copyText } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
 import {
   BookOpen,
@@ -361,13 +363,13 @@ function CodingAgentRailButton({
   variant?: 'default' | 'child';
 }) {
   return (
-    <button
+    <ControlButton
       aria-label={title}
       className={`maas-rail-item${variant === 'child' ? ' maas-rail-item-child' : ''}${
         active ? ' maas-rail-item-active' : ''
       }`}
       title={title}
-      type="button"
+      htmlType="button"
       onClick={onClick}
     >
       <span className="maas-rail-icon">
@@ -378,7 +380,7 @@ function CodingAgentRailButton({
         )}
       </span>
       <span className="maas-rail-label">{title}</span>
-    </button>
+    </ControlButton>
   );
 }
 
@@ -940,28 +942,4 @@ body.messages[0].role: user`;
 
 function sanitizeSnippetBrandName(brandName: string) {
   return brandName.trim().replace(/[\r\n\t]+/g, ' ');
-}
-
-async function copyText(text: string) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to textarea copy.
-    }
-  }
-
-  if (typeof document === 'undefined') return false;
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.left = '-9999px';
-  textarea.style.top = '0';
-  document.body.appendChild(textarea);
-  textarea.select();
-  const ok = document.execCommand('copy');
-  document.body.removeChild(textarea);
-  return ok;
 }

@@ -1,6 +1,14 @@
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import {
+  OfficeWordText,
+  wordFontFamily,
+  wordParagraphLabel,
+  wordSelectionFormat,
+  type WordTextRange
+} from '@keeco/components/advanced/OfficeWordText';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
-import { Bold, ChevronDown, Italic, Link2, Plus, Table2, Trash2, Underline } from 'lucide-react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { TextInput } from '@keeco/components/basic/TextFields';
+import { Bold, ChevronDown, Italic, Link2, Plus, Table2, Underline } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -15,18 +23,10 @@ import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
-import { OfficeRibbon } from './OfficeRibbon';
 import { sheetColumnName, sheetPaste, sheetRange, sheetReferenceRange } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
-import {
-  OfficeWordText,
-  wordFontFamily,
-  wordParagraphLabel,
-  wordSelectionFormat,
-  type WordTextRange
-} from './OfficeWordText';
 import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
 import type { OfficeSession } from './useOfficeSession';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
@@ -127,7 +127,6 @@ export function OfficeTextEditor({
       window.removeEventListener('resize', resize);
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
-  const [ribbon, setRibbon] = useState('开始');
   const styles = session.document?.result?.inspect?.styles ?? [];
   const [textRange, setTextRange] = useState<WordTextRange>({ start: 0, count: 0 });
   const [tableRows, setTableRows] = useState(3);
@@ -435,16 +434,17 @@ export function OfficeTextEditor({
   };
   const renderedTables = new Set<string>();
   return (
-    <div className="office-word-editor" ref={wordRoot}>
-      <OfficeRibbon
-        tabs={['开始', '插入', '页面']}
-        value={ribbon}
-        onChange={setRibbon}
-        label="文档功能区"
-      />
-      {onReferenceSelections && selectedReferenceBlocks.length ? (
-        <div className="office-word-reference-toolbar" role="toolbar" aria-label="段落引用">
-          <span>已选 {selectedReferenceBlocks.length} 段</span>
+    <div className="office-word-editor office-content-surface" ref={wordRoot}>
+      {onReferenceSelections &&
+      selectedReferenceBlocks.length > 0 &&
+      selectedReferenceBlocks.length <= 16 &&
+      !session.dirty &&
+      !locked ? (
+        <div
+          className="office-word-reference-toolbar office-context-actions office-hover-actions"
+          role="toolbar"
+          aria-label="段落引用"
+        >
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
@@ -466,294 +466,258 @@ export function OfficeTextEditor({
           </TextButton>
         </div>
       ) : null}
-      <div
-        className="office-edit-toolbar office-ribbon-panel"
-        hidden={ribbon === '页面'}
-        aria-label="文档编辑工具"
-        onMouseDown={(event) => {
-          if ((event.target as HTMLElement).closest('button')) event.preventDefault();
-        }}
-      >
-        <div className="office-edit-toolbar-group" hidden={ribbon !== '开始'}>
-          <AntSelect
-            aria-label="段落样式"
-            disabled={formatLocked}
-            value={String(format.style || selectedBlock?.style || 'Normal')}
-            onChange={(selectedValue) => setFormat({ style: selectedValue })}
-            options={[
-              ...(styles.length
-                ? styles
-                : [
-                    { id: 'Normal', name: '正文' },
-                    { id: 'Title', name: '标题' },
-                    { id: 'Heading1', name: '标题 1' },
-                    { id: 'Heading2', name: '标题 2' },
-                    { id: 'Heading3', name: '标题 3' }
-                  ]
-              ).map((style) => ({
-                value: String(style.id),
-                label: (
-                  <>
-                    {(
-                      {
-                        Normal: '正文',
-                        Title: '标题',
-                        Heading1: '标题 1',
-                        Heading2: '标题 2',
-                        Heading3: '标题 3'
-                      } as Record<string, string>
-                    )[style.id] ?? style.name}
-                  </>
-                )
-              })),
-              ...[
-                selectedBlock?.style &&
-                !styles.some((style) => style.id === selectedBlock.style) &&
-                !['Normal', 'Title', 'Heading1', 'Heading2', 'Heading3'].includes(
-                  selectedBlock.style
-                )
-                  ? { value: String(selectedBlock.style), label: <>{selectedBlock.style}</> }
-                  : null
-              ].filter((option) => option !== null)
-            ]}
-          />
-          <input
-            type="number"
-            aria-label="段落字号"
-            min={1}
-            max={400}
-            step={0.5}
-            disabled={formatLocked}
-            value={Number(format.fontSizePt || 10.5)}
-            onChange={(event) => {
-              const size = Number(event.target.value);
-              if (size >= 1 && size <= 400) setFormat({ fontSizePt: size });
-            }}
-          />
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="段落加粗"
-            aria-pressed={Boolean(format.bold)}
-            disabled={formatLocked}
-            onClick={() => setFormat({ bold: !format.bold })}
-            type="text"
-          >
-            <Bold size={14} />
-          </TextButton>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="段落斜体"
-            aria-pressed={Boolean(format.italic)}
-            disabled={formatLocked}
-            onClick={() => setFormat({ italic: !format.italic })}
-            type="text"
-          >
-            <Italic size={14} />
-          </TextButton>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="段落下划线"
-            aria-pressed={Boolean(format.underline)}
-            disabled={formatLocked}
-            onClick={() => setFormat({ underline: !format.underline })}
-            type="text"
-          >
-            <Underline size={14} />
-          </TextButton>
-          <OfficeColorPicker
-            label="段落文字颜色"
-            value={String(format.textColor || '#263445')}
-            disabled={formatLocked}
-            onChange={(color) => setFormat({ textColor: color || '#263445' })}
-          >
-            <ColorTrigger
-              label="段落文字颜色"
-              value={format.textColor}
-              fallback="#263445"
-              disabled={formatLocked}
-            />
-          </OfficeColorPicker>
-        </div>
-        <details className="office-word-more-format" hidden={ribbon !== '开始'}>
-          <summary aria-label="更多段落格式">
-            更多格式
-            <ChevronDown size={13} aria-hidden />
-          </summary>
+      {selected && !formatLocked ? (
+        <div
+          className="office-edit-toolbar office-context-actions office-word-format-actions office-hover-actions"
+          aria-label="文档编辑工具"
+          onMouseDown={(event) => {
+            if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+          }}
+        >
           <div className="office-edit-toolbar-group">
             <AntSelect
-              aria-label="中文字体"
+              aria-label="段落样式"
               disabled={formatLocked}
-              value={String(format.fontEa || '')}
-              onChange={(selectedValue) => setRun({ fontEa: selectedValue })}
+              value={String(format.style || selectedBlock?.style || 'Normal')}
+              onChange={(selectedValue) => setFormat({ style: selectedValue })}
               options={[
-                { value: '', label: <>中文字体</> },
-                ...[
-                  format.fontEa && !EA_FONTS.includes(format.fontEa)
-                    ? { value: String(format.fontEa), label: <>{format.fontEa}</> }
-                    : null
-                ].filter((option) => option !== null),
-                ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
-              ]}
-            />
-            <AntSelect
-              aria-label="西文字体"
-              disabled={formatLocked}
-              value={String(format.fontLatin || '')}
-              onChange={(selectedValue) => setRun({ fontLatin: selectedValue })}
-              options={[
-                { value: '', label: <>西文字体</> },
-                ...[
-                  format.fontLatin && !LATIN_FONTS.includes(format.fontLatin)
-                    ? { value: String(format.fontLatin), label: <>{format.fontLatin}</> }
-                    : null
-                ].filter((option) => option !== null),
-                ...LATIN_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
-              ]}
-            />
-            <AntSelect
-              aria-label="段落行距"
-              disabled={formatLocked}
-              value={String(format.lineSpacingPercent || 100)}
-              onChange={(selectedValue) => setFormat({ lineSpacingPercent: Number(selectedValue) })}
-              options={[
-                ...LINE_SPACING.map((value) => ({
-                  value: String(value),
-                  label: <>行距 {value} %</>
-                }))
-              ]}
-            />
-            <AntSelect
-              aria-label="首行缩进"
-              disabled={formatLocked}
-              value={String(format.firstLineChars || 0)}
-              onChange={(selectedValue) => setFormat({ firstLineChars: Number(selectedValue) })}
-              options={[
-                { value: String(0), label: <>无首行缩进</> },
-                { value: String(2), label: <>首行缩进 2 字</> }
-              ]}
-            />
-            <AntSelect
-              aria-label="段落对齐"
-              disabled={formatLocked}
-              value={String(format.align || 'left')}
-              onChange={(selectedValue) => setFormat({ align: selectedValue })}
-              options={[
-                { value: 'left', label: <>左对齐</> },
-                { value: 'center', label: <>居中</> },
-                { value: 'right', label: <>右对齐</> },
-                { value: 'justify', label: <>两端对齐</> }
-              ]}
-            />
-          </div>
-        </details>
-        <div className="office-edit-toolbar-group" hidden={ribbon !== '插入'}>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={locked || session.dirty}
-            onClick={() =>
-              void session.run('transact', {
-                commands: [
-                  {
-                    type: 'insertParagraph',
-                    ...(selected ? { afterBlockId: selected } : {}),
-                    text: '新段落'
-                  }
-                ]
-              })
-            }
-            type="text"
-          >
-            <Plus size={14} />
-            段落
-          </TextButton>
-          <ConfirmActionButton
-            htmlType="button"
-            disabled={
-              locked ||
-              session.dirty ||
-              !selected ||
-              blocks.find((item) => item.blockId === selected)?.type !== 'paragraph'
-            }
-            onConfirm={() => {
-              void session.run('transact', {
-                commands: [{ type: 'deleteParagraph', blockId: selected }]
-              });
-            }}
-            type="text"
-          >
-            <Trash2 size={14} />
-            删除段落
-          </ConfirmActionButton>
-          <details className="office-insert-table">
-            <summary>
-              <Table2 size={14} />
-              表格
-            </summary>
-            <div>
-              <label>
-                行
-                <input
-                  type="number"
-                  aria-label="插入表格行数"
-                  min={1}
-                  max={20}
-                  value={tableRows}
-                  onChange={(event) => setTableRows(Number(event.target.value))}
-                />
-              </label>
-              <label>
-                列
-                <input
-                  type="number"
-                  aria-label="插入表格列数"
-                  min={1}
-                  max={10}
-                  value={tableColumns}
-                  onChange={(event) => setTableColumns(Number(event.target.value))}
-                />
-              </label>
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                disabled={
-                  locked ||
-                  session.dirty ||
-                  Boolean(selectedBlock && selectedBlock.type !== 'paragraph') ||
-                  !Number.isInteger(tableRows) ||
-                  tableRows < 1 ||
-                  tableRows > 20 ||
-                  !Number.isInteger(tableColumns) ||
-                  tableColumns < 1 ||
-                  tableColumns > 10
-                }
-                onClick={() =>
-                  void session.run('transact', {
-                    commands: [
-                      {
-                        type: 'insertTable',
-                        rows: tableRows,
-                        columns: tableColumns,
-                        ...(selected ? { afterBlockId: selected } : {})
-                      }
+                ...(styles.length
+                  ? styles
+                  : [
+                      { id: 'Normal', name: '正文' },
+                      { id: 'Title', name: '标题' },
+                      { id: 'Heading1', name: '标题 1' },
+                      { id: 'Heading2', name: '标题 2' },
+                      { id: 'Heading3', name: '标题 3' }
                     ]
-                  })
+                ).map((style) => ({
+                  value: String(style.id),
+                  label: (
+                    <>
+                      {(
+                        {
+                          Normal: '正文',
+                          Title: '标题',
+                          Heading1: '标题 1',
+                          Heading2: '标题 2',
+                          Heading3: '标题 3'
+                        } as Record<string, string>
+                      )[style.id] ?? style.name}
+                    </>
+                  )
+                })),
+                ...[
+                  selectedBlock?.style &&
+                  !styles.some((style) => style.id === selectedBlock.style) &&
+                  !['Normal', 'Title', 'Heading1', 'Heading2', 'Heading3'].includes(
+                    selectedBlock.style
+                  )
+                    ? { value: String(selectedBlock.style), label: <>{selectedBlock.style}</> }
+                    : null
+                ].filter((option) => option !== null)
+              ]}
+            />
+            <TextInput
+              type="number"
+              aria-label="段落字号"
+              min={1}
+              max={400}
+              step={0.5}
+              disabled={formatLocked}
+              value={Number(format.fontSizePt || 10.5)}
+              onChange={(event) => {
+                const size = Number(event.target.value);
+                if (size >= 1 && size <= 400) setFormat({ fontSizePt: size });
+              }}
+            />
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="段落加粗"
+              aria-pressed={Boolean(format.bold)}
+              disabled={formatLocked}
+              onClick={() => setFormat({ bold: !format.bold })}
+              type="text"
+            >
+              <Bold size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="段落斜体"
+              aria-pressed={Boolean(format.italic)}
+              disabled={formatLocked}
+              onClick={() => setFormat({ italic: !format.italic })}
+              type="text"
+            >
+              <Italic size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="段落下划线"
+              aria-pressed={Boolean(format.underline)}
+              disabled={formatLocked}
+              onClick={() => setFormat({ underline: !format.underline })}
+              type="text"
+            >
+              <Underline size={14} />
+            </TextButton>
+            <OfficeColorPicker
+              label="段落文字颜色"
+              value={String(format.textColor || '#263445')}
+              disabled={formatLocked}
+              onChange={(color) => setFormat({ textColor: color || '#263445' })}
+            >
+              <ColorTrigger
+                label="段落文字颜色"
+                value={format.textColor}
+                fallback="#263445"
+                disabled={formatLocked}
+              />
+            </OfficeColorPicker>
+          </div>
+          <Disclosure className="office-word-more-format">
+            <Disclosure.Summary aria-label="更多段落格式">
+              更多格式
+              <ChevronDown size={13} aria-hidden />
+            </Disclosure.Summary>
+            <div className="office-edit-toolbar-group">
+              <AntSelect
+                aria-label="中文字体"
+                disabled={formatLocked}
+                value={String(format.fontEa || '')}
+                onChange={(selectedValue) => setRun({ fontEa: selectedValue })}
+                options={[
+                  { value: '', label: <>中文字体</> },
+                  ...[
+                    format.fontEa && !EA_FONTS.includes(format.fontEa)
+                      ? { value: String(format.fontEa), label: <>{format.fontEa}</> }
+                      : null
+                  ].filter((option) => option !== null),
+                  ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
+                ]}
+              />
+              <AntSelect
+                aria-label="西文字体"
+                disabled={formatLocked}
+                value={String(format.fontLatin || '')}
+                onChange={(selectedValue) => setRun({ fontLatin: selectedValue })}
+                options={[
+                  { value: '', label: <>西文字体</> },
+                  ...[
+                    format.fontLatin && !LATIN_FONTS.includes(format.fontLatin)
+                      ? { value: String(format.fontLatin), label: <>{format.fontLatin}</> }
+                      : null
+                  ].filter((option) => option !== null),
+                  ...LATIN_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
+                ]}
+              />
+              <AntSelect
+                aria-label="段落行距"
+                disabled={formatLocked}
+                value={String(format.lineSpacingPercent || 100)}
+                onChange={(selectedValue) =>
+                  setFormat({ lineSpacingPercent: Number(selectedValue) })
                 }
-                type="text"
-              >
-                插入表格
-              </TextButton>
+                options={[
+                  ...LINE_SPACING.map((value) => ({
+                    value: String(value),
+                    label: <>行距 {value} %</>
+                  }))
+                ]}
+              />
+              <AntSelect
+                aria-label="首行缩进"
+                disabled={formatLocked}
+                value={String(format.firstLineChars || 0)}
+                onChange={(selectedValue) => setFormat({ firstLineChars: Number(selectedValue) })}
+                options={[
+                  { value: String(0), label: <>无首行缩进</> },
+                  { value: String(2), label: <>首行缩进 2 字</> }
+                ]}
+              />
+              <AntSelect
+                aria-label="段落对齐"
+                disabled={formatLocked}
+                value={String(format.align || 'left')}
+                onChange={(selectedValue) => setFormat({ align: selectedValue })}
+                options={[
+                  { value: 'left', label: <>左对齐</> },
+                  { value: 'center', label: <>居中</> },
+                  { value: 'right', label: <>右对齐</> },
+                  { value: 'justify', label: <>两端对齐</> }
+                ]}
+              />
             </div>
-          </details>
+          </Disclosure>
+          <div className="office-edit-toolbar-group">
+            <Disclosure className="office-insert-table">
+              <Disclosure.Summary>
+                <Table2 size={14} />
+                表格
+              </Disclosure.Summary>
+              <div>
+                <label>
+                  行
+                  <TextInput
+                    type="number"
+                    aria-label="插入表格行数"
+                    min={1}
+                    max={20}
+                    value={tableRows}
+                    onChange={(event) => setTableRows(Number(event.target.value))}
+                  />
+                </label>
+                <label>
+                  列
+                  <TextInput
+                    type="number"
+                    aria-label="插入表格列数"
+                    min={1}
+                    max={10}
+                    value={tableColumns}
+                    onChange={(event) => setTableColumns(Number(event.target.value))}
+                  />
+                </label>
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
+                  disabled={
+                    locked ||
+                    session.dirty ||
+                    Boolean(selectedBlock && selectedBlock.type !== 'paragraph') ||
+                    !Number.isInteger(tableRows) ||
+                    tableRows < 1 ||
+                    tableRows > 20 ||
+                    !Number.isInteger(tableColumns) ||
+                    tableColumns < 1 ||
+                    tableColumns > 10
+                  }
+                  onClick={() =>
+                    void session.run('transact', {
+                      commands: [
+                        {
+                          type: 'insertTable',
+                          rows: tableRows,
+                          columns: tableColumns,
+                          ...(selected ? { afterBlockId: selected } : {})
+                        }
+                      ]
+                    })
+                  }
+                  type="text"
+                >
+                  插入表格
+                </TextButton>
+              </div>
+            </Disclosure>
+          </div>
         </div>
-      </div>
+      ) : null}
       <OfficeWordTools
         session={session}
         activeBlock={selected}
-        showLayout={ribbon === '页面'}
         onFocusBlock={(id) => {
           const block = [
             ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
@@ -854,17 +818,16 @@ export function OfficeSheetEditor({
   onReferenceSelections,
   focus
 }: Props) {
-  const [ribbon, setRibbon] = useState('开始');
   const [activeSheet, setActiveSheet] = useState('');
   const [start, setStart] = useState(0);
   const [columnStart, setColumnStart] = useState(0);
   const [activeCell, setActiveCell] = useState('A1');
+  const [hasCellSelection, setHasCellSelection] = useState(false);
   const [selectedRange, setSelectedRange] = useState('A1');
   const gridRoot = useRef<HTMLDivElement>(null);
   const range = sheetReferenceRange(selectedRange);
   const [address, setAddress] = useState('A1');
   const [addressError, setAddressError] = useState('');
-  const [sheetName, setSheetName] = useState('');
   const [pendingSheetName, setPendingSheetName] = useState('');
   const inspect = session.document?.result?.inspect;
   const xlsxCommands = session.capabilities?.formatCapabilities?.find(
@@ -964,6 +927,7 @@ export function OfficeSheetEditor({
   };
   const cells = new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell]));
   const navigate = (row: number, column: number, cell = `${columnName(column)}${row + 1}`) => {
+    setHasCellSelection(true);
     setStart(row);
     setColumnStart(column);
     setActiveCell(cell);
@@ -1056,242 +1020,165 @@ export function OfficeSheetEditor({
     session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
   return (
-    <div className="office-grid-editor" ref={gridRoot}>
-      <OfficeRibbon
-        tabs={['开始', '数据', '公式']}
-        value={ribbon}
-        onChange={setRibbon}
-        label="工作簿功能区"
-      />
-      <div
-        className="office-edit-toolbar office-ribbon-panel"
-        hidden={ribbon !== '开始'}
-        aria-label="工作簿编辑工具"
-      >
-        {styleLocked ? <small>单元格格式暂不可用；单元格内容和公式仍可编辑。</small> : null}
-        <div className="office-edit-toolbar-group">
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="单元格加粗"
-            aria-pressed={Boolean(format.bold)}
-            disabled={cellLocked || styleLocked}
-            onClick={() => setFormat({ bold: !format.bold })}
-            type="text"
-          >
-            <Bold size={14} />
-          </TextButton>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="单元格斜体"
-            aria-pressed={Boolean(format.italic)}
-            disabled={cellLocked || styleLocked}
-            onClick={() => setFormat({ italic: !format.italic })}
-            type="text"
-          >
-            <Italic size={14} />
-          </TextButton>
-          <input
-            type="number"
-            aria-label="单元格字号"
-            min={1}
-            max={409}
-            value={format.fontSizePt || 11}
-            disabled={cellLocked || styleLocked}
-            onChange={(event) => {
-              const size = Number(event.target.value);
-              if (size >= 1 && size <= 409) setFormat({ fontSizePt: size });
-            }}
-          />
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="单元格下划线"
-            aria-pressed={Boolean(format.underline)}
-            disabled={cellLocked || styleLocked}
-            onClick={() => setFormat({ underline: !format.underline })}
-            type="text"
-          >
-            <Underline size={14} />
-          </TextButton>
-        </div>
-        <div className="office-edit-toolbar-group">
-          <AntSelect
-            aria-label="单元格字体"
-            value={String(format.fontName || '')}
-            disabled={cellLocked || styleLocked}
-            onChange={(selectedValue) => setFormat({ fontName: selectedValue })}
-            options={[
-              { value: '', label: <>字体</> },
-              ...[
-                format.fontName && ![...EA_FONTS, ...LATIN_FONTS].includes(format.fontName)
-                  ? { value: String(format.fontName), label: <>{format.fontName}</> }
-                  : null
-              ].filter((option) => option !== null),
-              ...[...EA_FONTS, ...LATIN_FONTS].map((font) => ({
-                value: String(font),
-                label: <>{font}</>
-              }))
-            ]}
-          />
-          <OfficeColorPicker
-            label="单元格文字颜色"
-            value={format.textColor || '#263445'}
-            disabled={cellLocked || styleLocked}
-            onChange={(color) => setFormat({ textColor: color || '#263445' })}
-          >
-            <ColorTrigger
-              label="单元格文字颜色"
-              value={format.textColor}
-              fallback="#263445"
+    <div className="office-grid-editor office-content-surface" ref={gridRoot}>
+      {!styleLocked && !cellLocked ? (
+        <div
+          className="office-edit-toolbar office-context-actions office-hover-actions"
+
+          aria-label="工作簿编辑工具"
+        >
+          <div className="office-edit-toolbar-group">
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="单元格加粗"
+              aria-pressed={Boolean(format.bold)}
               disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ bold: !format.bold })}
+              type="text"
+            >
+              <Bold size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="单元格斜体"
+              aria-pressed={Boolean(format.italic)}
+              disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ italic: !format.italic })}
+              type="text"
+            >
+              <Italic size={14} />
+            </TextButton>
+            <TextInput
+              type="number"
+              aria-label="单元格字号"
+              min={1}
+              max={409}
+              value={format.fontSizePt || 11}
+              disabled={cellLocked || styleLocked}
+              onChange={(event) => {
+                const size = Number(event.target.value);
+                if (size >= 1 && size <= 409) setFormat({ fontSizePt: size });
+              }}
             />
-          </OfficeColorPicker>
-          <OfficeColorPicker
-            label="单元格填充颜色"
-            value={format.fillColor}
-            allowTransparent
-            disabled={cellLocked || styleLocked}
-            onChange={(color) => setFormat({ fillColor: color || 'transparent' })}
-          >
-            <ColorTrigger
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="单元格下划线"
+              aria-pressed={Boolean(format.underline)}
+              disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ underline: !format.underline })}
+              type="text"
+            >
+              <Underline size={14} />
+            </TextButton>
+          </div>
+          <div className="office-edit-toolbar-group">
+            <AntSelect
+              aria-label="单元格字体"
+              value={String(format.fontName || '')}
+              disabled={cellLocked || styleLocked}
+              onChange={(selectedValue) => setFormat({ fontName: selectedValue })}
+              options={[
+                { value: '', label: <>字体</> },
+                ...[
+                  format.fontName && ![...EA_FONTS, ...LATIN_FONTS].includes(format.fontName)
+                    ? { value: String(format.fontName), label: <>{format.fontName}</> }
+                    : null
+                ].filter((option) => option !== null),
+                ...[...EA_FONTS, ...LATIN_FONTS].map((font) => ({
+                  value: String(font),
+                  label: <>{font}</>
+                }))
+              ]}
+            />
+            <OfficeColorPicker
+              label="单元格文字颜色"
+              value={format.textColor || '#263445'}
+              disabled={cellLocked || styleLocked}
+              onChange={(color) => setFormat({ textColor: color || '#263445' })}
+            >
+              <ColorTrigger
+                label="单元格文字颜色"
+                value={format.textColor}
+                fallback="#263445"
+                disabled={cellLocked || styleLocked}
+              />
+            </OfficeColorPicker>
+            <OfficeColorPicker
               label="单元格填充颜色"
               value={format.fillColor}
-              fallback="#ffffff"
+              allowTransparent
               disabled={cellLocked || styleLocked}
-            />
-          </OfficeColorPicker>
-          <AntSelect
-            aria-label="单元格边框"
-            value={String(format.border || '')}
-            disabled={cellLocked || styleLocked}
-            onChange={(selectedValue) => setFormat({ border: selectedValue })}
-            options={[
-              { value: '', label: <>无边框</> },
-              { value: 'thin', label: <>细边框</> }
-            ]}
-          />
-        </div>
-        <div className="office-edit-toolbar-group">
-          <AntSelect
-            aria-label="单元格对齐"
-            value={String(format.align || 'left')}
-            disabled={cellLocked || styleLocked}
-            onChange={(selectedValue) => setFormat({ align: selectedValue })}
-            options={[
-              { value: 'left', label: <>左对齐</> },
-              { value: 'center', label: <>居中</> },
-              { value: 'right', label: <>右对齐</> }
-            ]}
-          />
-          <AntSelect
-            aria-label="单元格数字格式"
-            value={String(numberFormat)}
-            disabled={cellLocked || styleLocked}
-            onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
-            options={[
-              { value: '', label: <>常规</> },
-              { value: '0', label: <>整数</> },
-              { value: '0.00', label: <>两位小数</> },
-              { value: '0%', label: <>百分比</> },
-              { value: '0.00%', label: <>百分比 · 两位小数</> },
-              { value: 'yyyy-mm-dd', label: <>日期</> },
-              ...[
-                !['', '0', '0.00', '0%', '0.00%', 'yyyy-mm-dd'].includes(numberFormat)
-                  ? { value: String(numberFormat), label: <>{numberFormat}</> }
-                  : null
-              ].filter((option) => option !== null)
-            ]}
-          />
-          <details className="office-insert-table">
-            <summary>
-              <Table2 size={14} />
-              工作表
-            </summary>
-            <div>
-              <input
-                aria-label="工作表名称"
-                placeholder="输入新名称"
-                value={sheetName}
-                maxLength={31}
-                onChange={(event) => setSheetName(event.target.value)}
+              onChange={(color) => setFormat({ fillColor: color || 'transparent' })}
+            >
+              <ColorTrigger
+                label="单元格填充颜色"
+                value={format.fillColor}
+                fallback="#ffffff"
+                disabled={cellLocked || styleLocked}
               />
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                disabled={locked || session.dirty || !sheetName.trim()}
-                onClick={() =>
-                  void session
-                    .run('transact', { commands: [{ type: 'addSheet', name: sheetName }] })
-                    .then((saved) => {
-                      if (saved) {
-                        setPendingSheetName(sheetName);
-                        setSheetName('');
-                      }
-                    })
-                }
-                type="text"
-              >
-                新增工作表
-              </TextButton>
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                title={inspect?.sheetStructureReason}
-                disabled={
-                  locked ||
-                  session.dirty ||
-                  !sheetName.trim() ||
-                  inspect?.sheetStructureEditable === false
-                }
-                onClick={() =>
-                  void session
-                    .run('transact', {
-                      commands: [{ type: 'renameSheet', sheetId: sheet.sheetId, name: sheetName }]
-                    })
-                    .then((saved) => {
-                      if (saved) setSheetName('');
-                    })
-                }
-                type="text"
-              >
-                重命名工作表
-              </TextButton>
-              <ConfirmActionButton
-                htmlType="button"
-                title={inspect?.sheetStructureReason}
-                disabled={
-                  locked ||
-                  session.dirty ||
-                  sheets.length <= 1 ||
-                  inspect?.sheetStructureEditable === false
-                }
-                onConfirm={() => {
-                  void session.run('transact', {
-                    commands: [{ type: 'deleteSheet', sheetId: sheet.sheetId }]
-                  });
-                }}
-                type="text"
-              >
-                删除工作表
-              </ConfirmActionButton>
-              {inspect?.sheetStructureReason ? <small>{inspect.sheetStructureReason}</small> : null}
-            </div>
-          </details>
+            </OfficeColorPicker>
+            <AntSelect
+              aria-label="单元格边框"
+              value={String(format.border || '')}
+              disabled={cellLocked || styleLocked}
+              onChange={(selectedValue) => setFormat({ border: selectedValue })}
+              options={[
+                { value: '', label: <>无边框</> },
+                { value: 'thin', label: <>细边框</> }
+              ]}
+            />
+          </div>
+          <div className="office-edit-toolbar-group">
+            <AntSelect
+              aria-label="单元格对齐"
+              value={String(format.align || 'left')}
+              disabled={cellLocked || styleLocked}
+              onChange={(selectedValue) => setFormat({ align: selectedValue })}
+              options={[
+                { value: 'left', label: <>左对齐</> },
+                { value: 'center', label: <>居中</> },
+                { value: 'right', label: <>右对齐</> }
+              ]}
+            />
+            <AntSelect
+              aria-label="单元格数字格式"
+              value={String(numberFormat)}
+              disabled={cellLocked || styleLocked}
+              onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
+              options={[
+                { value: '', label: <>常规</> },
+                { value: '0', label: <>整数</> },
+                { value: '0.00', label: <>两位小数</> },
+                { value: '0%', label: <>百分比</> },
+                { value: '0.00%', label: <>百分比 · 两位小数</> },
+                { value: 'yyyy-mm-dd', label: <>日期</> },
+                ...[
+                  !['', '0', '0.00', '0%', '0.00%', 'yyyy-mm-dd'].includes(numberFormat)
+                    ? { value: String(numberFormat), label: <>{numberFormat}</> }
+                    : null
+                ].filter((option) => option !== null)
+              ]}
+            />
+          </div>
         </div>
-      </div>
+      ) : null}
       <OfficeSheetTools
         session={session}
         sheet={sheetWindow.sheet ?? sheet}
         activeCell={activeCell}
-        ribbon={ribbon}
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
       />
-      {onReferenceSelections ? (
-        <div className="office-sheet-reference-toolbar" role="toolbar" aria-label="单元格引用">
+      {onReferenceSelections && range && hasCellSelection && !session.dirty && !locked ? (
+        <div
+          className="office-sheet-reference-toolbar office-context-actions office-selection-reference office-hover-actions"
+          role="toolbar"
+          aria-label="单元格引用"
+        >
           <span>
             {range
               ? `当前选区 ${range.address} · ${selectedCellCount} 格`
@@ -1310,10 +1197,17 @@ export function OfficeSheetEditor({
           {selectedCellCount > 1 ? <small role="status">将作为一个区域引用</small> : null}
         </div>
       ) : null}
-      <div className="office-formula-bar">
+      <div className="office-formula-bar office-context-actions office-hover-actions">
         <form
           onSubmit={(event) => {
             event.preventDefault();
+            const selectedAddress = sheetReferenceRange(address);
+            if (selectedAddress && address.includes(':')) {
+              setHasCellSelection(true);
+              setSelectedRange(selectedAddress.address);
+              setAddressError('');
+              return;
+            }
             const position = sheetCellPosition(address);
             if (!position) {
               setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
@@ -1326,15 +1220,15 @@ export function OfficeSheetEditor({
             );
           }}
         >
-          <input
+          <TextInput
             aria-label="跳转到单元格"
-            title="输入单元格地址，按回车跳转"
+            title="输入单元格地址或区域，按回车跳转或选择"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
           />
         </form>
         <span aria-hidden>fx</span>
-        <input
+        <TextInput
           aria-label="单元格值或公式"
           value={valueOf(activeCell)}
           disabled={cellLocked}
@@ -1518,6 +1412,7 @@ export function OfficeSheetEditor({
                             textAlign: style.align as CSSProperties['textAlign']
                           }}
                           onFocus={() => {
+                            setHasCellSelection(true);
                             setSelectedRange(cell);
                             setActiveCell(cell);
                             setAddress(cell);
@@ -1663,50 +1558,57 @@ export function OfficeSheetEditor({
           <Plus size={14} />
         </TextButton>
       </div>
-      <div className="office-grid-pages">
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={!start}
-          onClick={() => navigate(Math.max(0, start - 50), columnStart)}
-          type="text"
-        >
-          上一段
-        </TextButton>
+      <div className="office-grid-pages office-context-actions office-hover-actions">
+        {start > 0 ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={!start}
+            onClick={() => navigate(Math.max(0, start - 50), columnStart)}
+            type="text"
+          >
+            上一段
+          </TextButton>
+        ) : null}
         <span>
           {start + 1}–{start + rows} 行
         </span>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={start + 50 >= 1048576}
-          onClick={() => navigate(start + 50, columnStart)}
-          type="text"
-        >
-          下一段
-        </TextButton>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={!columnStart}
-          onClick={() => navigate(start, Math.max(0, columnStart - 20))}
-          type="text"
-        >
-          前一组列
-        </TextButton>
+        {start + 50 < 1048576 ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={start + 50 >= 1048576}
+            onClick={() => navigate(start + 50, columnStart)}
+            type="text"
+          >
+            下一段
+          </TextButton>
+        ) : null}
+        {columnStart > 0 ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={!columnStart}
+            onClick={() => navigate(start, Math.max(0, columnStart - 20))}
+            type="text"
+          >
+            前一组列
+          </TextButton>
+        ) : null}
         <span>
           {columnName(columnStart)}–{columnName(columnStart + columns - 1)} 列
         </span>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={columnStart + 20 >= 16384}
-          onClick={() => navigate(start, columnStart + 20)}
-          type="text"
-        >
-          后一组列
-        </TextButton>
-        <small>输入单元格地址可跳转；仅按需加载，完整文件保留。</small>
+        {columnStart + 20 < 16384 ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={columnStart + 20 >= 16384}
+            onClick={() => navigate(start, columnStart + 20)}
+            type="text"
+          >
+            后一组列
+          </TextButton>
+        ) : null}
       </div>
     </div>
   );

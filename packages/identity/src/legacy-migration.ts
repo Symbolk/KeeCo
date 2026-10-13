@@ -113,6 +113,14 @@ export async function migrateLegacyIdentity(
   const source = quoteIdent(options.sourceSchema ?? 'public');
   const tenantId = options.tenantId;
   const apply = options.apply ?? false;
+  if (
+    apply &&
+    (await pool.query("SELECT to_regprocedure('preserve_account_identity()') AS guard")).rows[0]
+      ?.guard
+  )
+    throw new Error(
+      'Legacy account import is frozen after the unified-account upgrade; an audited P5 migration is required'
+    );
 
   const users = (
     await pool.query<LegacyUser>(
@@ -528,7 +536,8 @@ export async function restoreLegacyPasswordHashes(
       // be downgraded back to the legacy construction.
       const currentHash = current.rows[0]?.password_hash ?? '';
       const placeholderDigest = /; placeholder-sha256:([a-f0-9]{64})$/.exec(row.reason)?.[1];
-      const unchangedPlaceholder = placeholderDigest !== undefined &&
+      const unchangedPlaceholder =
+        placeholderDigest !== undefined &&
         createHash('sha256').update(currentHash).digest('hex') === placeholderDigest;
       if (isPbkdf2Record(currentHash) && !unchangedPlaceholder) {
         report.alreadyUpgraded += 1;

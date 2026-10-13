@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Modal, Select, Tag, Typography } from '@keeco/components/basic';
 import { BookOpen } from 'lucide-react';
 import { useId } from 'react';
@@ -61,9 +62,13 @@ export function KnowledgeSourcePicker({
                 onChange(value.filter((id) => id !== baseId));
               }}
             >
-              <button type="button" disabled={disabled} onClick={() => onOpenChange(true)}>
+              <ControlButton
+                htmlType="button"
+                disabled={disabled}
+                onClick={() => onOpenChange(true)}
+              >
                 {bases.find((base) => base.id === baseId)?.name ?? baseId}
-              </button>
+              </ControlButton>
             </Tag>
           ))}
         </div>
@@ -75,7 +80,7 @@ export function KnowledgeSourcePicker({
         onOk={() => onOpenChange(false)}
         okText="完成"
         cancelButtonProps={{ style: { display: 'none' } }}
-        width={520}
+        overlaySize="compact"
       >
         <div className="knowledge-source-picker">
           <Typography.Paragraph type="secondary">

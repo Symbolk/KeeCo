@@ -58,7 +58,10 @@ function authUserResponse() {
   };
 }
 
-beforeEach(() => setClientApp('app'));
+beforeEach(() => {
+  setClientApp('app');
+  vi.spyOn(authApi, 'getAuthMode').mockResolvedValue({ mode: 'managed' });
+});
 
 afterEach(() => {
   cleanup();
@@ -70,6 +73,40 @@ afterEach(() => {
 });
 
 describe('AuthProvider', () => {
+  it('bootstraps default only for the server-declared local deployment mode', async () => {
+    vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-default' });
+    const bootstrap = vi
+      .spyOn(authApi, 'localDefault')
+      .mockResolvedValue({ accountId: '019f5aa0-1234-7000-8000-123456789abc' });
+    vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() =>
+      expect(screen.queryByText('authenticated:admin@example.com')).not.toBeNull()
+    );
+    expect(bootstrap).toHaveBeenCalledOnce();
+  });
+
+  it('does not fall back to default when managed authentication is unavailable', async () => {
+    const bootstrap = vi.spyOn(authApi, 'localDefault');
+    vi.spyOn(authApi, 'meCenter').mockRejectedValue(new Error('Authentication unavailable'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.queryByText('unauthenticated:none')).not.toBeNull());
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
   it('becomes unauthenticated when an authenticated API request expires the session', async () => {
     markSessionPresent();
     vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());

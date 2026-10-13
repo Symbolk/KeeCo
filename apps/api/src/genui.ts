@@ -16,10 +16,7 @@ interface RouteFailure {
   message: string;
 }
 
-export function registerGenuiRoutes(
-  app: FastifyInstance,
-  options: GenuiRouteOptions
-): void {
+export function registerGenuiRoutes(app: FastifyInstance, options: GenuiRouteOptions): void {
   const { genui: surfaces, workspaceId, resolveActor } = options;
 
   const actorOf = (request: FastifyRequest): SessionActorRef | null => {
@@ -31,7 +28,9 @@ export function registerGenuiRoutes(
       authorityCeiling: {
         tenantId: principal.tenantId,
         workspaceId,
-        ...(request.sessionPrincipal?.accountAuthentication ? { accountAuthentication: request.sessionPrincipal.accountAuthentication } : {})
+        ...(request.sessionPrincipal?.accountAuthentication
+          ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+          : {})
       }
     };
   };
@@ -72,14 +71,38 @@ export function registerGenuiRoutes(
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
     const parsed = genuiRequestSchema.safeParse(request.body);
-    if (!parsed.success) return sendError(request, reply, { status: 400, code: 'invalid_request', message: '交互界面参数不合法。' });
+    if (!parsed.success)
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '交互界面参数不合法。'
+      });
     const { sessionId } = request.params as { sessionId: string };
     try {
-      const result = await surfaces.publish({ tenantId: tenantOf(actor) }, actor, sessionId, surfaces.prepare(parsed.data));
-      if (result.outcome === 'refused') return sendError(request, reply, { status: result.code === 'permission_denied' ? 403 : result.code === 'session_not_found' ? 404 : 400, code: result.code, message: result.message });
+      const result = await surfaces.publish(
+        { tenantId: tenantOf(actor) },
+        actor,
+        sessionId,
+        surfaces.prepare(parsed.data)
+      );
+      if (result.outcome === 'refused')
+        return sendError(request, reply, {
+          status:
+            result.code === 'permission_denied'
+              ? 403
+              : result.code === 'session_not_found'
+                ? 404
+                : 400,
+          code: result.code,
+          message: result.message
+        });
       return reply.code(201).send({ surface: result.surface });
     } catch {
-      return sendError(request, reply, { status: 400, code: 'genui_invalid_protocol', message: '协议不可用或参数不符合协议。' });
+      return sendError(request, reply, {
+        status: 400,
+        code: 'genui_invalid_protocol',
+        message: '协议不可用或参数不符合协议。'
+      });
     }
   });
   // ---- Surfaces (GenUI) ---------------------------------------------------------------
@@ -145,54 +168,63 @@ export function registerGenuiRoutes(
     return reply.code(201).send({ surface: result.surface });
   });
 
-  for (const url of ['/api/v1/genui/surfaces/:surfaceId', '/api/v1/surfaces/:surfaceId']) app.get(url, async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { surfaceId } = request.params as { surfaceId: string };
-    const surface = await surfaces.get({ tenantId: tenantOf(actor) }, actor, surfaceId);
-    // Unknown AND forbidden answer identically: no existence oracle.
-    if (!surface) {
-      return sendError(request, reply, {
-        status: 404,
-        code: 'surface_not_found',
-        message: '界面不存在。'
-      });
-    }
-    return reply.send({ surface });
-  });
+  for (const url of ['/api/v1/genui/surfaces/:surfaceId', '/api/v1/surfaces/:surfaceId'])
+    app.get(url, async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { surfaceId } = request.params as { surfaceId: string };
+      const surface = await surfaces.get({ tenantId: tenantOf(actor) }, actor, surfaceId);
+      // Unknown AND forbidden answer identically: no existence oracle.
+      if (!surface) {
+        return sendError(request, reply, {
+          status: 404,
+          code: 'surface_not_found',
+          message: '界面不存在。'
+        });
+      }
+      return reply.send({ surface });
+    });
 
-  for (const url of ['/api/v1/genui/surfaces/:surfaceId/actions', '/api/v1/surfaces/:surfaceId/actions']) app.post(url, async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { surfaceId } = request.params as { surfaceId: string };
-    const parsed = surfaceActionRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '动作请求不合法。'
-      });
-    }
-    const result = await surfaces.act({ tenantId: tenantOf(actor) }, actor, surfaceId, parsed.data);
-    if (result.outcome === 'rejected') {
-      return sendError(request, reply, {
-        status: 403,
-        code: 'action_rejected',
-        message: '该动作未被准入或令牌已失效。'
-      });
-    }
-    if (result.outcome === 'conflict') {
-      // 409 保留: the draft stays client-side; the fresh revision travels back.
-      return reply.code(409).send({
-        error: {
-          code: 'data_revision_conflict',
-          message: '界面数据已更新，请基于最新版本重试。',
-          requestId: request.id
-        },
-        dataRevision: result.dataRevision
-      });
-    }
-    return reply.send({ result });
-  });
-
+  for (const url of [
+    '/api/v1/genui/surfaces/:surfaceId/actions',
+    '/api/v1/surfaces/:surfaceId/actions'
+  ])
+    app.post(url, async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { surfaceId } = request.params as { surfaceId: string };
+      const parsed = surfaceActionRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '动作请求不合法。'
+        });
+      }
+      const result = await surfaces.act(
+        { tenantId: tenantOf(actor) },
+        actor,
+        surfaceId,
+        parsed.data
+      );
+      if (result.outcome === 'rejected') {
+        return sendError(request, reply, {
+          status: 403,
+          code: 'action_rejected',
+          message: '该动作未被准入或令牌已失效。'
+        });
+      }
+      if (result.outcome === 'conflict') {
+        // 409 保留: the draft stays client-side; the fresh revision travels back.
+        return reply.code(409).send({
+          error: {
+            code: 'data_revision_conflict',
+            message: '界面数据已更新，请基于最新版本重试。',
+            requestId: request.id
+          },
+          dataRevision: result.dataRevision
+        });
+      }
+      return reply.send({ result });
+    });
 }

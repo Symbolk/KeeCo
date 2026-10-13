@@ -1,7 +1,6 @@
 import { FolderOpenOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import {
-  ModalForm,
   ProDescriptions,
   ProFormDependency,
   ProFormDigit,
@@ -9,7 +8,7 @@ import {
   ProFormText,
   ProFormTreeSelect,
   QueryFilter
-} from '@ant-design/pro-components';
+} from '@keeco/components/advanced/ProControls';
 import {
   type MemberGovernanceItem,
   type TeamGovernanceNode,
@@ -35,12 +34,23 @@ import {
   useUpsertQuotaPolicy
 } from '@keeco/shared/hooks';
 import {
+  Alert,
+  App,
+  Button,
   CopyableText,
+  Descriptions,
+  Drawer,
+  Empty,
+  Popover,
   RoleTag,
+  Segmented,
+  Space,
   StatusTag,
   TableActionGroup,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth,
+  Tag,
+  Tooltip,
+  Tree,
+  Typography,
   type TableActionItem
 } from '@keeco/components/basic';
 import {
@@ -50,22 +60,7 @@ import {
   formatBillingPeriodRange
 } from '@keeco/components/advanced';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import {
-  Alert,
-  App,
-  Button,
-  Descriptions,
-  Drawer,
-  Empty,
-  Popover,
-  Segmented,
-  Space,
-  Tag,
-  Tooltip,
-  Tree,
-  Typography
-} from '@keeco/components/basic';
-import type { DataNode } from 'antd/es/tree';
+import type { DataNode } from '@keeco/components/basic/types';
 import {
   ArrowRightLeft,
   BarChart3,
@@ -89,6 +84,7 @@ import { OrgSyncDrawer } from './teams/OrgSyncDrawer';
 import { TeamModelsPanel } from './teams/TeamModelsPanel';
 import { TeamUsagePanel } from './teams/TeamUsagePanel';
 import './TeamsPage.css';
+import { ModalForm } from '@keeco/components/advanced/OverlayForms';
 
 const UNASSIGNED_KEY = '__unassigned__';
 
@@ -149,10 +145,7 @@ interface MemberQuotaForm {
 
 export default function TeamsPage() {
   const { message } = App.useApp();
-  const teamDetailDrawerWidth = useResponsiveDrawerWidth('74vw');
-  const memberUsageDrawerWidth = useResponsiveDrawerWidth('68vw');
-  const compactModalWidth = useResponsiveModalWidth('40vw');
-  const editorModalWidth = useResponsiveModalWidth('52vw');
+
   const queryFormRef = useRef<ProFormInstance<MemberQueryForm> | undefined>(undefined);
   const teamsQuery = useTeams();
   const membersQuery = useMembersGovernance();
@@ -895,7 +888,7 @@ export default function TeamsPage() {
       <Drawer
         className="tenant-team-detail-drawer"
         rootClassName="tenant-team-detail-drawer-root"
-        size={teamDetailDrawerWidth}
+        overlaySize="wide"
         title={
           drawerTeam ? (
             <Space className="tenant-team-detail-drawer-title" size={8} wrap>
@@ -958,7 +951,7 @@ export default function TeamsPage() {
       <Drawer
         className="tenant-member-usage-drawer"
         rootClassName="tenant-team-detail-drawer-root"
-        size={memberUsageDrawerWidth}
+        overlaySize="wide"
         title={
           usageMember ? (
             <Space className="tenant-team-detail-drawer-title" size={8} wrap>
@@ -998,7 +991,8 @@ export default function TeamsPage() {
           renamingTeam ? `修改团队名称：${formatTeamPath(teams, renamingTeam)}` : '修改团队名称'
         }
         open={renameOpen}
-        modalProps={{ destroyOnClose: true, width: compactModalWidth }}
+        overlaySize="compact"
+        modalProps={{ destroyOnHidden: true }}
         initialValues={{ name: renamingTeam?.name ?? '' }}
         loading={updateTeam.isPending}
         submitTimeout={5000}
@@ -1050,10 +1044,8 @@ export default function TeamsPage() {
             ? `quota-${editingTeam.id}-${editingQuotaScope}`
             : `create-${creatingParentTeam?.id ?? 'root'}`
         }
-        modalProps={{
-          destroyOnClose: true,
-          width: editingTeam ? compactModalWidth : editorModalWidth
-        }}
+        overlaySize={editingTeam ? 'compact' : 'standard'}
+        modalProps={{ destroyOnHidden: true }}
         initialValues={teamFormValues(editingTeam, creatingParentTeam)}
         loading={createTeam.isPending || updateTeam.isPending}
         submitTimeout={5000}
@@ -1105,7 +1097,7 @@ export default function TeamsPage() {
                 fieldProps={{
                   precision: 0,
                   step: 10000,
-                  addonAfter: 'Tokens',
+                  suffix: 'Tokens',
                   style: { width: '100%' }
                 }}
               />
@@ -1117,7 +1109,7 @@ export default function TeamsPage() {
                 fieldProps={{
                   precision: 2,
                   step: 100,
-                  addonAfter: '元',
+                  suffix: '元',
                   style: { width: '100%' }
                 }}
               />
@@ -1133,7 +1125,7 @@ export default function TeamsPage() {
                 fieldProps={{
                   precision: 0,
                   step: 10000,
-                  addonAfter: 'Tokens',
+                  suffix: 'Tokens',
                   style: { width: '100%' }
                 }}
               />
@@ -1145,7 +1137,7 @@ export default function TeamsPage() {
                 fieldProps={{
                   precision: 2,
                   step: 10,
-                  addonAfter: '元',
+                  suffix: '元',
                   style: { width: '100%' }
                 }}
               />
@@ -1174,7 +1166,8 @@ export default function TeamsPage() {
         title={transferringMember ? `设置主部门：${transferringMember.displayName}` : '设置主部门'}
         open={Boolean(transferringMember)}
         key={transferringMember ? `transfer-${transferringMember.id}` : 'transfer'}
-        modalProps={{ destroyOnClose: true, width: compactModalWidth }}
+        overlaySize="compact"
+        modalProps={{ destroyOnHidden: true }}
         initialValues={
           transferringMember
             ? {
@@ -1249,7 +1242,7 @@ export default function TeamsPage() {
                   fieldProps={{
                     precision: 0,
                     step: 10000,
-                    addonAfter: 'Tokens',
+                    suffix: 'Tokens',
                     style: { width: '100%' }
                   }}
                 />
@@ -1262,7 +1255,7 @@ export default function TeamsPage() {
                   fieldProps={{
                     precision: 2,
                     step: 10,
-                    addonAfter: '元',
+                    suffix: '元',
                     style: { width: '100%' }
                   }}
                 />
@@ -1279,7 +1272,8 @@ export default function TeamsPage() {
         }
         open={Boolean(editingQuotaMember)}
         key={editingQuotaMember ? `member-quota-${editingQuotaMember.id}` : 'member-quota'}
-        modalProps={{ destroyOnClose: true, width: compactModalWidth }}
+        overlaySize="compact"
+        modalProps={{ destroyOnHidden: true }}
         initialValues={
           editingQuotaMember
             ? {
@@ -1324,7 +1318,7 @@ export default function TeamsPage() {
             fieldProps={{
               precision: 0,
               step: 10000,
-              addonAfter: 'Tokens',
+              suffix: 'Tokens',
               style: { width: '100%' }
             }}
           />
@@ -1337,7 +1331,7 @@ export default function TeamsPage() {
             fieldProps={{
               precision: 2,
               step: 10,
-              addonAfter: '元',
+              suffix: '元',
               style: { width: '100%' }
             }}
           />

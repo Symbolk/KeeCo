@@ -231,6 +231,7 @@ export type SessionStreamEnvelope =
 // ---- Surfaces (GenUI, contracts sessionSurfaceSchema) ------------------------------
 
 export type SurfaceComponent =
+  | { component: 'intent_suggestion'; suggestionId: string }
   | { component: 'web_search'; engine: 'baidu'; query: string }
   | { component: 'a2ui'; jsonl: string }
   | { component: 'text'; text: string }

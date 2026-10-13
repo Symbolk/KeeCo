@@ -70,8 +70,6 @@
   border-radius: 10px;
 }
 .collaboration-wait-trace summary {
-  cursor: pointer;
-  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .collaboration-wait-trace summary time {

@@ -894,12 +894,6 @@ html.theme-dark .desktop-workspace-switchbar {
 .desktop-workspace .os-desktop-compose-dock .os-home-composer {
   margin: 0;
 }
-.desktop-workspace .os-desktop-compose-dock .agent-home-composer {
-  border: 1px solid #ffffffb0;
-  border-radius: 16px;
-  background: #ffffffed;
-  box-shadow: 0 8px 28px #23395818;
-}
 .desktop-workspace
   .os-desktop:is(.os-web, .os-macos, .os-windows)
   .os-desktop-grid

@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/pages/CodingAgentPage.css';
 
 .coding-agent-page {
   --coding-agent-soft-bg: var(--app-surface-soft);
@@ -92,29 +91,10 @@
   align-items: center;
   gap: 10px;
   min-height: 36px;
-  padding: 8px 10px;
-  color: var(--app-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 400;
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--app-control-radius);
   transition:
     background-color 0.2s ease,
     color 0.2s ease;
-}
-
-.maas-rail-item:hover,
-.maas-rail-item-active {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-}
-
-.maas-rail-item-active {
-  box-shadow: inset 3px 0 0 var(--app-primary);
 }
 
 .maas-rail-icon {
@@ -273,19 +253,6 @@
 .coding-agent-page .maas-action-button,
 .coding-agent-page .maas-api-copy-button {
   min-height: 34px;
-  padding-inline: 12px;
-  border-radius: var(--app-control-radius);
-  font-weight: 600;
-}
-
-.coding-agent-page .maas-action-primary {
-  font-weight: 600;
-}
-
-.coding-agent-page .maas-action-primary:not(:disabled) {
-  color: #fff !important;
-  background: var(--app-primary) !important;
-  border-color: transparent !important;
 }
 
 .coding-agent-key-secret code,

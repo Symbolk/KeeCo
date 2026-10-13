@@ -1,0 +1,111 @@
+import type { SessionTab } from './useWorkspaceTabs';
+
+export type WorkspaceLayout = {
+  tabs: SessionTab[];
+  active: string | null;
+  full: boolean;
+  ratio?: number;
+};
+export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
+const text = (value: unknown, max = 2048): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= max;
+const object = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** Persist resource descriptors only. Never serialize draft text, HTML or signed download URLs. */
+function descriptor(value: unknown): SessionTab | undefined {
+  if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
+  const { key, title, kind } = value;
+  if (
+    ['artifacts', 'changes', 'highlights', 'goals', 'participants', 'fork', 'start'].includes(
+      String(kind)
+    )
+  )
+    return { key, title, kind } as SessionTab;
+  if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
+    return { key, title, kind, projectId: value.projectId, path: value.path };
+  if (kind === 'git' && text(value.projectId))
+    return { key, title, kind, projectId: value.projectId };
+  if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
+    return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
+  if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {
+    const { documentId, attachmentId, name } = value.file;
+    if (text(documentId)) return { key, title, kind, file: { name, documentId } };
+    if (text(attachmentId)) return { key, title, kind, file: { name, attachmentId } };
+  }
+  if (kind === 'file' && object(value.entry)) {
+    const entry = value.entry;
+    if (
+      text(entry.id) &&
+      text(entry.name, 1024) &&
+      ['document', 'attachment'].includes(String(entry.kind)) &&
+      text(entry.mediaType, 256)
+    )
+      return {
+        key,
+        title,
+        kind,
+        entry: {
+          id: entry.id,
+          name: entry.name,
+          kind: entry.kind as 'document' | 'attachment',
+          mediaType: entry.mediaType,
+          sizeBytes:
+            typeof entry.sizeBytes === 'number' && Number.isFinite(entry.sizeBytes)
+              ? entry.sizeBytes
+              : 0,
+          version:
+            typeof entry.version === 'number' && Number.isFinite(entry.version)
+              ? entry.version
+              : null,
+          updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt.slice(0, 64) : ''
+        }
+      };
+  }
+}
+export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined {
+  try {
+    const raw = localStorage.getItem(workspaceLayoutKey(scope));
+    if (!raw || raw.length > 512_000) return;
+    const value: unknown = JSON.parse(raw);
+    if (!object(value) || value.version !== 1 || !Array.isArray(value.tabs)) return;
+    const seen = new Set<string>();
+    const tabs = value.tabs.slice(0, 200).flatMap((item) => {
+      const tab = descriptor(item);
+      if (!tab || seen.has(tab.key)) return [];
+      seen.add(tab.key);
+      return [tab];
+    });
+    const active =
+      value.active === null
+        ? null
+        : (tabs.find((tab) => tab.key === value.active)?.key ?? tabs[0]?.key ?? null);
+    return {
+      tabs,
+      active,
+      full: Boolean(active && value.full === true),
+      ratio:
+        typeof value.ratio === 'number' &&
+        Number.isFinite(value.ratio) &&
+        value.ratio > 0 &&
+        value.ratio < 1
+          ? value.ratio
+          : undefined
+    };
+  } catch {
+    return;
+  }
+}
+export function writeWorkspaceLayout(scope: string, layout: WorkspaceLayout) {
+  try {
+    localStorage.setItem(
+      workspaceLayoutKey(scope),
+      JSON.stringify({
+        version: 1,
+        ...layout,
+        tabs: layout.tabs.flatMap((tab) => descriptor(tab) ?? [])
+      })
+    );
+  } catch {
+    /* Storage restrictions must not break file editing or closing. */
+  }
+}

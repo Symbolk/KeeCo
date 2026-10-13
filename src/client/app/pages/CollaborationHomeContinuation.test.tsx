@@ -136,14 +136,12 @@ it('keeps continuation cards as filled tiles without stacked borders', () => {
   );
 });
 
-it('moves scene shortcuts into the composer on a narrow home column', () => {
+it('keeps narrow home shortcuts responsive without overriding the shared composer', () => {
   const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
   expect(css).toMatch(
     /@container app-content \(max-width: 1080px\)[\s\S]*?\.collaboration-experience-home:not\(\.agent-home-page-experience\)\s+:is\(\.collaboration-home-scenarios-heading, \.agent-home-quick-grid\)\s*\{[^}]*display:\s*none/s
   );
-  expect(css).toMatch(
-    /@container app-content \(max-width: 1080px\)[\s\S]*?\.agent-input-composer-chrome-row\s*\{[^}]*flex-wrap:\s*nowrap/s
-  );
+  expect(css).not.toMatch(/\.agent-input-composer-chrome-row\s*\{/);
   expect(css).toMatch(
     /@container app-content \(max-width: 1080px\)[\s\S]*?\.agent-home-collaboration-chrome\s*\{[^}]*justify-content:\s*flex-end/s
   );
@@ -152,12 +150,6 @@ it('moves scene shortcuts into the composer on a narrow home column', () => {
   );
   expect(css).toMatch(
     /@container app-content \(max-width: 1080px\)[\s\S]*?\.collaboration-home-continuation\s*\{[^}]*order:\s*3/s
-  );
-  expect(css).toMatch(
-    /@container app-content \(max-width: 1080px\)[\s\S]*?:is\(\.agent-input-composer, \.agent-home-composer\)\s*\{[^}]*order:\s*5/s
-  );
-  expect(css).toMatch(
-    /@container app-content \(max-width: 1080px\)[\s\S]*?:is\(\.agent-input-composer, \.agent-home-composer\)\s*\{[^}]*margin-top:\s*auto/s
   );
 });
 

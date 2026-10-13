@@ -1,6 +1,7 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Button, Empty, Typography } from '@keeco/components/basic';
+import { AnchoredPanel, Button, Empty, Typography } from '@keeco/components/basic';
 import { ArrowRight, X } from 'lucide-react';
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { selectCanvasCatalogMaterials } from '../components/NodeCatalog';
@@ -49,21 +50,17 @@ export function FlowgramConnectionPicker({
   };
 
   return (
-    <section
+    <AnchoredPanel
       className="agent-workbench-connection-picker"
       data-flowgram-connection-picker
       data-flowgram-node-interactive
-      role="dialog"
       aria-label="选择下一个节点"
-      style={{ left: position.x, top: position.y }}
+      position={position}
+      overlaySize="navigation"
+      onClose={onClose}
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        onClose();
-      }}
     >
       <header>
         <div>
@@ -100,8 +97,8 @@ export function FlowgramConnectionPicker({
         {visible.length > 0 ? (
           visible.map(({ kind, title, description, icon: Icon }) => (
             <div role="listitem" key={kind}>
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="agent-workbench-connection-picker-item"
                 onClick={() => onSelect(kind)}
               >
@@ -113,7 +110,7 @@ export function FlowgramConnectionPicker({
                   <small>{description}</small>
                 </span>
                 <ArrowRight size={14} aria-hidden />
-              </button>
+              </ControlButton>
             </div>
           ))
         ) : (
@@ -134,6 +131,6 @@ export function FlowgramConnectionPicker({
           </Button>
         </footer>
       ) : null}
-    </section>
+    </AnchoredPanel>
   );
 }

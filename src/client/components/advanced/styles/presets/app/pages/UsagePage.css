@@ -1,26 +1,9 @@
 /* Component-owned appearance for the app/pages/UsagePage.css host. Page CSS contains layout only. */
 
-.usage-left-card .ant-btn-primary {
-  color: var(--app-surface) !important;
-}
-
-.usage-data-panel .ant-empty {
-  display: grid;
-  place-items: center;
-  min-height: 156px;
-  padding: 18px;
-  background: var(--app-surface-soft);
-  border: 1px dashed var(--app-border-soft);
-  border-radius: var(--app-control-radius);
-}
-
-.theme-dark .usage-empty-state,
-.theme-dark .usage-data-panel .ant-empty {
-  background: rgba(148, 163, 184, 0.06);
-  border-color: var(--app-border);
-}
-
 @container app-content (max-width: 900px) {
+  :where(.market-filter-button, .profile-side-nav-item, .usage-side-nav-item) {
+    padding-inline: 12px;
+  }
   :where(
     .market-filter-button,
     .core-module-rail-section button,
@@ -32,7 +15,6 @@
     grid-template-columns: none;
     align-items: center;
     min-width: max-content;
-    padding-inline: 12px;
     white-space: nowrap;
   }
 }

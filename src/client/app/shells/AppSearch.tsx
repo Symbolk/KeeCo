@@ -1,9 +1,9 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery } from '@tanstack/react-query';
 import { useAgentCatalog, usePluginMarketOffers, useSelfSkills } from '@keeco/shared/hooks';
-import { useResponsiveModalWidth } from '@keeco/components/basic';
-import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import type { InputRef } from '@keeco/components/basic';
 import { Button, Modal } from '@keeco/components/basic';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Bot, MessageSquare, Plug, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,7 +42,7 @@ export function AppSearch({
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const inputRef = useRef<InputRef>(null);
-  const modalWidth = useResponsiveModalWidth('40vw');
+
   const [keyword, setKeyword] = useState('');
   const query = keyword.trim();
   const marketplaceEnabled = signedIn && open && query.length > 0;
@@ -171,7 +171,7 @@ export function AppSearch({
       footer={null}
       closable={false}
       centered
-      width={modalWidth}
+      overlaySize="compact"
       destroyOnHidden
     >
       <div className="app-app-search-panel" role="search">
@@ -214,13 +214,13 @@ export function AppSearch({
                   <ul>
                     {section.items.map((item) => (
                       <li key={`${item.kind}-${item.id}`}>
-                        <button type="button" onClick={() => openItem(item)}>
+                        <ControlButton htmlType="button" onClick={() => openItem(item)}>
                           <Icon size={16} aria-hidden />
                           <span>
                             <strong>{item.title}</strong>
                             {item.description ? <small>{item.description}</small> : null}
                           </span>
-                        </button>
+                        </ControlButton>
                       </li>
                     ))}
                   </ul>

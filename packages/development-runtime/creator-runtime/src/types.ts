@@ -1,3 +1,4 @@
+import type { EvaluationPlan, EvaluationEvidence } from '@keeco/evaluation';
 import type { AuthoringRequirements } from '@keeco/authoring-guidance';
 import type { z } from 'zod';
 import type { OptimizationPin } from '@keeco/optimization-runtime';
@@ -166,6 +167,14 @@ export interface CreatorArtifact {
   dependencyDigest?: string;
   candidate?: CreatorCandidate;
   evidence?: CreatorTestEvidence;
+  benchmark?: {
+    progress?: import('@keeco/contracts').EvaluationProgressView;
+    plan: EvaluationPlan;
+    noSkill?: EvaluationEvidence;
+    noSkillFinal?: EvaluationEvidence;
+    development?: EvaluationEvidence;
+    final?: EvaluationEvidence;
+  };
   testProgress?: CreatorTestProgress & { startedAt: string; updatedAt: string };
   publication?: CreatorPublication;
 }

@@ -1,15 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import type { H2hService } from '@keeco/h2h';
 import { z } from 'zod';
-import { CompanionError, PgPersonalCompanion, type SessionService } from '@keeco/session';
+import { CompanionError, type SessionService } from '@keeco/session';
 
 export function registerPersonalCompanionRoutes(
   app: FastifyInstance,
   pool: Pool,
   workspaceId: string,
-  sessions: SessionService
+  sessions: SessionService,
+  h2h: H2hService
 ) {
-  const service = new PgPersonalCompanion(pool, workspaceId);
+  const service = h2h.sessions;
   const use =
     (
       work: (

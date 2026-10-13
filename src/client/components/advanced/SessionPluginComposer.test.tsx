@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import { AgentInputComposer } from './AgentInputComposer';
+import { SessionPluginComposer } from './SessionPluginComposer';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
 vi.mock('../../shared/api/client', () => ({ apiGet: api.get, apiCommand: api.command }));
@@ -148,3 +149,42 @@ for (const home of [true, false])
       })
     );
   });
+
+it('uses shared search and text save controls, and confirms removal before changing the draft', async () => {
+  const item = {
+    ...row('格式', [], ['format']),
+    contract: 'test.format',
+    category: 'test',
+    providerName: 'test',
+    availability: 'ready' as const,
+    configurationRequired: false,
+    configurationStatus: 'not_required' as const,
+    removable: true,
+    surfaces: []
+  };
+  render(
+    <SessionPluginComposer
+      open
+      onClose={() => {}}
+      items={[item]}
+      selected={[item.selection]}
+      onChange={() => {}}
+      loading={false}
+      onReload={() => {}}
+    />
+  );
+  const search = screen.getByRole('textbox', { name: '搜索插件' });
+  expect(search.closest('.tm-search-input')).toBeTruthy();
+  fireEvent.change(search, { target: { value: '找不到的插件' } });
+  expect(screen.queryByRole('button', { name: '已加入 格式' })).toBeNull();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: '已加入 格式' })).toBeTruthy();
+  const save = screen.getByRole('button', { name: '保存组合' });
+  expect(save.classList.contains('ant-btn-variant-text')).toBe(true);
+  expect(save.classList.contains('ant-btn-color-primary')).toBe(true);
+  expect(save.closest('.ant-modal-footer')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '移除 格式' }));
+  expect(screen.getByRole('heading', { name: '当前组合 · 1' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: '当前组合 · 0' })).toBeTruthy());
+});

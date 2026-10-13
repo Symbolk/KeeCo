@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { CheckCheck, ChevronRight, History } from 'lucide-react';
 import type { MatterReentrySectionView } from '@keeco/shared/api';
 import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
@@ -48,19 +50,19 @@ export function CollaborationReentry({
             : new Date(right.at).getTime() - new Date(left.at).getTime()
         );
         return (
-          <details
+          <Disclosure
             className="collaboration-reentry-section"
             key={section.kind}
             data-kind={section.kind}
           >
-            <summary>
+            <Disclosure.Summary>
               <Icon size={15} aria-hidden />
               <strong>
                 {changed ? (requiresReadRefresh ? '变更记录' : '自上次查看以来') : '当前成果'}
               </strong>
               <span>{entries.length} 条记录</span>
               <ChevronRight size={14} aria-hidden />
-            </summary>
+            </Disclosure.Summary>
             <div className="collaboration-reentry-content">
               {changed ? (
                 <p>
@@ -84,12 +86,12 @@ export function CollaborationReentry({
                 ))}
               </ul>
               {changed && hasUnread && onMarkViewed ? (
-                <button type="button" disabled={marking} onClick={onMarkViewed}>
+                <ControlButton htmlType="button" disabled={marking} onClick={onMarkViewed}>
                   {marking ? '正在记录…' : '标记已读'}
-                </button>
+                </ControlButton>
               ) : null}
             </div>
-          </details>
+          </Disclosure>
         );
       })}
     </section>

@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery } from '@tanstack/react-query';
 import { scopedMemoryApi } from '../../shared/api/scopedMemory';
 import { scopedMemorySections } from '../pages/memory/MemoryPage';
@@ -44,7 +45,11 @@ export function KnowledgeEntries({
     <div className="knowledge-entries" data-layout={layout}>
       {items.map((item) => (
         <article className="knowledge-entry" key={item.id}>
-          <button className="knowledge-entry-open" type="button" onClick={() => onOpen(item)}>
+          <ControlButton
+            className="knowledge-entry-open"
+            htmlType="button"
+            onClick={() => onOpen(item)}
+          >
             <ApplicationIcon index={1} />
             <span className="knowledge-entry-copy">
               <strong>{item.name}</strong>
@@ -52,7 +57,7 @@ export function KnowledgeEntries({
                 {item.itemCount} 篇文档{!item.enabled ? ' · 已停用' : ''}
               </small>
             </span>
-          </button>
+          </ControlButton>
           {renderAction && <div className="knowledge-entry-delete">{renderAction(item)}</div>}
         </article>
       ))}
@@ -101,7 +106,7 @@ export function CompactKnowledgePanel({
       >
         {selected ? (
           <div className="compact-resource-detail">
-            <button onClick={() => setSelected(undefined)}>返回知识库</button>
+            <ControlButton onClick={() => setSelected(undefined)}>返回知识库</ControlButton>
             <h3>{selected.name}</h3>
             <p>{selected.description || '这个知识库还没有描述。'}</p>
             <small>{selected.itemCount} 篇文档</small>
@@ -249,7 +254,7 @@ export function CompactAutomationPanel({
           </div>
         ) : selected ? (
           <div className="compact-resource-detail">
-            <button onClick={() => setSelectedId(undefined)}>返回任务</button>
+            <ControlButton onClick={() => setSelectedId(undefined)}>返回任务</ControlButton>
             <h3>{selected.name}</h3>
             <small>
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
@@ -260,7 +265,7 @@ export function CompactAutomationPanel({
         ) : (
           <div className="compact-automation-list">
             {items.map((task) => (
-              <button key={task.id} onClick={() => setSelectedId(task.id)}>
+              <ControlButton key={task.id} onClick={() => setSelectedId(task.id)}>
                 <ApplicationIcon index={4} />
                 <span>
                   <strong>{task.name}</strong>
@@ -269,7 +274,7 @@ export function CompactAutomationPanel({
                     {task.enabled ? '已开启' : '已暂停'}
                   </small>
                 </span>
-              </button>
+              </ControlButton>
             ))}
           </div>
         )}

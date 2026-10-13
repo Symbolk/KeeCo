@@ -1,4 +1,4 @@
-import { Steps, Typography } from '@keeco/components/basic';
+import { StatusSteps, Typography } from '@keeco/components/basic';
 import { TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BrandLoading } from '@keeco/components/basic';
@@ -57,7 +57,8 @@ export function AgentLaunchProgress({
       />
 
       {currentStep === undefined ? null : (
-        <Steps
+        <StatusSteps
+          tone={tone}
           className="agent-launch-progress-steps"
           aria-label={t('pages.agentCenterAccess.launchProgressLabel')}
           current={currentStep}

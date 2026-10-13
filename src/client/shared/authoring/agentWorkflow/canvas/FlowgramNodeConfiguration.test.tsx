@@ -1,3 +1,4 @@
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({default: () => null}));
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   parseWorkflowSpec,
@@ -18,7 +19,9 @@ import {
 
 vi.mock('@keeco/components/advanced/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
 
-vi.mock('@flowgram.ai/form-materials', () => ({
+vi.mock('@flowgram.ai/form-materials', () => ({ useVariableTree: () => [], EditorVariableTagInject: () => null }));
+
+vi.mock('@keeco/components/advanced/WorkflowFields', () => ({
   JsonCodeEditor: () => <textarea aria-label="FlowGram JSON 编辑器" />,
   PromptEditor: () => null,
   EditorVariableTagInject: () => null,

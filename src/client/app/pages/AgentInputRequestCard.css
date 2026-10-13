@@ -121,70 +121,10 @@
   gap: 4px;
 }
 
-.agent-input-request-options label {
-  position: relative;
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: flex-start;
-  gap: 8px;
-  min-height: 32px;
-  padding: 5px 0;
-  color: var(--app-text);
-  cursor: pointer;
-  border: 0;
-  border-radius: 5px;
-}
-
-.agent-input-request-options label.is-selected {
-  color: var(--app-heading);
-}
-
-.agent-input-request-option-control {
-  display: grid;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 3px;
-  place-items: center;
-  color: #fff;
-  background: var(--app-surface);
-  border: 1.5px solid var(--app-border);
-}
-
-.agent-input-request-option-control[data-kind='radio'] {
-  border-radius: 50%;
-}
-
-.agent-input-request-option-control[data-kind='checkbox'] {
-  border-radius: 4px;
-}
-
-.agent-input-request-options label.is-selected .agent-input-request-option-control {
-  border-color: var(--app-primary);
-}
-
-.agent-input-request-options
-  label.is-selected
-  .agent-input-request-option-control[data-kind='radio']::after {
-  width: 7px;
-  height: 7px;
-  background: var(--app-primary);
-  border-radius: 50%;
-  content: '';
-}
-
-.agent-input-request-options
-  label.is-selected
-  .agent-input-request-option-control[data-kind='checkbox'] {
-  background: var(--app-primary);
-}
-
 .agent-input-request-option-note {
   width: 100%;
   min-height: 38px;
   margin: 5px 0 0;
-  padding: 8px 10px;
-  border-radius: 7px;
 }
 
 .agent-input-request-summary {

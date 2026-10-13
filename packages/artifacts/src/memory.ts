@@ -4,6 +4,50 @@ import type { ArtifactMetaStore } from './store.js';
 const clone = (record: ArtifactRecord): ArtifactRecord => structuredClone(record);
 
 export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
+  async storageUsage(owner?: { tenantId: string; createdBy?: string }) {
+    let bytes = 0,
+      uploads = 0;
+    for (const row of this.records.values()) {
+      if (
+        owner &&
+        (row.tenantId !== owner.tenantId || (owner.createdBy && row.createdBy !== owner.createdBy))
+      )
+        continue;
+      if (
+        row.status === 'available' ||
+        ((row.status === 'failed' || row.status === 'deleted') && row.blobKey !== null)
+      )
+        bytes += row.sizeBytes;
+      if (row.status === 'uploading' || row.status === 'verifying') uploads++;
+    }
+    return { bytes, uploads };
+  }
+  async findLiveBlob(digest: string): Promise<string | null> {
+    return (
+      [...this.records.values()].find((row) => row.digest === digest && row.status === 'available')
+        ?.blobKey ?? null
+    );
+  }
+  private readonly locks = new Map<string, Promise<unknown>>();
+  async coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
+    const previous = this.locks.get(key) ?? Promise.resolve();
+    const pending = previous.catch(() => {}).then(() => work(this));
+    this.locks.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.locks.get(key) === pending) this.locks.delete(key);
+    }
+  }
+  async listInterrupted(before: Date, limit: number): Promise<ArtifactRecord[]> {
+    return [...this.records.values()]
+      .filter(
+        (row) =>
+          (row.status === 'uploading' || row.status === 'verifying') && row.updatedAt < before
+      )
+      .slice(0, limit)
+      .map(clone);
+  }
   private records = new Map<string, ArtifactRecord>();
   private idempotency = new Map<string, string>();
 
@@ -12,7 +56,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     idempotencyKey: string | null
   ): Promise<ArtifactRecord | null> {
     if (idempotencyKey !== null) {
-      const key = `${record.tenantId}${idempotencyKey}`;
+      const key = JSON.stringify([record.tenantId, idempotencyKey]);
       const existingId = this.idempotency.get(key);
       if (existingId !== undefined) return null;
       this.idempotency.set(key, record.id);
@@ -32,7 +76,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
   }
 
   async findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null> {
-    const id = this.idempotency.get(`${tenantId}${key}`);
+    const id = this.idempotency.get(JSON.stringify([tenantId, key]));
     const record = id === undefined ? undefined : this.records.get(id);
     return record ? clone(record) : null;
   }
@@ -76,7 +120,12 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     now: Date
   ): Promise<boolean> {
     const record = this.records.get(id);
-    if (!record || record.tenantId !== tenantId) return false;
+    if (
+      !record ||
+      record.tenantId !== tenantId ||
+      (record.status === 'deleted' && patch.status !== 'deleted')
+    )
+      return false;
     record.status = patch.status;
     if (patch.digest !== undefined) record.digest = patch.digest;
     if (patch.sizeBytes !== undefined) record.sizeBytes = patch.sizeBytes;

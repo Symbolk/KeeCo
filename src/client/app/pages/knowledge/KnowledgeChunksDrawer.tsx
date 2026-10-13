@@ -6,6 +6,7 @@ import {
   Input,
   List,
   Modal,
+  QueryState,
   Space,
   Tag,
   Typography
@@ -19,7 +20,6 @@ import {
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
 } from '@keeco/shared/hooks';
-import { QueryState, useResponsiveDrawerWidth } from '@keeco/components/basic';
 import { documentTypeLabel } from './knowledgePresentation';
 
 /**
@@ -40,7 +40,7 @@ export function KnowledgeChunksDrawer({
   onClose: () => void;
 }) {
   const { message } = AntdApp.useApp();
-  const drawerWidth = useResponsiveDrawerWidth('52vw');
+
   const [editing, setEditing] = useState<KnowledgeChunk | 'new' | null>(null);
   const [draft, setDraft] = useState('');
 
@@ -105,7 +105,7 @@ export function KnowledgeChunksDrawer({
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
         </Space>
       }
-      width={drawerWidth}
+      overlaySize="standard"
       open
       onClose={onClose}
       destroyOnHidden

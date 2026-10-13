@@ -1,3 +1,4 @@
+import { Button } from '../../basic';
 import { useMemo, useState } from 'react';
 import { ChevronDown, Code2 } from 'lucide-react';
 import { parseDocument } from 'yaml';
@@ -38,11 +39,15 @@ export default function ResourceFrontmatter({ source }: { source: string }) {
     <section className="resource-frontmatter" aria-label="技能信息">
       <header className="resource-frontmatter-header">
         <span>技能信息</span>
-        <button type="button" aria-expanded={showSource} onClick={() => setShowSource(!showSource)}>
+        <Button
+          htmlType="button"
+          aria-expanded={showSource}
+          onClick={() => setShowSource(!showSource)}
+        >
           <Code2 size={14} aria-hidden />
           {showSource ? '收起 YAML' : '查看 YAML'}
           <ChevronDown size={12} aria-hidden className={showSource ? 'is-expanded' : undefined} />
-        </button>
+        </Button>
       </header>
       {(summary?.name || summary?.version) && (
         <div className="resource-frontmatter-identity">

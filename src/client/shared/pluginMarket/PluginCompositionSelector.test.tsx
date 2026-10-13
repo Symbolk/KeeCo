@@ -212,7 +212,7 @@ describe('PluginCompositionSelector', () => {
       screen.getByRole('button', { name: '检查并保存装配' }).getAttribute('tabindex')
     ).not.toBe('-1');
 
-    const css = readStyles(resolve(process.cwd(), 'shared/pluginMarket/pluginMarket.css'));
+    const css = readStyles(resolve(__dirname, 'pluginMarket.css'));
     expect(css).toContain('@media (max-width: 640px)');
     expect(css).toMatch(/plugin-composer__footer[\s\S]*flex-direction:\s*column/);
     expect(css).toContain('.plugin-slot:focus-visible');

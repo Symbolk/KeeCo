@@ -2,7 +2,7 @@ import {
   CollaborationService,
   InMemoryCollaborationStore,
   InMemoryCollaborationDefaultsStore
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { reasoningProfile, executionPreferenceProfile } from './fixtures/model-parameters.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

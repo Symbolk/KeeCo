@@ -1,6 +1,12 @@
+import { createSkillEvaluationComposition } from '@keeco/execution-plane';
+import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
+import { registerIntentRouterRoutes } from './intent-router.js';
+import { registerHtmlRenderer } from './html-renderer.js';
+import { createH2hPlugin } from '@keeco/h2h';
+import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { registerGenuiRoutes } from './genui.js';
 import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
-import { GenuiSurfaces, createGenuiActionHandlers, type SessionDocumentChangePort } from '@keeco/genui';
+import { createGenuiActionHandlers, type SessionDocumentChangePort } from '@keeco/genui';
 import { registerLoginDevices, deviceError } from './login-devices.js';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
@@ -44,7 +50,11 @@ import {
 } from './document-collaboration.js';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { publishNativeRunObservation } from './cordis-native-events.js';
-import { resolveSessionPlugins, resolveSessionPluginComposition, resolveSealedSessionModule } from './cordis-session-binding.js';
+import {
+  resolveSessionPlugins,
+  resolveSessionPluginComposition,
+  resolveSealedSessionModule
+} from './cordis-session-binding.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { registerProjectRoutes } from './projects.js';
 import { registerConnectorRoutes } from './connectors.js';
@@ -55,6 +65,7 @@ import {
   createBudgetPlugin,
   createAgentLoopPlugin,
   createPgSessionApprovalPolicy,
+  createPgRunToolApprovalPolicy,
   createWorkflowRunsPlugin,
   assertExecutableGraphPlan,
   compileSealedPlan,
@@ -137,6 +148,7 @@ import {
 } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { createServer } from 'node:http';
+import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { IncomingMessage } from 'node:http';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -212,7 +224,6 @@ import {
   projectWorkspaceContributor,
   ProjectWorkspaceManager,
   createProjectToolsAccess,
-  createSessionContinuationTools,
   createSessionAutomationTools,
   automationCreatorNativeTools,
   createProjectFileToolsAccess,
@@ -360,9 +371,9 @@ import { registerSessionRecommendationRoutes } from './session-recommendations.j
 import { registerHighlightsRoutes } from './highlights.js';
 import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
 import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
-import { personalCompanionContributor, memoryWriteContributor } from '@keeco/execution-plane';
+import { memoryWriteContributor } from '@keeco/execution-plane';
 import { registerSessionMemoryRoutes } from './session-memory.js';
-import { registerMatterRoutes } from './matter.js';
+import { registerMatterHistoryRoutes } from './matter-history.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerLoginHostRoutes } from './login-hosts.js';
@@ -395,7 +406,7 @@ import { registerSkillHubRoutes } from './skill-hub.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
-import { registerSessionPluginRoutes } from './collaboration-plugins.js';
+import { registerSessionPluginRoutes } from './session-plugins.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
 import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
@@ -417,7 +428,7 @@ import {
   type KnowledgeEngineAdapter
 } from '@keeco/knowledge';
 import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platform';
-import { MatterService, PgMatterStore } from '@keeco/matter';
+import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
 import {
   AgentLifecycleService,
   NativeAgentBuildService,
@@ -441,9 +452,10 @@ import {
 import { acceptsHtml, isServicePath } from './ui.js';
 import { registerDocumentation } from './documentation.js';
 import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
-import { archiveDueTraces, createGatewayTraceSink } from '@keeco/traces';
+import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerAuthRoutes } from './auth.js';
+import { registerLocalDefaultAuth } from './local-default-auth.js';
 import { createSessionGuard } from './session-auth.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
@@ -581,7 +593,32 @@ import {
 } from './execution-binding.js';
 import { registerImportRoutes } from './imports.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
-import { PgSessionAdmission, PgSessionResourceStore, PgSessionStore, contentVisible, SessionDelivery, SessionDelegation, SessionDelegationPump, SessionEventReader, SessionFork, SessionGoalContinuation, SessionItemProjection, SessionParticipants, SessionResources, SessionService, SessionContextService, SessionTitles, firstInputTextOf, createSessionCallProvenance, reconcileSessionDocumentVersions, createSessionForkContextReader, type SessionActorRef, type SessionStore, createArtifactExportChannel, createDocumentVersionPropagation } from '@keeco/session';
+import {
+  PgSessionAdmission,
+  PgSessionResourceStore,
+  PgSessionStore,
+  contentVisible,
+  SessionDelivery,
+  SessionDelegation,
+  SessionDelegationPump,
+  SessionEventReader,
+  SessionFork,
+  SessionGoalContinuation,
+  SessionItemProjection,
+  SessionParticipants,
+  SessionResources,
+  SessionService,
+  SessionContextService,
+  SessionTitles,
+  firstInputTextOf,
+  createSessionCallProvenance,
+  reconcileSessionDocumentVersions,
+  createSessionForkContextReader,
+  type SessionActorRef,
+  type SessionStore,
+  createArtifactExportChannel,
+  createDocumentVersionPropagation
+} from '@keeco/session';
 import {
   PgSessionResourceAuthority,
   type RunFacts,
@@ -781,7 +818,7 @@ async function buildAppCore(
   );
   startupCleanup.ownRuntime(() => runtime.close());
   const composition = runtime.composition;
-  await composition.mount({ name: "@keeco/genui", plugin: createGenuiPlugin() });
+  await composition.mount({ name: '@keeco/genui', plugin: createGenuiPlugin() });
   const monitor = runtime.monitor;
   const dbSchema = config.database?.schema ?? 'keeco';
   const pool = config.database
@@ -800,6 +837,16 @@ async function buildAppCore(
       )
     : null;
   if (pool) startupCleanup.ownPool(() => pool.end());
+  if (pool) {
+    await composition.mount({
+      name: '@keeco/h2h',
+      plugin: createH2hPlugin(pool, config.runtime.workspaceId)
+    });
+    await composition.mount({
+      name: '@keeco/intent-router',
+      plugin: createIntentRouterPlugin(pool)
+    });
+  }
   // F01 (§28.2): attach the production session-persistence backend BEFORE the
   // first generation mounts (the installation lifecycle's recovery remount
   // below, and any default-key mount) — every generation the API mounts
@@ -877,6 +924,7 @@ async function buildAppCore(
       )
     : null;
   const accountIdentity = accountIdentityFiber ? runtime.context.accountIdentity.accounts : null;
+
   const teamSpaceFiber = pool ? await composition.mount(teamSpacesRegistration(pool)) : null;
   const teamSpaces = teamSpaceFiber ? runtime.context.teamSpaces.teams : null;
   const sessionGuard = identity
@@ -896,6 +944,7 @@ async function buildAppCore(
   const PROTECTED_API_PREFIXES = [
     '/api/v1/projects',
     '/api/v1/personal-companion',
+    '/api/v1/intent-suggestions',
     '/api/v1/team-spaces',
     '/api/v1/sessions',
     '/api/v1/surfaces',
@@ -915,7 +964,6 @@ async function buildAppCore(
     '/api/v1/session-scenarios',
     '/api/v1/session-recommendations',
     '/api/v1/collaboration-runs',
-    '/api/v1/collaboration-defaults',
     '/api/v1/entry',
     '/api/v1/account',
     '/api/v1/automation-tasks',
@@ -1012,7 +1060,6 @@ async function buildAppCore(
     '/api/self/v1/models',
     '/api/self/v1/maas',
     '/api/self/v1/runtime',
-    '/api/self/v1/collaboration-defaults',
     '/api/self/v1/agent-center',
     '/api/runtime',
     '/api/self/v1/plugins',
@@ -1397,17 +1444,21 @@ async function buildAppCore(
         }
       }
     : null;
-  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) => sessionPluginComposition(binding, targets, nativeRunResolver, async entry => {
-            const registration = await resolveSealedSessionModule(entry, composition, nativeTextOptions);
-            const documents = await readCordisCatalog({ tenantId: binding.principal.tenantId, userId: binding.principal.subject.id });
-            const current = documents.find(row => row.sessionModule?.entryId === entry.entry.id);
-            if (!registration || (!entry.native && current?.sessionExecution?.version !== entry.version))
-              throw new Error('Sealed Cordis module is unavailable');
-            return registration;
-          });
+  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) =>
+    sessionPluginComposition(binding, targets, nativeRunResolver, async (entry) => {
+      const registration = await resolveSealedSessionModule(entry, composition, nativeTextOptions);
+      const documents = await readCordisCatalog({
+        tenantId: binding.principal.tenantId,
+        userId: binding.principal.subject.id
+      });
+      const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
+      if (!registration || (!entry.native && current?.sessionExecution?.version !== entry.version))
+        throw new Error('Sealed Cordis module is unavailable');
+      return registration;
+    });
   const graphSessionCompositions = new GraphSessionCompositions({
     plugins: loadSessionComposition,
-    active: async runId => {
+    active: async (runId) => {
       const run = await runStore.getRun(runId);
       return Boolean(run && !['succeeded', 'failed', 'canceled'].includes(run.status));
     }
@@ -1416,13 +1467,25 @@ async function buildAppCore(
   const apiRunOrchestrator =
     installationLifecycle && apiRunLedger
       ? new AgentRunOrchestrator({
+          executionSlots: executionCapacity(
+            config.runtime.authority,
+            config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
+          ),
           bootstrap: runtime.harness,
           ledger: apiRunLedger,
           sessionPlugins: loadSessionComposition,
           // P11/V94: the bridge mounts the approval service on the generation
           // (ask decisions persist as agent_run_tool_approvals rows and replay
           // across holder restarts); settlement/cancel converge pending asks.
-          ...(apiToolApprovals ? { approvals: { port: apiToolApprovals } } : {}),
+          ...(apiToolApprovals ? {
+            approvals: {
+              port: apiToolApprovals,
+              policy: createPgRunToolApprovalPolicy(pool!, () => [
+                ...creatorSessionOwnedTools(creatorRegistry),
+                ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+              ])
+            }
+          } : {}),
           // US06: transient preview frames for session-bound bridged runs.
           ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {})
         })
@@ -1646,6 +1709,7 @@ async function buildAppCore(
         } catch (error) {
           // F02.1 typed refusals: the atomic claim already decided ownership
           // durably — entries branch on the reason, never on message text.
+          if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
           if (error instanceof QueuedRunClaimError) {
             if (error.detail.reason === 'writer-conflict') {
               // A live fence holds the session: another bridge holder owns
@@ -1798,7 +1862,7 @@ async function buildAppCore(
           : null;
   const artifacts =
     artifactMeta !== null && blobStore !== null
-      ? new ArtifactService(artifactMeta, blobStore)
+      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits)
       : null;
   const skills = pool
     ? new SkillService(
@@ -2518,10 +2582,12 @@ async function buildAppCore(
           200
         )
       : [];
-    const capabilities = documents.flatMap(document => document.sessionModule?.capabilities ?? []).flatMap(id => {
-      const capability = targets.map(target => target.describeCapability?.(id)).find(Boolean);
-      return capability ? [capability] : [];
-    });
+    const capabilities = documents
+      .flatMap((document) => document.sessionModule?.capabilities ?? [])
+      .flatMap((id) => {
+        const capability = targets.map((target) => target.describeCapability?.(id)).find(Boolean);
+        return capability ? [capability] : [];
+      });
     return withSessionExecutions(documents, views, capabilities);
   };
   const officePluginCatalog =
@@ -2708,7 +2774,10 @@ async function buildAppCore(
   // Live previews belong to this API's execution. Durable shared events remain
   // readable by other APIs; Redis is used for rate limits, not implicit routing.
   const rateWindows = redisConnection
-    ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix))
+    ? Object.assign(
+        createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix)),
+        pool ? { scheduler: createPgRateWindows(pool).scheduler!, reservations: createPgRateWindows(pool).reservations! } : {}
+      )
     : pool
       ? createPgRateWindows(pool)
       : createInMemoryRateWindows();
@@ -2911,20 +2980,10 @@ async function buildAppCore(
     store: ModelCatalogStore,
     principal: ModelPrincipal
   ): Promise<string> => {
-    const preference =
-      (await store.getPreference(principal.tenantId, principal.userId, 'tenant')) ??
-      (await store.getPreference(principal.tenantId, principal.userId, 'personal'));
-    if (preference) return preference.defaultModelId;
-    const models = await store.listModels(principal.tenantId, {
-      ownerUserId: null,
-      status: 'enabled'
-    });
-    const first = models[0];
-    if (!first)
-      throw new Error(
-        'No enabled platform model in the database catalog; add one via the model catalog API'
-      );
-    return first.modelId;
+    if (!modelPolicy) throw new Error('Model authority unavailable');
+    const identifier = await resolveDefaultModelIdentifier(store, modelPolicy, principal);
+    if (!identifier) throw new Error('No authorized default model');
+    return identifier;
   };
   const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };
   const databaseModelClient: ModelClient | null =
@@ -3412,6 +3471,8 @@ async function buildAppCore(
     debug: () => agentSessionDebug,
     store: runStore
   });
+  const skillEvaluation = pool ? createSkillEvaluationComposition(pool, config.evaluation) : null;
+  if (skillEvaluation) for (const registration of skillEvaluation.registrations) await composition.mount(registration);
   const optimizationRegistry = new OptimizationRegistry();
   let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
   const creatorRegistry = new CreatorRegistry();
@@ -3443,6 +3504,7 @@ async function buildAppCore(
       pool,
       registry: creatorRegistry,
       optimizers: optimizationRegistry,
+      ...(skillEvaluation ? { evaluation: skillEvaluation.service } : {}),
       models: catalogStore,
       modelPolicy,
       modelCall: sessionModelCall,
@@ -3479,6 +3541,7 @@ async function buildAppCore(
       optimizationServices = createPersonalOptimizationServices({
         pool,
         registry: optimizationRegistry,
+        ...(skillEvaluation ? { evaluation: skillEvaluation.service } : {}),
         models: catalogStore,
         modelPolicy,
         modelCall: sessionModelCall,
@@ -3691,6 +3754,7 @@ async function buildAppCore(
     authorizations: () => connectorAuthorizations
   });
   const targets = assembleExecutionTargets({
+      ...(quotaGuard.scheduler ? {scheduler: quotaGuard.scheduler} : {}),
     modelClient,
     nativeAgentTools,
     pluginTarget,
@@ -3716,7 +3780,15 @@ async function buildAppCore(
             sessionComposition: (
               principal: import('@keeco/agent-runtime').ExecutionPrincipal,
               selections: readonly import('@keeco/contracts').SessionPluginSelection[]
-            ) => resolveSessionPluginComposition(nativeTextOptions, targets, principal, selections, readCordisCatalog, composition),
+            ) =>
+              resolveSessionPluginComposition(
+                nativeTextOptions,
+                targets,
+                principal,
+                selections,
+                readCordisCatalog,
+                composition
+              ),
             sessionPlugins: (
               principal: import('@keeco/agent-runtime').ExecutionPrincipal,
               selections: readonly import('@keeco/contracts').SessionPluginSelection[]
@@ -4236,7 +4308,7 @@ async function buildAppCore(
   if (pool) {
     // Compatibility names map to the same Session membership and memory authority.
     runtime.context.effect(
-      () => runtime.agentContext.addContributor(personalCompanionContributor(pool)),
+      () => runtime.agentContext.addContributor(runtime.context.h2h.context),
       'personal-companion-context'
     );
     memoryFiber = await composition.mount(
@@ -4276,16 +4348,7 @@ async function buildAppCore(
   // Matter (协作事项, P16 batch 6/7a): board, members, memory, workspace and
   // collaboration binding surfaces. Database-backed only; without a pool the
   // routes stay unmounted (honest 404), like the legacy module.
-  const matterIdClock = (): Date => new Date();
-  const matterIds = (_prefix: string): string => newEntityId();
-  const matter = pool
-    ? new MatterService({
-        store: PgMatterStore.forPool(pool),
-        ids: matterIds,
-        now: matterIdClock,
-        workspaceId: config.runtime.workspaceId
-      })
-    : null;
+  const matter = pool ? new MatterHistoryReader(new PgMatterHistoryStore(pool)) : null;
   const app = Fastify({
     logger:
       config.logging.level === 'silent'
@@ -4592,19 +4655,62 @@ async function buildAppCore(
   // ON CONFLICT + deterministic keys). The in-flight guard keeps ticks from
   // overlapping when a pass runs long.
   const tracePool = pool;
-  let traceArchiveRunning = false;
+  let traceArchivePass: Promise<unknown> | undefined;
+  let artifactGcPass: Promise<unknown> | undefined;
+  const artifactGcTick = artifacts
+    ? setInterval(() => {
+        if (artifactGcPass) return;
+        artifactGcPass = artifacts
+          .collectGarbage({ limit: 100 })
+          .then((report) =>
+            monitor.record({
+              layer: 'L5',
+              level: 'info',
+              component: 'artifacts',
+              name: 'artifacts.gc_pass',
+              message: JSON.stringify(report)
+            })
+          )
+          .catch((error) =>
+            monitor.record({
+              layer: 'L5',
+              level: 'error',
+              component: 'artifacts',
+              name: 'artifacts.gc_failed',
+              message: String(error)
+            })
+          )
+          .finally(() => {
+            artifactGcPass = undefined;
+          });
+      }, 60_000)
+    : null;
+  artifactGcTick?.unref();
+  if (artifactGcTick)
+    startupCleanup.borrow('artifact-gc-tick', async () => {
+      clearInterval(artifactGcTick);
+      await artifactGcPass;
+      await artifacts?.close();
+    });
   const traceArchiveTick =
     tracePool && config.traces.archive
       ? setInterval(() => {
-          if (traceArchiveRunning) return;
-          traceArchiveRunning = true;
-          void archiveDueTraces({
-            pool: tracePool,
-            store: traceObjectStore,
-            tenantId: config.runtime.tenantId,
-            hotRetentionDays: config.traces.hotRetentionDays
-          })
-            .then((report) => {
+          if (traceArchivePass) return;
+          const archiveError = (error: unknown) =>
+            monitor.record({
+              layer: 'L5',
+              level: 'error',
+              component: 'traces',
+              name: 'traces.archive_failed',
+              message: error instanceof Error ? error.message : 'trace archive pass failed'
+            });
+          traceArchivePass = archiveDueTraceTenants(
+            {
+              pool: tracePool,
+              store: traceObjectStore,
+              hotRetentionDays: config.traces.hotRetentionDays
+            },
+            (report) => {
               if (report.deleted > 0 || report.scanned > 0) {
                 monitor.record({
                   layer: 'L5',
@@ -4614,24 +4720,21 @@ async function buildAppCore(
                   message: `trace archive pass: scanned=${report.scanned} archived=${report.deleted} bytes=${report.bytes} reconciled=${report.reconciled}`
                 });
               }
-            })
-            .catch((error: unknown) => {
-              monitor.record({
-                layer: 'L5',
-                level: 'error',
-                component: 'traces',
-                name: 'traces.archive_failed',
-                message: error instanceof Error ? error.message : 'trace archive pass failed'
-              });
-            })
+            },
+            archiveError
+          )
+            .catch(archiveError)
             .finally(() => {
-              traceArchiveRunning = false;
+              traceArchivePass = undefined;
             });
         }, config.traces.archiveIntervalMinutes * 60_000)
       : null;
   traceArchiveTick?.unref();
   if (traceArchiveTick)
-    startupCleanup.borrow('trace-archive-tick', () => clearInterval(traceArchiveTick));
+    startupCleanup.borrow('trace-archive-tick', async () => {
+      clearInterval(traceArchiveTick);
+      await traceArchivePass;
+    });
   const personalSpaceCleanup = pool
     ? new PersonalSpaceCleanup(pool, blobStore, traceObjectStore)
     : null;
@@ -4687,10 +4790,16 @@ async function buildAppCore(
   app.decorateRequest('sessionPrincipal', null);
   app.decorateRequest('accountPrincipal', null);
   app.decorateRequest('resourceActors', null);
+  registerLocalDefaultAuth(app, {
+    mode: config.identity.mode, host: config.server.host,
+    origin: config.identity.localOrigin ?? `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
+    accounts: accountIdentity, cookie: {name:config.identity.cookieName,secure:config.identity.cookieSecure}
+  });
   const loginDevices = pool
     ? registerLoginDevices(app, pool, {
         name: config.identity.cookieName,
-        secure: config.identity.cookieSecure
+        secure: config.identity.cookieSecure,
+        trustedProxyAddresses: config.server.trustedProxyAddresses
       })
     : null;
   app.addHook('preHandler', async (request, reply) => {
@@ -4709,6 +4818,8 @@ async function buildAppCore(
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     if (!sessionGuard) return;
     const pathname = request.url.split('?')[0]!;
+    // Logout clears expired cookies too and never creates authority.
+    if (request.method === 'POST' && (pathname === '/api/v1/auth/logout' || pathname === '/api/center/v1/auth/logout')) return;
     // Random receipts survive session erasure and expose only ID/status.
     if (
       request.method === 'GET' &&
@@ -4835,6 +4946,10 @@ async function buildAppCore(
       await settlePhase('channel-provider', () => fiber.dispose());
     if (knowledgePollTick) clearInterval(knowledgePollTick);
     if (traceArchiveTick) clearInterval(traceArchiveTick);
+    await traceArchivePass;
+    if (artifactGcTick) clearInterval(artifactGcTick);
+    await artifactGcPass;
+    await artifacts?.close();
     // Shutdown convergence: stop accepting kicks and abort/await work owned
     // by this process. Durable unfinished leases recover in the next worker;
     // shutdown must not claim new outbox work merely to empty the queue.
@@ -5205,6 +5320,7 @@ async function buildAppCore(
         }
       }
     });
+    registerHtmlRenderer(app);
     app.get('/health/live', async () => ({ status: 'alive' }));
     app.get('/health/ready', async (_request, reply) => {
       const current = await status();
@@ -5292,11 +5408,27 @@ async function buildAppCore(
       workspaceId: scope.workspaceId,
       compose: async (actor, plugins) => {
         if (!nativeTextOptions) throw new Error('会话插件装配服务不可用。');
-        const resolved = await resolveSessionPluginComposition(nativeTextOptions, targets, {
-          tenantId: actor.tenantId, workspaceId: scope.workspaceId,
-          subject: { kind: 'user', id: actor.userId }, source: 'http-session', delegatedBy: null
-        }, plugins, readCordisCatalog, composition);
-        return { entries: resolved.composition.map(row => ({ ...row.entry, inject: row.inject, provide: row.provide })) };
+        const resolved = await resolveSessionPluginComposition(
+          nativeTextOptions,
+          targets,
+          {
+            tenantId: actor.tenantId,
+            workspaceId: scope.workspaceId,
+            subject: { kind: 'user', id: actor.userId },
+            source: 'http-session',
+            delegatedBy: null
+          },
+          plugins,
+          readCordisCatalog,
+          composition
+        );
+        return {
+          entries: resolved.composition.map((row) => ({
+            ...row.entry,
+            inject: row.inject,
+            provide: row.provide
+          }))
+        };
       },
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
@@ -5555,11 +5687,12 @@ async function buildAppCore(
               })()
             : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }
           : {}),
+        h2h: runtime.context.h2h,
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
           ...(identity
             ? nativeAgentTools.capabilities.filter(
-                (id) => !['research.fetch', 'report.html'].includes(id)
+                (id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id)
               )
             : [])
         ]
@@ -5612,6 +5745,7 @@ async function buildAppCore(
             skills: await describeSessionSkills(pool, tenantId, run.binding?.skills ?? []),
             calls,
             nativeCalls: await apiRunLedger!.loadCorrelations(runId),
+            approvalMode: run.input.approvalMode ?? 'on_demand',
             ...(apiToolApprovals
               ? { nativeApprovals: await apiToolApprovals.listApprovals(runId) }
               : {}),
@@ -5738,11 +5872,13 @@ async function buildAppCore(
               commandOutputBytes: config.projects.commandOutputBytes
             })
           : null;
+      registerIntentRouterRoutes(app, runtime.context.intentRouter);
       const personalCompanion = registerPersonalCompanionRoutes(
         app,
         pool,
         scope.workspaceId,
-        unifiedSessions
+        unifiedSessions,
+        runtime.context.h2h
       );
       registerSessionRoutes(app, {
         personalCompanion,
@@ -6037,7 +6173,8 @@ async function buildAppCore(
           resolver: executionBinding,
           workspaceId: config.runtime.workspaceId
         }),
-        continuation: createSessionContinuationTools(pool),
+        h2h: runtime.context.h2h,
+        intentRouter: runtime.context.intentRouter,
         ...(nativeModelCall && documentAttachments
           ? { media: createSessionMediaOperations(nativeModelCall, documentAttachments) }
           : {}),
@@ -6086,7 +6223,11 @@ async function buildAppCore(
             }
           : {})
       };
-      registerGenuiRoutes(app, { genui: runtime.context.genui, workspaceId: scope.workspaceId, resolveActor: sessionResolveActor });
+      registerGenuiRoutes(app, {
+        genui: runtime.context.genui,
+        workspaceId: scope.workspaceId,
+        resolveActor: sessionResolveActor
+      });
       registerSessionSurfaceRoutes(app, {
         resources: sessionSurfaceResources,
         ...(artifacts
@@ -6156,6 +6297,7 @@ async function buildAppCore(
     registerFeishuOAuthRoutes(app, {
       pool: pool!,
       identity,
+      accounts: accountIdentity ?? null,
       secrets: secretsBox,
       cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },
       sessionTtlMs: config.identity.sessionTtlMs,
@@ -6935,8 +7077,11 @@ async function buildAppCore(
         resolveActor: resolveMarketActor
       };
       registerPluginOnlineConfiguration(app, {
-        config, credentials: credentialStore, writableCredentials: config.secrets?.masterKey ? sealedCredentials : null,
-        authorize: authorizeMarket, resolveActor: resolveMarketActor
+        config,
+        credentials: credentialStore,
+        writableCredentials: config.secrets?.masterKey ? sealedCredentials : null,
+        authorize: authorizeMarket,
+        resolveActor: resolveMarketActor
       });
       registerPluginMarketCatalog(app, {
         ...marketOptions,
@@ -7347,7 +7492,7 @@ async function buildAppCore(
     }
     if (pool) registerSessionMemoryRoutes(app, pool);
     if (matter) {
-      registerMatterRoutes(app, {
+      registerMatterHistoryRoutes(app, {
         service: matter,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
@@ -7673,15 +7818,23 @@ async function buildAppCore(
     });
     app.get('/api/v1/account/devices/presence', { websocket: true }, (socket) => {
       let alive = true;
-      socket.on('pong', () => { alive = true; });
+      socket.on('pong', () => {
+        alive = true;
+      });
       const heartbeat = setInterval(() => {
-        if (!alive) { socket.terminate(); return; }
+        if (!alive) {
+          socket.terminate();
+          return;
+        }
         alive = false;
         socket.ping();
       }, 15_000);
       heartbeat.unref();
       socket.on('close', () => clearInterval(heartbeat));
-      socket.on('error', () => { clearInterval(heartbeat); socket.terminate(); });
+      socket.on('error', () => {
+        clearInterval(heartbeat);
+        socket.terminate();
+      });
     });
     // ASR streaming relay (P15 batch 4): one authenticated connection bridges
     // browser PCM audio to the tenant/user-configured upstream provider.

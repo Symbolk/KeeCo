@@ -1,0 +1,198 @@
+{
+  "collectedAt": "2026-10-12T15:48:46.944Z",
+  "head": "30948e8bca98067f3b747e4a9ad239843189787b",
+  "node": "v24.18.0",
+  "scope": "Current worktree, including uncommitted changes; selected reviewed source files, not a repository snapshot",
+  "files": [
+    {
+      "path": "packages/cordis/src/fiber.ts",
+      "sha256": "feee26d67ceba3fd6ee512454af8fca85fa848d2655c9410aec0fd17429c554e",
+      "modifiedAt": "2026-10-05T04:06:22.266Z"
+    },
+    {
+      "path": "packages/cordis/src/events.ts",
+      "sha256": "ef42459aa3264b96678b55417bab5deea209b5a806b59d4f81b672a941d861fc",
+      "modifiedAt": "2026-10-05T04:06:22.266Z"
+    },
+    {
+      "path": "packages/cordis/src/registry.ts",
+      "sha256": "6ffb0efb42d8134d44e5beaafe5cd504fe99fcd01d44e50494a97f7b99a616f0",
+      "modifiedAt": "2026-10-12T14:28:13.756Z"
+    },
+    {
+      "path": "packages/artifacts/src/service.ts",
+      "sha256": "fa9d5d19dfbf5b4ddd4a0fc7d04100a4e210cb330e879a4d6bae3e6df27588c9",
+      "modifiedAt": "2026-10-05T04:06:22.250Z"
+    },
+    {
+      "path": "packages/artifacts/src/blob.ts",
+      "sha256": "50c0238c7aac85d3842dfbb8cc07e5e08a14edf0470e481f7cb63ac90a141d95",
+      "modifiedAt": "2026-09-21T08:36:46.486Z"
+    },
+    {
+      "path": "packages/artifacts/src/memory.ts",
+      "sha256": "3ac980646e46be665b4f3b51e0391368c2306aaa26dc34a262c3df50b1a46ed9",
+      "modifiedAt": "2026-09-19T04:00:57.324Z"
+    },
+    {
+      "path": "packages/artifacts/src/pg.ts",
+      "sha256": "2b782520f2bc9e323da7bb02a0c6a3276fbdd752262aac3fb53003f24c840c1f",
+      "modifiedAt": "2026-09-19T03:40:27.087Z"
+    },
+    {
+      "path": "packages/storage/src/index.ts",
+      "sha256": "0d64ae589fb9f2eeac7e58ad1abc5c7a4b8d6ad7ebede202ca053091f3ef2026",
+      "modifiedAt": "2026-10-07T02:38:37.055Z"
+    },
+    {
+      "path": "packages/storage/src/runtime-admission.ts",
+      "sha256": "830c238b62e72209363fb8f34acad4cc2627cce29abb8d6a588a0bfd9bc6258e",
+      "modifiedAt": "2026-10-06T15:06:11.840Z"
+    },
+    {
+      "path": "packages/config/src/index.ts",
+      "sha256": "964faa3c4909d6476907f4e86d86a6c098a0a21618fd9e4207132ad31aa2c0b5",
+      "modifiedAt": "2026-10-12T15:03:23.245Z"
+    },
+    {
+      "path": "packages/agent-runtime/src/service.ts",
+      "sha256": "8caf13d57635b65133dfc7a94d0eef17e62e171328bd2a4e7ed1edb556b23257",
+      "modifiedAt": "2026-10-11T19:06:41.254Z"
+    },
+    {
+      "path": "packages/agent-runtime/src/store/pg.ts",
+      "sha256": "96770b4eb8004ddaa35050c468c5fd2ae55811cd4c222c50864cc197b6f85fe7",
+      "modifiedAt": "2026-10-12T07:08:47.275Z"
+    },
+    {
+      "path": "packages/agent-runtime/src/execution/opensandbox.ts",
+      "sha256": "cba05e038c6e4ad47d00af58238c7edbe8aa73b08dc85b65e8f35a912d3b1315",
+      "modifiedAt": "2026-10-10T04:53:52.512Z"
+    },
+    {
+      "path": "packages/agent-runtime/src/execution/sandbox-policy.ts",
+      "sha256": "8fa04f208712f72ff0a9def777cf8cb86b3c0aeb575249c134a3f0a683b15943",
+      "modifiedAt": "2026-09-19T14:00:16.058Z"
+    },
+    {
+      "path": "packages/session/src/context.ts",
+      "sha256": "6acf3e38b081f331fe8bee21402135dff131e0a07787916781b301227a322455",
+      "modifiedAt": "2026-10-12T01:48:31.734Z"
+    },
+    {
+      "path": "packages/session/src/admission-pg.ts",
+      "sha256": "485a3c2e4378b50ebdbebbecdd52b4199b8b4f735a8b9aeb42b6b83296575488",
+      "modifiedAt": "2026-10-11T07:43:21.582Z"
+    },
+    {
+      "path": "packages/session/src/events.ts",
+      "sha256": "09edd7bb27f9608ba26ab57362ff7658b5417676b108b2b6267978277e795dc0",
+      "modifiedAt": "2026-10-06T12:19:33.628Z"
+    },
+    {
+      "path": "packages/session/src/pg.ts",
+      "sha256": "ede96804689eaafdf61e35d8776d77d912dab780d5b8222c9fffca735e06b0ca",
+      "modifiedAt": "2026-10-11T06:40:39.526Z"
+    },
+    {
+      "path": "packages/plugin-platform/src/session-persistence.ts",
+      "sha256": "4c8466513810ff271708c29597ce94d6ccfdfc1b9d93fb837435fc073d646a9a",
+      "modifiedAt": "2026-10-05T04:06:22.296Z"
+    },
+    {
+      "path": "packages/plugin-platform/src/run-ledger.ts",
+      "sha256": "548073a0e7858d3f224916966c13474957bf20756a5948836ad44ea12f1d6b14",
+      "modifiedAt": "2026-10-08T08:14:51.700Z"
+    },
+    {
+      "path": "packages/plugins/src/mount.ts",
+      "sha256": "373f4d328d0fbb0ff4ef885a44c762c203c3812d0a63b6441e1fad6cb7ed4c04",
+      "modifiedAt": "2026-10-12T14:28:13.757Z"
+    },
+    {
+      "path": "packages/plugins/src/owner-release.ts",
+      "sha256": "86c476be18677c410b43172e7d546421c17a67ff93aeadd88a4b6dc1cbd96f91",
+      "modifiedAt": "2026-10-05T04:06:22.305Z"
+    },
+    {
+      "path": "packages/quota/src/pg.ts",
+      "sha256": "fc8633882255b22b21320da1590f9b4a2ecc0c7d1536fa24e34a5902361e51d8",
+      "modifiedAt": "2026-10-05T04:06:22.310Z"
+    },
+    {
+      "path": "packages/quota/src/index.ts",
+      "sha256": "e6ea8ac98a514c35893b54445d2acce5cfced665ea0828a0403acdd3e2c0cd49",
+      "modifiedAt": "2026-10-05T04:06:22.310Z"
+    },
+    {
+      "path": "packages/execution-plane/src/model-governance.ts",
+      "sha256": "65d3f86be33e5bea0f11361a036b3d148b6c7dc1b8e2339d1b7e8865f7d52d49",
+      "modifiedAt": "2026-10-11T12:07:49.297Z"
+    },
+    {
+      "path": "packages/execution-plane/src/worker.ts",
+      "sha256": "7aef951f0263309222ae88b2c2ac847460d55dc2ac8709657f357493bcc2be3c",
+      "modifiedAt": "2026-10-12T15:24:23.733Z"
+    },
+    {
+      "path": "packages/execution-plane/src/harness/run-orchestrator.ts",
+      "sha256": "74922b2908890ed8115e7d4f619f20fa1e4ce2a740ae9ab642ee1537dd5c6726",
+      "modifiedAt": "2026-10-12T08:23:46.017Z"
+    },
+    {
+      "path": "packages/execution-plane/src/harness/session-plugins.ts",
+      "sha256": "f545fdc750a965b59f3a3b6eedfe8bbfcf8f76ba5af54efd81f03c79eef3370c",
+      "modifiedAt": "2026-10-12T08:59:44.119Z"
+    },
+    {
+      "path": "packages/traces/src/archive.ts",
+      "sha256": "527686b10f54548807435a2412d7e6ce08da8a1e21dfc8a63277f17e06a4c5de",
+      "modifiedAt": "2026-09-21T07:39:42.555Z"
+    },
+    {
+      "path": "packages/traces/src/codec.ts",
+      "sha256": "aa7fcc3a8bb840bd5fa18acbc5b55486c1a471e90855371c5f074bbeea3f9bb8",
+      "modifiedAt": "2026-09-21T06:54:45.248Z"
+    },
+    {
+      "path": "packages/monitor/src/index.ts",
+      "sha256": "fa32db14f62a4620a3cdbd816ed0420a3b3608f2dda63cb8c30edc17d152fccf",
+      "modifiedAt": "2026-10-12T14:33:09.454Z"
+    },
+    {
+      "path": "packages/harness/src/runtime/agent-loop.ts",
+      "sha256": "f9de2438603814948022c71af04391cd163ab218a061fb1bafcd248b17aaacf3",
+      "modifiedAt": "2026-10-08T07:41:26.179Z"
+    },
+    {
+      "path": "packages/harness/src/runtime/session.ts",
+      "sha256": "02cb15334b0085fbc6ce7533500bbb9817fc2f3c5664301c067ead869196123f",
+      "modifiedAt": "2026-10-08T08:26:25.083Z"
+    },
+    {
+      "path": "packages/harness/src/host.ts",
+      "sha256": "199479220d8c68f1c181179d29d9dffb5229bfd25accf86ec06fbd2f986ab95f",
+      "modifiedAt": "2026-10-05T16:35:25.873Z"
+    },
+    {
+      "path": "apps/api/src/app.ts",
+      "sha256": "87fa42afde0788bb87453cb0297a3f71fecf337e010e0a35dfa5852e0b8b8f92",
+      "modifiedAt": "2026-10-12T15:24:23.730Z"
+    },
+    {
+      "path": "apps/api/src/session-events.ts",
+      "sha256": "23a45f2c7146794a09126fd916d826f289e3206a50911327c497c849f6587dcd",
+      "modifiedAt": "2026-10-08T13:25:04.781Z"
+    },
+    {
+      "path": "apps/api/src/traces.ts",
+      "sha256": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+      "modifiedAt": "2026-10-08T13:25:04.785Z"
+    },
+    {
+      "path": "apps/api/src/agent-attachments.ts",
+      "sha256": "9ce1c7647acecb3dfca1c91115a0c11782848593510e5687aa5fbf088f271845",
+      "modifiedAt": "2026-10-09T08:41:48.848Z"
+    }
+  ]
+}

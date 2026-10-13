@@ -1,4 +1,5 @@
-import { Button, Skeleton } from 'antd';
+import { Skeleton } from 'antd';
+import { Button } from './Controls';
 import type { ReactNode } from 'react';
 import type { ApiError } from '../../shared/api';
 import { ContentState } from './ContentState';

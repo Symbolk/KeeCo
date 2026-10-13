@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupI18n } from '@keeco/shared/domain';
 import ProfilePage from './ProfilePage';
+import { ConfigProvider } from '@keeco/components/basic';
 
 vi.mock('@keeco/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
@@ -23,6 +24,7 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
 
 const sharedMock = vi.hoisted(() => ({
   useSelfProfile: vi.fn(),
+  useAccountWorkContexts: vi.fn(),
   useSelfQuota: vi.fn(),
   useSelfUsage: vi.fn(),
   useAgentCatalog: vi.fn(),
@@ -49,6 +51,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
   return {
     ...actual,
     useSelfProfile: sharedMock.useSelfProfile,
+    useAccountWorkContexts: sharedMock.useAccountWorkContexts,
     useSelfQuota: sharedMock.useSelfQuota,
     useSelfUsage: sharedMock.useSelfUsage,
     useAgentCatalog: sharedMock.useAgentCatalog,
@@ -132,6 +135,19 @@ describe('ProfilePage', () => {
     );
     window.localStorage.clear();
 
+    sharedMock.useAccountWorkContexts.mockReturnValue({
+      data: {
+        accountId: '019f5aa0-1234-7000-8000-123456789abc',
+        contexts: [
+          {
+            kind: 'organization',
+            state: 'active',
+            name: '测试企业',
+            teams: [{ id: 'test-team', name: '全职' }]
+          }
+        ]
+      }
+    });
     sharedMock.useSelfProfile.mockReturnValue({
       isLoading: false,
       data: {
@@ -141,7 +157,6 @@ describe('ProfilePage', () => {
         displayName: '张小明',
         status: 'active',
         roles: ['member'],
-        teamNames: ['KeeCo', '技术研发部']
       }
     });
     sharedMock.useSelfQuota.mockReturnValue({
@@ -456,7 +471,7 @@ describe('ProfilePage', () => {
     expect(container.querySelector('.profile-postcard-avatar')?.textContent).toBe('小明');
     expect(within(postcard).getByText('zhangxiaoming@example.test')).toBeTruthy();
     expect(within(postcard).getByText('成员')).toBeTruthy();
-    expect(within(postcard).getByText('KeeCo/技术研发部')).toBeTruthy();
+    expect(within(postcard).getByText('测试企业 / 全职')).toBeTruthy();
     expect(within(postcard).queryByText('个人明信片')).toBeNull();
     expect(within(postcard).queryByText('用户 ID')).toBeNull();
     expect(within(postcard).queryByText('邮箱')).toBeNull();
@@ -532,7 +547,7 @@ describe('ProfilePage', () => {
     expect(screen.queryByRole('heading', { name: '智能体 Token 分布' })).toBeNull();
     expect(screen.queryByRole('heading', { name: '智能体费用分布' })).toBeNull();
     expect(screen.queryByRole('heading', { name: '智能体请求分布' })).toBeNull();
-    expect(screen.getAllByText('KeeCo/技术研发部').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('测试企业 / 全职').length).toBeGreaterThan(0);
     expect(screen.queryByText('团队 Token 额度')).toBeNull();
     expect(screen.queryByText('团队费用额度')).toBeNull();
     expect(screen.getAllByText('Token 用量').length).toBeGreaterThan(0);
@@ -671,6 +686,39 @@ describe('ProfilePage', () => {
     }
   });
 
+  it('shows and copies the authoritative account ID instead of the member user ID', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    });
+    renderProfile();
+    const copy = screen.getByRole('button', { name: '复制账号 ID' });
+    expect(copy.textContent).toBe('019f5aa0-1234-7000-8000-123456789abc');
+    fireEvent.click(copy);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith('019f5aa0-1234-7000-8000-123456789abc')
+    );
+    expect(writeText).not.toHaveBeenCalledWith('user-12345678');
+  });
+
+  it.each([
+    [{ isLoading: true }, '正在读取账号 ID…'],
+    [{ isError: true }, '账号 ID 读取失败'],
+    [{ data: { contexts: [] } }, '账号 ID 暂不可用'],
+    [
+      { isError: true, data: { accountId: 'stale-account', contexts: [] } },
+      '账号 ID 读取失败'
+    ]
+  ])('does not substitute a member ID when account identity is unavailable (%j)', (state, label) => {
+    sharedMock.useAccountWorkContexts.mockReturnValue(state);
+    renderProfile();
+    const copy = screen.getByRole('button', { name: '复制账号 ID' }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+    expect(copy.textContent).toBe(label);
+    expect(copy.textContent).not.toContain('user-12345678');
+  });
+
   it('renders personal providers and models in the model-access profile route', async () => {
     renderProfile('/profile/model-access');
 
@@ -764,6 +812,51 @@ describe('ProfilePage', () => {
     fireEvent.click(copyButton);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(3));
     expect(writeText).toHaveBeenCalledWith('sk-new-coding-key');
+  });
+
+  it('keeps failed API key deletion open for retry and cancellation never deletes', async () => {
+    const deleteKey = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('删除暂不可用'))
+      .mockResolvedValue(undefined);
+    sharedMock.useDeleteGatewayAPIKey.mockReturnValue({ mutateAsync: deleteKey, isPending: false });
+    sharedMock.useGatewayAPIKeys.mockReturnValue({
+      data: [
+        {
+          id: 'key-retry',
+          name: 'Retry key',
+          purpose: 'coding_agent',
+          tokenPreview: 'sk-…',
+          status: 'active',
+          createdAt: '2026-07-01T00:00:00Z'
+        }
+      ],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntdApp>
+          <MemoryRouter initialEntries={['/profile/api-keys']}>
+            <ProfilePage />
+          </MemoryRouter>
+        </AntdApp>
+      </ConfigProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    let dialog = await screen.findByRole('dialog', { name: '删除 API Key' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(deleteKey).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    dialog = await screen.findByRole('dialog', { name: '删除 API Key' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    await within(dialog).findByText('操作未完成，请重试。');
+    expect(deleteKey).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(deleteKey).toHaveBeenCalledTimes(2);
   });
 
   it('submits platform feedback from the full profile card', async () => {

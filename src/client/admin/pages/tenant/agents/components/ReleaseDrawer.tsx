@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Alert,
   App,
@@ -5,7 +6,6 @@ import {
   Drawer,
   Empty,
   Form,
-  Grid,
   Input,
   Radio,
   Select,
@@ -62,7 +62,6 @@ export function ReleaseDrawer({
   onClose: () => void;
   onPrepareVersion: () => void;
 }) {
-  const screens = Grid.useBreakpoint();
   const { message } = App.useApp();
   const [form] = Form.useForm<ReleaseFormValues>();
   const releases = useAgentReleases(agentId, { enabled: open });
@@ -129,7 +128,7 @@ export function ReleaseDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      size={screens.lg ? '48vw' : screens.md ? '68vw' : '100vw'}
+      overlaySize="standard"
       title="发布工作流"
       className="agent-workbench-release-drawer"
     >
@@ -231,8 +230,8 @@ export function ReleaseDrawer({
               placeholder="例如：优化知识检索，并补充未命中时的回答策略"
             />
           </Form.Item>
-          <details className="agent-workbench-release-advanced">
-            <summary>高级发布设置</summary>
+          <Disclosure className="agent-workbench-release-advanced">
+            <Disclosure.Summary>高级发布设置</Disclosure.Summary>
             <Form.Item
               name="rolloutConstraints"
               label="发布范围规则"
@@ -243,7 +242,7 @@ export function ReleaseDrawer({
                 placeholder="例如：tenant:ring-canary"
               />
             </Form.Item>
-          </details>
+          </Disclosure>
           <Button
             type="primary"
             icon={<Rocket size={15} />}
@@ -288,15 +287,15 @@ export function ReleaseDrawer({
                   {release.rolloutConstraints.length > 0 ? (
                     <Text type="secondary">发布范围：{release.rolloutConstraints.join('、')}</Text>
                   ) : null}
-                  <details className="agent-workbench-release-technical">
-                    <summary>查看技术信息</summary>
+                  <Disclosure className="agent-workbench-release-technical">
+                    <Disclosure.Summary>查看技术信息</Disclosure.Summary>
                     <Text type="secondary" copyable={{ text: release.id }}>
                       发布编号：{release.id}
                     </Text>
                     <Text type="secondary" copyable={{ text: release.revisionDigest }}>
                       版本摘要：{release.revisionDigest}
                     </Text>
-                  </details>
+                  </Disclosure>
                 </div>
               </article>
             ))}

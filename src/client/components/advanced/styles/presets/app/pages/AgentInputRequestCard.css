@@ -1,30 +1,8 @@
 /* Component-owned appearance for the app/pages/AgentInputRequestCard.css host. Page CSS contains layout only. */
 
-.agent-input-request-options label:hover:not(:has(input:disabled)) {
-  background: color-mix(in srgb, var(--app-primary) 3%, transparent);
-}
-
-.agent-input-request-options label > input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .agent-input-request-option-note,
 .agent-input-request-card > textarea {
   box-sizing: border-box;
-  padding: 6px 9px;
-  color: var(--app-text);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  background: var(--app-surface);
-  border: 1px solid var(--app-border);
-  border-radius: 6px;
-  outline: none;
 }
 
 .agent-input-request-card > textarea {
@@ -32,23 +10,11 @@
   resize: vertical;
 }
 
-.agent-input-request-option-note:focus,
-.agent-input-request-card > textarea:focus {
-  border-color: color-mix(in srgb, var(--app-primary) 55%, var(--app-border));
-}
-
 .agent-input-request-summary > button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-left: auto;
-  color: var(--app-text-secondary, var(--app-muted));
-  font: inherit;
-  font-size: 12px;
-  background: none;
-  border: 0;
-  cursor: pointer;
-  text-decoration: underline;
 }
 
 .agent-input-request-card > footer button {
@@ -56,43 +22,6 @@
   min-height: 36px;
   align-items: center;
   gap: 6px;
-  padding: 0 14px;
-  color: var(--app-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--app-border);
-  border-radius: 7px;
-}
-
-.agent-input-request-card > footer button.agent-input-request-submit {
-  color: #fff;
-  background: var(--app-primary);
-  border-color: var(--app-primary);
-}
-
-.agent-input-request-card > footer button:hover:not(:disabled) {
-  background: var(--app-surface-soft);
-}
-
-.agent-input-request-card > footer button.agent-input-request-submit:hover:not(:disabled) {
-  background: var(--app-primary-hover);
-  border-color: var(--app-primary-hover);
-}
-
-.agent-input-request-card button:disabled,
-.agent-input-request-card textarea:disabled,
-.agent-input-request-card input:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.agent-input-request-options label:focus-within,
-.agent-input-request-card > footer button:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
 }
 
 @media (max-width: 600px) {

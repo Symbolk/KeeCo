@@ -1,23 +1,44 @@
 import { apiCommand, apiGet, apiResponse, apiErrorFromResponse } from '@keeco/shared/api';
-import type { SessionAnswerResult, SessionSurfaceView, SurfaceActionRequestView, SurfaceActionResult } from '../session/types';
+import type {
+  SessionAnswerResult,
+  SessionSurfaceView,
+  SurfaceActionRequestView,
+  SurfaceActionResult
+} from '../session/types';
 
 export interface GenuiDescriptor {
-  generation?: "model" | "host-only";
-  protocol: string; version: string; title: string; description: string; source: string;
-  tags: string[]; inputSchema: Record<string, unknown>; guidance: string;
+  generation?: 'model' | 'host-only';
+  protocol: string;
+  version: string;
+  title: string;
+  description: string;
+  source: string;
+  tags: string[];
+  inputSchema: Record<string, unknown>;
+  guidance: string;
   interaction: 'external-navigation' | 'session-action';
   example: { protocol: string; version: string; data: Record<string, unknown> };
 }
-export const getGenuiCatalog = () => apiGet<{ items: GenuiDescriptor[] }>('/api/v1/genui/protocols');
-export const getSurface = (surfaceId: string) => apiGet<{ surface: SessionSurfaceView }>(`/api/v1/genui/surfaces/${encodeURIComponent(surfaceId)}`);
-export async function actOnSurface(surfaceId: string, body: SurfaceActionRequestView): Promise<SurfaceActionResult> {
-  const response = await apiResponse(`/api/v1/genui/surfaces/${encodeURIComponent(surfaceId)}/actions`, { method: 'POST', body });
+export const getGenuiCatalog = () =>
+  apiGet<{ items: GenuiDescriptor[] }>('/api/v1/genui/protocols');
+export const getSurface = (surfaceId: string) =>
+  apiGet<{ surface: SessionSurfaceView }>(
+    `/api/v1/genui/surfaces/${encodeURIComponent(surfaceId)}`
+  );
+export async function actOnSurface(
+  surfaceId: string,
+  body: SurfaceActionRequestView
+): Promise<SurfaceActionResult> {
+  const response = await apiResponse(
+    `/api/v1/genui/surfaces/${encodeURIComponent(surfaceId)}/actions`,
+    { method: 'POST', body }
+  );
   if (response.status === 409) {
-    const conflict = await response.json() as { dataRevision: number };
+    const conflict = (await response.json()) as { dataRevision: number };
     return { outcome: 'conflict', dataRevision: conflict.dataRevision };
   }
   if (!response.ok) throw await apiErrorFromResponse(response);
-  return (await response.json() as { result: SurfaceActionResult }).result;
+  return ((await response.json()) as { result: SurfaceActionResult }).result;
 }
 
 export function answerSessionQuestions(

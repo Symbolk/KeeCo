@@ -55,7 +55,7 @@
       "path": "../../packages/knowledge"
     },
     {
-      "path": "../../packages/matter"
+      "path": "../../packages/legacy-history"
     },
     {
       "path": "../../packages/memory"
@@ -149,6 +149,18 @@
     },
     {
       "path": "../../packages/genui"
+    },
+    {
+      "path": "../../packages/h2h"
+    },
+    {
+      "path": "../../packages/intent-router"
+    },
+    {
+      "path": "../../packages/evaluation"
+    },
+    {
+      "path": "../../packages/bench-skillsbench"
     }
   ]
 }

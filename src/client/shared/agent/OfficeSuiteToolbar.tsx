@@ -11,6 +11,7 @@ export function OfficeSuiteToolbar({
   onFitWidth,
   zoomable = true,
   presentation = false,
+  compact = false,
   children
 }: {
   session: OfficeSession;
@@ -20,6 +21,7 @@ export function OfficeSuiteToolbar({
   onFitWidth?: () => void;
   zoomable?: boolean;
   presentation?: boolean;
+  compact?: boolean;
   children?: ReactNode;
 }) {
   const [autoSave, setAutoSave] = useState(true);
@@ -31,10 +33,10 @@ export function OfficeSuiteToolbar({
     session.sourceRebasePending
   );
   useEffect(() => {
-    if (!autoSave || !session.dirty || locked || session.error) return;
+    if (!autoSave || !session.dirty || session.recovered || locked || session.error) return;
     const timer = window.setTimeout(() => void session.save(), 1200);
     return () => window.clearTimeout(timer);
-  }, [autoSave, session.staged, session.dirty, locked, session.error]);
+  }, [autoSave, session.staged, session.dirty, session.recovered, locked, session.error]);
   const saveStatus = session.uncertain
     ? '待确认保存结果'
     : session.conflict
@@ -48,7 +50,7 @@ export function OfficeSuiteToolbar({
             : session.busy === 'transact'
               ? '正在保存…'
               : session.dirty
-                ? autoSave
+                ? autoSave && !session.recovered
                   ? '等待保存…'
                   : '有未保存的更改'
                 : '已保存';
@@ -79,32 +81,44 @@ export function OfficeSuiteToolbar({
       >
         <Redo2 size={15} />
       </TextButton>
-      <TextButton
-        autoInsertSpace={false}
-        htmlType="button"
-        className={`office-save-indicator${session.dirty || session.busy ? ' is-pending' : ''}${session.error ? ' is-error' : ''}`}
-        role="checkbox"
-        aria-label="自动保存"
-        aria-checked={autoSave}
-        title={`${saveStatus} · 自动保存${autoSave ? '已开启' : '已关闭'}，点击${autoSave ? '关闭' : '开启'}`}
-        onClick={() => setAutoSave((value) => !value)}
-        type="text"
-      >
-        {session.error ? (
-          <CircleAlert size={15} aria-hidden />
-        ) : !autoSave ? (
-          <CloudOff size={15} aria-hidden />
-        ) : session.dirty || session.busy ? (
-          <CloudUpload size={15} aria-hidden />
-        ) : (
-          <CloudCheck size={15} aria-hidden />
-        )}
-      </TextButton>
+      {!compact ? (
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          className={`office-save-indicator${session.dirty || session.busy ? ' is-pending' : ''}${session.error ? ' is-error' : ''}`}
+          danger={Boolean(session.error)}
+          color={
+            session.error
+              ? 'danger'
+              : session.dirty || session.busy
+                ? 'primary'
+                : autoSave
+                  ? 'green'
+                  : 'default'
+          }
+          role="checkbox"
+          aria-label="自动保存"
+          aria-checked={autoSave}
+          title={`${saveStatus} · 自动保存${autoSave ? '已开启' : '已关闭'}，点击${autoSave ? '关闭' : '开启'}`}
+          onClick={() => setAutoSave((value) => !value)}
+          type="text"
+        >
+          {session.error ? (
+            <CircleAlert size={15} aria-hidden />
+          ) : !autoSave ? (
+            <CloudOff size={15} aria-hidden />
+          ) : session.dirty || session.busy ? (
+            <CloudUpload size={15} aria-hidden />
+          ) : (
+            <CloudCheck size={15} aria-hidden />
+          )}
+        </TextButton>
+      ) : null}
       <span className="office-save-status" role="status" aria-live="polite">
         {saveStatus}
       </span>
-      {children}
-      {zoomable ? (
+      {!compact ? children : null}
+      {zoomable && !compact ? (
         <label
           className="office-zoom-control"
           title={`文档缩放 · ${fitWidth ? '适应宽度' : `${zoom}%`}`}

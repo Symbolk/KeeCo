@@ -1,11 +1,15 @@
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
-  App,
   Alert,
+  App,
   Button,
   Form,
+  GlobalTagList,
   Modal,
+  QueryState,
   Space,
+  StatusTag,
   Switch,
   Table,
   Typography
@@ -54,13 +58,8 @@ import {
   useVerifyProtocolRouteGraph
 } from '@keeco/shared/hooks';
 import {
-  GlobalTagList,
-  QueryState,
-  StatusTag,
-  useResponsiveModalWidth
-} from '@keeco/components/basic';
-import {
   ModelCatalogForm,
+  ProPageContainer,
   ProtocolRouteGraphView,
   modelSpecCatalogDefaults,
   protocolRouteGraphEdgesEqual,
@@ -68,23 +67,21 @@ import {
   type ModelCatalogFormValues,
   type ModelCatalogProviderOption
 } from '@keeco/components/advanced';
-import { ProPageContainer } from '@keeco/components/advanced';
+import { normalizeInferencePricing } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetail,
   DataProDetailHeader,
   DataProSection
-} from '../../components/DataProDetail';
+} from '@keeco/components/advanced/DataProDetail';
 import {
   buildModelPriceTiersPayload,
   capabilitiesForDeclaredProtocols,
   catalogPriceFormValues
 } from './ModelsPage';
 import './ModelDetailPage.css';
-import { modelWebSearchSummary } from '../../components/ModelNativeCapabilitiesFields';
+import { modelWebSearchSummary } from '@keeco/components/advanced/ModelNativeCapabilitiesFields';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
-
-import { normalizeInferencePricing } from '@keeco/components/advanced';
 
 const { Text } = Typography;
 
@@ -98,8 +95,7 @@ export default function ModelDetailPage() {
   const modelId = searchParams.get('id')?.trim() ?? '';
   const { user } = useAuth();
   const { message } = App.useApp();
-  const standardModalWidth = useResponsiveModalWidth('52vw');
-  const pricingModalWidth = useResponsiveModalWidth('68vw');
+
   const tenantId = routeTenantId || user?.tenantId || '';
 
   const catalogQuery = useCatalog();
@@ -745,8 +741,7 @@ export default function ModelDetailPage() {
                   >
                     验证通路
                   </Button>
-                  <Button
-                    type="primary"
+                  <SaveButton
                     size="small"
                     disabled={!canSaveProtocolRouteGraph}
                     loading={
@@ -755,7 +750,7 @@ export default function ModelDetailPage() {
                     onClick={() => void handleSaveProtocolRouteGraph()}
                   >
                     保存{routeGraphDirty ? '（未保存）' : ''}
-                  </Button>
+                  </SaveButton>
                 </Space>
               }
             >
@@ -827,10 +822,8 @@ export default function ModelDetailPage() {
       <Modal
         title={editModalTitle}
         open={Boolean(editSection)}
-        width={
-          editSection?.includes('pricing') && editSection.length === 1
-            ? pricingModalWidth
-            : standardModalWidth
+        overlaySize={
+          editSection?.includes('pricing') && editSection.length === 1 ? 'wide' : 'standard'
         }
         className="admin-form-modal"
         onCancel={closeEdit}

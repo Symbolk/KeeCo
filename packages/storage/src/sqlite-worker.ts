@@ -1,0 +1,119 @@
+/** Only this dedicated thread imports DatabaseSync. Never imported by the API. */
+import { parentPort, workerData } from 'node:worker_threads';
+import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
+import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
+
+const port = parentPort!;
+let db: DatabaseSync | undefined, owner: DatabaseSync | undefined;
+try {
+  for (const path of [workerData.path, `${workerData.path}.owner`]) {
+    closeSync(openSync(path, 'a', 0o600));
+    if (statSync(path).nlink !== 1) throw new Error('sqlite_hardlink_not_supported');
+    chmodSync(path, 0o600);
+  }
+  // A separate rollback-journal DB supplies an OS-released lifetime owner
+  // lock. Do not delete/rename it: crashes release locks without stale PID files.
+  owner = new DatabaseSync(`${workerData.path}.owner`);
+  owner.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+  db = new DatabaseSync(workerData.path);
+  const version = Number(db.prepare('PRAGMA user_version').get()?.['user_version']);
+  if (version > 1) throw new Error('sqlite_schema_newer_than_runtime');
+  db.exec(
+    'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA wal_autocheckpoint=1000'
+  );
+  if (version === 0) db.exec('PRAGMA user_version=1');
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS keeco_schema_versions (domain TEXT PRIMARY KEY, version INTEGER NOT NULL)'
+  );
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS keeco_domain_migrations (domain TEXT NOT NULL, version INTEGER NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(domain,version))'
+  );
+  chmodSync(workerData.path, 0o600);
+  chmodSync(`${workerData.path}.owner`, 0o600);
+  port.postMessage({ ready: true });
+} catch (error) {
+  db?.close();
+  owner?.close();
+  port.postMessage({
+    ready: false,
+    error: error instanceof Error ? error.message : 'sqlite_open_failed'
+  });
+  port.close();
+}
+let commandTail = Promise.resolve();
+port.on(
+  'message',
+  (request: {
+    id: number;
+    close?: boolean;
+    backupPath?: string;
+    statements: { sql: string; params?: SQLInputValue[]; expectRows?: number; script?: boolean }[];
+    transaction?: boolean;
+  }) => {
+    commandTail = commandTail.then(async () => {
+      try {
+        if (request.backupPath) {
+          await backup(db!, request.backupPath);
+          chmodSync(request.backupPath, 0o600);
+          port.postMessage({ id: request.id, result: [] });
+          return;
+        }
+        if (request.close) {
+          db!.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+          db!.close();
+          owner!.close();
+          port.postMessage({ id: request.id, result: [] });
+          port.close();
+          return;
+        }
+        if (request.transaction) db!.exec('BEGIN IMMEDIATE');
+        const results = [];
+        let bytes = 0;
+        for (const statement of request.statements) {
+          if (statement.script) {
+            if (statement.params?.length || statement.expectRows !== undefined)
+              throw Error('sqlite_script_parameters_forbidden');
+            db!.exec(statement.sql);
+            results.push({ rows: [], changes: 0 });
+            continue;
+          }
+          const prepared = db!.prepare(statement.sql);
+          const params = statement.params ?? [];
+          if (prepared.columns().length) {
+            const rows = [];
+            for (const row of prepared.iterate(...params)) {
+              bytes += Buffer.byteLength(JSON.stringify(row));
+              if (rows.length >= 10_000 || bytes > 16 * 1024 * 1024)
+                throw Error('sqlite_result_limit');
+              rows.push(row);
+            }
+            if (statement.expectRows !== undefined && rows.length !== statement.expectRows)
+              throw Error('sqlite_compare_and_swap_failed');
+            results.push({ rows, changes: 0 });
+          } else {
+            const result = prepared.run(...params);
+            if (
+              statement.expectRows !== undefined &&
+              Number(result.changes) !== statement.expectRows
+            )
+              throw Error('sqlite_compare_and_swap_failed');
+            results.push({ rows: [], changes: Number(result.changes) });
+          }
+        }
+        if (request.transaction) db!.exec('COMMIT');
+        port.postMessage({ id: request.id, result: results });
+      } catch (error) {
+        if (request.transaction)
+          try {
+            db!.exec('ROLLBACK');
+          } catch {
+            /* preserve original failure */
+          }
+        port.postMessage({
+          id: request.id,
+          error: error instanceof Error ? error.message : 'sqlite_query_failed'
+        });
+      }
+    });
+  }
+);

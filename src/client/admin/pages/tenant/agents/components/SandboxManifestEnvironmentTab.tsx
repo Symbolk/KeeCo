@@ -22,8 +22,8 @@ import {
   Typography
 } from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
-import { KeyValueEditor } from '../../../../components/KeyValueEditor';
-import type { KeyValueEntry } from '../../../../components/keyValueText';
+import { KeyValueEditor } from '@keeco/components/advanced/KeyValueEditor';
+import type { KeyValueEntry } from '@keeco/components/advanced/keyValueText';
 import { CONFIG_IMPACT_OPTIONS, OPERATOR_CONFIG_TYPE_OPTIONS } from './sandboxManifestConstants';
 
 const { Text } = Typography;

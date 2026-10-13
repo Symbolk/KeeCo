@@ -1,4 +1,4 @@
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import type { ArtifactRecord } from './types.js';
 import type { ArtifactMetaStore } from './store.js';
 
@@ -35,7 +35,61 @@ const toRecord = (row: ArtifactRow): ArtifactRecord => ({
 });
 
 export class PgArtifactMetaStore implements ArtifactMetaStore {
-  constructor(private readonly pool: Pool) {}
+  async storageUsage(owner?: { tenantId: string; createdBy?: string }) {
+    const result = await this.pool.query<{ bytes: string; uploads: string }>(
+      `SELECT
+      COALESCE(sum(size_bytes) FILTER (WHERE status='available' OR (status IN ('failed','deleted') AND blob_key IS NOT NULL)),0)::text AS bytes,
+      count(*) FILTER (WHERE status IN ('uploading','verifying'))::text AS uploads
+      FROM artifacts WHERE ($1::text IS NULL OR tenant_id=$1) AND ($2::text IS NULL OR created_by=$2)`,
+      [owner?.tenantId ?? null, owner?.createdBy ?? null]
+    );
+    return { bytes: Number(result.rows[0]!.bytes), uploads: Number(result.rows[0]!.uploads) };
+  }
+  constructor(
+    private readonly pool: Pool | PoolClient,
+    private readonly scoped = false,
+    private readonly connectionState = { broken: false }
+  ) {}
+  async findLiveBlob(digest: string): Promise<string | null> {
+    const result = await this.pool.query<{ blob_key: string }>(
+      "SELECT blob_key FROM artifacts WHERE digest=$1 AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
+      [digest]
+    );
+    return result.rows[0]?.blob_key ?? null;
+  }
+
+  async coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
+    const client = this.scoped ? (this.pool as PoolClient) : await (this.pool as Pool).connect();
+    let locked = false;
+    const state = this.scoped ? this.connectionState : { broken: false };
+    try {
+      await client.query(
+        "SELECT pg_advisory_lock(hashtextextended(current_schema() || ':artifact:' || $1, 0))",
+        [key]
+      );
+      locked = true;
+      return await work(new PgArtifactMetaStore(client, true, state));
+    } finally {
+      if (locked)
+        await client
+          .query(
+            "SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':artifact:' || $1, 0))",
+            [key]
+          )
+          .catch(() => {
+            state.broken = true;
+          });
+      if (!this.scoped) client.release(state.broken);
+    }
+  }
+
+  async listInterrupted(before: Date, limit: number): Promise<ArtifactRecord[]> {
+    const result = await this.pool.query<ArtifactRow>(
+      "SELECT * FROM artifacts WHERE status IN ('uploading','verifying') AND updated_at < $1 ORDER BY updated_at, id LIMIT $2",
+      [before, limit]
+    );
+    return result.rows.map(toRecord);
+  }
 
   async insert(
     record: ArtifactRecord,
@@ -140,7 +194,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     if (patch.failureReason !== undefined) push('failure_reason', patch.failureReason);
     if (patch.deletedAt !== undefined) push('deleted_at', patch.deletedAt);
     const result = await this.pool.query(
-      `UPDATE artifacts SET ${sets.join(', ')} WHERE tenant_id=$1 AND id=$2`,
+      `UPDATE artifacts SET ${sets.join(', ')} WHERE tenant_id=$1 AND id=$2 AND (status!='deleted' OR $3='deleted')`,
       values
     );
     return result.rowCount === 1;

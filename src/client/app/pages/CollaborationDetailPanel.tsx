@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Drawer, type DrawerProps } from '@keeco/components/basic';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -45,9 +46,9 @@ export function CollaborationDetailPanel(props: DrawerProps) {
             <header className="collaboration-workspace-detail-header">
               <strong>{props.title}</strong>
               {props.extra}
-              <button type="button" aria-label="关闭详情" onClick={props.onClose}>
+              <ControlButton htmlType="button" aria-label="关闭详情" onClick={props.onClose}>
                 <X size={18} aria-hidden />
-              </button>
+              </ControlButton>
             </header>
             <div className="collaboration-workspace-detail-body">{props.children}</div>
           </aside>

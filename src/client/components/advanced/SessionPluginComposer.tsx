@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Empty, Modal } from '@keeco/components/basic';
+import {
+  Alert,
+  Button,
+  ConfirmActionButton,
+  Empty,
+  IconButton,
+  Modal,
+  SaveButton,
+  SearchInput
+} from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
 import {
   sessionPluginSelectionKey,
@@ -108,8 +117,21 @@ export function SessionPluginComposer({
       open={open}
       onCancel={onClose}
       title="会话插件组合"
-      width={960}
-      footer={null}
+      overlaySize="wide"
+      footer={
+        <footer className="session-plugin-composer__footer">
+          <Button type="text" onClick={onClose}>
+            取消
+          </Button>
+          <SaveButton
+            loading={checking}
+            disabled={Boolean(error) || loading || Object.values(configErrors).some(Boolean)}
+            onClick={() => void save()}
+          >
+            保存组合
+          </SaveButton>
+        </footer>
+      }
       destroyOnHidden
     >
       <p className="session-plugin-composer__hint">
@@ -129,11 +151,11 @@ export function SessionPluginComposer({
       {failure ? <Alert type="error" title={failure} /> : null}
       <div className="session-plugin-composer">
         <section aria-label="插件目录">
-          <input
+          <SearchInput
             aria-label="搜索插件"
             placeholder="搜索插件"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={setQuery}
           />
           <div className="session-plugin-composer__list" aria-busy={loading}>
             {items
@@ -167,14 +189,12 @@ export function SessionPluginComposer({
                       ) : null}
                       {!item.selectable ? <small>{item.statusDetail}</small> : null}
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
+                    <IconButton
+                      label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
+                      icon={chosen ? <Check size={18} /> : <Plus size={18} />}
                       disabled={!item.selectable || Boolean(chosen)}
                       onClick={() => add(item)}
-                    >
-                      {chosen ? <Check size={18} /> : <Plus size={18} />}
-                    </button>
+                    />
                   </article>
                 );
               })}
@@ -192,33 +212,31 @@ export function SessionPluginComposer({
                 <li key={key}>
                   <div className="session-plugin-composer__selected">
                     <strong>{item?.name ?? '不可用插件'}</strong>
-                    <span>
-                      <button
-                        type="button"
-                        aria-label={`上移 ${item?.name ?? '不可用插件'}`}
+                    <span className="session-plugin-composer__actions">
+                      <IconButton
+                        label={`上移 ${item?.name ?? '不可用插件'}`}
+                        icon={<ArrowUp size={16} />}
                         disabled={index === 0}
                         onClick={() => move(index, -1)}
-                      >
-                        <ArrowUp size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`下移 ${item?.name ?? '不可用插件'}`}
+                      />
+                      <IconButton
+                        label={`下移 ${item?.name ?? '不可用插件'}`}
+                        icon={<ArrowDown size={16} />}
                         disabled={index === draft.length - 1}
                         onClick={() => move(index, 1)}
-                      >
-                        <ArrowDown size={16} />
-                      </button>
-                      <button
-                        type="button"
+                      />
+                      <ConfirmActionButton
                         aria-label={`移除 ${item?.name ?? '不可用插件'}`}
-                        onClick={() => {
-                          setDraft(draft.filter((_, i) => i !== index));
+                        icon={<X size={16} />}
+                        confirmTitle={`确认移除 ${item?.name ?? '不可用插件'}？`}
+                        confirmContent="从当前组合中移除，保存组合后对后续任务生效。"
+                        onConfirm={() => {
+                          setDraft((prior) =>
+                            prior.filter((entry) => sessionPluginSelectionKey(entry) !== key)
+                          );
                           setConfigErrors((prior) => ({ ...prior, [key]: false }));
                         }}
-                      >
-                        <X size={16} />
-                      </button>
+                      />
                     </span>
                   </div>
                   {item?.composition?.inject.length ? (
@@ -262,19 +280,6 @@ export function SessionPluginComposer({
           </ol>
         </section>
       </div>
-      <footer className="session-plugin-composer__footer">
-        <Button type="text" onClick={onClose}>
-          取消
-        </Button>
-        <Button
-          type="primary"
-          loading={checking}
-          disabled={Boolean(error) || loading || Object.values(configErrors).some(Boolean)}
-          onClick={() => void save()}
-        >
-          保存组合
-        </Button>
-      </footer>
     </Modal>
   );
 }

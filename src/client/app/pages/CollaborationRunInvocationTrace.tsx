@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   Check,
   ChevronRight,
@@ -256,11 +258,11 @@ export function PluginSpan({
       data-plugin={name}
       data-family="plugin"
     >
-      <details
+      <Disclosure
         className="collaboration-plugin-disclosure"
         open={live || generationOutputs.length > 0 || undefined}
       >
-        <summary className="collaboration-process-text collaboration-plugin-head collaboration-event-row">
+        <Disclosure.Summary className="collaboration-process-text collaboration-plugin-head collaboration-event-row">
           <span className="collaboration-event-icon" data-family="plugin" aria-hidden>
             <Puzzle size={17} strokeWidth={1.7} />
           </span>
@@ -283,7 +285,7 @@ export function PluginSpan({
             }
           />
           <ChevronRight className="collaboration-event-chevron" size={17} aria-hidden />
-        </summary>
+        </Disclosure.Summary>
         {generationOutputs.map(({ documentId, output, call, nextPage }) => (
           <OfficeGenerationActivity
             key={documentId}
@@ -294,17 +296,17 @@ export function PluginSpan({
           />
         ))}
         {generationOutputs.length ? (
-          <details className="collaboration-operation-records">
-            <summary>
+          <Disclosure className="collaboration-operation-records">
+            <Disclosure.Summary>
               <span>操作记录</span>
               <ChevronRight size={16} aria-hidden />
-            </summary>
+            </Disclosure.Summary>
             {callList}
-          </details>
+          </Disclosure>
         ) : (
           callList
         )}
-      </details>
+      </Disclosure>
     </Wrapper>
   );
 }
@@ -386,8 +388,8 @@ export function ActionLine({
           </span>
           <span className="collaboration-call-verb">{action.verb}</span>
           {file ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="collaboration-call-file"
               onClick={(event) => {
                 event.preventDefault();
@@ -396,7 +398,7 @@ export function ActionLine({
               }}
             >
               {file.name}
-            </button>
+            </ControlButton>
           ) : action.sourceUrl && action.artifact ? (
             <a
               className="collaboration-call-file"
@@ -448,8 +450,8 @@ export function ActionLine({
     );
   }
   return (
-    <details className={`is-${item.status} is-expandable`} data-activity-id={item.id}>
-      <summary>{line}</summary>
+    <Disclosure className={`is-${item.status} is-expandable`} data-activity-id={item.id}>
+      <Disclosure.Summary>{line}</Disclosure.Summary>
       {details.length ? (
         <div className="collaboration-call-details" aria-label={action.label + ' 执行详情'}>
           {details.map((section, index) => (
@@ -486,7 +488,7 @@ export function ActionLine({
       ) : evidence ? (
         <InvocationEvidence evidence={evidence} title={action.label} />
       ) : null}
-    </details>
+    </Disclosure>
   );
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, opendir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -57,6 +57,8 @@ export interface ArtifactBlobStore {
   listStaging(): Promise<string[]>;
   /** List committed blob keys (for orphan reconciliation). */
   listBlobs(): Promise<string[]>;
+  scanStaging(): AsyncIterableIterator<string>;
+  scanBlobs(): AsyncIterableIterator<string>;
 }
 
 export interface StagingResult {
@@ -64,8 +66,8 @@ export interface StagingResult {
   sizeBytes: number;
 }
 
-export function blobKeyForDigest(digestHex: string): string {
-  return `objects/${digestHex.slice(0, 2)}/${digestHex.slice(2, 4)}/${digestHex}`;
+export function blobKeyForDigest(digestHex: string, generation?: string): string {
+  return `objects/${digestHex.slice(0, 2)}/${digestHex.slice(2, 4)}/${digestHex}${generation ? `.${generation}` : ''}`;
 }
 
 export function stagingKeyForId(id: string): string {
@@ -156,6 +158,27 @@ async function* readStreamToIterable(stream: NodeJS.ReadableStream): AsyncIterab
 }
 
 export class FsBlobStore implements ArtifactBlobStore {
+  async *scanStaging(): AsyncGenerator<string> {
+    for await (const key of this.scanDirectory('staging'))
+      if (key.endsWith('.part')) yield key.slice(8, -5);
+  }
+  scanBlobs(): AsyncGenerator<string> {
+    return this.scanDirectory('objects');
+  }
+  private async *scanDirectory(prefix: string): AsyncGenerator<string> {
+    let directory;
+    try {
+      directory = await opendir(this.confine(prefix));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    for await (const entry of directory) {
+      const key = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) yield* this.scanDirectory(key);
+      else if (entry.isFile()) yield key;
+    }
+  }
   private readonly root: string;
 
   constructor(rootDirectory: string) {
@@ -184,7 +207,7 @@ export class FsBlobStore implements ArtifactBlobStore {
       for await (const chunk of content) {
         hash.update(chunk);
         sizeBytes += chunk.byteLength;
-        await handle.write(chunk);
+        await handle.writeFile(chunk);
       }
       await handle.sync();
     } finally {
@@ -195,7 +218,7 @@ export class FsBlobStore implements ArtifactBlobStore {
 
   async commit(stagingId: string, digestHex: string): Promise<string> {
     const stagingPath = this.confine(stagingKeyForId(stagingId));
-    const blobKey = blobKeyForDigest(digestHex);
+    const blobKey = blobKeyForDigest(digestHex, stagingId);
     const target = this.confine(blobKey);
     await mkdir(dirname(target), { recursive: true });
     // Content-addressed dedupe: an existing identical object wins; drop staging.
@@ -207,6 +230,17 @@ export class FsBlobStore implements ArtifactBlobStore {
       /* target absent — commit below */
     }
     await rename(stagingPath, target);
+    // Publication must survive a process/power interruption after metadata
+    // commits, including newly-created digest directories.
+    for (let directory = dirname(target); ; directory = dirname(directory)) {
+      const handle = await open(directory, 'r');
+      try {
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      if (directory === this.root) break;
+    }
     return blobKey;
   }
 
@@ -262,6 +296,12 @@ export class FsBlobStore implements ArtifactBlobStore {
 }
 
 export class InMemoryBlobStore implements ArtifactBlobStore {
+  async *scanStaging(): AsyncGenerator<string> {
+    yield* this.staging.keys();
+  }
+  async *scanBlobs(): AsyncGenerator<string> {
+    yield* this.blobs.keys();
+  }
   readonly blobs = new Map<string, Uint8Array>();
   readonly staging = new Map<string, Uint8Array>();
 
@@ -287,7 +327,7 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
   async commit(stagingId: string, digestHex: string): Promise<string> {
     const bytes = this.staging.get(stagingId);
     if (!bytes) throw new Error(`staging upload not found: ${stagingId}`);
-    const blobKey = blobKeyForDigest(digestHex);
+    const blobKey = blobKeyForDigest(digestHex, stagingId);
     this.blobs.set(blobKey, bytes);
     this.staging.delete(stagingId);
     return blobKey;

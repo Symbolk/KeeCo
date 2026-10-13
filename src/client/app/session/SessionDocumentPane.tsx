@@ -6,21 +6,34 @@ import type { OfficePreviewResize } from '../../shared/agent/OfficePreview';
 
 export function SessionDocumentPane({
   resize,
-  editable
+  editable,
+  actionsContainer,
+  canLeaveWorkspace,
+  files
 }: {
   resize?: OfficePreviewResize;
   editable: boolean;
+  actionsContainer?: HTMLElement | null;
+  canLeaveWorkspace?: () => boolean | Promise<boolean>;
+  files?: import('../../shared/agent/OfficePreview').PreviewFile[];
 }) {
   const office = useOfficePreview();
   const sync = useDocumentCollaborationSync();
   return (
     <>
       <DocumentNavigationGuard
-        active={Boolean(office.officeFile)}
-        canLeave={office.canLeaveOfficeDocument ?? (() => true)}
+        active={Boolean(office.officeFile) || Boolean(canLeaveWorkspace)}
+        canLeave={async () =>
+          (await (canLeaveWorkspace?.() ?? true)) && (await (office.canLeaveOfficeDocument?.() ?? true))
+        }
         flush={sync.saveNow}
       />
-      <OfficePreviewDock resize={resize} agentEditing={editable && sync.ready} />
+      <OfficePreviewDock
+        files={files}
+        resize={resize}
+        agentEditing={editable && sync.ready}
+        actionsContainer={actionsContainer}
+      />
     </>
   );
 }

@@ -52,6 +52,7 @@ export async function scanBridgeRecoverableRuns(
   const result = await pool.query<{ id: string; tenant_id: string }>(
     `SELECT r.id, r.tenant_id
      FROM agent_runs r
+     LEFT JOIN resource_run_dispatch_fairness fair ON fair.actor=COALESCE(r.binding#>>'{principal,subject,id}',r.input#>>'{principal,subject,id}',r.tenant_id)
      WHERE keeco_owns_execution(r.execution_scope) AND r.execution_kind = 'harness'
        AND (r.composition_publication_id IS NULL OR r.composition_publication_id = $1)
        AND (
@@ -65,7 +66,7 @@ export async function scanBridgeRecoverableRuns(
            )
          )
        )
-     ORDER BY r.created_at
+     ORDER BY fair.served_at NULLS FIRST, r.created_at
      LIMIT $2`,
     [publicationId, limit]
   );

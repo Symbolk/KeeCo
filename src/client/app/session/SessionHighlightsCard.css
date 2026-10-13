@@ -38,11 +38,6 @@
 .sess-hl-tab {
   display: inline-flex;
   align-items: center;
-  border: 0;
-  border-radius: 7px;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
 }
 .sess-hl-search {
   flex: 1;
@@ -73,14 +68,6 @@
   color: var(--sess-muted);
   line-height: 1.6;
 }
-.sess-hl-link {
-  border: 0;
-  background: transparent;
-  color: var(--sess-accent);
-  font: inherit;
-  cursor: pointer;
-  padding: 0 4px;
-}
 .sess-hl-row {
   display: grid;
   gap: 4px;
@@ -94,17 +81,7 @@
   gap: 4px;
   width: 100%;
   min-width: 0;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
   text-align: left;
-  cursor: pointer;
-}
-.sess-hl-open:hover {
-  color: var(--sess-accent);
 }
 .sess-hl-heading {
   display: flex;
@@ -161,30 +138,10 @@
 }
 .sess-hl-more {
   display: inline-flex;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--sess-muted);
-  padding: 2px 4px;
-  cursor: pointer;
-}
-.sess-hl-more:hover:not(:disabled),
-.sess-hl-more:focus-visible:not(:disabled) {
-  background: color-mix(in srgb, var(--sess-accent) 8%, transparent);
-  color: inherit;
-}
-.sess-hl-more:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 .sess-hl-more-link {
   display: block;
   margin: 12px auto 0;
-  border: 0;
-  background: transparent;
-  color: var(--sess-accent);
-  font-size: 12px;
-  cursor: pointer;
 }
 .sess-hl-error {
   margin: 10px 0 0;

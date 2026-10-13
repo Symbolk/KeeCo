@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Plug } from 'lucide-react';
 import type { ProductCardProps, ProductDetailProps, ProductListProps } from '@linkeedeck/plugin-ui';
 import { CatalogItem } from '@keeco/components/advanced/CatalogItem';
@@ -84,9 +85,9 @@ export function CommunityProductList({
         <h3>目录加载失败</h3>
         <p>{error}</p>
         {onRetry && (
-          <button type="button" onClick={onRetry}>
+          <ControlButton htmlType="button" onClick={onRetry}>
             重新加载
-          </button>
+          </ControlButton>
         )}
       </div>
     );

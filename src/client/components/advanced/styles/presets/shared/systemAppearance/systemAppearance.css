@@ -1,51 +1,11 @@
 /* Component-owned appearance for the shared/systemAppearance/systemAppearance.css host. Page CSS contains layout only. */
-
 html[data-system-style]
   :is(
-    .agent-input-composer .agent-home-composer,
-    .agent-input-composer-popover,
-    .tlaic-advanced-settings-dialog
-  ) {
-  border-radius: var(--system-popup-radius);
-}
-html[data-system-style]
-  :is(
-    .tlaic-appearance-choice,
     .tlaic-appearance-theme-card,
     .tlaic-appearance-language-card,
-    .tlaic-appearance-theme-package-card,
-    .tlaic-appearance-choice-grid button,
-    .desktop-style-options button
+    .tlaic-appearance-theme-package-card
   ) {
   border-radius: var(--system-control-radius);
-}
-html[data-system-style]
-  :is(
-    .tlaic-advanced-settings-nav nav > button,
-    .app-deck-side-nav .ant-menu-item,
-    .tm-option-switch button,
-    .catalog-browse-search,
-    .catalog-browse-select
-  ) {
-  border-radius: var(--system-item-radius);
-}
-html[data-system-style] .ant-modal-container {
-  border-radius: var(--system-popup-radius);
-}
-html[data-system-style]
-  :is(.ant-drawer-content, .ant-popover-container, .ant-dropdown-menu, .ant-select-dropdown) {
-  border-radius: var(--system-popup-radius);
-}
-html[data-system-style='macos']
-  :is(
-    .ant-popover-container,
-    .ant-dropdown-menu,
-    .ant-select-dropdown,
-    .tlaic-advanced-settings-dialog
-  ) {
-  background: var(--system-surface-glass);
-  backdrop-filter: blur(var(--system-surface-blur)) saturate(1.15);
-  box-shadow: var(--system-card-shadow);
 }
 
 html:is([data-system-style='ios'], [data-system-style='android'])
@@ -53,51 +13,6 @@ html:is([data-system-style='ios'], [data-system-style='android'])
   nav
   > button {
   min-height: 44px;
-}
-html:is([data-system-style='ios'], [data-system-style='android'])
-  :is(.agent-input-composer .agent-composer-icon-button, .catalog-view-controls button) {
-  min-height: 40px;
-}
-@media (prefers-reduced-transparency: reduce) {
-  html[data-system-style]
-    :is(
-      .ant-popover-container,
-      .ant-dropdown-menu,
-      .ant-select-dropdown,
-      .tlaic-advanced-settings-dialog
-    ) {
-    background: var(--system-surface);
-    backdrop-filter: none;
-  }
-}
-html[data-system-style]
-  :is(
-    .app-app-sidebar .ant-menu-item,
-    .app-app-sidebar .ant-menu-submenu-title,
-    .app-app-sidebar-settings-nav-host button
-  ) {
-  border-radius: var(--system-item-radius);
-}
-html[data-system-style]
-  :where(button, a, input, select, textarea, [role='button']):focus-visible:not(
-    :where(
-      .ant-input,
-      .ant-btn,
-      .ant-select input,
-      .ant-picker input,
-      .ant-input-number-input,
-      .tlaic-advanced-settings-search input,
-      .market-widget-search input,
-      .sess-history-search input,
-      .applications-window-search input,
-      .os-search-input-row input,
-      .tlaic-appearance-color-hex input,
-      .office-zoom-control input,
-      .agent-composer__input
-    )
-  ) {
-  outline: 2px solid var(--tlaic-color-primary);
-  outline-offset: 3px;
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-system-style] :where(button, a, input, select, textarea, [role='button']) {

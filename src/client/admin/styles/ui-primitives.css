@@ -1,5 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/admin/styles/ui-primitives.css';
-
 .admin-ui-page {
   display: grid;
   width: 100%;
@@ -25,10 +23,8 @@
   font-weight: 700;
 }
 
-.admin-ui-card.panel,
 .tenant-instances-page > .panel,
-.tenant-observability-page .panel,
-.tenant-observability-page .metric-card {
+.tenant-observability-page .panel {
   background: transparent;
   box-shadow: none;
   border: 0;
@@ -75,8 +71,6 @@
 
 .admin-ui-split-grid > .admin-ui-card {
   min-width: 0;
-  border: 0;
-  border-radius: 0;
 }
 
 .admin-ui-list-stack {

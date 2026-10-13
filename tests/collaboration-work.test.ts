@@ -17,7 +17,7 @@ import {
   InMemoryCollaborationStore,
   PgCollaborationStore,
   type CollaborationStore
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 import { workFixture } from './helpers/collaboration-work.js';
 
 for (const backend of ['memory', 'postgres'] as const) {

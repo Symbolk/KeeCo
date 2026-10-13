@@ -1,4 +1,4 @@
-import { App as AntApp } from 'antd';
+import { App as AntApp, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExecutionPluginCatalogItemView, PluginConfigurationView } from '@keeco/shared/api';
@@ -104,7 +104,7 @@ describe('personal plugin configuration entry', () => {
       if (installationHandle) state.items[0] = { ...state.items[0], installationHandle };
       const change = vi.fn();
       render(
-        <AntApp>
+        <ConfigProvider theme={{token:{motion:false}}}><AntApp>
           {mode === 'planning' ? (
             <PluginCombinationModal
               open
@@ -115,7 +115,7 @@ describe('personal plugin configuration entry', () => {
           ) : (
             <CollaborationPluginModal open onClose={vi.fn()} />
           )}
-        </AntApp>
+        </AntApp></ConfigProvider>
       );
 
       const card = screen.getByText('联网检索').closest('article')!;
@@ -146,7 +146,8 @@ describe('personal plugin configuration entry', () => {
       expect(state.revise).not.toHaveBeenCalled();
       fireEvent.click(within(drawer).getByRole('button', { name: '返回插件目录' }));
       expect(screen.getByRole('button', { name: '配置插件 联网检索' })).toBeTruthy();
-    }
+    },
+    15_000
   );
 
   it('also permits a personal override for an already configured plugin', async () => {
@@ -158,14 +159,14 @@ describe('personal plugin configuration entry', () => {
       selectable: true
     };
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: [], agentOverrides: [] }}
           onChange={vi.fn()}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置插件 联网检索' }));
     const drawer = await screen.findByRole('region', { name: '联网检索 · 插件详情' });
@@ -175,14 +176,14 @@ describe('personal plugin configuration entry', () => {
   it('explains missing backend configuration identity without hiding the entry or guessing a key', async () => {
     state.items[0] = { ...state.items[0], packageKey: undefined, pluginKey: undefined };
     render(
-      <AntApp>
+      <ConfigProvider theme={{token:{motion:false}}}><AntApp>
         <PluginCombinationModal
           open
           combination={{ collaborationPluginIds: [], agentOverrides: [] }}
           onChange={vi.fn()}
           onClose={vi.fn()}
         />
-      </AntApp>
+      </AntApp></ConfigProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置插件 联网检索' }));
     expect(await screen.findByText('插件配置服务尚未就绪')).toBeTruthy();

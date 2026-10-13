@@ -1,29 +1,32 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppearanceSettings } from './AppearanceSettings';
+import { ConfigProvider } from '../basic';
 
 function renderAppearance(overrides: Partial<ComponentProps<typeof AppearanceSettings>> = {}) {
   const onThemePackageChange = vi.fn();
   const onCustomThemeColorChange = vi.fn();
   render(
-    <AppearanceSettings
-      sections={['themePackage']}
-      currentLanguage="zh-CN"
-      onLanguageChange={vi.fn()}
-      themeMode="light"
-      resolvedThemeMode="light"
-      themePackageId="default"
-      customThemeColor="#7c3aed"
-      onThemeModeChange={vi.fn()}
-      onThemePackageChange={onThemePackageChange}
-      onCustomThemeColorChange={onCustomThemeColorChange}
-      fontId="yahei"
-      onFontIdChange={vi.fn()}
-      fontSize={2}
-      onFontSizeChange={vi.fn()}
-      {...overrides}
-    />
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <AppearanceSettings
+        sections={['themePackage']}
+        currentLanguage="zh-CN"
+        onLanguageChange={vi.fn()}
+        themeMode="light"
+        resolvedThemeMode="light"
+        themePackageId="default"
+        customThemeColor="#7c3aed"
+        onThemeModeChange={vi.fn()}
+        onThemePackageChange={onThemePackageChange}
+        onCustomThemeColorChange={onCustomThemeColorChange}
+        fontId="yahei"
+        onFontIdChange={vi.fn()}
+        fontSize={2}
+        onFontSizeChange={vi.fn()}
+        {...overrides}
+      />
+    </ConfigProvider>
   );
   return { onThemePackageChange, onCustomThemeColorChange };
 }
@@ -31,15 +34,22 @@ function renderAppearance(overrides: Partial<ComponentProps<typeof AppearanceSet
 describe('AppearanceSettings custom theme color', () => {
   afterEach(cleanup);
 
-  it('applies colors selected from the native color picker', () => {
+  it('applies colors selected from the shared Ant color picker', async () => {
     const { onThemePackageChange, onCustomThemeColorChange } = renderAppearance();
 
-    fireEvent.input(screen.getByLabelText('打开主题取色器'), {
-      target: { value: '#123456' }
+    fireEvent.click(screen.getByRole('button', { name: '打开主题取色器' }));
+    const palette = await screen.findByRole('region', { name: '打开主题取色器调色板' });
+    fireEvent.change(within(palette).getByRole('textbox'), {
+      target: { value: '123456' }
     });
 
     expect(onCustomThemeColorChange).toHaveBeenCalledWith('#123456');
     expect(onThemePackageChange).toHaveBeenCalledWith('custom');
+    fireEvent.keyDown(within(palette).getByRole('textbox'), { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '打开主题取色器调色板' })).toBeNull()
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开主题取色器' }));
   });
 
   it('keeps the custom color control outside the preset theme grid', () => {

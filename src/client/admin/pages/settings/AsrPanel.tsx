@@ -1,14 +1,5 @@
-import {
-  Alert,
-  App,
-  Button,
-  Form,
-  Input,
-  Select,
-  Switch,
-  Tag,
-  Typography
-} from '@keeco/components/basic';
+import { SaveButton } from '@keeco/components/basic/Controls';
+import { Alert, App, Form, Input, Select, Switch, Tag, Typography } from '@keeco/components/basic';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -79,7 +70,7 @@ function AsrSettingsForm({
 }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [provider, setProvider] = useState<AsrProviderKey>(settings.provider);
+  const [provider, setProvider] = useState<AsrSettings['provider']>(settings.provider);
   const [enabled, setEnabled] = useState(settings.enabled);
   const [config, setConfig] = useState<Record<string, string>>({});
 
@@ -89,8 +80,9 @@ function AsrSettingsForm({
     setConfig({});
   }, [settings]);
 
-  const fields = asrProviderFields[provider];
+  const fields = provider ? (asrProviderFields[provider] ?? []) : [];
   const savedValue = (name: string) => {
+    if (provider !== settings.provider) return '';
     const value = settings.providerConfig?.[name];
     if (typeof value === 'string') return value;
     return value?.configured ? `••••${value.last4 ?? ''}` : '';
@@ -98,6 +90,7 @@ function AsrSettingsForm({
   const providerValue = (name: string) => config[name] ?? '';
 
   const handleSave = () => {
+    if (!provider || !asrProviderKeys.includes(provider)) return;
     if (enabled) {
       const missing = fields
         .filter(
@@ -122,6 +115,7 @@ function AsrSettingsForm({
       title={t('settings.asr.title')}
       extra={
         <Switch
+          aria-label={t('settings.asr.title')}
           checked={enabled}
           disabled={!canManage}
           checkedChildren={t('settings.common.enabled')}
@@ -133,7 +127,9 @@ function AsrSettingsForm({
       <Form layout="vertical" disabled={!canManage} className="settings-form">
         <Form.Item label={t('settings.asr.providerLabel')}>
           <Select<AsrProviderKey>
-            value={provider}
+            aria-label={t('settings.asr.providerLabel')}
+            value={provider || undefined}
+            placeholder={t('settings.asr.providerLabel')}
             style={{ maxWidth: 360 }}
             onChange={(value) => {
               setProvider(value);
@@ -199,9 +195,9 @@ function AsrSettingsForm({
           })}
         </div>
         <FormActions>
-          <Button type="primary" loading={pending} onClick={handleSave}>
+          <SaveButton loading={pending} disabled={!provider || !canManage} onClick={handleSave}>
             {t('settings.asr.save')}
-          </Button>
+          </SaveButton>
         </FormActions>
       </Form>
     </FormSection>

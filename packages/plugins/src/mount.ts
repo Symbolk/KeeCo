@@ -179,35 +179,45 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
       if (closed || fibers.get(id)?.state !== 2) return undefined;
       const entry = profile.find((row) => row.id === id);
       const session = entry && modules.get(entry.name)?.session;
-      return entry && session ? {
-        id: entry.id,
-        name: entry.name,
-        plugin: session.plugin,
-        ...(session.config !== undefined ? { config: structuredClone(session.config) } : {})
-      } : undefined;
+      return entry && session
+        ? {
+            id: entry.id,
+            name: entry.name,
+            plugin: session.plugin,
+            ...(session.config !== undefined ? { config: structuredClone(session.config) } : {})
+          }
+        : undefined;
     },
     snapshot() {
       return profile.map((entry) => {
         const session = modules.get(entry.name)?.session;
-        return ({
-        id: entry.id,
-        name: entry.name,
-        active: !entry.disabled && fibers.get(entry.id)?.state === 2,
-        ...(session
-          ? { session: {
-              entryId: entry.id,
-              name: entry.name,
-              capabilities: [...(session.capabilities ?? [])],
-              inject: Object.keys(Inject.resolve(session.plugin.inject)),
-              provide: typeof session.plugin.provide === 'string'
-                ? [session.plugin.provide] : [...(session.plugin.provide ?? [])],
-              configurable: Boolean(session.plugin.Config),
-              ...(session.plugin.ConfigSchema
-                ? { configSchema: structuredClone(session.plugin.ConfigSchema) } : {}),
-              ...(session.config !== undefined ? { config: structuredClone(session.config) } : {})
-            } }
-          : {})
-      }); });
+        return {
+          id: entry.id,
+          name: entry.name,
+          active: !entry.disabled && fibers.get(entry.id)?.state === 2,
+          ...(session
+            ? {
+                session: {
+                  entryId: entry.id,
+                  name: entry.name,
+                  capabilities: [...(session.capabilities ?? [])],
+                  inject: Object.keys(Inject.resolve(session.plugin.inject)),
+                  provide:
+                    typeof session.plugin.provide === 'string'
+                      ? [session.plugin.provide]
+                      : [...(session.plugin.provide ?? [])],
+                  configurable: Boolean(session.plugin.Config),
+                  ...(session.plugin.ConfigSchema
+                    ? { configSchema: structuredClone(session.plugin.ConfigSchema) }
+                    : {}),
+                  ...(session.config !== undefined
+                    ? { config: structuredClone(session.config) }
+                    : {})
+                }
+              }
+            : {})
+        };
+      });
     },
     mount(registration) {
       return enqueue(async () => {
@@ -226,7 +236,10 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
       closing = (async () => {
         await tail;
         await loaderFiber?.dispose();
-      })();
+      })().catch((error) => {
+        closing = undefined;
+        throw error;
+      });
       return closing;
     }
   };

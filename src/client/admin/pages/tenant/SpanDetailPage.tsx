@@ -2,7 +2,7 @@ import { Typography } from '@keeco/components/basic';
 import { Link, Navigate } from 'react-router-dom';
 import { useGatewayRequestTrace } from '@keeco/shared/hooks';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { DataProDetail } from '../../components/DataProDetail';
+import { DataProDetail } from '@keeco/components/advanced/DataProDetail';
 import { TraceSpanDetail } from './GatewayRequestTracesPage';
 import {
   gatewayRequestTracesPath,

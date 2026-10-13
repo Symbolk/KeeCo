@@ -1,5 +1,5 @@
 import type { ArtifactService } from '@keeco/artifacts';
-import type { MatterService } from '@keeco/matter';
+import type { MatterHistoryReader } from '@keeco/legacy-history';
 import type { AgentLifecycleService, AgentPlatformStore } from '@keeco/agent-platform';
 import type { SkillService } from '@keeco/skills';
 import type { ConversionServiceDeps } from '../service.js';
@@ -31,7 +31,7 @@ export interface ConversionPortAuthorities {
   /** Artifacts plane for owner-checked attachment sources. */
   artifacts?: ArtifactService | null;
   /** Matter domain for experience snapshots. */
-  matter?: MatterService | null;
+  matter?: MatterHistoryReader | null;
   /** Agent lifecycle (verified installation chain) for construction resolution. */
   agentLifecycle?: AgentLifecycleService | null;
   /** Installed agent id pinned as the construction agent; required for the

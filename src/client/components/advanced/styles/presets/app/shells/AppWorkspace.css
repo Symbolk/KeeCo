@@ -1,17 +1,19 @@
 /* Component-owned appearance for the app/shells/AppWorkspace.css host. Page CSS contains layout only. */
 
-:where(.market-filter-button, .core-module-rail-section button, .profile-side-nav-item) {
-  min-height: 34px;
+:where(.market-filter-button, .profile-side-nav-item) {
   color: var(--app-text);
   font-size: 14px;
   font-weight: 400;
   border-radius: var(--app-control-radius);
 }
 
+:where(.market-filter-button, .core-module-rail-section button, .profile-side-nav-item) {
+  min-height: 34px;
+}
+
 :where(
   .market-filter-button:hover,
   .market-filter-button-active,
-  .core-module-rail-section button:hover,
   .core-module-rail-active,
   .profile-side-nav-item:hover,
   .profile-side-nav-item-active
@@ -20,50 +22,8 @@
   background: var(--app-primary-soft) !important;
 }
 
-:where(
-  .market-hero .ant-typography,
-  .market-featured-agent-copy span,
-  .market-agent-card p,
-  .market-agent-meta,
-  .core-module-hero p,
-  .core-module-catalog-card p,
-  .profile-info-row,
-  .profile-meta-line,
-  .profile-task-row
-) {
-  color: var(--app-muted);
-}
-
-.profile-stat-card .ant-typography {
-  max-width: 100%;
-  font-size: 12px;
-  line-height: 1.35;
-}
-
 .profile-right-rail .profile-quick-grid button {
   min-height: 58px;
-}
-
-.profile-right-rail .profile-health-score .ant-progress {
-  margin-inline: auto;
-}
-
-.app-global-search.ant-input-affix-wrapper {
-  width: clamp(220px, 24vw, 304px);
-}
-
-.market-hero .ant-typography,
-.core-module-hero p,
-.usage-hero p {
-  max-width: 680px;
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.market-page .market-agent-grid.ant-row {
-  display: flex;
-  width: 100%;
-  max-width: 100%;
 }
 
 @media (max-width: 760px) {
@@ -76,16 +36,4 @@
     min-width: max-content;
     white-space: nowrap;
   }
-
-  .market-featured-agent-status .ant-btn,
-  .core-module-actions .ant-btn,
-  .usage-hero-actions .ant-btn {
-    width: 100%;
-  }
-}
-.app-page-tabs.ant-tabs .ant-tabs-nav {
-  margin-bottom: 20px;
-}
-.app-page-tabs.ant-tabs .ant-tabs-tab {
-  font-weight: 600;
 }

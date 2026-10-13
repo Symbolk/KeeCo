@@ -7,8 +7,7 @@ import {
   useEditor
 } from '@flowgram.ai/coze-editor/react';
 import type { EditorAPI } from '@flowgram.ai/coze-editor/preset-prompt';
-import { Popover, Tree } from '@douyinfe/semi-ui';
-import type { TreeNodeData } from '@douyinfe/semi-ui/lib/es/tree/interface';
+import { VariableTreePopover, type VariableTreeNode as TreeNodeData } from '@keeco/components/advanced/VariableTreePopover';
 import { useVariableTree } from '@flowgram.ai/form-materials';
 import {
   promptMentionTrigger,
@@ -215,40 +214,22 @@ export function PromptVariableTree({ onInserted }: { onInserted?: (content: stri
         onSearch={handleSearch}
         onOpenChange={handleOpenChange}
       />
-      <Popover
-        visible={visible}
-        trigger="custom"
-        position="topLeft"
-        rePosKey={rePosKey}
-        content={
-          <div
-            style={{ width: 300, maxHeight: 300, overflowY: 'auto' }}
-            // Keep a menu click from being interpreted as an outside click by
-            // Semi Popover (which would unmount the Tree before onSelect).
-            onMouseDown={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Tree
-              treeData={filterTree(treeData, query)}
-              onExpand={() => setRePosKey(String(Math.random()))}
-              onSelect={(selectedKey, _selected, selectedNode) => {
-                const path = String(selectedNode?.value ?? selectedKey);
-                const node = selectedNode ?? findVariable(treeData, path);
-                // Object nodes such as `start` and `request` only group
-                // children. They are not valid variable references by
-                // themselves; only the leaf (`question`) can be inserted.
-                if (!node || (node.children?.length ?? 0) > 0) return;
-                insert(String(node.value ?? selectedKey));
-              }}
-            />
-          </div>
-        }
+      <VariableTreePopover
+        open={visible}
+        revision={rePosKey}
+        items={filterTree(treeData, query)}
+        onExpand={() => setRePosKey(String(Math.random()))}
+        onSelect={(selectedKey, selectedNode) => {
+          const path = String(selectedNode.value ?? selectedKey);
+          const node = selectedNode ?? findVariable(treeData, path);
+          if (!node || (node.children?.length ?? 0) > 0) return;
+          insert(String(node.value ?? selectedKey));
+        }}
       >
         {position >= 0 ? (
           <PositionMirror position={position} onChange={() => setRePosKey(String(Math.random()))} />
         ) : null}
-      </Popover>
+      </VariableTreePopover>
     </>
   );
 }

@@ -1,48 +1,6 @@
 /* Component-owned appearance for the app/onboarding/personalWelcome.css host. Page CSS contains layout only. */
-
-.personal-welcome .model-setup-form .ant-form-item {
-  margin-bottom: 16px;
-}
-.personal-welcome .model-setup-actions .ant-btn-primary {
-  height: 42px;
-  min-width: 160px;
-  font-size: 14px;
-  box-shadow: none;
-}
 .personal-welcome-footer button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  cursor: pointer;
-  color: var(--welcome-muted);
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  font: inherit;
-}
-.personal-welcome-footer button:hover {
-  color: var(--welcome-accent);
-}
-.personal-welcome button:focus-visible,
-.personal-welcome summary:focus-visible {
-  outline: 2px solid var(--welcome-accent);
-  outline-offset: 4px;
-}
-.personal-welcome button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.personal-welcome-login .ant-btn {
-  margin-left: auto;
-}
-.personal-welcome-ready .ant-btn {
-  box-shadow: none;
-}
-.personal-welcome-dialog .ant-modal-container {
-  padding: 0;
-  overflow: hidden;
-  border-radius: 18px;
-}
-.personal-welcome-dialog .ant-modal-header {
-  margin: 0;
 }

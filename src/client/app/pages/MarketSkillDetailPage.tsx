@@ -1,3 +1,4 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs, Tag } from '@keeco/components/basic';
 import { ArrowUpRight, BookOpen, Zap } from 'lucide-react';
@@ -355,7 +356,7 @@ function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
                   icon={<CopyOutlined />}
                   onClick={async () => {
                     try {
-                      await navigator.clipboard.writeText(example.prompt);
+                      if (!(await copyTextToClipboard(example.prompt))) throw new Error('复制失败');
                       void message.success('使用示例已复制');
                     } catch {
                       void message.error('复制失败，请选择文字复制');
@@ -393,12 +394,8 @@ function SkillActions({ skill }: { skill: TenantSkillView }) {
   const prompt = `请使用“${skill.name}”协助完成当前任务。`;
 
   async function copyText(text: string, ok: string) {
-    if (!navigator.clipboard?.writeText) {
-      void message.error('当前环境无法复制');
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
       void message.success(ok);
     } catch {
       void message.error('复制失败，请手动复制');

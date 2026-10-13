@@ -195,9 +195,12 @@ export class InMemoryRunRegistry {
   }
 
   hasLiveInputRun(sessionId: string, inputId: string): boolean {
-    return [...this.bindings.entries()].some(([id, binding]) =>
-      binding.sessionId === sessionId && binding.inputId === inputId &&
-      LIVE_ROOT_STATUSES.has(this.statuses.get(id) ?? 'pending'));
+    return [...this.bindings.entries()].some(
+      ([id, binding]) =>
+        binding.sessionId === sessionId &&
+        binding.inputId === inputId &&
+        LIVE_ROOT_STATUSES.has(this.statuses.get(id) ?? 'pending')
+    );
   }
 
   /** Latest live mainline (root/continuation, no parent, non-terminal). */
@@ -620,7 +623,11 @@ export class InMemorySessionStore
   async listSessions(
     scope: SessionScope,
     principalId: string,
-    options?: { limit?: number; cursor?: string; subjects?: readonly { tenantId: string; userId: string }[] }
+    options?: {
+      limit?: number;
+      cursor?: string;
+      subjects?: readonly { tenantId: string; userId: string }[];
+    }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }> {
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const subjects = options?.subjects ?? [{ tenantId: scope.tenantId, userId: principalId }];
@@ -628,7 +635,9 @@ export class InMemorySessionStore
       [...this.core.memberships.values()]
         .filter(
           (m) =>
-            subjects.some((subject) => subject.tenantId === m.tenantId && subject.userId === m.principalId) &&
+            subjects.some(
+              (subject) => subject.tenantId === m.tenantId && subject.userId === m.principalId
+            ) &&
             m.principalType === 'human' &&
             m.status === 'active'
         )
@@ -1094,6 +1103,7 @@ export class InMemorySessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      compactedOnly?: boolean;
       itemIds?: readonly string[];
     }
   ): Promise<SessionItemView[]> {
@@ -1110,6 +1120,8 @@ export class InMemorySessionStore
       )
       .filter(
         (row) =>
+          (!options?.compactedOnly ||
+            (row.payload as { compacted?: boolean })?.compacted === true) &&
           (options?.itemIds === undefined || options.itemIds.includes(row.itemId)) &&
           row.throughSeq > (options?.afterSeq ?? -1) &&
           row.throughSeq < (options?.beforeSeq ?? Number.MAX_SAFE_INTEGER)

@@ -1,3 +1,7 @@
+import { BenchmarkEvaluation } from './BenchmarkEvaluation';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { AuthoringRequirements } from './AuthoringRequirements';
 import type { SessionCreationView } from '@keeco/contracts';
 import { Bot, Check, ChevronRight, CircleCheck, Clock3, Play, Sparkles } from 'lucide-react';
@@ -81,8 +85,8 @@ export function SessionCreationCards({
           <div className="sess-creation-resources">
             {creation.artifacts.map((artifact) => (
               <div className="sess-creation-resource" key={artifact.key}>
-                <details className="sess-creation-details">
-                  <summary>
+                <Disclosure className="sess-creation-details">
+                  <Disclosure.Summary>
                     <ApplicationGlyph icon={artifact.kind === 'agent' ? Bot : Sparkles} size={17} />
                     <span className="sess-creation-resource-name">
                       <strong>{artifact.name}</strong>
@@ -100,11 +104,13 @@ export function SessionCreationCards({
                     ) : artifact.tests.length && artifact.tests.every((test) => test.passed) ? (
                       <span className="sess-creation-resource-status">
                         <Check size={13} aria-hidden />
-                        测试通过
+                        {artifact.benchmark && !artifact.benchmark.passed
+                          ? '需求样例通过'
+                          : '测试通过'}
                       </span>
                     ) : null}
                     <ChevronRight className="sess-creation-chevron" size={15} aria-hidden />
-                  </summary>
+                  </Disclosure.Summary>
                   <div className="sess-creation-content">
                     <p className="sess-creation-description">{artifact.summary}</p>
                     {artifact.updatesExisting ? (
@@ -227,7 +233,31 @@ export function SessionCreationCards({
                       </div>
                     ))}
                   </div>
-                </details>
+                </Disclosure>
+                {artifact.benchmark ? (
+                  <div className="sess-creation-test-detail" aria-label="开放基准评价">
+                    <p>技能测试 · {artifact.benchmark.name}</p>
+                    <BenchmarkEvaluation
+                      progress={artifact.benchmark.progress}
+                      evidence={artifact.benchmark.evidence}
+                      active={['testing', 'cancelling'].includes(creation.state)}
+                      failure={creation.failure}
+                      proposing={creation.repairs?.some(
+                        (r) => r.artifactKey === artifact.key && r.status === 'proposing'
+                      )}
+                    />
+                    {!artifact.benchmark.evidence?.length &&
+                    artifact.benchmark.evidenceIds.length > 0 ? (
+                      <Disclosure>
+                        <Disclosure.Summary>历史测试记录</Disclosure.Summary>
+                        <p>
+                          此记录尚未提供可打开的结果。记录编号：
+                          {artifact.benchmark.evidenceIds.join('、')}
+                        </p>
+                      </Disclosure>
+                    ) : null}
+                  </div>
+                ) : null}
                 {artifact.testProgress ? (
                   <p className="sess-creation-test-detail" aria-label={`${artifact.name} 测试进度`}>
                     已完成 {artifact.testProgress.completed}/{artifact.testProgress.total}{' '}
@@ -239,9 +269,9 @@ export function SessionCreationCards({
                   </p>
                 ) : null}
                 {artifact.publication?.activated && onUse ? (
-                  <button
+                  <ControlButton
                     className="sess-creation-use"
-                    type="button"
+                    htmlType="button"
                     aria-label={
                       artifact.kind === 'agent' ? '试用智能体' : `使用技能：${artifact.name}`
                     }
@@ -250,7 +280,7 @@ export function SessionCreationCards({
                   >
                     <Play size={13} aria-hidden />
                     {artifact.kind === 'agent' ? '试用智能体' : '使用技能'}
-                  </button>
+                  </ControlButton>
                 ) : null}
                 {onPrepare &&
                 artifact.kind === 'skill' &&
@@ -261,15 +291,15 @@ export function SessionCreationCards({
                   creation.confirmation?.artifactKeys?.length === 1 &&
                   creation.confirmation.artifactKeys[0] === artifact.key
                 ) ? (
-                  <button
+                  <ControlButton
                     className="sess-creation-use"
-                    type="button"
+                    htmlType="button"
                     disabled={readOnly || Boolean(busyId)}
                     aria-label={`仅准备发布技能：${artifact.name}`}
                     onClick={() => onPrepare(creation, [artifact.key])}
                   >
                     仅发布此技能
-                  </button>
+                  </ControlButton>
                 ) : null}
               </div>
             ))}
@@ -304,8 +334,8 @@ export function SessionCreationCards({
               {creation.confirmation &&
               ['awaiting_confirmation', 'partial'].includes(creation.state) ? (
                 <>
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     className="sess-creation-primary"
                     disabled={readOnly || Boolean(busyId)}
                     onClick={() => onDecision(creation, 'publish')}
@@ -315,23 +345,22 @@ export function SessionCreationCards({
                       : creation.state === 'partial'
                         ? '继续发布'
                         : '确认发布'}
-                  </button>
+                  </ControlButton>
                   {!creation.confirmation.accepted ? (
                     <>
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         disabled={readOnly || Boolean(busyId)}
                         onClick={() => onDecision(creation, 'continue_refining')}
                       >
                         继续优化
-                      </button>
-                      <button
-                        type="button"
+                      </ControlButton>
+                      <SaveButton
                         disabled={readOnly || Boolean(busyId)}
                         onClick={() => onDecision(creation, 'keep_draft')}
                       >
                         仅保存草稿
-                      </button>
+                      </SaveButton>
                     </>
                   ) : null}
                   {onPrepare &&
@@ -339,20 +368,20 @@ export function SessionCreationCards({
                   creation.confirmation.artifactKeys &&
                   creation.confirmation.artifactKeys.length <
                     creation.artifacts.filter((entry) => !entry.publication).length ? (
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       disabled={readOnly || Boolean(busyId)}
                       onClick={() => onPrepare(creation)}
                     >
                       改为全部发布
-                    </button>
+                    </ControlButton>
                   ) : null}
                 </>
               ) : null}
               {creation.state === 'tested' && onPrepare ? (
-                <button
+                <ControlButton
                   className="sess-creation-primary"
-                  type="button"
+                  htmlType="button"
                   disabled={readOnly || Boolean(busyId)}
                   onClick={() => onPrepare(creation)}
                 >
@@ -361,7 +390,7 @@ export function SessionCreationCards({
                     : creation.artifacts.some((artifact) => artifact.publication)
                       ? '准备发布剩余内容'
                       : '准备发布'}
-                </button>
+                </ControlButton>
               ) : null}
               {['cancelling', 'cancelled'].includes(creation.state) ? (
                 <p className="sess-creation-decision" role="status">
@@ -370,24 +399,24 @@ export function SessionCreationCards({
                     : '草稿与已发布内容已保留。'}
                 </p>
               ) : onCancel && creation.state !== 'published' ? (
-                <button
+                <ControlButton
                   className="sess-creation-stop"
-                  type="button"
+                  htmlType="button"
                   disabled={readOnly || cancelBusyId === creation.id}
                   onClick={() => onCancel(creation)}
                 >
                   {cancelBusyId === creation.id ? '正在请求停止…' : '停止创建'}
-                </button>
+                </ControlButton>
               ) : null}
               {creation.resumable && onResume ? (
                 <>
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     disabled={readOnly || Boolean(busyId)}
                     onClick={() => onResume(creation)}
                   >
                     {busyId === creation.id ? '正在恢复…' : '继续创建'}
-                  </button>
+                  </ControlButton>
                   <span className="sess-creation-decision">继续后仍需重新测试并确认发布。</span>
                 </>
               ) : null}

@@ -30,6 +30,7 @@ COPY src src
 RUN npm ci
 COPY public public
 COPY migrations migrations
+COPY migrations-sqlite migrations-sqlite
 COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
@@ -63,6 +64,7 @@ COPY --from=build --chown=node:node /app/apps ./apps
 COPY --from=build --chown=node:node /app/packages ./packages
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/migrations ./migrations
+COPY --from=build --chown=node:node /app/migrations-sqlite ./migrations-sqlite
 COPY --from=build --chown=node:node /app/deploy/container.yaml ./deploy/container.yaml
 COPY --from=build --chown=node:node /app/release-manifest.json ./release-manifest.json
 USER node

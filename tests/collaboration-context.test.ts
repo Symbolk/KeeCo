@@ -24,7 +24,7 @@ import {
   contextSnapshot,
   type CollaborationStore,
   type OuterRunRecord
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 
 const scope = { tenantId: 'context-tenant', workspaceId: 'default' };
 const principal: ExecutionPrincipal = {

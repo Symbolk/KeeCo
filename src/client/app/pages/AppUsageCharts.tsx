@@ -1,28 +1,13 @@
-import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
-import { BarChart, LineChart } from 'echarts/charts';
 import {
-  AriaComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent
-} from 'echarts/components';
-import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
-import { useEffect, useMemo, useRef } from 'react';
+  ChartCanvas as SharedChartCanvas,
+  type EChartsCoreOption
+} from '@keeco/components/advanced/ChartCanvas';
+import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
+import { useMemo } from 'react';
 import { type CostByCurrency, type UsageBreakdown, type UsageTrendPoint } from '@keeco/shared/api';
 import { CACHE_TOKEN_SERIES, resolveCacheTokenBuckets } from '@keeco/shared/domain';
 
 const { Text } = Typography;
-
-use([
-  AriaComponent,
-  BarChart,
-  GridComponent,
-  LegendComponent,
-  LineChart,
-  TooltipComponent,
-  CanvasRenderer
-]);
 
 interface AppUsageTrendChartProps {
   items: UsageTrendPoint[];
@@ -422,31 +407,7 @@ export function AppUsageBreakdownChart({
 }
 
 function AppEChart({ ariaLabel, option }: { ariaLabel: string; option: EChartsCoreOption }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<EChartsType | null>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return undefined;
-    if (!hasCanvas2DContext()) return undefined;
-
-    const chart = init(container, undefined, { renderer: 'canvas' });
-    chartRef.current = chart;
-    const observer = new ResizeObserver(() => chart.resize());
-    observer.observe(container);
-
-    return () => {
-      observer.disconnect();
-      chart.dispose();
-      chartRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    chartRef.current?.setOption(option, true);
-  }, [option]);
-
-  return <div aria-label={ariaLabel} className="app-usage-echart" ref={containerRef} role="img" />;
+  return <SharedChartCanvas ariaLabel={ariaLabel} option={option} />;
 }
 
 function AppTrendFallback({

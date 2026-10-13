@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { FileText, FileDiff, X } from 'lucide-react';
 import { useOfficePreview } from '../../shared/agent/OfficePreview';
@@ -55,21 +56,21 @@ export function SessionChangesCard({
           <FileDiff size={17} aria-hidden />
           产物与变更
         </h2>
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="sess-icon-button"
           aria-label="收起产物与变更"
           onClick={onClose}
         >
           <X size={16} />
-        </button>
+        </ControlButton>
       </header>
       {children}
       {office.officeFile ? (
         <div className="sess-changes-working-file">
           <p>当前文档</p>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             onClick={() => {
               office.openOfficePreview(office.officeFile!);
               onOpenWorkingFile();
@@ -78,7 +79,7 @@ export function SessionChangesCard({
           >
             <FileText size={17} aria-hidden />
             <span>{office.officeFile.name}</span>
-          </button>
+          </ControlButton>
         </div>
       ) : null}
       {files.length ? (

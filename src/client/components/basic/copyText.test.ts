@@ -36,4 +36,30 @@ describe('copyTextToClipboard', () => {
     await expect(copyTextToClipboard('   ')).resolves.toBe(false);
     expect(writeText).not.toHaveBeenCalled();
   });
+
+  it('removes the temporary field even when document copy throws', async () => {
+    vi.stubGlobal('navigator', {});
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: () => {
+        throw new Error('Copy unavailable');
+      }
+    });
+    await expect(copyTextToClipboard('text')).resolves.toBe(false);
+    expect(document.body.querySelector('textarea')).toBeNull();
+  });
+  it('returns focus to the originating field after a fallback copy', async () => {
+    vi.stubGlobal('navigator', {});
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: () => true });
+    const input = document.createElement('input');
+    input.value = 'keep this draft';
+    document.body.append(input);
+    input.focus();
+    input.setSelectionRange(2, 7);
+    await expect(copyTextToClipboard('copy value')).resolves.toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('keep this draft');
+    expect(input.selectionStart).toBe(2);
+    expect(input.selectionEnd).toBe(7);
+  });
 });

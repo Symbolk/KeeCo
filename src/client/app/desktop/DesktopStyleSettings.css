@@ -104,10 +104,6 @@
 
 .desktop-style-preview-details summary {
   width: fit-content;
-  color: var(--app-primary, #7055f5);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
 }
 
 .desktop-style-preview-details[open] > :last-child {

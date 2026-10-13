@@ -1,0 +1,38 @@
+{
+  "node": "v24.18.0",
+  "results": {
+    "keeco": {
+      "reentrantRestart": {
+        "restartFinishedBeforeSetup": false,
+        "cleanedAfterRestart": true
+      },
+      "synchronousSetupFailureRollbackCount": 1,
+      "registrationDuringUnload": {
+        "rejection": "INACTIVE_EFFECT",
+        "remainingEffects": 0
+      },
+      "updateHooks": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "retainedEmptyEventKeys": 100,
+      "doubleNext": {
+        "calls": 2,
+        "error": null
+      },
+      "earlierNestedCleanupRanAfterLaterThrow": false,
+      "disposalWhileCleanupPending": "still-pending-after-60ms",
+      "updateDuringLoading": {
+        "applied": [
+          1
+        ],
+        "finalConfig": {
+          "value": 1
+        }
+      },
+      "zeroDelayTimerBlockedMs": 80
+    }
+  }
+}

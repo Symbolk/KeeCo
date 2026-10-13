@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /** Adapted from zai-org/ZCode ToolSummaryRow.tsx; Apache-2.0, see provenance.md. */
 import type { ReactNode } from 'react';
 import {
@@ -56,8 +57,8 @@ export default function ToolSummaryRow({
   const Icon = toolIcon(category);
   return (
     <div className="sess-zcode-summary" data-open={open}>
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="sess-zcode-summary-toggle"
         aria-expanded={open}
         aria-label={label}
@@ -75,7 +76,7 @@ export default function ToolSummaryRow({
           {children}
         </span>
         <ChevronRight size={14} className="sess-zcode-chevron" aria-hidden />
-      </button>
+      </ControlButton>
       {fileLink}
       {status ? (
         <>

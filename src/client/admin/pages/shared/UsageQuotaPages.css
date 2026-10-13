@@ -1,12 +1,9 @@
-@import '@keeco/components/advanced/styles/presets/admin/pages/shared/UsageQuotaPages.css';
-
 .admin-console-shell .usage-quota-page {
   align-content: start;
   gap: 16px;
 }
 
-.admin-console-shell .usage-quota-page .panel,
-.admin-console-shell .usage-quota-page .metric-card {
+.admin-console-shell .usage-quota-page .panel {
   box-shadow: none;
   border: 0;
   border-radius: 0;

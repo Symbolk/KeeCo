@@ -13,6 +13,7 @@ export type ProviderErrorCode =
   | 'provider_redirect'
   | 'provider_response_too_large'
   | 'provider_invalid_response'
+  | 'provider_invalid_tool_history'
   | 'provider_empty_completion'
   | 'provider_stream_interrupted'
   | 'provider_truncated'

@@ -8,24 +8,22 @@ import {
   Tooltip,
   Typography
 } from '@keeco/components/basic';
-import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { FileUp, Pencil, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { Workflow } from '@keeco/shared/api';
+import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import {
   useMembersGovernance,
+  useUpdateWorkflowAuthorizationMode,
   useWorkflowAuthorizationMode,
-  useWorkflows,
-  useUpdateWorkflowAuthorizationMode
+  useWorkflows
 } from '@keeco/shared/hooks';
-import type { WorkflowAuthorizationMode } from '@keeco/shared/api';
 import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { DataProTable } from '@keeco/components/advanced';
-import { TableActionGroup } from '../../../components/DataTable';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { TableActionGroup } from '@keeco/components';
 import { workflowEditorPath } from './agentRoutes';
 import {
   presentWorkflowActor,
@@ -279,7 +277,7 @@ export default function WorkflowListPage() {
         footer={null}
         onCancel={() => setImportOpen(false)}
         destroyOnHidden
-        width="min(92vw, 760px)"
+        overlaySize="standard"
       >
         <ExternalWorkflowImportForm tenantId={tenantId} />
       </Modal>

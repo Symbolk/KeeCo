@@ -30,7 +30,7 @@ const monacoHarness = vi.hoisted(() => {
   return { editor, state };
 });
 
-vi.mock('@monaco-editor/react', () => ({
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({
   default: ({
     value,
     onChange,
@@ -398,11 +398,11 @@ describe('OciConfigInjectionWorkspace', () => {
     expect(within(dialog).getByRole('button', { name: '预览' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '退出全屏' })).toBeTruthy();
     const variableShelf = within(dialog).getByLabelText('可插入变量');
-    const editorMain = dialog.querySelector('.oci-config-immersive-main');
-    const editorHeader = dialog.querySelector('.oci-config-immersive-bar');
+    const editorMain = dialog.querySelector('.keeco-editor-workspace-main');
+    const editorHeader = dialog.querySelector('.keeco-editor-workspace-toolbar');
     expect(editorHeader?.parentElement).toBe(editorMain);
     expect(variableShelf.parentElement).toBe(editorMain?.parentElement);
-    expect(variableShelf.classList.contains('oci-config-immersive-shelf')).toBe(true);
+    expect(variableShelf.classList.contains('keeco-editor-workspace-sidebar')).toBe(true);
     expect(variableShelf.classList.contains('oci-config-injection-shelf')).toBe(false);
     expect(
       within(dialog).getAllByRole('columnheader', { name: '变量定义' }).length

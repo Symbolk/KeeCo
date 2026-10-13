@@ -1,0 +1,27 @@
+{
+  "node": "v24.18.0",
+  "results": {
+    "historySnapshot": {
+      "inputsRead": 3000,
+      "inputPages": 4,
+      "itemPages": 1,
+      "sectionCount": 3000,
+      "characters": 300000
+    },
+    "previewQueue": {
+      "emitted": 1000,
+      "beforeRelease": {
+        "visibilityCalls": 1,
+        "previewsWritten": 0,
+        "socketBytes": 0
+      },
+      "previewsWrittenAfterRelease": 1000
+    },
+    "tpmAdmission": {
+      "limit": 100,
+      "admittedBeforeSettlement": 20,
+      "actualTokens": 200,
+      "subsequentAllowed": false
+    }
+  }
+}

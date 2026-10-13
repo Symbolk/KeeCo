@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
 import { useRuntimeExecution, useRuntimeExecutionObservation } from '@keeco/shared/hooks';
 import { WorkflowPendingActions } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowPendingActions';
@@ -54,9 +56,13 @@ export default function WorkflowSessionActions({
     return (
       <div role="alert" className="sess-notice">
         工作流状态读取失败。
-        <button type="button" className="sess-chip-button" onClick={() => void refresh()}>
+        <ControlButton
+          htmlType="button"
+          className="sess-chip-button"
+          onClick={() => void refresh()}
+        >
           重试
-        </button>
+        </ControlButton>
       </div>
     );
   if (!ownsExecution || !observation.data) return null;
@@ -77,8 +83,8 @@ export default function WorkflowSessionActions({
   return (
     <section aria-label="工作流待办" style={{ marginBlock: 12 }}>
       {data.nodeRuns.length ? (
-        <details className="sess-notice">
-          <summary>工作流步骤 · {data.nodeRuns.length} 项记录</summary>
+        <Disclosure className="sess-notice">
+          <Disclosure.Summary>工作流步骤 · {data.nodeRuns.length} 项记录</Disclosure.Summary>
           <ol aria-label="已记录的工作流步骤">
             {data.nodeRuns.map((node) => (
               <li key={node.id}>
@@ -88,7 +94,7 @@ export default function WorkflowSessionActions({
               </li>
             ))}
           </ol>
-        </details>
+        </Disclosure>
       ) : null}
       {!terminal ? (
         <WorkflowPendingActions

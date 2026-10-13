@@ -130,7 +130,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   async commit(stagingId: string, digestHex: string): Promise<string> {
     const stagingKey = stagingKeyForId(stagingId);
-    const blobKey = blobKeyForDigest(digestHex);
+    const blobKey = blobKeyForDigest(digestHex, stagingId);
     if (await this.headObject(blobKey)) {
       // Content-addressed dedupe: identical bytes already committed — drop
       // the staging object, mirroring FsBlobStore's existing-target branch.
@@ -338,12 +338,26 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   /** All logical keys (config prefix stripped) under a logical prefix. */
   private async listKeys(logicalPrefix: string): Promise<string[]> {
+    const out: string[] = [];
+    for await (const key of this.iterateKeys(logicalPrefix)) out.push(key);
+    return out.sort();
+  }
+  async *scanBlobs(): AsyncGenerator<string> {
+    yield* this.iterateKeys('objects/');
+  }
+  async *scanStaging(): AsyncGenerator<string> {
+    for await (const key of this.iterateKeys('staging/'))
+      if (key.endsWith('.part')) yield key.slice(8, -5);
+    for await (const upload of this.iterateMultipartUploads('staging/'))
+      if (upload.key.endsWith('.part')) yield upload.key.slice(8, -5);
+  }
+  private async *iterateKeys(logicalPrefix: string): AsyncGenerator<string> {
     const strip = this.config.prefix.replace(/\/$/, '') + '/';
-    const keys: string[] = [];
     let continuationToken: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
       const query: Record<string, string> = {
         'list-type': '2',
+        'max-keys': '200',
         prefix: strip + logicalPrefix
       };
       if (continuationToken) query['continuation-token'] = continuationToken;
@@ -351,11 +365,11 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       if (!response.ok) throw await this.error('list', logicalPrefix, response);
       const text = await response.text();
       for (const match of text.matchAll(/<Key>([^<]+)<\/Key>/g)) {
-        keys.push(decodeXmlEntities(match[1]!));
+        yield decodeXmlEntities(match[1]!).slice(strip.length);
       }
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(text)?.[1];
-      if (!truncated) return keys.sort().map((key) => key.slice(strip.length));
+      if (!truncated) return;
       if (!token) throw new Error('S3 list truncated without a continuation token');
       continuationToken = decodeXmlEntities(token);
     }
@@ -364,12 +378,20 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   /** Pending multipart uploads under a logical prefix (for staging GC). */
   private async listMultipartUploads(logicalPrefix: string): Promise<PendingUpload[]> {
+    const out: PendingUpload[] = [];
+    for await (const upload of this.iterateMultipartUploads(logicalPrefix)) out.push(upload);
+    return out;
+  }
+  private async *iterateMultipartUploads(logicalPrefix: string): AsyncGenerator<PendingUpload> {
     const strip = this.config.prefix.replace(/\/$/, '') + '/';
-    const uploads: PendingUpload[] = [];
     let keyMarker: string | undefined;
     let uploadIdMarker: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-      const query: Record<string, string> = { uploads: '', prefix: strip + logicalPrefix };
+      const query: Record<string, string> = {
+        uploads: '',
+        prefix: strip + logicalPrefix,
+        'max-uploads': '200'
+      };
       if (keyMarker) query['key-marker'] = keyMarker;
       if (uploadIdMarker) query['upload-id-marker'] = uploadIdMarker;
       const response = await this.request('GET', this.bucketUrl(), query, Buffer.alloc(0), {});
@@ -379,14 +401,14 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
         const key = /<Key>([^<]+)<\/Key>/.exec(match[1]!)?.[1];
         const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(match[1]!)?.[1];
         if (key && uploadId) {
-          uploads.push({
+          yield {
             key: decodeXmlEntities(key).slice(strip.length),
             uploadId: decodeXmlEntities(uploadId)
-          });
+          };
         }
       }
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
-      if (!truncated) return uploads;
+      if (!truncated) return;
       keyMarker = /<NextKeyMarker>([^<]+)<\/NextKeyMarker>/.exec(text)?.[1];
       uploadIdMarker = /<NextUploadIdMarker>([^<]+)<\/NextUploadIdMarker>/.exec(text)?.[1];
       if (!keyMarker || !uploadIdMarker) {

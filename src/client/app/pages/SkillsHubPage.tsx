@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   SkillHubAcquisitionFinding,
@@ -23,24 +24,21 @@ import {
 } from '@keeco/shared/hooks';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import {
+  Button,
   CatalogBrowseControls,
   CatalogViewControls,
+  Descriptions,
+  Drawer,
+  Pagination,
   QueryState,
-  useResponsiveDrawerWidth,
+  Segmented,
+  Select,
+  Tag,
+  Typography,
   type CatalogBrowseOption
 } from '@keeco/components/basic';
 import { CatalogItem } from '@keeco/components/advanced';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import {
-  Button,
-  Descriptions,
-  Drawer,
-  Pagination,
-  Segmented,
-  Select,
-  Tag,
-  Typography
-} from '@keeco/components/basic';
 import { BookOpen, CloudDownload, FileText, LayoutGrid, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -94,7 +92,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   const [selected, setSelected] = useState<TenantSkillView | null>(null);
   const skillsQuery = useSelfSkills({ enabled: signedIn });
   const packageSkillsQuery = useStandardPackageSkills({ enabled: signedIn });
-  const drawerWidth = useResponsiveDrawerWidth('46vw');
+
   const selectedSkillId = searchParams.get('skill')?.trim();
 
   useEffect(() => {
@@ -250,7 +248,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   const detailDrawer = (
     <SkillDetailDrawer
       plugin={selected}
-      width={drawerWidth}
+      overlaySize="standard"
       onClose={() => {
         setSelected(null);
         if (!selectedSkillId) return;
@@ -451,11 +449,11 @@ function StandardPackageSkillCard({
 
 function SkillDetailDrawer({
   plugin,
-  width,
+  overlaySize,
   onClose
 }: {
   plugin: TenantSkillView | null;
-  width: number | string;
+  overlaySize: 'standard';
   onClose: () => void;
 }) {
   const revisionQuery = useSelfSkillRevision(plugin?.latestRevisionId);
@@ -473,7 +471,7 @@ function SkillDetailDrawer({
     <Drawer
       open={Boolean(plugin)}
       onClose={onClose}
-      size={width}
+      overlaySize={overlaySize}
       destroyOnHidden
       title={plugin ? `${plugin.name} · 技能详情` : '技能详情'}
     >
@@ -744,7 +742,6 @@ function HubItemDrawer({
   item: SkillHubSearchItem | null;
   onClose: () => void;
 }) {
-  const drawerWidth = useResponsiveDrawerWidth('46vw');
   const detailQuery = useSkillHubDetail(item?.sourceKey, item?.remoteAssetId, {
     enabled: Boolean(item)
   });
@@ -786,7 +783,7 @@ function HubItemDrawer({
     <Drawer
       open={Boolean(item)}
       onClose={onClose}
-      size={drawerWidth}
+      overlaySize="standard"
       destroyOnHidden
       title={item ? `${item.assetName || item.name} · 远程技能` : '远程技能'}
     >
@@ -967,8 +964,8 @@ function HubItemDrawer({
                     <ul>
                       {(filesystemQuery.data?.files ?? []).map((file) => (
                         <li key={file.path}>
-                          <button
-                            type="button"
+                          <ControlButton
+                            htmlType="button"
                             className="skills-hub-file-button"
                             aria-pressed={previewPath === file.path}
                             onClick={() =>
@@ -977,7 +974,7 @@ function HubItemDrawer({
                           >
                             <code>{file.path}</code>
                             {file.bytes != null ? <span>{file.bytes} B</span> : null}
-                          </button>
+                          </ControlButton>
                         </li>
                       ))}
                     </ul>

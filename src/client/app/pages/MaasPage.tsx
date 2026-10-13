@@ -1,11 +1,15 @@
+import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { MarketDetailLayout } from './MarketDetailLayout';
 import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
-import { ProCard } from '@ant-design/pro-components';
+import { ProCard } from '@keeco/components/advanced/ProControls';
 import {
   Alert,
   App,
+  BrandLoading,
   Button,
   Card,
+  CatalogBrowseControls,
+  CatalogViewControls,
   Col,
   Descriptions,
   Drawer,
@@ -14,6 +18,7 @@ import {
   FloatButton,
   Form,
   Modal,
+  QueryState,
   Row,
   Select,
   Space,
@@ -23,11 +28,11 @@ import {
   Typography,
   type FormInstance
 } from '@keeco/components/basic';
-import type { ColumnsType } from 'antd/es/table';
+import type { ColumnsType } from '@keeco/components/basic/types';
 import {
   ArrowUp,
-  Bot,
   BookOpen,
+  Bot,
   Copy,
   Plus,
   Route,
@@ -43,9 +48,9 @@ import {
   apiBaseUrl as getApiBaseUrl,
   type ApiError,
   type AuthorizedModel,
+  type ModelPriceTier,
   type ModelProtocol,
   type ModelProtocolCapability,
-  type ModelPriceTier,
   type ModelSource,
   type ModelSpecView,
   type PriceCurrency,
@@ -55,7 +60,6 @@ import {
 } from '@keeco/shared/api';
 import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
-  MODEL_REFERENCE_PROVIDERS,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
   findModelProviderReference,
   findModelReference,
@@ -63,10 +67,11 @@ import {
   formatModelTokenPrice,
   formatTokenWindow,
   getModelReferenceProvider,
+  MODEL_REFERENCE_PROVIDERS,
   modelhubDisplayMeta,
   modelhubDisplayName,
-  modelReferencePublicIdentifiers,
   modelReferenceContextLength,
+  modelReferencePublicIdentifiers,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   probeProtocolsFromRouteEdges,
@@ -88,30 +93,28 @@ import {
   useUpdateSelfMaasProvider
 } from '@keeco/shared/hooks';
 import {
-  BrandLoading,
-  CatalogBrowseControls,
-  CatalogViewControls,
-  QueryState,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth
-} from '@keeco/components/basic';
-import {
+  buildModelPriceTiersPayload,
+  buildProviderMutation,
   CatalogItem,
+  catalogPriceFormValues,
   DataTable,
+  defaultModelCatalogPriceTierValue,
   MODEL_PROTOCOL_OPTIONS,
   ModelCatalogForm,
   normalizeInferencePricing,
-  ProviderConfigFields,
+  ProPageContainer,
   ProtocolRouteGraphView,
-  buildModelPriceTiersPayload,
-  buildProviderMutation,
-  catalogPriceFormValues,
-  defaultModelCatalogPriceTierValue,
+  ProviderConfigFields,
   type ModelCatalogFormValues,
   type ProviderFormValues as SharedProviderFormValues
 } from '@keeco/components/advanced';
-import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import {
+  buildApiSnippet,
+  mediaRequestExample,
+  type ApiLanguage,
+  type ApiRequestExample
+} from './maasApiExamples';
 
 const { Paragraph, Text } = Typography;
 
@@ -139,12 +142,6 @@ type MaasScope = 'tenant' | 'personal';
 type ProviderStatus = 'connected' | 'warning' | 'disabled';
 type ModelStatus = 'enabled' | 'disabled';
 type ApiGatewayMode = 'self-session' | 'api-credential';
-import {
-  buildApiSnippet,
-  mediaRequestExample,
-  type ApiLanguage,
-  type ApiRequestExample
-} from './maasApiExamples';
 type ModelAuthorFilterId = 'all' | (typeof FEATURED_MODEL_AUTHORS)[number]['id'];
 
 interface ModelAuthorOption {
@@ -233,8 +230,6 @@ interface MaasPageProps {
 }
 
 export default function MaasPage({ view = 'catalog', embedded = false }: MaasPageProps) {
-  const apiDrawerWidth = useResponsiveDrawerWidth('68vw');
-  const routeGraphDrawerWidth = useResponsiveDrawerWidth('72vw');
   const { message, modal } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
@@ -1035,7 +1030,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
           </Space>
         }
         open={Boolean(apiDrawerModel)}
-        size={apiDrawerWidth}
+        overlaySize="wide"
         closable={false}
         extra={
           <Button
@@ -1060,7 +1055,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
           </Space>
         }
         open={Boolean(routeGraphDrawerModel)}
-        size={routeGraphDrawerWidth}
+        overlaySize="wide"
         closable={false}
         destroyOnHidden
         afterOpenChange={(open) => setRouteGraphDrawerReady(open)}
@@ -1347,8 +1342,6 @@ function ProviderModal({
   onCancel: () => void;
   onFinish: (values: ProviderFormValues) => void;
 }) {
-  const modalWidth = useResponsiveModalWidth('52vw');
-
   function applyProviderReference(referenceId?: string) {
     const reference = MODEL_REFERENCE_PROVIDERS.find((provider) => provider.id === referenceId);
     form.setFieldValue('referenceProviderId', referenceId);
@@ -1366,7 +1359,7 @@ function ProviderModal({
     <Modal
       title={editing ? '编辑个人供应商' : '新建个人供应商'}
       open={open}
-      width={modalWidth}
+      overlaySize="wide"
       className="maas-form-modal"
       okText={editing ? '保存' : '创建'}
       cancelText="取消"
@@ -1465,7 +1458,6 @@ function ModelModal({
   onCancel: () => void;
   onFinish: (values: ModelFormValues) => void;
 }) {
-  const modalWidth = useResponsiveModalWidth('72vw');
   const { message } = App.useApp();
   const [checkingModel, setCheckingModel] = useState(false);
 
@@ -1566,7 +1558,7 @@ function ModelModal({
     <Modal
       title={editing ? '编辑个人模型' : '新建个人模型'}
       open={open}
-      width={modalWidth}
+      overlaySize="wide"
       className="maas-form-modal"
       okText={editing ? '保存' : '创建'}
       cancelText="取消"
@@ -2502,30 +2494,4 @@ function apiSnippet(
   language: ApiLanguage
 ) {
   return buildApiSnippet(example, gatewayTokenEnvName(gatewayMode), language);
-}
-
-async function copyText(text: string) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall back to a hidden textarea below.
-    }
-  }
-
-  if (typeof document === 'undefined') return false;
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.left = '-9999px';
-  textarea.style.top = '0';
-  document.body.appendChild(textarea);
-  textarea.select();
-  try {
-    return document.execCommand('copy');
-  } finally {
-    document.body.removeChild(textarea);
-  }
 }

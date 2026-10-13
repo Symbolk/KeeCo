@@ -1,3 +1,10 @@
+import {
+  FloatingControls,
+  FloatingControlGroup,
+  FloatingControlDivider
+} from '@keeco/components/advanced/FloatingControls';
+import { prefersCompactFormSurface } from '@keeco/components/advanced/AdaptiveFormPanel';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import 'reflect-metadata';
 import { App, Button, Tooltip } from '@keeco/components/basic';
 import {
@@ -245,7 +252,7 @@ interface WorkflowCanvasProps {
   visibleNodeIds?: ReadonlySet<string>;
   /** Latest real execution observation for the exact canonical draft currently on screen. */
   runtimeSnapshot?: WorkflowRuntimeSnapshot;
-  /** Node that should move into view once without changing its explicit collapsed state. */
+  /** Reveal a node; compact surfaces open its form because canvas controls may be offscreen. */
   revealRequest?: WorkflowNodeRevealRequest;
   resources?: FlowgramNodeResources;
   /** Informational HUD rendered over the editor area, never over the material rail. */
@@ -444,8 +451,8 @@ function FlowgramLineAddButton({
         </span>
       ) : null}
       {!nodeActions.readOnly ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="agent-workbench-line-add-button"
           data-flowgram-line-add
           data-line-id={line.id}
@@ -467,11 +474,11 @@ function FlowgramLineAddButton({
           }}
         >
           <Plus size={14} strokeWidth={2.4} aria-hidden />
-        </button>
+        </ControlButton>
       ) : null}
       {!nodeActions.readOnly && active && nodeActions.onDeleteEdge ? (
-        <button
-          type="button"
+        <ControlButton
+          htmlType="button"
           className="agent-workbench-line-delete-button"
           aria-label={`断开 ${sourceNodeId} 到 ${targetNodeId} 的连线`}
           title="断开这条连线（可撤销）"
@@ -483,7 +490,7 @@ function FlowgramLineAddButton({
           }}
         >
           <Unlink2 size={13} strokeWidth={2.2} aria-hidden />
-        </button>
+        </ControlButton>
       ) : null}
     </div>
   );
@@ -891,12 +898,8 @@ function CanvasToolbar({
   }
 
   return (
-    <aside
-      className="agent-workbench-canvas-toolbar"
-      aria-label="画布工具栏"
-      ref={onToolbarElement}
-    >
-      <div className="agent-workbench-canvas-toolbar-group">
+    <FloatingControls label="画布工具栏" ref={onToolbarElement}>
+      <FloatingControlGroup>
         <CanvasControl
           label="选择节点"
           icon={<MousePointer2 size={16} />}
@@ -915,9 +918,9 @@ function CanvasToolbar({
             setInteractiveType(InteractiveType.MOUSE);
           }}
         />
-      </div>
-      <span className="agent-workbench-canvas-toolbar-divider" aria-hidden />
-      <div className="agent-workbench-canvas-toolbar-group">
+      </FloatingControlGroup>
+      <FloatingControlDivider />
+      <FloatingControlGroup>
         <CanvasControl
           label={`放大画布（当前 ${zoomPercent}%）`}
           icon={<ZoomIn size={16} />}
@@ -939,14 +942,14 @@ function CanvasToolbar({
           active={fullscreen}
           onClick={() => void toggleFullscreen()}
         />
-      </div>
+      </FloatingControlGroup>
       {children ? (
         <>
-          <span className="agent-workbench-canvas-toolbar-divider" aria-hidden />
-          <div className="agent-workbench-canvas-toolbar-group">{children}</div>
+          <FloatingControlDivider />
+          <FloatingControlGroup>{children}</FloatingControlGroup>
         </>
       ) : null}
-    </aside>
+    </FloatingControls>
   );
 }
 
@@ -2329,6 +2332,13 @@ export function WorkflowCanvas({
           scrollToCenter: true,
           ...canvasScrollAnimation()
         });
+        if (prefersCompactFormSurface()) {
+          for (const entry of latestRef.current.spec.graph.nodes) {
+            const other = ctx.document.getNode(entry.id);
+            if (other && other !== node) other.renderData.expanded = false;
+          }
+          node.renderData.expanded = true;
+        }
       });
     }, 0);
     return () => {
@@ -2459,16 +2469,21 @@ export function WorkflowCanvas({
                                     />
                                   ) : null}
                                   {!showCatalog && onOpenCatalog ? (
-                                    <Tooltip title="打开节点库" placement="right">
-                                      <Button
-                                        type="default"
-                                        size="small"
-                                        className="agent-workbench-catalog-drawer-trigger"
-                                        icon={<PanelLeftOpen size={16} aria-hidden />}
-                                        aria-label="打开节点库"
-                                        onClick={onOpenCatalog}
-                                      />
-                                    </Tooltip>
+                                    <FloatingControls
+                                      label="节点库入口"
+                                      placement="start"
+                                      surface={false}
+                                    >
+                                      <Tooltip title="打开节点库" placement="right">
+                                        <Button
+                                          type="default"
+                                          size="small"
+                                          icon={<PanelLeftOpen size={16} aria-hidden />}
+                                          aria-label="打开节点库"
+                                          onClick={onOpenCatalog}
+                                        />
+                                      </Tooltip>
+                                    </FloatingControls>
                                   ) : null}
                                   <FlowgramLineLayerBridge renderInsideLine={lineRenderer} />
                                   <PortDragBridge shellRef={shellRef} readOnly={readOnly} />
@@ -2661,14 +2676,9 @@ function workflowRuntimeLineClassName(state: WorkflowLineRuntimeState | undefine
 
 function connectionPickerPosition(shell: HTMLElement, clientX: number, clientY: number) {
   const bounds = shell.getBoundingClientRect();
-  const gutter = 12;
-  const pickerWidth = 320;
-  const pickerHeight = 440;
-  const desiredX = clientX - bounds.left + gutter;
-  const desiredY = clientY - bounds.top + gutter;
   return {
-    x: Math.max(gutter, Math.min(desiredX, Math.max(gutter, bounds.width - pickerWidth - gutter))),
-    y: Math.max(gutter, Math.min(desiredY, Math.max(gutter, bounds.height - pickerHeight - gutter)))
+    x: clientX - bounds.left,
+    y: clientY - bounds.top
   };
 }
 

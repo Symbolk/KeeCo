@@ -12,8 +12,8 @@ import {
   sheetRange,
   sheetReferenceRange
 } from './officeSheetEditing';
-import { OfficeSlideShow } from './OfficeSlideShow';
-import { OfficeWordText } from './OfficeWordText';
+import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
+import { OfficeWordText } from '@keeco/components/advanced/OfficeWordText';
 import { officeWordPages } from './OfficeWordTools';
 
 afterEach(cleanup);

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ComponentsProvider } from '@keeco/components/basic';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginConfigurationView } from '../api/pluginMarket';
 import { PluginConfigurationForm } from './PluginConfigurationForm';
@@ -44,6 +45,38 @@ function configurationView(): PluginConfigurationView {
 }
 
 describe('PluginConfigurationForm', () => {
+  it('requires danger confirmation and retains a failed disable operation for retry', async () => {
+    const disable = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('暂时不可用'))
+      .mockResolvedValue(undefined);
+    render(
+      <ComponentsProvider theme={{ token: { motion: false } }}>
+        <PluginConfigurationForm
+          configuration={configurationView()}
+          scope="self"
+          onSave={vi.fn()}
+          onValidate={vi.fn()}
+          onDisable={disable}
+          onDelete={vi.fn()}
+        />
+      </ComponentsProvider>
+    );
+    const trigger = screen.getByRole('button', { name: '停用' });
+    expect(trigger.classList.contains('ant-btn-color-dangerous')).toBe(true);
+    fireEvent.click(trigger);
+    let dialog = await screen.findByRole('dialog', { name: '停用当前配置？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(disable).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    dialog = await screen.findByRole('dialog', { name: '停用当前配置？' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '停用' }));
+    await within(dialog).findByText('操作未完成，请重试。');
+    fireEvent.click(within(dialog).getByRole('button', { name: '停用' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(disable).toHaveBeenCalledTimes(2);
+  });
   it('shows effective values, submits only changes and explicitly clears a secret override', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const configuration = configurationView();

@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/admin/styles/data-tables.css';
 
 .app-data-table {
   --table-header-bg: var(--tlaic-color-bg-fill);
@@ -100,10 +99,7 @@
 }
 
 @media (max-width: 900px) {
-  .admin-form-modal,
-  .admin-form-drawer {
-    width: calc(100vw - 32px) !important;
-  }
+
 
   .modal-form-grid {
     grid-template-columns: 1fr;

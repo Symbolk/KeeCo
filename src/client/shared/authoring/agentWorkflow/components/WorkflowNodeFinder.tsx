@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { WorkflowNodeSpec } from '@keeco/shared/agent-lifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Empty, Modal, Typography } from '@keeco/components/basic';
@@ -48,7 +49,7 @@ export function WorkflowNodeFinder({
       open={open}
       title="定位节点"
       footer={null}
-      width="92vw"
+      overlaySize="full"
       className="agent-workbench-node-finder-modal"
       destroyOnHidden
       onCancel={onClose}
@@ -80,8 +81,8 @@ export function WorkflowNodeFinder({
                 ? workflowNodeRuntimePresentation(runtimeStatus)
                 : undefined;
               return (
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className={[
                     'agent-workbench-node-finder-result',
                     node.id === selectedNodeId ? 'is-selected' : ''
@@ -112,7 +113,7 @@ export function WorkflowNodeFinder({
                       </small>
                     ) : null}
                   </span>
-                </button>
+                </ControlButton>
               );
             })}
           </div>

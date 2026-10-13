@@ -1,3 +1,4 @@
+import { h2hAllows, type H2hService } from '@keeco/h2h';
 import { isCompanionGreetingActor } from '@keeco/session';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
@@ -131,6 +132,7 @@ export function createAgentRunSessionExecutionPort(options: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
+  h2h?: Pick<H2hService, 'isSession'>;
   autoCompaction?: ReturnType<
     typeof import('./session-auto-compaction.js').createSessionAutoCompaction
   >;
@@ -256,10 +258,13 @@ export function createAgentRunSessionExecutionPort(options: {
       if (input.actor.type !== 'human' && input.skills?.length)
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
+      const isH2h = !!(input.sessionId && await options.h2h?.isSession(input.sessionId));
+      if (isH2h && (input.agentId || input.agents?.length || input.skills?.length || input.connectors?.length || input.plugins?.length || input.parentRunId || input.runtimeMode || input.documentReferences?.length))
+        return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       let commandBinding: unknown;
       try {
         commandBinding =
-          input.actor.type === 'human' && options.commands
+          !isH2h && input.actor.type === 'human' && options.commands
             ? await options.commands.resolve(principal, input.prompt, input.sessionId)
             : null;
       } catch (error) {
@@ -573,6 +578,8 @@ export function createAgentRunSessionExecutionPort(options: {
           prompt: input.prompt,
           ...(isCompanionGreetingActor(input.actor)
             ? { tools: ['session.prompt'] }
+            : isH2h
+              ? { tools: nativeTools.filter(h2hAllows) }
             : inherited && !freshAgent
               ? { tools: inherited.tools.map((t) => t.capability) }
               : agent || agentDebug
@@ -591,6 +598,7 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
+      if (isH2h && (result.binding.agent || result.binding.graph || result.binding.tools.some(t => !h2hAllows(t.capability)))) return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       // Fan-out Agents receive the same user-approved session composition,
       // retaining its pins instead of resolving newer versions mid-task.
       const inheritedPlugins = freshAgent ? inherited?.tools.filter(tool => tool.sessionPlugin) ?? [] : [];

@@ -112,47 +112,19 @@ it('does not offer replace-all when a matched Word paragraph is unsafe', () => {
   expect(value.run).not.toHaveBeenCalled();
 });
 
-it('reads real worksheet dimensions and keeps formula commands in the formula tab', () => {
+it('shows only supported range commands for a real selection without a function ribbon', () => {
   const value = session({});
-  const sheet = {
-    sheetId: 's1',
-    name: '模板',
-    rowCount: 2,
-    cells: [],
-    columnWidths: { B: 28 },
-    rowHeights: { 2: 32 }
-  };
+  value.capabilities = {
+    formatCapabilities: [{ format: 'xlsx', commands: ['setCellFormula'] }]
+  } as OfficeSession['capabilities'];
+  const sheet = { sheetId: 's1', name: '模板', rowCount: 2, cells: [] };
   const formula = vi.fn();
-  const { rerender } = render(
-    <OfficeSheetTools
-      session={value}
-      sheet={sheet}
-      activeCell="B2"
-      range="B2:B4"
-      onRange={() => {}}
-      onFormula={formula}
-      ribbon="开始"
-    />
-  );
-  fireEvent.click(screen.getByText('行列尺寸'));
-  expect((screen.getByRole('spinbutton', { name: '所选列宽' }) as HTMLInputElement).value).toBe(
-    '28'
-  );
-  expect((screen.getByRole('spinbutton', { name: '所选行高' }) as HTMLInputElement).value).toBe(
-    '32'
-  );
-  expect(screen.queryByRole('button', { name: '求和' })).toBeNull();
-  rerender(
-    <OfficeSheetTools
-      session={value}
-      sheet={sheet}
-      activeCell="B2"
-      range="B2:B4"
-      onRange={() => {}}
-      onFormula={formula}
-      ribbon="公式"
-    />
-  );
+  const props = { session: value, sheet, activeCell: 'B2', onRange: () => {}, onFormula: formula };
+  const { rerender } = render(<OfficeSheetTools {...props} range="B2" />);
+  expect(screen.queryByRole('toolbar')).toBeNull();
+  rerender(<OfficeSheetTools {...props} range="B2:B4" />);
+  expect(screen.queryByRole('button', { name: '合并' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '按选区首列降序排序' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '求和' }));
   expect(formula).toHaveBeenCalledWith('B5', '=SUM(B2:B4)');
 });

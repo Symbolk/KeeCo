@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   useAgentCatalog,
   useAgentExecutionResult,
@@ -505,8 +506,8 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
         {automationTemplates.map((template) => {
           const Icon = suggestionIcons[template.id as keyof typeof suggestionIcons] ?? Sparkles;
           return (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="automation-suggestion-row"
               key={template.id}
               onClick={() => onSelect(template)}
@@ -528,7 +529,7 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
                 <MessageCircleMore size={15} aria-hidden />
                 对话创建
               </span>
-            </button>
+            </ControlButton>
           );
         })}
       </div>

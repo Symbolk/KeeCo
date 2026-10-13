@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { Context } from '@keeco/cordis';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/genui';
 // Disposable browser check for standard GenUI, forms, questions and approvals; no model calls.
@@ -9,11 +10,7 @@ import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
-import {
-  PgSessionStore,
-  SessionItemProjection,
-
-} from '@keeco/session';
+import { PgSessionStore, SessionItemProjection } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
 const port = 4324;
 const schema = `genui_browser_${randomBytes(8).toString('hex')}`;
@@ -59,7 +56,7 @@ try {
     logging: { level: 'silent' }
   });
   app = (await buildApp(config)).app;
-  await app.listen({ host: '127.0.0.1', port });
+  if (!process.argv.includes('--verify')) await app.listen({ host: '127.0.0.1', port });
   const email = 'genui-browser@example.test',
     password = 'genui-browser-acceptance-123';
   const registered = await app.inject({
@@ -255,20 +252,101 @@ try {
       [newEntityId(), sessionId, user.tenant_id, kind, payload]
     );
   await new SessionItemProjection({ store }).advance(scope, sessionId);
-  const baidu = await surfaces.publish(scope, { type: 'human', id: user.id }, sessionId,
-    genuiContext.genui.prepare({ protocol: 'baidu.search', version: '1.0.0', data: { query: '生成式 UI' } }));
-  if (baidu.outcome !== 'published') throw new Error('Baidu card publication failed');
-  await new SessionItemProjection({ store }).advance(scope, sessionId);
-  console.log(
-    JSON.stringify({
-      ready: true,
-      url: `http://127.0.0.1:${port}/session/${sessionId}`,
-      email,
-      password,
-      schema
+  const baidu = await surfaces.publish(
+    scope,
+    { type: 'human', id: user.id },
+    sessionId,
+    genuiContext.genui.prepare({
+      protocol: 'baidu.search',
+      version: '1.0.0',
+      data: { query: '生成式 UI' }
     })
   );
-  await new Promise(() => {});
+  if (baidu.outcome !== 'published') throw new Error('Baidu card publication failed');
+  await new SessionItemProjection({ store }).advance(scope, sessionId);
+  if (process.argv.includes('--verify')) {
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email, password }
+    });
+    assert.equal(login.statusCode, 200);
+    const cookies = login.headers['set-cookie'];
+    const cookie = (Array.isArray(cookies) ? cookies : [cookies])
+      .filter(Boolean)
+      .map((value) => value.split(';')[0])
+      .join('; ');
+    const headers = { cookie };
+    assert.equal((await app.inject('/api/v1/genui/protocols')).statusCode, 401);
+    const catalog = await app.inject({ url: '/api/v1/genui/protocols', headers });
+    assert.equal(catalog.statusCode, 200);
+    assert.deepEqual(
+      catalog.json().items.map((item) => item.protocol),
+      ['baidu.search', 'a2ui', 'user.prompt', 'permission.request']
+    );
+    const published = await app.inject({
+      method: 'POST',
+      url: '/api/v1/genui/sessions/' + sessionId + '/surfaces',
+      headers,
+      payload: { protocol: 'baidu.search', version: '1.0.0', data: { query: '中文 & a=b' } }
+    });
+    assert.equal(published.statusCode, 201, published.body);
+    const card = published.json().surface;
+    assert.match(
+      card.surfaceId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
+    assert.equal(
+      (await new PgGenuiStore(pool).getSurface(scope, card.surfaceId)).components[0].query,
+      '中文 & a=b'
+    );
+    for (const prefix of ['/api/v1/genui/surfaces/', '/api/v1/surfaces/']) {
+      const read = await app.inject({ url: prefix + card.surfaceId, headers });
+      assert.equal(read.statusCode, 200, read.body);
+      assert.equal(read.json().surface.rendererKey, 'genui:baidu.search@1.0.0');
+    }
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/genui/sessions/' + sessionId + '/surfaces',
+      headers,
+      payload: {
+        protocol: 'baidu.search',
+        version: '1.0.0',
+        data: { query: 'hello', url: 'https://example.invalid' }
+      }
+    });
+    assert.equal(invalid.statusCode, 400);
+    const permission = await app.inject({
+      method: 'POST',
+      url: '/api/v1/genui/sessions/' + sessionId + '/surfaces',
+      headers,
+      payload: { protocol: 'permission.request', version: '1.0.0', data: {} }
+    });
+    assert.equal(permission.statusCode, 400);
+    console.log(
+      JSON.stringify({
+        verified: true,
+        protocols: 4,
+        persisted: true,
+        authenticated: true,
+        legacyRead: true,
+        invalidParametersRejected: true,
+        syntheticPermissionsRejected: true
+      })
+    );
+    await close();
+  } else {
+    console.log(
+      JSON.stringify({
+        ready: true,
+        url: `http://127.0.0.1:${port}/session/${sessionId}`,
+        email,
+        password,
+        schema
+      })
+    );
+    await new Promise(() => {});
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Acceptance failed');
   await close();

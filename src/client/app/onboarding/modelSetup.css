@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/onboarding/modelSetup.css';
 .model-setup-heading {
   text-align: center;
 }
@@ -37,14 +36,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 14px 12px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--welcome-line, #d9d9d9);
-  border-radius: 9px;
   text-align: left;
-  cursor: pointer;
-  font-family: inherit;
 }
 .model-setup-provider img {
   width: 24px;
@@ -62,19 +54,11 @@
   line-height: 1.5;
   color: var(--welcome-muted, #64748b);
 }
-.model-setup-provider.is-selected {
-  border-color: var(--welcome-accent, #7c3aed);
-  background: var(--welcome-accent-soft, #f3e8ff);
-}
 .model-setup-provider-check {
   position: absolute;
   right: 9px;
   top: 9px;
   color: var(--welcome-accent, #7c3aed);
-}
-.model-setup-provider:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 .model-setup-note {
   font-size: 12px;
@@ -89,8 +73,5 @@
   .model-setup-services {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
-  }
-  .model-setup-provider {
-    padding: 14px 9px;
   }
 }

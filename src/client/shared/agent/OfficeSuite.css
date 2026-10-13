@@ -9,18 +9,6 @@
   border-left: 1px solid var(--app-border-soft, #e3e7ed);
   color: var(--app-muted, #64748b);
 }
-.office-suite-toolbar .office-save-indicator {
-  color: var(--app-success, #218569);
-}
-.office-suite-toolbar .office-save-indicator.is-pending {
-  color: var(--app-primary, #7c3aed);
-}
-.office-suite-toolbar .office-save-indicator.is-error {
-  color: var(--app-danger, #dc2626);
-}
-.office-suite-toolbar .office-save-indicator[aria-checked='false'] {
-  color: var(--app-muted, #64748b);
-}
 .office-save-status {
   position: absolute;
   width: 1px;
@@ -116,12 +104,6 @@
 .office-word-more-format {
   position: relative;
   flex: none;
-}
-.office-word-more-format > summary {
-  list-style: none;
-}
-.office-word-more-format > summary::-webkit-details-marker {
-  display: none;
 }
 .office-word-more-format[open] > .office-edit-toolbar-group {
   position: fixed;
@@ -277,9 +259,6 @@
 .office-sheet-data-tools details {
   position: relative;
 }
-.office-sheet-data-tools summary {
-  cursor: pointer;
-}
 .office-sheet-dimensions {
   position: absolute;
   right: 0;
@@ -333,7 +312,6 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  cursor: pointer;
 }
 .office-ppt-table-edit > div {
   display: grid;
@@ -346,54 +324,6 @@
 .office-ppt-table-edit label {
   display: grid;
   gap: 3px;
-}
-.office-slide-show {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  background: #10151e;
-  color: #e5eaf3;
-  outline: none;
-}
-.office-slide-show header,
-.office-slide-show footer {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 24px;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.office-slide-show header {
-  justify-content: space-between;
-}
-.office-slide-show footer {
-  justify-content: center;
-}
-.office-slide-show main {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  overflow: hidden;
-}
-.office-slide-show main img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.office-slide-show aside {
-  white-space: pre-wrap;
-  line-height: 1.7;
-  padding: 14px 10%;
-  max-height: 150px;
-  overflow: auto;
-  border-top: 1px solid #374151;
-  font-size: 14px;
 }
 .office-generation-steps p {
   white-space: pre-wrap;
@@ -463,9 +393,7 @@
 }
 .office-word-find .office-word-search-result {
   display: block;
-  border: 0;
   text-align: left;
-  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .office-grid-editor .office-sheet-tabs {
@@ -475,6 +403,7 @@
   border-radius: 0;
 }
 .office-slide-filmstrip {
+  position: relative;
   padding: 0;
   overflow: auto;
 }
@@ -484,7 +413,6 @@
 .office-slide-filmstrip.is-outline .office-slide-thumbnail {
   width: 180px;
   height: auto;
-  padding: 9px;
 }
 .office-slide-outline-copy {
   display: grid;
@@ -548,10 +476,6 @@
   margin: 5px 0 0;
   font-size: 10px;
   color: var(--app-text-secondary, #687181);
-}
-.office-slide-filmstrip.is-outline .office-slide-thumbnail[aria-current='page'] {
-  background: var(--app-surface-hover, #eef1f7);
-  box-shadow: inset 2px 0 var(--app-primary, #6250c9);
 }
 @container (min-width: 640px) {
   .office-document-workspace.is-pptx:has(> .office-slide-filmstrip:not([hidden]))
@@ -623,14 +547,6 @@
   align-items: safe center;
   justify-content: safe center;
 }
-.office-preview-actions .office-ai-edit-action {
-  color: var(--app-primary, #7c3aed);
-  background: transparent;
-}
-.office-preview-actions .office-save-action {
-  color: var(--app-primary, #7c3aed);
-  background: transparent;
-}
 .office-slide-filmstrip[hidden] {
   display: none;
 }
@@ -646,4 +562,151 @@
   .office-word-find {
     flex-basis: 138px;
   }
+}
+
+/* A document owns the whole tab. Contextual controls overlay it without reserving rows. */
+.office-content-surface {
+  position: relative;
+  isolation: isolate;
+}
+.office-word-editor.office-content-surface {
+  display: flex;
+  flex-direction: column;
+}
+.office-context-actions {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 8;
+  inset: auto 12px 12px auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  max-width: calc(100% - 24px);
+  min-height: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--app-surface, #fff);
+  box-shadow: 0 3px 16px #14253a18;
+}
+.office-context-actions > * {
+  flex-shrink: 0;
+}
+.office-context-actions:not(.office-word-format-actions):not(.office-slide-navigation) {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.office-hover-actions {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.office-hover-actions > * {
+  pointer-events: none;
+}
+.office-hover-actions:hover,
+.office-hover-actions:focus-within,
+.office-hover-actions:has([aria-expanded='true'], details[open]) {
+  opacity: 1;
+}
+.office-hover-actions:hover > *,
+.office-hover-actions:focus-within > *,
+.office-hover-actions:has([aria-expanded='true'], details[open]) > * {
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .office-hover-actions {
+    opacity: 1;
+  }
+  .office-hover-actions > * {
+    pointer-events: auto;
+  }
+}
+.office-word-editor > .office-word-navigation.office-context-actions {
+  inset: auto auto 12px 12px;
+  min-height: 0;
+  border: 0;
+}
+.office-word-format-actions {
+  bottom: 54px;
+}
+.office-word-format-actions > .office-edit-toolbar-group {
+  flex-wrap: nowrap;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.office-word-format-actions > .office-edit-toolbar-group > * {
+  flex-shrink: 0;
+}
+.office-word-editor > .office-word-reference-toolbar {
+  bottom: 100px;
+  border: 0;
+}
+.office-formula-bar.office-context-actions {
+  inset: auto 12px 84px auto;
+  width: min(440px, calc(100% - 24px));
+}
+.office-formula-bar.office-context-actions > input {
+  flex: 1;
+  min-width: 0;
+}
+.office-grid-pages.office-context-actions {
+  bottom: 38px;
+  font-size: 12px;
+}
+.office-sheet-range-actions {
+  bottom: 132px;
+}
+.office-selection-reference {
+  bottom: 176px;
+}
+.office-ppt-insert-actions {
+  left: 12px;
+  right: auto;
+}
+.office-ppt-layout-tools.office-context-actions {
+  bottom: 12px;
+}
+.office-ppt-editor > .is-contextual.office-context-actions {
+  bottom: 54px;
+}
+.office-speaker-notes {
+  position: absolute;
+  z-index: 9;
+  inset: auto 12px 58px;
+}
+.office-ppt-editor > .office-ppt-edit-frame {
+  flex: 1;
+  min-height: 0;
+}
+.office-word-format-actions .office-insert-table > div,
+.office-word-format-actions .office-word-more-format[open] > .office-edit-toolbar-group {
+  position: absolute;
+  top: auto;
+  bottom: calc(100% + 6px);
+  right: 0;
+  margin-top: 0;
+  box-sizing: border-box;
+  max-width: min(410px, calc(100cqw - 24px));
+  max-height: min(300px, 50vh);
+  overflow: auto;
+}
+.office-slide-navigation.office-context-actions {
+  bottom: 8px;
+  left: 8px;
+  right: auto;
+}
+@container workspace (max-width: 480px) {
+  .office-ppt-insert-actions {
+    bottom: 54px;
+  }
+  .office-ppt-editor > .is-contextual.office-context-actions {
+    bottom: 96px;
+  }
+}
+.office-slide-navigation .office-ribbon-tabs {
+  border: 0;
+  padding: 0;
+  min-height: 0;
 }

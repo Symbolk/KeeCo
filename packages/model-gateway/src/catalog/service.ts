@@ -1,3 +1,4 @@
+import { resolveDefaultModelIdentifier } from '../default-model.js';
 import { lookupProtocol } from '@keeco/model-adapters';
 import { newEntityId } from '@keeco/ids';
 import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
@@ -380,8 +381,34 @@ export class ModelCatalogService {
   /** Reading a usable model never grants management access to its credentials. */
   async getAvailableModel(actor: CatalogActor, id: string): Promise<ModelView> {
     const userId = requireUserId(actor);
-    const row = (await modelCandidates(this.store, this.policy, { tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) }, id, true))[0];
-    if (!row || !(await this.policy.canUse({ tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) }, row))) {
+    const row = (
+      await modelCandidates(
+        this.store,
+        this.policy,
+        {
+          tenantId: actor.tenantId,
+          userId,
+          ...(actor.accountAuthentication
+            ? { accountAuthentication: actor.accountAuthentication }
+            : {})
+        },
+        id,
+        true
+      )
+    )[0];
+    if (
+      !row ||
+      !(await this.policy.canUse(
+        {
+          tenantId: actor.tenantId,
+          userId,
+          ...(actor.accountAuthentication
+            ? { accountAuthentication: actor.accountAuthentication }
+            : {})
+        },
+        row
+      ))
+    ) {
       throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
     }
     return this.modelView(row);
@@ -390,7 +417,21 @@ export class ModelCatalogService {
   /** Separate configured routes, model declarations, and implemented gateway transport. */
   async operationCapabilities(actor: CatalogActor, id: string) {
     const model = await this.getAvailableModel(actor, id);
-    const record = (await modelCandidates(this.store, this.policy, { tenantId: actor.tenantId, userId: requireUserId(actor), ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) }, id, true))[0];
+    const record = (
+      await modelCandidates(
+        this.store,
+        this.policy,
+        {
+          tenantId: actor.tenantId,
+          userId: requireUserId(actor),
+          ...(actor.accountAuthentication
+            ? { accountAuthentication: actor.accountAuthentication }
+            : {})
+        },
+        id,
+        true
+      )
+    )[0];
     if (!record) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
     const declared =
       model.protocolCapabilities && typeof model.protocolCapabilities === 'object'
@@ -441,12 +482,21 @@ export class ModelCatalogService {
     operation: 'language' | 'embedding' | 'all' = 'language'
   ): Promise<ModelView[]> {
     const userId = requireUserId(actor);
-    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) };
-    const subjects = await this.policy.subjects?.(principal) ?? [principal];
+    const principal: ModelPrincipal = {
+      tenantId: actor.tenantId,
+      userId,
+      ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {})
+    };
+    const subjects = (await this.policy.subjects?.(principal)) ?? [principal];
     const tenants = [...new Set(subjects.map((subject) => subject.tenantId))];
-    const rows = (await Promise.all(tenants.map((tenantId) => this.store.listModels(tenantId, {})))).flat();
+    const rows = (
+      await Promise.all(tenants.map((tenantId) => this.store.listModels(tenantId, {})))
+    ).flat();
     const keep = async (row: ModelRecord): Promise<boolean> => {
-      if (view === 'authoring') return subjects.some((subject) => subject.tenantId === row.tenantId && subject.userId === row.ownerUserId);
+      if (view === 'authoring')
+        return subjects.some(
+          (subject) => subject.tenantId === row.tenantId && subject.userId === row.ownerUserId
+        );
       if (view === 'full') return this.policy.canUse(principal, row);
       if (row.status !== 'enabled') return false;
       if (operation !== 'all') {
@@ -638,14 +688,21 @@ export class ModelCatalogService {
   ): Promise<ModelPreferenceRecord> {
     const userId = requireUserId(actor);
     // The preferred model must actually resolve for this user — no dead defaults.
-    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) };
-    await resolveAuthorizedModel(this.store, this.policy, principal, input.defaultModelId);
+    const principal: ModelPrincipal = {
+      tenantId: actor.tenantId,
+      userId,
+      ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {})
+    };
+    const resolved =
+      input.defaultModelId === 'auto'
+        ? null
+        : await resolveAuthorizedModel(this.store, this.policy, principal, input.defaultModelId);
     return this.store.savePreference({
       tenantId: actor.tenantId,
       userId,
-      modelScope: input.modelScope,
+      modelScope: 'personal',
       defaultModelId: input.defaultModelId,
-      defaultModelName: input.defaultModelName ?? null
+      defaultModelName: resolved?.model.displayName ?? null
     });
   }
 
@@ -654,6 +711,37 @@ export class ModelCatalogService {
     modelScope: 'tenant' | 'personal'
   ): Promise<ModelPreferenceRecord | null> {
     return this.store.getPreference(actor.tenantId, requireUserId(actor), modelScope);
+  }
+
+  async defaultPreferenceView(actor: CatalogActor) {
+    const userId = requireUserId(actor);
+    const principal = {
+      tenantId: actor.tenantId,
+      userId,
+      ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {})
+    };
+    const saved = await this.store.getPreference(actor.tenantId, userId, 'personal');
+    const defaultModelId = saved?.defaultModelId ?? 'auto';
+    const identifier = await resolveDefaultModelIdentifier(this.store, this.policy, principal);
+    if (!identifier)
+      return { defaultModelId, effectiveModelId: null, displayName: null, available: false };
+    try {
+      const resolved = await resolveAuthorizedModel(this.store, this.policy, principal, identifier);
+      return {
+        defaultModelId,
+        effectiveModelId: identifier,
+        displayName: resolved.model.displayName,
+        available: true
+      };
+    } catch (error) {
+      if (!(error instanceof CatalogError)) throw error;
+      return {
+        defaultModelId,
+        effectiveModelId: identifier,
+        displayName: saved?.defaultModelName ?? null,
+        available: false
+      };
+    }
   }
 
   // ---- view helpers ----

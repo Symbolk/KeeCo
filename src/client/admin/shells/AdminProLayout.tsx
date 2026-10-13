@@ -1,7 +1,7 @@
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { ProLayout, type MenuDataItem } from '@ant-design/pro-components';
-import { AutoComplete, Breadcrumb, Button } from '@keeco/components/basic';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ProLayout, type MenuDataItem } from '@keeco/components/advanced/ProControls';
+import { SearchAutocomplete, Breadcrumb, Button } from '@keeco/components/basic';
+import { ArrowLeft } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -76,7 +76,7 @@ export function AdminProLayout({
   const { profile: branding } = useBranding();
   const { themePackageId, resolvedThemeMode } = useAdminSitePreferences();
   const [collapsed, setCollapsed] = useState(false);
-  const searchInputRef = useRef<ComponentRef<typeof AutoComplete>>(null);
+  const searchInputRef = useRef<ComponentRef<typeof SearchAutocomplete>>(null);
   const [searchValue, setSearchValue] = useState('');
   const proLayoutToken = useMemo(
     () => createAdminProLayoutToken(themePackageId, resolvedThemeMode),
@@ -339,7 +339,7 @@ export function AdminProLayout({
             {/* Right cluster: search | sites | docs | avatar. */}
             <div className="admin-pro-header-right">
               <div className="admin-pro-header-search-slot">
-                <AutoComplete
+                <SearchAutocomplete
                   ref={searchInputRef}
                   className="admin-console-search admin-pro-layout-search"
                   value={searchValue}
@@ -350,8 +350,7 @@ export function AdminProLayout({
                   allowClear
                   aria-label="搜索菜单、资源"
                   placeholder="搜索菜单、资源..."
-                  prefix={<Search size={15} aria-hidden="true" />}
-                  suffixIcon={<span className="admin-pro-layout-search-kbd">⌘ K</span>}
+                  shortcut="⌘ K"
                   onInputKeyDown={(event) => {
                     if (event.key !== 'Enter') return;
                     const firstResult = filteredSearchItems[0];

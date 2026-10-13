@@ -1,33 +1,10 @@
 /* Component-owned appearance for the shared/agent/MessageFileCard.css host. Page CSS contains layout only. */
 
-.message-file-card-main:focus-visible,
-.message-file-card-actions button:focus-visible {
-  outline: 2px solid var(--app-primary, #7959bb);
-  outline-offset: 2px;
-}
-
-.message-file-card-main:disabled,
-.message-file-card-actions button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
 .message-file-card-actions button {
   display: grid;
   width: 32px;
   height: 32px;
   place-items: center;
-  padding: 0;
-  color: var(--app-text-secondary, #667085);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-}
-
-.message-file-card-actions button:hover:not(:disabled) {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f3efff);
 }
 
 .message-file-reader-head-actions button {
@@ -35,46 +12,11 @@
   width: 26px;
   height: 26px;
   place-items: center;
-  padding: 0;
-  color: var(--app-text-secondary, #667085);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-}
-
-.message-file-reader-head-actions button:hover {
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f3efff);
-}
-
-.message-file-reader-head-actions button:focus-visible {
-  outline: 2px solid var(--app-primary, #7959bb);
-  outline-offset: 2px;
 }
 
 .message-file-reader-stale button,
 .message-file-reader-error button {
   flex-shrink: 0;
-  padding: 3px 10px;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  background: var(--app-surface, #fff);
-  border: 1px solid currentcolor;
-  border-radius: 7px;
-}
-
-.message-file-reader-stale button:disabled,
-.message-file-reader-error button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.message-file-reader-stale button:focus-visible,
-.message-file-reader-error button:focus-visible {
-  outline: 2px solid var(--app-primary, #7959bb);
-  outline-offset: 2px;
 }
 
 @media (max-width: 600px) {

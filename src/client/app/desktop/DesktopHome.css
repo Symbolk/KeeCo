@@ -202,12 +202,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   gap: 10px;
   margin-left: auto;
 }
-.os-topbar-actions .os-account {
-  background: linear-gradient(145deg, #9474ff, #572df1);
-  border: 1px solid #ffffff91;
-  color: #fff;
-  font-size: 12px;
-}
 .os-desktop-content {
   max-width: 1840px;
   margin: 0 auto;
@@ -245,12 +239,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   align-items: start;
 }
 .os-card {
-  background: var(--os-surface);
-  border: 1px solid var(--os-line);
-  border-radius: var(--os-radius);
-  box-shadow:
-    0 4px 18px #264c8610,
-    inset 0 1px 0 #fff7;
   backdrop-filter: blur(22px) saturate(1.2);
   overflow: hidden;
   min-width: 0;
@@ -603,8 +591,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   flex-shrink: 0;
 }
 .os-home-composer {
-  --tlaic-color-bg-container: #ffffffd9;
-  --tlaic-color-text: var(--os-ink);
   margin-bottom: 15px;
 }
 .os-composer-settings {
@@ -765,11 +751,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-macos .os-market {
   grid-area: market;
   margin-top: 40px;
-}
-.os-macos .os-card {
-  box-shadow:
-    0 7px 28px #142d5d17,
-    inset 0 1px 0 #ffffffad;
 }
 .os-macos .os-window .os-card-heading {
   background: #e8ecf299;
@@ -948,8 +929,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   font-family: Roboto, 'Noto Sans', sans-serif;
 }
 .os-android .os-card {
-  box-shadow: 0 2px 5px #31509706;
-  border-color: transparent;
   backdrop-filter: blur(12px);
 }
 .os-android .os-session-compose {
@@ -1183,10 +1162,12 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .os-ios .os-launcher {
+    background-color: #f6f8ff;
+  }
   .os-card,
   .os-ios .os-launcher {
     backdrop-filter: none;
-    background-color: #f6f8ff;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1216,10 +1197,6 @@ html.theme-dark .os-greeting p,
 html.theme-dark .os-greeting span,
 html.theme-dark .os-brand small {
   color: #c1d4f2;
-}
-html.theme-dark .os-card {
-  color: var(--os-ink);
-  background-color: var(--os-surface);
 }
 html.theme-dark .os-window .os-card-heading,
 html.theme-dark .os-files-body nav {

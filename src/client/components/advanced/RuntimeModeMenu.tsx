@@ -1,3 +1,4 @@
+import { IconButton } from '../basic';
 import { Check, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type {
@@ -81,9 +82,12 @@ export function RuntimeModeMenu({
     <div className="runtime-mode-menu" ref={root} onKeyDown={onKeyDown}>
       <div className="runtime-mode-heading">
         <b>执行机制</b>
-        <button type="button" aria-label="刷新执行机制" onClick={control.onReload}>
-          <RefreshCw size={14} />
-        </button>
+        <IconButton
+          label="刷新执行机制"
+          icon={<RefreshCw size={14} />}
+          onClick={control.onReload}
+          loading={control.loading}
+        />
       </div>
       <p className="runtime-mode-hint">
         {control.selected

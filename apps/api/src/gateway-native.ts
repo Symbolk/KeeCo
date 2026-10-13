@@ -182,7 +182,7 @@ export async function nativeGatewayInference(
   } catch (error) {
     clear();
     cancellation.abort();
-    const safe = error as {
+    const safe = (error ?? {}) as {
       status?: unknown;
       statusCode?: unknown;
       httpStatus?: unknown;
@@ -212,10 +212,26 @@ export async function nativeGatewayInference(
       !Array.isArray(safe.publicDetails)
         ? (safe.publicDetails as Record<string, unknown>)
         : undefined;
-    return reply.code(status >= 400 && status <= 599 ? status : 502).send({
+    const statusCode = status >= 400 && status <= 599 ? status : 502;
+    const messages: Record<string, string> = {
+      model_protocol_mismatch:
+        'This model has no route for the requested API protocol. Use a model with a matching route or configure a supported route; retrying this request will not help.',
+      model_route_unavailable: 'This model has no available route to an active provider.',
+      modelhub_credential_unavailable: 'The model provider credential is unavailable.',
+      provider_http_error: 'The upstream model provider rejected the request.',
+      provider_timeout: 'The upstream model provider timed out.',
+      provider_unreachable: 'The upstream model provider could not be reached.'
+    };
+    // Admission failures precede model tracing. Keep a correlatable, bounded
+    // diagnostic without logging prompts, tokens, provider bodies or credentials.
+    request.log.warn(
+      { event: 'gateway.native.failed', requestId: request.id, protocol, code, statusCode },
+      'Native model request failed'
+    );
+    return reply.code(statusCode).send({
       error: {
         code,
-        message: 'The model gateway could not complete this operation.',
+        message: messages[code] ?? 'The model gateway could not complete this operation.',
         ...(publicDetails ? { details: publicDetails } : {})
       }
     });

@@ -2,7 +2,6 @@ import { App, Form, Input, Modal, Select } from '@keeco/components/basic';
 import type { Workflow } from '@keeco/shared/api';
 import { ApiError } from '@keeco/shared/api';
 import { useCreateWorkflow } from '@keeco/shared/hooks';
-import { useResponsiveModalWidth } from '@keeco/components/basic/responsiveOverlay';
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 
@@ -29,7 +28,6 @@ function normalizeWorkflowTags(tags: readonly string[] | undefined): string[] {
 
 /** Shared draft-creation dialog used by both management and marketplace workflow lists. */
 export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreateModalProps) {
-  const modalWidth = useResponsiveModalWidth('40vw');
   const [form] = Form.useForm<WorkflowCreateFormValues>();
   const { message } = App.useApp();
   const createWorkflow = useCreateWorkflow();
@@ -77,7 +75,7 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
       confirmLoading={createWorkflow.isPending}
       mask={{ closable: !createWorkflow.isPending }}
       keyboard={!createWorkflow.isPending}
-      width={modalWidth}
+      overlaySize="compact"
       destroyOnHidden
       onCancel={close}
       onOk={() => form.submit()}

@@ -4,6 +4,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeColorPicker, OfficeThemeAuthoring, OfficeThemeGallery } from './OfficeStylePickers';
 
 afterEach(cleanup);
+async function chooseColor(label: string, value: string) {
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  const panel = await screen.findByRole('region', { name: `${label}调色板` });
+  const hex = within(panel).getByRole('textbox');
+  fireEvent.change(hex, { target: { value: value.slice(1) } });
+  fireEvent.blur(hex);
+  fireEvent.click(screen.getByRole('button', { name: label }));
+}
 
 const themes = {
   business: {
@@ -408,12 +416,20 @@ it('previews combined brand changes before saving the checked candidate', async 
     </OfficeThemeAuthoring>
   );
   fireEvent.click(screen.getByRole('button', { name: '品牌规范' }));
-  expect((screen.getByLabelText('品牌色 强调色') as HTMLInputElement).value).toBe('#ff5a00');
-  expect((screen.getByLabelText('母版背景') as HTMLInputElement).value).toBe('#f4f1ea');
+  fireEvent.click(screen.getByRole('button', { name: '品牌色 强调色' }));
+  expect(
+    (
+      within(screen.getByRole('region', { name: '品牌色 强调色调色板' })).getByRole(
+        'textbox'
+      ) as HTMLInputElement
+    ).value.toLowerCase()
+  ).toBe('ff5a00');
+  fireEvent.click(screen.getByRole('button', { name: '品牌色 强调色' }));
+  expect(screen.getByRole('button', { name: '母版背景' })).toBeTruthy();
   await selectOption(screen.getByLabelText('中文标题字体'), '楷体');
   await selectOption(screen.getByLabelText('中文正文字体'), '宋体');
-  fireEvent.change(screen.getByLabelText('品牌色 强调色'), { target: { value: '#eeddcc' } });
-  fireEvent.change(screen.getByLabelText('母版背景'), { target: { value: '#f5f2eb' } });
+  await chooseColor('品牌色 强调色', '#eeddcc');
+  await chooseColor('母版背景', '#f5f2eb');
   expect(onApply).not.toHaveBeenCalled();
   expect(
     (screen.getByRole('button', { name: '应用到整份文稿' }) as HTMLButtonElement).disabled
@@ -466,13 +482,13 @@ it('invalidates a custom brand preview after another edit and blocks unsafe cand
     </OfficeThemeAuthoring>
   );
   fireEvent.click(screen.getByRole('button', { name: '品牌规范' }));
-  fireEvent.change(screen.getByLabelText('品牌色 强调色'), { target: { value: '#eeddcc' } });
+  await chooseColor('品牌色 强调色', '#eeddcc');
   fireEvent.click(screen.getByRole('button', { name: '预览并检查全篇' }));
   await waitFor(() => expect(screen.getByText(/出现新增或加重的文字溢出/)).toBeTruthy());
   expect(
     (screen.getByRole('button', { name: '应用到整份文稿' }) as HTMLButtonElement).disabled
   ).toBe(true);
-  fireEvent.change(screen.getByLabelText('品牌色 强调色'), { target: { value: '#aabbcc' } });
+  await chooseColor('品牌色 强调色', '#aabbcc');
   expect(screen.queryByRole('img', { name: '自定义品牌规范候选预览' })).toBeNull();
   expect(onApply).not.toHaveBeenCalled();
 });
@@ -494,7 +510,7 @@ it('discards a checked custom brand candidate when the source revision changes',
   );
   const { rerender } = render(view('doc:1:digest:slide'));
   fireEvent.click(screen.getByRole('button', { name: '品牌规范' }));
-  fireEvent.change(screen.getByLabelText('品牌色 强调色'), { target: { value: '#eeddcc' } });
+  await chooseColor('品牌色 强调色', '#eeddcc');
   fireEvent.click(screen.getByRole('button', { name: '预览并检查全篇' }));
   await waitFor(() =>
     expect(screen.getByRole('img', { name: '自定义品牌规范候选预览' })).toBeTruthy()

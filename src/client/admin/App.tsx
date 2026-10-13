@@ -1,19 +1,11 @@
+import { enUS, jaJP, koKR, zhCN, zhTW } from '@keeco/components/basic/locales';
 import { useDesktopStyle } from '../shared/systemAppearance/preferences';
-import {
-  createSystemAppearanceTheme,
-  mergeSystemComponents
-} from '../shared/systemAppearance/tokens';
 import {
   App as AntApp,
   ComponentsProvider as ConfigProvider,
   Empty,
   theme as antdTheme
 } from '@keeco/components/basic';
-import enUS from 'antd/locale/en_US';
-import jaJP from 'antd/locale/ja_JP';
-import koKR from 'antd/locale/ko_KR';
-import zhCN from 'antd/locale/zh_CN';
-import zhTW from 'antd/locale/zh_TW';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router-dom';
@@ -131,24 +123,6 @@ function useSystemPrefersDark() {
   return systemPrefersDark;
 }
 
-const stockFormControlTokens = {
-  controlHeight: 32,
-  controlHeightSM: 24,
-  controlHeightLG: 40,
-  borderRadius: 6,
-  borderRadiusLG: 6,
-  borderRadiusSM: 4
-};
-
-const stockButtonTokens = {
-  controlHeight: 32,
-  controlHeightSM: 24,
-  controlHeightLG: 32,
-  paddingInline: 15,
-  paddingInlineLG: 15,
-  borderRadius: 8
-};
-
 /**
  * Admin 应用根。仅负责：
  *   - AntD ConfigProvider（主题、token）
@@ -159,7 +133,6 @@ const stockButtonTokens = {
  */
 export default function AdminApp() {
   const { style: systemStyle } = useDesktopStyle();
-  const systemTheme = createSystemAppearanceTheme(systemStyle);
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemePackageId>(() =>
@@ -247,7 +220,8 @@ export default function AdminApp() {
 
   return (
     <ConfigProvider
-      button={{ color: 'default', variant: 'outlined' }}
+      appearance={systemStyle}
+      density="compact"
       empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}
       variant="outlined"
@@ -270,45 +244,9 @@ export default function AdminApp() {
           colorTextDescription: adminTokens.textSecondary,
           colorBorder: adminTokens.border,
           colorSplit: adminTokens.split,
-          borderRadius: 8,
-          controlHeight: 32,
-          controlHeightSM: 24,
-          controlHeightLG: 32,
           fontFamily,
-          fontSize: fontSizePx,
-          ...systemTheme.token
-        },
-        components: mergeSystemComponents(
-          {
-            Card: {
-              headerBg: adminTokens.bgContainer,
-              headerFontSize: Math.max(13, fontSizePx + 1)
-            },
-            Menu: {
-              // Keep sider/nav menus on the Ant Design default, independent of
-              // the 32px Button/controlHeight used by query and form actions.
-              controlHeight: 40,
-              itemHeight: 40,
-              itemBorderRadius: 8,
-              itemSelectedBg: 'var(--tlaic-color-primary-soft, var(--admin-color-primary-soft))',
-              itemSelectedColor:
-                'var(--tlaic-color-primary-on-soft, var(--admin-color-primary-on-soft))'
-            },
-            Table: {
-              headerBg: adminTokens.bgFill,
-              headerColor: adminTokens.textBody
-            },
-            Input: stockFormControlTokens,
-            InputNumber: stockFormControlTokens,
-            Select: stockFormControlTokens,
-            TreeSelect: stockFormControlTokens,
-            Cascader: stockFormControlTokens,
-            DatePicker: stockFormControlTokens,
-            Mentions: stockFormControlTokens,
-            Button: stockButtonTokens
-          },
-          systemStyle
-        )
+          fontSize: fontSizePx
+        }
       }}
     >
       <AntApp>

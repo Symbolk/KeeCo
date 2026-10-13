@@ -1,0 +1,34 @@
+.keeco-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  min-width: 0;
+  color: var(--ant-color-text);
+  background: transparent;
+  border-radius: var(--ant-border-radius);
+  cursor: pointer;
+}
+.keeco-tree-row:hover {
+  background: var(--ant-control-item-bg-hover);
+}
+.keeco-tree-row[aria-selected='true'] {
+  background: var(--ant-control-item-bg-active);
+}
+.keeco-tree-row:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+.keeco-tree-row-content {
+  flex: 1;
+  min-width: 0;
+}
+.keeco-tree-row-spacer {
+  width: 32px;
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .keeco-tree-row {
+    min-height: 40px;
+  }
+}

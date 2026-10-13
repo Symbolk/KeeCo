@@ -1,9 +1,0 @@
-/* Component-owned appearance for the app/shells/VoiceInputSettings.css host. Page CSS contains layout only. */
-
-.voice-settings-field > .ant-select {
-  width: 100%;
-  min-width: 0;
-}
-.voice-settings-footer .ant-btn {
-  flex: none;
-}

@@ -7,7 +7,8 @@ export const accountWorkContextSchema = z.strictObject({
   name: z.string(),
   kind: z.enum(['personal', 'organization', 'team', 'platform']),
   state: z.enum(['active', 'invited', 'suspended', 'left']),
-  requiresEnterpriseAuthentication: z.boolean()
+  requiresEnterpriseAuthentication: z.boolean(),
+  teams: z.array(z.strictObject({ id: z.string(), name: z.string() })).optional()
 });
 export const accountContextsResponseSchema = z.strictObject({
   accountId: z.string().min(1),
@@ -102,6 +103,7 @@ export type LoginCandidate = z.infer<typeof loginCandidateSchema>;
 
 /** Session token travels only in the HttpOnly Set-Cookie header, never here. */
 export const loginResponseSchema = z.strictObject({
+  accountId: z.uuidv7().optional(),
   passwordChangeRequired: z.boolean().optional(),
   tenantId: z.string().optional(),
   activeSurface: loginSurfaceSchema.optional(),
@@ -111,6 +113,7 @@ export const loginResponseSchema = z.strictObject({
 export type LoginResponse = z.infer<typeof loginResponseSchema>;
 
 export const meResponseSchema = z.strictObject({
+  accountId: z.uuidv7().optional(),
   id: z.string(),
   tenantId: z.string().optional(),
   email: z.email(),

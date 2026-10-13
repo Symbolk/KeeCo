@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import {
@@ -188,24 +189,24 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
           onChange={(value) => updateFilter(searchKey, value)}
         />
         <div className="plugin-catalog-layout tm-option-switch" role="group" aria-label="插件布局">
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             aria-label="列表视图"
             title="列表视图"
             aria-pressed={layout === 'list'}
             onClick={() => setLayout('list')}
           >
             <List size={17} aria-hidden />
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             aria-label="网格视图"
             title="网格视图"
             aria-pressed={layout === 'grid'}
             onClick={() => setLayout('grid')}
           >
             <LayoutGrid size={16} aria-hidden />
-          </button>
+          </ControlButton>
         </div>
       </div>
       <div className="plugin-catalog-filters">
@@ -323,9 +324,9 @@ function CategoryTagFilter({
       {options.map((option) => {
         const selected = value === option.value;
         return (
-          <button
+          <ControlButton
             key={option.value}
-            type="button"
+            htmlType="button"
             role="option"
             aria-selected={selected}
             className={`plugin-catalog-tag${selected ? ' is-selected' : ''}`}
@@ -335,7 +336,7 @@ function CategoryTagFilter({
               <LayoutGrid size={14} strokeWidth={1.75} aria-hidden />
             ) : null}
             <span>{option.label}</span>
-          </button>
+          </ControlButton>
         );
       })}
     </div>
@@ -400,7 +401,7 @@ function PluginDetailDrawer({
       open={Boolean(reference)}
       onClose={onClose}
       title={offer ? friendlyName(offer) : reference?.offerId}
-      size="large"
+      overlaySize="wide"
       destroyOnHidden
     >
       {loading ? (

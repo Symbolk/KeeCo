@@ -1,27 +1,29 @@
 /* Component-owned appearance for the app/pages/FilesPage.css host. Page CSS contains layout only. */
 
+.files-navigation :is(a) {
+  padding: 0 12px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+}
+
 .files-navigation :is(a, button) {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
   min-height: 38px;
-  padding: 0 12px;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
   text-align: left;
   text-decoration: none;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
   cursor: pointer;
 }
-.files-navigation :is(a, button):hover,
+.files-navigation :is(a):hover,
 .files-navigation .is-current {
   background: color-mix(in srgb, var(--app-primary, #3467bb) 9%, var(--app-surface, #fff));
 }
-.files-commandbar button,
 .files-load-more {
   color: inherit;
   font: inherit;
@@ -32,27 +34,22 @@
   align-items: center;
   gap: 7px;
   max-width: 180px;
-  padding: 5px 7px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-}
-.files-breadcrumbs button:hover {
-  background: var(--app-hover, #edf2fa);
 }
 
-html[data-system-style='macos'] .files-navigation :is(a, button),
-html[data-system-style='macos'] .files-commandbar :is(button, nav) {
+html[data-system-style='macos'] .files-navigation :is(a),
+html[data-system-style='macos'] .files-commandbar :is(nav) {
   border-radius: 9px;
 }
 @media (max-width: 850px) {
-  .files-navigation :is(a, button) {
-    justify-content: center;
+  .files-navigation :is(a) {
     font-size: 0;
     padding: 0;
+  }
+  .files-navigation :is(a, button) {
+    justify-content: center;
   }
 }
 .files-unsupported button {

@@ -1,4 +1,5 @@
 import { bindLoginDevice } from './login-devices.js';
+import { newEntityId } from '@keeco/ids';
 import { purgePersonalBusinessData, type PersonalSpaceDeletion } from './personal-space-purge.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { readAuthenticatedAccount } from './account-authentication.js';
@@ -144,6 +145,21 @@ export class PgIdentityStore implements IdentityStore {
     private readonly options: PgIdentityStoreOptions = {}
   ) {}
 
+  /** Explicit password-login provisioning, separate from directory insertion. */
+  protected async createPasswordAccount(client: PoolClient, input: CreateUserInput): Promise<void> {
+    if (
+      this.options.preMigrationProjectionWrites &&
+      !(await client.query("SELECT to_regclass('identity_accounts') AS relation")).rows[0]?.relation
+    )
+      return;
+    const accountId = newEntityId();
+    await client.query('INSERT INTO identity_accounts(id) VALUES ($1)', [accountId]);
+    await client.query(
+      'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
+      [input.id, accountId, input.tenantId]
+    );
+  }
+
   async createUser(input: CreateUserInput): Promise<UserRecord> {
     const email = normalizeEmail(input.email);
     // Strict, code-level validation BEFORE any SQL: unknown codes are never
@@ -207,6 +223,9 @@ export class PgIdentityStore implements IdentityStore {
           [input.tenantId]
         );
       }
+      // This API explicitly creates a password login. Directory/member imports
+      // insert projections separately and must never allocate a person's account.
+      await this.createPasswordAccount(client, input);
       await client.query(
         `INSERT INTO identity_users
            (id, tenant_id, email, display_name, status, roles, password_hash,
@@ -313,13 +332,16 @@ export class PgIdentityStore implements IdentityStore {
    * roles projection from the binding rows. Any failure rolls the whole
    * registration back: no half-provisioned personal spaces.
    */
-  async createPersonalAccount(input: CreatePersonalAccountInput): Promise<UserRecord> {
+  async createPersonalAccount(
+    input: CreatePersonalAccountInput,
+    transaction?: PoolClient
+  ): Promise<UserRecord> {
     const email = normalizeEmail(input.email);
     const codes = canonicalizeCreateRoles(['tenant_admin']);
     const now = new Date().toISOString();
-    const client = await this.pool.connect();
+    const client = transaction ?? (await this.pool.connect());
     try {
-      await client.query('BEGIN');
+      if (!transaction) await client.query('BEGIN');
       let accountId: string | undefined;
       if (input.accountAuthentication) {
         if (input.participation) throw new PersonalSpaceProvisionError('source_identity_changed');
@@ -389,23 +411,29 @@ export class PgIdentityStore implements IdentityStore {
         `INSERT INTO identity_tenants (id, name, kind) VALUES ($1, $2, 'personal')`,
         [input.tenantId, input.tenantName]
       );
-      if (accountId) {
+      const existingAccount = Boolean(accountId);
+      if (!accountId) {
+        accountId = newEntityId();
+        await client.query('INSERT INTO identity_accounts(id) VALUES ($1)', [accountId]);
+      }
+      {
         await client.query(
           'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
           [input.userId, accountId, input.tenantId]
         );
-        await client.query(
-          `INSERT INTO identity_audit_log(tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at,actor_kind,actor_subject_id)
+        if (existingAccount)
+          await client.query(
+            `INSERT INTO identity_audit_log(tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at,actor_kind,actor_subject_id)
            VALUES ($1,$2,'account.personal_space.create','account',$3,$4,now(),$5,$6)`,
-          [
-            input.tenantId,
-            input.participation?.sourceUserId ?? null,
-            accountId,
-            JSON.stringify({ contextId: input.userId }),
-            input.accountAuthentication ? 'account' : 'user',
-            input.accountAuthentication ? accountId : input.participation!.sourceUserId
-          ]
-        );
+            [
+              input.tenantId,
+              input.participation?.sourceUserId ?? null,
+              accountId,
+              JSON.stringify({ contextId: input.userId }),
+              input.accountAuthentication ? 'account' : 'user',
+              input.accountAuthentication ? accountId : input.participation!.sourceUserId
+            ]
+          );
       }
       await client.query(
         `INSERT INTO identity_users
@@ -443,18 +471,18 @@ export class PgIdentityStore implements IdentityStore {
       const result = await client.query<UserRow>('SELECT * FROM identity_users WHERE id = $1', [
         input.userId
       ]);
-      await client.query('COMMIT');
+      if (!transaction) await client.query('COMMIT');
       return toUser(result.rows[0]!);
     } catch (error) {
       try {
-        await client.query('ROLLBACK');
+        if (!transaction) await client.query('ROLLBACK');
       } catch {
         // Connection is being discarded; the original failure is the answer.
       }
       if (isPgErrorCode(error, '23505')) throw new DuplicateEmailError();
       throw error;
     } finally {
-      client.release();
+      if (!transaction) client.release();
     }
   }
 

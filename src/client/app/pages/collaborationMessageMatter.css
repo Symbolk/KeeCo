@@ -28,16 +28,6 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  border: 0;
-  background: transparent;
-  padding: 1px 4px;
-  color: var(--app-muted);
-  cursor: pointer;
-  font: inherit;
-}
-
-.collaboration-message-matter-correct:hover {
-  color: var(--app-primary);
 }
 
 .collaboration-message-matter-options {

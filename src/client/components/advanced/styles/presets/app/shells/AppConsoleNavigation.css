@@ -1,87 +1,12 @@
 /* Component-owned appearance for the app/shells/AppConsoleNavigation.css host. Page CSS contains layout only. */
 
-.app-console-sider.ant-layout-sider {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  height: 100dvh;
-  background: transparent !important;
-  border-right: 0;
-  box-shadow: none;
-  overflow: hidden;
-}
-
-.app-console-sider .ant-layout-sider-children {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-
-.app-sidebar-account-dropdown .ant-dropdown-menu {
-  min-width: 220px;
-  padding: 6px;
-  border: 1px solid var(--app-border-soft);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(23, 48, 96, 0.14);
-}
-
-.app-console-topbar .app-global-search.ant-input-affix-wrapper {
-  width: min(100%, 420px);
-}
-
-.app-console-topbar .app-notice-button.ant-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  color: var(--app-text) !important;
-  background: transparent !important;
-  border-radius: 8px;
-}
-
-.app-console-topbar .app-notice-button.ant-btn:hover {
-  color: var(--app-console-blue) !important;
-  background: rgba(124, 58, 237, 0.06) !important;
-}
-
-@media (max-width: 1023px) {
-  .app-console-sider.ant-layout-sider {
-    display: none;
-  }
-
-  .app-console-topbar .app-global-search.ant-input-affix-wrapper {
-    width: min(100%, 340px);
-  }
-}
-
-@media (max-width: 760px) {
-  .app-console-topbar .app-global-search.ant-input-affix-wrapper {
-    width: 100%;
-  }
-}
-
-.theme-dark .app-console-sider.ant-layout-sider,
-.theme-dark .app-console-topbar.app-site-header {
-  background: transparent !important;
-  border-color: transparent;
-}
-
-.self-theme :where(.app-console-sider.ant-layout-sider, .app-console-topbar.app-site-header) {
-  background: transparent !important;
-  border-color: transparent;
-  box-shadow: none;
-}
-
 .self-theme
   :where(
     .app-console-nav-item,
     .app-mobile-nav-link,
     .market-filter-button,
-    .core-module-left-rail button,
     .usage-side-nav-item,
-    .profile-side-nav-item,
-    .agent-collaboration-group button
+    .profile-side-nav-item
   ) {
   color: var(--app-text);
   background: transparent;
@@ -97,117 +22,18 @@
     .app-mobile-nav-link-active,
     .market-filter-button:hover,
     .market-filter-button-active,
-    .core-module-left-rail button:hover,
     .core-module-rail-active,
     .usage-side-nav-item:hover,
     .usage-side-nav-item-active,
     .profile-side-nav-item:hover,
-    .profile-side-nav-item-active,
-    .agent-collaboration-group button:hover,
-    .agent-collaboration-group button.agent-collaboration-item-active
+    .profile-side-nav-item-active
   ) {
   color: var(--app-primary);
   background: var(--app-primary-soft);
   border-color: rgba(124, 58, 237, 0.18);
-  transform: none;
 }
 
 .self-theme
-  :where(
-    .market-category-tabs button,
-    .core-module-filter-row button,
-    .market-hot-searches button
-  ) {
-  min-height: 32px;
-  padding: 0 12px;
-  color: var(--app-muted);
-  font-weight: 650;
-  background: var(--app-surface);
-  border: 1px solid var(--app-border-soft);
-  border-radius: var(--app-control-radius);
-}
-
-.self-theme
-  :where(
-    .market-category-tabs button:hover,
-    .market-category-tab-active,
-    .core-module-filter-row button:hover,
-    .core-module-filter-active,
-    .market-hot-searches button:hover
-  ) {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: rgba(124, 58, 237, 0.22);
-}
-.self-theme :where(.ant-dropdown-menu-item-danger) {
-  color: var(--app-danger, #dc2626) !important;
-  background: transparent !important;
-}
-
-.self-theme
-  :where(
-    .ant-dropdown-menu-item-danger:hover,
-    .ant-dropdown-menu-item-danger.ant-dropdown-menu-item-active
-  ) {
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 10%, transparent) !important;
-}
-
-.self-theme :where(.ant-form-item-label > label) {
-  color: var(--app-heading);
-  font-weight: 650;
-}
-
-.self-theme :where(.ant-form-item-extra, .ant-form-item-explain) {
-  color: var(--app-muted);
-}
-
-.self-theme :where(.ant-form-item-explain-error) {
-  color: var(--app-error);
-}
-
-.self-theme :where(.ant-table-wrapper .ant-table) {
-  color: var(--app-text);
-  background: var(--app-surface);
-  border-radius: var(--app-card-radius);
-}
-
-.self-theme :where(.ant-table-wrapper .ant-table-container) {
-  overflow: hidden;
-  border: 1px solid var(--app-border-soft);
-  border-radius: var(--app-card-radius);
-}
-
-.self-theme :where(.ant-table-thead > tr > th) {
-  color: var(--app-heading);
-  font-weight: 700;
-  background: var(--app-surface-soft) !important;
-  border-bottom: 1px solid var(--app-border-soft);
-}
-
-.self-theme :where(.ant-table-tbody > tr > td) {
-  color: var(--app-text);
-  border-bottom: 1px solid var(--app-border-soft);
-}
-
-.self-theme
-  :where(.ant-table-tbody > tr:hover > td, .ant-table-tbody > tr:nth-child(even):hover > td) {
-  background: var(--app-primary-soft) !important;
-}
-
-.self-theme :where(.ant-tag.app-clickable-tag, .app-clickable-tag) {
-  border: 1px solid rgba(124, 58, 237, 0.18);
-  border-radius: 999px;
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-}
-
-.self-theme.theme-dark
-  :where(.app-console-sider.ant-layout-sider, .app-console-topbar.app-site-header) {
-  background: transparent !important;
-  border-color: transparent;
-}
-
-.self-theme.theme-dark
   :where(
     .app-console-nav-item:hover,
     .app-console-nav-item-active,
@@ -224,12 +50,43 @@
     .agent-collaboration-group button:hover,
     .agent-collaboration-group button.agent-collaboration-item-active
   ) {
+  transform: none;
+}
+
+.self-theme
+  :where(
+    .market-category-tabs button,
+    .core-module-filter-row button,
+    .market-hot-searches button
+  ) {
+  min-height: 32px;
+}
+
+.self-theme :where(.market-category-tab-active, .core-module-filter-active) {
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+  border-color: rgba(124, 58, 237, 0.22);
+}
+
+.self-theme.theme-dark
+  :where(
+    .app-console-nav-item:hover,
+    .app-console-nav-item-active,
+    .app-mobile-nav-link:hover,
+    .app-mobile-nav-link-active,
+    .market-filter-button:hover,
+    .market-filter-button-active,
+    .core-module-rail-active,
+    .usage-side-nav-item:hover,
+    .usage-side-nav-item-active,
+    .profile-side-nav-item:hover,
+    .profile-side-nav-item-active
+  ) {
   color: var(--app-primary);
   background: var(--app-primary-soft);
   border-color: rgba(64, 150, 255, 0.24);
 }
 
-.app-header-topbar .app-header-account.ant-btn,
 .app-header-topbar .app-header-account-guest {
   display: none;
   align-items: center;
@@ -247,90 +104,12 @@
   border-radius: 999px;
 }
 
-.app-header-topbar .app-site-nav-status-badge .ant-badge-status-dot {
-  width: 7px;
-  height: 7px;
-}
-
-.app-header-topbar .app-notice-button.ant-btn,
-.app-header-topbar .app-header-user-button.ant-btn {
-  color: var(--app-muted);
+.self-theme
+  :where(.market-left-rail .market-filter-button, .usage-side-nav-item, .profile-side-nav-item) {
+  color: var(--app-text);
   background: transparent;
-  border-radius: var(--app-control-radius);
-}
-
-.app-header-topbar .app-notice-button.ant-btn {
-  display: inline-grid;
-  place-items: center;
-  min-width: 36px;
-  width: 36px;
-  height: 36px;
-}
-
-.app-header-topbar .app-header-user-button.ant-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  padding: 0;
-  color: var(--app-heading);
   border: 1px solid transparent;
-}
-
-.app-header-topbar .app-header-user-button-icon.ant-btn {
-  border-radius: 999px;
-}
-
-.app-header-topbar .app-notice-button.ant-btn:hover,
-.app-header-topbar .app-header-user-button.ant-btn:hover {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: color-mix(in srgb, var(--app-primary) 16%, transparent);
-}
-
-.app-deck-side-account.ant-btn {
-  display: grid;
-  grid-template-columns: 2.125rem minmax(0, 1fr);
-  align-items: center;
-  width: 100%;
-  height: 2.875rem;
-  gap: 0.625rem;
-  padding: 0 0.5rem;
-  color: var(--app-heading);
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 0.5625rem;
-  box-shadow: none;
-}
-
-.app-deck-side-nav-toggle.ant-btn {
-  display: inline-grid;
-  justify-self: end;
-  width: 2.125rem;
-  min-width: 2.125rem;
-  height: 2.125rem;
-  place-items: center;
-  padding: 0;
-  color: var(--app-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 0.5rem;
-  box-shadow: none;
-}
-
-.app-deck-side-nav-toggle.ant-btn:hover,
-.app-deck-side-nav-toggle.ant-btn[aria-expanded='true'] {
-  color: var(--app-primary);
-  background: transparent;
-}
-
-.app-deck-side-account.ant-btn:hover,
-.app-deck-side-account.ant-btn[aria-expanded='true'] {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
+  border-radius: var(--app-control-radius);
 }
 
 .self-theme
@@ -343,25 +122,18 @@
   ) {
   width: 100%;
   min-height: 38px;
-  color: var(--app-text);
   text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--app-control-radius);
 }
 
 .self-theme
   :where(
     .market-left-rail .market-filter-button:hover,
     .market-left-rail .market-filter-button-active,
-    .core-module-left-rail button:hover,
     .core-module-left-rail .core-module-rail-active,
     .usage-side-nav-item:hover,
     .usage-side-nav-item-active,
     .profile-side-nav-item:hover,
-    .profile-side-nav-item-active,
-    .agent-collaboration-group button:hover,
-    .agent-collaboration-group button.agent-collaboration-item-active
+    .profile-side-nav-item-active
   ) {
   color: var(--app-primary);
   background: var(--app-primary-soft);
@@ -373,240 +145,13 @@
     .market-left-rail .market-filter-button-active,
     .core-module-left-rail .core-module-rail-active,
     .usage-side-nav-item-active,
-    .profile-side-nav-item-active,
-    .agent-collaboration-group button.agent-collaboration-item-active
+    .profile-side-nav-item-active
   ) {
   box-shadow: inset 3px 0 0 var(--app-primary);
 }
 
-.self-theme .market-page .market-page-title.ant-typography {
-  max-width: 620px;
-  margin: 0 !important;
-  color: var(--app-heading);
-  font-size: 20px !important;
-  font-weight: 500 !important;
-  line-height: 1.35 !important;
-}
-
-.self-theme .market-page .market-page-subtitle.ant-typography {
-  max-width: 620px;
-  color: var(--app-muted);
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.65;
-}
-
-.self-theme .market-page .market-featured-agent-tags .market-agent-chip.ant-tag {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.self-theme .market-page .market-featured-agent-tags .market-agent-chip.ant-tag svg {
-  stroke-width: 2.2;
-}
-
-.self-theme .market-page .market-featured-agent-status .market-primary-button.ant-btn {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.app-header-topbar .app-header-mobile-trigger.ant-btn {
-  display: none;
-  place-items: center;
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  padding: 0;
-  color: var(--app-heading, #0f172a) !important;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 8px;
-}
-
-.app-header-topbar .app-header-mobile-trigger.ant-btn:hover {
-  color: var(--app-primary, #7c3aed) !important;
-  background: var(--app-primary-soft, #f3e8ff) !important;
-}
-
-.app-mobile-nav-popover.ant-popover {
-  width: min(15.75rem, calc(100vw - 1.5rem));
-  max-width: min(15.75rem, calc(100vw - 1.5rem));
-}
-
-.app-mobile-nav-popover .ant-popover-inner {
-  padding: 8px;
-  border-radius: 12px;
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--app-heading, #0f172a) 6%, transparent),
-    0 12px 28px color-mix(in srgb, var(--app-heading, #0f172a) 10%, transparent);
-}
-
-.app-mobile-nav-account.ant-btn {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 100%;
-  height: 48px;
-  gap: 12px;
-  margin-top: 8px;
-  padding: 0 14px;
-  color: var(--app-heading);
-  font-size: 15px;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--app-border-soft);
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.app-mobile-nav-account.ant-btn:hover,
-.app-mobile-nav-account.ant-btn[aria-expanded='true'] {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-}
-
-@media (max-width: 1200px) {
-  .app-header-topbar.app-header-topbar-docs .app-header-mobile-trigger.ant-btn {
-    display: inline-flex;
-  }
-}
-
-@media (max-width: 992px) {
-  .app-header-topbar .app-header-mobile-trigger.ant-btn {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    width: 36px !important;
-    min-width: 36px !important;
-    height: 36px !important;
-    margin: 0 !important;
-    padding: 0 !important;
-  }
-
-  .app-header-topbar .app-header-user-button.ant-btn {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    height: 36px !important;
-    margin: 0 !important;
-    padding-inline: 4px !important;
-  }
-}
-
 @media (max-width: 720px) {
-  .app-header-topbar .app-header-account.ant-btn,
   .app-header-topbar .app-header-account-guest {
     display: inline-flex;
   }
-}
-
-.app-sandbox-control-group .ant-btn {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  padding: 0;
-  color: var(--app-muted);
-  background: transparent;
-  border: 0;
-  border-radius: calc(var(--app-control-radius) - 2px);
-  box-shadow: none;
-  transition:
-    color 0.16s ease,
-    background-color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-.app-sandbox-control-group .ant-btn:hover,
-.app-sandbox-control-group .ant-btn:focus-visible {
-  color: var(--app-heading) !important;
-  background: var(--app-surface-soft) !important;
-}
-
-.app-sandbox-control-group .ant-btn:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--app-primary) 36%, transparent);
-  outline-offset: -2px;
-}
-
-.app-sandbox-control-group .ant-btn:active {
-  color: var(--app-heading) !important;
-  background: var(--app-surface-soft) !important;
-}
-
-.app-sandbox-control-menu.ant-btn[aria-expanded='true'] {
-  color: var(--app-primary) !important;
-  background: transparent !important;
-  box-shadow: inset 0 -2px 0 var(--app-primary);
-}
-
-.app-sandbox-control-account.ant-btn {
-  margin-left: 1px;
-  border-left: 1px solid var(--app-border-soft) !important;
-  border-radius: calc(var(--app-control-radius) - 2px);
-}
-
-.app-sandbox-control-account.ant-btn[aria-expanded='true'] {
-  color: var(--app-primary) !important;
-  background: transparent !important;
-  box-shadow: inset 0 -2px 0 var(--app-primary);
-}
-
-.app-sandbox-control-tooltip .ant-tooltip-container,
-.app-sandbox-control-tooltip .ant-tooltip-inner {
-  min-height: 0;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 18px;
-}
-
-.app-sandbox-control-group-dragging .ant-btn {
-  cursor: grabbing;
-}
-
-.app-sandbox-menu-popover.ant-popover {
-  max-width: none;
-}
-
-.app-sandbox-menu-popover .ant-popover-container,
-.app-sandbox-menu-popover .ant-popover-content,
-.app-sandbox-menu-popover .ant-popover-inner {
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.app-sandbox-menu-popover .ant-popover-inner-content {
-  padding: 0;
-}
-
-.app-sandbox-header-drawer .ant-drawer-content-wrapper {
-  border-left: 1px solid var(--app-border-soft);
-  box-shadow: var(--tlaic-shadow-modal, var(--app-float-shadow));
-}
-
-.app-sandbox-header-drawer .ant-drawer-header {
-  flex: 0 0 auto;
-  padding: 12px 14px;
-  border-bottom-color: var(--app-border-soft);
-}
-
-.app-sandbox-header-drawer .ant-drawer-title {
-  line-height: 22px;
-}
-
-.app-sandbox-header-drawer .ant-drawer-body {
-  min-width: 0;
-  min-height: 0;
-  padding: 8px;
-  overflow-y: auto;
-  background: var(--app-surface);
-}
-
-.app-sandbox-menu-sidebar .app-site-nav-status-badge .ant-badge-status-dot {
-  width: 7px;
-  height: 7px;
 }

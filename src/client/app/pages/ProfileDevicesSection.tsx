@@ -1,11 +1,12 @@
+import { copyTextToClipboard } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Modal, Skeleton } from '@keeco/components/basic';
 import {
   ArrowUpRight,
   Check,
-  CircleHelp,
-  Clock3,
+  Copy,
   Laptop,
   Monitor,
   RefreshCw,
@@ -57,13 +58,14 @@ function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }
   return <Icon size={size} strokeWidth={1.5} aria-hidden />;
 }
 export default function ProfileDevicesSection() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<'allowed' | 'blocked'>('allowed');
   const [pending, setPending] = useState<{ device: Device; action: Action } | null>(null);
   const query = useQuery({
     queryKey,
-    queryFn: () => apiRequest<{ data: Device[] }>('/api/v1/account/devices'),
+    queryFn: () =>
+      apiRequest<{ data: Device[]; legacySessions?: number }>('/api/v1/account/devices'),
     refetchInterval: 10_000
   });
   const mutation = useMutation({
@@ -80,6 +82,17 @@ export default function ProfileDevicesSection() {
     }
   });
   const devices = query.data?.data ?? [];
+  const legacyCount = query.data?.legacySessions ?? 0;
+  const revokeLegacy = useMutation({
+    mutationFn: () => apiRequest('/api/v1/account/devices/revoke-legacy', { method: 'POST' }),
+    onSuccess: async () => {
+      void message.success('旧登录已退出');
+      await qc.invalidateQueries({ queryKey });
+    },
+    onError: (error: Error) => {
+      void message.error(error.message);
+    }
+  });
   const primary = devices.find((d) => d.primary);
   const allowed = devices.filter((d) => !d.blocked);
   const blocked = devices.filter((d) => d.blocked);
@@ -93,11 +106,29 @@ export default function ProfileDevicesSection() {
       {device.blocked ? '已禁止访问' : device.online ? '在线' : '离线'}
     </span>
   );
+  const deviceCode = (device: Device) => (
+    <div className="device-code">
+      <span>设备码</span>
+      <code title={device.id}>{device.id}</code>
+      <Button
+        type="text"
+        size="small"
+        icon={<Copy size={13} />}
+        aria-label={`复制 ${device.name} 设备码`}
+        onClick={() => {
+          void copyTextToClipboard(device.id).then((copied) => {
+            if (copied) void message.success('设备码已复制');
+            else void message.error('复制失败，请手动选择设备码');
+          });
+        }}
+      />
+    </div>
+  );
   const details = (device: Device) => (
     <dl className="device-details">
       <div>
         <dt>最近访问 IP</dt>
-        <dd>{device.lastIp ?? '未记录'}</dd>
+        <dd>{device.lastIp ?? '未能确认来源'}</dd>
       </div>
       <div>
         <dt>最近登录</dt>
@@ -112,11 +143,7 @@ export default function ProfileDevicesSection() {
   return (
     <section className="login-devices" aria-label="登录设备管理">
       <header className="devices-heading">
-        <div>
-          <span className="devices-eyebrow">账户安全</span>
-          <h1>登录设备</h1>
-          <p>在不同设备间自在切换，让每一次访问都在掌握之中。</p>
-        </div>
+        <h1>登录设备</h1>
         <Button
           type="text"
           icon={<RefreshCw size={16} />}
@@ -152,11 +179,33 @@ export default function ProfileDevicesSection() {
               <span>
                 <b>{allowed.length}</b> 台允许访问
               </span>
-              <span className="devices-multi">
-                <Check size={15} />
-                多端登录已开启
-              </span>
             </div>
+            {legacyCount > 0 && (
+              <Alert
+                className="devices-legacy-notice"
+                type="info"
+                showIcon
+                title={`还有 ${legacyCount} 个旧登录尚未退出`}
+                action={
+                  <Button
+                    type="text"
+                    loading={revokeLegacy.isPending}
+                    onClick={() =>
+                      modal.confirm({
+                        title: '退出所有未识别的旧登录？',
+                        content: '这些登录需要重新验证身份。当前设备和已识别设备不会退出。',
+                        okText: '退出旧登录',
+                        cancelText: '取消',
+                        okButtonProps: { danger: true },
+                        onOk: () => revokeLegacy.mutateAsync()
+                      })
+                    }
+                  >
+                    退出旧登录
+                  </Button>
+                }
+              />
+            )}
             {primary && (
               <article className="device-primary" aria-label={`主设备 ${primary.name}`}>
                 <div className="device-primary-top">
@@ -173,53 +222,41 @@ export default function ProfileDevicesSection() {
                       <Check size={13} />
                     </span>
                   </div>
-                  <div>
+                  <div className="device-row-identity">
                     <div className="device-title">
                       <h2>{primary.name}</h2>
                       {primary.current && <span className="device-current">当前设备</span>}
                     </div>
-                    <p>你选择的常用设备，始终保留访问权限。</p>
+                    {deviceCode(primary)}
                   </div>
                 </div>
                 {details(primary)}
-                <div className="device-primary-footer">
-                  <span>
-                    <ShieldCheck size={14} />
-                    账号仅保留一台主设备
-                  </span>
-                  <span>首次登录于 {date(primary.firstLoginAt)}</span>
-                </div>
               </article>
             )}
             <section className="devices-list-section" aria-label="其他登录设备">
               <div className="devices-list-toolbar">
                 <div className="devices-tabs" role="tablist" aria-label="设备访问状态">
-                  <button
+                  <ControlButton
                     role="tab"
                     aria-selected={filter === 'allowed'}
                     onClick={() => setFilter('allowed')}
                   >
                     其他设备 <span>{allowed.filter((d) => !d.primary).length}</span>
-                  </button>
-                  <button
+                  </ControlButton>
+                  <ControlButton
                     role="tab"
                     aria-selected={filter === 'blocked'}
                     onClick={() => setFilter('blocked')}
                   >
                     已禁止 <span>{blocked.length}</span>
-                  </button>
+                  </ControlButton>
                 </div>
-                <span className="devices-live-note">
-                  <Clock3 size={13} />每 10 秒更新
-                </span>
               </div>
               {visible.length === 0 ? (
                 <div className="devices-empty">
                   <Empty
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={
-                      filter === 'blocked' ? '暂无被禁止的设备' : '其他设备登录后，会出现在这里'
-                    }
+                    description={filter === 'blocked' ? '暂无被禁止的设备' : '暂无其他设备'}
                   />
                 </div>
               ) : (
@@ -239,9 +276,7 @@ export default function ProfileDevicesSection() {
                             <h3>{device.name}</h3>
                             {device.current && <span className="device-current">当前设备</span>}
                           </div>
-                          <span className="device-first-seen">
-                            首次登录 {date(device.firstLoginAt)}
-                          </span>
+                          {deviceCode(device)}
                         </div>
                         {status(device)}
                       </div>
@@ -283,20 +318,6 @@ export default function ProfileDevicesSection() {
                 </div>
               )}
             </section>
-            <aside className="devices-explainer">
-              <CircleHelp size={17} />
-              <div>
-                <h3>关于设备与在线状态</h3>
-                <p>
-                  在线表示设备与 KeeCo 保持实时连接，断网后状态可能延迟约 45
-                  秒更新。禁止访问会退出该设备的所有登录，并断开实时连接；恢复后需要重新登录。
-                </p>
-                <p>
-                  设备按浏览器识别。清除
-                  Cookie、使用无痕模式或更换浏览器，会被识别为新设备。若发现陌生设备，建议同时修改密码。
-                </p>
-              </div>
-            </aside>
           </>
         )
       )}

@@ -438,109 +438,138 @@ describe('V55 — 记忆中的指令性文本（保留引用来源，不自动�
 // ---------------------------------------------------------------------------
 
 describe('V56 — 真实 AgentFactory create/resume/dispose（原生对象、事件、scope 与 owner 生命周期）', () => {
-  it('creates and publishes through the real registry, disposes completely, and resumes from the real persistence protocol', async () => {
-    const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'v56-owner' });
-    const backends: MemorySessionPersistence[] = [];
-    try {
-      const generation = await bootstrap.mount({
-        role: 'api',
-        publicationId: 'pub-v56',
-        ownerId: 'v56-owner',
-        entries: [{ id: 'e-persist', name: 'v56-memory-persistence' }],
-        moduleResolver: fixtureResolver(
-          new Map([
-            [
-              'v56-memory-persistence',
-              createMemoryPersistencePlugin(
+  it.each([false, true, 'corrupt'] as const)(
+    'creates, disposes and resumes through the real factory (checkpoint=%s)',
+    async (withCheckpoint) => {
+      const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'v56-owner' });
+      const backends: MemorySessionPersistence[] = [];
+      try {
+        const generation = await bootstrap.mount({
+          role: 'api',
+          publicationId: 'pub-v56',
+          ownerId: 'v56-owner',
+          entries: [{ id: 'e-persist', name: 'v56-memory-persistence' }],
+          moduleResolver: fixtureResolver(
+            new Map([
+              [
                 'v56-memory-persistence',
-                backends,
-                new FixtureSessionTable()
-              )
-            ]
-          ])
-        )
-      });
-      const ctx = generation.internalContext();
-      const agents = ctx.get('agents') as AgentRegistry;
-      const sessions = ctx.get('sessions') as SessionStore;
-      const lifecycle: string[] = [];
-      ctx.on('session/created', (session) => lifecycle.push(`session/created:${session.id}`));
-      // 'agent/created' is a serial waterfall: the listener must settle
-      // undefined so the factory's publication chain advances.
-      ctx.on('agent/created', (payload) => {
-        lifecycle.push(`agent/created:${payload.agent.id}`);
-        return undefined;
-      });
-      ctx.on('agent/disposed', (payload) => lifecycle.push(`agent/disposed:${payload.agent.id}`));
-      ctx.on('session/disposed', (session) => lifecycle.push(`session/disposed:${session.id}`));
-
-      const agentId = SessionId('v56-agent');
-      const handle: AgentHandle = await agents.create({
-        sessionId: agentId,
-        agentOptions: { provider: 'v56-route', model: 'v56-model' },
-        setup: (agentCtx) => {
-          // Creation-time composition: exists BEFORE the announcements.
-          agentCtx.provide('v56-scope-marker', 'scoped');
+                createMemoryPersistencePlugin(
+                  'v56-memory-persistence',
+                  backends,
+                  new FixtureSessionTable()
+                )
+              ]
+            ])
+          )
+        });
+        const ctx = generation.internalContext();
+        const agents = ctx.get('agents') as AgentRegistry;
+        const sessions = ctx.get('sessions') as SessionStore;
+        const lifecycle: string[] = [];
+        ctx.on('session/created', (session) => lifecycle.push(`session/created:${session.id}`));
+        // 'agent/created' is a serial waterfall: the listener must settle
+        // undefined so the factory's publication chain advances.
+        ctx.on('agent/created', (payload) => {
+          lifecycle.push(`agent/created:${payload.agent.id}`);
           return undefined;
+        });
+        ctx.on('agent/disposed', (payload) => lifecycle.push(`agent/disposed:${payload.agent.id}`));
+        ctx.on('session/disposed', (session) => lifecycle.push(`session/disposed:${session.id}`));
+
+        const agentId = SessionId('v56-agent');
+        const handle: AgentHandle = await agents.create({
+          sessionId: agentId,
+          agentOptions: { provider: 'v56-route', model: 'v56-model' },
+          setup: (agentCtx) => {
+            // Creation-time composition: exists BEFORE the announcements.
+            agentCtx.provide('v56-scope-marker', 'scoped');
+            return undefined;
+          }
+        });
+        // 原生对象: the native dsh Agent, bound to the single session identity.
+        expect(handle.agent.id).toBe(agentId);
+        // 事件 + 顺序: the session is announced first, then the agent.
+        expect(lifecycle).toEqual(['session/created:v56-agent', 'agent/created:v56-agent']);
+        // scope: setup composed the scoped world before publication.
+        expect(ctx.get('v56-scope-marker')).toBe('scoped');
+        expect(sessions.get(agentId)?.id).toBe(agentId);
+
+        // Real history through the REAL public session API, then the REAL
+        // durability checkpoint.
+        const live = sessions.get(agentId)!;
+        live.append(
+          'user/message',
+          createUserMessage({
+            content: [{ type: 'text', text: 'v56 persisted turn' }],
+            source: { kind: 'user' }
+          }),
+          { surfaceOp: 'append' }
+        );
+        await sessions.flush(live);
+        const savedCheckpoint = {
+          seq: Number(live.seq),
+          data: live.checkpoint(ctx.sessionProjections.checkpoint(live))
+        };
+
+        // owner: the handle disposer is the capability — full ordered teardown.
+        await handle.dispose();
+        expect(lifecycle.slice(2)).toEqual([
+          'agent/disposed:v56-agent',
+          'session/disposed:v56-agent'
+        ]);
+        expect(sessions.get(agentId)).toBeUndefined();
+        expect(ctx.get('v56-scope-marker')).toBeUndefined();
+        const backend = backends[backends.length - 1]!;
+        const snapshot = await backend.stat(agentId);
+        expect(snapshot?.eventCount ?? 0).toBeGreaterThanOrEqual(1);
+
+        const readOffsets: number[] = [];
+        if (withCheckpoint) {
+          const open = backend.open.bind(backend);
+          backend.open = async (...args) => {
+            const handle = await open(...args);
+            const read = handle.read.bind(handle);
+            handle.read = async (offset, ...rest) => {
+              readOffsets.push(offset ?? 0);
+              return read(offset, ...rest);
+            };
+            handle.readCheckpoint = async () =>
+              withCheckpoint === 'corrupt'
+                ? { ...savedCheckpoint, data: new Uint8Array([0]) }
+                : savedCheckpoint;
+            return handle;
+          };
         }
-      });
-      // 原生对象: the native dsh Agent, bound to the single session identity.
-      expect(handle.agent.id).toBe(agentId);
-      // 事件 + 顺序: the session is announced first, then the agent.
-      expect(lifecycle).toEqual(['session/created:v56-agent', 'agent/created:v56-agent']);
-      // scope: setup composed the scoped world before publication.
-      expect(ctx.get('v56-scope-marker')).toBe('scoped');
-      expect(sessions.get(agentId)?.id).toBe(agentId);
-
-      // Real history through the REAL public session API, then the REAL
-      // durability checkpoint.
-      const live = sessions.get(agentId)!;
-      live.append(
-        'user/message',
-        createUserMessage({
-          content: [{ type: 'text', text: 'v56 persisted turn' }],
-          source: { kind: 'user' }
-        }),
-        { surfaceOp: 'append' }
-      );
-      await sessions.flush(live);
-
-      // owner: the handle disposer is the capability — full ordered teardown.
-      await handle.dispose();
-      expect(lifecycle.slice(2)).toEqual([
-        'agent/disposed:v56-agent',
-        'session/disposed:v56-agent'
-      ]);
-      expect(sessions.get(agentId)).toBeUndefined();
-      expect(ctx.get('v56-scope-marker')).toBeUndefined();
-      const backend = backends[backends.length - 1]!;
-      const snapshot = await backend.stat(agentId);
-      expect(snapshot?.eventCount ?? 0).toBeGreaterThanOrEqual(1);
-
-      // resume: the real factory reopens the persisted session for write,
-      // repairs the log, and republishes both identities.
-      const resumed: AgentHandle = await agents.resume({
-        resumeSessionId: agentId,
-        agentOptions: { provider: 'v56-route', model: 'v56-model' }
-      });
-      expect(resumed.agent.id).toBe(agentId);
-      expect(lifecycle.filter((entry) => entry === 'session/created:v56-agent')).toHaveLength(2);
-      expect(lifecycle.filter((entry) => entry === 'agent/created:v56-agent')).toHaveLength(2);
-      // 历史: the persisted turn replays into the resumed session's derived
-      // model-visible history.
-      const replayed = sessions.get(agentId)!;
-      const history = replayed.deriveMessages().map((message) => JSON.stringify(message));
-      expect(history.some((entry) => entry.includes('v56 persisted turn'))).toBe(true);
-      // scope: resume composes a FRESH scoped world — the create-time setup
-      // did not survive (only durable history did).
-      expect(ctx.get('v56-scope-marker')).toBeUndefined();
-      await resumed.dispose();
-      expect(lifecycle.filter((entry) => entry === 'agent/disposed:v56-agent')).toHaveLength(2);
-      expect(lifecycle.filter((entry) => entry === 'session/disposed:v56-agent')).toHaveLength(2);
-    } finally {
-      await bootstrap.close();
+        // resume: the real factory reopens the persisted session for write,
+        // repairs the log, and republishes both identities.
+        const resumed: AgentHandle = await agents.resume({
+          resumeSessionId: agentId,
+          agentOptions: { provider: 'v56-route', model: 'v56-model' }
+        });
+        expect(resumed.agent.id).toBe(agentId);
+        if (withCheckpoint === 'corrupt') expect(readOffsets).toContain(0);
+        if (withCheckpoint === true) {
+          expect(readOffsets.length).toBeGreaterThan(0);
+          expect(readOffsets.every((offset) => offset >= savedCheckpoint.seq)).toBe(true);
+        }
+        expect(lifecycle.filter((entry) => entry === 'session/created:v56-agent')).toHaveLength(2);
+        expect(lifecycle.filter((entry) => entry === 'agent/created:v56-agent')).toHaveLength(2);
+        // 历史: the persisted turn replays into the resumed session's derived
+        // model-visible history.
+        const replayed = sessions.get(agentId)!;
+        const history = replayed.deriveMessages().map((message) => JSON.stringify(message));
+        expect(history.some((entry) => entry.includes('v56 persisted turn'))).toBe(true);
+        // scope: resume composes a FRESH scoped world — the create-time setup
+        // did not survive (only durable history did).
+        expect(ctx.get('v56-scope-marker')).toBeUndefined();
+        await resumed.dispose();
+        expect(lifecycle.filter((entry) => entry === 'agent/disposed:v56-agent')).toHaveLength(2);
+        expect(lifecycle.filter((entry) => entry === 'session/disposed:v56-agent')).toHaveLength(2);
+      } finally {
+        await bootstrap.close();
+      }
     }
-  });
+  );
 });
 
 // ---------------------------------------------------------------------------

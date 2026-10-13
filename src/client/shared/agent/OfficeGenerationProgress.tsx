@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check, ChevronRight, Circle, FileCheck2, Layers, LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -45,20 +47,24 @@ export function OfficeGenerationProgress({
           {generation.completedPages} / {generation.pages.length} {unit}
         </span>
         {onEditOutline ? (
-          <button type="button" className="office-generation-edit" onClick={onEditOutline}>
+          <ControlButton
+            htmlType="button"
+            className="office-generation-edit"
+            onClick={onEditOutline}
+          >
             编辑大纲
-          </button>
+          </ControlButton>
         ) : null}
         {compact ? (
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="office-generation-toggle"
             aria-label={expanded ? '收起逐页进度' : '展开逐页进度'}
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
             <ChevronRight size={14} />
-          </button>
+          </ControlButton>
         ) : null}
       </header>
       <p className="office-generation-purpose">
@@ -104,8 +110,8 @@ export function OfficeGenerationProgress({
               key={`${generation.id}:${index}`}
               data-state={active ? 'running' : interrupted ? 'failed' : page.status}
             >
-              <details open={(!compact && index === currentIndex) || active || interrupted}>
-                <summary aria-label={`第 ${index + 1} ${unit}：${page.title}`}>
+              <Disclosure open={(!compact && index === currentIndex) || active || interrupted}>
+                <Disclosure.Summary aria-label={`第 ${index + 1} ${unit}：${page.title}`}>
                   <span className="office-generation-page-number" aria-hidden>
                     {String(index + 1).padStart(2, '0')}
                   </span>
@@ -139,7 +145,7 @@ export function OfficeGenerationProgress({
                           : '待生成'}
                   </small>
                   <ChevronRight size={13} className="office-generation-chevron" aria-hidden />
-                </summary>
+                </Disclosure.Summary>
                 {page.steps?.length ? (
                   <ol
                     className="office-generation-steps"
@@ -168,16 +174,16 @@ export function OfficeGenerationProgress({
                   </p>
                 ) : null}
                 {page.status === 'completed' && onOpenPage ? (
-                  <button
-                    type="button"
+                  <ControlButton
+                    htmlType="button"
                     className="office-generation-open"
                     onClick={() => onOpenPage(page, index)}
                   >
                     <FileCheck2 size={14} />
                     打开第 {index + 1} {unit}
-                  </button>
+                  </ControlButton>
                 ) : null}
-              </details>
+              </Disclosure>
             </li>
           );
         })}

@@ -183,11 +183,8 @@ describe('AgentPage compact conversation layout', () => {
 });
 
 describe('AgentPage execution rail layout', () => {
-  it('gives the tab body a bounded independent vertical scroller', () => {
-    const tabsRule = getRule('.agent-home-status .ant-tabs');
-    const contentRule = getRule('.agent-home-status .ant-tabs-body-holder');
-
-    expect(tabsRule).toMatch(/min-height\s*:\s*0/);
+  it('gives the side rail body a bounded independent vertical scroller', () => {
+    const contentRule = getRule('.agent-home-status-body');
     expect(contentRule).toMatch(/min-height\s*:\s*0/);
     expect(contentRule).toMatch(/overflow-y\s*:\s*auto/);
     expect(contentRule).toMatch(/overscroll-behavior-y\s*:\s*contain/);
@@ -195,7 +192,7 @@ describe('AgentPage execution rail layout', () => {
 
   it('lays collaborators out as one vertical member list', () => {
     const listRule = getRule('.agent-home-participant-list');
-    const rowRule = getRule('.agent-home-participant-identity');
+    const rowRule = getRule('div.agent-home-participant-identity');
 
     expect(listRule).toMatch(/flex-direction\s*:\s*column/);
     expect(listRule).toMatch(/overflow-x\s*:\s*hidden/);

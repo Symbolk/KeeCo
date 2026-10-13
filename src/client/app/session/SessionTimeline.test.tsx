@@ -246,16 +246,16 @@ describe('SessionTimeline', () => {
     });
     expect(screen.queryByRole('button', { name: /加载.*消息/ })).toBeNull();
     expect(loadOlder).not.toHaveBeenCalled();
-    scroll.scrollTop = 100;
+    scroll.scrollTop = 241;
     fireEvent.scroll(scroll);
     expect(loadOlder).not.toHaveBeenCalled();
-    scroll.scrollTop = 64;
+    scroll.scrollTop = 240;
     // Near both ends of a short viewport, browsing history takes priority over bottom-follow.
-    Object.defineProperty(scroll, 'scrollHeight', { value: 500, configurable: true });
+    Object.defineProperty(scroll, 'scrollHeight', { value: 700, configurable: true });
     fireEvent.scroll(scroll);
     fireEvent.scroll(scroll);
     expect(loadOlder).toHaveBeenCalledTimes(1);
-    expect(scroll.scrollTop).toBe(64);
+    expect(scroll.scrollTop).toBe(240);
     expect(screen.getByRole('button', { name: '滚动到底部' })).toBeTruthy();
     await act(async () => finish());
     view.rerender(<SessionTimeline {...props} hasOlder loadingOlder />);
@@ -265,6 +265,46 @@ describe('SessionTimeline', () => {
     view.rerender(<SessionTimeline {...props} hasOlder={false} />);
     fireEvent.scroll(scroll);
     expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads and retries at the top on upward trackpad input without a scroll event', async () => {
+    let finish!: () => void;
+    const onLoadOlder = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const state = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn(), hasOlder: true, onLoadOlder };
+    const view = render(<SessionTimeline {...props} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 300;
+    fireEvent.wheel(scroll, { deltaY: -1.5 });
+    scroll.scrollTop = 0;
+    fireEvent.wheel(scroll, { deltaY: 1.5 });
+    fireEvent.wheel(scroll, { deltaX: -20, deltaY: 0 });
+    fireEvent.wheel(scroll, { deltaY: -1.5, ctrlKey: true });
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    fireEvent.wheel(scroll, { deltaY: -1.5 });
+    fireEvent.wheel(scroll, { deltaY: -0.5 });
+    fireEvent.scroll(scroll);
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    expect(scroll.scrollTop).toBe(0);
+    await act(async () => finish());
+    // A handled failure can leave the same page and position; another gesture retries.
+    fireEvent.wheel(scroll, { deltaY: -0.5 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+    await act(async () => finish());
+    view.rerender(<SessionTimeline {...props} loadingOlder />);
+    fireEvent.wheel(scroll, { deltaY: -1 });
+    view.rerender(<SessionTimeline {...props} hasOlder={false} />);
+    fireEvent.wheel(scroll, { deltaY: -1 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
   });
 
   it('preserves the reading anchor when history arrives alongside a growing reply', () => {

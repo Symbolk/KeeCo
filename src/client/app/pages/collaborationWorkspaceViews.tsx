@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Empty } from '@keeco/components/basic';
 import type { CollaborationRunView } from '@keeco/shared/api';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
@@ -38,14 +39,14 @@ export function CollaborationCitationProcess({
       {items
         .filter((item) => item.kind === 'upload')
         .map((item) => (
-          <button
+          <ControlButton
             key={item.id}
             className="collaboration-source-link"
-            type="button"
+            htmlType="button"
             onClick={() => onPreview?.(item)}
           >
             {item.title}
-          </button>
+          </ControlButton>
         ))}
       <header>
         <h2>引用与输出过程</h2>
@@ -60,13 +61,13 @@ export function CollaborationCitationProcess({
               <ul>
                 {stage.citations.map((item) => (
                   <li key={`${stage.id}:${item.id}`}>
-                    <button
-                      type="button"
+                    <ControlButton
+                      htmlType="button"
                       className="collaboration-source-link"
                       onClick={() => onPreview?.(item)}
                     >
                       {item.title}
-                    </button>
+                    </ControlButton>
                     <em>{item.detail ?? '引用消息'}</em>
                   </li>
                 ))}
@@ -79,13 +80,13 @@ export function CollaborationCitationProcess({
         {!stages.length
           ? citations.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
+                <ControlButton
+                  htmlType="button"
                   className="collaboration-source-link"
                   onClick={() => onPreview?.(item)}
                 >
                   {item.title}
-                </button>
+                </ControlButton>
                 <small>{item.detail ?? '引用消息'}</small>
               </li>
             ))

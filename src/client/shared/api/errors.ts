@@ -114,7 +114,10 @@ export function apiProblemCode(error: ApiError): string | undefined {
   if (!error.body || typeof error.body !== 'object') return undefined;
   const body = error.body as Record<string, unknown>;
   const code = body.code;
-  return typeof code === 'string' && code.length > 0 ? code : undefined;
+  if (typeof code === 'string' && code.length > 0) return code;
+  const nested = body.error;
+  if (!nested || typeof nested !== 'object' || !('code' in nested)) return undefined;
+  return typeof nested.code === 'string' && nested.code.length > 0 ? nested.code : undefined;
 }
 
 export interface LoginAttemptFeedback {

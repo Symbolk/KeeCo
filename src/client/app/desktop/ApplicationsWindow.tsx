@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Pin, PinOff } from 'lucide-react';
@@ -245,9 +246,9 @@ export default function ApplicationsWindow() {
             <p className="applications-window-empty">没有匹配的应用或菜单</p>
           )}
           {results.map((match, index) => (
-            <button
+            <ControlButton
               key={match.key}
-              type="button"
+              htmlType="button"
               role="option"
               aria-selected={index === activeResult}
               className={`applications-window-result${index === activeResult ? ' is-active' : ''}`}
@@ -259,7 +260,7 @@ export default function ApplicationsWindow() {
                 {match.pending && <em>待接通</em>}
               </span>
               <small>{match.sourcePath}</small>
-            </button>
+            </ControlButton>
           ))}
         </div>
       ) : (
@@ -280,8 +281,8 @@ export default function ApplicationsWindow() {
                     : entry.application.name;
                   return (
                     <div key={entry.application.id} className="applications-window-card-wrap">
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="applications-window-card"
                         onClick={() => openApplication(entry)}
                         title={
@@ -301,10 +302,10 @@ export default function ApplicationsWindow() {
                             {entry.application.description}
                           </small>
                         </span>
-                      </button>
+                      </ControlButton>
                       {entry.registryId && (
-                        <button
-                          type="button"
+                        <ControlButton
+                          htmlType="button"
                           className="applications-window-pin"
                           aria-pressed={pinned}
                           aria-label={
@@ -314,7 +315,7 @@ export default function ApplicationsWindow() {
                           onClick={() => togglePin(entry.registryId!)}
                         >
                           {pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                        </button>
+                        </ControlButton>
                       )}
                     </div>
                   );

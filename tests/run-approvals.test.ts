@@ -526,6 +526,7 @@ for (const backend of ['memory', 'pg'] as const) {
       });
       try {
         const base = `/api/v1/runs/${runId}/approvals`;
+        const decisionUrl = `/api/v1/genui/runs/${runId}/permissions/${call.id}`;
         const headers = { 'x-owner': 'owner' };
         expect((await app.inject({ url: base })).statusCode).toBe(404);
         const listing = await app.inject({ url: base, headers });
@@ -534,20 +535,20 @@ for (const backend of ['memory', 'pg'] as const) {
         ]);
         const payload = { requestDigest: call.approval!.requestDigest, decision: 'approved' };
         expect(
-          (await app.inject({ method: 'POST', url: `${base}/${call.id}`, payload })).statusCode
+          (await app.inject({ method: 'POST', url: decisionUrl, payload })).statusCode
         ).toBe(404);
         expect(
           (
             await app.inject({
               method: 'POST',
-              url: `${base}/${call.id}`,
+              url: decisionUrl,
               headers,
               payload: { ...payload, principal }
             })
           ).statusCode
         ).toBe(400);
         expect(
-          (await app.inject({ method: 'POST', url: `${base}/${call.id}`, headers, payload }))
+          (await app.inject({ method: 'POST', url: decisionUrl, headers, payload }))
             .statusCode
         ).toBe(200);
         await service().drain();

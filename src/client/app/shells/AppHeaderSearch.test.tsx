@@ -9,7 +9,7 @@ import {
   useAppCatalogSearchElevation
 } from './AppHeaderSearch';
 
-const headerSearchStyles = readStyles(resolve(process.cwd(), 'app/shells/AppHeaderSearch.css'));
+const headerSearchStyles = readStyles(resolve(__dirname, 'AppHeaderSearch.css'));
 
 let headerSearchStyleElement: HTMLStyleElement;
 

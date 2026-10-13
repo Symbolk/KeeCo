@@ -1,3 +1,5 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dropdown, Modal } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
@@ -27,6 +29,7 @@ export function ProjectActionsMenu({
   children: (trigger: ReactNode) => ReactElement;
 }) {
   const navigate = useNavigate();
+  const [modal, modalHolder] = Modal.useModal();
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(project.name);
@@ -52,6 +55,7 @@ export function ProjectActionsMenu({
   }
   return (
     <>
+      {modalHolder}
       <Dropdown
         trigger={['contextMenu']}
         open={open}
@@ -74,6 +78,7 @@ export function ProjectActionsMenu({
             {
               key: 'archive',
               label: project.lifecycle === 'active' ? '归档项目' : '恢复项目',
+              danger: project.lifecycle === 'active',
               disabled: busy
             }
           ],
@@ -101,8 +106,18 @@ export function ProjectActionsMenu({
               navigate(projectHref(project.id) + '&tab=settings');
               onOpen();
             }
-            if (key === 'archive')
-              void save({ lifecycle: project.lifecycle === 'active' ? 'archived' : 'active' });
+            if (key === 'archive') {
+              if (project.lifecycle === 'archived') void save({ lifecycle: 'active' });
+              else
+                modal.confirm({
+                  title: `归档“${project.name}”？`,
+                  content: '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。',
+                  okText: '归档项目',
+                  cancelText: '取消',
+                  okButtonProps: { danger: true },
+                  onOk: () => save({ lifecycle: 'archived' })
+                });
+            }
           }
         }}
       >
@@ -116,8 +131,8 @@ export function ProjectActionsMenu({
           }}
         >
           {children(
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-icon-button sess-project-menu-trigger"
               aria-label={`${project.name} 的更多操作`}
               aria-haspopup="menu"
@@ -125,7 +140,7 @@ export function ProjectActionsMenu({
               onClick={() => setOpen(!open)}
             >
               <MoreHorizontal size={15} />
-            </button>
+            </ControlButton>
           )}
         </div>
       </Dropdown>
@@ -151,7 +166,7 @@ export function ProjectActionsMenu({
         <div className="sess-project-form">
           <label>
             项目名称
-            <input
+            <TextInput
               autoFocus
               maxLength={120}
               value={name}

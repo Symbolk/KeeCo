@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
 describe('shared form control style boundaries', () => {
   it('leaves field geometry and states to the Ant Design theme', () => {
-    const styles = read('../../components/advanced/styles/presets/admin/styles/form-controls.css');
-    expect(styles).toContain('text-overflow: clip');
+    const styles = read('../../components/basic/ComponentsProvider.tsx');
+    expect(styles).toContain('activeShadow:');
+    expect(styles).toContain('Input: fields');
     expect(styles).not.toMatch(/html \.ant-(?:modal|drawer).*\.ant-input/);
     expect(styles).not.toMatch(/caret-color|border:\s*0\s*!important/);
     const shell = read('../../app/shells/AppConsoleNavigation.css');

@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -85,13 +86,13 @@ export default function SubmissionRecovery({
           (recovery.sessionId ? '上一次内容已发送。' : '有一条发送尚待确认，原内容和附件已保留。')}
       </span>
       {recovery.sessionId ? (
-        <button type="button" onClick={() => open(recovery.sessionId!)}>
+        <ControlButton htmlType="button" onClick={() => open(recovery.sessionId!)}>
           打开会话
-        </button>
+        </ControlButton>
       ) : (
-        <button type="button" disabled={busy || retrying} onClick={() => void retry()}>
+        <ControlButton htmlType="button" disabled={busy || retrying} onClick={() => void retry()}>
           {retrying ? '正在确认…' : '重试原请求'}
-        </button>
+        </ControlButton>
       )}
     </div>
   );

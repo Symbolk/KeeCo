@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   DatePicker,
   Form,
@@ -13,10 +14,9 @@ import { Bot, ShieldCheck, Sparkles } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useAgentCatalog, useSelfModels } from '@keeco/shared/hooks';
-import { useResponsiveModalWidth } from '@keeco/components/basic';
 import {
-  defaultAutomationFrequency,
   currentTimezone,
+  defaultAutomationFrequency,
   normalizeClockTime,
   type AutomationFrequency,
   type AutomationSource,
@@ -61,7 +61,6 @@ export function AutomationEditorModal({
   onCancel,
   onSave
 }: AutomationEditorModalProps) {
-  const modalWidth = useResponsiveModalWidth('54vw');
   const { TextArea } = Input;
   const agentsQuery = useAgentCatalog();
   const modelsQuery = useSelfModels();
@@ -162,7 +161,7 @@ export function AutomationEditorModal({
       centered
       open={open}
       title={titleOverride ?? title}
-      width={modalWidth}
+      overlaySize="standard"
       okText={confirmText ?? (mode === 'edit' ? '保存修改' : '创建任务')}
       confirmLoading={pending}
       closable={!pending}
@@ -212,8 +211,8 @@ export function AutomationEditorModal({
           />
         </Form.Item>
 
-        <details open={!selectedAgentId}>
-          <summary>执行设置</summary>
+        <Disclosure open={!selectedAgentId}>
+          <Disclosure.Summary>执行设置</Disclosure.Summary>
           <div className="automation-editor-grid">
             <Form.Item
               label={
@@ -249,6 +248,7 @@ export function AutomationEditorModal({
               }
             >
               <Select
+                aria-label="模型"
                 value={modelId}
                 loading={modelsQuery.isLoading}
                 options={modelOptions}
@@ -264,6 +264,7 @@ export function AutomationEditorModal({
               }
             >
               <Select
+                aria-label="访问权限"
                 value={permission}
                 options={[
                   ...(task?.permission === '限定来源研究'
@@ -277,7 +278,7 @@ export function AutomationEditorModal({
               />
             </Form.Item>
           </div>
-        </details>
+        </Disclosure>
 
         <Form.Item label="执行频率" required>
           <Radio.Group

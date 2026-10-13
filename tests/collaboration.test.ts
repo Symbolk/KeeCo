@@ -1,16 +1,11 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
-import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,
   InMemoryRunStore,
   LocalTrustedTarget,
-  PgRunStore,
   builtinTestCapabilities,
   type ModelClient,
   type RunStore
@@ -19,13 +14,12 @@ import {
   CollaborationService,
   InMemoryCollaborationStore,
   MAIN_THREAD_ID,
-  PgCollaborationStore,
   innerIdempotencyKey,
   type CollaborationStore,
   type CollaborationObservations,
   type CollaborationResourceProjection,
   type PublishedAgentResolver
-} from '@keeco/collaboration';
+} from './helpers/retired-collaboration/index.js';
 
 interface StackHandle {
   collab: CollaborationStore;
@@ -1467,31 +1461,6 @@ collabContract('in-memory', async () => ({
   runs: new InMemoryRunStore()
 }));
 
-const databaseConfig = resolve('.local/test-database.yaml');
-if (existsSync(databaseConfig)) {
-  const resources: { pool: Pool; schema: string }[] = [];
-  afterEach(async () => {
-    for (const { pool, schema } of resources.splice(0).reverse()) {
-      try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-      } finally {
-        await pool.end();
-      }
-    }
-  });
-  collabContract('PostgreSQL', async () => {
-    const config = await loadConfig(databaseConfig);
-    if (!config.database) throw new Error('Integration database is not configured');
-    const schema = `collaboration_${randomBytes(8).toString('hex')}`;
-    const pool = createPool({ ...config.database, schema }, () => {});
-    resources.push({ pool, schema });
-    // migrate() applies 0007, which scopes collaboration_runs_request to
-    // (tenant_id, workspace_id, collaboration_id, request_key).
-    await migrate(pool, resolve('migrations'), schema);
-    return {
-      collab: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
-      runs: new PgRunStore(pool),
-      pool
-    };
-  });
-}
+// The retired PostgreSQL workflow is no longer executable at schema head.
+// Current database migration, history ACL and write refusal are exercised in
+// model-defaults-retirement-isolated.pg.test.ts and collaboration-retirement.pg.test.ts.

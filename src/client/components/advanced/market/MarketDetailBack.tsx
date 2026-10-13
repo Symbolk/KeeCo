@@ -1,3 +1,4 @@
+import { IconButton } from '../../basic';
 import { Undo2 } from 'lucide-react';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import './MarketDetailBack.css';
@@ -26,10 +27,9 @@ export function MarketDetailBack({
     : label;
   return (
     <WindowToolbar className="market-detail-navigation" aria-label="详情导航">
-      <button
-        type="button"
-        aria-label={title}
-        title={title}
+      <IconButton
+        label={title}
+        icon={<Undo2 size={17} aria-hidden />}
         onClick={() => {
           if (hasOrigin)
             navigate(
@@ -41,9 +41,7 @@ export function MarketDetailBack({
             );
           else onBack();
         }}
-      >
-        <Undo2 size={17} aria-hidden />
-      </button>
+      />
     </WindowToolbar>
   );
 }

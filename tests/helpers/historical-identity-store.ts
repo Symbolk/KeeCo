@@ -7,6 +7,9 @@ import { PgIdentityStore } from '@keeco/identity';
  * in account-participation.pg.test.ts. Never use this fixture in app wiring.
  */
 export class HistoricalIdentityStore extends PgIdentityStore {
+  protected override async createPasswordAccount(): Promise<void> {
+    // Explicitly pinned pre-0079 rehearsal; these account tables do not exist.
+  }
   override async isLoginSubjectActive(id: string): Promise<boolean> {
     return (await this.getUser(id)) !== null;
   }

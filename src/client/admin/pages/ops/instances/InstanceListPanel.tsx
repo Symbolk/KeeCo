@@ -1,3 +1,4 @@
+import { ActionSurface } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 /**
  * 左面板：运行实例列表（小白友好精简行：状态点 + 实例 ID + 租户/所有人 + 资源迷你条）。
@@ -74,10 +75,11 @@ export function InstanceListPanel({
           rows.map((row) => {
             const selected = row.id === selectedId;
             return (
-              <div
+              <ActionSurface
                 key={row.id}
-                className={`instances-left-item${selected ? ' instances-left-item-selected' : ''}`}
-                onClick={() => onSelect(row)}
+                className="instances-left-item"
+                selected={selected}
+                onActivate={() => onSelect(row)}
               >
                 <span
                   className="instances-left-item-dot"
@@ -105,7 +107,7 @@ export function InstanceListPanel({
                     </div>
                   </div>
                 </div>
-              </div>
+              </ActionSurface>
             );
           })
         )}

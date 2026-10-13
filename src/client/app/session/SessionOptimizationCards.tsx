@@ -1,3 +1,8 @@
+import { BenchmarkEvaluation } from './BenchmarkEvaluation';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { AuthoringRequirements } from './AuthoringRequirements';
 import { useState } from 'react';
 import { Select } from '@keeco/components/basic';
@@ -53,7 +58,9 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
     [error, setError] = useState('');
   const targets = job.kind === 'agent' ? host.catalog?.agents : host.catalog?.skills;
   const suites = host.catalog?.suites.filter(
-    (s) => !s.skillId || (job.kind === 'skill' && s.skillId === target)
+    (s) =>
+      (!s.benchmark || job.kind === 'skill') &&
+      (!s.skillId || (job.kind === 'skill' && s.skillId === target))
   );
   const busy = host.busyId === job.id;
   const canSave = Boolean(
@@ -109,19 +116,19 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
           aria-required="true"
         />
       </div>
-      <details className="sess-optimization-suite">
-        <summary>在此会话添加评测用例</summary>
+      <Disclosure className="sess-optimization-suite">
+        <Disclosure.Summary>在此会话添加评测用例</Disclosure.Summary>
         <p>
           开发集用于改进；独立验证集只在最后验证一次，不会传给优化器。请使用不同的真实任务，两组各至少
           8 个用例。支持精确匹配、包含文本、JSON 字段和数字范围检查。
         </p>
         <label>
           套件名称
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={160} />
+          <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={160} />
         </label>
         <label>
           用例 JSON
-          <textarea
+          <MultilineInput
             value={cases}
             onChange={(e) => setCases(e.target.value)}
             rows={6}
@@ -130,9 +137,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
             }
           />
         </label>
-        <button
-          className="sess-optimization-action"
-          type="button"
+        <SaveButton
           onClick={() => {
             setError('');
             void (async () => {
@@ -151,9 +156,9 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
           }}
         >
           保存用例
-        </button>
+        </SaveButton>
         {error && <p role="alert">{error}</p>}
-      </details>
+      </Disclosure>
       <div className="sess-optimization-budget">
         {(
           [
@@ -165,7 +170,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
         ).map((f) => (
           <label key={f.key}>
             {f.label}
-            <input
+            <TextInput
               type="number"
               min={f.min}
               max={f.max}
@@ -186,21 +191,17 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
         ))}
       </div>
       <div className="sess-optimization-actions">
-        <button
-          className="sess-optimization-action"
-          type="submit"
-          disabled={busy || job.cancelRequested || !canSave}
-        >
+        <SaveButton htmlType="submit" disabled={busy || job.cancelRequested || !canSave}>
           {busy ? '正在保存…' : '保存设置'}
-        </button>
-        <button
+        </SaveButton>
+        <ControlButton
           className="sess-optimization-action sess-optimization-stop"
-          type="button"
+          htmlType="button"
           disabled={job.cancelRequested}
           onClick={() => host.action(job, 'cancel')}
         >
           {job.cancelRequested ? '正在停止…' : '停止优化'}
-        </button>
+        </ControlButton>
       </div>
     </form>
   );
@@ -234,6 +235,19 @@ export function SessionOptimizationCards(host: Props) {
               </span>
             </header>
             <AuthoringRequirements notes={job.requirements} />
+            {job.suite?.benchmark ? (
+              <p className="sess-optimization-meta">
+                {job.suite.benchmark.name} · 使用这组任务检查技能的实际表现。
+              </p>
+            ) : null}
+            {job.suite?.benchmark && (
+              <BenchmarkEvaluation
+                progress={job.benchmarkProgress}
+                evidence={job.benchmarkEvidence}
+                active={job.state === 'running'}
+                failure={job.failure}
+              />
+            )}
             {job.state === 'collecting' && <Setup job={job} host={host} />}
             {job.state === 'ready' && (
               <>
@@ -249,21 +263,22 @@ export function SessionOptimizationCards(host: Props) {
                     : `${job.budget.maxTokens.toLocaleString()} tokens`}{' '}
                   · {job.budget.maxWallTimeMs / 60000} 分钟
                 </p>
-                <details
+                <Disclosure
                   onToggle={(event) => {
                     const open = event.currentTarget.open;
                     setEditing((current) => ({ ...current, [job.id]: open }));
                   }}
                 >
-                  <summary>调整设置</summary>
+                  <Disclosure.Summary>调整设置</Disclosure.Summary>
                   <div hidden={!editing[job.id]}>
                     <Setup job={job} host={host} />
                   </div>
-                </details>
+                </Disclosure>
               </>
             )}
             {job.baselineEvidence && (
-              <div className="sess-optimization-comparison">
+              <Disclosure className="sess-optimization-comparison" open={!job.suite?.benchmark}>
+                <Disclosure.Summary>详细测试指标</Disclosure.Summary>
                 <table>
                   <caption>基线与最佳候选对比</caption>
                   <thead>
@@ -275,12 +290,12 @@ export function SessionOptimizationCards(host: Props) {
                   </thead>
                   <tbody>
                     <tr>
-                      <th>开发集通过率</th>
+                      <th>{job.suite?.benchmark ? '改进测试得分' : '开发集通过率'}</th>
                       <td>{percent(job.baselineEvidence.score)}</td>
                       <td>{percent(best?.development?.score)}</td>
                     </tr>
                     <tr>
-                      <th>独立验证通过率</th>
+                      <th>{job.suite?.benchmark ? '最后一轮得分' : '独立验证通过率'}</th>
                       <td>{percent(job.final?.baseline.score)}</td>
                       <td>{percent(job.final?.candidate.score)}</td>
                     </tr>
@@ -305,11 +320,16 @@ export function SessionOptimizationCards(host: Props) {
                     </tr>
                   </tbody>
                 </table>
-              </div>
+              </Disclosure>
             )}
+            {job.noSkillEvidence ? (
+              <p className="sess-optimization-meta">
+                不使用技能时的测试得分：{percent(job.noSkillEvidence.score)}
+              </p>
+            ) : null}
             {best && (
-              <details className="sess-optimization-diff">
-                <summary>查看指令变更</summary>
+              <Disclosure className="sess-optimization-diff">
+                <Disclosure.Summary>查看指令变更</Disclosure.Summary>
                 <p>{best.hypothesis}</p>
                 <div>
                   <section>
@@ -321,11 +341,11 @@ export function SessionOptimizationCards(host: Props) {
                     <pre>{best.instruction}</pre>
                   </section>
                 </div>
-              </details>
+              </Disclosure>
             )}
             {job.candidates.length > 0 && (
-              <details>
-                <summary>候选记录（{job.candidates.length}）</summary>
+              <Disclosure>
+                <Disclosure.Summary>候选记录（{job.candidates.length}）</Disclosure.Summary>
                 <ol>
                   {job.candidates.map((c) => (
                     <li key={c.id}>
@@ -334,7 +354,7 @@ export function SessionOptimizationCards(host: Props) {
                     </li>
                   ))}
                 </ol>
-              </details>
+              </Disclosure>
             )}
             {job.final && (
               <p className="sess-optimization-meta">
@@ -364,49 +384,49 @@ export function SessionOptimizationCards(host: Props) {
               hidden={job.state === 'collecting' || (job.state === 'ready' && editing[job.id])}
             >
               {job.state === 'ready' && (
-                <button
+                <ControlButton
                   className="sess-optimization-action"
                   disabled={busy}
                   onClick={() => host.action(job, 'run', { expectedVersion: job.version })}
                 >
                   开始优化
-                </button>
+                </ControlButton>
               )}
               {job.state === 'reviewing' && (
                 <>
-                  <button
+                  <ControlButton
                     className="sess-optimization-action"
                     disabled={busy}
                     onClick={() => host.decide(job, 'adopt')}
                   >
                     确认采用到个人库
-                  </button>
-                  <button
+                  </ControlButton>
+                  <ControlButton
                     className="sess-optimization-action"
                     disabled={busy}
                     onClick={() => host.decide(job, 'keep')}
                   >
                     保留原版本
-                  </button>
+                  </ControlButton>
                 </>
               )}
               {job.state === 'adopting' && (
-                <button
+                <ControlButton
                   className="sess-optimization-action"
                   disabled={busy}
                   onClick={() => host.decide(job, 'adopt')}
                 >
                   核对采用回执
-                </button>
+                </ControlButton>
               )}
               {['ready', 'running'].includes(job.state) && (
-                <button
+                <ControlButton
                   className="sess-optimization-action sess-optimization-stop"
                   disabled={job.cancelRequested}
                   onClick={() => host.action(job, 'cancel')}
                 >
                   {job.cancelRequested ? '正在停止…' : '停止优化'}
-                </button>
+                </ControlButton>
               )}
               {job.receipt && <span>已生成新版本，后续任务使用新版本策略。</span>}
             </footer>

@@ -1,3 +1,4 @@
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { ApiError } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
@@ -165,7 +166,7 @@ export default function ForkPane({
       <p>选择要带入的上下文。队列、授权和正在执行的任务不会复制。</p>
       <label>
         名称
-        <input
+        <TextInput
           value={title}
           maxLength={200}
           disabled={busy || Boolean(pending.current)}

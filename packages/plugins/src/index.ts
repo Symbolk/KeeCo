@@ -97,3 +97,5 @@ export {
   type ArchivedCodeSource,
   type PublishedCodeRecoveryOptions
 } from './published-recovery.js';
+
+export { desktopLiteStorageProfile, createDesktopLiteStoragePlugin } from './desktop-lite.js';

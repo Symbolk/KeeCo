@@ -37,19 +37,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 7px 8px;
-  color: inherit;
-  font: inherit;
-  line-height: 1.4;
   text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-}
-
-.message-file-card-main:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 3%, transparent);
 }
 
 .message-file-card-icon {
@@ -187,27 +175,6 @@
 .message-file-reader-more {
   justify-self: start;
   margin: 0 10px 10px;
-  padding: 4px 12px;
-  color: var(--app-primary, #7c3aed);
-  font-size: 12px;
-  cursor: pointer;
-  background: var(--app-primary-soft, #f3efff);
-  border: 0;
-  border-radius: 7px;
-}
-
-.message-file-reader-more:hover:not(:disabled) {
-  filter: brightness(0.97);
-}
-
-.message-file-reader-more:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.message-file-reader-more:focus-visible {
-  outline: 2px solid var(--app-primary, #7959bb);
-  outline-offset: 2px;
 }
 
 .message-file-reader-stale,

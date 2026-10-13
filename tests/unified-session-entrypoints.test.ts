@@ -36,7 +36,7 @@ import { SessionChannelConversationStarter } from '../apps/api/src/channel-conve
 import { SessionNativeExecutionProjection } from '../apps/api/src/native-execution-session.js';
 import { SessionA2AProjection, a2aConversationSourceId } from '../apps/api/src/a2a-session.js';
 import { SessionAcpProjection, acpConversationSourceId } from '../apps/cli/src/acp-session.js';
-import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
+import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 
 const TENANT = 'local';
 const WORKSPACE = 'default';

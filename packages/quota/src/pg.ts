@@ -1,9 +1,13 @@
 import type { Pool } from 'pg';
+import { PgFairScheduler } from '@keeco/storage';
 import type { RateWindowFactory, RateWindowStatus } from './index.js';
+import { PgBudgetReservations } from './reservations.js';
 
 /** Atomic shared windows when the API and workers share PostgreSQL without Redis. */
 export function createPgRateWindows(pool: Pool): RateWindowFactory {
   return {
+    scheduler: new PgFairScheduler(pool),
+    reservations: new PgBudgetReservations(pool),
     forTenant: (tenantId) => ({
       async consume(bucket, limit, windowMs, amount = 1) {
         if (

@@ -1,39 +1,7 @@
 /* Component-owned appearance for the shared/agent/OfficeSourceEditor.css host. Page CSS contains layout only. */
-
-.office-source-proposal button {
-  padding: 5px 8px;
-  border: 1px solid var(--app-border-soft, #dfe5ec);
-  border-radius: 7px;
-  background: var(--app-surface, #fff);
-  color: var(--app-text, #273142);
-  cursor: pointer;
-  font: inherit;
-}
-.office-source-proposal button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-.office-source-proposal button.is-primary {
-  border-color: var(--app-primary, #6250c9);
-  background: var(--app-primary, #6250c9);
-  color: white;
-}
 .office-source-actions button,
 .office-source-pagination button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 9px;
-  border: 1px solid var(--app-border-soft, #dfe5ec);
-  border-radius: 7px;
-  background: var(--app-surface, #fff);
-  color: var(--app-text, #273142);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.office-source-actions button:disabled,
-.office-source-pagination button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
 }

@@ -8,6 +8,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
 const schema = 'devices_browser_' + randomBytes(8).toString('hex');
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-devices-browser-'));
+const staticUi = process.env.KEECO_DEVICES_ACCEPTANCE_UI;
 let pool, app, closing;
 async function close() {
   if (closing) return closing;
@@ -48,10 +49,11 @@ try {
         server: { host: '127.0.0.1', port: 4326 },
         artifacts: { directory },
         identity: { cookieName: 'keeco_' + schema },
-        dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+        ...(staticUi ? {} : { dev: { ui: { upstream: 'http://127.0.0.1:5173' } } }),
         secrets: { masterKey: randomBytes(32).toString('base64') },
         logging: { level: 'silent' }
-      })
+      }),
+      staticUi ? { uiDirectory: resolve(staticUi) } : {}
     )
   ).app;
   const email = 'devices-browser@example.test',

@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   isSourceDocumentFormat,
   type DocxBlock,
@@ -354,14 +356,14 @@ export function OfficeProposalChanges({
           >
             <strong>{change.label}</strong>
             {navigable ? (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="office-proposal-locate"
                 onClick={() => onNavigate(change.key)}
                 aria-label={`定位到${change.label}`}
               >
                 定位
-              </button>
+              </ControlButton>
             ) : null}
             {activeSourcePatch ? (
               <span className="office-source-current-marker">当前选择</span>
@@ -382,8 +384,8 @@ export function OfficeProposalChanges({
                 <small>删除</small>
               ))}
             {change.beforeFormat !== undefined || change.afterFormat !== undefined ? (
-              <details className="office-proposal-format" open={formatOnly}>
-                <summary>{formatOnly ? '格式调整' : '查看格式'}</summary>
+              <Disclosure className="office-proposal-format" open={formatOnly}>
+                <Disclosure.Summary>{formatOnly ? '格式调整' : '查看格式'}</Disclosure.Summary>
                 {!stale && change.beforeFormat !== undefined ? (
                   <div className="is-before">
                     <span>原格式</span>
@@ -396,7 +398,7 @@ export function OfficeProposalChanges({
                     <pre>{change.afterFormat || '默认格式'}</pre>
                   </div>
                 ) : null}
-              </details>
+              </Disclosure>
             ) : null}
           </section>
         );

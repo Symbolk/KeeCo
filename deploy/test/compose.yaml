@@ -1,9 +1,21 @@
 name: keeco-test
 services:
   opensandbox:
-    image: ${KEECO_OPENSANDBOX_IMAGE:-opensandbox/server:release-1.1.1}
+    image: ${KEECO_OPENSANDBOX_IMAGE:-keeco/opensandbox-server:resource-v1}
     restart: unless-stopped
     init: true
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 128
+    ulimits:
+      nofile: {soft: 4096, hard: 4096}
+      core: 0
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
     environment:
       HTTP_PROXY: ''
       HTTPS_PROXY: ''
@@ -65,8 +77,18 @@ services:
       # Identical paths are required: the API's Docker client addresses the host daemon.
       - ${KEECO_SHARED}/project-workspaces:${KEECO_SHARED}/project-workspaces
     read_only: true
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    ulimits:
+      nofile: {soft: 4096, hard: 4096}
+      core: 0
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,nodev,size=256m
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     stop_grace_period: 30s

@@ -1,3 +1,5 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -134,7 +136,7 @@ export function OfficeChartComposer({
             </label>
             <label>
               标题
-              <input
+              <TextInput
                 aria-label="图表标题"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
@@ -143,7 +145,7 @@ export function OfficeChartComposer({
           </div>
           <label>
             分类
-            <input
+            <TextInput
               aria-label="图表分类"
               value={categories}
               placeholder="第一季度，第二季度，第三季度"
@@ -153,7 +155,7 @@ export function OfficeChartComposer({
           <div className="office-chart-series">
             {series.map((item, index) => (
               <div key={index} className="office-chart-series-row">
-                <input
+                <TextInput
                   aria-label={`系列 ${index + 1} 名称`}
                   value={item.name}
                   placeholder={`系列 ${index + 1}`}
@@ -165,7 +167,7 @@ export function OfficeChartComposer({
                     )
                   }
                 />
-                <input
+                <TextInput
                   aria-label={`系列 ${index + 1} 数值`}
                   value={item.values}
                   placeholder="20，35，48"
@@ -177,18 +179,20 @@ export function OfficeChartComposer({
                     )
                   }
                 />
-                <TextButton
+                <ConfirmActionButton
                   autoInsertSpace={false}
                   htmlType="button"
                   aria-label={`删除系列 ${index + 1}`}
                   disabled={series.length <= 1}
-                  onClick={() =>
+                  confirmTitle={`删除系列 ${index + 1}？`}
+                  confirmContent="此系列的名称和数值将从当前图表草稿中移除。"
+                  onConfirm={() =>
                     setSeries((items) => items.filter((_, position) => position !== index))
                   }
                   type="text"
                 >
                   <Trash2 size={13} />
-                </TextButton>
+                </ConfirmActionButton>
               </div>
             ))}
           </div>

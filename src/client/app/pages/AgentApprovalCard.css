@@ -117,11 +117,6 @@
   align-items: center;
   width: fit-content;
   gap: 4px;
-  cursor: pointer;
-  list-style: none;
-}
-.agent-approval-card-preview summary::-webkit-details-marker {
-  display: none;
 }
 .agent-approval-card-preview[open] summary > svg {
   transform: rotate(90deg);
@@ -165,22 +160,6 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-left: auto;
-}
-.agent-approval-card-reject {
-  color: var(--coll-text, #344054);
-  background: var(--tlaic-color-bg-container, #fff);
-  border: 1px solid #d9cbb9;
-}
-.agent-approval-card-approve {
-  color: #fff;
-  background: var(--coll-accent, var(--app-primary));
-  border: 1px solid var(--coll-accent, var(--app-primary));
-}
-.agent-approval-card-reject:hover:not(:disabled) {
-  background: #f6efe5;
-}
-.agent-approval-card-approve:hover:not(:disabled) {
-  filter: brightness(0.94);
 }
 @container app-content (max-width:1000px) {
   .agent-approval-card-facts {

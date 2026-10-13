@@ -1,4 +1,5 @@
-import { Button, Result } from 'antd';
+import { Result } from 'antd';
+import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { reportFrontendError } from '../../shared/telemetry/rum';
@@ -16,7 +17,7 @@ interface PageErrorBoundaryState {
 }
 
 export function isPageModuleLoadError(error: Error): boolean {
-  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading (?:CSS )?chunk .+ failed|error loading dynamically imported module/i.test(
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading (?:CSS )?chunk .+ failed|error loading dynamically imported module|Unable to preload CSS for /i.test(
     error.message
   );
 }

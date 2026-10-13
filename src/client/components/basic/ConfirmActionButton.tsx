@@ -1,5 +1,7 @@
-import { Alert, Button, Modal, type ButtonProps } from 'antd';
+import { Alert, type ButtonProps } from 'antd';
+import { Button } from './Controls';
 import { useRef, useState, type ReactNode } from 'react';
+import { Modal } from './Overlays';
 
 export interface ConfirmActionButtonProps extends Omit<ButtonProps, 'onClick' | 'danger'> {
   onConfirm: () => void | Promise<unknown>;

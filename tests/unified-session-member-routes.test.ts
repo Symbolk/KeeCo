@@ -460,7 +460,7 @@ describe('US11 session member/fork/question routes', () => {
         waitingDelegationIds: [],
         now: new Date()
       });
-    const url = `/api/v1/sessions/${sessionId}/questions/answers`;
+    const url = `/api/v1/genui/sessions/${sessionId}/questions/answers`;
     expect(
       (await stack.app.inject({ method: 'POST', url, payload: { answers: [] } })).statusCode
     ).toBe(400);

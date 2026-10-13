@@ -154,6 +154,7 @@ describe('CollaborationPluginWorkspace', () => {
     );
     expect(screen.getByRole('group', { name: '已选插件不可用' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '移除不可用插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
     expect(onCombinationChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-search'],
       agentOverrides: []
@@ -179,10 +180,11 @@ describe('CollaborationPluginWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '查看插件 联网检索' }));
     const detail = screen.getByRole('region', { name: '联网检索 · 插件详情' });
     expect(detail).toBeTruthy();
-    expect(within(detail).getByText(/插件市场/)).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: '返回插件目录' })).toBeTruthy();
     expect(within(detail).getByText('查找公开资料')).toBeTruthy();
-    expect(within(detail).getByText('search')).toBeTruthy();
-    expect(within(detail).getByText('工具 · harness.tool.v1')).toBeTruthy();
+    fireEvent.click(within(detail).getByRole('tab', {name: '能力与权限'}));
+    expect(within(detail).getByText('harness.tool.v1')).toBeTruthy();
+    expect(within(detail).getByRole('heading', {name: '权限要求'})).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
     fireEvent.click(screen.getByRole('button', { name: '添加' }));

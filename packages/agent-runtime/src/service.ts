@@ -332,6 +332,7 @@ export class AgentRunService {
   private readonly executorId: string;
   private readonly leaseTtlMs: number;
   private readonly maxConcurrentAttempts: number;
+  private readonly executionSlots: ExecutionCapacity;
   private readonly maxConcurrentDebugAttempts: number;
   private readonly leaseRenewIntervalMs: number;
   private closing = false;
@@ -397,6 +398,10 @@ export class AgentRunService {
     this.maxConcurrentDebugAttempts = Math.max(
       1,
       Math.floor(options.maxConcurrentDebugAttempts ?? 1)
+    );
+    this.executionSlots = executionCapacity(
+      options.authority,
+      this.maxConcurrentAttempts + this.maxConcurrentDebugAttempts
     );
     this.leaseRenewIntervalMs =
       options.leaseRenewIntervalMs ?? Math.max(500, Math.floor(this.leaseTtlMs / 3));
@@ -1716,17 +1721,28 @@ export class AgentRunService {
         dispatched < limit &&
         this.dispatchTasks.size < this.maxConcurrentAttempts + this.maxConcurrentDebugAttempts
       ) {
-        const claim = await this.store.claimDispatch({
-          skipUnserviceable: this.skipUnserviceable,
-          canServeRun: (run) => this.canClaimRun(run),
-          workerId: this.workerId,
-          leaseTtlMs: this.leaseTtlMs,
-          now: this.now(),
-          selectTarget: ({ call, run }) => this.selectExecutionTarget(call, run)
-        });
-        if (!claim) break;
+        const release = this.executionSlots.tryAcquire();
+        if (!release) break;
+        let claim: DispatchClaim | null;
+        try {
+          claim = await this.store.claimDispatch({
+            skipUnserviceable: this.skipUnserviceable,
+            canServeRun: (run) => this.canClaimRun(run),
+            workerId: this.workerId,
+            leaseTtlMs: this.leaseTtlMs,
+            now: this.now(),
+            selectTarget: ({ call, run }) => this.selectExecutionTarget(call, run)
+          });
+        } catch (error) {
+          release();
+          throw error;
+        }
+        if (!claim) {
+          release();
+          break;
+        }
         dispatched += 1;
-        this.trackClaim(claim, refill);
+        this.trackClaim(claim, refill, release);
       }
       return dispatched;
     });
@@ -1789,7 +1805,7 @@ export class AgentRunService {
    * themselves, so a throwing executor still rejects the drain exactly as the
    * sequential implementation did.
    */
-  private trackClaim(claim: DispatchClaim, refill: boolean): void {
+  private trackClaim(claim: DispatchClaim, refill: boolean, release: () => void): void {
     const task = this.executeClaim(claim);
     this.dispatchTasks.add(task);
     // T8: reserve the debug slot for as long as the attempt is tracked; the
@@ -1811,6 +1827,7 @@ export class AgentRunService {
         })
       )
       .finally(() => {
+        release();
         this.dispatchTasks.delete(task);
         if (debugSlot) this.inFlightDebug -= 1;
         if (!this.closing) {
@@ -3347,3 +3364,4 @@ export class AgentRunService {
     return actions.length;
   }
 }
+import { executionCapacity, type ExecutionCapacity } from './execution-capacity.js';

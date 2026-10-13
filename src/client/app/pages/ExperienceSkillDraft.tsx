@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { SaveButton } from '@keeco/components/basic/Controls';
 import { Alert, Button, Input, Modal, Skeleton, Space } from '@keeco/components/basic';
 import { BookOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -222,7 +224,7 @@ function ScopedExperienceSkillDraft({
       <Modal
         open={open}
         title="从已验收事项生成技能草稿"
-        width={760}
+        overlaySize="standard"
         onCancel={() => {
           if (!saving) setOpen(false);
         }}
@@ -237,9 +239,9 @@ function ScopedExperienceSkillDraft({
               </Button>
             ) : null}
             {editing ? (
-              <Button type="primary" loading={saving} onClick={() => void saveDraft()}>
+              <SaveButton loading={saving} onClick={() => void saveDraft()}>
                 保存修改
-              </Button>
+              </SaveButton>
             ) : null}
           </Space>
         }
@@ -273,8 +275,8 @@ function ScopedExperienceSkillDraft({
               title="已完成人工验收"
               description={snapshot.acceptance.summary}
             />
-            <details style={{ margin: '16px 0' }}>
-              <summary>查看来源、目标与记忆</summary>
+            <Disclosure style={{ margin: '16px 0' }}>
+              <Disclosure.Summary>查看来源、目标与记忆</Disclosure.Summary>
               <p>{snapshot.description}</p>
               <p style={{ whiteSpace: 'pre-wrap' }}>{snapshot.memory || '没有额外记忆。'}</p>
               <ul>
@@ -285,7 +287,7 @@ function ScopedExperienceSkillDraft({
                 )}
               </ul>
               <p>人工提供的验收引用：{snapshot.acceptance.evidenceRefs?.join('、') || '无'}</p>
-            </details>
+            </Disclosure>
             {!job ? (
               <label>
                 复用范围与限制

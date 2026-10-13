@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/guestAccess.css';
 
 .guest-access-empty {
   min-width: 0;
@@ -17,4 +16,15 @@
 
 .app-app-search-results .guest-access-empty {
   margin: 1.25rem auto 0.5rem;
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.agent-home-history .guest-access-empty-rail,
+.app-app-sidebar-collaborations .guest-access-empty-rail {
+  margin: 0;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-list:has(.guest-access-empty) {
+  mask-image: none;
+  -webkit-mask-image: none;
 }

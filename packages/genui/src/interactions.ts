@@ -21,8 +21,11 @@ export interface GenuiInteractionPorts {
   permission?: (input: GenuiPermissionDecision) => Promise<GenuiPermissionResult>;
 }
 const decisionSchema = z.strictObject({
-  runId: z.string().min(1), callId: z.string().min(1), requestDigest: z.string().min(1),
-  decision: z.enum(['approved', 'rejected']), principal: z.unknown()
+  runId: z.string().min(1),
+  callId: z.string().min(1),
+  requestDigest: z.string().min(1),
+  decision: z.enum(['approved', 'rejected']),
+  principal: z.unknown()
 });
 
 /** Question and permission interaction dispatch. Never interprets model text as

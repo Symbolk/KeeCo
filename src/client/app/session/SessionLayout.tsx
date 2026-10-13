@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — layout shell (US10): history sidebar + the session surface.
  * Top-level routes /session and /session/:sessionId render here, inside the
@@ -181,7 +182,7 @@ export default function SessionLayout() {
       }}
     >
       {mobile && historyOpen && (
-        <button
+        <ControlButton
           className="sess-history-dismiss"
           aria-label="关闭会话历史"
           onClick={() => setHistoryOpen(false)}
@@ -199,8 +200,8 @@ export default function SessionLayout() {
             <Plus size={15} />
             新会话
           </Link>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-icon-button"
             aria-label="搜索会话"
             aria-haspopup="dialog"
@@ -208,15 +209,15 @@ export default function SessionLayout() {
             onClick={() => setSearchOpen(true)}
           >
             <Search size={16} aria-hidden />
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             className="sess-icon-button"
             aria-label="收起会话历史"
             onClick={() => setHistoryOpen(false)}
           >
             <PanelLeft size={16} />
-          </button>
+          </ControlButton>
         </div>
         <Link
           to="/session/heart-to-heart"
@@ -272,19 +273,19 @@ export default function SessionLayout() {
           {error ? (
             <p className="sess-muted" role="alert">
               {error}
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="sess-text-button"
                 onClick={() => setReload((value) => value + 1)}
               >
                 重试
-              </button>
+              </ControlButton>
             </p>
           ) : null}
           <div className="sess-project-heading">
             <h2>
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="sess-section-toggle"
                 aria-expanded={!historyCollapsed}
                 aria-controls="session-history-list"
@@ -292,7 +293,7 @@ export default function SessionLayout() {
               >
                 {displayMode === 'recent' ? '最近会话' : '未归入项目'}
                 {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-              </button>
+              </ControlButton>
             </h2>
           </div>
           <div id="session-history-list" hidden={historyCollapsed}>
@@ -323,14 +324,14 @@ export default function SessionLayout() {
               </section>
             ))}
             {cursor ? (
-              <button
-                type="button"
+              <ControlButton
+                htmlType="button"
                 className="sess-text-button"
                 disabled={loading}
                 onClick={() => void loadMore()}
               >
                 {loading ? '读取中…' : '显示更多会话'}
-              </button>
+              </ControlButton>
             ) : null}
             {!loading && !error && !visible.length ? (
               <p className="sess-muted">

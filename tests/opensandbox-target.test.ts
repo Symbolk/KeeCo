@@ -97,6 +97,22 @@ function fixture(override: Partial<OpenSandboxOptions> = {}) {
 }
 
 describe('OpenSandbox execution target', () => {
+  it('refuses admission and destroys the sandbox when kernel resource verification fails', async () => {
+    const f = fixture();
+    const create = f.create.getMockImplementation()!;
+    f.create.mockImplementationOnce(async (options) => {
+      const sandbox = await create(options);
+      f.sandboxes[0]!.commands.runStream.mockImplementationOnce(async function* () {
+        yield { type: 'error', error: { value: '1' } };
+        yield { type: 'execution_complete' };
+      });
+      return sandbox;
+    });
+    await expect(f.target.initialize()).rejects.toThrow('sandbox_setup_failed');
+    expect(f.target.osIsolationActive).toBe(false);
+    expect(f.sandboxes[0]!.kill).toHaveBeenCalledOnce();
+    await f.target.close();
+  });
   it('verifies a real environment before admission, pins denied egress and cleans the probe', async () => {
     const f = fixture();
     expect(f.target.osIsolationActive).toBe(false);

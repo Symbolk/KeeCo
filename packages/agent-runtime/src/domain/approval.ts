@@ -31,7 +31,7 @@ export type ApprovalDecisionResult =
  * retry-safe write is still a write: idempotence never waives approval. */
 export function requiresToolApproval(
   mode: ToolApprovalMode | undefined,
-  call: CallRecord
+  call: Pick<CallRecord, 'kind' | 'sideEffect'>
 ): boolean {
   return (
     call.kind === 'tool' &&

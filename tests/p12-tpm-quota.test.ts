@@ -99,7 +99,13 @@ describe('P12/B04 — amount-aware quota windows (in-memory)', () => {
 
 const bindingOf = (tpmLimit: number | null, providerId = 'p1'): AuthorizedModelBinding =>
   ({
-    model: { id: 'mc1', modelId: 'm1', tenantId: 'tenant-p12' },
+    model: {
+      id: 'mc1',
+      modelId: 'm1',
+      tenantId: 'tenant-p12',
+      contextLength: 800,
+      maxOutputTokens: 200
+    },
     route: { id: 'r1', protocol: 'openai.chat', upstreamModelId: 'up-m1' },
     provider: { id: providerId, name: 'Provider One', rpmLimit: null, tpmLimit }
   }) as unknown as AuthorizedModelBinding;

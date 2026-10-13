@@ -1,4 +1,4 @@
-import { App as AntdApp } from 'antd';
+import { App as AntdApp, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Plug, Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -1291,11 +1291,13 @@ describe('AgentInputComposer', () => {
     expect(onQueue).toHaveBeenCalledWith('下一轮再核对结论');
   });
 
-  it('lets a busy draft return to the input or be removed from the candidate queue', () => {
+  it('lets a busy draft return to the input and requires confirmation before removing it', async () => {
     render(
-      <AntdApp>
-        <BusyDraftComposerHarness />
-      </AntdApp>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntdApp>
+          <BusyDraftComposerHarness />
+        </AntdApp>
+      </ConfigProvider>
     );
 
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
@@ -1317,7 +1319,20 @@ describe('AgentInputComposer', () => {
         name: '删除候选消息'
       })
     );
-    expect(screen.queryByRole('region', { name: '候选队列' })).toBeNull();
+    const dialog = await screen.findByRole('dialog', { name: '删除这条候选消息？' });
+    expect(
+      within(screen.getByRole('region', { name: '候选队列' })).getByText('再补负责人')
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '删除候选消息' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: '删除这条候选消息？' })).getByRole(
+        'button',
+        { name: '确认' }
+      )
+    );
+    await waitFor(() => expect(screen.queryByRole('region', { name: '候选队列' })).toBeNull());
   });
 
   it('blocks staging a busy draft when references would be lost', () => {

@@ -22,7 +22,6 @@
   border-bottom: 1px solid var(--app-console-soft-line);
 }
 
-.app-console-brand .app-brand,
 .app-mobile-brand {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr);
@@ -33,6 +32,16 @@
   gap: 11px;
   color: var(--app-console-heading);
   text-decoration: none;
+}
+
+.app-console-brand .app-brand {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  gap: 11px;
 }
 
 .app-console-brand .app-brand-lockup,
@@ -503,7 +512,7 @@
   border-color: var(--app-border-soft);
 }
 
-.self-theme :where(.app-console-brand .app-brand, .app-brand-copy strong) {
+.self-theme :where(.app-brand-copy strong) {
   color: var(--app-heading);
 }
 
@@ -593,7 +602,6 @@
     .core-module-catalog,
     .core-module-catalog-card,
     .market-demand-card,
-    .market-agent-card,
     .market-featured-agent-entry,
     .agent-chat-composer-inner
   ) {
@@ -630,7 +638,6 @@
     .core-module-catalog,
     .core-module-catalog-card,
     .market-demand-card,
-    .market-agent-card,
     .market-featured-agent-entry,
     .agent-chat-composer-inner,
     .agent-collaboration-panel,
@@ -761,17 +768,10 @@
   height: auto;
   min-height: 0;
   gap: 0;
-  padding: 0;
-  line-height: 0;
-  color: var(--app-heading);
-  text-decoration: none;
 }
 
 .app-header-topbar .app-header-brand-menu {
   margin: 0;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
 }
 
 .app-header-topbar .app-header-account-guest {
@@ -1147,14 +1147,8 @@
   align-items: center;
   width: 100%;
   min-height: 2.875rem;
-  padding: 0 0.5rem;
   gap: 0.625rem;
-  color: var(--app-heading);
   text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 0.5625rem;
-  cursor: pointer;
 }
 
 .app-deck-side-guest.is-collapsed,
@@ -1162,13 +1156,6 @@
   grid-template-columns: 1fr;
   justify-items: center;
   width: 2.5rem;
-  padding: 0;
-}
-
-.app-deck-side-guest:hover,
-.app-deck-side-guest:focus-visible {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
 }
 
 .app-deck-side-guest-mark {
@@ -1746,8 +1733,6 @@
     min-width: 0 !important;
     height: auto !important;
     min-height: 0 !important;
-    padding: 0 !important;
-    line-height: 0;
   }
 
   .app-header-topbar .app-brand-logo {
@@ -1820,10 +1805,6 @@
     justify-content: center;
     width: 36px;
     height: 36px;
-    border-radius: 10px;
-    color: var(--app-heading);
-    background: color-mix(in srgb, var(--app-surface) 88%, transparent);
-    box-shadow: 0 1px 8px color-mix(in srgb, var(--app-heading) 10%, transparent);
     backdrop-filter: blur(8px);
   }
 }

@@ -14,6 +14,8 @@ export type ProPageContainerProps = Omit<
   surface?: ProPageSurface;
   /** Own vertical scrolling inside a fixed application shell. */
   scrollable?: boolean;
+  /** Fill the available application area for canvas and editor workspaces. */
+  workspace?: boolean;
   /** Page identity is rendered by the active ProLayout shell. */
   title?: PageContainerProps['title'];
   breadcrumb?: PageContainerProps['breadcrumb'];
@@ -31,6 +33,7 @@ export function ProPageContainer({
   className,
   children,
   scrollable = false,
+  workspace = false,
   title,
   breadcrumb,
   breadcrumbRender,
@@ -55,6 +58,8 @@ export function ProPageContainer({
           `${surface}-page-container`,
           surface === 'admin' && 'admin-ui-page',
           scrollable && 'app-page-container-scrollable',
+          workspace && 'pro-page-container--workspace',
+          embedded && 'pro-page-container--embedded',
           className
         ]
           .filter(Boolean)

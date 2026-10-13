@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { LucideIcon } from 'lucide-react';
 import './MarketplaceTagFilter.css';
 
@@ -29,9 +30,9 @@ export function MarketplaceTagFilter<Value extends string>({
         const selected = value === option.value;
         const Icon = option.icon;
         return (
-          <button
+          <ControlButton
             key={option.value}
-            type="button"
+            htmlType="button"
             role="option"
             aria-selected={selected}
             className={`marketplace-tag-option${selected ? ' is-selected' : ''}`}
@@ -39,7 +40,7 @@ export function MarketplaceTagFilter<Value extends string>({
           >
             {Icon ? <Icon size={14} strokeWidth={1.75} aria-hidden /> : null}
             <span>{option.label}</span>
-          </button>
+          </ControlButton>
         );
       })}
     </div>

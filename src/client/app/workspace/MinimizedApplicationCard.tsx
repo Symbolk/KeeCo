@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import type { Location } from 'react-router-dom';
 import { SystemCard } from '@keeco/components/basic/SystemCard';
@@ -70,7 +71,7 @@ export function MinimizedApplicationCard({
       headingClassName="os-card-heading"
       bodyClassName="os-card-content"
     >
-      <button
+      <ControlButton
         className="desktop-minimized-restore"
         onClick={onRestore}
         aria-label={`继续使用${application.name}`}
@@ -78,7 +79,7 @@ export function MinimizedApplicationCard({
         <strong>{page?.label ?? settingsPage ?? application.description}</strong>
         <span>{hasUnsavedChanges ? '有未保存内容' : '当前页面已保留'}</span>
         <span className="desktop-minimized-action">继续工作 →</span>
-      </button>
+      </ControlButton>
     </SystemCard>
   );
 }

@@ -1,13 +1,13 @@
-import { App, Button, Drawer, Grid, Modal, Space, Tag, Typography } from '@keeco/components/basic';
-import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { App, Button, Drawer, Modal, Space, Tag, Typography } from '@keeco/components/basic';
+import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
 import { Boxes, Code2, GitBranch, Pencil, Plus, Rocket } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api';
 import { useAgents, useTenantAgentGrants } from '@keeco/shared/hooks';
-import { ProPageContainer } from '@keeco/components/advanced';
-import { DataProTable } from '@keeco/components/advanced';
-import { TableActionGroup, type TableActionItem } from '../../components/DataTable';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
 import { SandboxManifestGrantsTab } from './agents/components/SandboxManifestGrantsTab';
 import { AgentGrantCreatePanel } from './agents/components/AgentGrantCreatePanel';
@@ -107,7 +107,6 @@ export default function AgentCenterPage() {
   const [grantAgentId, setGrantAgentId] = useState<string>();
   const [keyword, setKeyword] = useState('');
   const queryFormRef = useRef<ProFormInstance<AgentQueryForm> | undefined>(undefined);
-  const screens = Grid.useBreakpoint();
 
   const agents = agentsQuery.error ? [] : (agentsQuery.data ?? []);
   const filteredAgents = useMemo(
@@ -318,7 +317,7 @@ export default function AgentCenterPage() {
       <Drawer
         open={Boolean(grantAgentId)}
         title={`${grantAgent?.name || '智能体'} · 授权与升级`}
-        size={screens.lg ? '48vw' : screens.md ? '68vw' : '100vw'}
+        overlaySize="standard"
         destroyOnHidden
         onClose={() => setGrantAgentId(undefined)}
       >
@@ -342,15 +341,15 @@ export default function AgentCenterPage() {
         onCancel={() => setCreateOpen(false)}
         footer={null}
         title="新建智能体"
-        width={520}
+        overlaySize="compact"
         centered
         destroyOnHidden
       >
         <div className="agent-access-grid">
           {AGENT_ACCESS_METHODS.map(({ kind, title, description, icon: Icon }) => (
-            <button
+            <ControlButton
               key={kind}
-              type="button"
+              htmlType="button"
               className="agent-access-card"
               onClick={() => chooseAccessMethod(kind)}
             >
@@ -361,7 +360,7 @@ export default function AgentCenterPage() {
                 <strong>{title}</strong>
                 <Text type="secondary">{description}</Text>
               </span>
-            </button>
+            </ControlButton>
           ))}
         </div>
       </Modal>

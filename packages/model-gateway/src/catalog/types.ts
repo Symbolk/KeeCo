@@ -134,6 +134,7 @@ export type CatalogErrorCode =
   | 'modelhub_unavailable'
   | 'model_not_authorized'
   | 'model_revision_drift'
+  | 'model_protocol_mismatch'
   | 'model_route_unavailable';
 
 export class CatalogError extends Error {

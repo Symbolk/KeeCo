@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/shells/AppSidebar.css';
 
 .app-app-sidebar {
   --app-app-sidebar-width: 15.75rem;
@@ -177,23 +176,9 @@
   gap: 8px;
   min-width: 0;
   min-height: 36px;
-  padding: 0 8px 0 2px;
-  color: var(--app-heading, #0f172a);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 650;
   letter-spacing: -0.02em;
   text-align: left;
   cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-}
-
-.app-app-sidebar-back:hover,
-.app-app-sidebar-back:focus-visible {
-  color: var(--app-primary, #7c3aed);
-  background: color-mix(in srgb, var(--app-heading, #0f172a) 5%, transparent);
 }
 
 .app-app-sidebar-settings-nav-host {
@@ -292,10 +277,6 @@
     position: fixed;
     inset: 0 0 0 var(--app-mobile-sidebar-width);
     z-index: 1190;
-    padding: 0;
-    cursor: pointer;
-    background: color-mix(in srgb, var(--app-heading, #0f172a) 18%, transparent);
-    border: 0;
   }
 
   .app-app-sidebar-brand {
@@ -346,4 +327,52 @@
   .app-site-body-with-sidebar > .app-site-content {
     transition: none;
   }
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.app-app-sidebar-collaborations .agent-home-history-section {
+  margin-top: 0;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-list {
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-item {
+  grid-template-columns: var(--app-app-sidebar-icon) minmax(0, 1fr) auto;
+  min-height: 34px;
+  gap: var(--app-app-sidebar-icon-gap);
+  padding: 0 var(--app-app-sidebar-item-pad);
+  font-size: 13px;
+  border: 0;
+  border-radius: 8px;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-item svg {
+  width: 14px;
+  height: 14px;
+  color: var(--app-subtle, #94a3b8);
+}
+
+.app-app-sidebar-collaborations .agent-home-history-item:hover,
+.app-app-sidebar-collaborations .agent-home-history-list .agent-home-history-item-active {
+  border-color: transparent;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-running {
+  font-size: 10px;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-empty {
+  margin: 0 var(--app-app-sidebar-item-pad);
+  font-size: 12px;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-group > h3,
+.app-app-sidebar-collaborations .agent-home-history-subgroup > h4 {
+  margin: 6px var(--app-app-sidebar-item-pad) 2px;
 }

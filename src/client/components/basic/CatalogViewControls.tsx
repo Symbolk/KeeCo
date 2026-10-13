@@ -1,4 +1,5 @@
-import { Select as AntSelect, Button as TextButton } from 'antd';
+import { Select as AntSelect } from 'antd';
+import { Button as TextButton } from './Controls';
 import { LayoutGrid, List } from 'lucide-react';
 import './CatalogViewControls.css';
 

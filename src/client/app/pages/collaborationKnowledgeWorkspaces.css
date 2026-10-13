@@ -4,8 +4,6 @@
 
 .collaboration-member-btn.is-compact {
   height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
 }
 
 .cwk-mark {
@@ -407,4 +405,30 @@
   .ability-filter-sidebar > strong {
     display: none;
   }
+}
+
+/* Business content and workspace layout; shared control styling is not overridden. */
+.collaboration-member-workspace .agent-home-memory-document {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+.collaboration-member-workspace .agent-home-memory-document-head {
+  min-height: 0;
+  padding: 0 0 10px;
+}
+
+.collaboration-member-workspace .agent-home-memory-document-head h2 {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.collaboration-member-workspace .agent-home-memory-editor-surface,
+.collaboration-experience-active .collaboration-member-workspace .agent-home-memory-editor-surface {
+  min-height: 12rem;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-soft);
+  border-radius: 10px;
 }

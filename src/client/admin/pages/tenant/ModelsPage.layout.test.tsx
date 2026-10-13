@@ -191,7 +191,7 @@ describe('ModelsPage layout', () => {
     expect(document.querySelector('.data-pro-table')).toBeTruthy();
     expect(document.querySelector('.ant-pro-table')).toBeTruthy();
     expect(getButton('添加模型')).toBeTruthy();
-    expect(document.getElementById('modelSource')?.getAttribute('role')).toBe('combobox');
+    expect(document.querySelector('[id$="_modelSource"]')?.getAttribute('role')).toBe('combobox');
     expect(queryColumnHeader('协议验证')).toBeNull();
     expect(screen.queryByText('模型总数')).toBeNull();
     expect(screen.queryByText('已启用模型')).toBeNull();
@@ -204,7 +204,7 @@ describe('ModelsPage layout', () => {
 
     expect(getColumnHeader('状态')).toBeTruthy();
     expect(getColumnHeader('来源')).toBeTruthy();
-    expect(document.getElementById('modelSource')?.getAttribute('role')).toBe('combobox');
+    expect(document.querySelector('[id$="_modelSource"]')?.getAttribute('role')).toBe('combobox');
     expect(screen.getByText('闭源')).toBeTruthy();
 
     const widths = Array.from(
@@ -529,7 +529,7 @@ describe('ModelsPage layout', () => {
     const policy = screen.getByLabelText('允许模型原生联网搜索');
     expect(policy.getAttribute('aria-checked')).toBe('false');
     expect(
-      document.querySelector('[id="inferencePricing_openai.images.generations_unit"]')
+      document.querySelector('[id$="_inferencePricing_openai.images.generations_unit"]')
     ).toBeTruthy();
     fireEvent.click(policy);
     fireEvent.click(getButton('保存', dialog));

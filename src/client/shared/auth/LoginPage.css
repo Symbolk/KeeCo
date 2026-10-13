@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/shared/auth/LoginPage.css';
 
 .tm-login-screen,
 .tm-login-screen * {
@@ -64,19 +63,8 @@
   align-items: center;
   justify-content: center;
   min-height: 36px;
-  padding: 0 12px;
   gap: 7px;
-  color: #e3dbff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
   white-space: nowrap;
-  border: 1px solid rgb(186 160 255 / 20%);
-  border-radius: 8px;
-  background: rgb(16 8 34 / 66%);
-  box-shadow: 0 8px 28px rgb(6 1 16 / 28%);
-  cursor: pointer;
   transition:
     color 160ms ease,
     border-color 160ms ease,
@@ -86,17 +74,7 @@
 }
 
 .tm-login-language-button:hover {
-  color: #fff;
-  border-color: rgb(203 168 255 / 42%);
-  background: rgb(32 16 62 / 80%);
   transform: translateY(-1px);
-}
-
-.tm-login-language-button:focus-visible,
-.tm-login-link-button:focus-visible,
-.tm-login-social-button:focus-visible {
-  outline: 3px solid rgb(167 120 255 / 32%);
-  outline-offset: 2px;
 }
 
 .tm-login-showcase {
@@ -308,16 +286,7 @@
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 0 8px 10px;
   gap: 6px;
-  color: var(--tm-login-card-muted);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 520;
-  border: 0;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  cursor: pointer;
   transition:
     color 160ms ease,
     font-weight 160ms ease;
@@ -329,28 +298,8 @@
   bottom: -1px;
   left: 0;
   height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: transparent;
   content: '';
   transition: background 160ms ease;
-}
-
-.tm-login-mode-tab:hover {
-  color: var(--tm-login-card-heading);
-}
-
-.tm-login-mode-tab.is-active {
-  color: var(--tm-login-card-heading);
-  font-weight: 650;
-}
-
-.tm-login-mode-tab.is-active::after {
-  background: var(--tm-login-primary);
-}
-
-.tm-login-mode-tab:focus-visible {
-  outline: 2px solid var(--tm-login-accent-line);
-  outline-offset: -2px;
 }
 
 .tm-login-mode-beta {
@@ -363,14 +312,6 @@
   font-weight: 500;
   letter-spacing: 0.02em;
 }
-
-.tm-login-otp-row {
-  display: flex;
-  width: 100%;
-}
-
-/* Three classes: the employee shell restyles inputs with an equally specific
-   selector declared after this file. */
 
 .tm-login-options {
   display: flex;
@@ -389,26 +330,6 @@
    accent block here competes with the submit button for attention.
    The hover selectors need .tm-login-card because Ant Design's own
    wrapper:hover rule is just as specific and is injected later. */
-
-.tm-login-link-button {
-  padding: 4px 0;
-  color: #c3a7ff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.tm-login-link-button:hover {
-  color: #ddccff;
-}
-
-.tm-login-link-button:disabled {
-  color: var(--tm-login-card-muted);
-  cursor: not-allowed;
-}
 
 /* Three classes: Ant Design's solid-variant rule is injected after this file,
    so a two-class selector loses on equal specificity. */
@@ -492,35 +413,14 @@
   justify-content: center;
   min-width: 0;
   min-height: 44px;
-  padding: 0 9px;
   gap: 7px;
   overflow: hidden;
-  color: var(--tm-login-card-body);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
-  border: 1px solid var(--tm-login-card-split);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 2.8%);
-  cursor: pointer;
   transition:
     color 150ms ease,
     border-color 150ms ease,
     background 150ms ease;
-}
-
-.tm-login-social-button:hover:not(:disabled) {
-  color: #fff;
-  border-color: var(--tm-login-accent-line);
-  background: var(--tm-login-accent-wash);
-}
-
-.tm-login-social-button:disabled {
-  color: var(--tm-login-card-muted);
-  background: rgb(255 255 255 / 2%);
-  cursor: not-allowed;
 }
 
 .tm-login-social-mark {
@@ -572,25 +472,6 @@
 
 .tm-login-screen--light::after {
   background: radial-gradient(ellipse at 60% 50%, transparent 42%, rgb(120 105 160 / 12%) 118%);
-}
-
-.tm-login-screen--light .tm-login-language-button {
-  color: #4a3f66;
-  border-color: rgb(120 100 160 / 22%);
-  background: rgb(255 255 255 / 76%);
-  box-shadow: 0 12px 34px rgb(90 70 130 / 12%);
-}
-
-.tm-login-screen--light .tm-login-language-button:hover {
-  color: var(--tlaic-color-primary-hover, #6d28d9);
-  border-color: rgb(139 92 246 / 34%);
-  background: rgb(255 255 255 / 92%);
-}
-
-.tm-login-screen--light .tm-login-language-button:focus-visible,
-.tm-login-screen--light .tm-login-link-button:focus-visible,
-.tm-login-screen--light .tm-login-social-button:focus-visible {
-  outline-color: rgb(139 92 246 / 24%);
 }
 
 .tm-login-screen--light .tm-login-showcase-top img {
@@ -645,31 +526,6 @@
 .tm-login-screen--light .tm-login-error {
   border-color: rgb(220 38 38 / 20%);
   background: rgb(254 226 226 / 66%);
-}
-
-.tm-login-screen--light .tm-login-link-button {
-  color: var(--tlaic-color-primary-hover, #6d28d9);
-}
-
-.tm-login-screen--light .tm-login-link-button:hover {
-  color: #5b21b6;
-}
-
-.tm-login-screen--light .tm-login-social-button {
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-split);
-  background: rgb(255 255 255 / 34%);
-}
-
-.tm-login-screen--light .tm-login-social-button:hover:not(:disabled) {
-  color: #5b21b6;
-  border-color: rgb(124 58 237 / 28%);
-  background: rgb(244 237 255 / 74%);
-}
-
-.tm-login-screen--light .tm-login-social-button:disabled {
-  color: var(--tm-login-card-muted);
-  background: rgb(255 255 255 / 22%);
 }
 
 /* Ambient motion scene. Rendered only when no brand background image is set. */
@@ -1525,8 +1381,6 @@
     top: 16px;
     right: 16px;
     min-height: 34px;
-    padding: 0 10px;
-    font-size: 12px;
   }
 
   .tm-login-showcase {
@@ -1591,9 +1445,7 @@
 
   .tm-login-social-button {
     min-height: 42px;
-    padding: 0 5px;
     gap: 5px;
-    font-size: 11px;
   }
 
   .tm-login-social-mark {
@@ -1683,25 +1535,6 @@
 
 .tm-login-screen--dialog .tm-login-social-divider {
   margin: 16px 0 12px;
-}
-
-.tm-login-screen--dialog .tm-login-link-button {
-  color: var(--tm-login-primary);
-}
-
-.tm-login-screen--dialog .tm-login-link-button:hover {
-  color: var(--tm-login-primary-hover);
-}
-
-.tm-login-screen--dialog .tm-login-social-button {
-  color: var(--tm-login-card-body);
-  border-color: var(--tm-login-card-split);
-}
-
-.tm-login-screen--dialog .tm-login-social-button:hover:not(:disabled) {
-  color: var(--tm-login-primary);
-  border-color: var(--tm-login-accent-line);
-  background: var(--tm-login-accent-wash);
 }
 
 @media (max-width: 480px) {

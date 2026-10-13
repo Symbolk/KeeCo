@@ -4,6 +4,7 @@ import {
   Button,
   Drawer,
   Form,
+  FormActions,
   Select,
   Space,
   Tabs,
@@ -33,7 +34,6 @@ import {
   useTeams
 } from '@keeco/shared/hooks';
 import { buildTeamTree, type TeamTreeNode } from '@keeco/shared/domain';
-import { FormActions, useResponsiveDrawerWidth } from '@keeco/components/basic';
 
 const onlineSyncProviders = ['feishu', 'dingtalk'] as const;
 
@@ -65,7 +65,7 @@ export function OrgSyncDrawer({
   onApplied: () => void;
 }) {
   const { t } = useTranslation();
-  const drawerWidth = useResponsiveDrawerWidth('46vw');
+
   const canManage = useCan('user.create');
   const settingsQuery = useEnterpriseAuthSettings({ enabled: open });
   const teamsQuery = useTeams({ enabled: open });
@@ -79,7 +79,7 @@ export function OrgSyncDrawer({
   return (
     <Drawer
       title={t('settings.enterprise.orgSyncTitle')}
-      size={drawerWidth}
+      overlaySize="standard"
       open={open}
       onClose={onClose}
       destroyOnHidden
@@ -226,6 +226,7 @@ function OrgSyncForm({
       } catch (error) {
         setIssues(apiOrgValidationIssues(error));
         message.error(localizedApiErrorMessage(error, t, t('settings.enterprise.orgSyncFailed')));
+        if (strategy === 'replace') throw error;
       }
     };
     if (strategy === 'replace') {
@@ -278,6 +279,7 @@ function OrgSyncForm({
                   extra={t('settings.enterprise.orgOnlineHint')}
                 >
                   <Select<OnlineSyncProvider>
+                    aria-label={t('settings.enterprise.orgSyncProvider')}
                     value={provider}
                     onChange={(value) => {
                       setProvider(value);
@@ -358,6 +360,7 @@ function OrgSyncForm({
           extra={t('settings.enterprise.orgTargetHint')}
         >
           <TreeSelect<string>
+            aria-label={t('settings.enterprise.orgTargetLabel')}
             value={targetTeamId}
             onChange={(value) => {
               setTargetTeamId(value ?? '');
@@ -376,6 +379,7 @@ function OrgSyncForm({
           extra={t('settings.enterprise.orgStrategyHint')}
         >
           <Select<OrgSyncStrategy>
+            aria-label={t('settings.enterprise.orgStrategyLabel')}
             value={strategy}
             onChange={(value) => {
               setStrategy(value);
@@ -392,7 +396,12 @@ function OrgSyncForm({
         <Button disabled={previewDisabled} onClick={() => void handlePreview()}>
           {t('settings.enterprise.orgPreview')}
         </Button>
-        <Button type="primary" disabled={applyDisabled} onClick={() => void handleApply()}>
+        <Button
+          type="primary"
+          danger={strategy === 'replace'}
+          disabled={applyDisabled}
+          onClick={() => void handleApply()}
+        >
           {t('settings.enterprise.orgApply')}
         </Button>
       </FormActions>

@@ -124,9 +124,7 @@ export class PgGenuiStore implements GenuiStore {
     return (updated.rowCount ?? 0) === 1 ? toSurface(updated.rows[0]!) : null;
   }
 
-  async claimAction(
-    input: SurfaceActionClaim
-  ): Promise<'claimed' | 'conflict' | 'rejected'> {
+  async claimAction(input: SurfaceActionClaim): Promise<'claimed' | 'conflict' | 'rejected'> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -138,7 +136,11 @@ export class PgGenuiStore implements GenuiStore {
         await client.query('ROLLBACK');
         return 'rejected';
       }
-      const prior = await client.query<{ same: boolean; outcome: string; local_execution: boolean }>(
+      const prior = await client.query<{
+        same: boolean;
+        outcome: string;
+        local_execution: boolean;
+      }>(
         `SELECT (tenant_id=$2 AND surface_id=$3 AND action_key=$4 AND draft_params=$5::jsonb) AS same, outcome,
                 keeco_owns_execution(execution_scope) AS local_execution
          FROM surface_action_executions WHERE action_token=$1`,
@@ -152,7 +154,11 @@ export class PgGenuiStore implements GenuiStore {
       );
       if (prior.rows[0]) {
         await client.query('COMMIT');
-        return prior.rows[0].local_execution && prior.rows[0].same && prior.rows[0].outcome === 'pending' ? 'claimed' : 'rejected';
+        return prior.rows[0].local_execution &&
+          prior.rows[0].same &&
+          prior.rows[0].outcome === 'pending'
+          ? 'claimed'
+          : 'rejected';
       }
       // bigint arrives from pg as a STRING — compare numerically or every
       // first action conflicts ("0" !== 0) and no claim ever succeeds.
@@ -277,5 +283,4 @@ export class PgGenuiStore implements GenuiStore {
       ? { outcome: row.outcome, ...(row.input_ref !== null ? { inputRef: row.input_ref } : {}) }
       : null;
   }
-
 }

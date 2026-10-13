@@ -1,0 +1,26 @@
+.keeco-field-actions {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.keeco-field-actions-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+}
+.keeco-field-actions-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.keeco-field-actions-buttons > .ant-btn {
+  flex-shrink: 0;
+  max-width: 100%;
+}

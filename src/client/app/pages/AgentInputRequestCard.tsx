@@ -1,3 +1,6 @@
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useId, useState } from 'react';
 import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
 import type { CollaborationRunInputRequestView } from '@keeco/shared/api';
@@ -117,27 +120,21 @@ export function AgentInputRequestCard({
             const isSelected = selected.has(option);
             return (
               <div className="agent-input-request-option-block" key={option}>
-                <label className={isSelected ? 'is-selected' : undefined}>
-                  <input
-                    type={multiple ? 'checkbox' : 'radio'}
-                    name={multiple ? undefined : optionGroupId}
-                    checked={isSelected}
-                    disabled={pending}
-                    onChange={() => toggleOption(option)}
-                  />
-                  <span
-                    className="agent-input-request-option-control"
-                    data-kind={multiple ? 'checkbox' : 'radio'}
-                    aria-hidden
-                  >
-                    {multiple && isSelected ? <Check size={11} /> : null}
-                  </span>
+                <ChoiceInput
+                  presentation="card"
+                  className={isSelected ? 'is-selected' : undefined}
+                  type={multiple ? 'checkbox' : 'radio'}
+                  name={multiple ? undefined : optionGroupId}
+                  checked={isSelected}
+                  disabled={pending}
+                  onChange={() => toggleOption(option)}
+                >
                   <span>{option}</span>
-                </label>
+                </ChoiceInput>
               </div>
             );
           })}
-          <input
+          <TextInput
             className="agent-input-request-option-note"
             aria-label="补充说明"
             value={lastNote}
@@ -147,7 +144,7 @@ export function AgentInputRequestCard({
           />
         </div>
       ) : (
-        <textarea
+        <MultilineInput
           value={value}
           aria-label={`${request.agentName}收集的信息`}
           maxLength={8192}
@@ -168,16 +165,17 @@ export function AgentInputRequestCard({
       ) : null}
       {!structuredHumanHelp ? (
         <footer>
-          <button
+          <ControlButton
             className="agent-input-request-submit"
-            type="button"
+            color="primary"
+            htmlType="button"
             disabled={pending || !value.trim()}
             onClick={handleSubmit}
           >
             {pending ? <LoaderCircle className="agent-home-spin" size={16} aria-hidden /> : null}
             {pending ? '正在提交…' : showProgress && step! < total! ? '下一步' : '确认继续'}
             <ChevronRight size={14} aria-hidden />
-          </button>
+          </ControlButton>
         </footer>
       ) : null}
     </section>

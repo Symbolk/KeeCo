@@ -56,57 +56,6 @@
   gap: 6px;
 }
 
-.collaboration-automation-suggestion [role='radio'] {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  color: var(--app-text, #334155);
-  text-align: left;
-  cursor: pointer;
-  background: var(--app-surface-soft, #f8fafc);
-  border: 1px solid transparent;
-  border-radius: 10px;
-}
-
-.collaboration-automation-suggestion [role='radio']:hover {
-  border-color: color-mix(in srgb, var(--agent-home-violet, #6d28d9) 40%, #dbe2ea);
-}
-
-.collaboration-automation-suggestion [role='radio'].is-selected {
-  background: color-mix(
-    in srgb,
-    var(--agent-home-violet, #6d28d9) 6%,
-    var(--tlaic-color-bg-container, #ffffff)
-  );
-  border-color: var(--agent-home-violet, #6d28d9);
-}
-
-.collaboration-automation-suggestion [role='radio'] > span {
-  display: grid;
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  place-items: center;
-  color: #ffffff;
-  background: var(--app-surface, #ffffff);
-  border: 1px solid var(--app-border, #dbe2ea);
-  border-radius: 999px;
-}
-
-.collaboration-automation-suggestion [role='radio'].is-selected > span {
-  background: var(--agent-home-violet, #6d28d9);
-  border-color: var(--agent-home-violet, #6d28d9);
-}
-
-.collaboration-automation-suggestion [role='radio'] > b {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-
 .collaboration-automation-suggestion > footer {
   display: flex;
   flex-wrap: wrap;

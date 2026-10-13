@@ -22,7 +22,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { sessionA2uiCatalogId } from '@keeco/contracts/session-a2ui';
-import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore, SessionService, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore, SessionService, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -610,7 +610,7 @@ describePg('GenUI durable admission regression (2026-09-30)', () => {
     expect(results.filter((result) => result === 'claimed')).toHaveLength(1);
     expect(results.filter((result) => result === 'conflict')).toHaveLength(1);
     const winner = claims[results.indexOf('claimed')]!;
-    const restarted = new PgSessionResourceStore(pool);
+    const restarted = new PgGenuiStore(pool);
     expect(await restarted.claimAction(winner)).toBe('claimed');
     expect(
       await restarted.claimAction({ ...winner, draftParams: { text: '不同的动作内容' } })

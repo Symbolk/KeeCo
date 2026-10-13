@@ -1,3 +1,4 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState, type JSX } from 'react';
@@ -166,14 +167,14 @@ export default function SessionAgentDebugConversation({
       {historyOpen ? (
         <aside className="sess-history" aria-label="调试历史">
           <div className="sess-history-tools">
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-text-button"
               disabled={debugHistory.isFetching}
               onClick={() => void debugHistory.refetch()}
             >
               刷新
-            </button>
+            </ControlButton>
           </div>
           <div className="sess-history-scroll">
             <section className="sess-history-group">
@@ -192,8 +193,8 @@ export default function SessionAgentDebugConversation({
                 <ul>
                   {debugHistory.data.sessions.map((entry) => (
                     <li key={entry.sessionId}>
-                      <button
-                        type="button"
+                      <ControlButton
+                        htmlType="button"
                         className="sess-history-entry"
                         aria-current={entry.sessionId === sessionId ? 'page' : undefined}
                         title={entry.title || '未命名调试'}
@@ -208,7 +209,7 @@ export default function SessionAgentDebugConversation({
                         <MessageSquare size={14} aria-hidden />
                         <span>{entry.title || '未命名调试'}</span>
                         <small>{new Date(entry.updatedAt).toLocaleDateString()}</small>
-                      </button>
+                      </ControlButton>
                     </li>
                   ))}
                 </ul>
@@ -220,21 +221,21 @@ export default function SessionAgentDebugConversation({
       <div className="sess-debug-column">
         <header className="sess-header">
           {onClose ? (
-            <button
-              type="button"
+            <ControlButton
+              htmlType="button"
               className="sess-icon-button"
               aria-label="返回配置"
               onClick={onClose}
             >
               <ArrowLeft size={17} />
-            </button>
+            </ControlButton>
           ) : null}
           <div className="sess-header-main">
             <h1>调试</h1>
             <span className="sess-status">当前草稿</span>
           </div>
-          <button
-            type="button"
+          <ControlButton
+            htmlType="button"
             className="sess-icon-button"
             aria-label={historyOpen ? '收起调试历史' : '查看调试历史'}
             aria-pressed={historyOpen}
@@ -242,9 +243,9 @@ export default function SessionAgentDebugConversation({
             onClick={() => setHistoryOpen((current) => !current)}
           >
             <History size={17} />
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
             className="sess-text-button"
             disabled={busy || !sessionId}
             onClick={() => {
@@ -255,7 +256,7 @@ export default function SessionAgentDebugConversation({
             }}
           >
             新建调试
-          </button>
+          </ControlButton>
         </header>
         <div className="sess-conversation" data-start={showStart || undefined}>
           {showStart ? null : (

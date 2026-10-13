@@ -1,10 +1,9 @@
 import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { ClientRequest } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import type { FastifyInstance } from 'fastify';
 import { isServicePath } from './ui.js';
 
@@ -39,6 +38,10 @@ function forwardHeaders(source: IncomingHttpHeaders): Record<string, string> {
  * Production keeps serving the built client bundle from disk instead.
  */
 export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
+  const pending = new Set<ClientRequest>();
+  app.addHook('preClose', async () => {
+    for (const request of pending) request.destroy(new Error('Development UI proxy closing'));
+  });
   app.route({
     method: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     url: '/*',
@@ -48,56 +51,79 @@ export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
           error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id }
         });
       }
-      let body: string | undefined;
+      let body: string | Buffer | undefined;
       if (request.body !== undefined && request.method !== 'GET' && request.method !== 'HEAD') {
         // The content-type parser already consumed the stream: JSON bodies
         // arrive parsed and are re-serialized; unknown types arrive as buffers.
         body = Buffer.isBuffer(request.body)
-          ? request.body.toString('utf8')
+          ? request.body
           : typeof request.body === 'string'
             ? request.body
             : JSON.stringify(request.body);
       }
-      let upstreamResponse: Response;
-      try {
-        upstreamResponse = await fetch(
-          new URL(request.url, upstream),
-          body === undefined
-            ? { method: request.method, headers: forwardHeaders(request.headers) }
-            : { method: request.method, headers: forwardHeaders(request.headers), body }
-        );
-      } catch {
-        return reply.code(502).send({
-          error: {
-            code: 'DEV_UI_UPSTREAM_UNAVAILABLE',
-            message: 'Development UI upstream is not responding',
-            requestId: request.id
-          }
+      // Keep one native stream lifecycle. In particular, a browser can close
+      // before upstream headers arrive; that must cancel the upstream request,
+      // not leave a fetch body adapter producing an unhandled error later.
+      await new Promise<void>((resolve) => {
+        let incoming: IncomingMessage | undefined;
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          request.raw.off('aborted', cancel);
+          reply.raw.off('close', cancel);
+          pending.delete(outgoing);
+          resolve();
+        };
+        const cancel = () => {
+          incoming?.destroy();
+          outgoing.destroy();
+          finish();
+        };
+        const target = new URL(request.url, upstream);
+        const outgoing = (target.protocol === 'https:' ? httpsRequest : httpRequest)(target, {
+          method: request.method,
+          headers: forwardHeaders(request.headers)
         });
-      }
-      reply.hijack();
-      const headers: Record<string, string | string[]> = {};
-      for (const [key, value] of upstreamResponse.headers) {
-        if (DROPPED_HEADERS.has(key) || key === 'content-encoding') continue;
-        headers[key] = value;
-      }
-      const setCookie = upstreamResponse.headers.getSetCookie();
-      if (setCookie.length > 0) headers['set-cookie'] = setCookie;
-      reply.raw.writeHead(upstreamResponse.status, headers);
-      if (upstreamResponse.body === null) {
-        reply.raw.end();
-        return;
-      }
-      const stream = Readable.fromWeb(upstreamResponse.body as NodeWebReadableStream);
-      try {
-        // A Vite restart or a cancelled browser request must close both ends
-        // without emitting an unhandled stream error on the API process.
-        await pipeline(stream, reply.raw);
-      } catch {
-        // Headers may already be sent; pipeline destroys the interrupted
-        // response, so there is no second HTTP response to send here.
-        request.log.debug('Development UI response stream interrupted');
-      }
+        pending.add(outgoing);
+        outgoing.on('error', () => {
+          if (!finished && !reply.raw.destroyed && !reply.raw.headersSent) {
+            reply.code(502).send({
+              error: {
+                code: 'DEV_UI_UPSTREAM_UNAVAILABLE',
+                message: 'Development UI upstream is not responding',
+                requestId: request.id
+              }
+            });
+          }
+          finish();
+        });
+        outgoing.on('response', (response) => {
+          incoming = response;
+          // Retain the listener for late errors, including after cancellation.
+          response.on('error', () => request.log.debug('Development UI upstream interrupted'));
+          if (finished || reply.raw.destroyed) {
+            response.destroy();
+            return;
+          }
+          reply.hijack();
+          const headers: Record<string, string | string[]> = {};
+          for (const [key, value] of Object.entries(response.headers)) {
+            if (value !== undefined && !DROPPED_HEADERS.has(key)) headers[key] = value;
+          }
+          // Native HTTP does not decompress: preserve content-encoding along
+          // with the original bytes, validators, redirects and Set-Cookie.
+          reply.raw.writeHead(response.statusCode ?? 502, headers);
+          void pipeline(response, reply.raw)
+            .catch(() => request.log.debug('Development UI response stream interrupted'))
+            .finally(finish);
+        });
+        request.raw.once('aborted', cancel);
+        reply.raw.once('close', cancel);
+        if (request.raw.aborted || reply.raw.destroyed) cancel();
+        else outgoing.end(body);
+      });
+      return reply;
     }
   });
 }

@@ -148,6 +148,47 @@
 .file-system-explorer.is-compact .file-system-content {
   padding: 10px;
 }
+.file-system-explorer.is-compact {
+  position: relative;
+}
+.file-system-explorer.is-compact .file-system-toolbar {
+  padding: 0;
+  border: 0;
+}
+.file-system-explorer.is-compact .file-system-path {
+  padding: 8px 12px;
+}
+.file-system-explorer.is-compact .file-system-tools {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 8;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--app-surface, #fff);
+  box-shadow: 0 3px 16px #14253a18;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.file-system-explorer.is-compact .file-system-tools > * {
+  pointer-events: none;
+}
+.file-system-explorer.is-compact .file-system-tools:is(:hover, :focus-within),
+.file-system-explorer.is-compact .file-system-tools:has([aria-expanded='true']) {
+  opacity: 1;
+}
+.file-system-explorer.is-compact .file-system-tools:is(:hover, :focus-within) > *,
+.file-system-explorer.is-compact .file-system-tools:has([aria-expanded='true']) > * {
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .file-system-explorer.is-compact .file-system-tools {
+    opacity: 1;
+  }
+  .file-system-explorer.is-compact .file-system-tools > * {
+    pointer-events: auto;
+  }
+}
 @media (max-width: 720px) {
   .file-system-entries[data-layout='list'] :is(time, small:nth-last-child(2)) {
     display: none;

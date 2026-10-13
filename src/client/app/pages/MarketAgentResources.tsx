@@ -1,3 +1,5 @@
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { BookOpen, ChevronRight, Plug } from 'lucide-react';
@@ -117,9 +119,9 @@ function ResourceSection({
           {error && (
             <p className="market-agent-resource-empty" role="alert">
               暂时无法读取{label}目录{' '}
-              <button type="button" onClick={onRetry}>
+              <ControlButton htmlType="button" onClick={onRetry}>
                 重试
-              </button>
+              </ControlButton>
             </p>
           )}
           <ul>
@@ -161,10 +163,10 @@ function ResourceSection({
                     row
                   )}
                   {!resource && !loading && (
-                    <details className="market-agent-resource-reference">
-                      <summary>资源引用</summary>
+                    <Disclosure className="market-agent-resource-reference">
+                      <Disclosure.Summary>资源引用</Disclosure.Summary>
                       <code>{id}</code>
-                    </details>
+                    </Disclosure>
                   )}
                 </li>
               );

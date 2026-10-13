@@ -57,6 +57,7 @@ it('reorders pending instructions, removes pending pages and adds a new page wit
     '结论'
   );
   fireEvent.click(screen.getByRole('button', { name: '移除大纲第 3 页' }));
+  fireEvent.click(await screen.findByRole('button', {name: '确认'}));
   fireEvent.click(screen.getByRole('button', { name: '增加内容页' }));
   fireEvent.change(screen.getByRole('textbox', { name: '大纲第 3 页主题' }), {
     target: { value: '行动' }

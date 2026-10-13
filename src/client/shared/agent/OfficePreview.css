@@ -1,6 +1,18 @@
-@import '@keeco/components/advanced/styles/presets/shared/agent/OfficePreview.css';
 /* Document collaboration surface — embedded in the workspace grid as a pane
  * that pushes content aside, or inline within a message. Never an overlay. */
+.office-retained-document {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.office-retained-document[hidden] {
+  display: none;
+}
+.office-retained-document > .office-preview-surface {
+  flex: 1;
+  min-width: 0;
+}
 .office-preview-dock {
   position: relative;
   display: flex;
@@ -13,31 +25,6 @@
 }
 .office-preview-dock.is-resizing {
   user-select: none;
-}
-.office-preview-resizer {
-  position: absolute;
-  inset: 0 -4px 0 auto;
-  width: 8px;
-  z-index: 8;
-  cursor: col-resize;
-  touch-action: none;
-}
-.office-preview-resizer::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 3px;
-  width: 2px;
-  background: transparent;
-  transition: background 120ms ease;
-}
-.office-preview-resizer:hover::after,
-.office-preview-resizer:focus-visible::after,
-.office-preview-dock.is-resizing .office-preview-resizer::after {
-  background: var(--app-primary, #7c3aed);
-}
-.office-preview-resizer:focus-visible {
-  outline: 1px solid var(--app-primary, #7c3aed);
-  outline-offset: -2px;
 }
 
 /* Proposal decisions belong to the conversation. This compact tray remains
@@ -455,13 +442,6 @@
   display: grid;
   gap: 6px;
   width: 116px;
-  padding: 3px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--app-muted, #7b8492);
-  cursor: pointer;
-  font: inherit;
 }
 .office-slide-thumbnail-image {
   display: grid;
@@ -501,17 +481,6 @@
   align-items: center;
   gap: 5px;
   margin: 4px 12px 0;
-  padding: 3px 8px;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 4px;
-  background: var(--app-surface, #fff);
-  color: var(--app-text, #202530);
-  font: inherit;
-  cursor: pointer;
-}
-.office-slide-reference-action:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 .office-slide-thumbnail[aria-current='page'] .office-slide-thumbnail-number {
   color: var(--app-primary, #7c3aed);
@@ -520,10 +489,6 @@
 /* Arrow-key navigation moves focus and selection together, so the current-page
    ring below is the focus indicator; a second outline would draw a doubled
    frame around the selected thumbnail. */
-.office-slide-thumbnail:focus,
-.office-slide-thumbnail:focus-visible {
-  outline: none;
-}
 .office-slide-thumbnail-number {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -550,8 +515,4 @@
   .office-preview-stage {
     padding: 12px;
   }
-}
-
-.office-preview-resizer[data-edge='left'] {
-  inset: 0 auto 0 -4px;
 }

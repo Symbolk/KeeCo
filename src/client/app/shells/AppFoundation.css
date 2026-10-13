@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/shells/AppFoundation.css';
 
 @theme {
   --color-app-bg: #ffffff;
@@ -209,15 +208,6 @@ body {
   min-width: 0;
   width: fit-content;
   gap: 12px;
-  padding: 4px 8px 4px 4px;
-  color: var(--aurora-heading);
-  text-decoration: none;
-  border-radius: 10px;
-}
-
-.app-brand:hover {
-  color: var(--aurora-heading);
-  background: rgba(7, 87, 217, 0.05);
 }
 
 .app-brand-mark,

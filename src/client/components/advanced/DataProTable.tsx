@@ -2,8 +2,9 @@ import { ProTable } from '@ant-design/pro-components';
 import type { ProTableProps } from '@ant-design/pro-components';
 import { Alert, Button, Grid, Space, Typography } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { TABLE_PAGINATION_LOCALE, tableShowSizeChanger } from './DataTable';
+import { formSubmitter } from './ProControls';
 import './DataProTable.css';
 
 const { Text } = Typography;
@@ -62,8 +63,10 @@ export function DataProTable<
   scroll,
   defaultSize: defaultSizeProp,
   sticky: stickyProp,
+  form,
   ...rest
 }: DataProTableProps<DataType, Params, ValueType>) {
+  const formId = useId();
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
   const isDesktop = Boolean(screens.lg);
@@ -168,6 +171,11 @@ export function DataProTable<
       defaultSize={defaultSizeProp ?? (isNarrow ? 'small' : 'middle')}
       sticky={stickyProp ?? isDesktop}
       search={search}
+      form={{
+        ...form,
+        name: form?.name ?? `keeco-table-${formId}`,
+        submitter: formSubmitter(form?.submitter)
+      }}
       headerTitle={headerTitle}
       options={options}
       columnsState={columnsState}

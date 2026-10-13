@@ -111,7 +111,8 @@
 }
 
 @container form-section (max-width: 720px) {
-  .tm-form-grid {
+  .tm-form-grid,
+  .tm-form-section-cols-3 .tm-form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

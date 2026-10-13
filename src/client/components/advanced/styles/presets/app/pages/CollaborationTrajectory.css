@@ -4,13 +4,4 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border: 1px solid var(--coll-border);
-  border-radius: 999px;
-  color: var(--coll-text);
-  background: transparent;
-  cursor: pointer;
-}
-.collaboration-trajectory__resources button:hover {
-  border-color: var(--coll-accent);
 }

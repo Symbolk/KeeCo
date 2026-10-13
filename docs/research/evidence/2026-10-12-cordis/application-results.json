@@ -1,0 +1,30 @@
+{
+  "node": "v24.18.0",
+  "jsonIndependentOwners": {
+    "aSees": [
+      "a"
+    ],
+    "bSees": [
+      "b"
+    ],
+    "diskContains": [
+      "b"
+    ],
+    "diskBytes": 166
+  },
+  "sqliteIndependentDomains": {
+    "bReadAfterA": 0,
+    "persistedAfterTwoIncrements": 1
+  },
+  "sqliteWriterContention": {
+    "message": "database is locked",
+    "code": "ERR_SQLITE_ERROR",
+    "elapsedMs": 0
+  },
+  "compressionQueue": {
+    "submitted": 1000,
+    "active": 2,
+    "queued": 998,
+    "remainingAfterDrain": 0
+  }
+}

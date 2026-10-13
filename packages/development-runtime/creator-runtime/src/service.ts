@@ -1,3 +1,4 @@
+import type { EvaluationPort, EvaluationModelCall, EvaluationCandidate } from '@keeco/evaluation';
 import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { newEntityId } from '@keeco/ids';
 import { CreatorRegistry, creatorDigest } from './registry.js';
@@ -28,6 +29,15 @@ export interface CreatorServiceOptions {
   now?: () => Date;
   confirmationTtlMs?: number;
   optimization?: CreatorOptimizationPort;
+  evaluation?: {
+    service: EvaluationPort;
+    call(
+      actor: CreatorActor,
+      candidate: NonNullable<CreatorArtifact['candidate']>,
+      signal: AbortSignal,
+      operationId: string
+    ): EvaluationModelCall;
+  };
 }
 
 const actorOf = (job: CreatorJob): CreatorActor => ({
@@ -66,6 +76,7 @@ export function creatorConfirmationDigest(
       draft: entry.draft,
       candidate: entry.candidate,
       evidence: entry.evidence,
+      benchmark: entry.benchmark,
       examples: entry.examples
     }))
   });
@@ -448,6 +459,7 @@ export class CreatorService {
         if (artifact.publication) continue;
         delete artifact.candidate;
         delete artifact.evidence;
+        delete artifact.benchmark;
         delete artifact.testProgress;
       }
       await save(null, { expectedVersion, source });
@@ -482,6 +494,7 @@ export class CreatorService {
         job.state = 'draft';
         for (const artifact of job.artifacts) {
           delete artifact.evidence;
+          delete artifact.benchmark;
           delete artifact.testProgress;
         }
       }
@@ -517,6 +530,7 @@ export class CreatorService {
         if (artifact.publication) continue;
         delete artifact.candidate;
         delete artifact.evidence;
+        delete artifact.benchmark;
         delete artifact.testProgress;
       }
       await this.checkpoint(job, save);
@@ -729,6 +743,7 @@ export class CreatorService {
         invalidated.add(entry.key);
         delete entry.candidate;
         delete entry.evidence;
+        delete entry.benchmark;
         delete entry.testProgress;
       }
     }
@@ -749,6 +764,7 @@ export class CreatorService {
     if (creatorDigest(candidate.draft) !== creatorDigest(artifact.draft))
       throw new CreatorError('creator_draft_changed');
     artifact.candidate = candidate;
+    if (!artifact.content?.['benchmarkPlanId']) delete artifact.benchmark;
     delete artifact.evidence;
     delete artifact.testProgress;
     const startedAt = this.now().toISOString();
@@ -790,9 +806,119 @@ export class CreatorService {
     )
       throw new CreatorError('creator_test_evidence_invalid');
     artifact.evidence = evidence;
+    if (
+      artifact.draft.kind === 'skill' &&
+      typeof artifact.content?.['benchmarkPlanId'] === 'string'
+    ) {
+      const port = this.options.evaluation;
+      if (!port) throw new CreatorError('creator_benchmark_unavailable');
+      const plan = await port.service.plan(artifact.content['benchmarkPlanId']);
+      if (artifact.benchmark?.plan.id !== plan.id) artifact.benchmark = { plan };
+      if (artifact.benchmark?.development?.candidateDigest !== candidate.digest) {
+        artifact.benchmark = { plan };
+      }
+      await this.checkpoint(job, save);
+      if (!automaticRepair) {
+        artifact.benchmark!.noSkill = await this.evaluateBenchmark(
+          job,
+          artifact,
+          'development',
+          save,
+          signal,
+          true
+        );
+        await this.checkpoint(job, save);
+        artifact.benchmark!.development = await this.evaluateBenchmark(
+          job,
+          artifact,
+          'development',
+          save,
+          signal
+        );
+      }
+    }
     await this.checkpoint(job, save, null);
   }
 
+  private benchmarkCandidate(artifact: CreatorArtifact, noSkill = false): EvaluationCandidate {
+    const candidate = artifact.candidate!;
+    if (noSkill) {
+      const model = creatorDigest(candidate.snapshot['model'] ?? {});
+      return {
+        mode: 'no-skill',
+        digest: creatorDigest({ model, mode: 'no-skill' }),
+        snapshotDigest: model,
+        instruction: ''
+      };
+    }
+    return {
+      digest: candidate.digest,
+      snapshotDigest: creatorDigest(candidate.snapshot),
+      instruction: String(candidate.snapshot['instruction'])
+    };
+  }
+  private async evaluateBenchmark(
+    job: CreatorJob,
+    artifact: CreatorArtifact,
+    purpose: 'development' | 'final',
+    save: CreatorCheckpoint,
+    signal?: AbortSignal,
+    noSkill = false
+  ) {
+    const port = this.options.evaluation!;
+    return this.cancellableTest(actorOf(job), job.id, signal, (bounded) =>
+      port.service.evaluate({
+        actor: actorOf(job),
+        onProgress: async (progress) => {
+          artifact.benchmark!.progress = progress;
+          await this.checkpoint(job, save);
+        },
+        parentId: job.id,
+        lineageId: artifact.draft.entityId,
+        plan: artifact.benchmark!.plan,
+        candidate: this.benchmarkCandidate(artifact, noSkill),
+        purpose,
+        signal: bounded,
+        ...(purpose === 'final'
+          ? {
+              finalCandidates: [
+                this.benchmarkCandidate(artifact, true).digest,
+                artifact.candidate!.digest
+              ]
+            }
+          : {}),
+        authorize: async () => {
+          await this.available(job);
+          await this.options.authorize(actorOf(job), 'test');
+        },
+        call: port.call(actorOf(job), artifact.candidate!, bounded, newEntityId())
+      })
+    );
+  }
+  private verifyBenchmark(artifact: CreatorArtifact) {
+    if (!artifact.content?.['benchmarkPlanId']) return;
+    const port = this.options.evaluation;
+    if (
+      !port ||
+      !artifact.benchmark?.development?.passed ||
+      !artifact.benchmark.final?.passed ||
+      !artifact.benchmark.noSkill ||
+      !artifact.benchmark.noSkillFinal
+    )
+      throw new CreatorError('creator_benchmark_not_passed');
+    for (const evidence of [artifact.benchmark.noSkill, artifact.benchmark.noSkillFinal])
+      port.service.verifyEvidence(
+        artifact.benchmark.plan,
+        this.benchmarkCandidate(artifact, true),
+        evidence
+      );
+    for (const evidence of [artifact.benchmark.development, artifact.benchmark.final])
+      port.service.verifyEvidence(
+        artifact.benchmark.plan,
+        this.benchmarkCandidate(artifact),
+        evidence
+      );
+  }
   private async repair(
     job: CreatorJob,
     artifact: CreatorArtifact,
@@ -829,6 +955,18 @@ export class CreatorService {
       status: 'proposing'
     };
     repairs.push(repair);
+    if (artifact.benchmark) {
+      const now = this.now().toISOString();
+      artifact.benchmark.progress = {
+        phase: 'proposing',
+        purpose: 'development',
+        role: 'candidate',
+        total: 0,
+        completed: 0,
+        startedAt: now,
+        updatedAt: now
+      };
+    }
     // Reserve the entire bounded attempt durably before any optimizer/model IO.
     await this.checkpoint(job, save, {
       kind: 'optimize',
@@ -843,7 +981,24 @@ export class CreatorService {
         await port.ensure(artifact.draft.kind, pin);
         const proposal = await port.propose({
           actor: actorOf(job),
-          artifact: structuredClone(artifact),
+          artifact: structuredClone({
+            ...artifact,
+            ...(artifact.benchmark
+              ? {
+                  benchmark: {
+                    plan: {
+                      ...artifact.benchmark.plan,
+                      tasks: artifact.benchmark.plan.tasks.filter(
+                        (t) => t.purpose === 'development'
+                      )
+                    },
+                    ...(artifact.benchmark.development
+                      ? { development: artifact.benchmark.development }
+                      : {})
+                  }
+                }
+              : {})
+          }),
           pin,
           operationId: repair.id,
           signal: bounded
@@ -870,10 +1025,39 @@ export class CreatorService {
         await this.testArtifact(job, artifact, domain, deps, save, bounded, true);
         repair.evidence = structuredClone(artifact.evidence!);
         repair.status =
-          artifact.evidence!.passed && artifact.evidence!.results.every((entry) => entry.passed)
+          artifact.evidence!.passed &&
+          artifact.evidence!.results.every((entry) => entry.passed) &&
+          (!artifact.benchmark || !!artifact.benchmark.development?.passed)
             ? 'passed'
             : 'failed';
       });
+      // Sandbox preparation and benchmark execution use the separately frozen
+      // benchmark budget, after the short proposal + requirements-test lane.
+      if (artifact.benchmark && artifact.candidate && repair.instructionAfter) {
+        artifact.benchmark.noSkill = await this.evaluateBenchmark(
+          job,
+          artifact,
+          'development',
+          save,
+          signal,
+          true
+        );
+        await this.checkpoint(job, save);
+        artifact.benchmark.development = await this.evaluateBenchmark(
+          job,
+          artifact,
+          'development',
+          save,
+          signal
+        );
+        repair.status =
+          artifact.evidence?.passed &&
+          artifact.evidence.results.every((r) => r.passed) &&
+          artifact.benchmark.development.passed
+            ? 'passed'
+            : 'failed';
+        await this.checkpoint(job, save);
+      }
     } catch (error) {
       const phase = repair.status === 'testing' ? '验证修改效果' : '生成修改方案';
       repair.status = 'stopped';
@@ -950,11 +1134,13 @@ export class CreatorService {
           await this.testArtifact(job, artifact, domain, deps, save, signal);
           if (
             !artifact.evidence!.passed ||
+            (artifact.benchmark && !artifact.benchmark.development?.passed) ||
             artifact.evidence!.results.some((result) => !result.passed)
           ) {
             await this.repair(job, artifact, domain, deps, save, signal);
             if (
               !artifact.evidence?.passed ||
+              (artifact.benchmark && !artifact.benchmark.development?.passed) ||
               artifact.evidence.results.some((result) => !result.passed)
             ) {
               job.state = 'test_failed';
@@ -964,6 +1150,27 @@ export class CreatorService {
             }
           }
         }
+        for (const artifact of job.artifacts)
+          if (artifact.benchmark && !artifact.publication) {
+            artifact.benchmark.noSkillFinal = await this.evaluateBenchmark(
+              job,
+              artifact,
+              'final',
+              save,
+              signal,
+              true
+            );
+            await this.checkpoint(job, save);
+            artifact.benchmark.final = await this.evaluateBenchmark(
+              job,
+              artifact,
+              'final',
+              save,
+              signal
+            );
+            await this.checkpoint(job, save);
+            this.verifyBenchmark(artifact);
+          }
         job.state = 'tested';
         delete job.failure;
         await this.checkpoint(job, save);
@@ -1036,6 +1243,7 @@ export class CreatorService {
         .filter((entry) => selected.has(entry.key))
         .map((entry) => entry.key);
       for (const artifact of job.artifacts.filter((entry) => checked.has(entry.key))) {
+        this.verifyBenchmark(artifact);
         if (!artifact.candidate || !artifact.evidence?.passed)
           throw new CreatorError('creator_tests_required');
         await (
@@ -1138,6 +1346,7 @@ export class CreatorService {
       };
       for (const artifact of selected) includeDependencies(artifact);
       for (const artifact of job.artifacts.filter((entry) => validateKeys.has(entry.key))) {
+        this.verifyBenchmark(artifact);
         if (!artifact.candidate || !artifact.evidence?.passed)
           throw new CreatorError('creator_tests_required');
         await (

@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/components/ModelApiName.css';
 /* Copyable model api name chip shared by MaaS model lists and preference panels. */
 .model-api-name {
   display: inline-flex;

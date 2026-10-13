@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/shared/pluginMarket/pluginMarket.css';
 
 .plugin-composer {
   --plugin-line: color-mix(in srgb, var(--ant-color-border) 82%, transparent);

@@ -1,4 +1,5 @@
-import { ProConfigProvider } from '@ant-design/pro-components';
+import { enUS, jaJP, koKR, zhCN, zhTW } from '@keeco/components/basic/locales';
+import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
 import { AuthChallengeProvider } from '@keeco/shared/auth/core';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
@@ -31,18 +32,9 @@ import {
   Empty,
   theme as antdTheme
 } from '@keeco/components/basic';
-import enUS from 'antd/locale/en_US';
-import jaJP from 'antd/locale/ja_JP';
-import koKR from 'antd/locale/ko_KR';
-import zhCN from 'antd/locale/zh_CN';
-import zhTW from 'antd/locale/zh_TW';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router-dom';
-import {
-  createSystemAppearanceTheme,
-  mergeSystemComponents
-} from '../shared/systemAppearance/tokens';
 import { useSystemAppearance } from '../shared/systemAppearance/useSystemAppearance';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
@@ -149,7 +141,6 @@ function useSystemPrefersDark() {
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
   const { style: systemStyle } = useSystemAppearance();
-  const systemTheme = createSystemAppearanceTheme(systemStyle);
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemeSelectionId>(() =>
@@ -235,13 +226,10 @@ export default function AppRoot() {
   }, [resolvedThemeMode, themeCssVars]);
   const shellClassName = `self-theme ${themeClass(resolvedThemeMode)}`;
   const isDarkTheme = resolvedThemeMode === 'dark';
-  const focusShadow = `0 0 0 3px color-mix(in srgb, ${themePalette.primary} ${
-    isDarkTheme ? 18 : 10
-  }%, transparent)`;
 
   return (
     <ConfigProvider
-      button={{ color: 'default', variant: 'text' }}
+      appearance={systemStyle}
       empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}
       theme={{
@@ -266,51 +254,9 @@ export default function AppRoot() {
           colorTextTertiary: themeCssVars['--tlaic-color-text-tertiary'],
           colorBorder: themeCssVars['--tlaic-color-border'],
           colorSplit: themeCssVars['--tlaic-color-split'],
-          controlHeight: 38,
-          controlHeightSM: 32,
-          controlHeightLG: 44,
-          borderRadius: 8,
           fontFamily: resolveAppearanceFontStack(fontId),
-          fontSize: resolveAppearanceFontSizePx(fontSize),
-          ...systemTheme.token
-        },
-        components: mergeSystemComponents(
-          {
-            Button: {
-              defaultBg: themeCssVars['--tlaic-color-bg-container'],
-              defaultBorderColor: themeCssVars['--tlaic-color-border'],
-              defaultHoverBg: themeCssVars['--tlaic-color-bg-fill'],
-              defaultHoverBorderColor: themePalette.primary,
-              defaultHoverColor: themePalette.primary,
-              fontWeight: 600,
-              primaryShadow: 'none',
-              defaultShadow: 'none',
-              dangerShadow: 'none'
-            },
-            Card: {
-              headerBg: themeCssVars['--tlaic-color-bg-container'],
-              headerFontSize: 15
-            },
-            Input: {
-              activeBorderColor: themePalette.primary,
-              activeShadow: focusShadow,
-              hoverBorderColor: themePalette.primary
-            },
-            Select: {
-              activeBorderColor: themePalette.primary,
-              activeOutlineColor: `color-mix(in srgb, ${themePalette.primary} ${isDarkTheme ? 18 : 10}%, transparent)`,
-              hoverBorderColor: themePalette.primary
-            },
-            Table: {
-              borderColor: themeCssVars['--tlaic-color-split'],
-              headerBg: themeCssVars['--tlaic-color-bg-fill'],
-              headerColor: themeCssVars['--tlaic-color-text-heading'],
-              rowHoverBg: themeCssVars['--tlaic-color-bg-fill'],
-              rowSelectedBg: themeCssVars['--tlaic-color-primary-soft']
-            }
-          },
-          systemStyle
-        )
+          fontSize: resolveAppearanceFontSizePx(fontSize)
+        }
       }}
     >
       <ProConfigProvider dark={isDarkTheme}>

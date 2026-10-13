@@ -302,7 +302,7 @@ describe('application desktop', () => {
         expect(options).not.toHaveProperty('modelId');
         expect(options.executionOptions).toEqual({ approvalMode: 'always_ask' });
       } else {
-        expect(options.modelId).toBe('saved-model');
+        expect(options).not.toHaveProperty('modelId');
         expect(options).not.toHaveProperty('agentId');
         if (count === 2)
           expect(options.agents).toEqual([{ agentId: 'agent-a' }, { agentId: 'agent-b' }]);
@@ -612,3 +612,5 @@ it('preserves a Cordis plugin selection when starting a direct session', async (
     expect.objectContaining({ plugins: [selection] })
   );
 });
+
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({ useUserDefaultModel: () => ({ data: {defaultModelId:'auto',effectiveModelId:'default-model',displayName:'Default',available:true}, label: 'Default · 默认', save: { mutate: vi.fn() } }) }));

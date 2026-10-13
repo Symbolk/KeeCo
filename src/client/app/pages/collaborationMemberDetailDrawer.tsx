@@ -1,7 +1,7 @@
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
-import { Dropdown, Empty, Tabs } from '@keeco/components/basic';
+import { Dropdown, Empty, NameAvatar, Tabs } from '@keeco/components/basic';
 import type { MatterView, UserDTO } from '@keeco/shared/api';
-import { NameAvatar, useResponsiveDrawerWidth } from '@keeco/components/basic';
 import { CatalogItem } from '@keeco/components/advanced';
 import {
   Bot,
@@ -73,8 +73,6 @@ export function CollaborationMemberDetailDrawer({
   onRemove: () => void;
   onClose: () => void;
 }) {
-  const drawerWidth = useResponsiveDrawerWidth('44vw');
-
   if (!member) {
     return (
       <Drawer
@@ -82,7 +80,7 @@ export function CollaborationMemberDetailDrawer({
         title={DRAWER_TITLE}
         aria-label="成员详情"
         aria-labelledby={DRAWER_TITLE_ID}
-        size={drawerWidth}
+        overlaySize="standard"
         open={open}
         onClose={onClose}
         destroyOnHidden
@@ -103,7 +101,7 @@ export function CollaborationMemberDetailDrawer({
   return (
     <Drawer
       className="collaboration-member-drawer"
-      size={drawerWidth}
+      overlaySize="standard"
       open={open}
       onClose={onClose}
       destroyOnHidden
@@ -130,9 +128,13 @@ export function CollaborationMemberDetailDrawer({
             }
           }}
         >
-          <button type="button" className="collaboration-member-more" aria-label="更多操作">
+          <ControlButton
+            htmlType="button"
+            className="collaboration-member-more"
+            aria-label="更多操作"
+          >
             <MoreHorizontal size={16} aria-hidden />
-          </button>
+          </ControlButton>
         </Dropdown>
       }
     >
@@ -343,13 +345,13 @@ export function CollaborationMemberDetailDrawer({
                           onOpen={onPreviewReference ? () => onPreviewReference(item) : undefined}
                           actions={
                             onPreviewReference ? (
-                              <button
-                                type="button"
+                              <ControlButton
+                                htmlType="button"
                                 className="collaboration-member-item-open"
                                 onClick={() => onPreviewReference(item)}
                               >
                                 查看
-                              </button>
+                              </ControlButton>
                             ) : undefined
                           }
                         />

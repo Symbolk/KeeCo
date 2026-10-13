@@ -4,11 +4,10 @@ import {
   ConfigProvider,
   Drawer,
   Tree,
-  type TreeDataNode,
-  type ThemeConfig
+  type ThemeConfig,
+  type TreeDataNode
 } from '@keeco/components/basic';
 import { ChevronDown, FileText, Folder, FolderTree } from 'lucide-react';
-import { useResponsiveDrawerWidth } from '../../basic/responsiveOverlay';
 import './ResourceFileBrowser.css';
 
 export interface ResourceFileEntry {
@@ -84,7 +83,7 @@ export function ResourceFileBrowser({
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Key[]>(() => parentKeys(selectedPath));
-  const width = useResponsiveDrawerWidth('36vw');
+
   const tree = useMemo(() => fileTree(files), [files]);
   useEffect(() => {
     setExpanded((keys) => [...new Set([...keys, ...parentKeys(selectedPath)])]);
@@ -148,7 +147,7 @@ export function ResourceFileBrowser({
       <Drawer
         title="文件目录"
         placement="left"
-        size={width}
+        overlaySize="compact"
         open={open}
         onClose={() => setOpen(false)}
         destroyOnHidden

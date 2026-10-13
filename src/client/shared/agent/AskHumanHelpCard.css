@@ -47,15 +47,7 @@
   width: 100%;
   min-height: 40px;
   box-sizing: border-box;
-  padding: 8px 12px;
   text-align: left;
-  color: inherit;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-}
-.ask-human-help-collected-header:hover {
-  background: color-mix(in srgb, var(--app-text, #334155) 4%, var(--app-surface, #fff));
 }
 .ask-human-help-collected-header h3 {
   flex: 1;
@@ -146,54 +138,6 @@
   display: grid;
   gap: 6px;
 }
-.ask-human-help-option {
-  position: relative;
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 32px;
-  padding: 5px 0;
-  color: var(--app-text, #334155);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-}
-.ask-human-help-option.is-selected {
-  color: var(--app-heading, #0f172a);
-  background: transparent;
-}
-.ask-human-help-option-mark {
-  display: grid;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  margin-top: 2px;
-  place-items: center;
-  color: #fff;
-  background: var(--tlaic-color-bg-container, #fff);
-  border: 1.5px solid var(--app-border, #cbd5e1);
-}
-.ask-human-help-option-mark[data-kind='radio'] {
-  border-radius: 50%;
-}
-.ask-human-help-option-mark[data-kind='checkbox'] {
-  border-radius: 4px;
-}
-.ask-human-help-option.is-selected .ask-human-help-option-mark {
-  border-color: var(--app-primary, #7c3aed);
-}
-.ask-human-help-option.is-selected .ask-human-help-option-mark[data-kind='radio']::after {
-  content: '';
-  width: 8px;
-  height: 8px;
-  background: var(--app-primary, #7c3aed);
-  border-radius: 50%;
-}
-.ask-human-help-option.is-selected .ask-human-help-option-mark[data-kind='checkbox'] {
-  background: var(--app-primary, #7c3aed);
-}
 .ask-human-help-option-copy {
   display: grid;
   min-width: 0;
@@ -213,39 +157,12 @@
   width: 100%;
   box-sizing: border-box;
   margin-left: 0;
-  padding: 7px 10px;
-  color: var(--app-heading, #0f172a);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border, #e4e7ec);
-  border-radius: 8px;
-  outline: none;
-}
-.ask-human-help-option-note:focus {
-  border-color: color-mix(in srgb, var(--app-primary, #7c3aed) 55%, var(--app-border, #e4e7ec));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 12%, transparent);
 }
 .ask-human-help-blank {
   width: 100%;
   min-width: 8rem;
   box-sizing: border-box;
   min-height: 38px;
-  padding: 8px 10px;
-  color: var(--app-heading, #0f172a);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.6;
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border, #d7dee8);
-  border-radius: 7px;
-  outline: none;
-}
-.ask-human-help-blank:focus {
-  border-color: var(--app-primary, #7c3aed);
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 12%, transparent);
 }
 .ask-human-help-card > footer {
   display: flex;

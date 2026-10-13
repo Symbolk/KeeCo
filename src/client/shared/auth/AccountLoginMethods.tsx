@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Button, Form, Input, Modal, SaveButton } from '@keeco/components/basic';
+import { apiCommand, apiGet, ApiError } from '../api';
+import { useAuth } from './useCurrentUser';
+
+interface LoginMethods {
+  accountId: string;
+  passwordEnabled: boolean;
+  localDefault: boolean;
+  external: Array<{ id: string; provider: string; clientId: string }>;
+}
+
+export function useAccountLoginMethods() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['account-login-methods', user?.accountId ?? user?.id],
+    queryFn: () => apiGet<LoginMethods>('/api/v1/account/login-methods', { tolerate401: true }),
+    enabled: Boolean(user),
+    retry: false
+  });
+}
+
+export function AccountLoginMethods() {
+  const { user } = useAuth();
+  const methods = useAccountLoginMethods();
+  const [operation, setOperation] = useState<'setup' | string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!methods.data || methods.data.localDefault) return null;
+  const setup = operation === 'setup';
+  const submit = async (values: { password: string }) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiCommand(
+        setup ? '/api/v1/account/password/setup' : '/api/v1/account/login-methods/feishu/unlink',
+        setup
+          ? { newPassword: values.password }
+          : { bindingId: operation, currentPassword: values.password },
+        { tolerate401: true }
+      );
+      await methods.refetch();
+      setOperation(null);
+    } catch (cause) {
+      const code = cause instanceof ApiError ? (cause.body as { code?: string })?.code : undefined;
+      setError(
+        code === 'fresh_authentication_required'
+          ? '请重新使用飞书登录，并在五分钟内设置密码。'
+          : code === 'invalid_password'
+            ? '密码至少需要 8 个字符。'
+            : '操作未完成，请检查密码或重新登录后再试。'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const open = (value: string) => {
+    setError('');
+    setOperation(value);
+  };
+  return (
+    <section className="settings-detail-section" aria-label="登录方式">
+      <h3>登录方式</h3>
+      {!methods.data.passwordEnabled && (
+        <>
+          <p className="settings-detail-help">
+            设置密码后，可使用账号登录名 {user?.email} 和密码登录同一个账号。
+          </p>
+          <Button type="text" onClick={() => open('setup')}>
+            设置登录密码
+          </Button>
+        </>
+      )}
+      {methods.data.external.map((binding) => (
+        <div key={binding.id}>
+          <span>
+            {binding.provider === 'feishu' ? '飞书' : binding.provider} · {binding.clientId}
+          </span>
+          <Button
+            type="text"
+            disabled={!methods.data!.passwordEnabled}
+            onClick={() => open(binding.id)}
+          >
+            解绑
+          </Button>
+        </div>
+      ))}
+      {!methods.data.passwordEnabled && methods.data.external.length > 0 && (
+        <p className="settings-detail-help">先设置密码，再解绑飞书，以保留可用的登录方式。</p>
+      )}
+      <Modal
+        open={operation !== null}
+        overlaySize="compact"
+        destroyOnHidden
+        footer={null}
+        title={setup ? '设置登录密码' : '解绑飞书'}
+        closable={!busy}
+        mask={{ closable: !busy }}
+        onCancel={() => setOperation(null)}
+      >
+        <Form key={operation} layout="vertical" onFinish={submit}>
+          <p>
+            {setup
+              ? '需要最近五分钟内的飞书登录验证。'
+              : '验证账号密码后解绑。其他设备上的登录会失效，账号和数据保留。'}
+          </p>
+          <Form.Item
+            name="password"
+            label={setup ? '新密码' : '账号密码'}
+            rules={[{ required: true }, ...(setup ? [{ min: 8 }] : [])]}
+          >
+            <Input.Password
+              autoComplete={setup ? 'new-password' : 'current-password'}
+              maxLength={256}
+              disabled={busy}
+            />
+          </Form.Item>
+          {setup && (
+            <Form.Item
+              name="confirmation"
+              label="确认密码"
+              dependencies={['password']}
+              rules={[
+                { required: true },
+                ({ getFieldValue }) => ({
+                  validator: (_, value) =>
+                    value === getFieldValue('password')
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('两次密码不一致'))
+                })
+              ]}
+            >
+              <Input.Password autoComplete="new-password" maxLength={256} disabled={busy} />
+            </Form.Item>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <SaveButton htmlType="submit" loading={busy}>
+            {setup ? '保存密码' : '确认解绑'}
+          </SaveButton>
+        </Form>
+      </Modal>
+    </section>
+  );
+}

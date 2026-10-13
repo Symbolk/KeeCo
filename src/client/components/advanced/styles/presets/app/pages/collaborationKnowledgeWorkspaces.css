@@ -1,37 +1,7 @@
 /* Component-owned appearance for the app/pages/collaborationKnowledgeWorkspaces.css host. Page CSS contains layout only. */
-
-.collaboration-member-workspace .agent-home-memory-document {
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-  border-radius: 0;
-}
-
-.collaboration-member-workspace .agent-home-memory-document-head {
-  min-height: 0;
-  padding: 0 0 10px;
-}
-
-.collaboration-member-workspace .agent-home-memory-document-head h2 {
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.collaboration-member-workspace .agent-home-memory-editor-surface,
-.collaboration-experience-active .collaboration-member-workspace .agent-home-memory-editor-surface {
-  min-height: 12rem;
-  background: var(--app-surface);
-  border: 1px solid var(--app-border-soft);
-  border-radius: 10px;
-}
 .cwk-capability-recommendation footer > button {
   width: 100%;
   justify-content: center;
-  border: 1px solid var(--app-border-soft);
-}
-.material-search-row .ant-input-affix-wrapper {
-  flex: 1;
-  min-width: 0;
 }
 .material-search-row > button {
   flex-shrink: 0;
@@ -40,22 +10,10 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border: 0;
-  border-radius: 5px;
-  padding: 6px 10px;
   text-align: left;
-  color: var(--app-muted);
-  background: transparent;
-  cursor: pointer;
-  font-size: 12px;
-}
-.ability-filter-sidebar > button[aria-pressed='true'] {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
 }
 .collaboration-ability-workspace .cwk-capability-recommendation footer button {
   min-height: 28px;
-  padding: 4px;
 }
 @container (max-width: 460px) {
   .ability-filter-sidebar > button {

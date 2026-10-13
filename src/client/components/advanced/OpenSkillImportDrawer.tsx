@@ -4,6 +4,7 @@ import {
   App,
   Button,
   Drawer,
+  FieldActions,
   Input,
   List,
   Radio,
@@ -27,14 +28,13 @@ import {
   usePreviewSkillImport,
   useSearchSkillImports
 } from '../../shared/hooks';
-import { useResponsiveDrawerWidth } from '../basic/responsiveOverlay';
 
 const { Paragraph, Text } = Typography;
 
 export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { message } = App.useApp();
   const { user } = useAuth();
-  const drawerWidth = useResponsiveDrawerWidth('44vw');
+
   const [market, setMarket] = useState<OpenSkillMarket>('skillhub');
   const [query, setQuery] = useState('');
   const [refInput, setRefInput] = useState('');
@@ -172,7 +172,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
       title="导入开源技能"
       open={open}
       onClose={onClose}
-      width={drawerWidth}
+      overlaySize="standard"
       destroyOnHidden
       extra={
         <Button
@@ -191,6 +191,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
           <Text type="secondary">市场</Text>
           <div style={{ marginTop: 8 }}>
             <Radio.Group
+              aria-label="技能来源市场"
               className="tm-option-switch"
               value={market}
               onChange={(event) => {
@@ -215,19 +216,23 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
         </div>
 
         {supportsSearch ? (
-          <Space.Compact style={{ width: '100%' }}>
-            <UnifiedSearchInput
-              allowClear
+          <FieldActions
+            field={
+              <UnifiedSearchInput
+                allowClear
 
-              placeholder="搜索公开技能"
-              value={query}
-              onChange={(value) => setQuery(value)}
-              onPressEnter={() => void runSearch()}
-            />
-            <Button loading={searchMutation.isPending} onClick={() => void runSearch()}>
-              搜索
-            </Button>
-          </Space.Compact>
+                placeholder="搜索公开技能"
+                value={query}
+                onChange={(value) => setQuery(value)}
+                onPressEnter={() => void runSearch()}
+              />
+            }
+            actions={
+              <Button loading={searchMutation.isPending} onClick={() => void runSearch()}>
+                搜索
+              </Button>
+            }
+          />
         ) : (
           <Alert
             type="info"
@@ -237,25 +242,30 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
           />
         )}
 
-        <Space.Compact style={{ width: '100%' }}>
-          <Input
-            allowClear
-            placeholder={
-              supportsSearch
-                ? '或粘贴 owner/slug 或技能 URL'
-                : '粘贴 SKILL.md / GitHub blob 或 raw URL'
-            }
-            value={refInput}
-            onChange={(event) => setRefInput(event.target.value)}
-            onPressEnter={() => void runPreview({ market, ref: refInput.trim() })}
-          />
-          <Button
-            loading={previewMutation.isPending}
-            onClick={() => void runPreview({ market, ref: refInput.trim() })}
-          >
-            预览
-          </Button>
-        </Space.Compact>
+        <FieldActions
+          field={
+            <Input
+              aria-label="技能来源链接或标识"
+              allowClear
+              placeholder={
+                supportsSearch
+                  ? '或粘贴 owner/slug 或技能 URL'
+                  : '粘贴 SKILL.md / GitHub blob 或 raw URL'
+              }
+              value={refInput}
+              onChange={(event) => setRefInput(event.target.value)}
+              onPressEnter={() => void runPreview({ market, ref: refInput.trim() })}
+            />
+          }
+          actions={
+            <Button
+              loading={previewMutation.isPending}
+              onClick={() => void runPreview({ market, ref: refInput.trim() })}
+            >
+              预览
+            </Button>
+          }
+        />
 
         {listings.length > 0 ? (
           <List
@@ -335,6 +345,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
             <div>
               <Text type="secondary">适配后的 SKILL.md</Text>
               <Input.TextArea
+                aria-label="适配后的 SKILL.md"
                 value={preview.draft.instruction}
                 readOnly
                 autoSize={{ minRows: 10, maxRows: 24 }}

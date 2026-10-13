@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+`node scripts/acceptance/org-sync-login-events.mjs`：在独立 TEST 临时 schema、附件和 cookie 中验证当前 Host 的飞书凭据读取、邮箱唯一关联、团队复用、手工成员保留，以及密码登录审计、历史会话回填、筛选分页和权限。飞书响应为协议替身；缺失字段或邮箱歧义必须停止同步。结束清理，结果 `.local/org-sync-login-events-result.json`。
+
 ## 开放基准过程可视化
 
 `node scripts/acceptance/evaluation-visibility.mjs` 在独立 TEST 临时 schema、附件目录和 cookie 中运行创建／优化评价服务，经真实 HTTP 验证进度、失败／停止、证据权限与重启恢复。模型和基准为明确标注的协议替身，不是能力成绩。`--browser` 保留 4327 测试服务并连接工作区 Vite；`SIGUSR1` 释放浏览器观察暂停点，`SIGTERM` 清理。验收范围和真实 Docker 复测限制见 [可视化验收记录](../../docs/reviews/2026-10-13-evaluation-visibility.md)。

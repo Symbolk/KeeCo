@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "checks": [
+    "additive_upgrade_preserves_existing_account",
+    "first_login_personal_account_and_authenticated_app_access",
+    "repeat_login_keeps_account_and_owner",
+    "single_use_state",
+    "concurrent_first_login_with_verified_email",
+    "email_collision_and_missing_email_require_proof",
+    "external_identity_scoped_to_application",
+    "historical_login_and_enterprise_exit_preserve_personal_identity",
+    "personal_storage_deletion_preserves_feishu_binding",
+    "conflict_and_disabled_account_rejected",
+    "atomic_rollback_and_fresh_authorization_retry",
+    "invalid_provider_identity_rejected"
+  ],
+  "schemasRemoved": true,
+  "attachmentsRemoved": true,
+  "release": "independent-execution-e494ba650415",
+  "upstream": "deterministic-isolated-feishu"
+}

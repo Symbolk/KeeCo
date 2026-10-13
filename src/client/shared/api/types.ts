@@ -1459,7 +1459,7 @@ export interface UserDTO {
   updatedAt: string;
 }
 
-export type LoginMethod = 'password' | 'email_otp' | 'feishu' | 'wecom' | 'dingtalk';
+export type LoginMethod = 'password' | 'email_otp' | 'feishu' | 'wecom' | 'dingtalk' | 'unknown';
 export type LoginEventResult = 'success' | 'failure' | 'limited';
 export type LoginDeviceType = 'desktop' | 'mobile' | 'tablet' | 'other';
 
@@ -1475,7 +1475,7 @@ export interface LoginEventDTO {
   browser: string;
   operatingSystem: string;
   deviceType: LoginDeviceType;
-  surface: LoginSurface;
+  surface: LoginSurface | 'unknown';
   failureCount: number;
   remainingAttempts: number;
   requestId: string;

@@ -1,3 +1,4 @@
+import { listLoginEvents, LoginEventQueryError } from './login-events.js';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
@@ -95,15 +96,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/users', async (request, reply) => {
     const actor = await requireOrgActor(request, 'user.create', reply);
     if (!actor) return reply;
-    return reply
-      .code(409)
-      .send({
-        error: {
-          code: 'member_invitation_required',
-          message:
-            '企业成员请通过邀请码或目录同步加入；账号由本人注册或关联，企业不能代建个人账号。'
-        }
-      });
+    return reply.code(409).send({
+      error: {
+        code: 'member_invitation_required',
+        message: '企业成员请通过邀请码或目录同步加入；账号由本人注册或关联，企业不能代建个人账号。'
+      }
+    });
   });
 
   app.post('/api/v1/users/delete', async (request, reply) => {
@@ -360,21 +358,16 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.get('/api/v1/login-events', async (request, reply) => {
-    const actor = await requirePermission(request, 'workspace.access', reply);
+    const actor = await requirePermission(request, 'audit.view', reply);
     if (!actor) return reply;
-    const rows = await pool
-      .query<QueryResultRow>(
-        `SELECT * FROM login_events WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`,
-        [actor.tenantId]
-      )
-      .catch(() => ({ rows: [] as QueryResultRow[] }));
-    return reply.send({
-      data: rows.rows.map((r) => ({
-        id: r['id'],
-        email: r['email'],
-        outcome: r['outcome'],
-        createdAt: new Date(String(r['created_at'])).toISOString()
-      }))
-    });
+    try {
+      return await listLoginEvents(pool, actor.tenantId, request.query as Record<string, unknown>);
+    } catch (error) {
+      if (error instanceof LoginEventQueryError)
+        return reply
+          .code(400)
+          .send({ error: { code: 'invalid_login_event_query', message: error.message } });
+      throw error;
+    }
   });
 }

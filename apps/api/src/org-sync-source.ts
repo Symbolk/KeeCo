@@ -4,20 +4,25 @@ import { OrgSyncError, type OrgSnapshot } from '@keeco/identity';
 
 /** Read-only provider adapters. No configurable URL can receive provider credentials. */
 export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
-  return async (tenantId: string, provider: 'feishu' | 'dingtalk'): Promise<OrgSnapshot> => {
+  return async (
+    tenantId: string,
+    provider: 'feishu' | 'dingtalk',
+    loginHostname?: string
+  ): Promise<OrgSnapshot> => {
     const result = await pool.query<{
       client_id: string;
       client_secret_sealed: string;
       corp_id: string;
+      tenant_name: string;
     }>(
-      'SELECT client_id,client_secret_sealed,corp_id FROM enterprise_auth_settings WHERE tenant_id=$1 AND provider=$2 AND enabled=true',
+      `SELECT e.client_id,e.client_secret_sealed,e.corp_id,t.name AS tenant_name FROM enterprise_auth_settings e JOIN identity_tenants t ON t.id=e.tenant_id WHERE e.tenant_id=$1 AND e.provider=$2 AND e.enabled=true`,
       [tenantId, provider]
     );
     const settings = result.rows[0];
     if (!settings?.corp_id)
       throw new OrgSyncError(
         'org_provider_unavailable',
-        'Enabled organization provider credentials are required',
+        '请先在企业集成中启用并绑定飞书或钉钉企业标识。',
         503
       );
     let credentials = settings;
@@ -25,22 +30,29 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
     // The enterprise binding remains mandatory. Only an entirely absent
     // tenant credential inherits the enabled, operator-managed Feishu app.
     if (provider === 'feishu' && !settings.client_id && !settings.client_secret_sealed) {
+      let hostname = '';
+      try {
+        hostname = new URL(`http://${loginHostname ?? ''}`).hostname.toLowerCase();
+      } catch {
+        /* unavailable */
+      }
       const platform = await pool.query<{
         client_id: string;
         client_secret_sealed: string;
         corp_id: string;
       }>(
-        "SELECT client_id,client_secret_sealed FROM platform_oauth_settings WHERE host_id='local' AND provider='feishu' AND enabled=true"
+        `SELECT o.client_id,o.client_secret_sealed FROM platform_login_hosts h JOIN platform_oauth_settings o ON o.host_id=h.id WHERE h.hostname=$1 AND h.feishu_enabled=true AND o.provider='feishu' AND o.enabled=true`,
+        [hostname]
       );
       if (platform.rows[0]) {
-        credentials = platform.rows[0];
+        credentials = { ...settings, ...platform.rows[0] };
         secretPurpose = 'platform-oauth-secret';
       }
     }
     if (!credentials.client_id || !credentials.client_secret_sealed)
       throw new OrgSyncError(
         'org_provider_unavailable',
-        'Enabled organization provider credentials are required',
+        '当前登录域名未配置可用的飞书应用凭据，请在平台登录 Host 配置中启用并填写 App ID 和 App Secret；企业独立凭据必须完整。',
         503
       );
     const secret = secrets.decrypt(
@@ -98,7 +110,11 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
       const token = auth['tenant_access_token'];
       if (typeof token !== 'string')
         throw new OrgSyncError('org_provider_unavailable', 'Provider token unavailable', 503);
-      snapshot.departments.push({ id: '0', name: settings.corp_id, parentId: null });
+      snapshot.departments.push({
+        id: '0',
+        name: settings.tenant_name || settings.corp_id,
+        parentId: null
+      });
       const departmentAliases = new Map<string, string>([['0', '0']]);
       let page = '';
       do {
@@ -128,6 +144,12 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
             throw new OrgSyncError(
               'invalid_snapshot',
               'Provider department identity or parent missing',
+              503
+            );
+          if (!item.name?.trim())
+            throw new OrgSyncError(
+              'org_directory_fields_missing',
+              '飞书未返回部门名称，请为应用开通获取部门基础信息权限并发布版本。',
               503
             );
           departmentAliases.set(item.open_department_id, item.open_department_id);
@@ -175,6 +197,18 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
           )
             throw new OrgSyncError('invalid_snapshot', 'Provider users missing', 503);
           for (const item of data.items ?? []) {
+            if (!item.name?.trim())
+              throw new OrgSyncError(
+                'org_directory_fields_missing',
+                '飞书未返回用户姓名，请为应用开通获取用户基本信息权限并发布版本。',
+                503
+              );
+            if (!(item.enterprise_email || item.email)?.trim())
+              throw new OrgSyncError(
+                'org_directory_fields_missing',
+                '飞书通讯录有成员缺少邮箱，无法安全关联账号；请检查邮箱字段权限并补全成员邮箱。',
+                503
+              );
             const user = users.get(item.open_id) ?? {
               id: item.open_id,
               email: item.enterprise_email || item.email || '',
@@ -198,7 +232,11 @@ export function orgSnapshotLoader(pool: Pool, secrets: SecretsBox) {
         throw new OrgSyncError('org_provider_unavailable', 'Provider token unavailable', 503);
       const rpc = (path: string, body: unknown) =>
         call(`https://oapi.dingtalk.com${path}?access_token=${encodeURIComponent(token)}`, body);
-      snapshot.departments.push({ id: '1', name: settings.corp_id, parentId: null });
+      snapshot.departments.push({
+        id: '1',
+        name: settings.tenant_name || settings.corp_id,
+        parentId: null
+      });
       for (let index = 0; index < snapshot.departments.length; index++) {
         const department = snapshot.departments[index]!;
         const children = (

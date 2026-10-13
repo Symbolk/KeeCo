@@ -183,6 +183,19 @@ try {
     profile(' ORIGINAL@EXAMPLE.TEST ', 'original-subject'),
     original.accountId
   );
+  const loginAudit = (
+    await pool.query(
+      'SELECT method,outcome,user_id,account_id FROM login_events WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1',
+      [original.userId]
+    )
+  ).rows[0];
+  assert.deepEqual(loginAudit, {
+    method: 'feishu',
+    outcome: 'success',
+    user_id: original.userId,
+    account_id: original.accountId
+  });
+  check('feishu_success_is_persisted_with_authoritative_account');
   assert.deepEqual(await state(), before);
   assert.equal(await count(), beforeCount);
   assert.equal(await bindings(original.accountId), 1);

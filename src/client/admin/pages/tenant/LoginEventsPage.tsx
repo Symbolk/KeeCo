@@ -280,7 +280,7 @@ export default function LoginEventsPage() {
         rowClassName="admin-row-clickable"
         onRow={(event) => ({ onClick: () => setSelectedEvent(event) })}
         locale={{
-          emptyText: '暂无登录记录'
+          emptyText: query.error ? '登录记录加载失败，请重试' : '暂无登录记录'
         }}
       />
 
@@ -342,6 +342,7 @@ function LoginResultTag({ result }: { result: LoginEventResult }) {
 }
 
 const loginMethodLabel: Record<LoginMethod, string> = {
+  unknown: '未记录（历史会话）',
   password: '账号密码',
   email_otp: '邮箱验证码',
   feishu: '飞书',
@@ -368,7 +369,8 @@ const loginSurfaceOptions = [
   { value: 'platform', label: '平台管理台' }
 ];
 
-const surfaceLabel: Record<LoginSurface, string> = {
+const surfaceLabel: Record<LoginEventDTO['surface'], string> = {
+  unknown: '未记录',
   app: '应用',
   admin: '租户管理台',
   platform: '平台管理台'

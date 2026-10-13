@@ -75,8 +75,14 @@ describe('Feishu directory adapter', () => {
     ];
     const fetch = vi.fn(async () => Response.json(responses.shift()));
     vi.stubGlobal('fetch', fetch);
-    const snapshot = await orgSnapshotLoader({ query } as unknown as Pool, box)('tenant', 'feishu');
+    const snapshot = await orgSnapshotLoader({ query } as unknown as Pool, box)(
+      'tenant',
+      'feishu',
+      'LOGIN.EXAMPLE.TEST:443'
+    );
     expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1]?.[1]).toEqual(['login.example.test']);
+    expect(query.mock.calls[1]?.[0]).toContain('h.hostname=$1');
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(snapshot.users).toEqual([
       { id: 'external', email: 'member@example.test', name: 'Member', departmentIds: ['dept'] }

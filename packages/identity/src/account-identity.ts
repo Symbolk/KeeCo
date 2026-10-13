@@ -28,6 +28,7 @@ export class AccountIdentityError extends Error {
       | 'login_locked'
       | 'email_already_registered'
       | 'invalid_password'
+      | 'verified_email_required'
       | 'external_identity_org_mismatch'
       | 'bound_user_inactive'
       | 'external_identity_unbound'
@@ -77,6 +78,14 @@ interface CredentialRow {
   display_name: string;
   password_hash: string;
   version: string;
+}
+interface VerifiedFeishuSubject {
+  clientId: string;
+  openId: string;
+  externalOrg: string;
+  email: string;
+  enterpriseEmail?: string;
+  displayName: string;
 }
 export class AccountIdentityService {
   private closed = false;
@@ -280,12 +289,7 @@ export class AccountIdentityService {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
           `personal-register:${email}`
         ]);
-        const occupied = await client.query(
-          `SELECT 1 FROM identity_account_credentials WHERE email=$1
-          UNION ALL SELECT 1 FROM identity_users u JOIN identity_tenants t ON t.id=u.tenant_id
-          WHERE u.email=$1 AND t.kind='personal' LIMIT 1`,
-          [email]
-        );
+        const occupied = await this.emailOwners(client, [email]);
         if (occupied.rowCount) throw new AccountIdentityError('email_already_registered');
         return this.createAccount(
           client,
@@ -392,16 +396,10 @@ export class AccountIdentityService {
     );
     return { login, tenantId: owner.tenantId };
   }
-  /** Only call with the identity returned by Feishu's authenticated user-info
-   * endpoint. Email is profile data, never proof to link an existing account. */
+  /** Only the server-verified Feishu callback may enable first-binding email
+   * resolution. Existing subject bindings always remain authoritative. */
   authenticateFeishu(
-    subject: {
-      clientId: string;
-      openId: string;
-      externalOrg: string;
-      email: string;
-      displayName: string;
-    },
+    subject: VerifiedFeishuSubject,
     metadata: {
       ip: string | null;
       userAgent: string | null;
@@ -409,7 +407,7 @@ export class AccountIdentityService {
       deviceKey?: string | undefined;
     },
     intent:
-      | { kind: 'login' }
+      | { kind: 'login'; autoLinkEmail?: boolean }
       | { kind: 'register' }
       | { kind: 'bind'; authentication: AccountAuthentication }
       | { kind: 'bind-legacy'; token: string } = { kind: 'login' }
@@ -431,6 +429,12 @@ export class AccountIdentityService {
         ).rows[0];
         let accountId = binding?.account_id;
         let registered = false;
+        let registrationEmail: string | undefined;
+        if (!binding && intent.kind === 'login' && intent.autoLinkEmail) {
+          const resolved = await this.resolveVerifiedFeishuEmail(client, subject);
+          accountId = resolved.accountId;
+          registrationEmail = resolved.registrationEmail;
+        }
         if (intent.kind === 'bind' || intent.kind === 'bind-legacy') {
           const target =
             intent.kind === 'bind'
@@ -498,7 +502,7 @@ export class AccountIdentityService {
         }
         if (binding && binding.external_org_id !== subject.externalOrg)
           throw new AccountIdentityError('external_identity_org_mismatch');
-        if (!binding && intent.kind !== 'bind' && intent.kind !== 'bind-legacy') {
+        if (!accountId && intent.kind !== 'bind' && intent.kind !== 'bind-legacy') {
           // Historical open_id-only rows lack application scope. Require a fresh
           // account proof instead of treating them as a cross-application login.
           const legacy = (
@@ -514,23 +518,18 @@ export class AccountIdentityService {
                 : 'external_identity_unbound'
             );
           }
-          if (intent.kind !== 'register')
+          if (intent.kind !== 'register' && !registrationEmail)
             throw new AccountIdentityError('external_identity_unbound');
           accountId = newEntityId();
-          // Reserved .invalid alias supports Feishu profiles without email and
-          // collisions without taking over or blocking an existing account.
-          const alias = `feishu.${accountId}@accounts.invalid`;
-          let email = normalizeEmail(subject.email);
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) email = alias;
-          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-            `personal-register:${email}`
-          ]);
-          const occupied = await client.query(
-            `SELECT 1 FROM identity_account_credentials WHERE email=$1
-           UNION ALL SELECT 1 FROM identity_users u JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='personal' WHERE u.email=$1 LIMIT 1`,
-            [email]
-          );
-          if (occupied.rowCount) email = alias;
+          const email = registrationEmail ?? this.verifiedFeishuEmails(subject)[0];
+          if (!email) throw new AccountIdentityError('verified_email_required');
+          const verifiedEmails = this.verifiedFeishuEmails(subject);
+          for (const address of [...verifiedEmails].sort())
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+              `personal-register:${address}`
+            ]);
+          if ((await this.emailOwners(client, verifiedEmails)).rowCount)
+            throw new AccountIdentityError('email_already_registered');
           const displayName = subject.displayName.trim().slice(0, 200) || '飞书用户';
           await client.query(
             "INSERT INTO identity_accounts(id,authentication_mode) VALUES ($1,'account')",
@@ -620,6 +619,100 @@ export class AccountIdentityService {
         return { kind: 'account', login, tenantId, registered };
       })
     );
+  }
+  private verifiedFeishuEmails(subject: VerifiedFeishuSubject): string[] {
+    return [...new Set([subject.email, subject.enterpriseEmail ?? ''].map(normalizeEmail))].filter(
+      (email) =>
+        email.length <= 254 &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+        !email.endsWith('.invalid')
+    );
+  }
+  private emailOwners(client: PoolClient, emails: string[]) {
+    // Account credentials and original owners are authoritative; directory members are not.
+    return client.query<{ id: string; status: string }>(
+      `SELECT a.id,a.status FROM identity_accounts a WHERE
+       EXISTS(SELECT 1 FROM identity_account_credentials c WHERE c.account_id=a.id AND lower(btrim(c.email))=ANY($1::text[]))
+       OR EXISTS(SELECT 1 FROM identity_account_memberships m JOIN identity_users u ON u.id=m.user_id
+         WHERE m.account_id=a.id AND m.user_id=a.owner_user_id AND m.status='linked' AND lower(btrim(u.email))=ANY($1::text[]))
+       ORDER BY a.id FOR UPDATE OF a`,
+      [emails]
+    );
+  }
+  private async resolveVerifiedFeishuEmail(
+    client: PoolClient,
+    subject: VerifiedFeishuSubject
+  ): Promise<{ accountId?: string; registrationEmail?: string }> {
+    const emails = this.verifiedFeishuEmails(subject);
+    if (!emails.length) return {};
+    for (const email of [...emails].sort())
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `personal-register:${email}`
+      ]);
+    const candidates = await this.emailOwners(client, emails);
+    if (!candidates.rows.length) return { registrationEmail: emails[0]! };
+    if (candidates.rows.length !== 1) return {};
+    const target = candidates.rows[0]!;
+    if (target.status !== 'active') throw new AccountIdentityError('bound_user_inactive');
+    if (
+      (await client.query('SELECT 1 FROM identity_local_defaults WHERE account_id=$1', [target.id]))
+        .rowCount
+    )
+      throw new AccountIdentityError('local_account_binding_forbidden');
+    // Email cannot replace another Feishu subject or silently cross an existing
+    // application binding. Such changes still require an explicit account proof.
+    if (
+      (
+        await client.query(
+          "SELECT 1 FROM identity_account_external_identities WHERE provider='feishu' AND account_id=$1",
+          [target.id]
+        )
+      ).rowCount
+    )
+      return {};
+    if (
+      (
+        await client.query(
+          `SELECT 1 FROM identity_external_identities e
+       LEFT JOIN identity_account_memberships m ON m.user_id=e.identity_user_id AND m.status='linked'
+       WHERE e.provider='feishu' AND
+       ((e.open_id=$1 AND (m.account_id IS DISTINCT FROM $2 OR (e.external_org_id<>'' AND e.external_org_id<>$3)))
+        OR (m.account_id=$2 AND (e.open_id<>$1 OR (e.external_org_id<>'' AND e.external_org_id<>$3))))`,
+          [subject.openId, target.id, subject.externalOrg]
+        )
+      ).rowCount
+    )
+      return {};
+    if (
+      (
+        await client.query(
+          `SELECT 1 FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id
+       LEFT JOIN identity_tenants t ON t.id=u.tenant_id
+       WHERE a.id=$1 AND (u.status<>'active' OR (u.tenant_id<>'' AND t.status IS DISTINCT FROM 'active'))`,
+          [target.id]
+        )
+      ).rowCount
+    )
+      throw new AccountIdentityError('bound_user_inactive');
+    await client.query(
+      `INSERT INTO identity_account_external_identities(id,account_id,provider,client_id,open_id,external_org_id,email_snapshot,display_name_snapshot)
+       VALUES ($1,$2,'feishu',$3,$4,$5,$6,$7)`,
+      [
+        newEntityId(),
+        target.id,
+        subject.clientId,
+        subject.openId,
+        subject.externalOrg,
+        emails[0],
+        subject.displayName.slice(0, 200)
+      ]
+    );
+    await client.query(
+      `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+       VALUES ('',NULL,'account',$1,'account.feishu.bind','account',$1,$2,now())`,
+      [target.id, JSON.stringify({ method: 'verified_feishu_email', clientId: subject.clientId })]
+    );
+    return { accountId: target.id };
   }
   private async mint(
     client: PoolClient,

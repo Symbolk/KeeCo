@@ -206,6 +206,8 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(
         beforePending
       );
+      expect((await callback(await start())).statusCode).toBe(409);
+      profileEmail = 'new-oauth@example.test';
       const newAccount = await getAccount(await callback(await start()));
       expect(newAccount.owner.id).not.toBe(user.id);
       expect(newAccount.owner.passwordChangeRequired).toBe(false);
@@ -219,7 +221,7 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect(again.owner.id).toBe(newAccount.owner.id);
       // Two independently authorized callbacks converge on one account.
       newOpenId = 'concurrent-new-id';
-      profileEmail = '';
+      profileEmail = 'concurrent@example.test';
       const attempts = await Promise.all([start(), start()]);
       const concurrent = await Promise.all(attempts.map((a) => callback(a)));
       const firstConcurrent = await getAccount(concurrent[0]!);
@@ -227,12 +229,14 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect(firstConcurrent.principal.authentication.accountId).toBe(
         secondConcurrent.principal.authentication.accountId
       );
-      expect(firstConcurrent.owner.email).toMatch(/@accounts.invalid$/);
+      expect(firstConcurrent.owner.email).toBe(profileEmail);
       // Same email in a second verified identity must not merge with the first.
       newOpenId = 'same-email-new-id';
       profileEmail = 'oauth@example.test';
+      expect((await callback(await start())).statusCode).toBe(409);
+      profileEmail = 'another-new@example.test';
       const collision = await getAccount(await callback(await start()));
-      expect(collision.owner.email).toMatch(/@accounts.invalid$/);
+      expect(collision.owner.email).toBe(profileEmail);
       expect(collision.principal.authentication.accountId).not.toBe(
         newAccount.principal.authentication.accountId
       );
@@ -254,6 +258,8 @@ run('Feishu authorization bound to a browser and original subject', () => {
         [hostId]
       );
       clientId = 'test-app-2';
+      expect((await callback(await start())).statusCode).toBe(409);
+      profileEmail = 'other-app@example.test';
       const otherApp = await getAccount(await callback(await start()));
       expect(otherApp.principal.authentication.accountId).not.toBe(
         collision.principal.authentication.accountId
@@ -281,6 +287,7 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect(await countAccounts()).toBe(before);
       // A late database failure must roll back account, owner, session and binding.
       newOpenId = 'retry-after-rollback';
+      profileEmail = 'rollback@example.test';
       await pool.query(`CREATE FUNCTION reject_feishu_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='account.feishu.register' THEN RAISE EXCEPTION 'isolated rollback fault'; END IF; RETURN NEW; END $$;
         CREATE TRIGGER reject_feishu_test BEFORE INSERT ON identity_audit_log FOR EACH ROW EXECUTE FUNCTION reject_feishu_test()`);
       const failed = await callback(await start());

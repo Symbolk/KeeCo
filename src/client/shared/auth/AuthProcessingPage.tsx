@@ -193,17 +193,12 @@ export function FeishuAccountChoice({
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmRegistration, setConfirmRegistration] = useState(false);
-  const complete = async (credentials?: { email: string; password: string }) => {
+  const complete = async (credentials: { email: string; password: string }) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await authApi.feishuComplete(
-        credentials
-          ? { action: 'bind', flowToken, ...credentials }
-          : { action: 'register', flowToken, confirm: true }
-      );
+      const result = await authApi.feishuComplete({ action: 'bind', flowToken, ...credentials });
       await onComplete(result);
     } catch (reason) {
       setError(
@@ -218,45 +213,26 @@ export function FeishuAccountChoice({
       <Result
         status="info"
         title="关联你的 KeeCo 账号"
-        subTitle="飞书身份已验证。已有账号请先验证账号密码，保留原有资料和权限。"
+        subTitle="飞书未返回可自动使用的邮箱，或账号关联存在冲突。请验证已有账号，或完善飞书邮箱后重新登录。"
         extra={
           <Form
             layout="vertical"
             onFinish={(values: { email: string; password: string }) => void complete(values)}
           >
             {error && <Alert type="error" message={error} />}
-            {confirmRegistration ? (
-              <>
-                <p>
-                  注册将创建一个新的个人账号，不会关联已有账号或企业成员。确认你尚无需要关联的账号后继续。
-                </p>
-                <Button type="primary" loading={busy} onClick={() => void complete()}>
-                  确认注册新账号
-                </Button>
-                <Button type="text" disabled={busy} onClick={() => setConfirmRegistration(false)}>
-                  返回关联已有账号
-                </Button>
-              </>
-            ) : (
-              <>
-                <Form.Item
-                  name="email"
-                  label="已有账号邮箱"
-                  rules={[{ required: true, type: 'email' }]}
-                >
-                  <Input autoComplete="username" />
-                </Form.Item>
-                <Form.Item name="password" label="账号密码" rules={[{ required: true }]}>
-                  <Input.Password autoComplete="current-password" />
-                </Form.Item>
-                <Button type="primary" htmlType="submit" loading={busy}>
-                  验证并关联已有账号
-                </Button>
-                <Button type="text" disabled={busy} onClick={() => setConfirmRegistration(true)}>
-                  我没有账号，注册新账号
-                </Button>
-              </>
-            )}
+            <Form.Item
+              name="email"
+              label="已有账号邮箱"
+              rules={[{ required: true, type: 'email' }]}
+            >
+              <Input autoComplete="username" />
+            </Form.Item>
+            <Form.Item name="password" label="账号密码" rules={[{ required: true }]}>
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" loading={busy}>
+              验证并关联已有账号
+            </Button>
             <Button type="text" disabled={busy} onClick={onBack}>
               返回登录
             </Button>

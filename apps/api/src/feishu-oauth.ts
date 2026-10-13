@@ -77,8 +77,8 @@ export async function readFeishuLoginConfig(pool: Pool, request: FastifyRequest)
 }
 
 /** Browser-bound, expiring, single-use authorization state; original external
- * subject binding is authoritative. Unbound subjects require an explicit binding or registration decision;
- * profile email is never used to link an existing identity. */
+ * subject binding is authoritative. Server-verified email can resolve a unique
+ * account's first binding; missing or conflicting matches require a decision. */
 export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuOAuthOptions): void {
   const browserCookie = `${options.cookie.name}_feishu`;
   const cookieFlags = `Path=/; HttpOnly; SameSite=Lax${options.cookie.secure ? '; Secure' : ''}`;
@@ -96,7 +96,9 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     );
   const getConfig = (request: FastifyRequest) => readFeishuLoginConfig(options.pool, request);
   const errors: Record<string, string> = {
-    external_identity_unbound: '请关联已有账号，或明确注册新账号。',
+    external_identity_unbound: '未能通过飞书邮箱自动关联，请验证已有账号。',
+    verified_email_required: '飞书未返回有效邮箱，请先完善飞书邮箱或关联已有账号。',
+    email_already_registered: '该邮箱已有账号，请关联已有账号。',
     external_identity_already_bound: '该飞书身份已关联其他账号，请勿重复绑定。',
     local_account_binding_forbidden: '本地默认账号需要通过数据认领流程连接云账号。',
     invalid_credentials: '账号或密码不正确。',
@@ -331,6 +333,7 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     let openId: string;
     let externalOrg: string;
     let email: string;
+    let enterpriseEmail: string;
     let displayName: string;
     let stage = 'feishu_exchange_failed';
     try {
@@ -366,7 +369,13 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
       if (!userResponse.ok) throw new Error('identity');
       const info = (await userResponse.json()) as {
         code?: number;
-        data?: { open_id?: unknown; tenant_key?: unknown; email?: unknown; name?: unknown };
+        data?: {
+          open_id?: unknown;
+          tenant_key?: unknown;
+          email?: unknown;
+          enterprise_email?: unknown;
+          name?: unknown;
+        };
       };
       if (
         info.code !== 0 ||
@@ -383,14 +392,17 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
         throw new Error('identity');
       externalOrg = typeof info.data.tenant_key === 'string' ? info.data.tenant_key : '';
       email = typeof info.data.email === 'string' ? info.data.email : '';
+      enterpriseEmail =
+        typeof info.data.enterprise_email === 'string' ? info.data.enterprise_email : '';
       displayName = typeof info.data.name === 'string' ? info.data.name : '';
     } catch {
       return failure(request, reply, 502, stage);
     }
     try {
       const result = await options.accounts.authenticateFeishu(
-        { clientId: config.client_id, openId, externalOrg, email, displayName },
-        { ...loginDeviceMetadata(request), rememberMe: body.rememberMe === true }
+        { clientId: config.client_id, openId, externalOrg, email, enterpriseEmail, displayName },
+        { ...loginDeviceMetadata(request), rememberMe: body.rememberMe === true },
+        { kind: 'login', autoLinkEmail: true }
       );
       return await finish(request, reply, result, body.rememberMe === true);
     } catch (error) {
@@ -408,7 +420,14 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
             digest(browser),
             configDigest(config),
             config.host_id,
-            JSON.stringify({ clientId: config.client_id, openId, externalOrg, email, displayName }),
+            JSON.stringify({
+              clientId: config.client_id,
+              openId,
+              externalOrg,
+              email,
+              enterpriseEmail,
+              displayName
+            }),
             body.rememberMe === true
           ]
         );

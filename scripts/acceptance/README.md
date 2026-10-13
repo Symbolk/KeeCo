@@ -6,6 +6,8 @@
 
 ## 统一账号认证主线（P1）
 
+`node scripts/acceptance/feishu-email-link.mjs`：受信飞书回调邮箱自动关联验收。独立 TEST schema、附件和 cookie，飞书响应为明确的协议替身。覆盖旧账号与个人账号、新邮箱自动注册和并发去重、企业邮箱、原密码及角色保留、并发幂等、邮箱歧义、绑定冲突、停用、单次状态、客户端伪造邮箱及审计回滚；不向线上发起测试登录。结束清理，结果 `.local/feishu-email-link-result.json`。
+
 使用 Node 24，先执行 `npm run build:server`。`node scripts/acceptance/identity-mainline.mjs` 在独立 TEST 临时 schema、附件目录和 cookie 中检查 default 自动初始化、真实 HTTP 来源限制及服务重启后的账号/项目连续性。增加 `--browser` 时在 `http://127.0.0.1:4326/` 保持环境供浏览器验证，前端代理当前工作区 5173；SIGINT/SIGTERM 清理。不得修改日常配置或指向共享 schema。
 
 `node scripts/acceptance/feishu-registration.mjs` 使用明确标记的飞书协议替身；未绑定回调后由测试主动选择注册或证明原账号，不把回调即开户作为成功条件。线上迁移和成员修复不属于此入口。完整范围、命令及限制见 [P1 回执](../../docs/reviews/2026-10-13-identity-mainline-p1.md)。

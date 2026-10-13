@@ -108,9 +108,8 @@ try {
       },
       payload: { authCode: code, state: attempt.state, rememberMe: true, ...extra }
     });
-    // The fixture explicitly elects registration or proves its historical login.
-    // The callback itself must never provision an unbound account.
-    if (response.json().bindingRequired)
+    // Exceptional historical identities still require a fresh password proof.
+    if (response.json().bindingRequired && subject.open_id === 'isolated-old-admin')
       response = await app.inject({
         method: 'POST',
         url: '/api/center/v1/auth/feishu/complete',
@@ -168,19 +167,25 @@ try {
   status(await callback(a, subject));
   assert.equal((await callback(a, subject)).json().error.code, 'oauth_state_invalid');
   check('single_use_state');
-  const concurrentSubject = { open_id: 'isolated-concurrent', name: '无邮箱用户' };
+  const concurrentSubject = {
+    open_id: 'isolated-concurrent',
+    name: '新邮箱用户',
+    email: 'concurrent@example.test'
+  };
   const together = await Promise.all([login(concurrentSubject), login(concurrentSubject)]);
   assert.equal(together[0].profile.accountId, together[1].profile.accountId);
-  assert.match(together[0].profile.email, /@accounts.invalid$/);
-  check('concurrent_first_login_without_email');
-  const sameEmail = await login({ ...subject, open_id: 'isolated-same-email' });
-  assert.notEqual(sameEmail.profile.accountId, first.profile.accountId);
-  assert.match(sameEmail.profile.email, /@accounts.invalid$/);
-  check('email_collision_does_not_merge');
+  assert.equal(together[0].profile.email, concurrentSubject.email);
+  check('concurrent_first_login_with_verified_email');
+  const sameEmail = await callback(await start(), { ...subject, open_id: 'isolated-same-email' });
+  assert.equal(sameEmail.json().bindingRequired, true);
+  const noEmail = await callback(await start(), { open_id: 'no-email' });
+  assert.equal(noEmail.json().bindingRequired, true);
+  check('email_collision_and_missing_email_require_proof');
   await pool.query("UPDATE platform_oauth_settings SET client_id='test-app-2' WHERE host_id=$1", [
     hostId
   ]);
-  const otherApp = await login(subject);
+  assert.equal((await callback(await start(), subject)).json().bindingRequired, true);
+  const otherApp = await login({ ...subject, email: 'other-app@example.test' });
   assert.notEqual(otherApp.profile.accountId, first.profile.accountId);
   await pool.query("UPDATE platform_oauth_settings SET client_id='test-app' WHERE host_id=$1", [
     hostId
@@ -251,7 +256,7 @@ try {
   const before = await counts();
   await pool.query(`CREATE FUNCTION fail_registration() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='account.feishu.register' THEN RAISE EXCEPTION 'isolated fault'; END IF; RETURN NEW; END $$;
     CREATE TRIGGER fail_registration BEFORE INSERT ON identity_audit_log FOR EACH ROW EXECUTE FUNCTION fail_registration()`);
-  const failSubject = { ...subject, open_id: 'isolated-rollback' };
+  const failSubject = { ...subject, open_id: 'isolated-rollback', email: 'rollback@example.test' };
   const failed = await callback(await start(), failSubject);
   assert.equal(failed.statusCode, 503);
   assert.equal(failed.json().error.code, 'feishu_registration_failed');

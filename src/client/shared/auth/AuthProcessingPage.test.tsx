@@ -38,7 +38,7 @@ describe('AuthProcessingStatus', () => {
 });
 
 describe('Feishu explicit account choice', () => {
-  it('does not register on display or on the first new-account click', async () => {
+  it('requires account proof when automatic email resolution is unavailable', async () => {
     const complete = vi
       .spyOn(authApi, 'feishuComplete')
       .mockResolvedValue({ accountId: '019f5aa0-1234-7000-8000-123456789abc' });
@@ -47,14 +47,20 @@ describe('Feishu explicit account choice', () => {
       <FeishuAccountChoice flowToken="synthetic-flow" onComplete={onComplete} onBack={() => {}} />
     );
     expect(complete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '我没有账号，注册新账号' }));
-    expect(complete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '确认注册新账号' }));
+    expect(screen.queryByRole('button', { name: /注册/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('已有账号邮箱'), {
+      target: { value: 'person@example.test' }
+    });
+    fireEvent.change(screen.getByLabelText('账号密码'), {
+      target: { value: 'Example-password-123' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '验证并关联已有账号' }));
     await waitFor(() =>
       expect(complete).toHaveBeenCalledWith({
-        action: 'register',
+        action: 'bind',
         flowToken: 'synthetic-flow',
-        confirm: true
+        email: 'person@example.test',
+        password: 'Example-password-123'
       })
     );
     expect(onComplete).toHaveBeenCalledOnce();

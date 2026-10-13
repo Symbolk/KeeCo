@@ -169,7 +169,7 @@ suite('identity authentication mainline: isolated full application', () => {
     expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(1);
   }, 60000);
 
-  it('requires a browser-bound choice, links password and historical logins to their original account, and rejects takeover/replay', async () => {
+  it('requires a browser-bound choice without email, links original accounts, and rejects takeover/replay', async () => {
     const { app, pool, config, masterKey, cookies } = await world();
     await expect(
       migrateLegacyIdentity(pool, {
@@ -208,6 +208,7 @@ suite('identity authentication mainline: isolated full application', () => {
       [hostId, box.encrypt('synthetic-secret', new TextEncoder().encode('platform-oauth-secret'))]
     );
     let openId = 'first-external';
+    let providerEmail = '';
     const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       if (String(url).endsWith('/token')) return Response.json({ access_token: 'synthetic-token' });
       if (String(url).endsWith('/user_info'))
@@ -216,7 +217,7 @@ suite('identity authentication mainline: isolated full application', () => {
           data: {
             open_id: openId,
             tenant_key: 'synthetic-org',
-            email: 'person@example.test',
+            email: providerEmail,
             name: 'External'
           }
         });
@@ -335,14 +336,13 @@ suite('identity authentication mainline: isolated full application', () => {
       ).rows[0].authentication_mode
     ).toBe('legacy');
 
-    openId = 'new-explicit-account';
-    const newFlow = await begin();
-    expect((await complete(newFlow, { action: 'register' })).statusCode).toBe(400);
-    const newAccount = await complete(newFlow, { action: 'register', confirm: true });
+    openId = 'new-email-account';
+    providerEmail = 'new-person@example.test';
+    const newAccount = (await begin()).response;
     expect(newAccount.statusCode, newAccount.body).toBe(200);
     expect(newAccount.json().accountId).not.toBe(accountId);
-    // Same email is merely a profile attribute, not ownership evidence.
     expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(3);
+    providerEmail = '';
     const newCookie = cookies(newAccount);
     const methods = await app.inject({
       url: '/api/v1/account/login-methods',

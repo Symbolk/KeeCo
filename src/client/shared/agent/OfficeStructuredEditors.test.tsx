@@ -10,6 +10,7 @@ import {
   type OfficeModificationAnnotation,
   type OfficeSelection
 } from '../api/office';
+import { uploadAgentAttachment } from '../api/agentAttachments';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { wordFontFamily } from '@keeco/components/advanced/OfficeWordText';
 
@@ -23,7 +24,10 @@ vi.mock('../api/office', async (importOriginal) => {
     downloadOfficeAttachment: vi.fn()
   };
 });
-vi.mock('../api/agentAttachments', () => ({ downloadAgentAttachment: vi.fn() }));
+vi.mock('../api/agentAttachments', () => ({
+  downloadAgentAttachment: vi.fn(),
+  uploadAgentAttachment: vi.fn()
+}));
 let view: OfficeDocument;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -2441,4 +2445,162 @@ it('replaces the format toolbar with per-link removal on a linked paragraph', as
       expect.any(String)
     )
   );
+});
+
+it('renders inline images as sized placeholders in reading and edit modes', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '',
+            editable: false,
+            images: [
+              {
+                name: 'Logo',
+                widthEmu: 19050,
+                heightEmu: 28575,
+                media: 'word/media/image1.png'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="图片.docx" onClose={() => {}} />
+  );
+  await waitFor(() => expect(rendered.container.querySelector('.office-word-image')).toBeTruthy());
+  const reading = rendered.container.querySelector<HTMLElement>('p[data-reading="true"]')!;
+  const placeholder = rendered.container.querySelector<HTMLElement>('.office-word-image')!;
+  // Reading mode: the placeholder sits in the committed paragraph, sized by
+  // the drawing extent (EMU → pt) and named after the docPr entry.
+  expect(reading.contains(placeholder)).toBe(true);
+  expect(placeholder.getAttribute('data-image-name')).toBe('Logo');
+  expect(placeholder.style.width).toBe('1.5pt');
+  expect(placeholder.style.height).toBe('2.25pt');
+  expect(placeholder.getAttribute('title')).toContain('Logo');
+  expect(placeholder.getAttribute('title')).toContain('1.5pt × 2.3pt');
+  // Edit mode shows the same committed extent next to the disabled textbox.
+  await enterWordEditing();
+  const line = rendered.container.querySelector<HTMLElement>('.office-word-list-line')!;
+  const editPlaceholder = line.querySelector<HTMLElement>('.office-word-image')!;
+  expect(editPlaceholder.getAttribute('data-image-name')).toBe('Logo');
+  expect(editPlaceholder.style.width).toBe('1.5pt');
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+});
+
+it('inserts an uploaded image through the toolbar as an immediate transaction', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+      }
+    }
+  };
+  vi.mocked(uploadAgentAttachment).mockResolvedValue({
+    id: 'att-77',
+    name: '示例"图".png',
+    mediaType: 'image/png',
+    sizeBytes: 3,
+    contentDigest: 'd',
+    extractedCharacters: 0,
+    truncated: false,
+    status: 'ready',
+    createdAt: '2026-10-14T00:00:00Z'
+  });
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="图片.docx" onClose={() => {}} />
+  );
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const insert = screen.getByRole('button', { name: '插入图片' });
+  expect((insert as HTMLButtonElement).disabled).toBe(false);
+  const picker = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(picker.getAttribute('accept')).toBe('image/png,image/jpeg');
+  fireEvent.change(picker, {
+    target: {
+      files: [new File([new Uint8Array([1, 2, 3])], '示例"图".png', { type: 'image/png' })]
+    }
+  });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'insertImage',
+            assetId: 'att-77',
+            // Quotes are swapped for the engine's name rules before sending.
+            name: '示例″图″.png',
+            afterBlockId: 'p1'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('refuses non-PNG/JPEG files locally with a notice instead of uploading', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="图片.docx" onClose={() => {}} />
+  );
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const picker = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  fireEvent.change(picker, {
+    target: { files: [new File([new Uint8Array([1])], '图.gif', { type: 'image/gif' })] }
+  });
+  const toolbar = rendered.container.querySelector<HTMLElement>('.office-word-format-actions')!;
+  await within(toolbar).findByText('仅支持 PNG 或 JPEG 图片');
+  expect(vi.mocked(uploadAgentAttachment)).not.toHaveBeenCalled();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('surfaces an upload failure as a notice without leaving the document dirty', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+      }
+    }
+  };
+  vi.mocked(uploadAgentAttachment).mockRejectedValue(new Error('too large'));
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="图片.docx" onClose={() => {}} />
+  );
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const picker = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  fireEvent.change(picker, {
+    target: { files: [new File([new Uint8Array([1])], '图.png', { type: 'image/png' })] }
+  });
+  const toolbar = rendered.container.querySelector<HTMLElement>('.office-word-format-actions')!;
+  await within(toolbar).findByText('图片上传或插入失败，请重试');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+  // The picker is reset so the same file can be retried.
+  expect(picker.value).toBe('');
 });

@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { PNG } from 'pngjs';
+import jpeg from 'jpeg-js';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
 import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
 import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
@@ -1565,5 +1567,253 @@ describe('Word hyperlinks (W-06)', () => {
       { start: 6, count: 5, url: 'https://example.com/docs' }
     ]);
     expect(blockOf(reInspected, 'p10')['editable']).toBe(false);
+  });
+});
+
+describe('Word images (W-06)', () => {
+  const xmlOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('word/document.xml'));
+  const relsOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('word/_rels/document.xml.rels'));
+  const typesOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('[Content_Types].xml'));
+  const blockOf = (result: { metadata: { blocks: Array<Record<string, unknown>> } }, id: string) =>
+    result.metadata.blocks.find((block) => block['blockId'] === id)!;
+  const pngBytes = (width = 2, height = 3): Uint8Array => {
+    const png = new PNG({ width, height });
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const idx = (png.width * y + x) << 2;
+        png.data[idx] = 0x80;
+        png.data[idx + 1] = 0x80;
+        png.data[idx + 2] = 0x80;
+        png.data[idx + 3] = 0xff;
+      }
+    return PNG.sync.write(png);
+  };
+  const jpegBytes = (width = 100, height = 50): Uint8Array =>
+    jpeg.encode({ data: Buffer.alloc(width * height * 4, 128), width, height }, 90).data;
+  // Fixture text column: A4 width 11906 twips minus 2×1800 margins.
+  const maxWidthEmu = (11906 - 3600) * 635;
+
+  test('inserts a default-size PNG in its own paragraph with media, rel and content type', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const png = pngBytes(2, 3);
+    const result = engine.apply(
+      document,
+      [{ type: 'insertImage', assetId: 'logo-1', afterBlockId: 'p10', name: 'Logo' }],
+      undefined,
+      new Map([['logo-1', png]])
+    );
+    // A fresh paragraph lands between p10 and the table; it carries the
+    // picture, no plain text and is never plain-text editable.
+    expect(result.metadata.blocks.map((block) => block['blockId'])).toEqual([
+      'p10',
+      'p12',
+      'p11',
+      't1'
+    ]);
+    const block = blockOf(result, 'p12');
+    expect(block['type']).toBe('paragraph');
+    expect(block['text']).toBe('');
+    expect(block['editable']).toBe(false);
+    expect(block['runs']).toBeUndefined();
+    // Default sizing renders pixels at 96 dpi: 1 px = 9525 EMU.
+    expect(block['images']).toEqual([
+      { name: 'Logo', widthEmu: 2 * 9525, heightEmu: 3 * 9525, media: 'word/media/image1.png' }
+    ]);
+    // The media part holds the authorized bytes verbatim.
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.has('word/media/image1.png')).toBe(true);
+    expect(Buffer.from(archive.part('word/media/image1.png')).equals(Buffer.from(png))).toBe(true);
+    // The rels part gained an image relationship; Content-Types learned png.
+    const rels = relsOf(result.document);
+    expect(rels).toContain('Id="rIdOfficeImage1"');
+    expect(rels).toContain(
+      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"'
+    );
+    expect(rels).toContain('Target="media/image1.png"');
+    expect(typesOf(result.document)).toContain(
+      '<Default Extension="png" ContentType="image/png"/>'
+    );
+    // The drawing declares its namespaces inline; the root learned xmlns:r
+    // exactly once and the blip points at the fresh relationship.
+    const xml = xmlOf(result.document);
+    expect(
+      xml.match(
+        /xmlns:r="http:\/\/schemas\.openxmlformats\.org\/officeDocument\/2006\/relationships"/g
+      )
+    ).toHaveLength(1);
+    expect(xml).toContain(
+      'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
+    );
+    expect(xml).toContain('<wp:extent cx="19050" cy="28575"/>');
+    expect(xml).toContain('<wp:docPr id="1" name="Logo"/>');
+    expect(xml).toContain('<a:blip r:embed="rIdOfficeImage1"/>');
+    // A fresh engine resolves the same view from the saved package — the
+    // image media map is rebuilt from that package's own parsed rels.
+    const reInspected = new DocxFormatEngine().inspect(result.document);
+    expect(blockOf(reInspected, 'p12')['images']).toEqual([
+      { name: 'Logo', widthEmu: 2 * 9525, heightEmu: 3 * 9525, media: 'word/media/image1.png' }
+    ]);
+    expect(blockOf(reInspected, 'p12')['editable']).toBe(false);
+  });
+
+  test('sizes explicit points to the text column, keeps aspect and allocates distinct parts', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const shot = jpegBytes(100, 50);
+    const logo = pngBytes(2, 3);
+    const result = engine.apply(
+      document,
+      [
+        {
+          type: 'insertImage',
+          assetId: 'shot-1',
+          afterBlockId: 'p10',
+          name: 'Shot',
+          widthPt: 600,
+          heightPt: 400
+        },
+        { type: 'insertImage', assetId: 'logo-1', name: 'Logo' }
+      ],
+      undefined,
+      new Map([
+        ['shot-1', shot],
+        ['logo-1', logo]
+      ])
+    );
+    // 600×400pt exceeds the text column: the width caps and the height keeps
+    // its ratio; the 2×3px PNG keeps its default 96 dpi size.
+    const cappedCy = Math.round((400 * 12_700 * maxWidthEmu) / (600 * 12_700));
+    const jpegBlock = blockOf(result, 'p12');
+    expect(jpegBlock['images']).toEqual([
+      { name: 'Shot', widthEmu: maxWidthEmu, heightEmu: cappedCy, media: 'word/media/image1.jpeg' }
+    ]);
+    const pngBlock = blockOf(result, 'p13');
+    // Media serials are extension-scoped, mirroring the pptx nextPart
+    // reference: image1.jpeg and image1.png are distinct parts.
+    expect(pngBlock['images']).toEqual([
+      { name: 'Logo', widthEmu: 2 * 9525, heightEmu: 3 * 9525, media: 'word/media/image1.png' }
+    ]);
+    const xml = xmlOf(result.document);
+    expect(xml).toContain(`<wp:extent cx="${maxWidthEmu}" cy="${cappedCy}"/>`);
+    expect(xml).toContain('<wp:docPr id="1" name="Shot"/>');
+    expect(xml).toContain('<wp:docPr id="2" name="Logo"/>');
+    expect(xml).toContain('r:embed="rIdOfficeImage1"');
+    expect(xml).toContain('r:embed="rIdOfficeImage2"');
+    // Both extensions are declared and each part holds its own bytes.
+    const types = typesOf(result.document);
+    expect(types).toContain('<Default Extension="png" ContentType="image/png"/>');
+    expect(types).toContain('<Default Extension="jpeg" ContentType="image/jpeg"/>');
+    const archive = new OoxmlPackage(result.document);
+    expect(Buffer.from(archive.part('word/media/image1.jpeg')).equals(Buffer.from(shot))).toBe(
+      true
+    );
+    expect(Buffer.from(archive.part('word/media/image1.png')).equals(Buffer.from(logo))).toBe(true);
+  });
+
+  test('refuses missing anchors, unauthorized assets and undecodable bytes', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const command = { type: 'insertImage', assetId: 'logo-1', afterBlockId: 'p999' };
+    expect(() =>
+      engine.apply(document, [command], undefined, new Map([['logo-1', pngBytes()]]))
+    ).toThrow(/p999 is missing/);
+    // Without an assets map at all.
+    expect(() => engine.apply(document, [{ type: 'insertImage', assetId: 'logo-1' }])).toThrow(
+      /not authorized/
+    );
+    // And with an empty map — bytes must come from the authorization.
+    expect(() =>
+      engine.apply(document, [{ type: 'insertImage', assetId: 'logo-1' }], undefined, new Map())
+    ).toThrow(/not authorized/);
+    expect(() =>
+      engine.apply(
+        document,
+        [{ type: 'insertImage', assetId: 'bad-1' }],
+        undefined,
+        new Map([['bad-1', bytes('not an image')]])
+      )
+    ).toThrow(/decodable PNG\/JPEG/);
+  });
+
+  test('rejects malformed insertImage commands', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const invalid: Array<[string, Record<string, unknown>]> = [
+      ['unknown key', { type: 'insertImage', assetId: 'a', extra: 1 }],
+      ['empty asset id', { type: 'insertImage', assetId: '' }],
+      ['oversized asset id', { type: 'insertImage', assetId: 'a'.repeat(201) }],
+      ['control in asset id', { type: 'insertImage', assetId: 'a\u0007b' }],
+      ['bad anchor', { type: 'insertImage', assetId: 'a', afterBlockId: 'x1' }],
+      ['empty name', { type: 'insertImage', assetId: 'a', name: '' }],
+      ['quote in name', { type: 'insertImage', assetId: 'a', name: 'say "hi"' }],
+      ['width alone', { type: 'insertImage', assetId: 'a', widthPt: 100 }],
+      ['height alone', { type: 'insertImage', assetId: 'a', heightPt: 100 }],
+      ['zero width', { type: 'insertImage', assetId: 'a', widthPt: 0, heightPt: 100 }],
+      ['oversized width', { type: 'insertImage', assetId: 'a', widthPt: 2000, heightPt: 100 }],
+      ['non-finite height', { type: 'insertImage', assetId: 'a', widthPt: 100, heightPt: 'big' }]
+    ];
+    for (const [name, command] of invalid)
+      expect(
+        () => engine.apply(document, [command], undefined, new Map([['a', pngBytes()]])),
+        `case: ${name}`
+      ).toThrow(/Word image insertion is invalid/);
+  });
+
+  test('deleting the image paragraph keeps the media part and relationship behind', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const inserted = engine.apply(
+      document,
+      [{ type: 'insertImage', assetId: 'logo-1', afterBlockId: 'p10', name: 'Logo' }],
+      undefined,
+      new Map([['logo-1', pngBytes()]])
+    );
+    const deleted = engine.apply(inserted.document, [{ type: 'deleteParagraph', blockId: 'p12' }]);
+    expect(deleted.metadata.blocks.map((block) => block['blockId'])).toEqual(['p10', 'p11', 't1']);
+    // The removal is a pure document.xml patch: media and rels stay behind,
+    // matching Word's own behavior of dropping unused rels itself.
+    const archive = new OoxmlPackage(deleted.document);
+    expect(archive.has('word/media/image1.png')).toBe(true);
+    expect(relsOf(deleted.document)).toContain('Id="rIdOfficeImage1"');
+    expect(xmlOf(deleted.document)).not.toContain('<w:drawing');
+  });
+
+  test('inserts a link and an image in one transaction over one xmlns:r declaration', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const result = engine.apply(
+      document,
+      [
+        {
+          type: 'insertHyperlink',
+          blockId: 'p10',
+          start: 0,
+          count: 2,
+          url: 'https://example.com/'
+        },
+        { type: 'insertImage', assetId: 'logo-1', afterBlockId: 'p10', name: 'Logo' }
+      ],
+      undefined,
+      new Map([['logo-1', pngBytes()]])
+    );
+    const xml = xmlOf(result.document);
+    expect(
+      xml.match(
+        /xmlns:r="http:\/\/schemas\.openxmlformats\.org\/officeDocument\/2006\/relationships"/g
+      )
+    ).toHaveLength(1);
+    expect(xml).toContain('r:id="rIdOfficeLink1"');
+    expect(xml).toContain('r:embed="rIdOfficeImage1"');
+    const rels = relsOf(result.document);
+    expect(rels).toContain('Id="rIdOfficeLink1"');
+    expect(rels).toContain('Id="rIdOfficeImage1"');
+    expect(blockOf(result, 'p10')['links']).toEqual([
+      { start: 0, count: 2, url: 'https://example.com/' }
+    ]);
+    expect(blockOf(result, 'p12')['images']).toHaveLength(1);
   });
 });

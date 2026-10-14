@@ -11,9 +11,11 @@ import {
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { TextInput } from '@keeco/components/basic/TextFields';
+import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import {
   Bold,
   ChevronDown,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -31,6 +33,7 @@ import {
   type MouseEvent,
   type ReactNode
 } from 'react';
+import { uploadAgentAttachment } from '../api/agentAttachments';
 import type { DocxBlock, OfficeCommand, OfficeSelection, XlsxCellFormat } from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import {
@@ -89,6 +92,32 @@ function linkedSegments(
   }
   if (cursor < scalars.length) segments.push({ text: scalars.slice(cursor).join('') });
   return segments;
+}
+
+/** W-06: image paragraphs render as sized placeholders — the picture bytes
+ * live inside the package and are not fetchable as a client resource, so the
+ * box carries the committed drawing extent (EMU → pt) and the docPr name. */
+function wordImagePlaceholders(block: DocxBlock): ReactNode {
+  const images = block.images ?? [];
+  if (images.length === 0) return null;
+  return (
+    <>
+      {images.map((image, index) => (
+        <span
+          key={`${image.media}:${index}`}
+          className="office-word-image"
+          data-image-name={image.name}
+          title={`图片 ${image.name || index + 1} · ${
+            Math.round((image.widthEmu / 12700) * 10) / 10
+          }pt × ${(Math.round((image.heightEmu / 12700) * 10) / 10).toFixed(1)}pt`}
+          style={{
+            width: `${image.widthEmu / 12700}pt`,
+            height: `${image.heightEmu / 12700}pt`
+          }}
+        />
+      ))}
+    </>
+  );
 }
 
 function ColorTrigger({
@@ -394,6 +423,47 @@ export function OfficeTextEditor({
         }
       ]
     });
+  };
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageNotice, setImageNotice] = useState('');
+  const imageInput = useRef<HTMLInputElement>(null);
+  // W-06: images are committed transactions like links — the file first lands
+  // as an authorized agent attachment, then the engine embeds it by assetId.
+  // Filenames are clamped to what the engine accepts (≤120 scalars, no
+  // quotes or control characters) so a long or odd name cannot fail the save.
+  const insertImage = async (file?: File) => {
+    if (!file || locked || session.dirty) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setImageNotice('仅支持 PNG 或 JPEG 图片');
+      return;
+    }
+    const name =
+      [...file.name]
+        .slice(0, 120)
+        .map((symbol) => (symbol.codePointAt(0)! < 0x20 || symbol === '\u007f' ? ' ' : symbol))
+        .join('')
+        .replaceAll('"', '″')
+        .trim() || '图片';
+    setUploadingImage(true);
+    try {
+      const attachment = await uploadAgentAttachment(file);
+      await session.run('transact', {
+        commands: [
+          {
+            type: 'insertImage',
+            assetId: attachment.id,
+            name,
+            ...(selected ? { afterBlockId: selected } : {})
+          }
+        ]
+      });
+      setImageNotice('');
+    } catch {
+      setImageNotice('图片上传或插入失败，请重试');
+    } finally {
+      setUploadingImage(false);
+      if (imageInput.current) imageInput.current.value = '';
+    }
   };
   const cellDraftText = (blockId: string, committed: string | undefined): string =>
     session.values[`block:${blockId}`] ?? committed ?? '';
@@ -702,6 +772,7 @@ export function OfficeTextEditor({
                 segment.text
               )
             )}
+            {wordImagePlaceholders(block)}
           </p>
         ) : (
           <div className="office-word-list-line">
@@ -714,6 +785,7 @@ export function OfficeTextEditor({
                 {block.list.marker}
               </span>
             ) : null}
+            {wordImagePlaceholders(block)}
             <OfficeWordText
               block={block}
               label={wordBlockLabel(block, blocks)}
@@ -988,6 +1060,31 @@ export function OfficeTextEditor({
             {linkNotice ? (
               <span className="office-word-link-notice" role="status">
                 {linkNotice}
+              </span>
+            ) : null}
+            <FilePicker
+              ref={imageInput}
+              hidden
+              accept="image/png,image/jpeg"
+              aria-label="选择要插入的图片"
+              onChange={(event) => void insertImage(event.target.files?.[0])}
+            />
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="插入图片"
+              title={selected ? '在选中段落之后插入图片' : '在文档末尾插入图片'}
+              disabled={
+                locked || session.dirty || uploadingImage || selectedBlock?.type === 'table'
+              }
+              onClick={() => imageInput.current?.click()}
+              type="text"
+            >
+              <ImagePlus size={14} />
+            </TextButton>
+            {imageNotice ? (
+              <span className="office-word-image-notice" role="status">
+                {imageNotice}
               </span>
             ) : null}
           </div>

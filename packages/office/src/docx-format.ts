@@ -12,12 +12,17 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
+import { validateImage } from './images.js';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const DRAWING_WORDPROCESSING =
+  'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const DRAWING_MAIN = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const DRAWING_PICTURE = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const STYLES_REL = `${WORD_REL}/styles`;
 
@@ -301,7 +306,8 @@ function paragraphView(
   paragraph: XmlElement,
   id: string,
   type: 'paragraph' | 'cell',
-  linkUrls?: Map<XmlElement, string>
+  linkUrls?: Map<XmlElement, string>,
+  imageMedia?: Map<string, string>
 ): Record<string, unknown> {
   const text = wordText(paragraph);
   const props = child(paragraph, 'pPr');
@@ -326,6 +332,7 @@ function paragraphView(
     count: range.count,
     url: linkUrls ? (linkUrls.get(range.hyperlink) ?? '') : ''
   }));
+  const images = inlineImagesOf(paragraph, imageMedia);
   return {
     blockId: id,
     type,
@@ -347,8 +354,57 @@ function paragraphView(
         }
       : {}),
     ...(links.length > 0 ? { links } : {}),
+    ...(images.length > 0 ? { images } : {}),
     ...(editable ? { runs } : {})
   };
+}
+
+/** Maps relationship ids of Type=image to their media part targets. */
+function imageMediaMap(archive: OoxmlPackage): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!archive.has('word/_rels/document.xml.rels')) return map;
+  const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships') return map;
+  for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
+    const id = attr(relation, 'Id');
+    if (id && attr(relation, 'Type') === IMAGE_REL_TYPE) {
+      const target = attr(relation, 'Target') ?? '';
+      map.set(id, posix.normalize(`word/${target}`));
+    }
+  }
+  return map;
+}
+
+/** Inline pictures carried by a paragraph: extent (EMU), the docPr name and
+ * the media part behind r:embed. Such paragraphs are never plain-text
+ * editable (the drawing run fails simpleWordRun), so this is reading data. */
+function inlineImagesOf(
+  paragraph: XmlElement,
+  imageMedia?: Map<string, string>
+): Array<{ name: string; widthEmu: number; heightEmu: number; media: string }> {
+  const images: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }> = [];
+  walkElements(paragraph, (node) => {
+    if (node.ns !== DRAWING_WORDPROCESSING || node.localName !== 'inline') return;
+    const extent = directChildren(node, DRAWING_WORDPROCESSING, 'extent')[0];
+    const docPr = directChildren(node, DRAWING_WORDPROCESSING, 'docPr')[0];
+    if (!extent || !docPr) return;
+    const width = Number(attr(extent, 'cx'));
+    const height = Number(attr(extent, 'cy'));
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return;
+    let media = '';
+    walkElements(node, (inner) => {
+      if (media || inner.ns !== DRAWING_MAIN || inner.localName !== 'blip') return;
+      const embed = attr(inner, 'embed', WORD_REL);
+      if (embed && imageMedia) media = imageMedia.get(embed) ?? '';
+    });
+    images.push({
+      name: attr(docPr, 'name') ?? '',
+      widthEmu: width,
+      heightEmu: height,
+      media
+    });
+  });
+  return images;
 }
 
 /** Word numbers list paragraphs through numbering.xml: paragraphs sharing a
@@ -872,6 +928,129 @@ function hyperlinkUrlMap(archive: OoxmlPackage, root: XmlElement): Map<XmlElemen
   return map;
 }
 
+const IMAGE_REL_TYPE = `${WORD_REL}/image`;
+const IMAGE_CONTENT_TYPES: Record<'png' | 'jpeg', string> = {
+  png: 'image/png',
+  jpeg: 'image/jpeg'
+};
+
+export interface WordImagePart {
+  relId: string;
+  media: string;
+  format: 'png' | 'jpeg';
+  bytes: Uint8Array;
+  widthPx: number;
+  heightPx: number;
+}
+
+/** Resolves one media part per insertImage command: bytes come only from the
+ * invocation-authorized assets map (the service already re-validated them in
+ * the compute worker; the decode here is what sizes the drawing), each image
+ * gets a fresh word/media/imageN part, a fresh rIdOfficeImageN relationship
+ * and — when missing — a Content-Types Default for its extension. */
+function ensureImageParts(
+  content: Uint8Array,
+  commands: InsertImageCommand[],
+  assets: Map<string, Uint8Array> | undefined
+): { content: Uint8Array; entries: WordImagePart[] } {
+  if (commands.length === 0) return { content, entries: [] };
+  const encoder = new TextEncoder();
+  const archive = new OoxmlPackage(content);
+  const entries: WordImagePart[] = [];
+  const replacements: Record<string, Uint8Array> = {};
+  let relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encoder.encode(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
+      );
+  const relations = parseXml(relationsPart);
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+  const usedIds = new Set(
+    directChildren(relations, PACKAGE_REL, 'Relationship')
+      .map((relation) => attr(relation, 'Id'))
+      .filter((id): id is string => typeof id === 'string')
+  );
+  const existing = new Set(archive.names());
+  const extensions = new Set(
+    archive
+      .names()
+      .map((name) => name.split('.').pop()?.toLowerCase() ?? '')
+      .filter((extension) => extension === 'png' || extension === 'jpeg' || extension === 'jpg')
+  );
+  let relationsAppend = '';
+  for (const command of commands) {
+    const bytes = assets?.get(command.assetId);
+    if (!bytes)
+      throw new OfficeError(
+        'permissionDenied',
+        'Word image asset is not authorized for this invocation.'
+      );
+    let verdict: { format: 'png' | 'jpeg'; width: number; height: number };
+    try {
+      verdict = validateImage(bytes);
+    } catch (error) {
+      throw new OfficeError(
+        'unsupportedFeature',
+        `Word image asset is not a decodable PNG/JPEG: ${(error as Error).message}`
+      );
+    }
+    let serial = 1;
+    let media = `word/media/image${serial}.${verdict.format}`;
+    while (existing.has(media)) {
+      serial += 1;
+      media = `word/media/image${serial}.${verdict.format}`;
+    }
+    existing.add(media);
+    let idSerial = 1;
+    let relId = `rIdOfficeImage${idSerial}`;
+    while (usedIds.has(relId)) {
+      idSerial += 1;
+      relId = `rIdOfficeImage${idSerial}`;
+    }
+    usedIds.add(relId);
+    extensions.add(verdict.format);
+    replacements[media] = bytes;
+    relationsAppend += `<${xmlName(relations.prefix, 'Relationship')} Id="${relId}" Type="${IMAGE_REL_TYPE}" Target="${posix.relative('word', media)}"/>`;
+    entries.push({
+      relId,
+      media,
+      format: verdict.format,
+      bytes,
+      widthPx: verdict.width,
+      heightPx: verdict.height
+    });
+  }
+  if (relationsAppend) relationsPart = appendXmlChild(relationsPart, relations, relationsAppend);
+  let typesPart = archive.has('[Content_Types].xml')
+    ? archive.part('[Content_Types].xml')
+    : encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '</Types>'
+      );
+  const types = parseXml(typesPart);
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  let typesAppend = '';
+  for (const format of ['png', 'jpeg'] as const) {
+    if (!extensions.has(format)) continue;
+    if (
+      directChildren(types, CONTENT_TYPES, 'Default').some(
+        (entry) => (attr(entry, 'Extension') ?? '').toLowerCase() === format
+      )
+    )
+      continue;
+    typesAppend += `<${xmlName(types.prefix, 'Default')} Extension="${format}" ContentType="${IMAGE_CONTENT_TYPES[format]}"/>`;
+  }
+  if (typesAppend) typesPart = appendXmlChild(typesPart, types, typesAppend);
+  replacements['[Content_Types].xml'] = typesPart;
+  replacements['word/_rels/document.xml.rels'] = relationsPart;
+  return { content: archive.replaceParts(replacements), entries };
+}
+
 /** Sets or clears the numPr reference that makes a paragraph a list member.
  * numPr is a container element, so it is replaced or removed as a whole. */
 function applyParagraphList(
@@ -1058,6 +1237,15 @@ type HyperlinkCommand =
     }
   | { type: 'removeHyperlink'; blockId: string; start: number };
 
+interface InsertImageCommand {
+  type: 'insertImage';
+  assetId: string;
+  afterBlockId?: string;
+  name?: string;
+  widthPt?: number;
+  heightPt?: number;
+}
+
 interface ParagraphListCommand {
   type: 'setParagraphList';
   blockId: string;
@@ -1115,6 +1303,7 @@ type WordCommand =
   | TableSizingCommand
   | TableMergeCommand
   | HyperlinkCommand
+  | InsertImageCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand
@@ -1351,6 +1540,42 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word hyperlink command is invalid.');
       parsed.push(command as unknown as HyperlinkCommand);
+      continue;
+    }
+    if (command['type'] === 'insertImage') {
+      const assetId = command['assetId'];
+      const widthPt = command['widthPt'];
+      const heightPt = command['heightPt'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'assetId', 'afterBlockId', 'name', 'widthPt', 'heightPt'].includes(key)
+        ) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        typeof assetId !== 'string' ||
+        assetId === '' ||
+        [...assetId].length > 200 ||
+        [...assetId].some((symbol) => symbol.codePointAt(0)! < 0x20 || symbol === '\u007f') ||
+        (command['name'] !== undefined &&
+          (typeof command['name'] !== 'string' ||
+            [...command['name']].length > 120 ||
+            command['name'] === '' ||
+            [...command['name']].some(
+              (symbol) => symbol.codePointAt(0)! < 0x20 || symbol === '\u007f'
+            ) ||
+            command['name'].includes('"'))) ||
+        (widthPt === undefined) !== (heightPt === undefined) ||
+        (widthPt !== undefined &&
+          (!Number.isFinite(widthPt) ||
+            (widthPt as number) <= 0 ||
+            (widthPt as number) > 1584 ||
+            !Number.isFinite(heightPt as number) ||
+            (heightPt as number) <= 0 ||
+            (heightPt as number) > 1584))
+      )
+        throw new OfficeError('operationInvalid', 'Word image insertion is invalid.');
+      parsed.push(command as unknown as InsertImageCommand);
       continue;
     }
     if (command['type'] === 'setParagraphList') {
@@ -2884,6 +3109,89 @@ function applyRemoveHyperlink(
   ]);
 }
 
+/** Content width in EMU from the body sectPr (page minus margins); falls back
+ * to A4 defaults when the section is absent. Images never overflow the text
+ * column: a wider image scales down with its aspect ratio kept. */
+function contentWidthEmu(body: XmlElement): number {
+  const section = child(body, 'sectPr');
+  const size = section ? child(section, 'pgSz') : undefined;
+  const margin = section ? child(section, 'pgMar') : undefined;
+  const widthTwips = size ? Number(attribute(size, 'w')) : 11906;
+  const left = margin ? Number(attribute(margin, 'left')) : 1800;
+  const right = margin ? Number(attribute(margin, 'right')) : 1800;
+  if (!Number.isFinite(widthTwips) || widthTwips <= 0) return 8306 * 635;
+  const safeSides = [left, right].every((side) => Number.isFinite(side) && side >= 0)
+    ? left + right
+    : 3600;
+  return Math.max(1_270_000, Math.round((widthTwips - safeSides) * 635));
+}
+
+/** One inline picture in its own fresh paragraph, mirroring insertParagraph
+ * anchoring (afterBlockId, or append at the body end). The wp/a/pic
+ * namespaces are declared on wp:inline itself so imported roots without them
+ * stay untouched; the embed prefix is the root r prefix resolved by the
+ * caller, so the drawing never declares the relationships namespace itself. */
+function applyInsertImage(
+  documentPart: Uint8Array,
+  command: InsertImageCommand,
+  part: WordImagePart,
+  rPrefix: string
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  // Defaults render at 96 dpi (1 px = 9525 EMU); explicit points win. Both
+  // keep the aspect ratio when the content width forces a scale-down.
+  let cx =
+    command.widthPt !== undefined && command.heightPt !== undefined
+      ? Math.round(command.widthPt * 12_700)
+      : part.widthPx * 9525;
+  let cy =
+    command.heightPt !== undefined && command.widthPt !== undefined
+      ? Math.round(command.heightPt * 12_700)
+      : part.heightPx * 9525;
+  const maxWidth = contentWidthEmu(body);
+  if (cx > maxWidth) {
+    cy = Math.max(1, Math.round((cy * maxWidth) / cx));
+    cx = maxWidth;
+  }
+  cx = Math.max(1, cx);
+  cy = Math.max(1, cy);
+  let docPrId = 1;
+  walkElements(root, (node) => {
+    if (node.ns === DRAWING_WORDPROCESSING && node.localName === 'docPr') {
+      const value = Number(attr(node, 'id'));
+      if (Number.isInteger(value)) docPrId = Math.max(docPrId, value + 1);
+    }
+  });
+  const name = (command.name ?? `Picture ${docPrId}`).slice(0, 120).replaceAll('\t', ' ');
+  const nameValue = escapeXmlText(name).replaceAll('"', '&quot;');
+  const allocate = paragraphIdAllocator(ids);
+  const paragraphTag = xmlName(body.prefix, 'p');
+  const runTag = xmlName(body.prefix, 'r');
+  const drawingTag = xmlName(body.prefix, 'drawing');
+  const markup =
+    `<${paragraphTag} w14:paraId="${allocate().toString(16).padStart(8, '0').toUpperCase()}">` +
+    `<${runTag}><${drawingTag}>` +
+    `<wp:inline xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" xmlns:pic="${DRAWING_PICTURE}" distT="0" distB="0" distL="0" distR="0">` +
+    `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
+    `<wp:docPr id="${docPrId}" name="${nameValue}"/>` +
+    `<a:graphic><a:graphicData uri="${DRAWING_PICTURE}">` +
+    `<pic:pic><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${nameValue}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip ${rPrefix}:embed="${part.relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `</pic:pic></a:graphicData></a:graphic></wp:inline>` +
+    `</${drawingTag}></${runTag}></${paragraphTag}>`;
+  return insertAt(documentPart, body, anchor, markup);
+}
+
 function applyParagraphFormatting(
   documentPart: Uint8Array,
   command: ParagraphStyleCommand
@@ -3240,6 +3548,7 @@ export class DocxFormatEngine {
         'splitTableCell',
         'insertHyperlink',
         'removeHyperlink',
+        'insertImage',
         'setPageLayout',
         'setParagraphStyle',
         'setParagraphList',
@@ -3402,7 +3711,12 @@ export class DocxFormatEngine {
     };
   }
 
-  apply(content: Uint8Array, rawCommands: unknown): DocxResult {
+  apply(
+    content: Uint8Array,
+    rawCommands: unknown,
+    _host?: unknown,
+    assets?: Map<string, Uint8Array>
+  ): DocxResult {
     const commands = textCommands(rawCommands);
     const hyperlinks = ensureHyperlinkRels(
       content,
@@ -3413,7 +3727,12 @@ export class DocxFormatEngine {
         )
         .map((command) => command.url)
     );
-    const numbering = ensureDocxNumbering(hyperlinks.content, {
+    const images = ensureImageParts(
+      hyperlinks.content,
+      commands.filter((command): command is InsertImageCommand => command.type === 'insertImage'),
+      assets
+    );
+    const numbering = ensureDocxNumbering(images.content, {
       bullet: commands.some(
         (command) => command.type === 'setParagraphList' && command.list === 'bullet'
       ),
@@ -3424,12 +3743,13 @@ export class DocxFormatEngine {
     const archive = new OoxmlPackage(numbering.content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
     let rPrefix = 'r';
-    if (hyperlinks.ids.length > 0) {
+    if (hyperlinks.ids.length > 0 || images.entries.length > 0) {
       const namespaced = relationshipPrefix(documentPart, parseXml(documentPart));
       documentPart = namespaced.part;
       rPrefix = namespaced.prefix;
     }
     let linkIndex = 0;
+    let imageIndex = 0;
     for (const command of commands) {
       if (command.type === 'replaceAllText') {
         documentPart = bulkReplace(documentPart, command);
@@ -3495,6 +3815,16 @@ export class DocxFormatEngine {
       }
       if (command.type === 'removeHyperlink') {
         documentPart = applyRemoveHyperlink(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertImage') {
+        documentPart = applyInsertImage(
+          documentPart,
+          command,
+          images.entries[imageIndex]!,
+          rPrefix
+        );
+        imageIndex += 1;
         continue;
       }
       const root = parseXml(documentPart);
@@ -3564,6 +3894,7 @@ export class DocxFormatEngine {
     if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
     const ids = paragraphIDs(root, body, documentPart);
     const linkUrls = hyperlinkUrlMap(archive, root);
+    const imageMedia = imageMediaMap(archive);
     const blocks: Array<Record<string, unknown>> = [];
     let tables = 0;
     let paragraphs = 0;
@@ -3571,7 +3902,7 @@ export class DocxFormatEngine {
     for (const node of body.children) {
       if (node.kind !== 'element' || node.ns !== WORD) continue;
       if (node.localName === 'p') {
-        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph', linkUrls));
+        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph', linkUrls, imageMedia));
         paragraphs += 1;
         characters += [...wordText(node)].length;
       } else if (node.localName === 'tbl') {
@@ -3624,7 +3955,7 @@ export class DocxFormatEngine {
             const rowSpan = mergeState === 'restart' ? rowSpanFrom(rowIndex, gridColumn) : 1;
             for (const paragraph of paragraphsUnder(cell)) {
               blocks.push({
-                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell', linkUrls),
+                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell', linkUrls, imageMedia),
                 table: `t${tables}`,
                 row: rowIndex,
                 column: gridColumn,

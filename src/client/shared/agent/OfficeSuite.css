@@ -239,6 +239,15 @@
 p .office-word-list-marker {
   margin-inline-end: 0.25em;
 }
+.office-word-image {
+  display: inline-block;
+  box-sizing: border-box;
+  border: 1px dashed var(--app-border-soft, #c6cdd8);
+  background: var(--app-bg-subtle, #f3f5f8);
+  border-radius: 2px;
+  vertical-align: middle;
+  max-width: 100%;
+}
 .office-word-navigation {
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
 }

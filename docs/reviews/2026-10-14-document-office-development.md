@@ -239,6 +239,17 @@
 
 边界：W-06 整项未验收——图片按附件授权导入（media part+rels+drawing 标记与 validateImage 尺寸）未做；链接与图片在保存/复制/导出后资源有效性的核对未做（FLOW-AT-09/10）；live 浏览器轮与真实 Word 打开核对未做（沿 batch13 裁决等待）；W-07 查找替换整项、W-04 多级列表 ilvl>0、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
 
+## 第二十批：Word 图片（W-06 第二片）
+
+- 后端（packages/office/src/docx-format.ts）：新增 InsertImageCommand{assetId,afterBlockId?,name?,widthPt?,heightPt?}。校验：assetId 1..200 标量禁控制字符、name ≤120 非空禁引号/控制字符、widthPt/heightPt 必须成对且 0<x≤1584（22 英寸上限）。ensureImageParts：字节只能来自本次调用的授权 assets Map（服务端 collectAssetIds→commandAssets→worker assets 管线既有，零服务改动复用），validateImage 全量解码取格式与像素尺寸；惰性分配 word/media/imageN.ext（序号按扩展名作用域，沿 pptx nextPart 参考）与 rIdOfficeImageN 关系；rels 单次拼接插入（防逐条插入的解析偏移陈旧）；Content_Types 按需补 png/jpeg Default；replaceParts 写 media+rels+types。
+- applyInsertImage：图片自成新段（afterBlockId 锚定或落 body 末 sectPr 前）；默认 96dpi（px×9525 EMU）或显式 pt（×12700），超栏宽 cx 封顶（contentWidthEmu 由 sectPr pgSz−pgMar 求，下限 1,270,000）cy 等比缩放；docPr id 取现存最大+1；w14:paraId 走分配器；wp:inline 自声明 wp/a/pic 命名空间（导入根未声明也不动根），r:embed 用根解析前缀——drawing 不自带 xmlns:r（首版内联声明是死标记，已移除）。inspect：imageMediaMap（rels Type=image→媒体部件名）+inlineImagesOf（extent/docPr/blip embed）暴露 images=[{name,widthEmu,heightEmu,media}]；图片段 editable=false（drawing run 非简单 run，既有 editableParagraph 自动拒绝）。
+- worker-host（packages/office/src/worker-host.ts）：apply 分派修正——此前 `source||word ? engine.apply(content,commands)` 把 docx 也送进无 assets 分支，服务资产管线在 docx 侧断路（insertImage 首个消费者暴露）；现 source 走两参、其余统一 host+assets Map。capabilities 补 insertImage。
+- 前端：DocxBlock.images 类型；wordImagePlaceholders（EMU÷12700=pt 尺寸、data-image-name、title 含尺寸）在阅读态段落与编辑态 list-line 内渲染占位框（媒体字节留存包内、客户端不可取回，样式入 OfficeSuite.css）；格式工具栏组内 FilePicker(accept image/png,image/jpeg)+插入图片按钮——先 uploadAgentAttachment 落授权附件、再即时 transact insertImage；文件名本地收敛（120 标量截断、引号换″、控制字符换空格）；脏稿/上传中/表块选中禁用；非法类型与上传失败 role=status 本地提示不发送。
+- 测试先行暴露三个真实缺陷：wp:inline 内联 xmlns:r 死声明（根前缀才是 r:embed 的解析处）、worker-host docx 从不接收 assets（管线断路）、媒体序号扩展名作用域语义与预期不符（核对 pptx 参考确认是有意行为，修正测试预期）。
+- 验证：后端 office-docx-format 58（52+6）+ 全 tests/office/ 目录 17 文件 216 + 组件 OfficeStructuredEditors 61（57+4：占位框两模式尺寸断言、上传后即时事务含文件名收敛、gif 本地拒绝不发送、上传失败提示与 picker 复位）+ 回归 93（prettier 后复跑）全部通过；tsc（client+office）、eslint、prettier 干净。证据见 batch20/evidence.json。
+
+边界：W-06 整项未验收——图片与链接在保存/复制/导出后资源有效性核对（FLOW-AT-09/10）未做；真实 Word 打开图片显示核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；W-07 查找替换整项、W-04 多级列表 ilvl>0、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

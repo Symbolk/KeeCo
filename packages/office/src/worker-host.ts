@@ -171,7 +171,7 @@ async function run(job) {
   );
   const host = withAssets(baseHost, assets);
   if (job.operation === 'apply') {
-    const result = await (source || word
+    const result = await (source
       ? engine.apply(content, JSON.parse(job.commands ?? '[]'))
       : engine.apply(content, JSON.parse(job.commands ?? '[]'), host, new Map(Object.entries(assets))));
     return { document: result.document, metadata: result.metadata };

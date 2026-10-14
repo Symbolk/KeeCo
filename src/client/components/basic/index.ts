@@ -23,11 +23,17 @@ export {
   CopyButton,
   IconButton,
   OutlineButton,
+  PrimaryActionButton,
   SaveButton,
   SearchInput,
   TextArea
 } from './Controls';
-export type { CopyButtonProps, IconButtonProps, SaveButtonProps } from './Controls';
+export type {
+  CopyButtonProps,
+  IconButtonProps,
+  SaveButtonProps,
+  PrimaryActionButtonProps
+} from './Controls';
 export { CopyableText, type CopyableTextProps } from './CopyableText';
 export { copyTextToClipboard } from './copyText';
 export { FieldActions } from './FieldActions';

@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -599,16 +600,16 @@ export function AskHumanHelpCard({
             上一步
           </ControlButton>
         ) : null}
-        <ControlButton
+        <PrimaryActionButton
           className="ask-human-help-primary"
-          color="primary"
+
           htmlType="button"
           disabled={interactionDisabled || !canAdvance}
           onClick={advance}
         >
           {last ? (schema.submitLabel ?? '提交并继续') : '下一步'}
           <ChevronRight className="ask-human-help-navigation-icon" size={14} aria-hidden />
-        </ControlButton>
+        </PrimaryActionButton>
       </footer>
     </section>
   );

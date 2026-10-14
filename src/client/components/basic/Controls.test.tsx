@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { Button, CopyButton, IconButton, SaveButton } from './Controls';
+import { Button, CopyButton, IconButton, PrimaryActionButton, SaveButton } from './Controls';
 import { copyTextToClipboard } from './copyText';
 
 vi.mock('./copyText', () => ({ copyTextToClipboard: vi.fn() }));
@@ -78,4 +78,31 @@ it('does not claim a new value was copied when an earlier copy finishes', async 
   finish(true);
   await waitFor(() => expect(onCopied).toHaveBeenCalledOnce());
   expect(screen.queryByRole('button', { name: '已复制' })).toBeNull();
+});
+
+it('keeps explicit primary actions submit-capable and suppresses pending or disabled clicks', () => {
+  const click = vi.fn();
+  const view = render(
+    <PrimaryActionButton htmlType="submit" onClick={click}>
+      继续
+    </PrimaryActionButton>
+  );
+  const button = screen.getByRole('button', { name: /继续/ });
+  expect(button.getAttribute('type')).toBe('submit');
+  expect(button.classList.contains('ant-btn-variant-solid')).toBe(true);
+  fireEvent.click(button);
+  expect(click).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <PrimaryActionButton loading onClick={click}>
+      继续
+    </PrimaryActionButton>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /继续/ }));
+  view.rerender(
+    <PrimaryActionButton disabled onClick={click}>
+      继续
+    </PrimaryActionButton>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /继续/ }));
+  expect(click).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Alert,
@@ -233,14 +234,13 @@ export function WorkflowReleaseDrawer({
               description="新执行将使用已发布内容。"
             />
           ) : null}
-          <Button
-            type="primary"
+          <PrimaryActionButton
             icon={<ShieldCheck size={15} />}
             loading={publishing}
             onClick={() => void publish()}
           >
             校验并发布
-          </Button>
+          </PrimaryActionButton>
         </Form>
       </section>
       <section className="agent-workbench-release-form">

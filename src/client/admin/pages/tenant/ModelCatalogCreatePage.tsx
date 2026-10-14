@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Space, Steps, Typography } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -405,13 +406,11 @@ export default function ModelCatalogCreatePage() {
             </Button>
           )}
           {step < STEP_ITEMS.length - 1 ? (
-            <Button type="primary" onClick={() => void goNext()}>
-              下一步
-            </Button>
+            <PrimaryActionButton onClick={() => void goNext()}>下一步</PrimaryActionButton>
           ) : (
-            <Button type="primary" loading={submitting} onClick={() => void handleSubmit()}>
+            <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
               创建
-            </Button>
+            </PrimaryActionButton>
           )}
         </div>
       </div>

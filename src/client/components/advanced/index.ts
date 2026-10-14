@@ -284,3 +284,5 @@ export {
   ConversationFileSurface,
   ConversationDisclosure
 } from './ConversationContent';
+
+export { SocialAuthButton, VerificationCodeButton } from './AuthControls';

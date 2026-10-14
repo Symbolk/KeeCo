@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, Button, Form, Input, Result } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -230,9 +231,9 @@ export function FeishuAccountChoice({
             <Form.Item name="password" label="账号密码" rules={[{ required: true }]}>
               <Input.Password autoComplete="current-password" />
             </Form.Item>
-            <Button type="primary" htmlType="submit" loading={busy}>
+            <PrimaryActionButton htmlType="submit" loading={busy}>
               验证并关联已有账号
-            </Button>
+            </PrimaryActionButton>
             <Button type="text" disabled={busy} onClick={onBack}>
               返回登录
             </Button>
@@ -260,11 +261,7 @@ export function AuthProcessingStatus({
         status="error"
         title={failedTitle}
         subTitle={error}
-        extra={
-          <Button type="primary" onClick={onBack}>
-            {backLabel}
-          </Button>
-        }
+        extra={<PrimaryActionButton onClick={onBack}>{backLabel}</PrimaryActionButton>}
       />
     </main>
   );

@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import {
   App,
@@ -428,7 +429,7 @@ function InviteMemberModal({ open, onCancel }: { open: boolean; onCancel: () => 
           <CopyableText value={code} />
         </>
       ) : (
-        <Button
+        <PrimaryActionButton
           loading={busy}
           onClick={async () => {
             setBusy(true);
@@ -447,7 +448,7 @@ function InviteMemberModal({ open, onCancel }: { open: boolean; onCancel: () => 
           }}
         >
           生成邀请码
-        </Button>
+        </PrimaryActionButton>
       )}
       {error && <p role="alert">{error}</p>}
     </Modal>

@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { App, Button, Form, Input, Spin, Tag, type FormInstance } from '@keeco/components/basic';
 import {
   Building2,
@@ -330,9 +331,9 @@ function ExpiredPanel({ onBack, t }: { onBack: () => void; t: (key: string) => s
           <em>{t('auth.transitionExpiredDescription')}</em>
         </span>
       </div>
-      <Button type="primary" block onClick={onBack}>
+      <PrimaryActionButton block onClick={onBack}>
         {t('auth.transitionBackToLogin')}
-      </Button>
+      </PrimaryActionButton>
     </div>
   );
 }

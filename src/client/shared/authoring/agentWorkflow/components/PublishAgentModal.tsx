@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import {
   Alert,
   Button,
@@ -96,16 +97,16 @@ export function PublishAgentModal({
               <Button key="cancel" disabled={publishing} onClick={onClose}>
                 取消
               </Button>,
-              <Button
+              <PrimaryActionButton
                 key="publish"
-                type="primary"
+
                 icon={<Rocket size={15} />}
                 loading={publishing}
                 disabled={publishing}
                 onClick={() => void publish()}
               >
                 确认发布
-              </Button>
+              </PrimaryActionButton>
             ]
       }
       destroyOnHidden
@@ -118,8 +119,7 @@ export function PublishAgentModal({
           extra={
             <>
               {onUsePersonal ? (
-                <Button
-                  type="primary"
+                <PrimaryActionButton
                   loading={opening}
                   aria-label="用于会话"
                   disabled={opening}
@@ -138,7 +138,7 @@ export function PublishAgentModal({
                   }}
                 >
                   用于会话
-                </Button>
+                </PrimaryActionButton>
               ) : null}
               <Button onClick={onClose}>完成</Button>
               {error ? <Alert type="error" showIcon title={error} /> : null}

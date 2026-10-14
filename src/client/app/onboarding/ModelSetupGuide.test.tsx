@@ -140,6 +140,11 @@ describe('first-use guide eligibility', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /DeepSeek/ }));
     fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'test-only-secret' } });
+    expect(
+      screen
+        .getByRole('button', { name: '测试并保存连接' })
+        .classList.contains('ant-btn-variant-text')
+    ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '测试并保存连接' }));
     await screen.findByText('模型连接成功');
     expect(screen.getByRole('button', { name: /开始使用 KeeCo/ }).hasAttribute('disabled')).toBe(
@@ -158,6 +163,11 @@ describe('first-use guide eligibility', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /DeepSeek/ }));
     fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'test-only-secret' } });
+    expect(
+      screen
+        .getByRole('button', { name: '测试并开始使用' })
+        .classList.contains('ant-btn-variant-solid')
+    ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '测试并开始使用' }));
     await screen.findByText('模型已准备好');
     expect(saveModelSetup).toHaveBeenCalledWith(

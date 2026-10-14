@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Select, Space } from '@keeco/components/basic';
 import { useState } from 'react';
 import type { Agent, AgentVisibilityScope } from '@keeco/shared/api';
@@ -115,14 +116,13 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
             />
           </Form.Item>
         ) : null}
-        <Button
-          type="primary"
+        <PrimaryActionButton
           htmlType="submit"
           loading={createGrant.isPending}
           disabled={releasesQuery.isLoading || !releases.length}
         >
           创建授权
-        </Button>
+        </PrimaryActionButton>
       </Form>
     </Space>
   );

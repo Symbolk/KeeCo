@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import {
   Alert,
   App,
@@ -246,9 +247,9 @@ export function WorkflowPendingActions({
                       style={{ width: 260, maxWidth: '100%' }}
                       onPressEnter={() => answerQuestion(wait)}
                     />
-                    <Button type="primary" loading={answering} onClick={() => answerQuestion(wait)}>
+                    <PrimaryActionButton loading={answering} onClick={() => answerQuestion(wait)}>
                       提交回答
-                    </Button>
+                    </PrimaryActionButton>
                   </Space>
                 )
               ) : !wait.subscriptionKey ? (
@@ -265,9 +266,7 @@ export function WorkflowPendingActions({
                   cancelText="暂不发送"
                   onConfirm={() => signalEvent(wait)}
                 >
-                  <Button type="primary" loading={signalling}>
-                    发送事件并继续
-                  </Button>
+                  <PrimaryActionButton loading={signalling}>发送事件并继续</PrimaryActionButton>
                 </Popconfirm>
               )}
             </div>
@@ -324,9 +323,9 @@ export function WorkflowPendingActions({
                     cancelText="取消"
                     onConfirm={() => decideHumanTask(task, true)}
                   >
-                    <Button aria-label="通过" type="primary" loading={deciding}>
+                    <PrimaryActionButton aria-label="通过" loading={deciding}>
                       通过
-                    </Button>
+                    </PrimaryActionButton>
                   </Popconfirm>
                 </Space>
               )}

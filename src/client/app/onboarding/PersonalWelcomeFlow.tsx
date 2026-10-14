@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState, type CSSProperties } from 'react';
@@ -66,9 +67,9 @@ export function PersonalWelcomeFlow({
                   ? '连接已保存，并设为你的默认模型。'
                   : '无需重复填写密钥，直接开始使用。'}
               </p>
-              <Button type="primary" size="large" block onClick={onStart}>
+              <PrimaryActionButton size="large" block onClick={onStart}>
                 开始使用 KeeCo
-              </Button>
+              </PrimaryActionButton>
             </section>
           ) : (
             <>
@@ -76,9 +77,7 @@ export function PersonalWelcomeFlow({
                 <div className="personal-welcome-login">
                   <LockKeyhole size={17} aria-hidden />
                   <span>登录后，配置会保存到你的账号。</span>
-                  <Button type="primary" onClick={onSignIn}>
-                    登录并继续
-                  </Button>
+                  <PrimaryActionButton onClick={onSignIn}>登录并继续</PrimaryActionButton>
                 </div>
               )}
               {signedIn && modelState === 'loading' ? (

@@ -1,7 +1,8 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
+import { SocialAuthButton, VerificationCodeButton } from '@keeco/components/advanced/AuthControls';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   App,
-  Button,
   Checkbox,
   Dropdown,
   Form,
@@ -318,7 +319,7 @@ export function LoginPage({
           <h1>继续使用本地账号</h1>
           <p>本地会话已结束。重新进入后继续使用原来的账号和数据。</p>
           {error && <p role="alert">{error}</p>}
-          <Button
+          <PrimaryActionButton
             loading={submitting}
             onClick={async () => {
               setSubmitting(true);
@@ -334,7 +335,7 @@ export function LoginPage({
             }}
           >
             进入本地账号
-          </Button>
+          </PrimaryActionButton>
         </section>
       </div>
     );
@@ -500,8 +501,7 @@ export function LoginPage({
                       </Form.Item>
                     }
                     actions={
-                      <Button
-                        type="default"
+                      <VerificationCodeButton
                         onClick={() => void handleSendEmailOtp()}
                         loading={otpSending}
                         disabled={submitting || otpCooldown > 0}
@@ -513,7 +513,7 @@ export function LoginPage({
                             : otpSent
                               ? t('auth.emailOtpResend')
                               : t('auth.emailOtpSend')}
-                      </Button>
+                      </VerificationCodeButton>
                     }
                   />
                 </Form.Item>
@@ -542,16 +542,9 @@ export function LoginPage({
 
               {(passwordEnabled && loginMode === 'password') ||
               (emailOtpEnabled && loginMode === 'emailOtp') ? (
-                <Button
-                  type="primary"
-                  variant="solid"
-                  htmlType="submit"
-                  block
-                  size="large"
-                  loading={submitting}
-                >
+                <PrimaryActionButton htmlType="submit" block size="large" loading={submitting}>
                   {submitting ? t('auth.signingIn') : t('auth.signIn')}
-                </Button>
+                </PrimaryActionButton>
               ) : null}
             </Form>
 
@@ -623,7 +616,7 @@ function SocialLoginButton({
 }) {
   return (
     <span className="tm-login-social-tooltip" data-tooltip={tooltip} title={tooltip}>
-      <ControlButton
+      <SocialAuthButton
         htmlType="button"
         className={`tm-login-social-button tm-login-social-${tone}`}
         aria-label={`${label} - ${tooltip}`}
@@ -638,7 +631,7 @@ function SocialLoginButton({
           fallbackClassName="tm-login-social-mark-fallback"
         />
         <span>{label}</span>
-      </ControlButton>
+      </SocialAuthButton>
     </span>
   );
 }

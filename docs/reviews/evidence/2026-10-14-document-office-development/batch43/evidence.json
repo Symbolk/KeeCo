@@ -1,0 +1,72 @@
+{
+  "batch": 43,
+  "date": "2026-10-15",
+  "scope": "D-05 生成PDF交付的 Excel/PPT 两半（Word→PDF 批26 已在 W-08 交付）。新增 packages/office/src/xlsx-pdf.ts 网格排版渲染器：XlsxEngine.renderPdf 基于自身 inspect 视图（sheets 按 sheetId 映射）逐表渲染 A4 网格——存储列宽行高（窗口外几何用 sheetFormatPr 声明默认值，geometryWindowed 如实标记）、行列号槽、合并区域跨跨度单次绘制、隐藏行整行省略、单元格经与客户端同义的数字格式显示（含 Excel 内建 numFmtId 1/2/3/4/9/10 映射，#,##0/#,##0.00 千位分组补齐）、列带跨页续表名（续）、>200 页 unsupportedFeature 诚实失败、字体缺 substitute 记入 substitutedFonts。PptxEngine.renderPdf：逐张可见幻灯片走 displayList→renderSvg→loadImage 栅格化（960×540px @96dpi → 720×405pt PDF 页），元数据 {pageCount, hiddenSlides, rasterized:true, substitutedFonts, unsupported} 如实报告；PDF 无伪装文本层（pageText 为空）；docProps/core.xml dc:title 写入 /Title（内核新建 deck 无 core.xml 则诚实不写）；>200 页诚实失败。接线：worker-host export-pdf 守卫放宽至 docx/xlsx/pptx；service 门 targetFormat='pdf' 仅收三格式（非 pdf 目标仍 schema invalid_request、非三格式 unsupported_feature 保持分工）；协作工具描述更新；客户端下载按钮按格式点亮（xlsx『将表格按可见网格导出为 PDF』/pptx『将幻灯片逐页导出为 PDF』）。附带修真实缺陷：客户端 officeSheetEditing SHEET_NUMBER_FORMAT_CODES 同步补内建 id 3/4（此前真实 Excel 保存的千位分组格式在网格显示为原始值）。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "node": "v24.18.0",
+    "pdfVerify": "pdfjs-dist/legacy getDocument/getOperatorList/getTextContent 逐页核验（%PDF 魔数、页数、视口尺寸、paintImageXObject、NFKC 文本、getMetadata Title）",
+    "note": "ComputeHost 加载 packages/office/dist——服务级测试前先 npx tsc -p packages/office/tsconfig.json 重建 dist"
+  },
+  "verification": [
+    {
+      "suite": "tests/office/office-xlsx-pdf.test.ts（新增）",
+      "result": "4/4 通过",
+      "asserts": [
+        "预算工作簿（表头+数字格式 0%/yyyy-mm-dd/#,##0.00+缺字体+合并 A4:B4+列宽行高+filterRange 隐藏行）：pdfjs 页文本含 季度/一季度/25%/2023-01-01/1,234.50/缺字体/合并标题（恰一次），不含 0.25/44927/1234.5/乙（隐藏行）；metadata sheets[0] {id:s1,name:数据,pages:1,rows:5,columns:5}；substitutedFonts 含 KeeCoMissingFont",
+        "宽表 40 列分 4 列带：首页 数据 无（续）、末带 数据(续)+列40（NFKC 折叠后断言）；sheets[0] {columns:40, geometryWindowed:true}",
+        "formatSheetDisplayValue 单元用例：内建 id 3/4 千位分组、yyyy-mm-dd 1900 纪元、未建模格式回退原始值",
+        "页预算：5 表各 50 行 409pt 高+合并 → 页数 >200 → rejects /page budget/"
+      ]
+    },
+    {
+      "suite": "tests/office/office-pptx-pdf.test.ts（新增）",
+      "result": "3/3 通过",
+      "asserts": [
+        "3 页 720×405pt；每页 operators 含 paintImageXObject（真实栅格图非空白页）；逐页 pageText===''（诚实栅格化，无伪装文本层）；metadata {pageCount:3, hiddenSlides:0, rasterized:true, substitutedFonts:[], unsupported:[]}；内核新建 deck 无 core.xml → info.Title undefined（不发明标题）；源包字节不变",
+        "注入 docProps/core.xml（part+Content_Types Override+_rels 关系）→ info.Title==='外发演示'",
+        "202 张可见幻灯片 → rejects /page budget/（诚实失败不截断）"
+      ]
+    },
+    {
+      "suite": "tests/office/office-service.test.ts",
+      "result": "46/46 通过",
+      "asserts": [
+        "陈旧拒绝用例替换为正向导出断言：deck export targetFormat pdf → Deck.pdf、%PDF、pageCount≥1、rasterized:true、版本/摘要不变；工作簿 create→inspect→transact→export → %PDF、sheets[0].name、rows≥2、版本/摘要为编辑后；文本文档 pdf → unsupported_feature；targetFormat 'xlsx' → invalid_request（错误码分工保持）"
+      ]
+    },
+    {
+      "suite": "tests/office/ 全目录",
+      "result": "20 文件 282/282 通过（批42 为 275；+4 xlsx-pdf、+3 pptx-pdf）"
+    },
+    {
+      "suite": "集成四套（api-office-http / collaboration-office-target / first-party-office-catalog / office-execution）",
+      "result": "34/34 通过"
+    },
+    {
+      "suite": "客户端 office 面",
+      "result": "OfficeStructuredEditors 85/85（含 F1 {numberFormatId:4}→'1,234.50'、G1 {numberFormatId:3}→'1,235' 新增千位分组断言）；officeAgentContext+officeFontSubstitution+OfficeChartComposer+OfficeDocumentHistory+OfficeInlineProposalReview 36；OfficeDocumentEditor.fonts/ppt、SessionComposerAdapter 通过；OfficePdfEditor 9/11——2 红为共享 WIP 既有项（基线核对：仅暂存本批三个客户端文件后 HEAD 基线同样 2 红，非本批引入）",
+      "client": "npm run test -w @keeco/client -- <文件>"
+    },
+    {
+      "suite": "静态",
+      "result": "npx tsc -p packages/office/tsconfig.json（dist 重建）；tsc -p packages/execution-plane；tsc -p src/client --noEmit；改动文件 eslint 干净；prettier 格式化 4 文件后复跑 53 测试（xlsx-pdf 4+pptx-pdf 3+service 46）仍绿"
+    }
+  ],
+  "defectsFoundAndFixed": [
+    "真实缺陷：#,##0/#,##0.00 千位分组格式以 Excel 内建 numFmtId 3/4 存储（非自定义 numFmt 代码）——客户端 formatSheetValue 与服务端 PDF 渲染原先都只按 code 处理，真实 Excel 保存的分组格式显示为原始值；两侧映射表同步补 id 3/4，两侧测试同步补断言",
+    "真实缺陷：行高/列宽几何只覆盖 inspect 窗口（50 行×20 列）——超窗口行渲染曾退化为猜测常量；dimensionView 增发 sheetFormatPr 默认列宽/行高，渲染器窗口外用声明默认值并置 geometryWindowed 标记",
+    "测试缺陷 2 项：服务测试 rows>=2 断言错位（A1/B1 同行移 B2）；页预算夹具 v1 触发 MAX_SHEETS=30、v2 被 50 行窗口截断只出 54 页——最终 5 表×50 行 409pt 方案真实越过预算",
+    "类型：exactOptionalPropertyTypes 下 XlsxPdfSheet 可选字段需 | undefined（批41 教训复用）",
+    "方法学：pdfjs NFKC 折叠全角（续）→(续)，断言按折叠后文本；PPT 内核 create 不写 docProps/core.xml（探针证实），新建 deck 的 /Title 断言改为诚实 undefined，core.xml 路径用注入测试覆盖"
+  ],
+  "acceptance": {
+    "claim": "D-05 的『DOCX/XLSX/PPTX 均能生成有效 PDF』引擎半边补齐：三格式 export targetFormat=pdf 均产出有效独立 PDF，Excel 网格排版与客户端显示语义一致（数字格式/合并/隐藏行/列宽行高/跨页），PPT 逐页栅格化且元数据诚实（rasterized/无文本层/标题不发明/超预算失败），错误码分工（invalid_request vs unsupported_feature）保持",
+    "notClaimed": [
+      "D-05 整项未验收：『选范围和页面设置』（页/表/区域范围、纸张方向边距）未做——固定 A4 纵向单一路径；AT-07/FLOW-AT-15/16 浏览器人工轮与真实宿主（WPS/Adobe/Preview）打开导出 PDF 的人工核对未做",
+      "Excel PDF 是诚实网格排版而非 Excel 打印引擎复刻（无打印区域/重复标题行/缩放适配/分页符）；PPT PDF 是栅格图非矢量文本层（如实标记 rasterized）",
+      "OfficePdfEditor 2 红为共享 WIP 既有项（基线核对非本批引入），留待其归属批次",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

@@ -161,7 +161,8 @@ async function run(job) {
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'export-pdf') {
-    if (!word) throw new Error('PDF export requires a Word document');
+    if (!(word || sheet || format === 'pptx'))
+      throw new Error('PDF export requires a Word, Excel or PowerPoint document');
     const result = await engine.renderPdf(content);
     return { document: result.document, metadata: result.metadata };
   }

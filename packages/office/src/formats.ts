@@ -11,16 +11,23 @@ import {
   COMMAND_REGISTRY,
   DECK_THEMES,
   parseZip,
+  parseXml,
+  walkElements,
   SLIDE_LAYOUTS,
-  type KernelHost
+  type KernelHost,
+  type XmlElement
 } from '@keeco/office-kernel';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
 import { MAX_DOCUMENT_BYTES, validDocumentSourceName } from '@keeco/document';
+import { OoxmlPackage } from './ooxml-package.js';
 import { decodeTextSource, TextFormatEngine } from './text-format.js';
 import { DocxFormatEngine } from './docx-format.js';
 import { XlsxFormatEngine } from './xlsx-format.js';
 import { PdfFormatEngine } from './pdf-format.js';
 export { reverseOoxml } from './ooxml-inverse.js';
+
+/** Honest layout export page budget shared by the Word/Excel/PPT converters. */
+const MAX_PDF_PAGES = 200;
 
 /** Per-format capabilities report only engines mounted in the compute host. */
 
@@ -336,10 +343,81 @@ class PptxEngine implements FormatEngine {
       coverage: { ...list.coverage, unsupportedVisuals: list.unsupportedVisuals }
     };
   }
+
+  /** Honest PPT → PDF (D-05): every visible slide renders through the same
+   *  display list the editor preview uses, rasterized into one PDF page per
+   *  slide. Hidden slides are excluded like a print run; text in the PDF is
+   *  raster (not selectable) and F3 coverage gaps ride the metadata instead
+   *  of being dropped silently. */
+  async renderPdf(content: Uint8Array): Promise<EngineResult> {
+    const opened = openDocument(content, DIRECT_HOST);
+    const visible = opened.model.slides.filter((slide) => !slide.hidden);
+    if (visible.length === 0)
+      throw new OfficeError('packageInvalid', 'Presentation has no visible slides.');
+    if (visible.length > MAX_PDF_PAGES)
+      throw new OfficeError(
+        'unsupportedFeature',
+        `Presentation exceeds the PDF page budget (${visible.length} > ${MAX_PDF_PAGES}).`
+      );
+    const { PDFDocument, loadImage } = await import('@napi-rs/canvas');
+    const title = deckTitle(content);
+    const pdf = new PDFDocument(title !== '' ? { title } : undefined);
+    const missing: string[] = [];
+    const pageSizes: Array<{ slideId: string; widthPt: number; heightPt: number }> = [];
+    for (const slide of visible) {
+      const list = displayList(opened.model, slide.slideId, opened.parts);
+      missing.push(...list.coverage.missing);
+      // Slide coordinates are 96 dpi pixels; PDF pages are 72 dpi points.
+      const widthPt = (list.width * 3) / 4;
+      const heightPt = (list.height * 3) / 4;
+      const image = await loadImage(Buffer.from(renderSvg(list)));
+      const ctx = pdf.beginPage(widthPt, heightPt) as import('@napi-rs/canvas').SKRSContext2D;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, widthPt, heightPt);
+      ctx.drawImage(image, 0, 0, widthPt, heightPt);
+      pdf.endPage();
+      pageSizes.push({ slideId: slide.slideId, widthPt, heightPt });
+    }
+    return {
+      document: new Uint8Array(pdf.close()),
+      metadata: {
+        pdf: {
+          pageCount: pageSizes.length,
+          hiddenSlides: opened.model.slides.length - visible.length,
+          rasterized: true,
+          pages: pageSizes,
+          substitutedFonts: [],
+          unsupported: [...new Set(missing)]
+        }
+      }
+    };
+  }
 }
 
 /** Base compute host: Node crypto/zlib; the service runs it inside the worker. */
 const DIRECT_HOST: KernelHost = createNodeHost();
+
+/** The deck's declared title from docProps/core.xml, for the PDF metadata. */
+function deckTitle(content: Uint8Array): string {
+  const archive = new OoxmlPackage(content);
+  if (!archive.has('docProps/core.xml')) return '';
+  const DC = 'http://purl.org/dc/elements/1.1/';
+  let title = '';
+  walkElements(parseXml(archive.part('docProps/core.xml')), (element) => {
+    if (title === '' && element.ns === DC && element.localName === 'title') {
+      let collected = '';
+      const visit = (node: XmlElement): void => {
+        for (const child of node.children) {
+          if (child.kind === 'text') collected += child.text;
+          else if (child.kind === 'element') visit(child);
+        }
+      };
+      visit(element);
+      title = collected.trim();
+    }
+  });
+  return title;
+}
 
 export const pptxEngine: FormatEngine = new PptxEngine();
 export const docxEngine = new DocxFormatEngine();

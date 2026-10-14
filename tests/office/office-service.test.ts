@@ -762,19 +762,104 @@ describe('Word operations over the Document authority', () => {
       'pdf-export-again'
     )) as { attachmentId: string };
     expect(again.attachmentId).toBe(exported.attachmentId);
-    // Only Word documents lay out to PDF; other shapes fail honestly.
+    // D-05: PowerPoint decks lay out to PDF through the same publication path
+    // (one rasterized page per visible slide); the source stays untouched.
     const deck = (await service.invoke(
       actor,
       'create',
       JSON.stringify({ format: 'pptx', title: 'Deck', theme: 'business' }),
       'pdf-deck-create'
+    )) as { documentId: string; version: number; digest: string };
+    const deckExported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: deck.documentId, targetFormat: 'pdf' }),
+      'pdf-deck-export'
+    )) as {
+      attachmentId: string;
+      name: string;
+      mediaType: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; rasterized: boolean; unsupported: string[] };
+    };
+    expect(deckExported.mediaType).toBe('application/pdf');
+    expect(deckExported.name).toBe('Deck.pdf');
+    expect(attachments.published.get(deckExported.attachmentId)![0]).toBe(0x25);
+    expect(deckExported.pdf.pageCount).toBeGreaterThanOrEqual(1);
+    expect(deckExported.pdf.rasterized).toBe(true);
+    expect(deckExported.pdf.unsupported).toEqual([]);
+    expect(deckExported.version).toBe(deck.version);
+    expect(deckExported.digest).toBe(deck.digest);
+    // D-05: workbooks export their visible grid the same way — the receipt
+    // carries a per-sheet summary of what was laid out.
+    const book = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: 'Budget' }),
+      'pdf-book-create'
+    )) as { documentId: string };
+    const bookView = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: book.documentId }),
+      ''
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { sheets: Array<{ sheetId: string; name: string }> };
+    };
+    const firstSheet = bookView.metadata.sheets[0]!;
+    const bookEdited = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: book.documentId,
+        baseVersion: bookView.version,
+        baseDigest: bookView.digest,
+        commands: [
+          { type: 'setTableCell', sheetId: firstSheet.sheetId, cell: 'A1', value: '预算' },
+          { type: 'setTableCell', sheetId: firstSheet.sheetId, cell: 'B2', number: 42 }
+        ]
+      }),
+      'pdf-book-edit'
+    )) as { version: number; digest: string };
+    const bookExported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: book.documentId, targetFormat: 'pdf' }),
+      'pdf-book-export'
+    )) as {
+      attachmentId: string;
+      name: string;
+      mediaType: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; sheets: Array<{ name: string; rows: number }> };
+    };
+    expect(bookExported.mediaType).toBe('application/pdf');
+    expect(bookExported.name.endsWith('.pdf')).toBe(true);
+    expect(attachments.published.get(bookExported.attachmentId)![0]).toBe(0x25);
+    expect(bookExported.pdf.pageCount).toBeGreaterThanOrEqual(1);
+    expect(bookExported.pdf.sheets[0]!.name).toBe(firstSheet.name);
+    expect(bookExported.pdf.sheets[0]!.rows).toBeGreaterThanOrEqual(2);
+    expect(bookExported.version).toBe(bookEdited.version);
+    expect(bookExported.digest).toBe(bookEdited.digest);
+    // Only the three layout formats export to PDF; a text document fails
+    // honestly instead of inventing a layout, and non-PDF targets stay
+    // request errors.
+    const note = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'text', title: 'Note' }),
+      'pdf-note-create'
     )) as { documentId: string };
     await expect(
       service.invoke(
         actor,
         'export',
-        JSON.stringify({ documentId: deck.documentId, targetFormat: 'pdf' }),
-        'pdf-deck-export'
+        JSON.stringify({ documentId: note.documentId, targetFormat: 'pdf' }),
+        'pdf-note-export'
       )
     ).rejects.toMatchObject({ code: 'unsupported_feature' });
     await expect(

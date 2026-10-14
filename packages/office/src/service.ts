@@ -1324,10 +1324,13 @@ export class OfficeService {
       if (targetVersion !== undefined && Number(targetVersion) !== document.version)
         throw conflict();
       const targetFormat = args['targetFormat'];
-      if (targetFormat !== undefined && (targetFormat !== 'pdf' || format !== 'docx'))
+      if (
+        targetFormat !== undefined &&
+        (targetFormat !== 'pdf' || !['docx', 'xlsx', 'pptx'].includes(format))
+      )
         throw new OfficeServiceError(
           'unsupported_feature',
-          'office: PDF export requires a Word document',
+          'office: PDF export requires a Word, Excel or PowerPoint document',
           { targetFormat }
         );
       if (targetFormat === 'pdf') {

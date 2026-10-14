@@ -8,10 +8,14 @@ export function sheetColumnName(column: number): string {
   return name;
 }
 
-/** Built-in number format ids the style toolbar offers by code. */
+/** Built-in number format ids the style toolbar offers by code. Ids 3/4 are
+ * how Excel stores the two grouping codes, so a workbook saved with 千位分隔
+ * displays grouped here exactly like a toolbar-applied one. */
 export const SHEET_NUMBER_FORMAT_CODES: Record<number, string> = {
   1: '0',
   2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
   9: '0%',
   10: '0.00%'
 };

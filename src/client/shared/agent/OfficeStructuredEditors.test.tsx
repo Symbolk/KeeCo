@@ -1273,6 +1273,8 @@ it('displays stored values through their number format while editing keeps the r
                 format: { numberFormat: 'yyyy-mm-dd' }
               },
               { cell: 'D1', value: '1234.5', rawValue: '1234.5', format: { numberFormatId: 2 } },
+              { cell: 'F1', value: '1234.5', rawValue: '1234.5', format: { numberFormatId: 4 } },
+              { cell: 'G1', value: '1234.5', rawValue: '1234.5', format: { numberFormatId: 3 } },
               { cell: 'E1', value: '备注', rawValue: '备注', format: { numberFormat: '0.00%' } },
               { cell: 'B2', value: '0.25', rawValue: '0.25', format: { numberFormat: '0.00%' } }
             ]
@@ -1291,6 +1293,13 @@ it('displays stored values through their number format while editing keeps the r
   );
   expect((screen.getByRole('textbox', { name: '数据 D1' }) as HTMLInputElement).value).toBe(
     '1234.50'
+  );
+  // Excel stores the grouping codes as builtin ids 3/4 — they display grouped.
+  expect((screen.getByRole('textbox', { name: '数据 F1' }) as HTMLInputElement).value).toBe(
+    '1,234.50'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 G1' }) as HTMLInputElement).value).toBe(
+    '1,235'
   );
   expect((screen.getByRole('textbox', { name: '数据 B2' }) as HTMLInputElement).value).toBe(
     '25.00%'

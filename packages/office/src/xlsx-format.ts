@@ -11,6 +11,7 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
+import { renderXlsxPdf, type XlsxPdfCell, type XlsxPdfSheet } from './xlsx-pdf.js';
 
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -1237,7 +1238,14 @@ function columnRanges(root: XmlElement): { container?: XmlElement; ranges: Colum
 function dimensionView(
   source: Uint8Array,
   window: ReturnType<typeof windowFor>
-): { columnWidths: Record<string, number>; rowHeights: Record<number, number> } {
+): {
+  columnWidths: Record<string, number>;
+  rowHeights: Record<number, number>;
+  /** The sheet's own defaults, reported so geometry beyond the inspection
+   * window still lays out at the file's real sizes (PDF grid export). */
+  defaultColumnWidth: number;
+  defaultRowHeight: number;
+} {
   const root = parseXml(source);
   const defaults = child(root, 'sheetFormatPr');
   const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
@@ -1274,7 +1282,12 @@ function dimensionView(
   }
   for (let row = window.rowStart; row < window.rowStart + window.rowCount; row += 1)
     rowHeights[row] = heights.get(row) ?? defaultRow;
-  return { columnWidths, rowHeights };
+  return {
+    columnWidths,
+    rowHeights,
+    defaultColumnWidth: defaultColumn,
+    defaultRowHeight: defaultRow
+  };
 }
 
 function patchColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
@@ -4152,6 +4165,35 @@ export class XlsxFormatEngine {
       if (found) title = found;
     }
     return { document: content, metadata: { kind: 'xlsx', title } };
+  }
+
+  /** Honest Excel → PDF grid layout (D-05): the source workbook is never
+   *  rewritten; degradation (substituted fonts) rides metadata like the
+   *  Word path. Values render through the same built-in number-format
+   *  semantics as the editor preview. */
+  async renderPdf(content: Uint8Array): Promise<XlsxResult> {
+    const exported = this.export(content);
+    const inspected = this.inspect(content);
+    // The inspect view keys sheets by sheetId; the renderer wants the same
+    // sheets as plain id/name/geometry records.
+    const sheets = (
+      inspected.metadata['sheets'] as Array<Record<string, unknown>>
+    ).map<XlsxPdfSheet>((sheet) => ({
+      id: String(sheet['sheetId'] ?? ''),
+      name: String(sheet['name'] ?? ''),
+      cells: sheet['cells'] as XlsxPdfCell[] | undefined,
+      columnWidths: sheet['columnWidths'] as Record<string, number> | undefined,
+      rowHeights: sheet['rowHeights'] as Record<number, number> | undefined,
+      defaultColumnWidthChars: sheet['defaultColumnWidth'] as number | undefined,
+      defaultRowHeightPt: sheet['defaultRowHeight'] as number | undefined,
+      mergedCells: sheet['mergedCells'] as string[] | undefined,
+      hiddenRows: sheet['hiddenRows'] as number[] | undefined
+    }));
+    const pdf = await renderXlsxPdf(sheets, String(exported.metadata['title'] ?? ''));
+    return {
+      document: pdf.bytes,
+      metadata: { kind: 'xlsx', title: exported.metadata['title'], pdf: pdf.metadata }
+    };
   }
 
   search(content: Uint8Array, query: string, rawTarget?: unknown): XlsxResult {

@@ -1194,12 +1194,18 @@ export function OfficeDocumentEditor({
         }}
         icon={<Download size={15} />}
       />
-      {document && format === 'docx' ? (
+      {document && ['docx', 'xlsx', 'pptx'].includes(format) ? (
         <Button
           type="text"
           size="small"
           aria-label="下载 PDF"
-          title="将 Word 文档排版导出为 PDF"
+          title={
+            format === 'docx'
+              ? '将 Word 文档排版导出为 PDF'
+              : format === 'xlsx'
+                ? '将表格按可见网格导出为 PDF'
+                : '将幻灯片逐页导出为 PDF'
+          }
           disabled={locked || loading || Boolean(busy)}
           onClick={() => void session.run('export', { targetFormat: 'pdf' })}
           icon={<FileDown size={15} />}

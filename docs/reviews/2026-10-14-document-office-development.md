@@ -431,6 +431,15 @@
 - 结果两项均通过：(1) 筛选态——行号栏按序 1、2、4、6、7…（行 3 乙/行 5 丙均隐藏，与 hiddenRows [3,5] 一致）、A1/B1 表头带筛选下拉图标（autoFilter 判据被真实 WPS 识别）、可见数据 名字/数量、甲 1、甲 3，无残影无图表伪影；(2) 图表——三图同视口全部真实渲染（柱形 库存对比 双系列、折线 数量趋势 三点、饼图三扇区），乙的金额负值 -50 柱正确下悬零轴下方，丙槽位只有数量柱、金额橙色柱完全缺失（文本『缺』→ 缓存空隙语义在真实 WPS 保留，不成零、不报错），网格数据 30/-50/缺 原样。首轮全窗口远距分析曾误读行 5 可见，放大裁剪复核后定案为隐藏——记档方法学修正：远距截图结论必须经放大复核。
 - 边界：本轮仅覆盖 X-10/X-11 的 WPS 导出核对缺口；X-10/X-11 整项仍未验收——AT-05/FLOW-AT-11/12 浏览器人工轮（验收账号凭据自批13 起等待用户决定）未做，跨列自定义键列筛选、图表编辑/删除命令与样式变体未做；仅 WPS（macOS）单一宿主，Excel/Numbers 未核对。106 核心项继续未整项验收。证据见 batch42/evidence.json（截图 filter-open.png/charts-open.png 及生成脚本）。
 
+## 第四十三批：D-05 Excel/PPT→PDF——网格排版渲染器与幻灯片栅格导出
+
+- 定位：D-05『生成PDF交付』的 Excel 与 PowerPoint 两半（Word→PDF 批26 已在 W-08 交付）。此前 export targetFormat=pdf 仅收 docx，本批把 xlsx/pptx 两格式补齐为真实渲染转换，保持错误码分工：schema 层拒绝非 pdf 目标（invalid_request），service 门拒绝非 docx/xlsx/pptx 格式的 pdf 目标（unsupported_feature）。
+- Excel 半边（新 packages/office/src/xlsx-pdf.ts，XlsxEngine.renderPdf 基于自身 inspect 视图）：逐表 A4 网格排版——存储列宽行高、行列号槽（列字母每页/行号按可见行）、合并区域跨跨度单次绘制、隐藏行整行省略、表名带（续）跨列带续页；单元格显示走与客户端同义的数字格式语义（内建 numFmtId 1/2/3/4/9/10 映射——真实缺陷修复：#,##0/#,##0.00 千位分组在真实 Excel 里按内建 id 3/4 存储而非自定义代码，客户端 formatSheetValue 与服务端渲染两侧映射同步补齐，两侧测试补 F1→'1,234.50'/G1→'1,235' 断言）；几何真实缺陷修复：inspect 窗口（50 行×20 列）外的行列曾退化为猜测常量，dimensionView 增发 sheetFormatPr 声明默认列宽/行高，窗口外用声明值并置 geometryWindowed 标记；>200 页 unsupportedFeature 诚实失败；缺字体记 substitutedFonts 不静默。
+- PPT 半边（PptxEngine.renderPdf）：逐张可见幻灯片 displayList→renderSvg→loadImage 栅格化（960×540px @96dpi → 720×405pt 页），白色底+每页 paintImageXObject 可核验；元数据 {pageCount, hiddenSlides, rasterized:true, substitutedFonts, unsupported} 如实——PDF 无伪装文本层（逐页 pageText===''），docProps/core.xml dc:title 写入 /Title、内核新建 deck 无 core.xml 则诚实不发明（探针证实；core.xml 路径用注入测试覆盖）；>200 页诚实失败。
+- 接线：worker-host export-pdf 守卫放宽至三格式；协作工具描述更新；客户端下载按钮按格式点亮（xlsx『将表格按可见网格导出为 PDF』/pptx『将幻灯片逐页导出为 PDF』，字体替换披露面板仍 docx 专属为已记边界）。
+- 验证：office-xlsx-pdf 4/4（预算工作簿 pdfjs 逐项文本/隐藏行/合并一次/缺字体/宽表 4 列带+geometryWindowed/formatSheetDisplayValue 单元/页预算 rejects）；office-pptx-pdf 3/3（3 页 720×405+paintImageXObject+无文本层+Title 语义/core.xml 注入/202 页 rejects）；office-service 46（陈旧拒绝用例换正向导出断言：Deck.pdf/%PDF/版本摘要不变/编辑后导出/错误码分工）；tests/office/ 全目录 20 文件 282（批42 275）；集成四套 34；客户端 OfficeStructuredEditors 85、邻近五文件 36、OfficeDocumentEditor.fonts/ppt 与 SessionComposerAdapter 绿；OfficePdfEditor 9/11——2 红经基线核对（仅暂存本批三客户端文件后 HEAD 同样 2 红）为共享 WIP 既有项非本批引入。静态：office dist 重建、execution-plane 与 client tsc --noEmit、eslint、prettier（格式化后 53 测试复跑绿）全部干净。
+- 边界：D-05 整项仍未验收——『选范围和页面设置』未做（固定 A4 纵向，无页/表/区域范围与纸张方向边距）；AT-07/FLOW-AT-15/16 浏览器人工轮与真实宿主（WPS/Adobe/Preview）打开导出 PDF 的人工核对未做；Excel PDF 是诚实网格排版非 Excel 打印引擎复刻（无打印区域/重复标题行/缩放适配），PPT PDF 是栅格非矢量文本层（已如实标记）。106 核心项继续未整项验收——核心交付未完成。证据见 batch43/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

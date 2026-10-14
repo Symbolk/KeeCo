@@ -4,6 +4,27 @@ import { App, Drawer, Modal } from './Overlays';
 import { Button } from './Controls';
 
 describe('shared overlay behavior', () => {
+  it('honors an explicit main action without changing cancellation or default confirmation', async () => {
+    const confirm = vi.fn();
+    render(
+      <Modal
+        open
+        title="继续认证"
+        okText="重新登录"
+        cancelText="稍后"
+        okButtonProps={{ variant: 'solid' }}
+        onOk={confirm}
+      />
+    );
+    const action = await screen.findByRole('button', { name: '重新登录' });
+    expect(action.classList.contains('ant-btn-variant-solid')).toBe(true);
+    expect(
+      screen.getByRole('button', { name: '稍后' }).classList.contains('ant-btn-variant-text')
+    ).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(action);
+    expect(confirm).toHaveBeenCalledOnce();
+  });
   it('preserves legacy danger semantics without a filled confirmation button', async () => {
     render(<Modal open title="注销确认" okType="danger" okText="确认注销" />);
     const dialog = await screen.findByRole('dialog', { name: '注销确认' });

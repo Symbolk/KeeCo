@@ -1,5 +1,5 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useId, useState } from 'react';
 import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
@@ -165,9 +165,9 @@ export function AgentInputRequestCard({
       ) : null}
       {!structuredHumanHelp ? (
         <footer>
-          <ControlButton
+          <PrimaryActionButton
             className="agent-input-request-submit"
-            color="primary"
+
             htmlType="button"
             disabled={pending || !value.trim()}
             onClick={handleSubmit}
@@ -175,7 +175,7 @@ export function AgentInputRequestCard({
             {pending ? <LoaderCircle className="agent-home-spin" size={16} aria-hidden /> : null}
             {pending ? '正在提交…' : showProgress && step! < total! ? '下一步' : '确认继续'}
             <ChevronRight size={14} aria-hidden />
-          </ControlButton>
+          </PrimaryActionButton>
         </footer>
       ) : null}
     </section>

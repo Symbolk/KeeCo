@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Input, Radio, Space, Typography } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -133,9 +134,9 @@ function GitImportStudioPage() {
             >
               返回
             </Button>
-            <Button type="primary" htmlType="submit" loading={pending}>
+            <PrimaryActionButton htmlType="submit" loading={pending}>
               开始导入
-            </Button>
+            </PrimaryActionButton>
           </Space>
         </Form>
       </section>

@@ -72,6 +72,7 @@ export function AuthChallengeProvider({
           title: t('auth.sessionExpired'),
           content: t('auth.sessionExpiredDescription'),
           okText: t('auth.sessionExpiredOk'),
+          okButtonProps: { variant: 'solid' },
           centered: true,
           onOk: () => {
             expiryPromptOpen.current = false;

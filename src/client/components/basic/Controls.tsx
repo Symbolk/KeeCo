@@ -22,6 +22,23 @@ export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonPr
   }
 );
 
+/** Explicit workflow submission; secondary actions and saves keep their text default. */
+export type PrimaryActionButtonProps = Omit<ButtonProps, 'type' | 'color' | 'variant'>;
+export const PrimaryActionButton = forwardRef<
+  HTMLButtonElement | HTMLAnchorElement,
+  PrimaryActionButtonProps
+>(function PrimaryActionButton(props, ref) {
+  return (
+    <Button
+      {...props}
+      ref={ref}
+      type="text"
+      color={props.danger ? 'danger' : 'primary'}
+      variant="solid"
+    />
+  );
+});
+
 /** Document headings share indentation and keyboard/pointer states with other text actions. */
 export function OutlineButton({
   depth = 0,

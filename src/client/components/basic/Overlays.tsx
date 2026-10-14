@@ -37,7 +37,7 @@ export function overlayButtonProps(props?: ButtonProps, primary = false): Button
     autoInsertSpace: false,
     type: 'text',
     color: props?.danger ? 'danger' : (props?.color ?? (primary ? 'primary' : 'default')),
-    variant: 'text'
+    variant: props?.variant ?? 'text'
   };
 }
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {

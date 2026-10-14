@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChevronRight, LoaderCircle, ShieldCheck, ShieldAlert } from 'lucide-react';
@@ -145,7 +146,7 @@ export function AgentApprovalCard({
           >
             {isRun ? '拒绝本轮规划' : '拒绝本次操作'}
           </ControlButton>
-          <ControlButton
+          <PrimaryActionButton
             htmlType="button"
             className="agent-approval-card-approve"
             disabled={pending || reviewUnavailable}
@@ -157,7 +158,7 @@ export function AgentApprovalCard({
               <ShieldCheck size={15} aria-hidden />
             )}
             {pending ? '正在提交决定…' : isRun ? '批准本轮规划' : '仅允许本次操作'}
-          </ControlButton>
+          </PrimaryActionButton>
         </div>
       </footer>
     </section>

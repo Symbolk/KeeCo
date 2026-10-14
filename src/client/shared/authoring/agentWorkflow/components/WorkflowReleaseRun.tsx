@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, Button, Input, InputNumber, Select, Space, Spin } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -278,9 +279,9 @@ function WorkflowReleaseRunForViewer({
               ) : null}
             </>
           ) : (
-            <Button type="primary" loading={busy} onClick={() => void start()}>
+            <PrimaryActionButton loading={busy} onClick={() => void start()}>
               {intent ? '重试本次启动' : '在会话中运行'}
-            </Button>
+            </PrimaryActionButton>
           )}
         </Space>
       )}

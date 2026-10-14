@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
@@ -244,14 +245,13 @@ export function ConnectorConfigRow({
                   {error}
                 </Typography.Text>
               ) : null}
-              <Button
-                type="primary"
+              <PrimaryActionButton
                 loading={connecting}
                 disabled={disabled || !label.trim() || !audience.trim() || !token}
                 onClick={() => void connect()}
               >
                 连接账号
-              </Button>
+              </PrimaryActionButton>
             </Space>
           </section>
         ) : null}

@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQueryClient } from '@tanstack/react-query';
@@ -925,8 +926,7 @@ function HubItemDrawer({
                         ；可在「已安装」中使用。
                       </Typography.Paragraph>
                     ) : (
-                      <Button
-                        type="primary"
+                      <PrimaryActionButton
                         disabled={!previewForVersion.installable}
                         loading={confirm.isPending}
                         onClick={() =>
@@ -949,7 +949,7 @@ function HubItemDrawer({
                         }
                       >
                         确认安装
-                      </Button>
+                      </PrimaryActionButton>
                     )}
                     {!previewForVersion.installable ? (
                       <Typography.Paragraph type="warning">

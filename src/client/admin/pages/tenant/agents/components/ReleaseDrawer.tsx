@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Alert,
@@ -243,8 +244,7 @@ export function ReleaseDrawer({
               />
             </Form.Item>
           </Disclosure>
-          <Button
-            type="primary"
+          <PrimaryActionButton
             icon={<Rocket size={15} />}
             loading={createRelease.isPending}
             disabled={
@@ -253,7 +253,7 @@ export function ReleaseDrawer({
             onClick={() => void publish()}
           >
             确认发布
-          </Button>
+          </PrimaryActionButton>
         </Form>
       </section>
       <section className="agent-workbench-release-list">

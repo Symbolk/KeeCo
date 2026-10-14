@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic';
 import { Bot } from 'lucide-react';
 import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
@@ -65,8 +66,7 @@ export default function MarketAgentDetailPage() {
                 ]}
                 actions={
                   <>
-                    <Button
-                      type="primary"
+                    <PrimaryActionButton
                       onClick={() =>
                         navigate('/session', {
                           state: agentMentionNavigationState({
@@ -79,7 +79,7 @@ export default function MarketAgentDetailPage() {
                       }
                     >
                       使用智能体
-                    </Button>
+                    </PrimaryActionButton>
                     {item.listTags?.includes('mine') && item.agentDefinitionId && (
                       <Button
                         type="text"

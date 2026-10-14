@@ -1,0 +1,35 @@
+.keeco-button.ant-btn.keeco-social-auth-button,
+.keeco-button.ant-btn.keeco-verification-code-button {
+  border: 1px solid var(--tm-login-card-split, var(--ant-color-border));
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary, rgb(127 127 127 / 4%));
+  color: var(--tm-login-card-body, var(--ant-color-text));
+  box-shadow: none;
+}
+.keeco-button.ant-btn.keeco-social-auth-button {
+  min-height: 44px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.keeco-button.ant-btn.keeco-verification-code-button {
+  min-height: 52px;
+  min-width: 118px;
+}
+.keeco-button.ant-btn:is(.keeco-social-auth-button, .keeco-verification-code-button):not(
+    :disabled
+  ):not(.ant-btn-disabled):hover {
+  border-color: var(--ant-color-primary);
+  background: var(--tm-login-accent-wash, var(--ant-color-primary-bg));
+  color: var(--ant-color-primary-text);
+}
+.keeco-button.ant-btn:is(.keeco-social-auth-button, .keeco-verification-code-button):focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+.keeco-button.ant-btn:is(.keeco-social-auth-button, .keeco-verification-code-button):disabled {
+  border-color: var(--tm-login-card-split, var(--ant-color-border));
+  background: var(--ant-color-fill-quaternary);
+  color: var(--tm-login-card-muted, var(--ant-color-text-disabled));
+  cursor: not-allowed;
+}

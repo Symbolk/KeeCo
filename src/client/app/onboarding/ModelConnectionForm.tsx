@@ -1,3 +1,4 @@
+import { PrimaryActionButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -42,6 +43,7 @@ export function ModelSetupWizard({
   onConnected?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const ConnectionSubmitButton = embedded ? SaveButton : PrimaryActionButton;
   const hub = useCommunityModelHub();
   const services: Array<{
     id: string;
@@ -182,9 +184,9 @@ export function ModelSetupWizard({
             title="连接测试通过，默认模型已设置"
             description="以后可以在「个人中心 → 模型接入」更换模型或添加连接。"
           />
-          <Button type="primary" size="large" block onClick={onClose}>
+          <PrimaryActionButton size="large" block onClick={onClose}>
             开始使用
-          </Button>
+          </PrimaryActionButton>
         </div>
       ) : (
         <Form
@@ -382,9 +384,9 @@ export function ModelSetupWizard({
                 稍后配置
               </Button>
             )}
-            <SaveButton htmlType="submit" loading={busy}>
+            <ConnectionSubmitButton htmlType="submit" loading={busy}>
               {busy ? stage : embedded ? '测试并保存连接' : '测试并开始使用'}
-            </SaveButton>
+            </ConnectionSubmitButton>
           </div>
           {!embedded && (
             <Typography.Paragraph type="secondary" className="model-setup-note">

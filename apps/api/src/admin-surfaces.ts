@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import type { IdentityService } from '@keeco/identity';
 import { registerMonthlyQuotaAdmin } from './monthly-quota-admin.js';
+import { listOrganizationMembers, listOrganizationTeams } from './organization-directory.js';
 
 /**
  * Admin surfaces: users CRUD (list/create/delete/suspend/restore/reset/
@@ -193,21 +194,15 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   // ==================== teams ====================
+  app.get('/api/v1/identity/members-governance', async (request, reply) => {
+    const actor = await requireOrgActor(request, 'user.create', reply);
+    if (!actor) return reply;
+    return reply.send(await listOrganizationMembers(pool, actor.tenantId));
+  });
   app.get('/api/v1/teams', async (request, reply) => {
     const actor = await requireOrgActor(request, 'workspace.access', reply);
     if (!actor) return reply;
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM teams WHERE tenant_id = $1 AND NOT deleted ORDER BY created_at DESC`,
-      [actor.tenantId]
-    );
-    return reply.send({
-      data: rows.rows.map((r) => ({
-        id: r['id'],
-        name: r['name'],
-        description: r['description'],
-        createdAt: new Date(String(r['created_at'])).toISOString()
-      }))
-    });
+    return reply.send({ data: await listOrganizationTeams(pool, actor.tenantId) });
   });
 
   app.post('/api/v1/teams', async (request, reply) => {

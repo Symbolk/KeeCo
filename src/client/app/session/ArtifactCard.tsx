@@ -1,3 +1,7 @@
+import {
+  ConversationContentButton,
+  ConversationFileSurface
+} from '@keeco/components/advanced/ConversationContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import { createHighlight } from '../../shared/api/highlights';
@@ -18,10 +22,12 @@ const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 
 export function ArtifactCard({
   item,
-  onOpen
+  onOpen,
+  compact = false
 }: {
   /** The artifact revision delivered in this turn. */
   item: SessionItemView;
+  compact?: boolean;
   onOpen?: (resourceId: string, versionRef: string) => void;
 }) {
   const [markState, setMarkState] = useState('');
@@ -71,21 +77,26 @@ export function ArtifactCard({
   );
   if (!onOpen || !resourceId || !versionRef || failed)
     return (
-      <div className="sess-file-card" data-visual={url ? true : undefined}>
+      <ConversationFileSurface
+        compact={compact}
+        className="sess-file-card"
+        data-visual={url ? true : undefined}
+      >
         {content}
-      </div>
+      </ConversationFileSurface>
     );
   return (
     <div data-item-id={item.itemId}>
-      <ControlButton
-        htmlType="button"
+      <ConversationContentButton
+        kind="file"
+        compact={compact}
         className="sess-file-card"
         data-visual={url ? true : undefined}
         title="打开文件内容"
         onClick={() => onOpen(resourceId, versionRef)}
       >
         {content}
-      </ControlButton>
+      </ConversationContentButton>
       <ControlButton
         className="sess-hl-link"
         disabled={markState === '正在标记'}

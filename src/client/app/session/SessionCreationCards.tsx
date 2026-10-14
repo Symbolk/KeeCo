@@ -1,3 +1,4 @@
+import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { BenchmarkEvaluation } from './BenchmarkEvaluation';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -85,7 +86,7 @@ export function SessionCreationCards({
           <div className="sess-creation-resources">
             {creation.artifacts.map((artifact) => (
               <div className="sess-creation-resource" key={artifact.key}>
-                <Disclosure className="sess-creation-details">
+                <ConversationDisclosure presentation="creation" className="sess-creation-details">
                   <Disclosure.Summary>
                     <ApplicationGlyph icon={artifact.kind === 'agent' ? Bot : Sparkles} size={17} />
                     <span className="sess-creation-resource-name">
@@ -233,7 +234,7 @@ export function SessionCreationCards({
                       </div>
                     ))}
                   </div>
-                </Disclosure>
+                </ConversationDisclosure>
                 {artifact.benchmark ? (
                   <div className="sess-creation-test-detail" aria-label="开放基准评价">
                     <p>技能测试 · {artifact.benchmark.name}</p>

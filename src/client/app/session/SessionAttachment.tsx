@@ -1,4 +1,4 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { useEffect, useRef, useState } from 'react';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
@@ -117,8 +117,8 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
   );
   return (
     <>
-      <ControlButton
-        htmlType="button"
+      <ConversationContentButton
+        kind="attachment"
         className="sess-attachment"
         data-visual={url ? true : undefined}
         disabled={!attachment}
@@ -137,7 +137,7 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
         <span className="sess-attachment-name">
           {attachment?.name ?? (failed ? '附件不可读取' : '正在读取附件…')}
         </span>
-      </ControlButton>
+      </ConversationContentButton>
       {open && attachment ? (
         <SessionAttachmentPreview attachment={attachment} onClose={() => setOpen(false)} />
       ) : null}

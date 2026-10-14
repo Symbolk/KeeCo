@@ -510,6 +510,8 @@ describe('desktop application windows', () => {
     expect(within(dock).queryByRole('link', { name: '显示桌面' })).toBeNull();
     expect(within(dock).queryByRole('button', { name: '打开智能体中心' })).toBeNull();
     expect(within(dock).queryByRole('button', { name: '打开会话' })).toBeNull();
+    // Office 工作台常驻应用栏，与文件并列。
+    expect(within(dock).getByRole('button', { name: '打开Office' })).toBeTruthy();
     const knowledge = within(dock).getByRole('button', { name: '打开知识库' });
     fireEvent.click(knowledge);
     expect(screen.getByRole('region', { name: '知识库窗口' }).dataset.windowState).toBe(

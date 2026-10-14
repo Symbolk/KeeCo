@@ -636,6 +636,7 @@ export default function DesktopWorkspace({
             .filter((application) =>
               [
                 'files',
+                'office',
                 'knowledge',
                 'automation',
                 'market',

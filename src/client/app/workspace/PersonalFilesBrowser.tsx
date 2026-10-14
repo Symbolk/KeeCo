@@ -14,7 +14,14 @@ import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGu
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from './FileOpenContext';
 import { downloadFileEntry } from './FileDownloadButton';
-import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
+import {
+  FileEntryArtwork,
+  readFileDirectory,
+  readRecentFiles,
+  type FileEntry,
+  type FileList,
+  type RecentFileEntry
+} from './FileEntries';
 import {
   FileSystemExplorer,
   type FileSystemItem,
@@ -43,6 +50,7 @@ export function PersonalFilesBrowser({
   const layout = params.get('layout') === 'list' ? 'list' : 'grid';
   const [offset, setOffset] = useState(0);
   const [directory, setDirectory] = useState<FileList>();
+  const [recent, setRecent] = useState<RecentFileEntry[]>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -66,6 +74,20 @@ export function PersonalFilesBrowser({
     setDirectory(undefined);
     setLoading(true);
   }, [folderId]);
+  // The start tab lists the account's most recent files; failures stay silent
+  // because the directory below still reports its own loading problems.
+  useEffect(() => {
+    if (!start) return;
+    const controller = new AbortController();
+    setRecent(undefined);
+    readRecentFiles(controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setRecent(data.data);
+      },
+      () => {}
+    );
+    return () => controller.abort();
+  }, [start, revision]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -225,6 +247,30 @@ export function PersonalFilesBrowser({
               );
             })}
           </div>
+          {recent?.length ? (
+            <div className="office-start-recent" aria-label="最近文件">
+              <h3>最近文件</h3>
+              <ul>
+                {recent.map((entry) => (
+                  <li key={`${entry.kind}:${entry.id}`}>
+                    <ControlButton
+                      htmlType="button"
+                      aria-label={`打开 ${entry.name}`}
+                      onClick={() =>
+                        open({ id: `${entry.kind}:${entry.id}`, name: entry.name, entry })
+                      }
+                    >
+                      <FileEntryArtwork entry={entry} />
+                      <span className="office-recent-name">{entry.name}</span>
+                      <small>
+                        {entry.folderName ?? '我的文件'} · {formatRecentTime(entry.updatedAt)}
+                      </small>
+                    </ControlButton>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
       )}
       <FileSystemExplorer
@@ -304,4 +350,15 @@ function formatFileSize(bytes: number) {
     : bytes < 1024 * 1024
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+function formatRecentTime(iso: string) {
+  const value = new Date(iso);
+  const now = new Date();
+  const sameDay =
+    value.getFullYear() === now.getFullYear() &&
+    value.getMonth() === now.getMonth() &&
+    value.getDate() === now.getDate();
+  if (sameDay) return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
+  if (value.getFullYear() === now.getFullYear()) return `${value.getMonth() + 1}月${value.getDate()}日`;
+  return `${value.getFullYear()}/${value.getMonth() + 1}/${value.getDate()}`;
 }

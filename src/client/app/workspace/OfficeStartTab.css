@@ -37,6 +37,47 @@
 .office-start-formats small {
   color: var(--ant-color-text-secondary, var(--app-text-muted));
 }
+.office-start-recent {
+  margin-top: var(--ant-margin-lg, 24px);
+}
+.office-start-recent h3 {
+  margin: 0 0 var(--ant-margin-xs, 4px);
+  font-size: var(--ant-font-size, 14px);
+  color: var(--ant-color-text-secondary, var(--app-text-muted));
+}
+.office-start-recent ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+}
+.office-start-recent button {
+  display: flex;
+  align-items: center;
+  gap: var(--ant-margin-sm, 8px);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--ant-padding-xs, 4px) var(--ant-padding-sm, 8px);
+  border-radius: var(--ant-border-radius, 6px);
+}
+.office-start-recent button:hover,
+.office-start-recent button:focus-visible {
+  background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+}
+.office-recent-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.office-start-recent small {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-tertiary, var(--app-text-muted));
+}
 .office-start-tab > .file-system-explorer {
   flex: 1;
   min-height: 12rem;

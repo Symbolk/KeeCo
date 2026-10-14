@@ -26,6 +26,9 @@ const browse = z.object({
   type: z.enum(['all', 'document', 'attachment']).default('all'),
   offset: z.coerce.number().int().min(0).max(100000).default(0)
 });
+const recentBrowse = z.object({
+  limit: z.coerce.number().int().min(1).max(20).default(10)
+});
 const folder = z.object({ parentId: id.optional(), name });
 const placement = z.object({
   kind: z.enum(['attachment', 'document']),
@@ -177,6 +180,50 @@ export class PgFileCatalog {
     };
   }
 
+  // Recency is the authoritative latest-revision (or attachment publish) time;
+  // no separate activity log is consulted, so the list never leaks more than
+  // the same account-scoped, trash-excluded sources the directory shows.
+  async recent(actor: Actor, input: z.infer<typeof recentBrowse>) {
+    const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
+      "SELECT to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
+    );
+    const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
+    const result = await this.pool.query<{
+      id: string;
+      name: string;
+      kind: 'attachment' | 'document';
+      media_type: string;
+      size_bytes: string;
+      version: string | null;
+      updated_at: Date;
+      parent_id: string | null;
+      folder_name: string | null;
+    }>(
+      `${sources}
+      SELECT s.id, COALESCE(p.name, s.name) AS name, s.kind, s.media_type, s.size_bytes,
+        s.version, s.updated_at, p.parent_id, d.name AS folder_name
+      FROM sources s
+      LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
+        AND p.source_kind=s.kind AND p.source_id=s.id
+      LEFT JOIN file_directories d ON d.tenant_id=$1 AND d.owner_user_id=$2 AND d.id=p.parent_id
+      ORDER BY s.updated_at DESC LIMIT $3`,
+      [actor.tenantId, actor.userId, input.limit]
+    );
+    return {
+      data: result.rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        mediaType: row.media_type,
+        sizeBytes: Number(row.size_bytes),
+        version: row.version === null ? null : Number(row.version),
+        updatedAt: row.updated_at.toISOString(),
+        parentId: row.parent_id,
+        folderName: row.folder_name
+      }))
+    };
+  }
+
   async get(actor: Actor, input: z.infer<typeof entry>) {
     const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
       "SELECT to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
@@ -315,6 +362,9 @@ export function registerFileRoutes(
     });
     routes.get('/api/v1/files', (request) =>
       execute(request, (catalog, actor) => catalog.list(actor, browse.parse(request.query)))
+    );
+    routes.get('/api/v1/files/recent', (request) =>
+      execute(request, (catalog, actor) => catalog.recent(actor, recentBrowse.parse(request.query)))
     );
     routes.get('/api/v1/files/entry', (request) =>
       execute(request, (catalog, actor) => catalog.get(actor, entry.parse(request.query)))

@@ -79,3 +79,37 @@ it('shows plugin unavailability and only opens the workbench after a successful 
   fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
   await waitFor(() => expect(screen.getByRole('tab', { name: '新标签页' })).toBeTruthy());
 });
+
+it('lists recent files with their location and opens one directly', async () => {
+  api.office.mockResolvedValue({ result: {} });
+  const recentEntry = {
+    id: 'server-recent',
+    kind: 'document',
+    name: '最近的报告.docx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    sizeBytes: 2048,
+    version: 3,
+    updatedAt: new Date().toISOString(),
+    parentId: 'folder-1',
+    folderName: '项目资料'
+  };
+  api.read.mockImplementation((path: string) =>
+    Promise.resolve(
+      path === '/api/v1/files/recent'
+        ? { data: [recentEntry] }
+        : { directoriesReady: true, ancestors: [], hasMore: false, data: [] }
+    )
+  );
+  render(
+    <MemoryRouter initialEntries={['/office']}>
+      <OfficePage />
+    </MemoryRouter>
+  );
+  const recentButton = await screen.findByRole('button', { name: '打开 最近的报告.docx' });
+  // The start surface renders in the hidden browser pane and in the tab itself.
+  expect(screen.getAllByText('项目资料 ·', { exact: false }).length).toBeGreaterThan(0);
+  fireEvent.click(recentButton);
+  const editor = await screen.findByLabelText('实际文档编辑器');
+  expect(editor.getAttribute('data-document-id')).toBe(recentEntry.id);
+  expect(editor.textContent).toContain('最近的报告.docx');
+});

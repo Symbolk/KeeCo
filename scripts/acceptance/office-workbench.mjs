@@ -202,6 +202,35 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
     const separate = await importFile(`uploaded.${extension}`, bytes, { mode: 'keep-both' });
     assert.notEqual(separate.id, imported.id);
     assert.match(separate.name, /副本/);
+    // 同名「更新指定文档」：内容相同时保持版本不涨，仍指向原文档。
+    const replaced = await importFile(`uploaded.${extension}`, bytes, {
+      mode: 'replace',
+      targetId: imported.id,
+      baseVersion: imported.version,
+      baseDigest: imported.digest
+    });
+    assert.equal(replaced.id, imported.id);
+    assert.equal(replaced.version, imported.version);
+    assert.equal(replaced.digest, imported.digest);
+    assert.equal(replaced.replaced, true);
+    // 过期基线必须拒绝，并回带最新版本供人工重新确认。
+    const stale = await importFile(
+      `uploaded.${extension}`,
+      bytes,
+      {
+        mode: 'replace',
+        targetId: imported.id,
+        baseVersion: imported.version + 5,
+        baseDigest: imported.digest
+      },
+      409
+    );
+    assert.match(stale.error.message, /新版本/);
+    assert(
+      stale.error.details.collisions.some(
+        (entry) => entry.id === imported.id && entry.version === imported.version
+      )
+    );
     const repeated = await importFile(
       `receipt-${extension}.${extension}`,
       bytes,
@@ -239,6 +268,42 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
   console.log(
     'Manual files: five blank formats, edit/save/readback/export/reopen and invalid-create rollback passed'
   );
+  const recentResponse = await app.inject({
+    method: 'GET',
+    url: '/api/v1/files/recent?limit=20',
+    headers: { cookie }
+  });
+  assert.equal(recentResponse.statusCode, 200, recentResponse.body);
+  const recentBefore = recentResponse.json().data;
+  // The loop above creates more than twenty files; the oldest (docx) may fall
+  // outside the first page, so the page must be ordered newest-first and carry
+  // the newest manual file with its saved version bound.
+  assert.equal(recentBefore.length, 20);
+  for (let index = 1; index < recentBefore.length; index++)
+    assert(
+      recentBefore[index - 1].updatedAt >= recentBefore[index].updatedAt,
+      'recent files must be ordered newest first'
+    );
+  // The export→open round trip also materializes a fresh v1 document under the
+  // same name; the saved original is the version-2 entry.
+  const newestManual = recentBefore.find(
+    (entry) => entry.kind === 'document' && entry.name === 'manual-blank.txt' && entry.version === 2
+  );
+  assert(newestManual, JSON.stringify(recentBefore));
+  await app.inject({
+    method: 'POST',
+    url: '/api/v1/files/operations',
+    headers: { cookie },
+    payload: { action: 'delete', source: { kind: 'document', id: newestManual.id } }
+  });
+  const recentAfter = (
+    await app.inject({ method: 'GET', url: '/api/v1/files/recent?limit=20', headers: { cookie } })
+  ).json().data;
+  assert(
+    !recentAfter.some((entry) => entry.id === newestManual.id),
+    'recycled files must leave the recent list'
+  );
+  console.log('Recent files: newest-first page, version binding and recycle exclusion passed');
   const pdfImported = await importFile('manual-upload.pdf', pdfFixture());
   assert.equal(pdfImported.format, 'pdf');
   assert.equal((await office('inspect', { documentId: pdfImported.id })).format, 'pdf');

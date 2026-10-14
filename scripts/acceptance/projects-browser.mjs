@@ -25,7 +25,7 @@ const workbench = git || office || process.argv.includes('--workbench');
 if (verifyOfficeOnly && !office) throw Error('--verify-office requires --office');
 if (verifyOnly && !git) throw Error('--verify-git requires --git');
 if (git && managed) throw Error('--git requires the personal project fixture');
-const port = 4321;
+const port = Number(process.env.KEECO_ACCEPTANCE_PORT) || 4321;
 const schema = 'projects_browser_' + randomBytes(8).toString('hex');
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-projects-browser-'));
 let pool, app, closing, repositoryDirectory;

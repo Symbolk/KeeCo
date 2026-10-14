@@ -67,6 +67,8 @@ describe('ApplicationsWindow（“更多”窗口）', () => {
       '网站与准入'
     ]);
     expect(within(screen.getByRole('region', { name: '工作应用' })).getByText('会话')).toBeTruthy();
+    // Office 工作台属于工作应用，插件入口必须在“全部应用”里可见。
+    expect(within(screen.getByRole('region', { name: '工作应用' })).getByText('Office')).toBeTruthy();
     expect(
       within(screen.getByRole('region', { name: '运营总览' })).getByText('工作区总览')
     ).toBeTruthy();

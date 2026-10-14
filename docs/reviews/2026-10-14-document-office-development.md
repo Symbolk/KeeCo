@@ -133,11 +133,23 @@
 
 边界：本批是文件目录里的人工创建闭环。插件进入完整 Office 工作台、新标签空态、导入同名决策、四格式完整 R0/R1 工具、PDF 真实生成/转换及全部产品场景仍待完成，不以此交货。
 
+## 第十批：插件进入完整 Office 工作台与人工闭环
+
+- 补齐插件产品入口的真实缺口：全部应用「工作应用」分组与应用栏都没有 Office。`menuGroups group.work` 加入 `office`，DesktopWorkspace 的 DesktopDock 白名单与 files 并列加入；两项回归测试分别断言工作应用分组可见 Office、应用栏常驻「打开Office」。
+- 新标签空态交付最近文件：`/api/v1/files/recent` 按账号返回最新在前的最近条目（当前版本号绑定、排除回收站），Office 起始页列出并一键重开。独立 PG 用例覆盖账号隔离、顺序、版本绑定与回收排除；HTTP 验收断言 limit/顺序/manual-blank.txt v2 绑定。
+- 浏览器全闭环（独立 TEST schema 4331/5179）：全部应用→工作应用→Office 进入工作台；新标签空态五格式+最近文件；新建 DOCX→输入→自动保存 v2→关闭标签→最近文件顶部重开内容完整；下载导出真实 OOXML（4308 字节，SHA-256 与 v2 content_digest 一致）后清理用户 Downloads 测试文件。Chrome 自动下载权限已为 127.0.0.1:4331 允许。
+- 同名决策验证：mode=check 409 附 collisions、keep-both 命名副本为 HTTP 验收既有覆盖；本批在线验证 replace 更新指定文档（同 id v2→v3、digest 更新、replaced:true）、同 key 幂等重放、过期基线 409「文件已有新版本」回带最新 collisions、同内容 replace 版本不涨；替换后 blocks 读回新正文、操作来源 human。决策对话 UI（单选保留两份/更新指定文档、目标选择携带 baseVersion/baseDigest、幂等重试、取消中止、迟到响应隔离）由 OfficeFileActions 六项组件测试覆盖。Chrome 自动化下不弹原生文件选择面板，浏览器侧导入对话未走通，此项以组件测试+在线 HTTP 为准，不冒充浏览器验收。
+- `office-workbench.mjs` 增补 replace 同内容不涨版本与过期基线 409 断言（下一轮隔离验收生效）；`node --check` 通过。用户随后在工作台重开该文档实时看到 v3 替换后内容（office-replace-v3-live.png）。
+- 前端 4 文件 56 项测试通过、typecheck 0 错误（ApplicationsWindow/DesktopWorkspace/OfficePage/FilesPage 套件）；批内未重跑全量。
+- 证据：`evidence/2026-10-14-document-office-development/batch10/`（六张截图 + evidence.json：schema、documentId、attachmentId、digest、各项 verified 标记）。
+
+边界：本批是插件入口、新标签空态、人工闭环与同名决策。四格式完整 R0/R1 工具、双视图、历史对照、键盘焦点、真实转换/OCR/渲染性能、三意图与真实模型协作、持久任务/取消/租约仍待；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
-用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。已打开的用户 Chrome 可供联调，但当前工具原生连接连续超时、浏览器桥接未提供 Chrome；不得称已经在用户 Chrome 验证。
+用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。
 
-1. 插件进入 Office 工作台、新标签空态、人工新建/导入、同名决策和文件管理。先验收无企业、无模型的新建/导入→编辑→保存→重开→导出。
+1. （第十批完成）插件进入 Office 工作台、新标签空态、人工新建/导入、同名决策和文件管理，无企业、无模型的新建/导入→编辑→保存→重开→导出已验收；浏览器侧导入对话因 Chrome 自动化限制以组件测试+在线 HTTP 为准。
 2. Word/Excel/PPT/PDF 完整 R0/R1 编辑/阅读工具、四格式双视图/双组布局、历史对照、键盘与焦点。补真实转换/OCR、有效文件、渲染与性能证据。
 3. 在完整人工产品上继续三意图、草稿准备、来源定位、旧草稿比较、快照保留释放和真实模型协作。
 4. 继续共享定义引用迁移、结构锚点/逆向链、持久任务/取消/租约/回读与多文件补偿；按全部专项验收完成交付。

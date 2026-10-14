@@ -1,0 +1,2059 @@
+{
+  "date": "2026-10-14",
+  "coreDelivery": "未完成",
+  "counts": {
+    "R0": 52,
+    "R1": 54,
+    "R2": 5
+  },
+  "verifiedCoreFeatures": 0,
+  "implementation": "2026-10-14-document-office-implementation.md",
+  "entries": [
+    {
+      "id": "F-01",
+      "stage": "R0",
+      "name": "统一打开入口",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需验证三个入口身份复用与越权；导入别名已接UUIDv7",
+      "plannedChange": "所有入口解析同一权威文档；只有显式导入才创建副本；无企业/无模型也可打开",
+      "validation": "AT-01/02/03；同一文件从三入口打开只有一份编辑会话；未授权入口均拒绝",
+      "notes": "",
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
+    },
+    {
+      "id": "F-02",
+      "stage": "R0",
+      "name": "空白新建",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "第九批：无模型五格式人工创建闭环；顶层状态仍未验收",
+      "gap": "文件目录五格式人工新建、取消、自动打开和保存/导出回读已局部验证；新标签空态入口及 PDF 真实生成关联仍待整项验收",
+      "plannedChange": "DOCX/XLSX/PPTX/MD/TXT由后端创建有效文件和UUIDv7；PDF由D-05生成；取消不留下空成果",
+      "validation": "AT-01/02/03；五种可空白创建类型逐一回读；PDF验证真实生成；失败无孤立目录记录",
+      "notes": "后端 UUID v7；DOCX/XLSX/PPTX 原生空白模板；失败不产生孤立目录，来源操作标 human。",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "src/client/app/workspace/FileOpenContext.test.tsx",
+        "docs/reviews/evidence/2026-10-14-document-office-development/manual-browser.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/manual-files/manifest.json"
+      ]
+    },
+    {
+      "id": "F-03",
+      "stage": "R1",
+      "name": "导入与同名冲突",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需实现同名更新/保留选择及CSV类型预览，旧格式准确拒绝",
+      "plannedChange": "校验实际格式与扩展名；同名选择保留两份或显式更新已有文档；内容相同不自动合并身份",
+      "validation": "AT-01/02/03；同名异内容、同内容异名、伪扩展名各有确定结果且旧版本可回取",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-11、FLOW-AT-16；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "F-04",
+      "stage": "R0",
+      "name": "加载与诊断",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需分开损坏/加密/超限/取消的真实原因及入口",
+      "plannedChange": "区分排队、解析、部分加载、就绪、失败；支持取消与重试；失败不展示空白编辑器",
+      "validation": "AT-01/02/03；损坏、空文件、加密、超限文件给出不同原因和可行动入口",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-16；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "F-05",
+      "stage": "R1",
+      "name": "重命名",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "目录有rename；需保护扩展名与同步已打开标题/引用",
+      "plannedChange": "更名不改变文档ID和引用；扩展名不可伪装格式转换；更新全部打开位置",
+      "validation": "AT-01/02/03；改名后聊天链接、标签、版本、引用仍指向原文档",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-22；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "F-06",
+      "stage": "R1",
+      "name": "复制与另存为",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "目录有copy；需绑定来源版本、草稿策略与资源保真",
+      "plannedChange": "新副本获新权威ID；说明是否包含当前草稿；保留来源版本关系，批注不自动复制为已解决",
+      "validation": "AT-01/02/03；原文件不变；副本可独立编辑；撤销副本操作不影响原件",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "F-07",
+      "stage": "R1",
+      "name": "移动与归档",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "目录有move；需验跨资源归属/失败原子性",
+      "plannedChange": "同授权域内移动保持ID；跨归属需显式确认授权与复制/迁移语义，不能按文件夹名推断企业归属",
+      "validation": "AT-01/02/03；移动后链接可用；授权改变立即生效；失败不出现双重归属",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "F-08",
+      "stage": "R1",
+      "name": "回收与恢复",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有回收标记；恢复及在用草稿流程待核查补齐",
+      "plannedChange": "关闭标签不删除文件；回收可恢复；在用草稿先处理；永久清理独立流程",
+      "validation": "AT-01/02/03；恢复保留ID/历史；被回收的打开标签明确提示而非继续盲写",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-22；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "F-09",
+      "stage": "R1",
+      "name": "最近文件与查找",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有目录/搜索；需补最近列表与实时撤权验证",
+      "plannedChange": "按当前账号与实际授权列出最近文件；按名称/类型筛选；搜索结果不泄露无权资源",
+      "validation": "AT-01/02/03；撤销权限后从列表和搜索消失；重名展示可区分位置",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "F-10",
+      "stage": "R0",
+      "name": "来源与权限详情",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需核实格式/来源/当前版本和只读原因详情",
+      "plannedChange": "显示来源、格式、大小、当前版本、归属及只读原因；展示信息不代替服务端授权",
+      "validation": "AT-01/02/03；本地/导入/企业文件来源明确，个人使用无企业空间切换",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "F-11",
+      "stage": "R1",
+      "name": "模板与AI创建",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有generation基础；需模板入口及取消/模型失败闭环",
+      "plannedChange": "模板、空白、AI为不同入口；AI先收集目标和输出格式；模型不可用不阻断空白新建",
+      "validation": "AT-01/02/03；模板生成独立文档；取消/失败能重试；结果卡绑定实际文件",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "F-12",
+      "stage": "R0",
+      "name": "多文件成果列表",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/files.ts",
+        "apps/api/src/file-operations.ts",
+        "src/client/app/workspace/FileOpenContext.tsx",
+        "packages/office/src/service.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有成果基础；需逐文件提交/验证/失败状态与真实链接",
+      "plannedChange": "每个文件显示处理状态与打开入口；部分成功单列失败；不能把计划输出列为已完成",
+      "validation": "AT-01/02/03；一次四格式任务一项失败时其余可打开，失败项不含假下载链接",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-06；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "T-01",
+      "stage": "R0",
+      "name": "标签身份与复用",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有tab key；需权威导入身份归一、镜像/历史角色",
+      "plannedChange": "以文档权威ID和视图角色复用；同名不同ID可并存；历史快照独立只读",
+      "validation": "AT-03；FLOW-AT-17—24；重复打开不丢草稿；两个同名文件可识别；历史不顶替当前文件",
+      "notes": "可靠执行细化 REL-08；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-17、FLOW-AT-22；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "T-02",
+      "stage": "R0",
+      "name": "标签切换与收起",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "账号下共享控制器与跨窗口草稿已局部验证；仍需四格式选区/滚动、双组布局及非活动渲染预算",
+      "plannedChange": "保留草稿、撤销栈、选区、滚动、页码、缩放、工作表/幻灯片、面板状态；视图切换不销毁运行任务的权威执行会话",
+      "validation": "AT-03；FLOW-AT-17—24；四格式逐个切换和收起恢复，状态逐项一致",
+      "notes": "可靠执行细化 REL-08；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-17、FLOW-AT-19、FLOW-AT-20、FLOW-AT-24；全部未验收",
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "docs/reviews/evidence/2026-10-14-document-office-development/shared-validation.json"
+      ]
+    },
+    {
+      "id": "T-03",
+      "stage": "R0",
+      "name": "关闭与批量关闭",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有关闭guard；缺保存/放弃/取消汇总与混合失败证明",
+      "plannedChange": "按受影响文档汇总脏状态；提供保存后关闭、放弃、取消；一项失败保留未处理标签",
+      "validation": "AT-03；FLOW-AT-17—24；混合干净/失败/冲突文件关闭，不丢未保存内容；取消不产生额外保存",
+      "notes": "可靠执行细化 REL-08；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-17、FLOW-AT-18、FLOW-AT-23；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "T-04",
+      "stage": "R0",
+      "name": "溢出与已打开清单",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有标签滚动；需8/20标签及重名键盘证据",
+      "plannedChange": "活动标签可见；长名可查完整名称/位置；禁止缩到只剩关闭按钮",
+      "validation": "AT-03；FLOW-AT-17—24；8/20个标签和重名标签均能键盘定位并关闭正确文件",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "T-05",
+      "stage": "R1",
+      "name": "标签排序与固定",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有reorder；固定与刷新恢复待核查补齐",
+      "plannedChange": "仅改变视图排列；固定标签有明确解除入口；不改变目录或文档归属",
+      "validation": "AT-03；FLOW-AT-17—24；刷新后按约定恢复排序；拖动失败不关闭文件",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "T-06",
+      "stage": "R0",
+      "name": "并排与专注编辑",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有full/ratio；需双组共享会话与返回来源位置",
+      "plannedChange": "同一编辑会话切换；并排可调比例；专注保留返回会话入口；内部放映与窗口全屏分开",
+      "validation": "AT-03；FLOW-AT-17—24；切换前后未保存内容和选区一致；退出放映回到原文件",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18、FLOW-AT-22、FLOW-AT-24；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "T-07",
+      "stage": "R0",
+      "name": "窄屏与内容宽度适配",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需按真实容器宽度折叠、键盘分隔及窄屏",
+      "plannedChange": "按编辑器可用宽度降级工具；窄屏对话与正文单主区切换；属性使用共享抽屉",
+      "validation": "AT-03；FLOW-AT-17—24；工具不截断且所有命令可达；不使用应用自定义固定弹窗宽度",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-24；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "T-08",
+      "stage": "R1",
+      "name": "重开与恢复会话",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "账号级恢复、在途回执保留、缓存重开权限复核及关闭后准备已局部验证；旧独立草稿比较/选择和资源撤权仍待交付",
+      "plannedChange": "重开使用最新可授权版本；恢复草稿提示基线差异；不能无提示把历史覆盖当前",
+      "validation": "AT-03；FLOW-AT-17—24；异常退出恢复后可比较草稿与新版本；恢复不越权",
+      "notes": "可靠执行细化 REL-08；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-23、FLOW-AT-24；全部未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/shared-validation.json"
+      ]
+    },
+    {
+      "id": "T-09",
+      "stage": "R1",
+      "name": "并排版本对照",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有历史基础；需只读并排对照和版本角色",
+      "plannedChange": "当前稿与快照明确标注；同步滚动可选；只读快照无编辑按钮",
+      "validation": "AT-03；FLOW-AT-17—24；恢复历史需另行命令；对照关闭不影响当前稿",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "T-10",
+      "stage": "R0",
+      "name": "键盘与焦点",
+      "status": "未验收",
+      "existingCode": [
+        "src/client/app/workspace/useWorkspaceTabs.ts",
+        "src/client/app/workspace/WorkspaceTabs.tsx",
+        "src/client/shared/agent/OfficePreview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有keydown；需真实焦点路由与IME全链路",
+      "plannedChange": "焦点可见；Esc返回入口；编辑器与应用快捷键不冲突；标签关闭后焦点落邻近标签",
+      "validation": "AT-03；FLOW-AT-17—24；只用键盘完成打开/切换/保存/关闭；图标有可访问名称",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18、FLOW-AT-21；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "V-01",
+      "stage": "R0",
+      "name": "唯一权威模型",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "同一前端应用内按权威accountId/文档ID共用草稿与提交队列；跨浏览器协调、全部入口与格式矩阵仍待验收",
+      "plannedChange": "目录/聊天/编辑器共享文档ID；版本/提案/批注ID后端分配；前端不得造UUID",
+      "validation": "AT-01/08/10；AI-AT-31—42；所有入口读同一版本；协议检查无前端实体ID生成",
+      "notes": "",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "docs/reviews/evidence/2026-10-14-document-office-development/shared-validation.json"
+      ]
+    },
+    {
+      "id": "V-02",
+      "stage": "R0",
+      "name": "草稿与已保存版本",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有draft存储；需共享会话序号/账号隔离与完整恢复",
+      "plannedChange": "草稿不冒充已保存；持久恢复数据按账号隔离；草稿的恢复/清除有明确生命周期",
+      "validation": "AT-01/08/10；AI-AT-31—42；保存失败或重启后草稿可恢复；切账号不显示他人草稿",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-01；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "V-03",
+      "stage": "R0",
+      "name": "手动与自动保存",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "保存竞态、只读原回执和持久来源记录已回归；完整多目标准备与真实模型待验",
+      "plannedChange": "按草稿序号串行提交；保存中可继续输入，后续修改保持脏；只有权威回执确认成功",
+      "validation": "AT-01/08/10；AI-AT-31—42；延迟响应期间再输入，旧回执不能把新草稿标成已保存",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-03；全部未验收",
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "docs/reviews/evidence/2026-10-14-document-office-development/reference-validation.json",
+        "tests/office/office-operation-ledger.test.ts",
+        "tests/document-operation-ledger-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/operation-validation.json"
+      ]
+    },
+    {
+      "id": "V-04",
+      "stage": "R0",
+      "name": "不确定结果与幂等",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "保存/导出响应丢失自动只读查原回执已回归；持久任务恢复与完整未知结果UI待验",
+      "plannedChange": "结果未知先查询回执，不能当失败盲重写；重试复用操作幂等标记",
+      "validation": "AT-01/08/10；AI-AT-31—42；服务端已写但响应丢失，只形成一个有效提交结果",
+      "notes": "可靠执行细化 REL-01/05；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-05、FLOW-AT-07、FLOW-AT-23；全部未验收",
+      "evidence": [
+        "tests/office/office-operation-ledger.test.ts",
+        "tests/document-operation-ledger-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/operation-validation.json"
+      ]
+    },
+    {
+      "id": "V-05",
+      "stage": "R0",
+      "name": "版本冲突",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "显式CAS统一检查已补；缺无基线准入、资源冲突UI及全链路",
+      "plannedChange": "比较期望基线；保留草稿；提供对照、重建或显式另存；不能最后写入者静默覆盖",
+      "validation": "AT-01/08/10；AI-AT-31—42；两端同基线写入，后到者获得冲突且原草稿仍可取",
+      "notes": "可靠执行细化 REL-06；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-08；全部未验收",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
+    },
+    {
+      "id": "V-06",
+      "stage": "R0",
+      "name": "撤销与重做",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts",
+        "packages/office/src/ooxml-inverse.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "持久操作、文本与原生独立范围逆向、选择历史已局部验证；共享定义引用迁移、结构锚点、多文件补偿及有效逆向链待交付",
+      "plannedChange": "人工/AI按逻辑操作分组；持久记录不依赖标签实例；逆操作生成新版本；区分撤销、快照恢复和补偿",
+      "validation": "AT-01/08/10；AI-AT-31—42；AI文字+样式一组撤销；后续冲突拒绝盲撤；关闭重开仍可查询恢复依据",
+      "notes": "可靠执行细化 REL-03/04；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-17、FLOW-AT-21；全部未验收",
+      "evidence": [
+        "tests/office/office-operation-ledger.test.ts",
+        "tests/document-operation-ledger-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/operation-validation.json",
+        "tests/office/office-native-inverse.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/native-validation.json"
+      ]
+    },
+    {
+      "id": "V-07",
+      "stage": "R1",
+      "name": "历史列表与查看",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts",
+        "packages/office/src/ooxml-inverse.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "最近50条操作来源/时间/逆向关系已局部验证；全历史分页、作者accountId和完整只读定位待交付",
+      "plannedChange": "列出版本、时间、操作者与修改来源；历史只读；可定位AI提交",
+      "validation": "AT-01/08/10；AI-AT-31—42；查看旧版不改变当前版本；来源信息和服务端记录一致",
+      "notes": "可靠执行细化 REL-03；AI-AT-31—42；仍未验收",
+      "evidence": [
+        "tests/office/office-native-inverse.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/native-validation.json"
+      ]
+    },
+    {
+      "id": "V-08",
+      "stage": "R1",
+      "name": "恢复历史版本",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "显式整稿恢复、人类确认与CAS已局部验证；复杂包和四格式草稿屏障矩阵待验",
+      "plannedChange": "基于当前版本生成新版本；检查写权限及草稿；不改写原历史",
+      "validation": "AT-01/08/10；AI-AT-31—42；恢复后当前内容正确且被恢复前版本仍可下载",
+      "notes": "可靠执行细化 REL-03/04；AI-AT-31—42；仍未验收",
+      "evidence": [
+        "tests/office/office-operation-ledger.test.ts",
+        "tests/document-operation-ledger-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/operation-validation.json"
+      ]
+    },
+    {
+      "id": "V-09",
+      "stage": "R0",
+      "name": "能力描述与只读降级",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有格式capabilities；需统一参数/单位/只读原因与快捷键授权",
+      "plannedChange": "格式/对象/权限共同决定命令；不支持、暂不可用和无权限分别解释",
+      "validation": "AT-01/08/10；AI-AT-31—42；保护表格和未支持对象不能借AI或快捷键绕过只读",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "V-10",
+      "stage": "R0",
+      "name": "结构安全与部分加载",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有OOXML安全；PPT空原文绕检查已修；需四格式复杂包保真",
+      "plannedChange": "截断范围不能冒充全文；任何修改校验范围和摘要；未知包内容保留或拒绝写入",
+      "validation": "AT-01/08/10；AI-AT-31—42；只读未支持对象不会在保存其他区域时丢失；越界修改失败且文件完整",
+      "notes": "",
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
+    },
+    {
+      "id": "V-11",
+      "stage": "R0",
+      "name": "原子提交与附件一致性",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已补取消/安装撤权准入；缺持久取消和回读验证状态",
+      "plannedChange": "内容包、版本与目录指针一致提交；先验证包再切换；孤立临时文件可清理",
+      "validation": "AT-01/08/10；AI-AT-31—42；任一阶段注入失败后只能读取旧完整版或新完整版",
+      "notes": "可靠执行细化 REL-02；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-05；全部未验收",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
+    },
+    {
+      "id": "V-12",
+      "stage": "R0",
+      "name": "外部文件变化",
+      "status": "未验收",
+      "existingCode": [
+        "packages/document/src/store.ts",
+        "packages/document/src/pg.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/useOfficeSession.ts"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需外部绑定摘要/路径验证与导入新版对照",
+      "plannedChange": "检测源文件变化后提示；原文件路径不是授权；回写需受信宿主和明确绑定",
+      "validation": "AT-01/08/10；AI-AT-31—42；外部更新不覆盖本地草稿；路径替换/越界访问被拒绝",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "W-01",
+      "stage": "R0",
+      "name": "正文阅读与编辑模式",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "正文基础已HTTP回读；需只读/编辑模式UI",
+      "plannedChange": "阅读正文及基础结构；显式进入编辑；选择不会自动把全文发给AI",
+      "validation": "AT-04；FLOW-AT-09/10；标题、段落、表格样例显示；只读态不出现可写假入口",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "W-02",
+      "stage": "R0",
+      "name": "段落增删与文本输入",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有段落写入；需IME、富文本粘贴与跨run/表格边界",
+      "plannedChange": "支持中文输入法、回车分段、删除/合并基础段落；不损坏结构锚点",
+      "validation": "AT-04；FLOW-AT-09/10；连续中文输入、粘贴、多段删除后保存回读内容一致",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "W-03",
+      "stage": "R1",
+      "name": "字符格式",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有setRunStyle；需混合值、准确范围、撤销证据",
+      "plannedChange": "字体、字号、粗斜体、下划线、颜色；仅作用选区，混合值明确",
+      "validation": "AT-04；FLOW-AT-09/10；跨样式选区修改后未选文字不变，撤销恢复",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "W-04",
+      "stage": "R1",
+      "name": "段落样式与排版",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有段落样式；需列表编号/大纲/导出一致性",
+      "plannedChange": "标题级别、对齐、缩进、行距、段前后距、列表；列表编号有连续规则",
+      "validation": "AT-04；FLOW-AT-09/10；大纲随标题更新；列表增删后编号正确且导出保留",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "W-05",
+      "stage": "R1",
+      "name": "表格编辑",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有insertTable；缺完整行列/合并拆分人工操作",
+      "plannedChange": "行列增删、单元格编辑、尺寸、合并拆分；非空合并先说明数据影响",
+      "validation": "AT-04；FLOW-AT-09/10；表格操作保存回读结构一致；取消合并风险提示不改数据",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "W-06",
+      "stage": "R1",
+      "name": "图片与链接",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "未见完整图片/链接插入移除与附件关系链",
+      "plannedChange": "本地图片按附件授权导入；链接可编辑移除；嵌入内容不自动执行",
+      "validation": "AT-04；FLOW-AT-09/10；图像尺寸和链接导出正确；恶意协议不可触发",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09、FLOW-AT-10；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "W-07",
+      "stage": "R1",
+      "name": "查找替换与大纲",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有查找基础；需完整范围替换、定位与成组撤销",
+      "plannedChange": "全文/选区范围明确；显示匹配数量；替换前保护未加载段落；大纲可跳转",
+      "validation": "AT-04；FLOW-AT-09/10；重复文字定位正确；全量替换单次可撤销；缺失范围禁止全量写入",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "W-08",
+      "stage": "R1",
+      "name": "页面与分页",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有页面基础；需分页/页眉页脚/字体替代与PDF输出",
+      "plannedChange": "纸张大小/方向/页边距、分页符、基础页眉页脚页码；局部与全文范围明确",
+      "validation": "AT-04；FLOW-AT-09/10；打印预览与导出页数/方向/边距一致，溢出可见",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-10；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "W-09",
+      "stage": "R1",
+      "name": "批注与AI选区",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有选区；需快照意图、锚点失效与直接执行",
+      "plannedChange": "引用和批注保留范围/版本；AI改写保持未选结构；引用与写入意图分开",
+      "validation": "AT-04；FLOW-AT-09/10；同文重复段落只修改目标位置；过期锚点不绑到相似文本",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "W-10",
+      "stage": "R2",
+      "name": "复杂文档兼容",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/docx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeWordTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "R2：分节、域、脚注、修订与复杂浮动对象独立矩阵",
+      "plannedChange": "目录域刷新、脚注尾注、修订、分节、复杂浮动对象逐项适配；无法保真则降级",
+      "validation": "AT-04；FLOW-AT-09/10；复杂样本有对象级兼容报告，不能删除未知结构后宣称无损",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-01",
+      "stage": "R0",
+      "name": "网格与单元格编辑",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "单格基础已HTTP回读；需类型/日期系统/空串清除边界",
+      "plannedChange": "字符串/数值/日期/布尔/空值类型明确；空串与清除区别明确",
+      "validation": "AT-05；FLOW-AT-11/12；各类型保存回读一致；日期不因时区悄悄变日",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-11；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "X-02",
+      "stage": "R0",
+      "name": "地址栏与范围选择",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有地址/范围；需活动格与选区独立恢复/键盘",
+      "plannedChange": "工作表+范围+活动格唯一；支持键盘导航和区域选择；格式栏显示活动格而非整区假单值",
+      "validation": "AT-05；FLOW-AT-11/12；A1:B3显示6格且活动格明确；切表/布局恢复选区",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-03",
+      "stage": "R1",
+      "name": "复制粘贴与填充",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有setRangeValues；缺真实复制粘贴/填充与公式平移",
+      "plannedChange": "保留矩阵形状；公式相对/绝对引用正确平移；超出范围先校验；整批原子写入",
+      "validation": "AT-05；FLOW-AT-11/12；粘贴二维数据无截断；混合公式填充结果可回读并整体撤销",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-11；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "X-04",
+      "stage": "R1",
+      "name": "单元格样式",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "未挂载单元格/区域样式命令及完整UI",
+      "plannedChange": "数值/日期/百分比格式、字体、颜色、边框、对齐、换行；存储值与显示分离",
+      "validation": "AT-05；FLOW-AT-11/12；0.25显示25%但底值不变；导出再导入样式不丢",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-05",
+      "stage": "R0",
+      "name": "输入与查看公式",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有公式输入与有限计算；需原式/缓存/错误状态分开",
+      "plannedChange": "显示原式、计算结果和计算状态；不把缓存当最新计算；非法公式定位错误",
+      "validation": "AT-05；FLOW-AT-11/12；写公式后原式回读相同；不支持函数有提示且不写假结果",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-06",
+      "stage": "R1",
+      "name": "基础公式计算",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "当前仅有限算术/SUM；最低函数集/跨表/错误/循环缺口",
+      "plannedChange": "最低支持算术、比较、括号、同工作簿引用、SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/IF/ROUND；依赖更新与循环检测",
+      "validation": "AT-05；FLOW-AT-11/12；改输入后依赖链同步重算；缓存更新；错误传播一致；参见公式契约",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "X-07",
+      "stage": "R1",
+      "name": "行列结构",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有宽高；缺插删/隐藏/自动尺寸及结构引用变换",
+      "plannedChange": "插入/删除/隐藏/显示、宽高与自动尺寸；公式/合并/引用随结构更新",
+      "validation": "AT-05；FLOW-AT-11/12；删除引用目标产生明确REF错误；取消操作不变结构",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "X-08",
+      "stage": "R1",
+      "name": "合并拆分",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有merge；需非空风险、重叠拒绝、拆分恢复",
+      "plannedChange": "重叠合并拒绝；非空格冲突先确认保留策略；不静默丢弃内容",
+      "validation": "AT-05；FLOW-AT-11/12；横纵合并、跨已有合并、非空合并都有确定结果且可撤销",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-09",
+      "stage": "R0",
+      "name": "冻结与工作表管理",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有表管理/冻结；引用制约下改名删除尚不完整",
+      "plannedChange": "冻结行列；新增/重命名/删除工作表；禁止删最后一表；删除校验被引用关系",
+      "validation": "AT-05；FLOW-AT-11/12；滚动冻结生效；重命名引用不失效；删除有影响提示",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-10",
+      "stage": "R1",
+      "name": "排序与筛选",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "未挂载排序；autoFilter设置不等于真实值筛选",
+      "plannedChange": "支持文本/数值基础排序及值筛选；默认按完整关联区域排序；隐藏行与写入范围分开",
+      "validation": "AT-05；FLOW-AT-11/12；排序不打散行关系；筛选后引用显示实际范围；清除恢复全部行",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "X-11",
+      "stage": "R1",
+      "name": "选区统计与基础图表",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需原生图表源与缓存更新、可见统计语义",
+      "plannedChange": "计数/求和/平均按可见选区语义；柱/线/饼图明确源范围；更新源值刷新图表",
+      "validation": "AT-05；FLOW-AT-11/12；空值/错误值处理明确；图表保存回读与导出正确",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "X-12",
+      "stage": "R0",
+      "name": "大表窗口与受保护文件",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有window；需大容量真实预算及保护命令验证",
+      "plannedChange": "按窗口读取，未加载区域不覆盖；保护限制跟随命令；越界/容量超限提示",
+      "validation": "AT-05；FLOW-AT-11/12；滚动加载后旧值不丢；批量写不影响未加载区域；保护不可绕过",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-13",
+      "stage": "R1",
+      "name": "区域AI分析与修改",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有选区；需三意图与派生缓存范围证据",
+      "plannedChange": "分析只读；修改列出目标格与前后值；跨表修改显式列范围；公式改动需核对",
+      "validation": "AT-05；FLOW-AT-11/12；选十格不会默认授权全工作簿；拒绝提案文件不变",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "X-14",
+      "stage": "R2",
+      "name": "高级表格能力",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/xlsx-format.ts",
+        "src/client/shared/agent/OfficeStructuredEditors.tsx",
+        "src/client/shared/agent/OfficeSheetTools.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "R2：透视/条件格式/验证/复杂函数/外链/宏独立矩阵",
+      "plannedChange": "数据透视、条件格式、数据验证、复杂函数、外链、宏单独交付；首期宏不执行",
+      "validation": "AT-05；FLOW-AT-11/12；每项有函数/对象兼容矩阵；外部数据获取经资源授权",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "P-01",
+      "stage": "R0",
+      "name": "缩略图与画布",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有画布缩略图；需3/20页与布局恢复",
+      "plannedChange": "页序、页码和活动页一致；画布适应区域；缩略图可折叠",
+      "validation": "AT-06；FLOW-AT-13/14；3/20页切换无错页，布局切换保持当前页",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "P-02",
+      "stage": "R1",
+      "name": "页面管理",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有页面命令；需稳定页身份/复制关系/撤销及人工入口",
+      "plannedChange": "新增/复制/删除/重排，选择明确插入位置；删除最后一页保留有效空稿规则",
+      "validation": "AT-06；FLOW-AT-13/14；页序保存回读一致；删除可撤销；引用已删页显示失效",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-13；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "P-03",
+      "stage": "R0",
+      "name": "文本与对象选择",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有对象选择；需多选/文字输入/Esc焦点边界",
+      "plannedChange": "区分页、对象、文本编辑；单/多选明确；Esc逐级退出",
+      "validation": "AT-06；FLOW-AT-13/14；选框不误改底层对象；文字输入不触发全局删除快捷键",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "P-04",
+      "stage": "R1",
+      "name": "对象变换",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有transform；需单位/多选基准/旋转/层级回读",
+      "plannedChange": "位置、宽高、旋转、等比锁定、对齐与层级；组合能力按引擎支持开放",
+      "validation": "AT-06；FLOW-AT-13/14；变换值回读一致；多选对齐以明示基准执行",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "P-05",
+      "stage": "R1",
+      "name": "文字格式",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有文字命令；空原文绕检查已修；需混合run范围UI",
+      "plannedChange": "字体字号、强调、颜色、对齐、段落/列表；混合属性明确",
+      "validation": "AT-06；FLOW-AT-13/14；局部文字改样式不影响整框；无选区时对象级语义清楚",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "P-06",
+      "stage": "R1",
+      "name": "插入对象",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有表/形状/图片；需附件授权与复制对象稳定引用",
+      "plannedChange": "文本框、图片、基础形状与表格；附件校验；对象有稳定定位",
+      "validation": "AT-06；FLOW-AT-13/14；插入、删除、撤销、保存、回读完成；损坏图片不破坏整页",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-13；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "P-07",
+      "stage": "R1",
+      "name": "布局与主题",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有theme/layout；需影响预览、比例、字体/溢出",
+      "plannedChange": "更换基础布局、背景、画布比例；先预览影响；不能默默丢对象",
+      "validation": "AT-06；FLOW-AT-13/14；切布局后内容保留；改比例可核对对象越界；取消无变更",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-14；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "P-08",
+      "stage": "R0",
+      "name": "演讲者备注",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "备注基础已HTTP回读；需复制/重排及输出隔离",
+      "plannedChange": "备注随当前页存储；演示时不混入观众画面；切页不串备注",
+      "validation": "AT-06；FLOW-AT-13/14；每页备注保存回读正确，导出遵守是否含备注的选择",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-13、FLOW-AT-14；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "P-09",
+      "stage": "R0",
+      "name": "放映与退出",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有放映；需当前页启动/退出恢复和键盘",
+      "plannedChange": "翻页、退出、页码；进入不修改内容；退出恢复页与对象选区",
+      "validation": "AT-06；FLOW-AT-13/14；从第2页启动、前后翻页、Esc回原编辑状态",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "P-10",
+      "stage": "R1",
+      "name": "AI单对象/单页/多页",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有scope基础；需直接写意图、旧引用/多页保护",
+      "plannedChange": "按明确意图直接修改或生成候选；页范围可核对；整稿改写不能伪装成局部调整",
+      "validation": "AT-06；FLOW-AT-13/14；修改一页不会替换其余页；过期页结构提案禁止直接采纳",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-13；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "P-11",
+      "stage": "R2",
+      "name": "动画与复杂对象",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office-kernel/src/document.ts",
+        "packages/office-kernel/src/package-ops.ts",
+        "src/client/shared/agent/OfficePptEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "R2：母版/动画/复杂对象/媒体分对象声明",
+      "plannedChange": "转场、母版、组合、媒体、图表、高级形状独立能力表；不支持对象保留或只读",
+      "validation": "AT-06；FLOW-AT-13/14；复杂样本导出回读不丢媒体/母版关系；无假播放成功",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-14；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "D-01",
+      "stage": "R0",
+      "name": "PDF只读打开",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "PDF原件已HTTP核验；需损坏加载和UI恢复",
+      "plannedChange": "阅读原字节，加载页数和异常；不出现原文件编辑/保存假入口",
+      "validation": "AT-07；FLOW-AT-15/16；阅读和引用后文件字节不变；损坏文件可重试/下载原件",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "D-02",
+      "stage": "R0",
+      "name": "页导航与缩放",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有PDF.js；需页/缩放/裁剪旋转状态恢复",
+      "plannedChange": "上一页下一页、跳页、缩略图、缩放、适应宽度/整页；状态可恢复",
+      "validation": "AT-07；FLOW-AT-15/16；第2页75%切换/收起恢复仍为同页和缩放；越界页输入可纠正",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-15；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "D-03",
+      "stage": "R1",
+      "name": "文本查找与复制",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需文本层搜索导航、复制顺序和扫描页提示",
+      "plannedChange": "文本层与渲染定位一致；扫描件提示无文本层；跨页匹配可导航",
+      "validation": "AT-07；FLOW-AT-15/16；重复匹配可逐个定位，复制顺序可用；不声称扫描图可搜索",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-15；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "D-04",
+      "stage": "R1",
+      "name": "页/区域引用与阅读批注",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有区域selection；需源坐标及衍生批注锚点",
+      "plannedChange": "记录页码、坐标和源版本；阅读批注存KeeCo协作层；不声称已写进PDF",
+      "validation": "AT-07；FLOW-AT-15/16；缩放后区域仍准确；版本变化锚点失效可辨认",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-15；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "D-05",
+      "stage": "R1",
+      "name": "生成PDF交付",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "未发现完整Office→PDF渲染转换服务",
+      "plannedChange": "通过真实渲染转换生成独立PDF；不要求原生PDF编辑引擎；选范围和页面设置",
+      "validation": "AT-07；FLOW-AT-15/16；DOCX/XLSX/PPTX均能生成有效PDF，页数内容与预览一致",
+      "notes": "已确认无原生PDF编辑命令；既有导出转换链路需G0盘点，不能据此推断全部PDF生成缺失。",
+      "evidence": []
+    },
+    {
+      "id": "D-06",
+      "stage": "R1",
+      "name": "OCR与转换为可编辑稿",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺页级OCR/低质量状态/可编辑DOCX/XLSX与来源映射",
+      "plannedChange": "独立异步任务；输出新文档及来源，不覆盖原件；置信/缺页可定位",
+      "validation": "AT-07；FLOW-AT-15/16；低质量页有提示；取消保留原件；转换不冒充无损",
+      "notes": "2026-10-14提升R1：完整文档AI要求基础OCR与可编辑稿转换；复杂排版无损不作默认承诺；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-15、FLOW-AT-16；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "D-07",
+      "stage": "R2",
+      "name": "PDF页面与批注导出",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "R2：页面写入/合并拆分/批注签名加密独立引擎",
+      "plannedChange": "旋转写入、合并拆分、批注写入均需独立引擎命令；签名/加密限制单列",
+      "validation": "AT-07；FLOW-AT-15/16；新PDF可回读；原件可恢复；不伪造签名有效状态",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "D-08",
+      "stage": "R0",
+      "name": "Markdown/文本/代码",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "HTML源码基础已HTTP回读；需MD/TXT编码/换行/Unicode",
+      "plannedChange": "原文为权威，预览为视图；文本编码换行规则明确；保存不擅自格式化",
+      "validation": "AT-07；FLOW-AT-15/16；原文编辑保存回读一致；视图切换不新建文件",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "D-09",
+      "stage": "R1",
+      "name": "HTML与富预览",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/pdf-format.ts",
+        "src/client/shared/agent/OfficePdfEditor.tsx",
+        "src/client/shared/agent/OfficeSourceEditor.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "隔离HTML CSP已有HTTP证据；需真实脚本/资源边界浏览器",
+      "plannedChange": "不可信HTML隔离执行域；不自动读取主应用资源或上传文件；源码可查看",
+      "validation": "AT-07；FLOW-AT-15/16；预览不能调用宿主敏感能力；链接和脚本边界有测试",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "A-01",
+      "stage": "R0",
+      "name": "显式上下文与意图",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "显式引用、冻结/快照与只读来源查看已局部验证；关闭恢复、自然语言意图和真实模型待验",
+      "plannedChange": "浏览不等于授权AI读取；选择引用范围并标分析/修改；用户可移除引用",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；打开10文件不导致全部发送；实际工具请求范围与卡片一致",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-04、FLOW-AT-19、FLOW-AT-20、FLOW-AT-21；全部未验收",
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "tests/session-document-collaboration.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/intent-validation.json",
+        "src/client/shared/agent/officeRequestPreparation.test.ts",
+        "src/client/shared/agent/useOfficeSession.test.tsx",
+        "docs/reviews/evidence/2026-10-14-document-office-development/preparation-validation.json",
+        "tests/office/office-draft-snapshot.test.ts",
+        "tests/document-draft-snapshot-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/snapshot-validation.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/reference-validation.json"
+      ]
+    },
+    {
+      "id": "A-02",
+      "stage": "R0",
+      "name": "结构化范围定位",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有结构scope；需草稿快照、Unicode/单位与伪造负例",
+      "plannedChange": "文档+版本+摘要+段落/格/页/对象定位；多文件逐项列出；后端重验",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；相同文字不同位置不会混淆；伪造/过期范围拒绝",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-19、FLOW-AT-20；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "A-03",
+      "stage": "R0",
+      "name": "只读分析",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "受信草稿范围读取及保存稿不变已回归；来源导航、保留释放与真实模型待验",
+      "plannedChange": "只读能力不写文件；回答可跳转来源范围；抽取不完整明确说明",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；分析前后版本和字节不变；来源跳转定位正确",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-01；全部未验收",
+      "evidence": [
+        "tests/session-document-collaboration.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/intent-validation.json",
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "tests/office/office-draft-snapshot.test.ts",
+        "tests/document-draft-snapshot-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/snapshot-validation.json"
+      ]
+    },
+    {
+      "id": "A-04",
+      "stage": "R0",
+      "name": "生成任务状态",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有generation状态；需持久子项/验证/部分停止",
+      "plannedChange": "待执行、运行、部分完成、成功、失败、取消；进度基于真实事件；可重试失败项",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；停止不等于回滚已提交结果；部分成功逐项可见且可打开",
+      "notes": "可靠执行细化 REL-01；AI-AT-31—42；仍未验收",
+      "evidence": []
+    },
+    {
+      "id": "A-05",
+      "stage": "R0",
+      "name": "按意图稳定基线",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "共享控制器覆盖关闭后准备与刷新引用恢复；多目标准备完整模型流程及任务持久状态仍待验收",
+      "plannedChange": "只读/建议使用明确的保存版或受信草稿快照，不隐式保存；直接修改先冻结目标草稿并确认保存回执；采纳建议前重新核对草稿和版本",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；分析/拒绝建议不新增文档版本；直接修改包含目标草稿；期间新输入保留；保存未知不派发写入",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-01、FLOW-AT-02、FLOW-AT-03、FLOW-AT-20；全部未验收",
+      "evidence": [
+        "tests/session-document-collaboration.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/intent-validation.json",
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "src/client/shared/agent/officeRequestPreparation.test.ts",
+        "src/client/shared/agent/useOfficeSession.test.tsx",
+        "docs/reviews/evidence/2026-10-14-document-office-development/preparation-validation.json",
+        "tests/office/office-draft-snapshot.test.ts",
+        "tests/document-draft-snapshot-isolated.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/snapshot-validation.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/shared-validation.json"
+      ]
+    },
+    {
+      "id": "A-06",
+      "stage": "R0",
+      "name": "直接执行、候选与差异",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx",
+        "packages/office/src/ooxml-inverse.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "三路径与受信采纳已局部验证；采纳记录关联提案和验证命令，完整注释/复杂包与真实模型待验",
+      "plannedChange": "明确修改则受控提交并回读；先看建议则生成独立候选；结果绑定操作版本，当前文件更新时具名提示",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；直接修改有保存回执且可恢复；建议生成后权威版本不变；可逐项定位",
+      "notes": "可靠执行细化 REL-04/07；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-04、FLOW-AT-05；全部未验收",
+      "evidence": [
+        "tests/office/office-draft-snapshot.test.ts",
+        "tests/document-draft-snapshot-isolated.test.ts",
+        "tests/session-document-collaboration.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/snapshot-validation.json",
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "tests/office/office-native-inverse.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/native-validation.json"
+      ]
+    },
+    {
+      "id": "A-07",
+      "stage": "R0",
+      "name": "采纳与拒绝",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "快照整份/Unicode部分采纳、序号拒绝与脏稿拒绝保留已回归；竞争/撤权/完整UI待验",
+      "plannedChange": "采纳前重验版本/授权/命令；原子提交；拒绝只改提案状态",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；重复点击只提交一次；拒绝文件不变；提交后有新版本回执",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-02、FLOW-AT-04；全部未验收",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "tests/office/office-draft-snapshot.test.ts",
+        "tests/document-draft-snapshot-isolated.test.ts",
+        "tests/session-document-collaboration.test.ts",
+        "docs/reviews/evidence/2026-10-14-document-office-development/snapshot-validation.json"
+      ]
+    },
+    {
+      "id": "A-08",
+      "stage": "R1",
+      "name": "逐项采纳",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "有partial confirm；缺独立依赖组证明和剩余候选重验",
+      "plannedChange": "仅结构独立的变更可部分采纳；依赖变更成组；无能力时只提供整组操作",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；只采纳一项其余保留待核对；不可拆依赖组不会破坏结构",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-04、FLOW-AT-08；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "A-09",
+      "stage": "R0",
+      "name": "过期与并发修改",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "显式CAS已補；需双AI/人工并发及冲突保草稿",
+      "plannedChange": "后端提交原子校验基线；人工/AI变更均使旧计划失效；重建仍核原授权，不由模型自行覆盖人工稿",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；用户改过目标后旧提案不能直接写入；草稿始终保留",
+      "notes": "可靠执行细化 REL-06；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-02、FLOW-AT-08；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "A-10",
+      "stage": "R1",
+      "name": "跨文件批处理",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺按文件固定输入/依赖与失败定向重试完整UI",
+      "plannedChange": "逐文件授权与状态；不承诺全局事务；失败项新attempt先核验，未知提交先查回执",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；一项失败不伪报全成功；仅重试失败项，成功项摘要/版本/操作记录不变",
+      "notes": "可靠执行细化 REL-01/05；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-03、FLOW-AT-06；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "A-11",
+      "stage": "R0",
+      "name": "模型与企业资源边界",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "安装授权已补提交重验；资源权限/模型范围仍须每步验证",
+      "plannedChange": "选择资源时说明必要数据范围；策略只随实际资源；模型不可用提供恢复入口",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；使用企业模型不暴露整段个人会话；撤销成员权限后提交被拒",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "A-12",
+      "stage": "R1",
+      "name": "任务恢复与取消语义",
+      "status": "未验收",
+      "existingCode": [
+        "packages/execution-plane/src/collaboration-office.ts",
+        "packages/office/src/service.ts",
+        "src/client/shared/agent/officeAgentContext.ts",
+        "src/client/shared/agent/OfficeInlineProposalReview.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有Session执行代次；Office持久取消/任务恢复与租约需整合",
+      "plannedChange": "持久任务与执行租约；取消准入和提交原子协调；停止中核对在途回执；已保存子项保留",
+      "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；刷新不重复生成；关闭标签不取消任务；部分停止明确；晚到结果不再派发写入",
+      "notes": "可靠执行细化 REL-01/02/08；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-05、FLOW-AT-07、FLOW-AT-19、FLOW-AT-23；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "C-01",
+      "stage": "R1",
+      "name": "范围批注",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/document-collaboration.ts",
+        "src/client/shared/agent/OfficeAnnotationChrome.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有修改批注；需四格式协作批注/账号/权限区分",
+      "plannedChange": "内容带锚点、版本、作者accountId；附件引用校验；只读编辑权限与批注权限区分",
+      "validation": "AT-09/11；四格式批注可定位；无批注权限不能提交",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "C-02",
+      "stage": "R1",
+      "name": "回复、解决与重开",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/document-collaboration.ts",
+        "src/client/shared/agent/OfficeAnnotationChrome.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需回复/解决/重开时间线与角色校验",
+      "plannedChange": "保留时间线；解决不删除正文；删除只按权限和恢复策略；无授权不主动通知外部人",
+      "validation": "AT-09/11；回复归正确线程；重开保留历史；他人批注不可任意篡改",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "C-03",
+      "stage": "R1",
+      "name": "锚点失效处理",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/document-collaboration.ts",
+        "src/client/shared/agent/OfficeAnnotationChrome.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需删除/结构变化的失效锚点与审计重定位",
+      "plannedChange": "显示原范围快照与失效原因，可手动重新定位；不绑到同名对象",
+      "validation": "AT-09/11；删除页后批注不出现在下一页同位置；重新定位有记录",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "C-04",
+      "stage": "R1",
+      "name": "共享与访问角色",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/document-collaboration.ts",
+        "src/client/shared/agent/OfficeAnnotationChrome.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需显式共享角色/撤销与缓存失效",
+      "plannedChange": "独立选择对象、范围和阅读/批注/编辑权限；默认不公开；本地保存不上传",
+      "validation": "AT-09/11；无企业可独立使用；分享后权限可撤销且缓存访问同步受限",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "C-05",
+      "stage": "R0",
+      "name": "多人版本冲突",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/document-collaboration.ts",
+        "src/client/shared/agent/OfficeAnnotationChrome.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "Document显式CAS已补；需真实双账号/资源授权",
+      "plannedChange": "首期采用版本冲突保护；不能声称实时合并；授权和版本双重校验",
+      "validation": "AT-09/11；两人并发产生明确冲突，无静默覆盖",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "C-06",
+      "stage": "R2",
+      "name": "实时协同与提及",
+      "status": "未验收",
+      "existingCode": [
+        "apps/api/src/document-collaboration.ts",
+        "src/client/shared/agent/OfficeAnnotationChrome.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "R2：实时合并、在线光标、断线/提及单列",
+      "plannedChange": "在线光标、操作合并、离线重连、提及通知独立交付；禁止暗示首期已支持",
+      "validation": "AT-09/11；断线合并与权限撤销测试通过后才能发布实时协同标识",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "E-01",
+      "stage": "R0",
+      "name": "原格式下载",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/service.ts",
+        "packages/office/src/formats.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "原格式HTTP导出再导入通过；需精确历史版本/草稿下载选择",
+      "plannedChange": "绑定确切版本；有草稿时先保存或明确下载已保存版；返回校验后的文件",
+      "validation": "AT-01/02/10；导出再导入内容正确；未知保存状态不能导出并标成最新",
+      "notes": "",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
+    },
+    {
+      "id": "E-02",
+      "stage": "R1",
+      "name": "跨格式转换",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/service.ts",
+        "packages/office/src/formats.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺完整真实PDF/PNG/CSV转换矩阵与来源关系",
+      "plannedChange": "建立源版本→转换任务→新产物关系；明确目标格式与限制；失败原件不变",
+      "validation": "AT-01/02/10；不是改后缀；取消不留下假成功成果；详见转换矩阵",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-06、FLOW-AT-10、FLOW-AT-11、FLOW-AT-14；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "E-03",
+      "stage": "R1",
+      "name": "打印与输出范围",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/service.ts",
+        "packages/office/src/formats.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺输出页/表/区域/备注、预览与纸张契约",
+      "plannedChange": "Word页、Excel表/区域/缩放、PPT页/备注、PDF页范围；输出前预览",
+      "validation": "AT-01/02/10；选第2页只输出第2页；纸张/边距/横向与输出一致",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-14；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "E-04",
+      "stage": "R1",
+      "name": "本地另存与外部应用",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/service.ts",
+        "packages/office/src/formats.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "Web下载已有；需另存副本来源/外部回导入语义",
+      "plannedChange": "受信宿主选目标；覆盖前提示；外部修改需重新导入核对；Web端能力不足给可用下载",
+      "validation": "AT-01/02/10；原件不意外覆盖；回导入形成明确新版本或副本",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "E-05",
+      "stage": "R1",
+      "name": "导出失败与取消",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/service.ts",
+        "packages/office/src/formats.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺独立导出任务取消/失败/未知及重试状态",
+      "plannedChange": "网络/磁盘满/字体缺失/转换不支持可诊断；临时产物不冒充完成",
+      "validation": "AT-01/02/10；故障后可重试；不泄露原始凭据路径；源文件可继续编辑",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "E-06",
+      "stage": "R1",
+      "name": "批量下载",
+      "status": "未验收",
+      "existingCode": [
+        "packages/office/src/service.ts",
+        "packages/office/src/formats.ts",
+        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺固定版本清单的批量压缩包与失败列表",
+      "plannedChange": "逐文件版本清单；压缩包清单包含失败项；不跨权限收集附件",
+      "validation": "AT-01/02/10；压缩包可解压；版本和授权一致；部分失败可见",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "Q-01",
+      "stage": "R0",
+      "name": "个人默认可用",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有default主线；需无注册无模型个人Office UI闭环",
+      "plannedChange": "后端default本地账号；无需注册/企业/模型；远程入口不借default免认证",
+      "validation": "AT-11/12；S-01—30；新个人环境完成手动Office闭环，加入/退出企业不改变accountId",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "Q-02",
+      "stage": "R0",
+      "name": "统一账号与资源授权",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "当前DocumentActor为历史userId；需明确权威accountId解析与撤权",
+      "plannedChange": "服务端解析权威accountId；不以旧userId/邮箱代替；实际资源每步校验",
+      "validation": "AT-11/12；S-01—30；伪造前端身份不获权限；历史下载/采纳/恢复均受校验",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-22、FLOW-AT-24；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "Q-03",
+      "stage": "R0",
+      "name": "输入安全与文件隔离",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有OOXML与HTML隔离；需恶意/超限/宏/旧格式完整样本",
+      "plannedChange": "限制解压与解析资源；禁执行宏；路径规范化；HTML隔离；错误不泄密",
+      "validation": "AT-11/12；S-01—30；恶意包、超大展开、路径穿越、脚本样例被拒绝/隔离且服务可继续",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-16；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "Q-04",
+      "stage": "R0",
+      "name": "共享按钮与弹层",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "已有共享控件；需44px/透明按钮/overlaySize全状态证据",
+      "plannedChange": "次要按钮透明无边框，保存为主题色文字/图标；弹层只用overlaySize；保留焦点/禁用解释",
+      "validation": "AT-11/12；S-01—30；共享组件检查通过，触屏可达，不只修补单个编辑器",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "Q-05",
+      "stage": "R1",
+      "name": "容量与性能预算",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "20标签/大文件/10万公式p95和内存尚未测",
+      "plannedChange": "建立明确设备、样本上限和延迟门槛；流式/分窗加载；后台限制内存；见性能契约",
+      "validation": "AT-11/12；S-01—30；记录p95和峰值资源；超限可恢复，不能卡死或丢草稿",
+      "notes": "",
+      "evidence": []
+    },
+    {
+      "id": "Q-06",
+      "stage": "R0",
+      "name": "隔离自动验收",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "隔离HTTP已运行清理；需全部新增故障/浏览器证据关联",
+      "plannedChange": "独立测试库临时schema、附件、cookie；每项证据关联需求编号；结束清理",
+      "validation": "AT-11/12；S-01—30；查库确认临时schema消失，附件删除，日常共享库无测试实体",
+      "notes": "可靠执行细化 REL-10；AI-AT-31—42；仍未验收",
+      "evidence": [
+        "tests/office/office-commit-admission.test.ts",
+        "tests/document-identity-isolated.test.ts",
+        "scripts/acceptance/office-workbench.mjs",
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
+    },
+    {
+      "id": "Q-07",
+      "stage": "R1",
+      "name": "兼容与回归样本库",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "缺升级完整四格式复杂/损坏/加密/超限回归样本库",
+      "plannedChange": "普通/复杂/损坏/加密/超限/不支持对象样本；渲染与编辑保真分别记录",
+      "validation": "AT-11/12；S-01—30；关键结构与未知包条目有回读断言，截图不能替代文件校验",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-10；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "Q-08",
+      "stage": "R1",
+      "name": "故障可观测与支持",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "需结构错误/回执/任务诊断与正文秘密脱敏证明",
+      "plannedChange": "错误码、操作关联、重试状态；日志不含正文/秘密；诊断包用户选择范围",
+      "validation": "AT-11/12；S-01—30；可定位保存未知/冲突/转换失败，导出日志无敏感内容",
+      "notes": "可靠执行细化 REL-09/10；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-07；全部未验收",
+      "evidence": []
+    },
+    {
+      "id": "Q-09",
+      "stage": "R1",
+      "name": "发布与回滚",
+      "status": "未验收",
+      "existingCode": [
+        "AGENTS.md",
+        "scripts/acceptance/README.md",
+        "scripts/acceptance/office-workbench.mjs",
+        "src/client/components/basic/Controls.css"
+      ],
+      "audit": "调用链初查；逐项完整验收未完成",
+      "gap": "本任务不生产发布；需迁移兼容/回滚数据与能力说明",
+      "plannedChange": "按能力开关发布，保留旧文件可读路径；迁移可恢复；本地开发仍用当前工作区",
+      "validation": "AT-11/12；S-01—30；回滚不破坏新旧文件和引用；不切换日常服务到发布快照",
+      "notes": "",
+      "evidence": []
+    }
+  ],
+  "progressReport": "docs/reviews/2026-10-14-document-office-development.md",
+  "productAcceptance": "通过 KeeCo 插件交付与 WorkBuddy Office 同类的完整办公产品；先完成无模型人工办公闭环，再验收 AI。工具调用成功不等于产品交付。"
+}

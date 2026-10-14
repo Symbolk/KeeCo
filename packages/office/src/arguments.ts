@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { invalidRequest, OfficeArgumentError } from './errors.js';
+import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
 
 /**
  * Office tool arguments (P14-5b), ported from runtime/service.go Arguments.
@@ -17,10 +18,15 @@ export const OPERATIONS = [
   'generatepage',
   'inspect',
   'listproposals',
+  'listoperations',
+  'getoperation',
+  'restoreversion',
   'open',
   'propose',
   'reject',
   'render',
+  'readreference',
+  'snapshot',
   'startgeneration',
   'transact',
   'undo',
@@ -35,6 +41,9 @@ export function isMutation(operation: Operation): boolean {
     operation !== 'capabilities' &&
     operation !== 'inspect' &&
     operation !== 'render' &&
+    operation !== 'readreference' &&
+    operation !== 'listoperations' &&
+    operation !== 'getoperation' &&
     operation !== 'listproposals'
   );
 }
@@ -45,19 +54,24 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   create: 'title theme format plan',
   open: 'attachmentId',
   inspect:
-    'documentId target baseVersion baseDigest targetVersion offset contentOffset sourceOffset sourceSearch textSearch formulaDependencies',
+    'documentId target baseVersion baseDigest targetVersion offset contentOffset sourceOffset sourceSearch textSearch formulaDependencies snapshotId',
   render: 'documentId slideId theme commands preflight baseVersion baseDigest',
   listproposals: 'documentId',
+  listoperations: 'documentId beforeVersion',
+  getoperation: 'documentId operationId requestKey',
+  restoreversion: 'documentId baseVersion baseDigest targetVersion',
+  readreference: 'documentId reference offset',
   transact: 'documentId baseVersion baseDigest commands',
-  propose: 'documentId baseVersion baseDigest commands',
+  propose: 'documentId baseVersion baseDigest commands snapshotId',
+  snapshot: 'documentId baseVersion baseDigest commands draftSequence',
   compose: 'documentId baseVersion baseDigest plan',
   export: 'documentId baseVersion baseDigest targetVersion',
-  undo: 'documentId baseVersion baseDigest targetVersion',
+  undo: 'documentId baseVersion baseDigest operationId targetVersion',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
   updateoutline: 'documentId outline',
   confirm:
-    'documentId baseVersion baseDigest proposalId proposalDigest acceptedPatchIndexes acceptedCommandIndexes',
+    'documentId baseVersion baseDigest proposalId proposalDigest acceptedPatchIndexes acceptedCommandIndexes snapshotId draftSequence',
   reject: 'documentId baseVersion baseDigest proposalId proposalDigest'
 };
 
@@ -69,6 +83,10 @@ const THEME_COMMANDS = new Set([
 ]);
 
 export interface OfficeArguments {
+  requestKey?: string;
+  operationId?: string;
+  beforeVersion?: number;
+  reference?: SessionDocumentReference;
   outline?: unknown;
   generationId?: string;
   pageIndex?: number;
@@ -95,6 +113,8 @@ export interface OfficeArguments {
   sourceSearch?: string;
   textSearch?: string;
   formulaDependencies?: boolean;
+  snapshotId?: string;
+  draftSequence?: number;
 }
 
 export interface ParsedInvocation {
@@ -146,6 +166,9 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   // DisallowUnknownFields on the Arguments struct: every field must be one of
   // the declared controls even when the operation lists it.
   const declared = new Set([
+    'requestKey',
+    'operationId',
+    'beforeVersion',
     'outline',
     'generationId',
     'pageIndex',
@@ -171,11 +194,44 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     'sourceOffset',
     'sourceSearch',
     'textSearch',
-    'formulaDependencies'
+    'formulaDependencies',
+    'snapshotId',
+    'draftSequence',
+    'reference'
   ]);
   for (const [field, value] of Object.entries(parsed)) {
     if (!declared.has(field)) throw invalidRequest();
     args[field as keyof OfficeArguments] = value as never;
+  }
+  if (
+    args.operationId !== undefined &&
+    (typeof args.operationId !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+        args.operationId
+      ))
+  )
+    throw invalidRequest();
+  if (
+    args.requestKey !== undefined &&
+    (typeof args.requestKey !== 'string' ||
+      args.requestKey.length < 1 ||
+      args.requestKey.length > 256)
+  )
+    throw invalidRequest();
+  if (
+    args.beforeVersion !== undefined &&
+    (!Number.isSafeInteger(args.beforeVersion) || args.beforeVersion < 1)
+  )
+    throw invalidRequest();
+  if (operation === 'readreference') {
+    const reference = sessionDocumentReferenceSchema.safeParse(parsed['reference']);
+    if (
+      !reference.success ||
+      reference.data.selection.documentId !== args.documentId ||
+      (args.offset !== undefined && (!Number.isSafeInteger(args.offset) || args.offset < 0))
+    )
+      throw invalidRequest();
+    args.reference = reference.data;
   }
   if ((args.title?.length ?? 0) > 1024 || (args.baseVersion ?? 0) < 0) throw invalidRequest();
 
@@ -335,15 +391,34 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   }
 
   if (
-    (hasThemeCommand || hasReplaceAllCommand) &&
+    ['transact', 'propose', 'compose', 'undo', 'confirm', 'reject', 'export', 'snapshot'].includes(
+      operation
+    ) &&
     (parsed['baseVersion'] !== undefined || parsed['baseDigest'] !== undefined)
   ) {
     const hasVersion = Object.prototype.hasOwnProperty.call(parsed, 'baseVersion');
     const hasDigest = Object.prototype.hasOwnProperty.call(parsed, 'baseDigest');
-    if (hasVersion !== hasDigest || (hasReplaceAllCommand && !hasVersion)) throw invalidRequest();
-    if ((args.baseVersion ?? 0) < 1 || (args.baseDigest?.length ?? 0) !== 64)
+    if (hasVersion !== hasDigest) throw invalidRequest();
+    if ((args.baseVersion ?? 0) < 1 || !/^[0-9a-f]{64}$/.test(args.baseDigest ?? ''))
       throw invalidRequest();
   }
+  if (
+    args.snapshotId !== undefined &&
+    (typeof args.snapshotId !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+        args.snapshotId
+      ))
+  )
+    throw invalidRequest();
+  if (
+    operation === 'snapshot' &&
+    (args.baseVersion === undefined ||
+      args.baseDigest === undefined ||
+      rawCommands === null ||
+      !Number.isSafeInteger(args.draftSequence) ||
+      (args.draftSequence ?? -1) < 0)
+  )
+    throw invalidRequest();
 
   return {
     operation: typedOperation,

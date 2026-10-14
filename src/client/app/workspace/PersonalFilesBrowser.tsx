@@ -1,5 +1,13 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileText, FileUp, Presentation, Table2 } from 'lucide-react';
+import {
+  OfficeCreateFileDialog,
+  OfficeImportFileDialog,
+  officeNewFileTypes,
+  type OfficeNewFileType
+} from './OfficeFileActions';
+import './OfficeStartTab.css';
 import { useSearchParams } from 'react-router-dom';
 import { apiQuery, apiRequest } from '@keeco/shared/api';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
@@ -16,9 +24,11 @@ import {
 type Item = FileSystemItem & { entry: FileEntry };
 export function PersonalFilesBrowser({
   compact = false,
+  start = false,
   onLocationChange
 }: {
   compact?: boolean;
+  start?: boolean;
   onLocationChange?: (href: string) => void;
 }) {
   const openInWorkspace = useFileOpen();
@@ -37,10 +47,16 @@ export function PersonalFilesBrowser({
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState<FileEntry>();
+  const [creation, setCreation] = useState<OfficeNewFileType>();
+  const [importFile, setImportFile] = useState<File>();
+  const fileInput = useRef<HTMLInputElement>(null);
   const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
-  const registerCloseGuard = useCallback((value: (() => boolean | Promise<boolean>) | undefined) => {
-    guard.current = value;
-  }, []);
+  const registerCloseGuard = useCallback(
+    (value: (() => boolean | Promise<boolean>) | undefined) => {
+      guard.current = value;
+    },
+    []
+  );
   const canLeave = useCallback(() => guard.current?.() ?? true, []);
   useEffect(() => {
     onLocationChange?.(`/files?${params}`);
@@ -90,8 +106,7 @@ export function PersonalFilesBrowser({
             };
             if (compact) setLocalParams(consumeLink);
             else setRouteParams(consumeLink, { replace: true });
-          }
-          else setOpened(value);
+          } else setOpened(value);
         }
       })
       .catch((reason: unknown) => {
@@ -134,16 +149,30 @@ export function PersonalFilesBrowser({
     setRevision((value) => value + 1);
   }
   async function operate(operation: FileSystemOperation<Item>) {
-    await apiRequest('/api/v1/files/operations', {
-      body: {
-        action: operation.action,
-        name: operation.name,
-        parentId: folderId || null,
-        ...(operation.item
-          ? { source: { kind: operation.item.entry.kind, id: operation.item.entry.id } }
-          : {})
+    const result = await apiRequest<{ id: string; kind?: FileEntry['kind'] }>(
+      '/api/v1/files/operations',
+      {
+        body: {
+          action: operation.action,
+          name: operation.name,
+          parentId: folderId || null,
+          ...(operation.item
+            ? { source: { kind: operation.item.entry.kind, id: operation.item.entry.id } }
+            : {})
+        }
       }
-    });
+    );
+    if (operation.action === 'create-file' && result.kind === 'document') {
+      try {
+        const entry = await apiQuery<FileEntry>('/api/v1/files/entry', {
+          query: { kind: result.kind, id: result.id }
+        });
+        await open({ id: `document:${entry.id}`, name: entry.name, entry });
+      } catch {
+        // Creation succeeded. Keep it discoverable; do not encourage a duplicate write.
+        setError('文件已创建，暂时无法打开。请刷新列表后打开。');
+      }
+    }
   }
   const items: Item[] = (directory?.data ?? []).map((entry) => ({
     id: `${entry.kind}:${entry.id}`,
@@ -158,15 +187,67 @@ export function PersonalFilesBrowser({
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
+      <input
+        ref={fileInput}
+        type="file"
+        hidden
+        accept=".docx,.xlsx,.pptx,.pdf,.md,.txt"
+        aria-label="选择本地文档"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) setImportFile(file);
+        }}
+      />
+      {start && (
+        <section className="office-start-header" aria-label="新建与打开文档">
+          <h2>开始一份文档</h2>
+          <p>新建空白文件或打开本地文档，直接开始编辑。</p>
+          <div className="office-start-formats">
+            {officeNewFileTypes.map((type) => {
+              const Icon =
+                type.extension === 'xlsx'
+                  ? Table2
+                  : type.extension === 'pptx'
+                    ? Presentation
+                    : FileText;
+              return (
+                <ControlButton
+                  key={type.extension}
+                  htmlType="button"
+                  disabled={!directory?.directoriesReady}
+                  onClick={() => setCreation(type.extension)}
+                >
+                  <Icon size={22} aria-hidden />
+                  <span>{type.label}</span>
+                  <small>.{type.extension}</small>
+                </ControlButton>
+              );
+            })}
+          </div>
+        </section>
+      )}
       <FileSystemExplorer
         label="我的文件"
         compact={compact}
+        toolsLayout={start ? 'inline' : undefined}
         items={items}
         path={directory?.ancestors ?? []}
         onNavigate={(id) => navigate(id.startsWith('file:') ? folderId : id)}
         onOpen={open}
         onRefresh={refresh}
         onOperation={directory?.directoriesReady ? operate : undefined}
+        onCreateFile={() => setCreation('docx')}
+        toolbar={
+          <ControlButton
+            htmlType="button"
+            disabled={!directory?.directoriesReady}
+            onClick={() => fileInput.current?.click()}
+          >
+            <FileUp size={17} aria-hidden />
+            打开本地文件
+          </ControlButton>
+        }
         onDownload={(item) => downloadFileEntry(item.entry)}
         layout={layout}
         onLayoutChange={(value) => {
@@ -188,6 +269,24 @@ export function PersonalFilesBrowser({
           )
         }
       ></FileSystemExplorer>
+      <OfficeCreateFileDialog
+        type={creation}
+        parentId={folderId || null}
+        onCreated={(entry) => open({ id: `document:${entry.id}`, name: entry.name, entry })}
+        onClose={() => {
+          setCreation(undefined);
+          refresh();
+        }}
+      />
+      <OfficeImportFileDialog
+        file={importFile}
+        parentId={folderId || null}
+        onCreated={(entry) => open({ id: `document:${entry.id}`, name: entry.name, entry })}
+        onClose={() => {
+          setImportFile(undefined);
+          refresh();
+        }}
+      />
       {opened && (
         <FilePreviewDialog
           key={`${opened.kind}:${opened.id}`}

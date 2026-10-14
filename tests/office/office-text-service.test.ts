@@ -320,7 +320,12 @@ describe('source documents through the Office and Document authority', () => {
     const undone = (await service.invoke(
       actor,
       'undo',
-      JSON.stringify({ documentId: created.documentId }),
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: edited.version,
+        baseDigest: edited.digest,
+        operationId: (edited as Response & { operationId: string }).operationId
+      }),
       'undo-md'
     )) as Response;
     expect(undone.version).toBe(3);

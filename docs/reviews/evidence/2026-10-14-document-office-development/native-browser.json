@@ -1,0 +1,266 @@
+{
+  "schema": "projects_browser_1447257a33ccfe6f",
+  "isolated": true,
+  "realModel": false,
+  "documentId": "01a137a6-c1d2-75f0-b649-0633868a4c63",
+  "selectiveUndoVersion": 10,
+  "preservedLaterVersion": 9,
+  "operationTargetVersion": 6,
+  "revisions": [
+    {
+      "version": "1",
+      "content_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0"
+    },
+    {
+      "version": "2",
+      "content_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1"
+    },
+    {
+      "version": "3",
+      "content_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0"
+    },
+    {
+      "version": "4",
+      "content_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1"
+    },
+    {
+      "version": "5",
+      "content_digest": "b4d0be12fa463369a451de2102879537288d5d99fd17b7c1a7d64c9261b6f343"
+    },
+    {
+      "version": "6",
+      "content_digest": "d703585be96e6fe64b1b507b450ceacc640770a39960cc5fc8ad7202b07a380d"
+    },
+    {
+      "version": "7",
+      "content_digest": "1996adee28aab815f47fc08de90cf9fd033b800494212e7518a3f35273b0e43e"
+    },
+    {
+      "version": "8",
+      "content_digest": "d703585be96e6fe64b1b507b450ceacc640770a39960cc5fc8ad7202b07a380d"
+    },
+    {
+      "version": "9",
+      "content_digest": "79a3379ab00b93cea82382f2676c47bca70df210afa9b4ef55a494bf75808fa8"
+    },
+    {
+      "version": "10",
+      "content_digest": "5642259b2d10af0b244ec55c3c5a7a3854d890c492a634e789ed6b0ab68c17b1"
+    }
+  ],
+  "operations": [
+    {
+      "operation_id": "01a137a6-c21a-709c-9006-436f395474b2",
+      "base_version": "0",
+      "result_version": "1",
+      "details": {
+        "kind": "create",
+        "source": "human"
+      }
+    },
+    {
+      "operation_id": "01a137a6-c2d5-746c-bdd0-b3a8cde53dfd",
+      "base_version": "1",
+      "result_version": "2",
+      "details": {
+        "kind": "transact",
+        "source": "human"
+      }
+    },
+    {
+      "operation_id": "01a137a6-c819-752f-b279-64d120e6a272",
+      "base_version": "2",
+      "result_version": "3",
+      "details": {
+        "kind": "revert_operation",
+        "source": "human",
+        "revertsOperationId": "01a137a6-c2d5-746c-bdd0-b3a8cde53dfd",
+        "reversionDepth": 1,
+        "preservesAnchors": true
+      }
+    },
+    {
+      "operation_id": "01a137a6-c8f8-76c1-9232-67d102ced9ff",
+      "base_version": "3",
+      "result_version": "4",
+      "details": {
+        "kind": "revert_operation",
+        "source": "human",
+        "revertsOperationId": "01a137a6-c819-752f-b279-64d120e6a272",
+        "reversionDepth": 2,
+        "preservesAnchors": true
+      }
+    },
+    {
+      "operation_id": "01a137a6-c968-77e9-a137-d81bfdd6bca9",
+      "base_version": "4",
+      "result_version": "5",
+      "details": {
+        "kind": "transact",
+        "source": "human"
+      }
+    },
+    {
+      "operation_id": "01a137a6-c9bf-726c-a29e-1b88326003c7",
+      "base_version": "5",
+      "result_version": "6",
+      "details": {
+        "kind": "transact",
+        "source": "human"
+      }
+    },
+    {
+      "operation_id": "01a137a6-caae-70a2-b1d9-6d730acf8718",
+      "base_version": "6",
+      "result_version": "7",
+      "details": {
+        "kind": "revert_operation",
+        "source": "human",
+        "revertsOperationId": "01a137a6-c968-77e9-a137-d81bfdd6bca9",
+        "reversionDepth": 1,
+        "preservesAnchors": true
+      }
+    },
+    {
+      "operation_id": "01a137a6-cca1-76fd-a76c-7890a81944c8",
+      "base_version": "7",
+      "result_version": "8",
+      "details": {
+        "kind": "revert_operation",
+        "source": "human",
+        "revertsOperationId": "01a137a6-caae-70a2-b1d9-6d730acf8718",
+        "reversionDepth": 2,
+        "preservesAnchors": true
+      }
+    },
+    {
+      "operation_id": "01a137a9-3ddf-75aa-b27a-79ab6afcaac1",
+      "base_version": "8",
+      "result_version": "9",
+      "details": {
+        "kind": "transact",
+        "source": "human"
+      }
+    },
+    {
+      "operation_id": "01a137a9-b89b-726b-abb5-1f7c3b035ce6",
+      "base_version": "9",
+      "result_version": "10",
+      "details": {
+        "kind": "revert_operation",
+        "source": "human",
+        "revertsOperationId": "01a137a6-c9bf-726c-a29e-1b88326003c7",
+        "reversionDepth": 1,
+        "preservesAnchors": true
+      }
+    }
+  ],
+  "finalMetadata": {
+    "kind": "docx",
+    "title": "workbench-docx",
+    "blocks": [
+      {
+        "blockId": "p1",
+        "type": "paragraph",
+        "text": "浏览器后续正文：撤销旧布局时应保留 😀",
+        "style": "Title",
+        "editable": true,
+        "truncated": false,
+        "format": {
+          "spaceAfterPt": 8,
+          "fontSizePt": 28,
+          "fontEa": "宋体",
+          "bold": true,
+          "italic": true
+        },
+        "runs": [
+          {
+            "text": "浏览器后续正文：撤销旧布局时应保留 😀",
+            "format": {
+              "italic": true
+            }
+          }
+        ]
+      }
+    ],
+    "styles": [
+      {
+        "id": "Normal",
+        "name": "Normal",
+        "format": {
+          "spaceAfterPt": 8,
+          "fontSizePt": 10.5,
+          "fontEa": "宋体"
+        },
+        "default": true
+      },
+      {
+        "id": "Title",
+        "name": "Title",
+        "format": {
+          "spaceAfterPt": 8,
+          "fontSizePt": 28,
+          "fontEa": "宋体",
+          "bold": true
+        },
+        "default": false
+      },
+      {
+        "id": "Heading1",
+        "name": "Heading1",
+        "format": {
+          "spaceAfterPt": 8,
+          "fontSizePt": 20,
+          "fontEa": "宋体",
+          "outlineLevel": 0,
+          "bold": true
+        },
+        "default": false
+      },
+      {
+        "id": "Heading2",
+        "name": "Heading2",
+        "format": {
+          "spaceAfterPt": 8,
+          "fontSizePt": 16,
+          "fontEa": "宋体",
+          "outlineLevel": 1,
+          "bold": true
+        },
+        "default": false
+      },
+      {
+        "id": "Heading3",
+        "name": "Heading3",
+        "format": {
+          "spaceAfterPt": 8,
+          "fontSizePt": 14,
+          "fontEa": "宋体",
+          "outlineLevel": 2,
+          "bold": true
+        },
+        "default": false
+      }
+    ],
+    "pageLayout": {
+      "pageSize": "A4",
+      "orientation": "portrait",
+      "widthPt": 595.3,
+      "heightPt": 841.9,
+      "marginTopPt": 72,
+      "marginBottomPt": 72,
+      "marginLeftPt": 90,
+      "marginRightPt": 90
+    },
+    "statistics": {
+      "paragraphs": 1,
+      "tables": 0,
+      "characters": 19
+    }
+  },
+  "verified": true,
+  "oldLayoutReversed": true,
+  "laterTextAndStyleIdentical": true,
+  "latestVersion": 10,
+  "autoSaveDisabled": true
+}

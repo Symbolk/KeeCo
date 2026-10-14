@@ -541,9 +541,12 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
   });
 }
 
-function packDocx(title: string, template: string): Uint8Array {
+function packDocx(title: string, template: string, blank = false): Uint8Array {
   const encoder = new TextEncoder();
-  const paragraphs = starterParagraphs(title, template)
+  const starting: Array<[string, string]> = blank
+    ? [['Normal', '']]
+    : starterParagraphs(title, template);
+  const paragraphs = starting
     .map(([style, text], index) => paragraphXml(text, style, index + 1))
     .join('');
   const document =
@@ -2227,7 +2230,7 @@ export class DocxFormatEngine {
     return this.inspect(styled);
   }
 
-  create(title: string, template: string): DocxResult {
+  create(title: string, template: string, blank = false): DocxResult {
     if (!['', 'blank', 'report', 'minutes'].includes(template))
       throw new OfficeError('operationInvalid', 'Unknown Word template.');
     const name = [...title.trim()].slice(0, 120).join('') || '未命名文档';
@@ -2238,7 +2241,7 @@ export class DocxFormatEngine {
       })
     )
       throw new OfficeError('operationInvalid', 'Word title contains invalid XML text.');
-    const document = packDocx(name, template);
+    const document = packDocx(name, template, blank);
     return this.inspect(document);
   }
 

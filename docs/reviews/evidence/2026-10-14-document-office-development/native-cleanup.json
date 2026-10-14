@@ -1,0 +1,23 @@
+{
+  "schemas": [
+    "projects_browser_1447257a33ccfe6f",
+    "projects_browser_703648b6392b3e42",
+    "projects_browser_b3ef74d6354adeeb",
+    "projects_browser_fce21a9350d56a0f"
+  ],
+  "remaining": [],
+  "attachmentDirectoryExists": false,
+  "listening": false,
+  "browserTabsClosed": true,
+  "serverSessionsRemovedWithSchema": true,
+  "cookieCleanup": {
+    "cookieNames": [
+      "keeco_projects_browser_1447257a33ccfe6f",
+      "keeco_projects_browser_70c8ce53c65d4a4e"
+    ],
+    "visits": 2,
+    "lastRequestContainedTestCookies": false,
+    "cookieCleanupVerified": true
+  },
+  "cleaned": true
+}

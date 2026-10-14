@@ -69,9 +69,10 @@ async function fixture() {
     },
     annotations: []
   };
+  const references = [reference];
   const target = createCollaborationOfficeTarget({
     pool: {
-      query: vi.fn(async () => ({ rowCount: 1, rows: [{ document_references: [reference] }] }))
+      query: vi.fn(async () => ({ rowCount: 1, rows: [{ document_references: references }] }))
     } as unknown as Pool,
     invoke: async (context, operation, body, key, report) => {
       try {
@@ -131,10 +132,316 @@ async function fixture() {
       target: { id: 'collaboration-office', kind: 'local-trusted' }
     };
   }
-  return { store, service, target, reference, saved, command };
+  return { store, service, target, reference, references, saved, command };
 }
 
 describe('document human and AI collaboration boundary', () => {
+  it('verifies an owned draft snapshot and exposes only its selected text without saving', async () => {
+    const { service, store, target, reference, saved, command } = await fixture();
+    const snapshot = (await service.invoke(
+      actor,
+      'snapshot',
+      JSON.stringify({
+        documentId: saved.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        draftSequence: 12,
+        commands: [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 0,
+            endCharacter: 5,
+            expectedText: 'alpha',
+            replacement: 'draft'
+          }
+        ]
+      }),
+      'snapshot'
+    )) as { snapshotId: string; digest: string };
+    reference.snapshotId = snapshot.snapshotId;
+    reference.savedDigest = saved.digest;
+    reference.draftSequence = 12;
+    reference.selection.digest = snapshot.digest;
+    reference.intent = 'analysis';
+    expect(await verifySessionDocumentReferences(store, actor, [reference])).toHaveLength(1);
+    const read = await target.execute(
+      command('inspect', { documentId: saved.documentId }, 'snapshot-read')
+    );
+    expect(read.error).toBeUndefined();
+    expect(read).toMatchObject({
+      outcome: 'succeeded',
+      output: {
+        snapshotId: snapshot.snapshotId,
+        snapshot: true,
+        metadata: { text: 'draft', startCharacter: 0, endCharacter: 5 }
+      }
+    });
+    expect(JSON.stringify(read.output)).not.toContain('beta');
+    await expect(
+      verifySessionDocumentReferences(store, actor, [{ ...reference, draftSequence: 13 }])
+    ).rejects.toThrow('document_snapshot_mismatch');
+    expect(
+      await target.execute(
+        command(
+          'inspect',
+          { documentId: saved.documentId, snapshotId: '01900000-0000-7000-8000-000000000001' },
+          'wrong-snapshot'
+        )
+      )
+    ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+    reference.intent = 'preview';
+    expect(
+      await target.execute(
+        command(
+          'transact',
+          {
+            documentId: saved.documentId,
+            baseVersion: saved.version,
+            baseDigest: snapshot.digest,
+            commands: [
+              {
+                type: 'patchSourceRange',
+                startCharacter: 0,
+                endCharacter: 5,
+                expectedText: 'draft',
+                replacement: 'omega'
+              }
+            ]
+          },
+          'snapshot-propose'
+        )
+      )
+    ).toMatchObject({ outcome: 'succeeded' });
+    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+      'alpha beta'
+    );
+    expect((await store.listProposals(actor, saved.documentId))[0]?.content.toString()).toBe(
+      'omega beta'
+    );
+  });
+  it('refuses overlapping analysis and direct references before admission or execution', async () => {
+    const { store, target, saved, reference, references, command } = await fixture();
+    reference.intent = 'analysis';
+    references.push({ ...reference, intent: 'direct' });
+    await expect(verifySessionDocumentReferences(store, actor, references)).rejects.toThrow(
+      'document_reference_intent_conflict'
+    );
+    expect(
+      await target.execute(
+        command('transact', {
+          documentId: saved.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 5,
+              expectedText: 'alpha',
+              replacement: 'gamma'
+            }
+          ]
+        })
+      )
+    ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+      'alpha beta'
+    );
+  });
+  it('keeps analysis A, direct B and preview C independent in one request', async () => {
+    const { service, store, target, reference, references, saved, command } = await fixture();
+    reference.intent = 'analysis';
+    const create = async (title: string) =>
+      (await service.invoke(
+        actor,
+        'create',
+        JSON.stringify({ title, format: 'text' }),
+        title
+      )) as typeof saved;
+    const direct = await create('B.txt');
+    const preview = await create('C.txt');
+    for (const [view, intent] of [
+      [direct, 'direct'],
+      [preview, 'preview']
+    ] as const)
+      references.push({
+        intent,
+        annotations: [],
+        selection: {
+          ...reference.selection,
+          documentId: view.documentId,
+          version: view.version,
+          digest: view.digest,
+          name: `${intent}.txt`,
+          startCharacter: 0,
+          endCharacter: 1
+        }
+      });
+    expect(
+      await target.execute(command('inspect', { documentId: saved.documentId }, 'read-A'))
+    ).toMatchObject({ outcome: 'succeeded' });
+    for (const [view, replacement] of [
+      [direct, 'direct content'],
+      [preview, 'candidate content']
+    ] as const) {
+      expect(
+        await target.execute(
+          command(
+            'transact',
+            {
+              documentId: view.documentId,
+              baseVersion: view.version,
+              baseDigest: view.digest,
+              commands: [
+                {
+                  type: 'patchSourceRange',
+                  startCharacter: 0,
+                  endCharacter: 1,
+                  expectedText: '\n',
+                  replacement
+                }
+              ]
+            },
+            view.documentId
+          )
+        )
+      ).toMatchObject({ outcome: 'succeeded' });
+    }
+    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+      'alpha beta'
+    );
+    expect((await store.readDocument(actor, direct.documentId, 0)).content.toString()).toBe(
+      'direct content'
+    );
+    expect((await store.readDocument(actor, preview.documentId, 0)).content.toString()).toBe('\n');
+    expect(await store.listProposals(actor, saved.documentId)).toHaveLength(0);
+    expect(await store.listProposals(actor, direct.documentId)).toHaveLength(0);
+    const proposals = await store.listProposals(actor, preview.documentId);
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]?.content.toString()).toBe('candidate content');
+  });
+  it.each(['transact', 'propose'])(
+    'keeps analysis references read-only for %s',
+    async (operation) => {
+      const { store, target, saved, reference, command } = await fixture();
+      reference.intent = 'analysis';
+      expect(
+        await target.execute(command('inspect', { documentId: saved.documentId }))
+      ).toMatchObject({ outcome: 'succeeded' });
+      expect(
+        await target.execute(
+          command(operation, {
+            documentId: saved.documentId,
+            baseVersion: saved.version,
+            baseDigest: saved.digest,
+            commands: [
+              {
+                type: 'patchSourceRange',
+                startCharacter: 0,
+                endCharacter: 5,
+                expectedText: 'alpha',
+                replacement: 'gamma'
+              }
+            ]
+          })
+        )
+      ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+      expect((await store.readDocument(actor, saved.documentId, 0)).version).toBe(saved.version);
+      expect(await store.listProposals(actor, saved.documentId)).toHaveLength(0);
+    }
+  );
+
+  it('saves explicit direct edits while legacy and preview references produce proposals', async () => {
+    for (const intent of ['direct', 'preview', undefined] as const) {
+      const { store, target, saved, reference, command } = await fixture();
+      reference.intent = intent;
+      const result = await target.execute(
+        command('transact', {
+          documentId: saved.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 5,
+              expectedText: 'alpha',
+              replacement: 'gamma'
+            }
+          ]
+        })
+      );
+      expect(result).toMatchObject({ outcome: 'succeeded' });
+      const actual = await store.readDocument(actor, saved.documentId, 0);
+      expect(actual.content.toString()).toBe(intent === 'direct' ? 'gamma beta' : 'alpha beta');
+      expect(actual.version).toBe(saved.version + (intent === 'direct' ? 1 : 0));
+      expect(await store.listProposals(actor, saved.documentId)).toHaveLength(
+        intent === 'direct' ? 0 : 1
+      );
+    }
+  });
+
+  it.each(['analysis', 'preview', undefined] as const)(
+    'does not widen a %s range using a direct range in the same document',
+    async (intent) => {
+      const { store, target, saved, reference, references, command } = await fixture();
+      reference.intent = 'direct';
+      references.push({
+        ...reference,
+        intent,
+        annotations: [],
+        selection: {
+          ...reference.selection,
+          label: '末尾',
+          startCharacter: 6,
+          endCharacter: 10
+        }
+      });
+      const patch = (startCharacter: number, endCharacter: number, expectedText: string) => ({
+        type: 'patchSourceRange',
+        startCharacter,
+        endCharacter,
+        expectedText,
+        replacement: 'new'
+      });
+      expect(
+        await target.execute(
+          command('transact', {
+            documentId: saved.documentId,
+            baseVersion: saved.version,
+            baseDigest: saved.digest,
+            commands: [patch(0, 5, 'alpha'), patch(6, 10, 'beta')]
+          })
+        )
+      ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+      expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+        'alpha beta'
+      );
+      expect(await store.listProposals(actor, saved.documentId)).toHaveLength(0);
+    }
+  );
+
+  it('refuses a direct edit without an explicit saved baseline', async () => {
+    const { store, target, saved, reference, command } = await fixture();
+    reference.intent = 'direct';
+    expect(
+      await target.execute(
+        command('transact', {
+          documentId: saved.documentId,
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 5,
+              expectedText: 'alpha',
+              replacement: 'gamma'
+            }
+          ]
+        })
+      )
+    ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+    expect((await store.readDocument(actor, saved.documentId, 0)).version).toBe(saved.version);
+  });
   it('reports missing document IDs and oversized edit batches before review coverage', async () => {
     const { target, saved, command } = await fixture();
     expect(

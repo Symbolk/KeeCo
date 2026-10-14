@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+Document + Office升级续批：`node node_modules/vitest/vitest.mjs run tests/document-identity-isolated.test.ts tests/office/office-commit-admission.test.ts`覆盖后端UUIDv7并发分配/历史映射与取消/撤权/版本准入。身份PG分支仅在专用TEST库的随机schema执行并核验清理；提交门禁使用真实Office计算与内存Document，不接日常库。HTTP样本可用`KEECO_OFFICE_EVIDENCE_DIRECTORY=/absolute/evidence/files node scripts/acceptance/projects-browser.mjs --office --verify-office`保留本脚本的合成DOCX/XLSX/PPTX/PDF和摘要清单，业务schema/附件仍清理。不得用这些基础文件断言替代106项完整验收。
+
 个人供应商直通：`npx vitest run tests/personal-provider-native.test.ts tests/personal-provider-native-isolated.pg.test.ts`。先执行 `npm run build:server`；完整 API 测试使用独立 TEST 数据库临时 schema、独立附件目录和 cookie，本地模拟上游覆盖无需模型记录的 Messages、流式、count_tokens、用量与追踪，以及跨账号、Key 权限/撤销、供应商停用、RPM 和不可核验预算拒绝。结束检查 schema 和附件目录已清理，不调用真实供应商。实现与限制见 `docs/reviews/2026-10-14-personal-provider-native.md`。
 
 `node scripts/acceptance/org-sync-login-events.mjs`：在独立 TEST 临时 schema、附件和 cookie 中验证当前 Host 的飞书凭据读取、邮箱唯一关联、团队复用、手工成员保留，以及密码登录审计、历史会话回填、筛选分页和权限。飞书响应为协议替身；缺失字段或邮箱歧义必须停止同步。结束清理，结果 `.local/org-sync-login-events-result.json`。
@@ -207,7 +209,6 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 - `node scripts/acceptance/intent-router.mjs`：当前 API 构建下，使用独立 TEST 数据库临时 schema、附件目录、cookie 与模型配置，验证交心、桌面普通会话、项目会话的建议协议。模型为本地确定性工具协议服务；覆盖真实模型网关、Cordis 工具、GenUI、候选授权、无点击无目标副作用、编辑摘要、并发幂等、同名候选、项目外新对话、过期与权限撤销、交心旧执行绑定拒绝。该验收不代表真实模型的自然语言识别质量已评估。
 - 加 `--browser` 完成接口断言后，保留临时环境并打印随机端口和测试账号供浏览器点击验收；结束发送 SIGINT/SIGTERM，清理 schema、附件和服务。日常库与测试库端点必须不同。结果保存于 `.local/intent-router-acceptance.json`。
 - 旧交心工作场景脚本保留为历史验收资料；本次交心只负责相互理解，任务通过 `intent.suggest` 展示去向，由用户点击进入可编辑草稿，不自动执行。
-
 
 - `node scripts/acceptance/resource-remediation.mjs`：并发/清理/预算/归档/SQLite 整改验收。先构建当前工作区，PG 使用独立 TEST 库的唯一临时 schema；实际 API 使用独立附件目录、cookie 和本地模型/对象存储替身。覆盖 PG 双连接池原子预留、SQLite 强杀恢复及队列上限、真实 Cordis 清理失败回执、SSE 合并、实际 API 自动归档与模型预算拒绝；结束清理。S3 仅运行本地协议替身，明确跳过真实存储测试。JSON 结果写入 `docs/reviews/evidence/2026-10-13-resource-remediation/`，不调用真实模型。
 

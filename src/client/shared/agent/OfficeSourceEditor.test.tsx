@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { invokeOffice, type OfficeDocument } from '../api/office';
 import { OfficeSourceEditor } from './OfficeSourceEditor';
@@ -367,6 +367,61 @@ it('sends only the selected patch index for partial proposal acceptance', async 
   expect(onConfirmProposal).toHaveBeenCalledWith([1]);
   fireEvent.click(screen.getByRole('button', { name: '采纳全部' }));
   expect(onConfirmProposal).toHaveBeenLastCalledWith();
+});
+
+it('keeps different source windows separate while sharing their document draft', async () => {
+  const baseline = view(0, 'hello', 10);
+  const stage = vi.fn();
+  vi.mocked(invokeOffice).mockResolvedValue(view(5, 'world', 10));
+  const renderWindows = (dirty: boolean, values: Record<string, string>) => (
+    <>
+      <section aria-label="左侧原文">
+        <OfficeSourceEditor session={session(baseline, { dirty, values, stage })} />
+      </section>
+      <section aria-label="右侧原文">
+        <OfficeSourceEditor session={session(baseline, { dirty, values, stage })} />
+      </section>
+    </>
+  );
+  const rendered = render(renderWindows(false, {}));
+  const left = within(screen.getByLabelText('左侧原文')),
+    right = within(screen.getByLabelText('右侧原文'));
+  fireEvent.click(await right.findByRole('button', { name: '下一段原文' }));
+  await waitFor(() =>
+    expect(
+      (right.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('world')
+  );
+  rendered.rerender(
+    renderWindows(true, { 'source-window:0': 'HELLO', 'source-window:5': 'WORLD' })
+  );
+  await waitFor(() => {
+    expect((left.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value).toBe(
+      'HELLO'
+    );
+    expect(
+      (right.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('WORLD');
+  });
+  fireEvent.change(right.getByRole('textbox', { name: '编辑文档原文' }), {
+    target: { value: 'WORLD!' }
+  });
+  expect(stage).toHaveBeenLastCalledWith(
+    'source-window:5',
+    [
+      {
+        type: 'patchSourceRange',
+        startCharacter: 5,
+        endCharacter: 10,
+        expectedText: 'world',
+        replacement: 'WORLD!'
+      }
+    ],
+    'WORLD!'
+  );
+  expect((left.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value).toBe(
+    'HELLO'
+  );
 });
 
 it('reads a later source window against the current immutable version', async () => {

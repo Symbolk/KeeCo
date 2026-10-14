@@ -31,6 +31,7 @@ export interface ComputeJob {
   operation:
     | 'inspect'
     | 'apply'
+    | 'inverse'
     | 'compose'
     | 'export'
     | 'create'
@@ -40,6 +41,8 @@ export interface ComputeJob {
     | 'validate-image'
     | '__spin';
   content?: Uint8Array;
+  inverseBefore?: Uint8Array;
+  inverseAfter?: Uint8Array;
   format?: OfficeFormat;
   sourceOffset?: number;
   sourceSearch?: string;
@@ -47,6 +50,7 @@ export interface ComputeJob {
   wordTarget?: string;
   sheetSearch?: string;
   sheetTarget?: string;
+  sheetCatalogOnly?: boolean;
   pdfTarget?: string;
   commands?: string;
   plan?: string;
@@ -127,13 +131,21 @@ async function run(job) {
     return { document: created.document, metadata: created.metadata };
   }
   const content = job.content;
+  if (job.operation === 'inverse') {
+    if (!['docx','xlsx','pptx'].includes(format)) throw new Error('Inverse requires an OOXML package');
+    const prepare = value => sheet ? engine.withoutFormulaCaches(value) : value;
+    let reversed = formats.reverseOoxml(prepare(job.inverseBefore),prepare(job.inverseAfter),prepare(content));
+    if(sheet) reversed=engine.recalculate(reversed);
+    const result=await (sheet || word ? engine.inspect(reversed) : engine.inspect(reversed,baseHost));
+    return {document:reversed,metadata:result.metadata};
+  }
   if (job.operation === 'inspect') {
     const result = await (format === 'pdf'
       ? engine.inspect(content, job.pdfTarget ? JSON.parse(job.pdfTarget) : undefined)
       : sheet && job.sheetSearch
       ? engine.search(content, job.sheetSearch, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
       : sheet
-      ? engine.inspect(content, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
+      ? engine.inspect(content, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined, job.sheetCatalogOnly === true)
       : word && job.wordSearch
       ? engine.search(content, job.wordSearch, job.wordTarget ?? '')
       : source && job.sourceSearch
@@ -417,6 +429,8 @@ export class ComputeHost {
       id,
       operation: job.operation,
       content: job.content ? Buffer.from(job.content) : undefined,
+      inverseBefore: job.inverseBefore ? Buffer.from(job.inverseBefore) : undefined,
+      inverseAfter: job.inverseAfter ? Buffer.from(job.inverseAfter) : undefined,
       format: job.format,
       sourceOffset: job.sourceOffset,
       sourceSearch: job.sourceSearch,
@@ -424,6 +438,7 @@ export class ComputeHost {
       wordTarget: job.wordTarget,
       sheetSearch: job.sheetSearch,
       sheetTarget: job.sheetTarget,
+      sheetCatalogOnly: job.sheetCatalogOnly,
       pdfTarget: job.pdfTarget,
       commands: job.commands,
       plan: job.plan,

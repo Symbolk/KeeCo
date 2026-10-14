@@ -1,6 +1,6 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
+import { Dropdown, Input, Modal, Select, type MenuProps } from '@keeco/components/basic';
 import {
   ChevronRight,
   Copy,
@@ -36,6 +36,10 @@ export interface FileSystemOperation<T> {
   item?: T;
   name?: string;
 }
+const defaultNewFileTypes = [
+  { extension: 'txt', label: '文本文件' },
+  { extension: 'md', label: 'Markdown' }
+];
 export interface FileSystemExplorerProps<T extends FileSystemItem> {
   label: string;
   items: T[];
@@ -45,6 +49,8 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   onRefresh?: () => void | Promise<unknown>;
   onDownload?: (item: T) => void | Promise<unknown>;
   onOperation?: (operation: FileSystemOperation<T>) => Promise<unknown>;
+  onCreateFile?: () => void;
+  newFileTypes?: { extension: string; label: string }[];
   layout?: 'grid' | 'list';
   onLayoutChange?: (layout: 'grid' | 'list') => void;
   loading?: boolean;
@@ -53,6 +59,7 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   toolbar?: ReactNode;
   children?: ReactNode;
   compact?: boolean;
+  toolsLayout?: 'inline' | 'overlay';
   showItemCount?: boolean;
 }
 
@@ -66,6 +73,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   onRefresh,
   onDownload,
   onOperation,
+  onCreateFile,
+  newFileTypes = defaultNewFileTypes,
   layout: controlledLayout,
   onLayoutChange,
   loading,
@@ -74,6 +83,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   toolbar,
   children,
   compact = false,
+  toolsLayout = compact ? 'overlay' : 'inline',
   showItemCount = !compact
 }: FileSystemExplorerProps<T>) {
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>('grid');
@@ -82,6 +92,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   const [clipboard, setClipboard] = useState<{ items: T[]; cut: boolean }>();
   const [dialog, setDialog] = useState<{ action: FileSystemAction; items: T[] }>();
   const [name, setName] = useState('');
+  const [fileType, setFileType] = useState(newFileTypes[0]?.extension ?? 'txt');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const surface = useRef<HTMLDivElement>(null);
@@ -96,12 +107,18 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     onLayoutChange?.(next);
   }
   function ask(action: FileSystemAction, targets: T[] = []) {
+    if (action === 'create-file' && onCreateFile) {
+      onCreateFile();
+      return;
+    }
     setNotice('');
+    const firstType = newFileTypes[0] ?? defaultNewFileTypes[0]!;
+    setFileType(firstType.extension);
     setName(
       action === 'rename'
         ? (targets[0]?.name ?? '')
         : action === 'create-file'
-          ? '新建文本文件.txt'
+          ? `新建${firstType.label}.${firstType.extension}`
           : '新建文件夹'
     );
     setDialog({ action, items: targets });
@@ -282,7 +299,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     };
   }
   return (
-    <div className={`file-system-explorer${compact ? ' is-compact' : ''}`}>
+    <div className={`file-system-explorer${compact ? ' is-compact' : ''}`} data-tools-layout={toolsLayout}>
       <WindowToolbar disabled={compact} className="file-system-toolbar">
         {(!compact || path.length > 0) && (
           <nav className="file-system-path" aria-label="文件夹路径">
@@ -310,6 +327,16 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           </nav>
         )}
         <div className="file-system-tools" role="group" aria-label="文件显示方式">
+          {onOperation && (
+            <ControlButton
+              htmlType="button"
+              disabled={busy || loading}
+              onClick={() => ask('create-file')}
+            >
+              <FilePlus size={17} />
+              新建文件
+            </ControlButton>
+          )}
           <ControlButton
             htmlType="button"
             aria-label="卡片视图"
@@ -486,6 +513,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         </footer>
       ) : null}
       <Modal
+        overlaySize="compact"
         open={Boolean(dialog)}
         title={
           dialog?.action === 'delete'
@@ -503,6 +531,15 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         onCancel={() => !busy && setDialog(undefined)}
         onOk={async () => {
           if (!dialog) return;
+          if (
+            dialog.action === 'create-file' &&
+            !newFileTypes.some((type) => name.trim().toLowerCase().endsWith(`.${type.extension}`))
+          ) {
+            setNotice(
+              `请选择文件类型，并使用对应扩展名：${newFileTypes.map((type) => `.${type.extension}`).join('、')}`
+            );
+            return;
+          }
           if (
             dialog.action !== 'delete' &&
             (!name.trim() ||
@@ -524,16 +561,39 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           <p>删除 {dialog.items.length} 个项目？文件夹内的项目也会删除。历史引用仍会保留。</p>
         ) : (
           <>
+            {dialog?.action === 'create-file' && (
+              <Select
+                aria-label="文件类型"
+                value={fileType}
+                disabled={busy}
+                options={newFileTypes.map((type) => ({
+                  value: type.extension,
+                  label: `${type.label} (.${type.extension})`
+                }))}
+                onChange={(extension: string) => {
+                  setFileType(extension);
+                  setName((current) => `${current.replace(/\.[^.]*$/, '')}.${extension}`);
+                }}
+              />
+            )}
             <Input
               autoFocus
               aria-label="名称"
               value={name}
               maxLength={255}
-              onChange={(event) => setName(event.target.value)}
+              disabled={busy}
+              onChange={(event) => {
+                const value = event.target.value;
+                setName(value);
+                if (dialog?.action === 'create-file') {
+                  const type = newFileTypes.find((type) =>
+                    value.trim().toLowerCase().endsWith(`.${type.extension}`)
+                  );
+                  if (type) setFileType(type.extension);
+                }
+              }}
             />
-            {dialog?.action === 'create-file' && (
-              <p>支持新建文本文件（.txt）和 Markdown 文件（.md）。</p>
-            )}
+            {dialog?.action === 'create-file' && <p>创建空白文件后即可编辑，无需配置模型。</p>}
           </>
         )}
         {notice && <p role="alert">{notice}</p>}

@@ -1,3 +1,4 @@
+import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { FileText, FileDiff, X } from 'lucide-react';
@@ -69,8 +70,8 @@ export function SessionChangesCard({
       {office.officeFile ? (
         <div className="sess-changes-working-file">
           <p>当前文档</p>
-          <ControlButton
-            htmlType="button"
+          <ConversationContentButton
+            kind="working-file"
             onClick={() => {
               office.openOfficePreview(office.officeFile!);
               onOpenWorkingFile();
@@ -79,14 +80,14 @@ export function SessionChangesCard({
           >
             <FileText size={17} aria-hidden />
             <span>{office.officeFile.name}</span>
-          </ControlButton>
+          </ConversationContentButton>
         </div>
       ) : null}
       {files.length ? (
         <div className="sess-changes-files">
           <p>会话文件</p>
           {files.map((item) => (
-            <ArtifactCard key={item.itemId} item={item} onOpen={onOpen} />
+            <ArtifactCard compact key={item.itemId} item={item} onOpen={onOpen} />
           ))}
         </div>
       ) : !office.officeFile && !children ? (

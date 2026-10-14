@@ -25,7 +25,7 @@ describe('bundled plugin market routes', () => {
     try {
       const keys: string[] = [];
       let cursor: string | undefined;
-      for (let page = 0; page < 12; page += 1) {
+      for (let page = 0; page <= Math.ceil(bundledPluginCatalog(rows).length / 3); page += 1) {
         const url = `/api/v1/plugin-market/catalog?pageSize=3${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
         const response = await app.inject({ url });
         expect(response.statusCode).toBe(200);

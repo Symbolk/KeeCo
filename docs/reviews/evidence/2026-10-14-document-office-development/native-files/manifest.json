@@ -1,0 +1,99 @@
+{
+  "synthetic": true,
+  "realModel": false,
+  "fileEvidence": [
+    {
+      "name": "draft.docx",
+      "sizeBytes": 4248,
+      "sha256": "371e1fca8905fff817b3ec1b4d097a01027a6727a51aa15f9e29431cbdea0d52",
+      "documentId": "01a137b7-3360-71a5-ab68-66116d07dbf4",
+      "version": 2,
+      "snapshotId": "01a137b7-3553-7072-bbb0-9f06dc5daf07",
+      "savedDigest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+      "immutableDraftVerified": true,
+      "roundTripVerified": false
+    },
+    {
+      "name": "sample.docx",
+      "sizeBytes": 4266,
+      "sha256": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+      "documentId": "01a137b7-3360-71a5-ab68-66116d07dbf4",
+      "version": 2,
+      "roundTripVerified": true
+    },
+    {
+      "name": "native-inverse.docx",
+      "sizeBytes": 4287,
+      "sha256": "1996adee28aab815f47fc08de90cf9fd033b800494212e7518a3f35273b0e43e",
+      "documentId": "01a137b7-3360-71a5-ab68-66116d07dbf4",
+      "version": 7,
+      "independentLaterChangesRetained": true,
+      "roundTripVerified": true
+    },
+    {
+      "name": "draft.xlsx",
+      "sizeBytes": 3632,
+      "sha256": "47a8278c6f7656777005a65bcc1fff607f054a900aa501badd5c04c92b711a69",
+      "documentId": "01a137b7-3e1b-702d-94a9-cbfbaaf4dc47",
+      "version": 2,
+      "snapshotId": "01a137b7-4022-7604-8dd1-f8892525e511",
+      "savedDigest": "490efca5450f4a853ca0c7b08ed014677085612b16abeff5431866b302488d86",
+      "immutableDraftVerified": true,
+      "roundTripVerified": false
+    },
+    {
+      "name": "sample.xlsx",
+      "sizeBytes": 3651,
+      "sha256": "490efca5450f4a853ca0c7b08ed014677085612b16abeff5431866b302488d86",
+      "documentId": "01a137b7-3e1b-702d-94a9-cbfbaaf4dc47",
+      "version": 2,
+      "roundTripVerified": true
+    },
+    {
+      "name": "native-inverse.xlsx",
+      "sizeBytes": 3738,
+      "sha256": "ee2a4d2753558470c4d69e865972dcffd888f17e65f32987d4dd5049eaafc00e",
+      "documentId": "01a137b7-3e1b-702d-94a9-cbfbaaf4dc47",
+      "version": 7,
+      "independentLaterChangesRetained": true,
+      "roundTripVerified": true
+    },
+    {
+      "name": "draft.pptx",
+      "sizeBytes": 10884,
+      "sha256": "6334942ceae1f146158163f0cbe22653e3d80f48fca9c7c2d5c10940cd20eb34",
+      "documentId": "01a137b7-49a7-753f-9fec-02b63a6efbf0",
+      "version": 2,
+      "snapshotId": "01a137b7-4beb-777a-ba9e-e0d7e6d6bbf5",
+      "savedDigest": "5d19ad03a95f7c949a70fd8b875c1c5479d5cdb4d199e055c7063a73d44292b1",
+      "immutableDraftVerified": true,
+      "roundTripVerified": false
+    },
+    {
+      "name": "sample.pptx",
+      "sizeBytes": 10908,
+      "sha256": "5d19ad03a95f7c949a70fd8b875c1c5479d5cdb4d199e055c7063a73d44292b1",
+      "documentId": "01a137b7-49a7-753f-9fec-02b63a6efbf0",
+      "version": 2,
+      "roundTripVerified": true
+    },
+    {
+      "name": "native-inverse.pptx",
+      "sizeBytes": 10942,
+      "sha256": "f4d0740a3fdbe4be9f7b97b8cdf02d3c9db51aae7513d65549cd12df35f63c85",
+      "documentId": "01a137b7-49a7-753f-9fec-02b63a6efbf0",
+      "version": 7,
+      "independentLaterChangesRetained": true,
+      "roundTripVerified": true
+    },
+    {
+      "name": "sample.pdf",
+      "sizeBytes": 860,
+      "sha256": "3aac70eea30923dab1cf28701c2750cb611fa7dc48c9ba3600e26246701be96f",
+      "documentId": "01a137b7-55bf-77e9-89d2-1357851124d3",
+      "version": 1,
+      "originalBytesVerified": true,
+      "pageCount": 2
+    }
+  ]
+}

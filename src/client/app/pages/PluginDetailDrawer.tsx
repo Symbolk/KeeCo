@@ -2,6 +2,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Alert, Button, Drawer, Skeleton } from '@keeco/components/basic';
 import { ArrowLeft, Check, LockKeyhole, Plug } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   createClientIdempotencyKey,
   type ExecutionPluginCatalogItemView,
@@ -80,6 +81,13 @@ export function PluginDetailPanel({
         documentationFiles={plugin.documentationFiles}
       >
         <div className="plugin-detail-settings">
+          {plugin.workbench?.kind === 'office' &&
+            plugin.workbench.href === '/office' &&
+            plugin.availability === 'ready' && (
+              <Link to="/office" onClick={onClose}>
+                打开 Office 工作台
+              </Link>
+            )}
           {!executionRecord && pluginAvailabilityLabel(plugin) ? (
             <Alert
               type="warning"

@@ -2,7 +2,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { EditorTabMenu } from '@keeco/components/advanced';
 import { approvedTabCloses } from './workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { FileOpenProvider, fileEntryKey } from './FileOpenContext';
 import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
@@ -16,11 +16,26 @@ import {
   useDesktopWindow
 } from '@keeco/components/advanced/DesktopWindowContext';
 import './WorkspaceFiles.css';
+import { OfficeStartTab } from './OfficeStartTab';
 
 /** The Files application and conversation share the same tab host and file surfaces. */
-export function FilesWorkbench({ children }: { children: ReactNode }) {
+export function FilesWorkbench({
+  children,
+  initialStart = false,
+  layoutScope = 'files'
+}: {
+  children: ReactNode;
+  initialStart?: boolean;
+  layoutScope?: 'files' | 'office';
+}) {
   const { user } = useAuth();
-  const tabs = useWorkspaceTabs(`${user?.tenantId}:${user?.id}:files`, Boolean(user));
+  const tabs = useWorkspaceTabs(`${user?.tenantId}:${user?.id}:${layoutScope}`, Boolean(user));
+  const initialized = useRef('');
+  useEffect(() => {
+    if (!initialStart || !user || initialized.current === `${user.tenantId}:${user.id}`) return;
+    initialized.current = `${user.tenantId}:${user.id}`;
+    if (!tabs.tabs.length) tabs.newTab();
+  }, [initialStart, user, tabs.tabs.length, tabs.newTab]);
   const { open, closeMany } = tabs;
   const guards = useWorkspaceGuards();
   const desktop = useDesktopWindow();
@@ -48,6 +63,7 @@ export function FilesWorkbench({ children }: { children: ReactNode }) {
         <div
           className="files-workbench"
           onKeyDown={(event) => {
+            tabs.onKeyDown(event);
             if (
               (event.ctrlKey || event.metaKey) &&
               event.shiftKey &&
@@ -78,6 +94,7 @@ export function FilesWorkbench({ children }: { children: ReactNode }) {
           <WorkspaceTabs
             {...tabs}
             onSelect={tabs.select}
+            onNew={tabs.newTab}
             onReorder={tabs.reorder}
             onReopen={tabs.lastClosed ? reopen : undefined}
             onClose={closeFile}
@@ -94,6 +111,8 @@ export function FilesWorkbench({ children }: { children: ReactNode }) {
                   registerGuard={guards.register}
                   onClose={() => closeFile(tab.key)}
                 />
+              ) : tab.kind === 'start' ? (
+                <OfficeStartTab />
               ) : null
             }
           />

@@ -25,8 +25,34 @@ export class DocumentHost extends Service {
     super(ctx, 'document');
     this.store = {
       checkReady: () => this.enter(() => store.checkReady()),
+      ...(store.resolveDocumentIdentity
+        ? {
+            resolveDocumentIdentity: (
+              ...args: Parameters<NonNullable<DocumentStore['resolveDocumentIdentity']>>
+            ) => this.enter(() => store.resolveDocumentIdentity!(...args))
+          }
+        : {}),
       transact: (...args) => this.enter(() => store.transact(...args)),
       readDocument: (...args) => this.enter(() => store.readDocument(...args)),
+      ...(store.readOperation
+        ? {
+            readOperation: (...args: Parameters<NonNullable<DocumentStore['readOperation']>>) =>
+              this.enter(() => store.readOperation!(...args))
+          }
+        : {}),
+      ...(store.listOperations
+        ? {
+            listOperations: (...args: Parameters<NonNullable<DocumentStore['listOperations']>>) =>
+              this.enter(() => store.listOperations!(...args))
+          }
+        : {}),
+      ...(store.readDraftSnapshot
+        ? {
+            readDraftSnapshot: (
+              ...args: Parameters<NonNullable<DocumentStore['readDraftSnapshot']>>
+            ) => this.enter(() => store.readDraftSnapshot!(...args))
+          }
+        : {}),
       readProposal: (...args) => this.enter(() => store.readProposal(...args)),
       listProposals: (...args) => this.enter(() => store.listProposals(...args)),
       readReceipt: (...args) => this.enter(() => store.readReceipt(...args)),

@@ -96,9 +96,11 @@ async function createdDeck(): Promise<{
 }
 
 describe('16 operations over the Document authority', () => {
-  test('create derives an owner-scoped id, version 1 and capability markers', async () => {
+  test('create allocates an owner-scoped UUIDv7, version 1 and capability markers', async () => {
     const { service, documentId, version, digest } = await createdDeck();
-    expect(documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(documentId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
     expect(version).toBe(1);
     expect(digest).toBeTypeOf('string');
     const caps = (await service.invoke(actor, 'capabilities', '{}', '')) as {
@@ -345,7 +347,7 @@ describe('16 operations over the Document authority', () => {
     ).rejects.toMatchObject({ code: 'version_conflict' });
   });
 
-  test('undo restores previous content as a new version without deleting history', async () => {
+  test('explicit whole-document restoration creates a new version without deleting history', async () => {
     const context = await createdDeck();
     const slideId = await firstSlideId(context);
     const saved = (await context.service.invoke(
@@ -358,11 +360,16 @@ describe('16 operations over the Document authority', () => {
         commands: JSON.stringify([{ type: 'setNotes', slideId, text: '撤销我' }])
       }),
       'tx-undo'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     const undone = (await context.service.invoke(
       actor,
-      'undo',
-      JSON.stringify({ documentId: context.documentId, targetVersion: context.version }),
+      'restoreversion',
+      JSON.stringify({
+        documentId: context.documentId,
+        targetVersion: context.version,
+        baseVersion: saved.version,
+        baseDigest: saved.digest
+      }),
       'undo-1'
     )) as { version: number; restoredVersion: number };
     expect(undone.version).toBe(saved.version + 1);

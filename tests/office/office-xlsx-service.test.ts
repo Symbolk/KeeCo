@@ -28,6 +28,7 @@ function setup(
 }
 
 interface WorkbookReceipt {
+  operationId: string;
   documentId: string;
   version: number;
   digest: string;
@@ -106,7 +107,8 @@ describe('XLSX through the Document-backed Office service', () => {
       JSON.stringify({
         documentId: created.documentId,
         baseVersion: saved.version,
-        baseDigest: saved.digest
+        baseDigest: saved.digest,
+        operationId: saved.operationId
       }),
       'xlsx-undo'
     );

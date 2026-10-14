@@ -24,7 +24,9 @@ export {
 export {
   FORMATS,
   resolveFormat,
+  resolveImportFormat,
   engineForFormat,
+  createBlankOfficeDocument,
   isOfficeFormat,
   pptxEngine,
   type OfficeFormat,
@@ -68,11 +70,13 @@ export {
   xlsxRangeBounds,
   xlsxScopeContainsCell,
   scopeAuthorizeCommand,
+  reviewScopeIntentsCompatible,
   scopesAuthorize,
   scopeCanListProposal,
   coveredScopes,
   type ReviewScope
 } from './review-scope.js';
+export { scopedOfficeMetadata } from './scoped-view.js';
 export {
   readGeneration,
   writeGeneration,

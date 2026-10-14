@@ -739,6 +739,7 @@ function SessionPageContent() {
     if (tab.kind === 'start')
       return (
         <SessionTabStart
+          office={Boolean(user)}
           hasSession={Boolean(sessionId)}
           personalCompanion={state.session?.personalCompanion}
           onOpen={openTool}

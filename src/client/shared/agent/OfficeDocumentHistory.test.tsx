@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invokeOffice, type OfficeDocument } from '../api/office';
+import { invokeOffice, type OfficeDocument, type OfficeOperationRecord } from '../api/office';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 
 vi.mock('../api/office', async (importOriginal) => ({
@@ -159,4 +159,92 @@ it('closes with Escape from inside the comparison', async () => {
   );
   fireEvent.keyDown(screen.getByRole('spinbutton', { name: '原版本' }), { key: 'Escape' });
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+const operationRecord: OfficeOperationRecord = {
+  id: '019f0000-0000-7000-8000-000000000010',
+  documentId: 'release-document',
+  kind: 'confirm',
+  source: 'human',
+  proposalSource: 'model',
+  baseVersion: 1,
+  baseDigest: revision(1).digest,
+  resultVersion: 2,
+  resultDigest: revision(2).digest,
+  createdAt: '2026-10-14T00:00:00.000Z'
+};
+it('selects a persisted earlier operation without replacing the editor with that revision', async () => {
+  const reverse = vi.fn(async () => true);
+  const view = render(
+    <OfficeDocumentHistory
+      document={revision(3)}
+      dirty={false}
+      onClose={() => {}}
+      operations={[operationRecord]}
+      operationsReady
+      onReverseOperation={reverse}
+    />
+  );
+  await screen.findByText('已保存版本 v2 → v3');
+  expect(screen.getByText(/模型提出 · 人工采纳/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '撤销操作 v2' }));
+  expect(reverse).toHaveBeenCalledExactlyOnceWith(operationRecord.id);
+  expect(invokeOffice).toHaveBeenCalledTimes(2);
+  view.rerender(
+    <OfficeDocumentHistory
+      document={revision(3)}
+      dirty
+      onClose={() => {}}
+      operations={[operationRecord]}
+      operationsReady
+      onReverseOperation={reverse}
+    />
+  );
+  expect(screen.getByRole('button', { name: '撤销操作 v2' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText('请先处理未保存的草稿')).toBeTruthy();
+});
+it('shows physical inverse status and a distinct redo action', async () => {
+  const inverse = {
+    ...operationRecord,
+    id: '019f0000-0000-7000-8000-000000000011',
+    kind: 'revert_operation',
+    reversionDepth: 1,
+    baseVersion: 2,
+    resultVersion: 3,
+    baseDigest: revision(2).digest,
+    resultDigest: revision(1).digest
+  };
+  const reverse = vi.fn(async () => true);
+  render(
+    <OfficeDocumentHistory
+      document={revision(3)}
+      dirty={false}
+      onClose={() => {}}
+      operations={[inverse, { ...operationRecord, revertedByOperationId: inverse.id }]}
+      operationsReady
+      onReverseOperation={reverse}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '重做操作 v3' }));
+  expect(reverse).toHaveBeenCalledExactlyOnceWith(inverse.id);
+  expect(screen.getByRole('button', { name: '撤销操作 v2' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText('已记录逆操作')).toBeTruthy();
+});
+it('keeps operation-read failures separate from immutable revision comparison and offers retry', async () => {
+  const retry = vi.fn(async () => true);
+  render(
+    <OfficeDocumentHistory
+      document={revision(3)}
+      dirty={false}
+      onClose={() => {}}
+      operations={[]}
+      operationsReady
+      operationsError="暂时无法读取操作记录，请重试。"
+      onRetryOperations={retry}
+    />
+  );
+  await screen.findByText('已保存版本 v2 → v3');
+  fireEvent.click(screen.getByRole('button', { name: '重试操作记录' }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: /撤销操作/ })).toBeNull();
 });

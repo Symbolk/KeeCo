@@ -909,7 +909,12 @@ export function applyCommands(
   requested: DocumentCommand[],
   host: KernelHost
 ): EditCandidate {
-  const commands = standardizeCommands(coerceCommands(requested));
+  const commands = standardizeCommands(coerceCommands(requested), (elementId) => {
+    const element = opened.model.slides
+      .flatMap((slide) => slide.elements)
+      .find((item) => item.elementId === elementId);
+    return Boolean(element && element.paragraphs.every((paragraph) => paragraph.text === ''));
+  });
   validateCommands(commands);
   const parts = new Map(opened.parts);
   const inverse: DocumentCommand[] = [];

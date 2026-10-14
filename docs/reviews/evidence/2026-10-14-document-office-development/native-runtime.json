@@ -1,0 +1,24 @@
+{
+  "page": {
+    "status": 200,
+    "vite": true,
+    "entry": true
+  },
+  "health": {
+    "status": 200,
+    "ready": true
+  },
+  "source": {
+    "status": 200,
+    "operationHistory": true,
+    "targetRelation": true
+  },
+  "process4310": {
+    "pid": 17725,
+    "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo"
+  },
+  "process5173": {
+    "pid": 65480,
+    "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client"
+  }
+}

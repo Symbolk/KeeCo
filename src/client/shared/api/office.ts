@@ -278,7 +278,30 @@ export interface PdfRegion {
   yMaxPt: number;
 }
 
+export interface OfficeOperationRecord {
+  id: string;
+  documentId: string;
+  kind: string;
+  source: 'human' | 'model' | 'host';
+  baseVersion: number;
+  baseDigest: string;
+  resultVersion: number;
+  resultDigest: string;
+  createdAt: string;
+  revertsOperationId?: string;
+  reversionDepth?: number;
+  revertedByOperationId?: string;
+  proposalId?: string;
+  proposalSource?: 'human' | 'model';
+}
 export interface OfficeDocument {
+  operationId?: string;
+  operation?: OfficeOperationRecord;
+  snapshotId?: string;
+  snapshot?: boolean;
+  savedDigest?: string;
+  draftSequence?: number;
+  expiresAt?: string;
   generation?: import('../agent/officeGeneration').OfficeGeneration;
   nextPageIndex?: number;
   documentId: string;
@@ -286,6 +309,22 @@ export interface OfficeDocument {
   digest: string;
   format?: DocumentFormat;
   result?: {
+    operations?: OfficeOperationRecord[];
+    referenceKind?: 'draft' | 'saved';
+    historical?: boolean;
+    currentVersion?: number;
+    referenceCoverage?: {
+      offset: number;
+      complete: boolean;
+      nextOffset?: number;
+      window?: {
+        sheetId: string;
+        rowStart: number;
+        columnStart: number;
+        rowCount: number;
+        columnCount: number;
+      };
+    };
     inspect?: OfficeInspectResult;
     svg?: string;
     themePreview?: { theme?: string; commands?: OfficeCommand[]; sourceVersion: number };
@@ -333,6 +372,12 @@ export interface OfficeDocument {
 }
 
 export interface OfficeProposalSummary {
+  draftSnapshot?: {
+    snapshotId: string;
+    draftSequence: number;
+    digest: string;
+    savedDigest: string;
+  };
   proposalId: string;
   baseVersion: number;
   proposalDigest: string;
@@ -379,6 +424,8 @@ export type OfficeOperation =
   | 'create'
   | 'open'
   | 'inspect'
+  | 'readreference'
+  | 'snapshot'
   | 'render'
   | 'transact'
   | 'compose'
@@ -390,7 +437,10 @@ export type OfficeOperation =
   | 'reject'
   | 'undo'
   | 'export'
-  | 'listproposals';
+  | 'listproposals'
+  | 'listoperations'
+  | 'getoperation'
+  | 'restoreversion';
 
 const OFFICE_PLUGIN_INSTALLATION = 'deployment:keeco.office.office';
 

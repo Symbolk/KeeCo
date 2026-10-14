@@ -20,6 +20,7 @@ import { decodeTextSource, TextFormatEngine } from './text-format.js';
 import { DocxFormatEngine } from './docx-format.js';
 import { XlsxFormatEngine } from './xlsx-format.js';
 import { PdfFormatEngine } from './pdf-format.js';
+export { reverseOoxml } from './ooxml-inverse.js';
 
 /** Per-format capabilities report only engines mounted in the compute host. */
 
@@ -251,7 +252,7 @@ export interface RenderResult {
 export interface FormatEngine {
   readonly descriptor: FormatDescriptor;
   capabilities(): unknown;
-  create(title: string, theme: string): EngineResult;
+  create(title: string, theme: string, blank?: boolean): EngineResult;
   inspect(content: Uint8Array, host: KernelHost): EngineResult;
   apply(
     content: Uint8Array,
@@ -277,8 +278,8 @@ class PptxEngine implements FormatEngine {
     };
   }
 
-  create(title: string, theme: string): EngineResult {
-    const content = createPresentation(title, theme === '' ? undefined : (theme as never));
+  create(title: string, theme: string, blank = false): EngineResult {
+    const content = createPresentation(title, theme === '' ? undefined : (theme as never), blank);
     return { document: content, metadata: inspectView(content) };
   }
 
@@ -344,6 +345,17 @@ export const pptxEngine: FormatEngine = new PptxEngine();
 export const docxEngine = new DocxFormatEngine();
 export const xlsxEngine = new XlsxFormatEngine();
 export const pdfEngine = new PdfFormatEngine();
+
+/** Small, fixed blank templates for human file creation; no model or assets involved. */
+export function createBlankOfficeDocument(
+  format: 'docx' | 'xlsx' | 'pptx' | 'markdown' | 'text',
+  title: string
+): Uint8Array {
+  if (format === 'docx') return docxEngine.create(title, '', true).document;
+  if (format === 'xlsx') return xlsxEngine.create(title, '', true).document;
+  if (format === 'pptx') return pptxEngine.create(title, '', true).document;
+  return new TextEncoder().encode('\n');
+}
 
 export function engineForFormat(
   format: OfficeFormat

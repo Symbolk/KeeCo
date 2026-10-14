@@ -21,6 +21,7 @@ import {
   type ProposalStatus
 } from '@keeco/document';
 import { validCodeArchive, validSvgPreview } from './document-archive.js';
+import { isEntityId } from '@keeco/ids';
 
 /**
  * Document Host callback surface (P14 batch 2), ported from the legacy Go
@@ -357,7 +358,10 @@ function invocationAllowsCommit(input: CommitRequestWire, scope: InvocationScope
       ) {
         original = true;
       } else if (
-        proposal.id === continuationId &&
+        (proposal.id === continuationId ||
+          (isEntityId(proposal.id) &&
+            isPlainObject(input.receipt.response) &&
+            input.receipt.response['continuationProposalId'] === proposal.id)) &&
         proposal.status === 'pending' &&
         proposal.baseVersion === input.revision.version
       ) {

@@ -73,6 +73,38 @@ it('keeps document controls in the title row as labeled icons', async () => {
   expect(versions.getAttribute('title')).toContain('v1');
 });
 
+it('lets a tab-hosted editor disable automatic saves while retaining a manual draft', async () => {
+  const actions = document.createElement('div');
+  document.body.append(actions);
+  try {
+    render(
+      <OfficeDocumentEditor
+        documentId="word"
+        name="发布说明.docx"
+        actionsContainer={actions}
+        onClose={() => {}}
+      />
+    );
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    const toggle = within(actions).getByRole('checkbox', { name: '自动保存' });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    vi.useFakeTimers();
+    editor.textContent = '只查看来源时保留的草稿';
+    fireEvent.input(editor);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(editor.textContent).toBe('只查看来源时保留的草稿');
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      false
+    );
+  } finally {
+    vi.useRealTimers();
+    actions.remove();
+  }
+});
+
 it('moves the caret between adjacent DOCX paragraphs without a block-box interruption', async () => {
   view = {
     ...view,
@@ -454,9 +486,11 @@ it('fits Word to its available width and keeps manual zoom and drafts stable acr
     expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('0.5');
     expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBe(editor);
     expect(editor.textContent).toBe('尚未保存的正文');
-    expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
-      true
-    );
+    expect(
+      vi
+        .mocked(invokeOffice)
+        .mock.calls.every(([operation]) => ['inspect', 'listoperations'].includes(operation))
+    ).toBe(true);
   } finally {
     cleanup();
     clientWidth.mockRestore();
@@ -527,9 +561,11 @@ it('compares saved versions without replacing the editable document and returns 
   expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
   expect(document.activeElement).toBe(versions);
   expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBe(editor);
-  expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
-    true
-  );
+  expect(
+    vi
+      .mocked(invokeOffice)
+      .mock.calls.every(([operation]) => ['inspect', 'listoperations'].includes(operation))
+  ).toBe(true);
 });
 
 it('opens the newly added worksheet and resets the cell address', async () => {

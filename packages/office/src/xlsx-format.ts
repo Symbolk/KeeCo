@@ -2145,7 +2145,7 @@ export class XlsxFormatEngine {
     };
   }
 
-  inspect(content: Uint8Array, rawTarget?: unknown): XlsxResult {
+  inspect(content: Uint8Array, rawTarget?: unknown, catalogOnly = false): XlsxResult {
     const target = parseTarget(rawTarget);
     const archive = new OoxmlPackage(content);
     const catalog = workbookSheets(archive);
@@ -2184,7 +2184,7 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      if (!target || entry.id === target.sheetId) {
+      if (!catalogOnly && (!target || entry.id === target.sheetId)) {
         if (!target && !expansionSafe(parsed, window)) {
           view.editable = false;
           view.readOnlyCode = 'sparse_range_exceeded';
@@ -2354,7 +2354,7 @@ export class XlsxFormatEngine {
     return this.inspect(content).metadata;
   }
 
-  create(title: string): XlsxResult {
+  create(title: string, _theme = '', blank = false): XlsxResult {
     const name = [...title.trim()].slice(0, 120).join('') || '未命名工作簿';
     if (!validCellText(name))
       throw new OfficeError('operationInvalid', 'Spreadsheet title contains invalid XML text.');
@@ -2388,7 +2388,9 @@ export class XlsxFormatEngine {
       'xl/worksheets/sheet1.xml':
         `<worksheet xmlns="${SHEET}">` +
         '<sheetFormatPr defaultColWidth="8.54" defaultRowHeight="16.8" customHeight="1"/>' +
-        `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${escapeXmlText(name)}</t></is></c></row></sheetData>` +
+        (blank
+          ? '<sheetData/>'
+          : `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${escapeXmlText(name)}</t></is></c></row></sheetData>`) +
         '</worksheet>',
       'xl/styles.xml':
         `<styleSheet xmlns="${SHEET}">` +
@@ -2610,26 +2612,47 @@ export class XlsxFormatEngine {
       }
       updated = archive.replace(entry.part, replacement);
     }
-    if (recalculate) {
-      const archive = new OoxmlPackage(updated);
-      const strings = sharedStrings(archive);
-      const replacements: Record<string, Uint8Array> = {
-        'xl/workbook.xml': requestWorkbookRecalculation(archive.part('xl/workbook.xml'))
-      };
-      for (const sheet of workbookSheets(archive)) {
-        const source = archive.part(sheet.part);
-        const parsed = sheetData(archive, sheet, strings);
-        const formulaCells = parsed.cells.filter((cell) => cell.formula);
-        const calculated =
-          formulaCells.length <= 10_000
-            ? calculatedSheetValues(parsed, formulaCells)
-            : new Map<string, string>();
-        const refreshed = refreshFormulaCaches(source, calculated);
-        if (refreshed !== source) replacements[sheet.part] = refreshed;
-      }
-      updated = archive.replaceParts(replacements);
-    }
+    if (recalculate) updated = this.recalculate(updated);
     return this.inspect(updated);
+  }
+
+  /** Derived caches are excluded from inverse conflict decisions, then
+   * recomputed from the merged inputs by the same bounded calculation path. */
+  withoutFormulaCaches(content: Uint8Array): Uint8Array {
+    const archive = new OoxmlPackage(content);
+    const replacements: Record<string, Uint8Array> = {};
+    for (const sheet of workbookSheets(archive)) {
+      const source = archive.part(sheet.part);
+      const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+      walkElements(parseXml(source), (element) => {
+        if (element.ns === SHEET && element.localName === 'c' && child(element, 'f')) {
+          const cache = child(element, 'v');
+          if (cache) patches.push({ start: cache.start, end: cache.end, bytes: new Uint8Array() });
+        }
+      });
+      if (patches.length) replacements[sheet.part] = applyBytePatches(source, patches);
+    }
+    return archive.replaceParts(replacements);
+  }
+
+  recalculate(content: Uint8Array): Uint8Array {
+    const archive = new OoxmlPackage(content);
+    const strings = sharedStrings(archive);
+    const replacements: Record<string, Uint8Array> = {
+      'xl/workbook.xml': requestWorkbookRecalculation(archive.part('xl/workbook.xml'))
+    };
+    for (const sheet of workbookSheets(archive)) {
+      const source = archive.part(sheet.part);
+      const parsed = sheetData(archive, sheet, strings);
+      const formulaCells = parsed.cells.filter((cell) => cell.formula);
+      const calculated =
+        formulaCells.length <= 10_000
+          ? calculatedSheetValues(parsed, formulaCells)
+          : new Map<string, string>();
+      const refreshed = refreshFormulaCaches(source, calculated);
+      if (refreshed !== source) replacements[sheet.part] = refreshed;
+    }
+    return archive.replaceParts(replacements);
   }
 
   compose(): never {

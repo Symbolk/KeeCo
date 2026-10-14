@@ -4899,6 +4899,8 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  /** Server-owned first-party application entry; independent of model selection. */
+  workbench?: { kind: 'office'; href: '/office' };
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   cordisDocument?: import('../pluginMarket/display').PluginDisplayDocument;
   composition?: {

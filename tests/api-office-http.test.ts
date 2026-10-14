@@ -110,6 +110,60 @@ const AUTHED = { 'x-test-principal': 'yes' } as const;
 const OFFICE = `/api/self/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
 
 describe('office HTTP plugin-tool invoker', () => {
+  it('preserves draft snapshot identity at the HTTP root and emits no saved-revision projection', async () => {
+    const revision = vi.fn(async () => {});
+    const app = await officeApp(memoryDocumentAttachments(), { revision });
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'snapshot-word-create' },
+      payload: { input: { title: 'HTTP snapshot', format: 'docx' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const word = created.json() as {
+      documentId: string;
+      version: number;
+      digest: string;
+      result: { inspect: { blocks: { blockId: string }[] } };
+    };
+    revision.mockClear();
+    const snapshot = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/snapshot`,
+      headers: { ...AUTHED, 'idempotency-key': 'snapshot-word' },
+      payload: {
+        input: {
+          documentId: word.documentId,
+          baseVersion: word.version,
+          baseDigest: word.digest,
+          draftSequence: 5,
+          commands: [
+            {
+              type: 'setTextBody',
+              blockId: word.result.inspect.blocks[0]!.blockId,
+              text: 'Draft HTTP'
+            }
+          ]
+        }
+      }
+    });
+    expect(snapshot.statusCode).toBe(200);
+    expect(snapshot.json()).toMatchObject({
+      snapshotId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/),
+      snapshot: true,
+      savedDigest: word.digest,
+      draftSequence: 5,
+      version: word.version
+    });
+    expect(revision).not.toHaveBeenCalled();
+    const current = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/inspect`,
+      headers: AUTHED,
+      payload: { input: { documentId: word.documentId } }
+    });
+    expect(current.json()).toMatchObject({ version: word.version, digest: word.digest });
+  });
   it('preserves a committed Document response when derived resource projection fails', async () => {
     const revision = vi.fn(async () => {
       throw new Error('catalog temporarily unavailable');
@@ -200,7 +254,9 @@ describe('office HTTP plugin-tool invoker', () => {
       digest: string;
       format: string;
     };
-    expect(createdBody.documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(createdBody.documentId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
     expect(createdBody.version).toBe(1);
     expect(createdBody.format).toBe('pptx');
 

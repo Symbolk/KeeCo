@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
 import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
 
 const appearance = vi.hoisted(() => ({ style: 'macos', compact: false }));
 
@@ -67,14 +68,22 @@ function Editor({ name }: { name: string }) {
     </div>
   );
 }
-function setup(initial = '/desktop', uxReview = false) {
+function setup(initial = '/desktop', uxReview = false, canLeave?: () => Promise<boolean>) {
   const routes: RouteObject[] = [
     { path: '/desktop', element: <div /> },
     { path: '/agent', element: <Editor name="协作" /> },
     { path: '/session', element: <Editor name="会话" /> },
     { path: '/asset-conversion', element: <Navigate to="/?purpose=conversion" replace /> },
     { path: '/', element: <Navigate to="/session" replace /> },
-    { path: '/knowledge', element: <Editor name="知识库" /> },
+    {
+      path: '/knowledge',
+      element: (
+        <>
+          {canLeave ? <DocumentNavigationGuard active canLeave={canLeave} /> : null}
+          <Editor name="知识库" />
+        </>
+      )
+    },
     { path: '/automations', element: <Editor name="任务" /> },
     { path: '/settings', element: <Editor name="设置" /> },
     ...[
@@ -117,6 +126,31 @@ afterEach(() => {
 });
 
 describe('desktop application windows', () => {
+  it('keeps the guarded editor alive until minimizing navigation is approved, and preserves it if refused', async () => {
+    let finish!: (allowed: boolean) => void;
+    const guard = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const router = setup('/knowledge', false, guard);
+    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
+    await waitFor(() => expect(guard).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('知识库草稿')).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/knowledge');
+    await act(async () => {
+      finish(false);
+    });
+    expect(screen.getByLabelText('知识库草稿')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
+    await waitFor(() => expect(guard).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      finish(true);
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/desktop'));
+    expect(screen.getByRole('main', { name: '桌面' })).toBeTruthy();
+  });
   it.each([
     ['appearance', '/settings'],
     ['account', '/settings'],

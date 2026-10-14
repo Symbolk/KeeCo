@@ -331,7 +331,6 @@ export function WorkspaceTabs({
         </EditorTabAction>
       </EditorTabHeader>
       <EditorActionBar
-        floating
         ref={setDocumentActions}
         role="toolbar"
         aria-label="文档操作"
@@ -357,7 +356,6 @@ export function WorkspaceTabs({
             });
           return (
             <EditorActionBar
-              floating
               key={tab.key}
               ref={actionRefs.current.get(tab.key)}
               role="toolbar"

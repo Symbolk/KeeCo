@@ -1,4 +1,5 @@
 import { Disclosure } from '@keeco/components/basic/Disclosure';
+import type { SessionDocumentReference } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -31,7 +32,16 @@ import {
   Sparkles,
   X
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties
+} from 'react';
 import { FileTabActions } from './FileTabActions';
 import { useFileEditingState } from './FileEditingState';
 import { createClientCorrelationToken } from '../api/idempotency';
@@ -69,6 +79,7 @@ import './OfficeSuite.css';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { wordParagraphLabel } from '@keeco/components/advanced/OfficeWordText';
 import { useOfficeSession, type OfficeSource } from './useOfficeSession';
+import type { OfficeRequestPreparer } from './officeRequestPreparation';
 
 const OfficePdfEditor = lazy(() => import('./OfficePdfEditor'));
 
@@ -275,6 +286,7 @@ function OfficePptProposalDecisionNotice({
 }
 
 interface Props extends OfficeSource {
+  registerRequestPreparer?: (documentId: string, preparer: OfficeRequestPreparer) => () => void;
   onLoadFailure?: (message: string) => void;
   onDocumentReady?: (documentId: string) => void;
   onClose: () => void;
@@ -285,9 +297,11 @@ interface Props extends OfficeSource {
   onSelection?: (selection?: OfficeSelection) => void;
   onRequestAgentEdit?: (
     selection: OfficeSelection,
-    annotations?: OfficeModificationAnnotation[]
+    annotations?: OfficeModificationAnnotation[],
+    intent?: SessionDocumentReference['intent'],
+    draftSequence?: number
   ) => void;
-  onRequestAgentEdits?: (selections: OfficeSelection[]) => void;
+  onRequestAgentEdits?: (selections: OfficeSelection[], draftSequence?: number) => void;
   focusRequest?: { id: string; selection: OfficeSelection };
   collaborationId?: string;
   annotations?: OfficeModificationAnnotation[];
@@ -322,6 +336,7 @@ interface Props extends OfficeSource {
 }
 
 export interface OfficeProposalReviewState {
+  draftSequence?: number;
   documentId: string;
   version: number;
   digest: string;
@@ -341,7 +356,22 @@ export interface OfficeProposalReviewActions {
   navigate: (proposalId: string, changeKey: string) => void;
 }
 
+export function officeProposalDraftCompatible(
+  proposal: OfficeProposalSummary,
+  current: {
+    dirty: boolean;
+    digest?: string;
+    draftSequence?: number;
+  }
+): boolean {
+  return proposal.draftSnapshot
+    ? proposal.draftSnapshot.draftSequence === current.draftSequence &&
+        proposal.draftSnapshot.savedDigest === current.digest
+    : !current.dirty;
+}
+
 export function OfficeDocumentEditor({
+  registerRequestPreparer,
   onLoadFailure,
   onDocumentReady,
   onClose,
@@ -349,8 +379,8 @@ export function OfficeDocumentEditor({
   hideVersionInfo = false,
   actionsContainer,
   onSelection,
-  onRequestAgentEdit,
-  onRequestAgentEdits,
+  onRequestAgentEdit: emitAgentRequest,
+  onRequestAgentEdits: emitAgentRequests,
   focusRequest,
   collaborationId,
   annotations = [],
@@ -370,6 +400,22 @@ export function OfficeDocumentEditor({
   const { modal } = App.useApp();
   const confirmingRemoval = useRef(false);
   const session = useOfficeSession(source);
+  const requestAgentEdit = useCallback(
+    (
+      selection: OfficeSelection,
+      annotations?: OfficeModificationAnnotation[],
+      intent?: SessionDocumentReference['intent']
+    ) => emitAgentRequest?.(selection, annotations, intent, session.draftSequence),
+    [emitAgentRequest, session.draftSequence]
+  );
+  const requestAgentEdits = useCallback(
+    (selections: OfficeSelection[]) => emitAgentRequests?.(selections, session.draftSequence),
+    [emitAgentRequests, session.draftSequence]
+  );
+  const onRequestAgentEdit = emitAgentRequest ? requestAgentEdit : undefined;
+  const onRequestAgentEdits = emitAgentRequests ? requestAgentEdits : undefined;
+  const captureRequestRef = useRef(session.captureRequest);
+  captureRequestRef.current = session.captureRequest;
   const {
     document,
     loading,
@@ -382,6 +428,12 @@ export function OfficeDocumentEditor({
     sourceRebasePending
   } = session;
   useFileEditingState(dirty || Boolean(busy) || Boolean(uncertain));
+  useEffect(() => {
+    if (document?.documentId && registerRequestPreparer)
+      return registerRequestPreparer(document.documentId, (references) =>
+        captureRequestRef.current(references)
+      );
+  }, [document?.documentId, registerRequestPreparer]);
   useEffect(() => {
     if (document?.documentId) onDocumentReady?.(document.documentId);
   }, [document?.documentId, onDocumentReady]);
@@ -597,7 +649,7 @@ export function OfficeDocumentEditor({
     return () => registerCloseGuard?.(undefined);
   }, [registerCloseGuard, session.canLeave]);
   useEffect(() => {
-    onSelection?.(dirty || locked ? undefined : target);
+    onSelection?.(locked ? undefined : target);
   }, [document?.version, document?.documentId, selectedTarget, dirty, locked, slide?.slideId]);
   useEffect(() => () => onSelection?.(undefined), [onSelection]);
   useEffect(() => {
@@ -749,7 +801,12 @@ export function OfficeDocumentEditor({
       setProposalDecision('AI 建议基于旧版本，请重新生成后再采纳');
       return false;
     }
-    if (session.dirty) {
+    if (
+      session.dirty &&
+      (!proposal.draftSnapshot ||
+        proposal.draftSnapshot.draftSequence !== session.draftSequence ||
+        proposal.draftSnapshot.savedDigest !== document.digest)
+    ) {
       setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
       return false;
     }
@@ -763,6 +820,12 @@ export function OfficeDocumentEditor({
     const confirmed = await session.run('confirm', {
       proposalId: proposal.proposalId,
       proposalDigest: proposal.proposalDigest,
+      ...(proposal.draftSnapshot
+        ? {
+            snapshotId: proposal.draftSnapshot.snapshotId,
+            draftSequence: proposal.draftSnapshot.draftSequence
+          }
+        : {}),
       ...(acceptedPatchIndexes && document
         ? {
             acceptedPatchIndexes,
@@ -796,10 +859,6 @@ export function OfficeDocumentEditor({
     return confirmed;
   };
   const rejectProposal = async (proposal: OfficeProposalSummary) => {
-    if (session.dirty) {
-      setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
-      return false;
-    }
     if (document && proposal.baseVersion !== document.version) {
       if (confirmingRemoval.current) return false;
       confirmingRemoval.current = true;
@@ -860,7 +919,14 @@ export function OfficeDocumentEditor({
           before: inspect,
           after: activeProposal.candidate,
           changeCount: activeProposalChanges.length,
-          decisionDisabled: locked || dirty,
+          decisionDisabled:
+            locked ||
+            !officeProposalDraftCompatible(activeProposal, {
+              dirty,
+              digest: document?.digest,
+              draftSequence: session.draftSequence
+            }),
+          rejectDisabled: locked,
           onConfirm: () => void confirmProposal(activeProposal),
           onConfirmChange: (indexes) => void confirmProposal(activeProposal, undefined, indexes),
           onReject: () => void rejectProposal(activeProposal)
@@ -877,6 +943,7 @@ export function OfficeDocumentEditor({
       documentId: document.documentId,
       version: document.version,
       digest: document.digest,
+      draftSequence: session.draftSequence,
       format,
       before: inspect,
       proposals: pendingProposals,
@@ -896,7 +963,8 @@ export function OfficeDocumentEditor({
     dirty,
     locked,
     busy,
-    proposalDecision
+    proposalDecision,
+    session.draftSequence
   ]);
   useEffect(() => {
     if (!registerProposalReviewActions) return;
@@ -1087,11 +1155,14 @@ export function OfficeDocumentEditor({
       aria-label={`文档预览：${document?.name ?? source.name}`}
       data-format={format}
       style={{ '--office-document-zoom': zoom / 100 } as CSSProperties}
-      onKeyDown={(event) => {
+      onKeyDownCapture={(event) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
           event.preventDefault();
+          event.stopPropagation();
           if (dirty && !locked) void session.save();
         }
+      }}
+      onKeyDown={(event) => {
         if (
           (event.metaKey || event.ctrlKey) &&
           ['z', 'y'].includes(event.key.toLowerCase()) &&
@@ -1145,6 +1216,35 @@ export function OfficeDocumentEditor({
         <OfficeDocumentHistory
           document={document}
           dirty={dirty}
+          operations={session.operations}
+          operationsReady={session.operationsReady}
+          operationsError={session.operationsError}
+          operationLocked={locked}
+          onRetryOperations={session.refreshOperations}
+          onReverseOperation={(operationId) =>
+            session.run('undo', {
+              operationId,
+              baseVersion: document.version,
+              baseDigest: document.digest
+            })
+          }
+          onRestore={async (version) => {
+            const base = document;
+            const confirmed = await Promise.resolve(
+              modal.confirm({
+                title: `恢复整份文档到 v${version}？`,
+                content: `这会以当前 v${base.version} 为基线生成新版本，替换整份内容；历史仍保留。这不同于撤销一条操作。`,
+                okText: '恢复整份文档',
+                cancelText: '取消'
+              })
+            );
+            if (!confirmed) return false;
+            return session.run('restoreversion', {
+              targetVersion: version,
+              baseVersion: base.version,
+              baseDigest: base.digest
+            });
+          }}
           onClose={() => {
             setHistoryDocumentId(undefined);
             historyButton.current?.focus();
@@ -1271,7 +1371,14 @@ export function OfficeDocumentEditor({
                   {proposal.baseVersion === document?.version ? (
                     <Button
                       size="small"
-                      disabled={locked || dirty}
+                      disabled={
+                        locked ||
+                        !officeProposalDraftCompatible(proposal, {
+                          dirty,
+                          digest: document?.digest,
+                          draftSequence: session.draftSequence
+                        })
+                      }
                       onClick={() => void confirmProposal(proposal)}
                     >
                       采纳
@@ -1279,7 +1386,7 @@ export function OfficeDocumentEditor({
                   ) : null}
                   <Button
                     size="small"
-                    disabled={locked || dirty}
+                    disabled={locked}
                     danger={proposal.baseVersion !== document?.version}
                     onClick={() => void rejectProposal(proposal)}
                   >
@@ -1312,29 +1419,36 @@ export function OfficeDocumentEditor({
                   dirty || locked || !collaborationId || !onAddModificationAnnotation || !target
               },
               {
-                key: 'ai-edit',
+                key: 'ai-analysis',
                 icon: <Sparkles size={14} aria-hidden />,
-                label:
-                  dirty || locked
-                    ? selection.region
-                      ? '保存后引用 PDF 区域'
-                      : pdfSourceReference
-                        ? '保存后引用 PDF 页面'
-                        : '保存后使用 AI 修改'
-                    : selection.region
-                      ? '引用 PDF 区域作为来源'
-                      : pdfSourceReference
-                        ? '引用 PDF 页面作为来源'
-                        : targetAnnotations.length
-                          ? `使用 AI 修改 · ${targetAnnotations.length} 条批注`
-                          : '使用 AI 修改',
-                disabled: dirty || locked
-              }
+                label: selection.region
+                  ? '只分析此 PDF 区域'
+                  : pdfSourceReference
+                    ? '只分析此 PDF 页面'
+                    : '只分析此范围',
+                disabled: locked
+              },
+              ...(!pdfSourceReference
+                ? [
+                    { key: 'ai-direct', label: '直接修改并保存', disabled: locked },
+                    { key: 'ai-preview', label: '生成修改建议', disabled: locked }
+                  ]
+                : [])
             ],
             onClick: ({ key }) => {
               if (key === 'add-annotation' && target && !dirty && !locked)
                 setAnnotationEditor({ selection: target, text: '' });
-              if (key === 'ai-edit' && target && !dirty && !locked) onRequestAgentEdit?.(target);
+              if (target && !locked) {
+                const intent =
+                  key === 'ai-analysis'
+                    ? 'analysis'
+                    : key === 'ai-direct'
+                      ? 'direct'
+                      : key === 'ai-preview'
+                        ? 'preview'
+                        : undefined;
+                if (intent) onRequestAgentEdit?.(target, targetAnnotations, intent);
+              }
             }
           }}
         >
@@ -1410,7 +1524,13 @@ export function OfficeDocumentEditor({
                           currentVersion={document.version}
                           index={activeProposalIndex}
                           total={pendingProposals.length}
-                          dirty={dirty}
+                          dirty={
+                            !officeProposalDraftCompatible(activeProposal, {
+                              dirty,
+                              digest: document.digest,
+                              draftSequence: session.draftSequence
+                            })
+                          }
                           locked={locked}
                           busy={busy}
                           changeCount={activeProposalChanges.length}

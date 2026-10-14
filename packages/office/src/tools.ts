@@ -38,6 +38,10 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   generatepage:
     'Generate EXACTLY ONE page into the current document using the latest saved outline.',
   inspect: 'Read an existing working document by its observed documentId.',
+  readreference:
+    'Host-only: read an exact immutable citation source and authorized range without changing the editing session.',
+  snapshot:
+    'Host-only: validate a human editor draft as immutable input without saving the document. Models cannot call this operation.',
   listproposals: 'List immutable proposals and candidate inspect views for human review.',
   open: 'Import an owner-authorized platform attachment into the document authority (import only).',
   propose:
@@ -46,12 +50,25 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   render: 'Render a high-fidelity-vector preview from the same OOXML tree.',
   startgeneration: 'Start a visible, resumable page-by-page Office generation workflow.',
   transact: 'Apply an atomic format-specific command batch to the current document.',
-  undo: 'Undo the latest document change without deleting history.',
+  undo: 'Revert the specified persisted operationId as one group; conflicting later changes are rejected. targetVersion is a legacy human-only restoration compatibility field.',
+  restoreversion:
+    'Human-only explicit whole-document restoration of targetVersion, distinct from operation undo.',
+  listoperations:
+    'Human-only read of persisted document operation summaries, without performing any write.',
+  getoperation: 'Human-only read of a specified immutable operation and its reversal status.',
   updateoutline: 'Edit the current generation outline without rewriting finished pages.'
 };
 
 export const OFFICE_TOOLS: OfficeTool[] = OPERATIONS.map((name) => ({
   name,
   description: DESCRIPTIONS[name],
-  mutation: !['capabilities', 'inspect', 'render', 'listproposals'].includes(name)
+  mutation: ![
+    'capabilities',
+    'inspect',
+    'render',
+    'listproposals',
+    'readreference',
+    'listoperations',
+    'getoperation'
+  ].includes(name)
 }));

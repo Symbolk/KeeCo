@@ -1809,3 +1809,27 @@ describe('XLSX charts', () => {
       expect(() => engine.apply(roster(), [command])).toThrow(/chart command is invalid/);
   });
 });
+
+describe('XLSX selection statistics support', () => {
+  test('reports the stored kind of every cell for visible-selection statistics', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>乙</t></is></c><c r="B1"><v>3</v></c><c r="C1" t="b"><v>1</v></c></row>' +
+        '<row r="2"><c r="A2"><v>2</v></c><c r="B2" t="e"><v>#DIV/0!</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+    const result = engine.inspect(source);
+    const kindAt = (reference: string): string =>
+      (
+        result.metadata.sheets[0]!.cells.find((item) => item.cell === reference) as {
+          kind: string;
+        }
+      ).kind;
+    expect(kindAt('A1')).toBe('text');
+    expect(kindAt('A2')).toBe('number');
+    expect(kindAt('B1')).toBe('number');
+    expect(kindAt('C1')).toBe('boolean');
+    expect(kindAt('B2')).toBe('error');
+  });
+});

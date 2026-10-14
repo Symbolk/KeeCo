@@ -1,5 +1,13 @@
 import { Button as TextButton } from '@keeco/components/basic';
-import { ArrowDownAZ, ArrowUpAZ, ListFilter, Merge, Sigma, WrapText } from 'lucide-react';
+import {
+  ArrowDownAZ,
+  ArrowUpAZ,
+  BarChart3,
+  ListFilter,
+  Merge,
+  Sigma,
+  WrapText
+} from 'lucide-react';
 import { useState } from 'react';
 import type { OfficeCommand, XlsxSheet } from '../api/office';
 import { sheetCellPosition } from './officeSheetWindow';
@@ -40,6 +48,11 @@ export function OfficeSheetTools({
 }) {
   const [filtering, setFiltering] = useState(false);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [charting, setCharting] = useState(false);
+  const [chartType, setChartType] = useState<'bar' | 'line' | 'pie'>('bar');
+  const [chartTitle, setChartTitle] = useState('');
+  const [chartCategories, setChartCategories] = useState('');
+  const [chartSeries, setChartSeries] = useState<string[]>([]);
   const selected = sheetRange(range);
   const commands =
     session.capabilities?.formatCapabilities?.find((item) => item.format === 'xlsx')?.commands ??
@@ -128,6 +141,139 @@ export function OfficeSheetTools({
       </TextButton>
     </div>
   ) : null;
+  // Chart defaults come from the selection: with a header row, the first
+  // column becomes the categories and every other column one series named by
+  // the cell above it; every range stays editable before inserting.
+  const chartAnchor = `${sheetColumnName(selected.right + 1)}${selected.top}`;
+  const chartColumnRange = (column: number): string =>
+    selected.top < selected.bottom
+      ? `${sheetColumnName(column)}${selected.top + 1}:${sheetColumnName(column)}${selected.bottom}`
+      : `${sheetColumnName(column)}${selected.top}:${sheetColumnName(column)}${selected.bottom}`;
+  const seriesNameOf = (seriesRange: string): string | undefined => {
+    const bounds = sheetRange(seriesRange);
+    if (!bounds || bounds.left !== bounds.right || bounds.top < 1) return undefined;
+    const header = sheet.cells.find(
+      (cell) => cell.cell === `${sheetColumnName(bounds.left)}${bounds.top - 1}`
+    )?.value;
+    return header === '' || header === undefined ? undefined : header;
+  };
+  const chartDialog = charting ? (
+    <div className="office-filter-panel" role="dialog" aria-label="插入图表">
+      <p>{`图表将插入在 ${chartAnchor}（选区右侧）；分类与系列范围均指向本表`}</p>
+      <label>
+        图表类型{' '}
+        <select
+          aria-label="图表类型"
+          value={chartType}
+          onChange={(event) => setChartType(event.target.value as 'bar' | 'line' | 'pie')}
+        >
+          <option value="bar">柱形图</option>
+          <option value="line">折线图</option>
+          <option value="pie">饼图</option>
+        </select>
+      </label>
+      <label>
+        图表标题（可选）{' '}
+        <input
+          aria-label="图表标题"
+          value={chartTitle}
+          placeholder="不超过 120 字"
+          onChange={(event) => setChartTitle(event.target.value)}
+        />
+      </label>
+      <label>
+        分类范围（可选）{' '}
+        <input
+          aria-label="分类范围"
+          value={chartCategories}
+          placeholder="如 A2:A4"
+          onChange={(event) => setChartCategories(event.target.value)}
+        />
+      </label>
+      {chartSeries.map((seriesRange, index) => {
+        const name = seriesNameOf(seriesRange);
+        return (
+          <label key={index}>
+            {`系列 ${index + 1} 范围${name === undefined ? '' : `（名称 ${name}）`} `}
+            <input
+              aria-label={`系列 ${index + 1} 范围`}
+              value={seriesRange}
+              placeholder="如 B2:B4"
+              onChange={(event) =>
+                setChartSeries(
+                  chartSeries.map((value, position) =>
+                    position === index ? event.target.value : value
+                  )
+                )
+              }
+            />
+            {chartSeries.length > 1 ? (
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                onClick={() =>
+                  setChartSeries(chartSeries.filter((_, position) => position !== index))
+                }
+                type="text"
+              >
+                移除
+              </TextButton>
+            ) : null}
+          </label>
+        );
+      })}
+      {chartType !== 'pie' && chartSeries.length < 8 ? (
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          onClick={() => setChartSeries([...chartSeries, ''])}
+          type="text"
+        >
+          添加系列
+        </TextButton>
+      ) : null}
+      {chartType === 'pie' ? <p>饼图仅取第一个系列</p> : null}
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        disabled={chartSeries.every((value) => value.trim() === '')}
+        onClick={() => {
+          const series = chartSeries
+            .filter((value) => value.trim() !== '')
+            .slice(0, chartType === 'pie' ? 1 : 8)
+            .map((value) => {
+              const name = seriesNameOf(value.trim());
+              return name === undefined ? { range: value.trim() } : { range: value.trim(), name };
+            });
+          void session.run('transact', {
+            commands: [
+              {
+                type: 'insertChart',
+                sheetId: sheet.sheetId,
+                anchor: chartAnchor,
+                chartType,
+                ...(chartTitle.trim() === '' ? {} : { title: chartTitle.trim() }),
+                ...(chartCategories.trim() === '' ? {} : { categories: chartCategories.trim() }),
+                series
+              }
+            ]
+          });
+          setCharting(false);
+        }}
+        type="text"
+      >
+        插入
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        onClick={() => setCharting(false)}
+        type="text"
+      >
+        取消
+      </TextButton>
+    </div>
+  ) : null;
   const actions = [
     {
       command: 'mergeCells',
@@ -184,6 +330,28 @@ export function OfficeSheetTools({
         ]
       : []),
     {
+      command: 'insertChart',
+      label: '插入图表',
+      icon: BarChart3,
+      run: () => {
+        setChartType('bar');
+        setChartTitle('');
+        setChartCategories(
+          selected.right > selected.left && selected.top < selected.bottom
+            ? chartColumnRange(selected.left)
+            : ''
+        );
+        setChartSeries(
+          selected.right > selected.left
+            ? Array.from({ length: selected.right - selected.left }, (_, index) =>
+                chartColumnRange(selected.left + 1 + index)
+              )
+            : [selected.address]
+        );
+        setCharting(true);
+      }
+    },
+    {
       command: 'setCellFormula',
       label: '求和',
       icon: Sigma,
@@ -209,6 +377,7 @@ export function OfficeSheetTools({
         </TextButton>
       ))}
       {panel}
+      {chartDialog}
     </div>
   );
 }

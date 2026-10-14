@@ -228,6 +228,91 @@ it('clears an active filter on its recorded range instead of the current selecti
   });
 });
 
+it('derives chart defaults from the selection and collapses pie to one series', () => {
+  const value = session({});
+  value.capabilities = {
+    formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }]
+  } as OfficeSession['capabilities'];
+  const sheet = {
+    sheetId: 's1',
+    name: '模板',
+    rowCount: 4,
+    cells: [
+      { cell: 'A1', value: '品类' },
+      { cell: 'B1', value: '数量' },
+      { cell: 'C1', value: '金额' },
+      { cell: 'A2', value: '甲' },
+      { cell: 'A3', value: '乙' },
+      { cell: 'A4', value: '丙' },
+      { cell: 'B2', value: '3' },
+      { cell: 'B3', value: '5' },
+      { cell: 'B4', value: '7' },
+      { cell: 'C2', value: '30' },
+      { cell: 'C3', value: '50' },
+      { cell: 'C4', value: '70' }
+    ]
+  };
+  const props = { session: value, sheet, activeCell: 'A2', onRange: () => {}, onFormula: () => {} };
+  render(<OfficeSheetTools {...props} range="A1:C4" />);
+  fireEvent.click(screen.getByRole('button', { name: '插入图表' }));
+  const dialog = screen.getByRole('dialog', { name: '插入图表' });
+  // Defaults come from the header-included selection: column A is the category
+  // range below the header, every later column one series named by its header,
+  // and the anchor sits just right of the selection.
+  expect(screen.getByText('图表将插入在 D1（选区右侧）；分类与系列范围均指向本表')).toBeTruthy();
+  expect(
+    (within(dialog).getByRole('textbox', { name: '分类范围' }) as HTMLInputElement).value
+  ).toBe('A2:A4');
+  expect(
+    (within(dialog).getByRole('textbox', { name: '系列 1 范围' }) as HTMLInputElement).value
+  ).toBe('B2:B4');
+  expect(within(dialog).getByText(/系列 1 范围（名称 数量）/)).toBeTruthy();
+  expect(
+    (within(dialog).getByRole('textbox', { name: '系列 2 范围' }) as HTMLInputElement).value
+  ).toBe('C2:C4');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '图表标题' }), {
+    target: { value: '销量' }
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入' }));
+  expect(value.run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'insertChart',
+        sheetId: 's1',
+        anchor: 'D1',
+        chartType: 'bar',
+        title: '销量',
+        categories: 'A2:A4',
+        series: [
+          { range: 'B2:B4', name: '数量' },
+          { range: 'C2:C4', name: '金额' }
+        ]
+      }
+    ]
+  });
+  expect(screen.queryByRole('dialog', { name: '插入图表' })).toBeNull();
+  // Pie keeps only the first series, with the same derived anchor and categories.
+  fireEvent.click(screen.getByRole('button', { name: '插入图表' }));
+  const pieDialog = screen.getByRole('dialog', { name: '插入图表' });
+  fireEvent.change(within(pieDialog).getByRole('combobox', { name: '图表类型' }), {
+    target: { value: 'pie' }
+  });
+  expect(within(pieDialog).getByText('饼图仅取第一个系列')).toBeTruthy();
+  fireEvent.click(within(pieDialog).getByRole('button', { name: '插入' }));
+  expect(value.run).toHaveBeenLastCalledWith('transact', {
+    commands: [
+      {
+        type: 'insertChart',
+        sheetId: 's1',
+        anchor: 'D1',
+        chartType: 'pie',
+        categories: 'A2:A4',
+        series: [{ range: 'B2:B4', name: '数量' }]
+      }
+    ]
+  });
+});
+
 it('retains the PPT outline mode across document refreshes and supports arrow-key navigation', () => {
   const select = vi.fn();
   const slide = {

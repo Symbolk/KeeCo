@@ -181,6 +181,9 @@ export interface XlsxSheet {
     cell: string;
     value: string;
     rawValue?: string;
+    /** Stored cell kind: numbers feed numeric statistics; errors count as
+     * present but never as numbers. Absent on stale views. */
+    kind?: 'number' | 'text' | 'boolean' | 'error' | 'date';
     formula?: string;
     calculation?: '' | 'calculated' | 'deferred';
     format?: XlsxCellFormat;
@@ -201,6 +204,15 @@ export interface XlsxSheet {
   /** The active value filter read from the sheet's autoFilter; `column` is the
    * absolute 1-based key column. Null when no filter is applied. */
   filter?: { range: string; column: number; values: string[] } | null;
+  /** Native charts anchored on this sheet, reported only when present: cached
+   * category and series values refresh from the source cells on every write. */
+  charts?: Array<{
+    anchor: string;
+    chartType: 'bar' | 'line' | 'pie';
+    title: string;
+    categories: { range: string; values: string[] } | null;
+    series: Array<{ name: string; range: string; values: string[] }>;
+  }>;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 export interface XlsxCellFormat {

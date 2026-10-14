@@ -415,6 +415,15 @@
 - 验证：office-xlsx-format 45（+6：bar 全量读回+部件字节断言、缓存刷新 number 10/文本改写留空隙/幂等批、line/pie 变体+pie 双系列拒绝、同批两图合并、空值/错误格稀疏缓存无零无错误串、外源图纸拒绝+9 组非法命令）；office-xlsx-service 6（+1 transact 端到端含耐久重开）；tests/office/ 全目录 274（267+7）、集成四套 34；tsc --noEmit、四文件 eslint、prettier（重排两文件后 51 用例复跑全绿）全部干净。
 - 边界：X-11 整项仍未验收——客户端选区统计状态栏（计数/数值计数/求和/平均的可见语义）、插图 UI、图表渲染未做（批41）；真实 WPS/Excel 打开导出再导入图表人工核对未做；图表样式/图例/数据标签、堆积等变体、图表编辑与删除命令未做。106 核心项继续未整项验收。证据见 batch40/evidence.json。
 
+## 第四十一批：X-11 第二片（客户端侧）——选区统计状态栏、插入图表 UI 与图表渲染
+
+- 定位：X-11『计数/求和/平均按可见选区语义』与图表人工可见闭环的客户端半边。引擎读侧先补权威依据：cell view 增发 `kind`（cell.type n/b/e/d → number/boolean/error/date，其余 text），统计据此分类而非猜字符串；旧视图缺 kind 按 text 处理。客户端类型补 `XlsxCell.kind` 与 `XlsxSheet.charts`（anchor/chartType/title/categories/series 含范围与缓存值，仅有图时报告）。
+- 选区统计状态栏（多格选区才显示，office-grid-status role=status）：计数=非空可见格（错误格计入计数）；数值计数=kind number 且有限；求和/平均仅数值格（Math.round(v*1e10)/1e10 展示）；『错误 N 格已排除数值统计』；筛选隐藏行排除并注记『仅统计可见行』；选区超出服务端报告的已加载窗口时注记『超出加载窗口的格子未计入』——统计永远只声称已加载可见部分，不假装全表。
+- 插入图表 UI（OfficeSheetTools，capabilities commands 含 insertChart 才出现）：对话框从选区派生默认值——含表头行的多列选区默认 categories=首列表头下方、每余列一系列（系列名取范围上方表头格）、anchor=选区右邻列顶格；单列选区仅一系列；柱/折线/饼可选、标题可选、分类与系列范围可编辑、系列可增删（非饼 1..8）、『饼图仅取第一个系列』；提交单条 transact insertChart。OfficeWpsExperience 新用例断言 A1:C4 选区→anchor D1/categories A2:A4/系列 B2:B4(数量)+C2:C4(金额)，柱形全量命令与切饼图后 series 切 1。
+- 图表卡片渲染（网格下方 section 工作表图表，sheet.charts 非空才出现）：每图 figure+figcaption（标题或『图表 N』·柱形图/折线图/饼图·位于 anchor）+SVG 按缓存值渲染——柱形分组矩形带零基线（负值悬于基线下）、折线空隙断段（单点画圆）、饼图仅首系列正有限值扇形、无数据显『暂无缓存数据』而非造假；系列图例 name：range（无名仅 range）；区域级注记『图表按缓存值渲染，随源数据写入刷新』。新增 OfficeSheetChartFigure/chartNumbers 模块级组件。
+- 验证：office-xlsx-format 46（+1 kind 逐格断言）；OfficeStructuredEditors 87（+2：A1:B4 统计——计数4/数值计数2/求和12.5/平均6.25/错误1格/仅统计可见行、隐藏行 B4=99 不入任何统计、单格无统计行；图表渲染——rect 4/零基线 1（6 槽 2 空隙不成零）、空饼图『暂无缓存数据』、图例与区域注记）；OfficeWpsExperience 12（+1 插图对话框）；tests/office/ 全目录 275（274+1）、集成四套 34、客户端十一文件电池 197（194+3）；tsc -p src/client --noEmit、七文件 eslint、prettier（重排两文件后 46+97 复跑绿）全部干净。引擎 dist 重建后跑 office 目录。
+- 边界：X-11 整项仍未验收——真实 WPS/Excel 打开导出再导入图表（及 X-10 筛选态）人工核对未做（AT-05/FLOW-AT-11/12 人工轮）；渲染是缓存值预览非完整图表引擎（无轴刻度/数值标签/图例定位/悬停详情），图表编辑与删除命令、堆积等变体未做；选区统计为已加载窗口内语义。106 核心项继续未整项验收。证据见 batch41/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

@@ -1150,6 +1150,106 @@ it('clears the active filter from the status line on its recorded range', async 
   );
 });
 
+it('reports selection statistics over visible cells only, keeping errors out of the numeric math', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(filterSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '台账',
+            rowCount: 5,
+            cells: [
+              { cell: 'A1', value: '项目', rawValue: '项目', kind: 'text' },
+              { cell: 'A2', value: '10', rawValue: '10', kind: 'number' },
+              { cell: 'A3', value: '#DIV/0!', rawValue: '#DIV/0!', kind: 'error' },
+              { cell: 'B2', value: '2.5', rawValue: '2.5', kind: 'number' },
+              // Row 4 is filtered out: its 99 must not reach any statistic.
+              { cell: 'B4', value: '99', rawValue: '99', kind: 'number' }
+            ],
+            hiddenRows: [4],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const address = await screen.findByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1:B4' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(
+    screen.getByText(
+      '选区统计 A1:B4 · 计数 4 · 数值计数 2 · 求和 12.5 · 平均 6.25 · 错误 1 格已排除数值统计 · 仅统计可见行'
+    )
+  ).toBeTruthy();
+  // A single cell carries no range statistics.
+  fireEvent.change(address, { target: { value: 'B2' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(screen.queryByText(/^选区统计/)).toBeNull();
+});
+
+it('renders native charts from their cached values, gaps and empty charts included', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(filterSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '销量',
+            rowCount: 4,
+            cells: [
+              { cell: 'A2', value: '甲', rawValue: '甲', kind: 'text' },
+              { cell: 'B2', value: '3', rawValue: '3', kind: 'number' }
+            ],
+            charts: [
+              {
+                anchor: 'E2',
+                chartType: 'bar',
+                title: '销量',
+                categories: { range: 'A2:A4', values: ['甲', '乙', '丙'] },
+                series: [
+                  { name: '数量', range: 'B2:B4', values: ['3', '5', ''] },
+                  { name: '', range: 'C2:C4', values: ['-1', '', '2'] }
+                ]
+              },
+              {
+                anchor: 'E18',
+                chartType: 'pie',
+                title: '',
+                categories: null,
+                series: [{ name: '空', range: 'D2:D4', values: ['', '', ''] }]
+              }
+            ],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="销量.xlsx" onClose={() => {}} />);
+  const charts = await screen.findByRole('region', { name: '工作表图表' });
+  expect(screen.getByText('销量 · 柱形图 · 位于 E2')).toBeTruthy();
+  const svg = charts.querySelector('svg.office-chart-svg')!;
+  expect(svg).toBeTruthy();
+  // Gaps stay gaps: four bars for six slots, plus the zero baseline line.
+  expect(svg.querySelectorAll('rect').length).toBe(4);
+  expect(svg.querySelectorAll('line').length).toBe(1);
+  expect(screen.getByText('图表 2 · 饼图 · 位于 E18')).toBeTruthy();
+  expect(screen.getByText('暂无缓存数据')).toBeTruthy();
+  expect(screen.getByText('数量：B2:B4')).toBeTruthy();
+  expect(screen.getByText('C2:C4')).toBeTruthy();
+  expect(screen.getByText('图表按缓存值渲染，随源数据写入刷新')).toBeTruthy();
+});
+
 it('displays stored values through their number format while editing keeps the raw value', async () => {
   vi.mocked(fetchOfficeCapabilities).mockResolvedValue(styledSheetCapabilities);
   view = {

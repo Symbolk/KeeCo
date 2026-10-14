@@ -1,0 +1,40 @@
+{
+  "batch": 41,
+  "date": "2026-10-15",
+  "scope": "X-11 第二片 客户端侧：选区统计状态栏 + 插入图表 UI + 图表渲染。引擎读侧补 cell view kind 字段（cell.type n/b/e/d → number/boolean/error/date，其余 text），使客户端统计有权威依据而非猜值解析；缺 kind（旧视图）按 text 处理。客户端类型：XlsxCell.kind、XlsxSheet.charts（anchor/chartType/title/categories{range,values}/series[{name,range,values}]，仅有图时报告）。OfficeSheetTools『插入图表』动作（capabilities commands 含 insertChart 才显示）：对话框从选区派生默认值——含表头行的多列选区（≥2 行）默认 categories=首列表头下方范围、每个其余列一个系列（系列名取范围上方表头格）、anchor=选区右邻列顶格；单列选区仅一系列；柱/折线/饼三型可选、标题（可选 ≤120）、分类范围与系列范围均可在提交前编辑、系列可增删（非饼 1..8）、饼图仅取第一个系列；提交发送单条 transact insertChart（series 饼切 1、系列名自动派生）。OfficeStructuredEditors 选区统计状态栏（office-grid-status role=status，多格选区才显示）：计数=非空可见格（错误格计入）、数值计数=kind number 且有限、求和/平均仅数值格（Math.round(v*1e10)/1e10 展示）、错误 N 格已排除数值统计、筛选时『仅统计可见行』（hiddenSheetRows 排除）、选区超出已加载窗口时『超出加载窗口的格子未计入』（按服务端报告的 window 边界判定）；单格选区不显示。图表卡片区（网格下方 section aria-label 工作表图表，仅当 sheet.charts 非空）：每图 figure+figcaption（标题或『图表 N』·柱形图/折线图/饼图·位于 anchor）、SVG 按缓存值渲染——柱形分组矩形带零基线（负值悬于基线下）、折线按系列 polyline 且空隙断段（单点画圆点）、饼图仅取首系列正有限值扇形（无正数据显『暂无缓存数据』而非造假）、系列图例 name：range（无名仅 range）、区域级诚实注记『图表按缓存值渲染，随源数据写入刷新』。CSS 追加 office-sheet-charts/office-sheet-chart/office-chart-svg/office-chart-series 样式。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "引擎 kind 字段改动，npx tsc -p packages/office/tsconfig.json 重建 dist 后跑 office/ 服务目录测试"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/；集成 npx vitest run tests/api-office-http.test.ts tests/collaboration-office-target.test.ts tests/first-party-office-catalog.test.ts tests/office-execution.test.ts；客户端 npm run test -w @keeco/client -- app/App.test shared/agent/useOfficeSession shared/agent/OfficeWpsExperience shared/agent/OfficeStylePickers shared/agent/OfficeDocumentHistory shared/agent/OfficeDocumentEditor.ppt app/pages/FilesPage shared/agent/OfficeStructuredEditors shared/agent/OfficeDocumentEditor.fonts shared/agent/officeFontSubstitution shared/agent/OfficeSuiteUpgrade",
+    "result": "tests/office/ 18 文件 275 passed（274+1）；集成四套 34 passed；客户端 11 文件 197 passed（194+3）",
+    "newCases": [
+      "office-xlsx-format：reports the stored kind of every cell for visible-selection statistics（inlineStr→text、v 数字→number、t=b→boolean、t=e→error 逐格断言）",
+      "OfficeStructuredEditors：reports selection statistics over visible cells only, keeping errors out of the numeric math（A1:B4 计数4/数值计数2/求和12.5/平均6.25/错误1格已排除/仅统计可见行——隐藏行 B4=99 不入任何统计；单格选区无统计行）",
+      "OfficeStructuredEditors：renders native charts from their cached values, gaps and empty charts included（柱形图 rect 4/零基线 line 1——6 槽 2 空隙不成零；空饼图显『暂无缓存数据』；图例 数量：B2:B4 与无名 C2:C4；区域注记 图表按缓存值渲染随源数据写入刷新）",
+      "OfficeWpsExperience：derives chart defaults from the selection and collapses pie to one series（A1:C4 含表头选区→anchor D1/categories A2:A4/系列 B2:B4 名称数量+C2:C4 名称金额；柱形提交全量命令断言；切饼图提交 series 切 1 且注记『饼图仅取第一个系列』）"
+    ]
+  },
+  "static": "npx tsc -p src/client/tsconfig.json --noEmit 干净；七文件 eslint 零告警；prettier --write 重排两文件（tests/office/office-xlsx-format.test.ts、src/client/shared/agent/OfficeSheetTools.tsx 等）后 46+97 用例复跑全绿",
+  "changedFiles": [
+    "packages/office/src/xlsx-format.ts（cell view 增发 kind：n/b/e/d→number/boolean/error/date，其余 text——统计与渲染的读侧权威）",
+    "src/client/shared/api/office.ts（XlsxCell.kind 可选；XlsxSheet.charts 可选：anchor/chartType/title/categories/series 含范围与缓存值）",
+    "src/client/shared/agent/OfficeSheetTools.tsx（+插入图表 动作与对话框：charting/chartType/chartTitle/chartCategories/chartSeries 状态、chartAnchor/chartColumnRange/seriesNameOf 派生、提交单条 insertChart transact、饼图切一系列）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（+模块级 OfficeSheetChartFigure/chartNumbers/chartTypeLabels/chartColors；selectionStats 计算（cells Map+inRange+hiddenSheetRows+loaded window 边界）；选区统计状态栏；工作表图表 section 渲染）",
+    "src/client/shared/agent/OfficeEditor.css（+office-sheet-charts/office-sheet-chart/office-chart-svg/office-chart-series）",
+    "tests/office/office-xlsx-format.test.ts（+describe XLSX selection statistics support 1 用例）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（+统计状态栏、图表渲染 2 用例）",
+    "src/client/shared/agent/OfficeWpsExperience.test.tsx（+插图对话框派生与饼图切一系列 1 用例）"
+  ],
+  "defectsFoundAndFixed": [],
+  "acceptance": {
+    "claim": "X-11 客户端片交付：选区统计状态栏（计数/数值计数/求和/平均的可见语义：错误格计入计数不入数值、隐藏行排除、超出加载窗口如实注记）、插入图表 UI（选区派生默认值的三型对话框、饼图单系列）、图表卡片渲染（缓存值 SVG：柱形零基线负值、折线空隙断段、饼图正有限值、空数据不造假）+引擎 kind 读侧字段；1 引擎用例+3 客户端用例，office 目录 275 绿+集成 34 绿+客户端 11 文件 197 绿",
+    "notClaimed": [
+      "X-11 整项仍未验收：真实 WPS/Excel 打开导出再导入图表与筛选态人工核对未做（AT-05/FLOW-AT-11/12 人工轮）",
+      "图表渲染为缓存值预览（非完整图表引擎）：坐标轴刻度/数值标签/图例位置/悬停详情、图表编辑与删除命令、非簇状柱等变体未做",
+      "选区统计为已加载窗口内语义（超出即注记），未做全列/全表跨窗口统计",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

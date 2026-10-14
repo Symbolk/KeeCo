@@ -37,7 +37,13 @@ import {
   type ReactNode
 } from 'react';
 import { uploadAgentAttachment } from '../api/agentAttachments';
-import type { DocxBlock, OfficeCommand, OfficeSelection, XlsxCellFormat } from '../api/office';
+import type {
+  DocxBlock,
+  OfficeCommand,
+  OfficeSelection,
+  XlsxCellFormat,
+  XlsxSheet
+} from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import {
   OfficeInlineProposalReview,
@@ -2091,6 +2097,172 @@ function columnName(column: number): string {
     name = String.fromCharCode(65 + ((value - 1) % 26)) + name;
   return name;
 }
+const chartTypeLabels = { bar: '柱形图', line: '折线图', pie: '饼图' } as const;
+const chartColors = ['#5b8ff9', '#61ddaa', '#f6bd16', '#f08bb4', '#7262fd', '#78d3f8'];
+const roundChart = (value: number): number => Math.round(value * 100) / 100;
+/** Cached chart values become finite numbers or gaps — blanks never turn into
+ * silent zeros, so the preview shows exactly what the engine recorded. */
+function chartNumbers(values: string[]): Array<number | null> {
+  return values.map((value) => {
+    const numeric = Number(value);
+    return value !== '' && Number.isFinite(numeric) ? numeric : null;
+  });
+}
+/** One native chart drawn from its cached values: bars share a zero baseline
+ * (negatives hang below it), line gaps break the polyline, pie keeps only the
+ * positive finite slices, and a chart without cached points says so. */
+function OfficeSheetChartFigure({
+  chart,
+  index
+}: {
+  chart: NonNullable<XlsxSheet['charts']>[number];
+  index: number;
+}) {
+  const title = chart.title === '' ? `图表 ${index + 1}` : chart.title;
+  const labels =
+    chart.categories?.values.map((value, position) =>
+      value === '' ? `第 ${position + 1} 项` : value
+    ) ?? (chart.series[0]?.values ?? []).map((_, position) => `第 ${position + 1} 项`);
+  const plotLeft = 8;
+  const plotRight = 312;
+  const plotTop = 8;
+  const plotBottom = 140;
+  const plotWidth = plotRight - plotLeft;
+  const plotHeight = plotBottom - plotTop;
+  const numbers = chart.series.map((item) => chartNumbers(item.values));
+  const finite = numbers.flat().filter((value): value is number => value !== null);
+  const max = Math.max(...finite, 0);
+  const min = Math.min(...finite, 0);
+  const span = max - min || 1;
+  const yOf = (value: number) => plotBottom - ((value - min) / span) * plotHeight;
+  const marks: ReactNode[] = [];
+  if (chart.chartType === 'pie') {
+    const slices = chartNumbers(chart.series[0]?.values ?? [])
+      .map((value, position) => ({
+        value,
+        label: labels[position] ?? `第 ${position + 1} 项`
+      }))
+      .filter(
+        (item): item is { value: number; label: string } => item.value !== null && item.value > 0
+      );
+    const total = slices.reduce((sum, item) => sum + item.value, 0);
+    let angle = -Math.PI / 2;
+    for (const [position, slice] of slices.entries()) {
+      const sweep = (slice.value / total) * Math.PI * 2;
+      const end = angle + sweep;
+      marks.push(
+        <path
+          key={position}
+          d={`M 160 76 L ${roundChart(160 + 60 * Math.cos(angle))} ${roundChart(
+            76 + 60 * Math.sin(angle)
+          )} A 60 60 0 ${sweep > Math.PI ? 1 : 0} 1 ${roundChart(160 + 60 * Math.cos(end))} ${roundChart(
+            76 + 60 * Math.sin(end)
+          )} Z`}
+          fill={chartColors[position % chartColors.length]}
+        />
+      );
+      angle = end;
+    }
+  } else if (finite.length) {
+    marks.push(
+      <line
+        key="zero"
+        x1={plotLeft}
+        x2={plotRight}
+        y1={roundChart(yOf(0))}
+        y2={roundChart(yOf(0))}
+        stroke="#d0d5dd"
+      />
+    );
+  }
+  if (chart.chartType === 'bar') {
+    const slot = plotWidth / Math.max(labels.length, 1);
+    const lane = slot / Math.max(chart.series.length, 1);
+    const barWidth = lane * 0.8;
+    for (const [seriesIndex, values] of numbers.entries()) {
+      values.forEach((value, position) => {
+        if (value === null) return;
+        const height = (Math.abs(value) / span) * plotHeight;
+        marks.push(
+          <rect
+            key={`${seriesIndex}-${position}`}
+            x={roundChart(plotLeft + position * slot + seriesIndex * lane + (lane - barWidth) / 2)}
+            y={roundChart(value >= 0 ? yOf(value) : yOf(0))}
+            width={roundChart(barWidth)}
+            height={roundChart(Math.max(height, 1))}
+            fill={chartColors[seriesIndex % chartColors.length]}
+          />
+        );
+      });
+    }
+  } else if (chart.chartType === 'line') {
+    for (const [seriesIndex, values] of numbers.entries()) {
+      const step = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
+      const segment: number[] = [];
+      const flush = () => {
+        if (segment.length >= 2)
+          marks.push(
+            <polyline
+              key={`line-${seriesIndex}-${segment[0]}`}
+              fill="none"
+              stroke={chartColors[seriesIndex % chartColors.length]}
+              strokeWidth="2"
+              points={segment
+                .map(
+                  (position) =>
+                    `${roundChart(plotLeft + position * step)},${roundChart(yOf(values[position]!))}`
+                )
+                .join(' ')}
+            />
+          );
+        else if (segment.length === 1)
+          marks.push(
+            <circle
+              key={`point-${seriesIndex}-${segment[0]}`}
+              cx={roundChart(plotLeft + segment[0] * step)}
+              cy={roundChart(yOf(values[segment[0]]!))}
+              r="2.5"
+              fill={chartColors[seriesIndex % chartColors.length]}
+            />
+          );
+        segment.length = 0;
+      };
+      values.forEach((value, position) => {
+        if (value === null) flush();
+        else segment.push(position);
+      });
+      flush();
+    }
+  }
+  return (
+    <figure className="office-sheet-chart">
+      <figcaption>{`${title} · ${chartTypeLabels[chart.chartType]} · 位于 ${chart.anchor}`}</figcaption>
+      {marks.length ? (
+        <svg
+          className="office-chart-svg"
+          viewBox="0 0 320 152"
+          role="img"
+          aria-label={`${title}（缓存值预览）`}
+        >
+          {marks}
+        </svg>
+      ) : (
+        <p>暂无缓存数据</p>
+      )}
+      <ul className="office-chart-series">
+        {chart.series.map((item, seriesIndex) => (
+          <li key={`${item.range}-${seriesIndex}`}>
+            <span
+              aria-hidden
+              style={{ background: chartColors[seriesIndex % chartColors.length] }}
+            />
+            {item.name === '' ? item.range : `${item.name}：${item.range}`}
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
 
 export function OfficeSheetEditor({
   session,
@@ -2260,6 +2432,48 @@ export function OfficeSheetEditor({
   const merged = (sheetWindow.sheet?.mergedCells ?? [])
     .map(sheetRange)
     .filter((area) => area !== undefined);
+  // Selection statistics stay honest about what the loaded window can see:
+  // filtered rows are excluded, errors count as present but never as numbers,
+  // and a selection reaching past the loaded window says so instead of guessing.
+  const selectionStats = (() => {
+    if (!range || selectedCellCount < 2) return null;
+    let count = 0;
+    let numericCount = 0;
+    let errorCount = 0;
+    let sum = 0;
+    for (const [reference, cell] of cells) {
+      const position = sheetCellPosition(reference);
+      if (!position || !inRange(reference) || hiddenSheetRows.has(position.row)) continue;
+      if (cell.value === '') continue;
+      count += 1;
+      if (cell.kind === 'error') errorCount += 1;
+      if (cell.kind === 'number') {
+        const numeric = Number(cell.value);
+        if (Number.isFinite(numeric)) {
+          numericCount += 1;
+          sum += numeric;
+        }
+      }
+    }
+    const loaded = sheetWindow.sheet?.window;
+    const outside = Boolean(
+      loaded &&
+      (range.bottom > loaded.rowStart + loaded.rowCount - 1 ||
+        range.right > loaded.columnStart + loaded.columnCount - 1 ||
+        range.top < loaded.rowStart ||
+        range.left < loaded.columnStart)
+    );
+    return {
+      count,
+      numericCount,
+      errorCount,
+      sum: Math.round(sum * 1e10) / 1e10,
+      average: numericCount > 0 ? Math.round((sum / numericCount) * 1e10) / 1e10 : 0,
+      visibleOnly: hiddenSheetRows.size > 0,
+      outside
+    };
+  })();
+  const charts = sheetWindow.sheet?.charts ?? [];
   const cellFormat = (cell: string): XlsxCellFormat => ({
     ...cells.get(cell)?.format,
     ...Object.assign(
@@ -2268,8 +2482,7 @@ export function OfficeSheetEditor({
     ),
     ...((
       session.staged[`cell-format:${sheet.sheetId}:${cell}`]?.[0] as
-        | { style?: XlsxCellFormat }
-        | undefined
+        { style?: XlsxCellFormat } | undefined
     )?.style ?? {})
   });
   const format = cellFormat(activeCell);
@@ -2600,6 +2813,19 @@ export function OfficeSheetEditor({
           ) : null}
         </p>
       ) : null}
+      {selectionStats ? (
+        <p className="office-grid-status" role="status">
+          {`选区统计 ${range?.address} · 计数 ${selectionStats.count} · 数值计数 ${selectionStats.numericCount}`}
+          {selectionStats.numericCount > 0
+            ? ` · 求和 ${selectionStats.sum} · 平均 ${selectionStats.average}`
+            : ''}
+          {selectionStats.errorCount > 0
+            ? ` · 错误 ${selectionStats.errorCount} 格已排除数值统计`
+            : ''}
+          {selectionStats.visibleOnly ? ' · 仅统计可见行' : ''}
+          {selectionStats.outside ? ' · 超出加载窗口的格子未计入' : ''}
+        </p>
+      ) : null}
       {sheetWindow.loading ? (
         <p className="office-grid-status" role="status">
           正在加载此区域…
@@ -2864,6 +3090,14 @@ export function OfficeSheetEditor({
           </tbody>
         </table>
       </div>
+      {charts.length ? (
+        <section className="office-sheet-charts" aria-label="工作表图表">
+          {charts.map((chart, index) => (
+            <OfficeSheetChartFigure key={`${chart.anchor}-${index}`} chart={chart} index={index} />
+          ))}
+          <p className="office-grid-status">图表按缓存值渲染，随源数据写入刷新</p>
+        </section>
+      ) : null}
       <div className="office-sheet-tabs tm-option-switch" role="tablist" aria-label="工作表">
         {sheets.map((item) => (
           <TextButton

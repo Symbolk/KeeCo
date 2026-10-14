@@ -1585,3 +1585,50 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.office-sheet-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 4px 0 8px;
+}
+.office-sheet-chart {
+  margin: 0;
+  border: 1px solid rgba(5, 5, 5, 0.08);
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-width: 280px;
+}
+.office-sheet-chart figcaption {
+  font-size: 12px;
+  color: #677587;
+  margin-bottom: 4px;
+}
+.office-sheet-chart > p {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #677587;
+}
+.office-chart-svg {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  display: block;
+}
+.office-chart-series {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+.office-chart-series span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}

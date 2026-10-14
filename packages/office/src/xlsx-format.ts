@@ -4065,6 +4065,18 @@ export class XlsxFormatEngine {
             cell: cell.cell,
             value: calculated.get(cell.cell) ?? cell.value,
             rawValue: cell.rawValue,
+            // The stored kind backs selection statistics: numbers feed numeric
+            // counts and sums; errors count as present but never as numbers.
+            kind:
+              cell.type === 'n'
+                ? 'number'
+                : cell.type === 'b'
+                  ? 'boolean'
+                  : cell.type === 'e'
+                    ? 'error'
+                    : cell.type === 'd'
+                      ? 'date'
+                      : 'text',
             formula: cell.formula,
             calculation: cell.formula
               ? calculated.has(cell.cell)

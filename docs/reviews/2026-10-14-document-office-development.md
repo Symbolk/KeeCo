@@ -369,6 +369,13 @@
 - 验证：office-service 46（45+1）；全 tests/office/ 目录 18 文件 251（250+1）；集成四套 34；客户端回归 10 文件 178（零客户端改动确认无牵连）；eslint/prettier 干净、重排后复跑 46 绿。
 - 边界：W-08 剩余缺口全部是人工/live 侧——替代面板 live 浏览器轮自 batch13 阻塞（待账号口令裁决）、真实 WPS 人工核对未做。纯引擎/服务/客户端代码面 W-08 缺口已清零。106 核心项继续未整项验收。证据见 batch34/evidence.json。
 
+## 第三十五批：X-04 第一片——Excel 单元格/区域样式引擎挂载（setCellStyle/setRangeStyle）
+
+- 定位：X-04『单元格样式』此前完全未挂载，而客户端三处（OfficeSheetTools wrapText 按钮按 capabilities 过滤、OfficeStructuredEditors `range-format:`/`cell-format:` 暂存、useOfficeSession 类型映射）早已备好等待命令。本批补齐引擎与服务两端：`XlsxStylePatch` 十三字段（null=清除恢复默认、缺省=保持现值，字段与读侧 styleViews 一一对应），styles.xml 组件级 find-or-append 去重——内置数字格式 ECMA-376 映射（'0.00'→2、'#,##0.00'→4…）、自定义码 ≥164 且 numFmts 容器缺失时按 CT_Stylesheet 序列以第一子元素懒物化、字体按 CT_Font 子序重建、solid fill 与四边 thin 边框追加、cellXfs 按组件 id+对齐三元组去重（携带额外属性/子元素或 protection 子元素的 xf 不参与合并）；不可建模组件（渐变/图案填充、部分边框、带 vertAlign/scheme 字体）以 keepId 原位保留——lightDown 图案填充在新 xf 中仍引用原 fillId。工作表改写 `patchRangeStyle` 行走重建：范围内已有单元格 s 属性原位字节手术（守卫同 patchRangeValues，公式/共享串/内联串可安全改样式）、空隙按解析样式补 `<c r s/>`（解析回 0 不补不写）、范围外行列原字节保留；apply 双件 `replaceParts`（工作表+xl/styles.xml）沿用 setAutoFilter 先例。校验：逐字段白名单（字号 1–409、颜色 #RRGGBB、对齐/垂直枚举、边框仅 thin、格式码 ≤127）、单范围 5000 格与批量累计 20000 格上限。
+- 服务端到端：transact 三命令单修订（setRangeValues+setRangeStyle+setCellStyle），capabilities xlsx commands 即时携带两命令点亮客户端既有暂存链路（零客户端改动，回归 178 绿确认无牵连）；存储值与显示分离——B2 底值 1250 与 `¥#,##0.00` 格式并存回读、durable 修订重开一致。工具注记更新（样式已挂载、排序未挂载）。
+- 验证：office-xlsx-format 30（+4：合并/去重/空隙、null 清除+keepId、自定义 numFmt 首子元素+复用、12 组非法补丁+无 styles.xml+cm 元数据+批量上限守卫）；office-xlsx-service 3（+1）；全 tests/office/ 目录 18 文件 256（251+5）；集成四套 34；客户端回归 178；eslint/prettier/tsc -b packages/office 干净。首跑 29/30 唯一红项为测试自身误判合法字号 41（上限 409），改 410 后全绿，产品代码零返工；exactOptionalPropertyTypes 五处与联合窄化为编译期修正。
+- 边界：X-04 整项未验收——客户端样式面板点亮后的整项 UI 验收（批36）、AT-05/FLOW-AT-11/12 人工轮、0.25 显示 25% 显示层与『导出再导入样式不丢』人工核对未做。106 核心项继续未整项验收。证据见 batch35/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

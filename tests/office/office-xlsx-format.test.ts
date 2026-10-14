@@ -943,3 +943,251 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 });
+
+describe('XLSX cell and range styling', () => {
+  const cellOf = (
+    result: { metadata: { sheets: Array<{ cells: Array<{ cell: string; format?: unknown }> }> } },
+    reference: string
+  ): { cell: string; value?: string; formula?: string; format?: Record<string, unknown> } => {
+    const cell = result.metadata.sheets[0]!.cells.find((item) => item.cell === reference);
+    expect(cell).toBeDefined();
+    return cell as { cell: string; format?: Record<string, unknown> };
+  };
+  const partOf = (document: Uint8Array, name: string): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part(name));
+  const xfCount = (document: Uint8Array): number =>
+    (partOf(document, 'xl/styles.xml').match(/<xf /g) ?? []).length;
+
+  test('merges patches onto current styles, dedups entries and styles range gaps', () => {
+    const engine = new XlsxFormatEngine();
+    // A1 is unstyled (font 0 Calibri, xf 0): bold + the existing solid fill + builtin 0.00.
+    const first = engine.apply(fixture(), [
+      {
+        type: 'setCellStyle',
+        sheetId: 's5',
+        cell: 'A1',
+        style: { bold: true, fillColor: '#eef3fa', numberFormat: '0.00' }
+      }
+    ]);
+    expect(cellOf(first, 'A1')).toMatchObject({
+      value: 'Hello',
+      format: { bold: true, fontName: 'Calibri', fillColor: '#EEF3FA', numberFormatId: 2 }
+    });
+    expect(partOf(first.document, 'xl/styles.xml')).toContain(
+      '<font><b/><name val="Calibri"/></font>'
+    );
+    expect(partOf(first.document, 'xl/worksheets/sheet9.xml')).toContain('<c r="A1" t="s" s="2">');
+
+    // Range B1:C2: border + alignment on existing cells (formula survives) and
+    // the B2/C2 gaps; C1 keeps its whole modeled style and gains the patch.
+    const second = engine.apply(first.document, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'B1:C2',
+        style: { border: 'thin', align: 'center', vertical: 'center', wrapText: true }
+      }
+    ]);
+    expect(cellOf(second, 'B1')).toMatchObject({
+      formula: 'A2+1',
+      format: {
+        border: 'thin',
+        align: 'center',
+        vertical: 'center',
+        wrapText: true,
+        fontName: 'Calibri'
+      }
+    });
+    expect(cellOf(second, 'C1')).toMatchObject({
+      value: 'Inline',
+      format: {
+        bold: true,
+        italic: true,
+        fontSizePt: 12,
+        fontName: 'Arial',
+        textColor: '#336699',
+        fillColor: '#EEF3FA',
+        numberFormat: '0.00',
+        align: 'center',
+        vertical: 'center',
+        wrapText: true,
+        border: 'thin'
+      }
+    });
+    expect(cellOf(second, 'C2')).toMatchObject({
+      format: { border: 'thin', align: 'center', vertical: 'center', wrapText: true }
+    });
+    const sheetXml = partOf(second.document, 'xl/worksheets/sheet9.xml');
+    expect(sheetXml).toContain('<f>A2+1</f><v>3</v>');
+    expect(sheetXml).toMatch(/<c r="B2" s="\d+"\/>/);
+    expect(sheetXml).toMatch(/<c r="C2" s="\d+"\/>/);
+    const xfs = xfCount(second.document);
+    expect(xfs).toBeGreaterThan(2);
+
+    // Re-applying the same patch and styling a fresh gap cell reuse entries.
+    const third = engine.apply(second.document, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'B1:C2',
+        style: { border: 'thin', align: 'center', vertical: 'center', wrapText: true }
+      },
+      {
+        type: 'setCellStyle',
+        sheetId: 's5',
+        cell: 'D1',
+        style: { border: 'thin', align: 'center', vertical: 'center', wrapText: true }
+      }
+    ]);
+    expect(xfCount(third.document)).toBe(xfs);
+    expect(cellOf(third, 'D1')).toMatchObject({
+      format: { border: 'thin', align: 'center', vertical: 'center', wrapText: true }
+    });
+    // A1's style from the first edit is untouched by later range edits.
+    expect(cellOf(third, 'A1')).toMatchObject({
+      value: 'Hello',
+      format: { bold: true, fillColor: '#EEF3FA', numberFormatId: 2 }
+    });
+  });
+
+  test('clears properties with null and preserves an unmodeled fill by its id', () => {
+    const engine = new XlsxFormatEngine();
+    const cleared = engine.apply(fixture(), [
+      {
+        type: 'setCellStyle',
+        sheetId: 's5',
+        cell: 'C1',
+        style: { bold: true, fillColor: '#0000FF' }
+      },
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', style: { bold: null, fillColor: null } }
+    ]);
+    expect(cellOf(cleared, 'C1')).toMatchObject({
+      value: 'Inline',
+      format: {
+        italic: true,
+        fontSizePt: 12,
+        fontName: 'Arial',
+        textColor: '#336699',
+        numberFormat: '0.00',
+        align: 'center',
+        wrapText: true
+      }
+    });
+    expect(cellOf(cleared, 'C1')!.format).not.toHaveProperty('bold');
+    expect(cellOf(cleared, 'C1')!.format).not.toHaveProperty('fillColor');
+
+    // A lightDown fill cannot be modeled; a font patch must keep it by id.
+    const patterned = zipFromParts({
+      '[Content_Types].xml': bytes(
+        `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet9.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+      ),
+      'xl/workbook.xml': bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets></workbook>`
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId8" Type="${REL}/worksheet" Target="worksheets/sheet9.xml"/></Relationships>`
+      ),
+      'xl/worksheets/sheet9.xml': bytes(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" s="2"><v>9</v></c></row></sheetData></worksheet>`
+      ),
+      'xl/styles.xml': bytes(
+        `<styleSheet xmlns="${SHEET}"><fonts count="1"><font><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="lightDown"><fgColor rgb="FFAAAAAA"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellXfs count="3"><xf fontId="0" fillId="0" borderId="0" numFmtId="0"/><xf fontId="0" fillId="1" borderId="0" numFmtId="0"/><xf fontId="0" fillId="2" borderId="0" numFmtId="0"/></cellXfs></styleSheet>`
+      )
+    });
+    const kept = engine.apply(patterned, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A1', style: { bold: true } }
+    ]);
+    const stylesXml = partOf(kept.document, 'xl/styles.xml');
+    expect(stylesXml).toContain('patternType="lightDown"');
+    expect(stylesXml).toMatch(/<xf numFmtId="0" fontId="\d+" fillId="2" borderId="0"/);
+    expect(cellOf(kept, 'A1')).toMatchObject({ value: '9', format: { bold: true } });
+  });
+
+  test('registers custom number formats as the first styleSheet child and reuses them', () => {
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('样式工作簿');
+    const styled = engine.apply(created.document, [
+      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 0.25 },
+      { type: 'setCellStyle', sheetId: 's1', cell: 'B2', style: { numberFormat: '¥#,##0.00' } }
+    ]);
+    expect(cellOf(styled, 'B2')).toMatchObject({
+      value: '0.25',
+      format: { numberFormat: '¥#,##0.00' }
+    });
+    const stylesXml = partOf(styled.document, 'xl/styles.xml');
+    expect(stylesXml.indexOf('<numFmts')).toBeGreaterThanOrEqual(0);
+    expect(stylesXml.indexOf('<numFmts')).toBeLessThan(stylesXml.indexOf('<fonts'));
+    expect(stylesXml).toContain('<numFmt numFmtId="164" formatCode="¥#,##0.00"/>');
+    expect((stylesXml.match(/formatCode="¥#,##0.00"/g) ?? []).length).toBe(1);
+
+    const reused = engine.apply(styled.document, [
+      { type: 'setCellStyle', sheetId: 's1', cell: 'C3', style: { numberFormat: '¥#,##0.00' } }
+    ]);
+    expect(cellOf(reused, 'C3')).toMatchObject({ format: { numberFormat: '¥#,##0.00' } });
+    expect(
+      (partOf(reused.document, 'xl/styles.xml').match(/formatCode="¥#,##0.00"/g) ?? []).length
+    ).toBe(1);
+    expect(engine.inspect(reused.document).metadata).toMatchObject(reused.metadata);
+  });
+
+  test('rejects invalid patches, unsupported structures and oversized batches', () => {
+    const engine = new XlsxFormatEngine();
+    for (const style of [
+      { fontSizePt: 0 },
+      { fontSizePt: 410 },
+      { textColor: '#12345' },
+      { textColor: 'red' },
+      { border: 'thick' },
+      { align: 'middle' },
+      { vertical: 'baseline' },
+      { numberFormat: '' },
+      { numberFormat: 'x'.repeat(128) },
+      { fontName: 'x'.repeat(32) },
+      { bold: 'yes' },
+      { unknown: true }
+    ])
+      expect(() =>
+        engine.apply(fixture(), [{ type: 'setCellStyle', sheetId: 's5', cell: 'A1', style }])
+      ).toThrow(/style target or patch is invalid/);
+
+    // No styles part: styling refuses rather than inventing a style table.
+    const noStyles = zipFromParts({
+      '[Content_Types].xml': bytes(
+        `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet9.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+      ),
+      'xl/workbook.xml': bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets></workbook>`
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId8" Type="${REL}/worksheet" Target="worksheets/sheet9.xml"/></Relationships>`
+      ),
+      'xl/worksheets/sheet9.xml': bytes(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+      )
+    });
+    expect(() =>
+      engine.apply(noStyles, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'A1', style: { bold: true } }
+      ])
+    ).toThrow(/no style table/);
+
+    // Cell metadata outside the writable set is refused, not dropped.
+    const metadata = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" cm="1"><v>1</v></c></row></sheetData></worksheet>`
+    );
+    expect(() =>
+      engine.apply(metadata, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'A1', style: { bold: true } }
+      ])
+    ).toThrow(/unsupported metadata/);
+
+    // Cumulative batch cap: 30 wide single-row ranges exceed 20 000 cells.
+    const wide = Array.from({ length: 30 }, () => ({
+      type: 'setRangeStyle' as const,
+      sheetId: 's5',
+      range: 'A1:ZZ1',
+      style: { bold: true }
+    }));
+    expect(() => engine.apply(fixture(), wide)).toThrow(/exceeds the cell limit/);
+  });
+});

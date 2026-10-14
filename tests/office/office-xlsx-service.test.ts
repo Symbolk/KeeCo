@@ -172,4 +172,96 @@ describe('XLSX through the Document-backed Office service', () => {
     expect(saved.version).toBe(2);
     expect(onCommit).not.toHaveBeenCalled();
   });
+
+  test('styles cells and ranges through transact and keeps them in the durable revision', async () => {
+    const onCommit = vi.fn(async () => {});
+    const office = setup(onCommit);
+    const created = (await office.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '样式传递' }),
+      'xlsx-style-create'
+    )) as WorkbookReceipt;
+    const base = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as WorkbookReceipt;
+    const capabilities = (await office.invoke(actor, 'capabilities', '{}', '')) as {
+      formatCapabilities: Array<{ format: string; commands?: string[] }>;
+    };
+    const xlsxCommands = capabilities.formatCapabilities.find(
+      (item) => item.format === 'xlsx'
+    )?.commands;
+    expect(xlsxCommands).toEqual(expect.arrayContaining(['setCellStyle', 'setRangeStyle']));
+
+    const saved = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: base.version,
+        baseDigest: base.digest,
+        commands: [
+          {
+            type: 'setRangeValues',
+            sheetId: 's1',
+            range: 'A1:B2',
+            values: [
+              ['项目', '金额'],
+              ['甲', 1250]
+            ]
+          },
+          {
+            type: 'setRangeStyle',
+            sheetId: 's1',
+            range: 'A1:B1',
+            style: { bold: true, fillColor: '#DDEBF7', align: 'center', border: 'thin' }
+          },
+          {
+            type: 'setCellStyle',
+            sheetId: 's1',
+            cell: 'B2',
+            style: { numberFormat: '¥#,##0.00' }
+          }
+        ]
+      }),
+      'xlsx-style-transact'
+    )) as WorkbookReceipt;
+    expect(saved.version).toBe(2);
+    const cells = saved.metadata.sheets[0]!.cells as Array<{
+      cell: string;
+      value: string;
+      format?: Record<string, unknown>;
+    }>;
+    expect(cells.find((item) => item.cell === 'A1')).toMatchObject({
+      value: '项目',
+      format: { bold: true, fillColor: '#DDEBF7', align: 'center', border: 'thin' }
+    });
+    expect(cells.find((item) => item.cell === 'B2')).toMatchObject({
+      value: '1250',
+      format: { numberFormat: '¥#,##0.00' }
+    });
+
+    // Reopened from the durable revision, not an in-process cache: the style
+    // survives exactly as the transact receipt reported it.
+    const reopened = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId, target: { sheetId: 's1', cell: 'B2' } }),
+      ''
+    )) as WorkbookReceipt;
+    expect(reopened).toMatchObject({ version: 2, digest: saved.digest });
+    expect(reopened.metadata.sheets[0]?.cells).toEqual([
+      expect.objectContaining({
+        cell: 'B2',
+        value: '1250',
+        format: expect.objectContaining({ numberFormat: '¥#,##0.00' })
+      })
+    ]);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ documentId: created.documentId, version: 2 })
+    );
+  });
 });

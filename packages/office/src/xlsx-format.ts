@@ -86,8 +86,30 @@ type CellEdit =
       values: Array<Array<string | number | boolean | null>>;
       parseFormulas?: boolean;
     }
+  | { type: 'setCellStyle'; sheetId: string; cell: string; style: XlsxStylePatch }
+  | { type: 'setRangeStyle'; sheetId: string; range: string; style: XlsxStylePatch }
   | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
+
+/** Cell style patch carried by setCellStyle / setRangeStyle. `null` clears a
+ * property back to the unstyled default; an omitted property keeps the
+ * cell's current value. The writable fields are exactly the ones styleViews
+ * exposes per cell, so a round trip never invents unreadable state. */
+export interface XlsxStylePatch {
+  bold?: boolean | null;
+  italic?: boolean | null;
+  underline?: boolean | null;
+  strike?: boolean | null;
+  fontSizePt?: number | null;
+  fontName?: string | null;
+  textColor?: string | null;
+  fillColor?: string | null;
+  align?: string | null;
+  vertical?: string | null;
+  wrapText?: boolean | null;
+  border?: string | null;
+  numberFormat?: string | null;
+}
 
 function parseCellEdits(raw: unknown): CellEdit[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100)
@@ -107,6 +129,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'unmergeCells',
         'setAutoFilter',
         'setRangeValues',
+        'setCellStyle',
+        'setRangeStyle',
         'freezePanes',
         'addSheet',
         'renameSheet',
@@ -207,6 +231,39 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         );
       return command as CellEdit;
     }
+    if (command['type'] === 'setCellStyle' || command['type'] === 'setRangeStyle') {
+      const target =
+        command['type'] === 'setCellStyle'
+          ? typeof command['cell'] === 'string'
+            ? cellPosition(command['cell'])
+            : null
+          : typeof command['range'] === 'string'
+            ? rangeBounds(command['range'])
+            : null;
+      if (
+        Object.keys(command).some(
+          (key) =>
+            ![
+              'type',
+              'sheetId',
+              'style',
+              ...(command['type'] === 'setCellStyle' ? ['cell'] : ['range'])
+            ].includes(key)
+        ) ||
+        !target ||
+        !validStylePatch(command['style'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet style target or patch is invalid.');
+      if (target && 'left' in target)
+        rangeCells += (target.right - target.left + 1) * (target.bottom - target.top + 1);
+      else rangeCells += 1;
+      if (rangeCells > 20_000)
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet batch range exceeds the cell limit.'
+        );
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnWidth') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'column', 'width'].includes(key)) ||
@@ -279,6 +336,94 @@ function validCellText(value: string): boolean {
       code !== 0xffff
     );
   });
+}
+
+const STYLE_PATCH_FIELDS = [
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'fontSizePt',
+  'fontName',
+  'textColor',
+  'fillColor',
+  'align',
+  'vertical',
+  'wrapText',
+  'border',
+  'numberFormat'
+] as const;
+
+function validStylePatch(raw: unknown): raw is XlsxStylePatch {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+  const patch = raw as Record<string, unknown>;
+  const keys = Object.keys(patch);
+  if (
+    keys.length < 1 ||
+    keys.some((key) => !(STYLE_PATCH_FIELDS as readonly string[]).includes(key))
+  )
+    return false;
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) continue;
+    switch (key) {
+      case 'bold':
+      case 'italic':
+      case 'underline':
+      case 'strike':
+      case 'wrapText':
+        if (typeof value !== 'boolean') return false;
+        break;
+      case 'fontSizePt':
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 409)
+          return false;
+        break;
+      case 'fontName':
+        if (
+          typeof value !== 'string' ||
+          value === '' ||
+          [...value].length > 31 ||
+          !validCellText(value)
+        )
+          return false;
+        break;
+      case 'textColor':
+      case 'fillColor':
+        if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) return false;
+        break;
+      case 'align':
+        if (
+          ![
+            'general',
+            'left',
+            'center',
+            'right',
+            'fill',
+            'justify',
+            'centerContinuous',
+            'distributed'
+          ].includes(String(value))
+        )
+          return false;
+        break;
+      case 'vertical':
+        if (!['top', 'center', 'bottom', 'justify', 'distributed'].includes(String(value)))
+          return false;
+        break;
+      case 'border':
+        if (value !== 'thin') return false;
+        break;
+      case 'numberFormat':
+        if (
+          typeof value !== 'string' ||
+          value === '' ||
+          [...value].length > 127 ||
+          !validCellText(value)
+        )
+          return false;
+        break;
+    }
+  }
+  return true;
 }
 
 function child(parent: XmlElement, local: string): XmlElement | undefined {
@@ -1327,6 +1472,698 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
   return insertWorksheetChild(source, root, 'autoFilter', markup);
 }
 
+// ---------------------------------------------------------------------------
+// Cell styles (setCellStyle / setRangeStyle)
+// ---------------------------------------------------------------------------
+
+/** Exact-code built-in number formats (ECMA-376 §18.8.30). Any other code is
+ * written as a custom numFmt with an id >= 164, exactly like Excel. */
+const BUILTIN_NUMBER_FORMATS: ReadonlyMap<string, number> = new Map(
+  Object.entries({
+    General: 0,
+    '@': 49,
+    '0': 1,
+    '0.00': 2,
+    '#,##0': 3,
+    '#,##0.00': 4,
+    '0%': 9,
+    '0.00%': 10,
+    '0.00E+00': 11,
+    '# ?/?': 12,
+    '# ??/??': 13,
+    'm/d/yyyy': 14,
+    'd-mmm-yy': 15,
+    'd-mmm': 16,
+    'mmm-yy': 17,
+    'h:mm AM/PM': 18,
+    'h:mm:ss AM/PM': 19,
+    'h:mm': 20,
+    'h:mm:ss': 21,
+    'm/d/yyyy h:mm': 22,
+    'mm:ss': 45,
+    '[h]:mm:ss': 46,
+    'mmss.0': 47,
+    '##0.0E+0': 48
+  })
+);
+const CUSTOM_NUMBER_FORMAT_BASE = 164;
+
+interface StyleTable {
+  source: Uint8Array;
+  root: XmlElement;
+  fontsContainer: XmlElement;
+  fillsContainer: XmlElement;
+  bordersContainer: XmlElement;
+  cellXfsContainer: XmlElement;
+  numFmtsContainer?: XmlElement;
+  fonts: XmlElement[];
+  fills: XmlElement[];
+  borders: XmlElement[];
+  cellXfs: XmlElement[];
+  numFmts: Map<number, string>;
+}
+
+function styleTableOf(archive: OoxmlPackage): StyleTable {
+  if (!archive.has('xl/styles.xml'))
+    throw new OfficeError('operationUnsupported', 'Workbook has no style table to edit.');
+  const source = archive.part('xl/styles.xml');
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'styleSheet')
+    throw new OfficeError('packageInvalid', 'Workbook styles root is invalid.');
+  const fontsContainer = child(root, 'fonts');
+  const fillsContainer = child(root, 'fills');
+  const bordersContainer = child(root, 'borders');
+  const cellXfsContainer = child(root, 'cellXfs');
+  if (!fontsContainer || !fillsContainer || !bordersContainer || !cellXfsContainer)
+    throw new OfficeError('operationUnsupported', 'Workbook style table is incomplete.');
+  return reparseStyleTable(
+    source,
+    root,
+    fontsContainer,
+    fillsContainer,
+    bordersContainer,
+    cellXfsContainer
+  );
+}
+
+function reparseStyleTable(
+  source: Uint8Array,
+  root: XmlElement,
+  fontsContainer: XmlElement,
+  fillsContainer: XmlElement,
+  bordersContainer: XmlElement,
+  cellXfsContainer: XmlElement
+): StyleTable {
+  const numFmtsContainer = child(root, 'numFmts');
+  const numFmts = new Map<number, string>();
+  if (numFmtsContainer)
+    for (const item of directChildren(numFmtsContainer, SHEET, 'numFmt')) {
+      const id = Number(attr(item, 'numFmtId'));
+      const code = attr(item, 'formatCode');
+      if (Number.isInteger(id) && id >= 0 && code !== undefined) numFmts.set(id, code);
+    }
+  return {
+    source,
+    root,
+    fontsContainer,
+    fillsContainer,
+    bordersContainer,
+    cellXfsContainer,
+    ...(numFmtsContainer ? { numFmtsContainer } : {}),
+    fonts: directChildren(fontsContainer, SHEET, 'font'),
+    fills: directChildren(fillsContainer, SHEET, 'fill'),
+    borders: directChildren(bordersContainer, SHEET, 'border'),
+    cellXfs: directChildren(cellXfsContainer, SHEET, 'xf'),
+    numFmts
+  };
+}
+
+/** Refresh the parsed containers after styles.xml bytes changed. */
+function refreshStyleTable(table: StyleTable): void {
+  const root = parseXml(table.source);
+  const fontsContainer = child(root, 'fonts');
+  const fillsContainer = child(root, 'fills');
+  const bordersContainer = child(root, 'borders');
+  const cellXfsContainer = child(root, 'cellXfs');
+  if (!fontsContainer || !fillsContainer || !bordersContainer || !cellXfsContainer)
+    throw new OfficeError('packageInvalid', 'Workbook style table is invalid after edit.');
+  const fresh = reparseStyleTable(
+    table.source,
+    root,
+    fontsContainer,
+    fillsContainer,
+    bordersContainer,
+    cellXfsContainer
+  );
+  Object.assign(table, fresh);
+}
+
+interface CanonicalFont {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  sizePt?: number;
+  name?: string;
+  color?: string;
+}
+
+interface ResolvedStyle {
+  /** -1 marks a custom code that still needs a numFmt entry. */
+  numFmtId: number;
+  numFmtCode?: string;
+  font: CanonicalFont;
+  fill?: string;
+  borderThin: boolean;
+  horizontal?: string;
+  vertical?: string;
+  wrapText?: boolean;
+  xfId: string;
+  /** Carried when the patch leaves a component untouched and the current
+   * entry cannot be represented canonically (gradient fill, partial border,
+   * font with scheme/vertAlign) — the id is preserved byte-for-byte. */
+  fontKeepId?: number;
+  fillKeepId?: number;
+  borderKeepId?: number;
+}
+
+const FONT_CHILD_LOCALS = new Set(['b', 'i', 'u', 'strike', 'sz', 'color', 'name']);
+const FONT_PATCH_FIELDS = [
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'fontSizePt',
+  'fontName',
+  'textColor'
+] as const;
+
+/** Undefined when the font carries children outside the writable set
+ * (vertAlign, scheme, charset…) — such fonts are never canonicalized. */
+function canonicalFont(element: XmlElement | undefined): CanonicalFont | undefined {
+  if (!element) return {};
+  for (const node of element.children) {
+    if (node.kind !== 'element' || node.ns !== SHEET || !FONT_CHILD_LOCALS.has(node.localName))
+      return undefined;
+  }
+  const canonical: CanonicalFont = {};
+  const bold = flag(child(element, 'b'));
+  if (bold !== undefined) canonical.bold = bold;
+  const italic = flag(child(element, 'i'));
+  if (italic !== undefined) canonical.italic = italic;
+  const underline = flag(child(element, 'u'));
+  if (underline !== undefined) canonical.underline = underline;
+  const strike = flag(child(element, 'strike'));
+  if (strike !== undefined) canonical.strike = strike;
+  const size = child(element, 'sz');
+  const sizeValue = size ? Number(attr(size, 'val')) : NaN;
+  if (Number.isFinite(sizeValue) && sizeValue > 0) canonical.sizePt = sizeValue;
+  const name = child(element, 'name');
+  const nameValue = name ? attr(name, 'val') : undefined;
+  if (nameValue) canonical.name = nameValue;
+  const textColor = color(child(element, 'color'));
+  if (textColor) canonical.color = textColor;
+  return canonical;
+}
+
+function canonicalFillOf(element: XmlElement | undefined): string | undefined {
+  const pattern = element ? child(element, 'patternFill') : undefined;
+  if (!pattern || attr(pattern, 'patternType') !== 'solid') return undefined;
+  return color(child(pattern, 'fgColor'));
+}
+
+function thinBorderOf(element: XmlElement | undefined): boolean {
+  if (!element) return false;
+  return (['left', 'right', 'top', 'bottom'] as const).every((edge) => {
+    const side = child(element, edge);
+    return side !== undefined && attr(side, 'style') === 'thin';
+  });
+}
+
+function desiredStyleOf(
+  xf: XmlElement | undefined,
+  table: StyleTable,
+  patch: XlsxStylePatch
+): ResolvedStyle {
+  const numFmtId = xf ? Number(attr(xf, 'numFmtId') ?? 0) : 0;
+  const fontId = xf ? Number(attr(xf, 'fontId') ?? 0) : 0;
+  const fillId = xf ? Number(attr(xf, 'fillId') ?? 0) : 0;
+  const borderId = xf ? Number(attr(xf, 'borderId') ?? 0) : 0;
+  const alignment = xf ? child(xf, 'alignment') : undefined;
+  const currentFont = canonicalFont(table.fonts[fontId]);
+  const fontPatched = FONT_PATCH_FIELDS.some((key) => patch[key] !== undefined);
+  const font: CanonicalFont = { ...(currentFont ?? {}) };
+  if (patch.bold !== undefined)
+    if (patch.bold === null) delete font.bold;
+    else font.bold = patch.bold;
+  if (patch.italic !== undefined)
+    if (patch.italic === null) delete font.italic;
+    else font.italic = patch.italic;
+  if (patch.underline !== undefined)
+    if (patch.underline === null) delete font.underline;
+    else font.underline = patch.underline;
+  if (patch.strike !== undefined)
+    if (patch.strike === null) delete font.strike;
+    else font.strike = patch.strike;
+  if (patch.fontSizePt !== undefined)
+    if (patch.fontSizePt === null) delete font.sizePt;
+    else font.sizePt = patch.fontSizePt;
+  if (patch.fontName !== undefined)
+    if (patch.fontName === null) delete font.name;
+    else font.name = patch.fontName;
+  if (patch.textColor !== undefined)
+    if (patch.textColor === null) delete font.color;
+    else font.color = patch.textColor;
+  const desired: ResolvedStyle = {
+    numFmtId,
+    font,
+    borderThin: thinBorderOf(table.borders[borderId]),
+    xfId: (xf ? attr(xf, 'xfId') : undefined) ?? '0',
+    ...(fontPatched || currentFont !== undefined ? {} : { fontKeepId: fontId })
+  };
+  const horizontal = alignment ? attr(alignment, 'horizontal') : undefined;
+  const vertical = alignment ? attr(alignment, 'vertical') : undefined;
+  const wrap = alignment ? attr(alignment, 'wrapText') : undefined;
+  if (horizontal) desired.horizontal = horizontal;
+  if (vertical) desired.vertical = vertical;
+  if (wrap !== undefined) desired.wrapText = !['0', 'false'].includes(wrap);
+  if (patch.align !== undefined)
+    if (patch.align === null) delete desired.horizontal;
+    else desired.horizontal = patch.align;
+  if (patch.vertical !== undefined)
+    if (patch.vertical === null) delete desired.vertical;
+    else desired.vertical = patch.vertical;
+  if (patch.wrapText !== undefined)
+    if (patch.wrapText === null) delete desired.wrapText;
+    else desired.wrapText = patch.wrapText;
+  const currentFill = canonicalFillOf(table.fills[fillId]);
+  if (patch.fillColor !== undefined) {
+    if (patch.fillColor !== null) desired.fill = patch.fillColor.toUpperCase();
+  } else if (currentFill) desired.fill = currentFill;
+  else if (fillId > 0) desired.fillKeepId = fillId;
+  if (patch.border !== undefined) desired.borderThin = patch.border === 'thin';
+  else if (borderId > 0 && !desired.borderThin) desired.borderKeepId = borderId;
+  if (patch.numberFormat !== undefined) {
+    if (patch.numberFormat === null) desired.numFmtId = 0;
+    else {
+      const builtin = BUILTIN_NUMBER_FORMATS.get(patch.numberFormat);
+      if (builtin !== undefined) desired.numFmtId = builtin;
+      else {
+        desired.numFmtId = -1;
+        desired.numFmtCode = patch.numberFormat;
+      }
+    }
+  } else {
+    const carried = table.numFmts.get(numFmtId);
+    if (carried !== undefined) desired.numFmtCode = carried;
+  }
+  return desired;
+}
+
+function sameFont(left: CanonicalFont, right: CanonicalFont): boolean {
+  return (
+    left.bold === right.bold &&
+    left.italic === right.italic &&
+    left.underline === right.underline &&
+    left.strike === right.strike &&
+    left.sizePt === right.sizePt &&
+    left.name === right.name &&
+    left.color === right.color
+  );
+}
+
+function fontMarkup(font: CanonicalFont, prefix: string): string {
+  const name = (local: string): string => (prefix ? `${prefix}:${local}` : local);
+  const parts: string[] = [];
+  if (font.bold) parts.push(`<${name('b')}/>`);
+  if (font.italic) parts.push(`<${name('i')}/>`);
+  if (font.strike) parts.push(`<${name('strike')}/>`);
+  if (font.underline) parts.push(`<${name('u')} val="single"/>`);
+  if (font.sizePt !== undefined) parts.push(`<${name('sz')} val="${font.sizePt}"/>`);
+  if (font.color) parts.push(`<${name('color')} rgb="FF${font.color.slice(1)}"/>`);
+  if (font.name) parts.push(`<${name('name')} val="${xmlAttribute(font.name)}"/>`);
+  return `<${name('font')}>${parts.join('')}</${name('font')}>`;
+}
+
+const CONTAINER_CHILD_LOCALS: Record<string, string> = {
+  numFmts: 'numFmt',
+  fonts: 'font',
+  fills: 'fill',
+  borders: 'border',
+  cellXfs: 'xf'
+};
+
+/** Append one child to a styles.xml container and bump its count attribute.
+ * Re-parses the table afterwards so later appends see fresh offsets. */
+function appendContainerChild(table: StyleTable, container: XmlElement, markup: string): void {
+  const encoder = new TextEncoder();
+  const childLocal = CONTAINER_CHILD_LOCALS[container.localName]!;
+  const count = directChildren(container, SHEET, childLocal).length + 1;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  if (container.end === container.openEnd) {
+    // Self-closing container: expand it in one replacement.
+    const open = new TextDecoder().decode(
+      table.source.subarray(container.start, container.openEnd)
+    );
+    const replacement = `${open
+      .replace(/ count="\d+"/, ` count="${count}"`)
+      .replace(/\/>$/, '>')}${markup}</${container.rawName}>`;
+    patches.push({
+      start: container.start,
+      end: container.end,
+      bytes: encoder.encode(replacement)
+    });
+  } else {
+    const open = new TextDecoder().decode(
+      table.source.subarray(container.start, container.openEnd)
+    );
+    const nextOpen = / count="\d+"/.test(open)
+      ? open.replace(/ count="\d+"/, ` count="${count}"`)
+      : `${open.replace(/\/?>$/, '')} count="${count}">`;
+    if (nextOpen !== open)
+      patches.push({
+        start: container.start,
+        end: container.openEnd,
+        bytes: encoder.encode(nextOpen)
+      });
+    patches.push({
+      start: container.closeStart,
+      end: container.closeStart,
+      bytes: encoder.encode(markup)
+    });
+  }
+  table.source = applyBytePatches(table.source, patches);
+  refreshStyleTable(table);
+}
+
+/** Qualify a local name with the container's namespace prefix, so appended
+ * markup stays in the spreadsheetml namespace whatever prefix the file uses. */
+function qualify(prefix: string, local: string): string {
+  return prefix ? `${prefix}:${local}` : local;
+}
+
+/** Append a numFmt entry, creating the numFmts container (the first
+ * styleSheet child per the CT_Stylesheet sequence) when absent. */
+function appendNumberFormat(table: StyleTable, code: string): number {
+  let next = CUSTOM_NUMBER_FORMAT_BASE;
+  for (const id of table.numFmts.keys()) if (id >= next) next = id + 1;
+  const prefix = (table.numFmtsContainer ?? table.root).prefix;
+  const name = (local: string): string => qualify(prefix, local);
+  const markup = `<${name('numFmt')} numFmtId="${next}" formatCode="${xmlAttribute(code)}"/>`;
+  if (table.numFmtsContainer) appendContainerChild(table, table.numFmtsContainer, markup);
+  else
+    table.source = applyBytePatches(table.source, [
+      {
+        start: table.root.openEnd,
+        end: table.root.openEnd,
+        bytes: new TextEncoder().encode(
+          `<${name('numFmts')} count="1">${markup}</${name('numFmts')}>`
+        )
+      }
+    ]);
+  refreshStyleTable(table);
+  return next;
+}
+
+/** Resolve a desired style to a cellXfs index, appending font/fill/border/
+ * numFmt/xf entries only when no existing entry already matches. */
+function resolveStyle(table: StyleTable, desired: ResolvedStyle): number {
+  let numFmtId = desired.numFmtId;
+  if (numFmtId === -1) {
+    const code = desired.numFmtCode!;
+    let existing: number | undefined;
+    for (const [id, known] of table.numFmts) if (known === code) existing = id;
+    numFmtId = existing ?? appendNumberFormat(table, code);
+  }
+  let fontId = desired.fontKeepId;
+  if (fontId === undefined) {
+    fontId = table.fonts.findIndex((element) => {
+      const canonical = canonicalFont(element);
+      return canonical !== undefined && sameFont(canonical, desired.font);
+    });
+    if (fontId < 0) {
+      fontId = table.fonts.length;
+      appendContainerChild(
+        table,
+        table.fontsContainer,
+        fontMarkup(desired.font, table.fontsContainer.prefix)
+      );
+    }
+  }
+  let fillId = desired.fillKeepId;
+  if (fillId === undefined) {
+    fillId = 0;
+    if (desired.fill) {
+      fillId = table.fills.findIndex((element) => canonicalFillOf(element) === desired.fill);
+      if (fillId < 0) {
+        fillId = table.fills.length;
+        const name = (local: string): string => qualify(table.fillsContainer.prefix, local);
+        appendContainerChild(
+          table,
+          table.fillsContainer,
+          `<${name('fill')}><${name('patternFill')} patternType="solid">` +
+            `<${name('fgColor')} rgb="FF${desired.fill.slice(1)}"/></${name('patternFill')}></${name('fill')}>`
+        );
+      }
+    }
+  }
+  let borderId = desired.borderKeepId;
+  if (borderId === undefined) {
+    borderId = 0;
+    if (desired.borderThin) {
+      borderId = table.borders.findIndex((element) => thinBorderOf(element));
+      if (borderId < 0) {
+        borderId = table.borders.length;
+        const name = (local: string): string => qualify(table.bordersContainer.prefix, local);
+        const side =
+          `<${name('left')} style="thin"><${name('color')} auto="1"/></${name('left')}>` +
+          `<${name('right')} style="thin"><${name('color')} auto="1"/></${name('right')}>` +
+          `<${name('top')} style="thin"><${name('color')} auto="1"/></${name('top')}>` +
+          `<${name('bottom')} style="thin"><${name('color')} auto="1"/></${name('bottom')}>`;
+        appendContainerChild(
+          table,
+          table.bordersContainer,
+          `<${name('border')}>${side}<${name('diagonal')}/></${name('border')}>`
+        );
+      }
+    }
+  }
+  const xfName = (local: string): string => qualify(table.cellXfsContainer.prefix, local);
+  const alignment =
+    desired.horizontal !== undefined ||
+    desired.vertical !== undefined ||
+    desired.wrapText !== undefined
+      ? `<${xfName('alignment')}${desired.horizontal ? ` horizontal="${desired.horizontal}"` : ''}${
+          desired.vertical ? ` vertical="${desired.vertical}"` : ''
+        }${desired.wrapText !== undefined ? ` wrapText="${desired.wrapText ? 1 : 0}"` : ''}/>`
+      : '';
+  const existingXf = table.cellXfs.findIndex((element) =>
+    xfMatches(element, {
+      numFmtId,
+      fontId,
+      fillId,
+      borderId,
+      xfId: Number(desired.xfId),
+      ...(desired.horizontal !== undefined ? { horizontal: desired.horizontal } : {}),
+      ...(desired.vertical !== undefined ? { vertical: desired.vertical } : {}),
+      ...(desired.wrapText !== undefined ? { wrapText: desired.wrapText } : {})
+    })
+  );
+  if (existingXf >= 0) return existingXf;
+  const markup =
+    `<${xfName('xf')} numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}"` +
+    ` xfId="${desired.xfId}"${numFmtId !== 0 ? ' applyNumberFormat="1"' : ''}` +
+    `${fontId !== 0 ? ' applyFont="1"' : ''}${fillId !== 0 ? ' applyFill="1"' : ''}` +
+    `${borderId !== 0 ? ' applyBorder="1"' : ''}${alignment ? ' applyAlignment="1"' : ''}` +
+    `>${alignment}</${xfName('xf')}>`;
+  appendContainerChild(table, table.cellXfsContainer, markup);
+  return table.cellXfs.length - 1;
+}
+
+const XF_MATCH_ATTRS = new Set([
+  'numFmtId',
+  'fontId',
+  'fillId',
+  'borderId',
+  'xfId',
+  'applyNumberFormat',
+  'applyFont',
+  'applyFill',
+  'applyBorder',
+  'applyAlignment'
+]);
+
+function xfMatches(
+  element: XmlElement,
+  target: {
+    numFmtId: number;
+    fontId: number;
+    fillId: number;
+    borderId: number;
+    xfId: number;
+    horizontal?: string;
+    vertical?: string;
+    wrapText?: boolean;
+  }
+): boolean {
+  if (element.attrs.some((item) => !XF_MATCH_ATTRS.has(item.localName))) return false;
+  if (
+    Number(attr(element, 'numFmtId') ?? 0) !== target.numFmtId ||
+    Number(attr(element, 'fontId') ?? 0) !== target.fontId ||
+    Number(attr(element, 'fillId') ?? 0) !== target.fillId ||
+    Number(attr(element, 'borderId') ?? 0) !== target.borderId ||
+    Number(attr(element, 'xfId') ?? 0) !== target.xfId
+  )
+    return false;
+  if (
+    element.children.some(
+      (node) => node.kind === 'element' && (node.ns !== SHEET || node.localName !== 'alignment')
+    )
+  )
+    return false;
+  const alignment = child(element, 'alignment');
+  if (
+    alignment?.attrs.some(
+      (item) => !['horizontal', 'vertical', 'wrapText'].includes(item.localName)
+    )
+  )
+    return false;
+  const horizontal = alignment ? attr(alignment, 'horizontal') : undefined;
+  const vertical = alignment ? attr(alignment, 'vertical') : undefined;
+  const wrap = alignment ? attr(alignment, 'wrapText') : undefined;
+  return (
+    (horizontal ?? undefined) === target.horizontal &&
+    (vertical ?? undefined) === target.vertical &&
+    (wrap !== undefined ? !['0', 'false'].includes(wrap) : undefined) === target.wrapText
+  );
+}
+
+/** Rewrite the style index of every cell in the range, creating styled empty
+ * cells where the range covers gaps (Excel styles the whole selection). */
+function patchRangeStyle(
+  source: Uint8Array,
+  bounds: RangeBounds,
+  styleOf: (current: number) => number
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const decoder = new TextDecoder();
+  const defaultStyle = styleOf(0);
+  const restyleTag = (raw: string, next: number): string => {
+    const tagEnd = raw.indexOf('>');
+    const tag = raw.slice(0, tagEnd + 1);
+    const body = raw.slice(tagEnd + 1);
+    const styled =
+      next === 0
+        ? tag.replace(/ s="\d+"/, '')
+        : / s="\d+"/.test(tag)
+          ? tag.replace(/ s="\d+"/, ` s="${next}"`)
+          : tag.endsWith('/>')
+            ? `${tag.slice(0, -2)} s="${next}"/>`
+            : `${tag.slice(0, -1)} s="${next}">`;
+    return styled + body;
+  };
+  const cellEditable = (cell: XmlElement): boolean =>
+    !cell.attrs.some((item) => !['r', 's', 't'].includes(item.localName)) &&
+    !cell.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || !['f', 'v', 'is'].includes(node.localName)
+        : node.kind === 'other' || (node.kind === 'text' && node.text.trim() !== '')
+    ) &&
+    !child(cell, 'f')?.attrs.length;
+  const rowMarkup = (rowNumber: number, existing?: XmlElement): string => {
+    const prefix = existing?.prefix ?? data.prefix;
+    const cells = existing ? directChildren(existing, SHEET, 'c') : [];
+    if (
+      existing &&
+      existing.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    const result: string[] = [];
+    let previousColumn = 0;
+    let nextTarget = bounds.left;
+    const fillTarget = (column: number): void => {
+      if (defaultStyle !== 0)
+        result.push(
+          `<${prefix ? `${prefix}:c` : 'c'} r="${cellName(rowNumber, column)}" s="${defaultStyle}"/>`
+        );
+    };
+    for (const cell of cells) {
+      const reference = attr(cell, 'r');
+      const position = reference
+        ? cellPosition(reference)
+        : { row: rowNumber, column: previousColumn + 1 };
+      if (!position || position.row !== rowNumber || position.column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = position.column;
+      while (nextTarget < position.column && nextTarget <= bounds.right) {
+        fillTarget(nextTarget);
+        nextTarget += 1;
+      }
+      if (position.column < bounds.left || position.column > bounds.right) {
+        if (reference) result.push(decoder.decode(source.subarray(cell.start, cell.end)));
+        else {
+          const open = openMarkup(cell, { r: cellName(rowNumber, position.column) });
+          result.push(
+            cell.end === cell.openEnd
+              ? open
+              : open + decoder.decode(source.subarray(cell.openEnd, cell.end))
+          );
+        }
+        continue;
+      }
+      if (!cellEditable(cell))
+        throw new OfficeError('operationUnsupported', 'Range cell has unsupported metadata.');
+      const current = attr(cell, 's') === undefined ? 0 : Number(attr(cell, 's'));
+      const next = styleOf(current);
+      result.push(
+        next === current
+          ? decoder.decode(source.subarray(cell.start, cell.end))
+          : restyleTag(decoder.decode(source.subarray(cell.start, cell.end)), next)
+      );
+      nextTarget = position.column + 1;
+    }
+    while (nextTarget <= bounds.right) {
+      fillTarget(nextTarget);
+      nextTarget += 1;
+    }
+    if (!existing && result.length === 0) return '';
+    const name = existing?.rawName ?? (prefix ? `${prefix}:row` : 'row');
+    const open = existing
+      ? openMarkup(existing, { r: String(rowNumber) }).replace(/\/>$/, '>')
+      : `<${name} r="${rowNumber}">`;
+    return `${open}${result.join('')}</${name}>`;
+  };
+  const output: string[] = [];
+  let previousRow = 0;
+  let nextTarget = bounds.top;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    while (nextTarget < number && nextTarget <= bounds.bottom) {
+      output.push(rowMarkup(nextTarget));
+      nextTarget += 1;
+    }
+    if (number < bounds.top || number > bounds.bottom) {
+      output.push(decoder.decode(source.subarray(row.start, row.end)));
+      continue;
+    }
+    output.push(rowMarkup(number, row));
+    nextTarget = number + 1;
+  }
+  while (nextTarget <= bounds.bottom) {
+    output.push(rowMarkup(nextTarget));
+    nextTarget += 1;
+  }
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (data.end === data.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.end,
+        bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(source, [
+    { start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) }
+  ]);
+}
+
 const WORKBOOK_CHILD_ORDER = [
   'fileVersion',
   'fileSharing',
@@ -2132,6 +2969,8 @@ export class XlsxFormatEngine {
         'setTableCell',
         'setCellFormula',
         'setRangeValues',
+        'setCellStyle',
+        'setRangeStyle',
         'setColumnWidth',
         'setRowHeight',
         'mergeCells',
@@ -2544,6 +3383,44 @@ export class XlsxFormatEngine {
           command.enabled
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        continue;
+      } else if (command.type === 'setCellStyle' || command.type === 'setRangeStyle') {
+        let bounds: RangeBounds;
+        if (command.type === 'setCellStyle') {
+          const position = cellPosition(command.cell)!;
+          bounds = {
+            left: position.column,
+            top: position.row,
+            right: position.column,
+            bottom: position.row
+          };
+        } else bounds = rangeBounds(command.range)!;
+        if (
+          !expansionSafe(parsed, {
+            rowStart: bounds.top,
+            columnStart: bounds.left,
+            rowCount: bounds.bottom - bounds.top + 1,
+            columnCount: bounds.right - bounds.left + 1
+          })
+        )
+          throw new OfficeError(
+            'unsupportedFeature',
+            'Sparse worksheet exceeds the safe edit range.'
+          );
+        const table = styleTableOf(archive);
+        const cache = new Map<number, number>();
+        const styleOf = (current: number): number => {
+          const known = cache.get(current);
+          if (known !== undefined) return known;
+          const resolved = resolveStyle(
+            table,
+            desiredStyleOf(table.cellXfs[current], table, command.style)
+          );
+          cache.set(current, resolved);
+          return resolved;
+        };
+        const sheet = patchRangeStyle(archive.part(entry.part), bounds, styleOf);
+        updated = archive.replaceParts({ [entry.part]: sheet, 'xl/styles.xml': table.source });
         continue;
       } else if (command.type === 'setRangeValues') {
         recalculate = true;

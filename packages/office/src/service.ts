@@ -2378,7 +2378,7 @@ function capabilitiesView(): Record<string, unknown> {
         ? { commands: ['patchSourceRange', 'replaceSourceText'] }
         : {})
     })),
-    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. PDF supports reading and preview but not creation or editing. XLSX styling and sorting are not mounted.'
+    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. PDF supports reading and preview but not creation or editing. XLSX cell/range styling (font, fill, alignment, wrap, thin border, number format) is mounted via setCellStyle/setRangeStyle; sorting is not mounted yet.'
   };
 }
 

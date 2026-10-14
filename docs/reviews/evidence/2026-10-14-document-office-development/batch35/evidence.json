@@ -1,0 +1,43 @@
+{
+  "batch": 35,
+  "date": "2026-10-15",
+  "scope": "X-04 第一片：Excel 单元格/区域样式引擎挂载（setCellStyle/setRangeStyle 端到端）。引擎侧新增 XlsxStylePatch 十三字段补丁（bold/italic/underline/strike/fontSizePt/fontName/textColor/fillColor/align/vertical/wrapText/border/numberFormat——null 清除恢复默认、缺省保持现值，与读侧 styleViews 字段一一对应保证往返不发明不可读状态），styles.xml 组件级 find-or-append 去重（内置数字格式 ECMA-376 映射、自定义码 ≥164 且 numFmts 容器缺失时按 CT_Stylesheet 序列以第一子元素懒物化、字体按 CT_Font 子序重建、solid fill 与四边 thin 边框追加、cellXfs 按组件 id+对齐三元组去重且携带额外属性/子元素的 xf 不参与合并），不可建模组件（渐变/图案填充、部分边框、带 vertAlign/scheme 字体）以 keepId 原位保留；patchRangeStyle 行走重建——范围内已有单元格 s 属性字节手术（守卫同 patchRangeValues）、空隙按解析样式补 <c r s/>（解析回 0 不补）、范围外行列原字节保留、公式/共享串/内联串单元格可安全改样式。服务侧 transact 端到端且 capabilities 即时携带两命令（客户端 OfficeSheetTools/OfficeStructuredEditors 既有 range-format:/cell-format: 暂存链路随之点亮）；存储值与显示分离——B2 底值 1250 与 '¥#,##0.00' 格式并存、修订持久化重开一致。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "本批改动 packages/office 引擎与服务；npx tsc -b packages/office 全量重建后运行全部测试"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-xlsx-format.test.ts tests/office/office-xlsx-service.test.ts；全 tests/office/ 目录；集成四套（tests/api-office-http + collaboration-office-target + first-party-office-catalog + office-execution）",
+    "result": "office-xlsx-format 30（新 4：①合并/去重/空隙——A1 加粗+既有 solid fill+内置 '0.00'→numberFormatId 2、范围 B1:C2 边框+对齐（公式 <f>A2+1</f> 存活、C1 完整既有样式携补丁、B2/C2 空隙补格 <c r s/>）、重复应用与新鲜格 D1 复用既有 xf 计数不增；②null 清除——bold/fillColor 清除后 italic/字号/字色/数字格式/对齐保留，lightDown 图案填充经 keepId 以 fillId=2 原位保留且新 xf 引用之；③自定义格式——create() 模板无 numFmts 时 <numFmts> 以第一子元素懒物化（index 早于 <fonts>）、formatCode 去重重用、inspect 幂等；④守卫——12 组非法补丁逐一拒绝（字号 0/410、颜色 5 位与非 #RRGGBB、border thick、align middle、vertical baseline、空/128 字符格式码、32 字符字体名、bold 非布尔、未知字段）、无 styles.xml 拒绝（不发明样式表）、cell 带 cm 元数据拒绝、30×702 格批量超 20000 上限拒绝）；office-xlsx-service 3（新 1：capabilities xlsx commands 携带两命令 + transact setRangeValues+setRangeStyle+setCellStyle 三命令单修订（A1 表头粗体/填充/居中/细边框、B2 底值 1250 与 ¥ 格式并存）+ durable 修订重开 target B2 格式一致 + onHumanVersionCommitted 恰一次）；全 tests/office/ 目录 18 文件 256 passed（251+5）；集成四套 34 passed",
+    "newCases": [
+      "merges patches onto current styles, dedups entries and styles range gaps",
+      "clears properties with null and preserves an unmodeled fill by its id",
+      "registers custom number formats as the first styleSheet child and reuses them",
+      "rejects invalid patches, unsupported structures and oversized batches",
+      "styles cells and ranges through transact and keeps them in the durable revision"
+    ]
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- app/App.test shared/agent/useOfficeSession shared/agent/OfficeWpsExperience shared/agent/OfficeStylePickers shared/agent/OfficeDocumentHistory shared/agent/OfficeDocumentEditor.ppt app/pages/FilesPage shared/agent/OfficeStructuredEditors shared/agent/OfficeDocumentEditor.fonts shared/agent/officeFontSubstitution",
+    "result": "10 文件 178 passed（本批零客户端改动；OfficeStructuredEditors/useOfficeSession 既有样式暂存链路回归确认不被引擎改动牵连——面板点亮后的整项 UI 验收留批36）"
+  },
+  "static": "eslint（xlsx-format.ts + service.ts + 两测试文件 --max-warnings=0）通过；prettier 三文件 --write 后复查全部干净、复跑两文件 33 绿；npx tsc -b packages/office 干净",
+  "changedFiles": [
+    "packages/office/src/xlsx-format.ts（CellEdit 联合 +XlsxStylePatch 出口；parseCellEdits 白名单/逐字段校验/批量累计上限；样式机器——BUILTIN_NUMBER_FORMATS、StyleTable(root)、styleTableOf/reparse/refresh、canonicalFont/canonicalFillOf/thinBorderOf/desiredStyleOf、appendContainerChild/appendNumberFormat/resolveStyle/xfMatches、patchRangeStyle；apply 分派双件 replaceParts（工作表+xl/styles.xml）+ continue；capabilities +两命令）",
+    "packages/office/src/service.ts（工具注记更新：XLSX 单元格/区域样式已挂载（setCellStyle/setRangeStyle），排序仍未挂载）",
+    "tests/office/office-xlsx-format.test.ts（新 describe 'XLSX cell and range styling' 4 用例）",
+    "tests/office/office-xlsx-service.test.ts（新 1 用例：样式 transact 端到端 + durable 重开）"
+  ],
+  "defectsFoundAndFixed": [
+    "无产品缺陷：首跑 29/30，唯一红项是测试自身把合法字号 41 误当非法（Excel 上限 409），改 410 后 30/30 全绿，产品代码零返工",
+    "编译期修正（提交前静态轮捕获，未进入测试轮）：exactOptionalPropertyTypes 五处——可选容器/缺省字段不得显式赋 undefined（numFmtsContainer 条件展开、numFmtCode/fontName/nameValue 局部化、xfMatches 目标条件展开）；命令联合窄化——setCellStyle/setRangeStyle 需分别取 cell/range 构造边界而非单一三元",
+    "过程记录（未进入任何验证轮）：插入式编辑中途曾截断 resolveStyle 并吞掉 WORKBOOK_CHILD_ORDER 声明行，类型检查前已整体修复并 git 比对确认数组与 HEAD 逐项一致"
+  ],
+  "acceptance": {
+    "claim": "X-04 第一片交付：引擎/服务挂载 setCellStyle/setRangeStyle 端到端（合并语义/组件去重/keepId 不可建模保留/空隙补格/内置+自定义数字格式/校验与批量上限），capabilities 即时点亮客户端既有样式暂存链路；存储值与显示分离底值不变（1250 与 ¥#,##0.00 并存回读）",
+    "notClaimed": [
+      "X-04 整项仍未验收：客户端样式面板按 capabilities 点亮后的整项 UI 验收（批36）、AT-05/FLOW-AT-11/12 人工轮、0.25 显示 25% 的显示层验证与导出再导入样式不丢人工核对未做",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

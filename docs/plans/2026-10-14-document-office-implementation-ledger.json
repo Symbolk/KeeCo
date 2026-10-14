@@ -939,18 +939,20 @@
       "id": "X-04",
       "stage": "R1",
       "name": "单元格样式",
-      "status": "未验收",
+      "status": "单元格样式第一片代码与证据交付（批35 引擎/服务挂载 setCellStyle/setRangeStyle——XlsxStylePatch 十三字段与读侧 styleViews 一一对应、styles.xml 组件级 find-or-append 去重、自定义数字格式 numFmts 第一子元素懒物化、不可建模组件 keepId 保留、patchRangeStyle 空隙补格与 s 字节手术、校验与批量上限、capabilities 点亮客户端既有暂存链路、底值与格式并存回读）——客户端样式面板整项 UI 验收（批36）与 AT-05/FLOW-AT-11/12 人工轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeSheetTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "未挂载单元格/区域样式命令及完整UI",
+      "gap": "引擎/服务第一片已挂载（批35）；剩余：客户端样式面板按 capabilities 点亮后的整项 UI 验收、AT-05/FLOW-AT-11/12 人工轮、0.25 显示 25% 显示层与导出再导入样式不丢人工核对；整项未验收",
       "plannedChange": "数值/日期/百分比格式、字体、颜色、边框、对齐、换行；存储值与显示分离",
       "validation": "AT-05；FLOW-AT-11/12；0.25显示25%但底值不变；导出再导入样式不丢",
-      "notes": "",
-      "evidence": []
+      "notes": "2026-10-15 批35：office-xlsx-format 30（+4）/office-xlsx-service 3（+1）/全 office 目录 256/集成 34/客户端回归 178 全绿，产品零返工（首跑唯一红项为测试误判合法字号 41）；详见 docs/reviews/evidence/2026-10-14-document-office-development/batch35/evidence.json",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch35/evidence.json"
+      ]
     },
     {
       "id": "X-05",

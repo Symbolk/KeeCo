@@ -2270,6 +2270,94 @@ it('switches back to reading while keeping a staged draft visible and savable', 
   );
 });
 
+/** FLOW-AT-09: pastes carry only the plain-text flavor of the clipboard —
+ * rich markup and anything executable in it never reach the document. */
+function pasteClipboard(element: HTMLElement, plain: string, html: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      getData: (type: string) => (type === 'text/plain' ? plain : type === 'text/html' ? html : '')
+    }
+  });
+  fireEvent(element, event);
+}
+
+it('pastes only the plain-text flavor of a rich clipboard, never its markup or scripts', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const caret = document.createRange();
+  caret.selectNodeContents(editor);
+  caret.collapse(false);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(caret);
+  pasteClipboard(
+    editor,
+    '外来纯文本',
+    '<meta charset="utf-8"><b>外来纯文本</b><script>window.__pastePwned = 1</script>' +
+      '<img src=x onerror="window.__pastePwned = 2">'
+  );
+  expect(editor.textContent).toBe('正文外来纯文本');
+  expect(editor.querySelector('script, img, b')).toBeNull();
+  expect((window as unknown as { __pastePwned?: unknown }).__pastePwned).toBeUndefined();
+  // One paste stages exactly one command, so one undo reverts the whole paste.
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTextBody', blockId: 'p1', text: '正文外来纯文本' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('normalizes multi-line pastes to plain newlines and keeps the round-trip consistent', async () => {
+  const pasted = '正文第一行\n第二行\n第三行';
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [{ blockId: 'p1', type: 'paragraph', text: pasted, editable: true }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const caret = document.createRange();
+  caret.selectNodeContents(editor);
+  caret.collapse(false);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(caret);
+  // CRLF and lone CR both fold to \n; the HTML flavor is ignored entirely.
+  pasteClipboard(editor, '第一行\r\n第二行\r第三行', '<p>第一行</p><p>第二行</p><p>第三行</p>');
+  expect(editor.textContent).toBe(pasted);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTextBody', blockId: 'p1', text: pasted }]
+      }),
+      expect.any(String)
+    )
+  );
+  // The saved revision reopens with the same text — no silent rewrites.
+  await waitFor(() => expect(editor.textContent).toBe(pasted));
+});
+
 it('resets to reading mode when another Word document opens', async () => {
   const rendered = render(
     <OfficeDocumentEditor documentId="word" name="a.docx" onClose={() => {}} />

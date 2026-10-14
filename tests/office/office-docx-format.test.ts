@@ -219,6 +219,47 @@ describe('Word format computation', () => {
     );
   });
 
+  test('bulk replacement edits table cell text while keeping the grid intact', () => {
+    const engine = new DocxFormatEngine();
+    // FLOW-AT-09: the replacement reaches cell paragraphs but the table
+    // structure (tbl/tr/tc and the grid) survives untouched.
+    const result = engine.apply(documentFixture(), [
+      { type: 'replaceAllText', find: 'Cell', replacement: '单元格', expectedMatches: 1 }
+    ]);
+    const blocks = result.metadata['blocks'] as Array<Record<string, unknown>>;
+    expect(blocks.find((block) => block['type'] === 'table')).toMatchObject({
+      rows: 1,
+      columns: 1
+    });
+    expect(blocks.find((block) => block['type'] === 'cell')).toMatchObject({ text: '单元格' });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:tc>');
+    expect(xml).toContain('单元格');
+    expect(xml).not.toContain('>Cell<');
+  });
+
+  test('bulk replacement respects emoji grapheme boundaries', () => {
+    const engine = new DocxFormatEngine();
+    // A flag emoji is two regional-indicator scalars forming one grapheme.
+    const emoji = engine.apply(documentFixture(), [
+      { type: 'setTextBody', blockId: 'p10', text: '前🇨🇳后' }
+    ]).document;
+    const replaced = engine.apply(emoji, [
+      { type: 'replaceAllText', find: '🇨🇳', replacement: 'CN', expectedMatches: 1 }
+    ]);
+    const blocks = replaced.metadata['blocks'] as Array<Record<string, unknown>>;
+    expect(blocks[0]).toMatchObject({ blockId: 'p10', text: '前CN后' });
+    // Half of the flag is not an editable boundary — refused whole, never
+    // mangled into a broken surrogate.
+    expect(() =>
+      engine.apply(emoji, [
+        { type: 'replaceAllText', find: '🇨', replacement: 'X', expectedMatches: 1 }
+      ])
+    ).toThrow(/not safely editable/);
+  });
+
   test('inserts paragraphs at an anchor and before the final section', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();

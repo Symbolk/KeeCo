@@ -317,6 +317,14 @@
 
 边界：W-08 整项仍未验收——FLOW-AT-10 后半句『复制后再重开』未做；字体替代仅报告未提供替代选择；表格跨页整行原子未拆行；真实 Word/WPS 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
 
+## 第二十九批：FLOW-AT-09 收尾分片——粘贴纯文本化证据 + 表格/emoji 替换证据
+
+- 定位：纯证据批。OfficeWordText 的 plaintext-only contentEditable + onPaste 仅取 text/plain flavor + \r\n?→\n 归一（批12/13 既有）与 bulkReplace 的 Intl.Segmenter 图词边界 + editable 段落守卫（批21/23 既有）均已实现——FLOW-AT-09 明文点名的验收面此前缺测试，本批补齐，不改产品代码。
+- 引擎（tests/office/office-docx-format.test.ts +2）：表格内替换（replaceAllText Cell→单元格 1 命中——cell 段落在 paragraphsUnder 遍历内、tbl/tr/tc 网格字节不动、table 块 rows/columns 不变、cell 块文本更新）；emoji 图词边界（🇨🇳 两区域指示符一图词整词替换成功；find 单指示符 🇨 半词 → operationInvalid not safely editable，绝不产出断裂代理对）。
+- 组件（OfficeStructuredEditors.test.tsx +2，pasteClipboard 助手模拟剪贴板双 flavor）：富剪贴板仅纯文本落盘（text/html 携带 <b>/<script>window.__pastePwned=1</script>/<img onerror>——编辑器只收 text/plain 外来纯文本，DOM 无 script/img/b 节点、window 副作用标记 undefined 脚本不执行、点保存恰一条 setTextBody 命令=成组撤销单命令）；多行归一（粘贴 第一行\r\n第二行\r第三行 → 编辑器与暂存均 第一行\n第二行\n第三行，CRLF 与孤立 CR 都归一；保存 transact 文本一致，回包后编辑器仍显同文本——保存回读一致）。
+- 验证：引擎 office-docx-format 76（74+2）；全 tests/office/ 目录 18 文件 247（245+2）；集成四套 34；组件 78（76+2）+ 回归 93；client tsc 通过；eslint 两改动文件零发现；prettier 首查对新组件测试一处重排——--write 后组件 78 复跑绿。四例全部首跑绿，无产品缺陷（唯一修正是 prettier 重排）。
+- 边界：FLOW-AT-09 整项仍未验收——连续中文 IME 输入、跨应用真实剪贴板、live 浏览器轮未做（沿 batch13 裁决等待）；链接保留替换侧证据沿批19/21 既有、本批未重验。W-07/W-05 整项与 106 核心项继续未整项验收。证据见 batch29/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

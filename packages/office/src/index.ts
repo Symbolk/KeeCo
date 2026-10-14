@@ -19,6 +19,7 @@ export {
   idempotencyConflict,
   reviewScope,
   operationUnsupported,
+  sanitizeDiagnosticMessage,
   type OfficeErrorCode
 } from './errors.js';
 export {

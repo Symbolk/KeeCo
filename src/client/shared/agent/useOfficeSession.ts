@@ -18,6 +18,7 @@ import {
 import { EditorDraftScope, useEditorDraft } from './editorDraftStorage';
 import { OfficeSessionContext } from './officeSessionContext';
 import { pptTextCommands } from './officeTextEdit';
+import { describeExportFailure, type ExportFailureView } from './officeExportFailure';
 import type { OfficeRequestPreparer } from './officeRequestPreparation';
 
 export interface OfficeSource {
@@ -151,6 +152,16 @@ export function useOfficeSessionController(
     at: number;
     name: string;
     pdf?: OfficeExportPdfResult;
+  } | null>(null);
+  // Last export failure with its diagnosable view (E-05). Export is
+  // read-only, so the source document is never affected; the notice carries
+  // what died and whether the same request can ever succeed.
+  const [exportFailure, setExportFailure] = useState<{
+    at: number;
+    targetFormat?: string;
+    attachmentId?: string;
+    name?: string;
+    view: ExportFailureView;
   } | null>(null);
   const [capabilities, setCapabilities] = useState<OfficeCapabilities>();
   const current = useRef(document);
@@ -776,7 +787,22 @@ export function useOfficeSessionController(
           name: result.name || source.name,
           pdf: result.pdf
         });
-        await downloadOfficeAttachment(result.attachmentId, result.name || source.name);
+        setExportFailure(null);
+        try {
+          await downloadOfficeAttachment(result.attachmentId, result.name || source.name);
+        } catch {
+          // The export itself succeeded — the attachment is published; only
+          // the browser transfer failed. Offer an honest download retry, not
+          // a re-export (E-05: no temp outcome masquerades as either).
+          setExportFailure({
+            at: Date.now(),
+            attachmentId: result.attachmentId,
+            name: result.name || source.name,
+            view: { message: '导出已生成，但下载未完成，可重试下载。', retryable: true }
+          });
+          setError('导出已生成，但下载未完成。');
+          return false;
+        }
       } else {
         acknowledged.current = result;
         persistDraft();
@@ -830,6 +856,25 @@ export function useOfficeSessionController(
       return true;
     } catch (reason) {
       if (!mounted.current) return false;
+      if (request.operation === 'export') {
+        // E-05: export failures get their own honest surface. Export is
+        // read-only — there is no draft to preserve and no uncertain commit
+        // to reconcile, so the generic save-error copy (未保存草稿已保留)
+        // would misstate what happened. The source document stays editable.
+        pending.current = undefined;
+        setConflict(false);
+        setUncertain(false);
+        const view = describeExportFailure(reason);
+        setExportFailure({
+          at: Date.now(),
+          ...(request.input['targetFormat'] === 'pdf' ? { targetFormat: 'pdf' } : {}),
+          view
+        });
+        setError(
+          view.retryable ? `导出失败：${view.message}原文档未受影响。` : `导出失败：${view.message}`
+        );
+        return false;
+      }
       if (acknowledged.current) {
         // The plugin already committed the edit. Keep the visible draft but
         // freeze its baseline; recovering this state performs reads only.
@@ -1325,6 +1370,25 @@ export function useOfficeSessionController(
     busy,
     exportNotice,
     clearExportNotice: () => setExportNotice(null),
+    exportFailure,
+    clearExportFailure: () => setExportFailure(null),
+    retryExport: async () => {
+      const failure = exportFailure;
+      if (!failure || !current.current) return false;
+      // A published attachment only needs the transfer retried; an export
+      // that never completed re-runs the same export request.
+      if (failure.attachmentId) {
+        try {
+          await downloadOfficeAttachment(failure.attachmentId, failure.name || source.name);
+          setExportFailure(null);
+          return true;
+        } catch {
+          setError('导出已生成，但下载未完成，可重试下载。');
+          return false;
+        }
+      }
+      return run('export', failure.targetFormat === 'pdf' ? { targetFormat: 'pdf' } : {});
+    },
     error: recoveryError || error,
     recovered,
     recoverySourceWindow: recoverySourceWindow.current,

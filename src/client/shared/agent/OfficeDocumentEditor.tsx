@@ -1394,6 +1394,35 @@ export function OfficeDocumentEditor({
           ，版式可能简化。
         </p>
       ) : null}
+      {document && session.exportFailure ? (
+        <Alert
+          type="error"
+          title={`导出失败：${session.exportFailure.view.message}${
+            session.exportFailure.view.retryable ? '原文档未受影响。' : ''
+          }`}
+          action={
+            session.exportFailure.view.retryable ? (
+              <>
+                <Button
+                  size="small"
+                  aria-label="重试导出"
+                  loading={busy === 'export'}
+                  onClick={() => void session.retryExport()}
+                >
+                  重试
+                </Button>
+                <Button size="small" onClick={session.clearExportFailure}>
+                  知道了
+                </Button>
+              </>
+            ) : (
+              <Button size="small" onClick={session.clearExportFailure}>
+                知道了
+              </Button>
+            )
+          }
+        />
+      ) : null}
       {document && exportPdfNotice?.substitutedFonts.length ? (
         <section className="office-font-substitution" aria-label="导出字体替代">
           <div className="office-font-substitution-head">

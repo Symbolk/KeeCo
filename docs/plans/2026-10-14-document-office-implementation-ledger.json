@@ -1922,18 +1922,25 @@
       "id": "E-05",
       "stage": "R1",
       "name": "导出失败与取消",
-      "status": "未验收",
+      "status": "未验收（批44 全链诊断/消毒/取消诚实门/客户端重试已过；无独立异步任务队列，AT-01/02/10 人工轮未做）",
       "existingCode": [
         "packages/office/src/service.ts",
-        "packages/office/src/formats.ts",
-        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+        "packages/office/src/errors.ts",
+        "packages/office/src/index.ts",
+        "apps/api/src/plugin-tools.ts",
+        "src/client/shared/agent/officeExportFailure.ts",
+        "src/client/shared/agent/useOfficeSession.ts",
+        "src/client/shared/agent/OfficeDocumentEditor.tsx",
+        "tests/office/office-export-failure.test.ts",
+        "tests/api-office-http.test.ts",
+        "src/client/shared/agent/officeExportFailure.test.ts"
       ],
-      "audit": "调用链初查；逐项完整验收未完成",
+      "audit": "调用链初查；批44 失败/取消路径代码与测试落地",
       "gap": "缺独立导出任务取消/失败/未知及重试状态",
       "plannedChange": "网络/磁盘满/字体缺失/转换不支持可诊断；临时产物不冒充完成",
       "validation": "AT-01/02/10；故障后可重试；不泄露原始凭据路径；源文件可继续编辑",
-      "notes": "",
-      "evidence": []
+      "notes": "批44（2026-10-15）：exportFailure 分类器（stage layout/publish、diagnosis disk_full/network/cancelled/internal/unsupported、duck-type 跨 src/dist）+ mapKernelCode 全分支 sanitizeDiagnosticMessage（PATH_LIKE 含 Windows 反斜杠）+ 取消诚实门（compute 后 assertActive 再 publish）+ plugin-tools 5xx 附加消毒 message 而 4xx 精确 {code} 保持 + 客户端 describeExportFailure/exportFailure 状态/retryExport/编辑器 Alert。测试：office-export-failure 5、api-office-http 17（新增 503 消毒 message 案例）、tests/office/ 287、集成三套 18、officeExportFailure 3、OfficeStructuredEditors 85、OfficePdfEditor 9/11（2 红 stash 基线核对为共享 WIP 既有）。未做：独立异步任务队列与任务级取消令牌、AT-01/02/10 浏览器人工轮、真实下载失败重试人工核对",
+      "evidence": ["docs/reviews/evidence/2026-10-14-document-office-development/batch44/evidence.json"]
     },
     {
       "id": "E-06",

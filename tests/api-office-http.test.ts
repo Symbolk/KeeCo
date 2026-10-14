@@ -8,9 +8,10 @@ import {
   type DocumentAttachment,
   type DocumentAttachments
 } from '@keeco/document';
-import { ComputeHost, OfficeService, createOfficePlugin } from '@keeco/office';
+import { ComputeHost, OfficeService, createOfficePlugin, type ComputeJob } from '@keeco/office';
 import { Context } from '@keeco/cordis';
 import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
+import { KernelComputeError } from '../packages/office/src/errors.js';
 import {
   registerAgentAttachmentRoutes,
   type AgentAttachmentRouteOptions
@@ -67,7 +68,8 @@ async function officeApp(
     revision: Parameters<typeof createOfficePluginToolInvoker>[1];
     failure: () => void;
   },
-  extractAttachmentText?: NonNullable<AgentAttachmentRouteOptions['extractAttachmentText']>
+  extractAttachmentText?: NonNullable<AgentAttachmentRouteOptions['extractAttachmentText']>,
+  computeOverride?: (job: ComputeJob, signal?: AbortSignal) => ReturnType<ComputeHost['run']>
 ): Promise<FastifyInstance> {
   const computeHost = new ComputeHost();
   const service =
@@ -76,7 +78,7 @@ async function officeApp(
       : new OfficeService({
           store: new InMemoryDocumentStore(),
           attachments: officeAttachmentsFromDocumentHost(attachments),
-          compute: (job, signal) => computeHost.run(job, signal),
+          compute: computeOverride ?? ((job, signal) => computeHost.run(job, signal)),
           installationAuthorizer: firstPartyOfficeAuthorizer({
             installations: [OFFICE_HTTP_INSTALLATION]
           })
@@ -402,6 +404,58 @@ describe('office HTTP plugin-tool invoker', () => {
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ code: 'invalid_request' });
+  });
+
+  it('carries a sanitized cause on a 5xx export failure and heals on retry (E-05)', async () => {
+    const host = new ComputeHost();
+    cleanup.push(async () => {
+      await host.dispose();
+    });
+    let failing = true;
+    const compute = (job: ComputeJob, signal?: AbortSignal): ReturnType<ComputeHost['run']> => {
+      if (failing && job.operation === 'export-pdf') {
+        throw new KernelComputeError(
+          'ENOSPC',
+          "ENOSPC: no space left on device, write '/var/folders/9x/T/office-export-pdf' EIO 28"
+        );
+      }
+      return host.run(job, signal);
+    };
+    const app = await officeApp(memoryDocumentAttachments(), undefined, undefined, compute);
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-e05-http' },
+      payload: { input: { title: 'E-05 HTTP', format: 'docx', theme: 'report' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const documentId = (created.json() as { documentId: string }).documentId;
+
+    const failed = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-e05-http-fail' },
+      payload: { input: { documentId, targetVersion: 1, targetFormat: 'pdf' } }
+    });
+    expect(failed.statusCode).toBe(503);
+    // 5xx carries the sanitized class-level cause additively; no machine path.
+    expect(failed.json()).toEqual({
+      code: 'compute_unavailable',
+      message: 'office: export failed: no space left on the target storage'
+    });
+    expect(JSON.stringify(failed.json())).not.toMatch(/\/var\/folders/);
+
+    failing = false;
+    const healed = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-e05-http-heal' },
+      payload: { input: { documentId, targetVersion: 1, targetFormat: 'pdf' } }
+    });
+    expect(healed.statusCode).toBe(200);
+    expect((healed.json() as { attachmentId: string }).attachmentId).toMatch(
+      /^office-export-[0-9a-f]{40}$/
+    );
   });
 
   it('publishes render preview bytes and serves them on the agent-attachments download', async () => {

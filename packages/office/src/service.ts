@@ -31,7 +31,8 @@ import {
   reviewScope,
   OfficeArgumentError,
   OfficeServiceError,
-  mapDomainError
+  mapDomainError,
+  sanitizeDiagnosticMessage
 } from './errors.js';
 import type { ReviewScope } from './review-scope.js';
 import { scopedOfficeMetadata } from './scoped-view.js';
@@ -404,6 +405,93 @@ const MAX_REVIEW_SCOPES = 16;
 
 const RESPONSE_PREFIX = 'sha256:';
 
+/** E-05: an export failure is diagnosable, sanitized, and never masquerades
+ *  as success. `stage` names where it died; the diagnosis names the cause
+ *  class (disk full, network, cancelled, unsupported, internal) without the
+ *  machine's directory layout. Retrying is always safe — export is read-only
+ *  — so `retryable` only marks cases where retrying CANNOT help. */
+export type ExportFailureStage = 'layout' | 'publish';
+
+/** Runs the transaction's abort check and reports whether cancellation fired. */
+function assertActiveCancelled(assertActive: () => void): boolean {
+  try {
+    assertActive();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function exportFailure(
+  error: unknown,
+  stage: ExportFailureStage,
+  aborted: boolean
+): OfficeServiceError {
+  if (aborted) {
+    return new OfficeServiceError(
+      'compute_unavailable',
+      'office: export cancelled before completion; nothing was published',
+      { operation: 'export', stage, diagnosis: 'cancelled', retryable: true }
+    );
+  }
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'OfficeServiceError' &&
+    typeof (error as { code?: unknown }).code === 'string'
+  ) {
+    // Duck-typed (src/dist instances mix in tests): a service-classified
+    // failure keeps its wire code and gains the export diagnosis.
+    const code = (error as { code: OfficeServiceError['code'] }).code;
+    const retryable = !['unsupported_feature', 'invalid_request', 'document_invalid'].includes(
+      code
+    );
+    const prior = (error as { details?: unknown }).details;
+    return new OfficeServiceError(code, sanitizeDiagnosticMessage((error as Error).message), {
+      ...(prior && typeof prior === 'object' ? prior : {}),
+      operation: 'export',
+      stage,
+      diagnosis: retryable ? 'internal' : 'unsupported',
+      retryable
+    });
+  }
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const kernelCode =
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'KernelComputeError' &&
+    typeof (error as { kernelCode?: unknown }).kernelCode === 'string'
+      ? (error as { kernelCode: string }).kernelCode
+      : typeof (error as { code?: unknown })?.['code'] === 'string'
+        ? String((error as { code: string })['code'])
+        : '';
+  const lower = `${kernelCode} ${rawMessage}`.toLowerCase();
+  const diskFull = /\b(enospc|edquot|no space left)\b/.test(lower);
+  const network =
+    /\b(econnrefused|econnreset|etimedout|eai_again|epipe|fetch failed|network)\b/.test(lower);
+  const diagnosis = diskFull ? 'disk_full' : network ? 'network' : 'internal';
+  const message = diskFull
+    ? 'office: export failed: no space left on the target storage'
+    : network
+      ? 'office: export failed: the attachment store is unreachable'
+      : `office: export failed during ${stage === 'layout' ? 'layout' : 'publish'}`;
+  const details: Record<string, unknown> = {
+    operation: 'export',
+    stage,
+    diagnosis,
+    retryable: true
+  };
+  if (kernelCode !== '') details['kernelCode'] = kernelCode;
+  // The sanitized raw message rides along for the agent path; it never
+  // contains a path (scrubbed above and again here for defense in depth).
+  if (rawMessage !== '') details['cause'] = sanitizeDiagnosticMessage(rawMessage).slice(0, 500);
+  return new OfficeServiceError(
+    stage === 'publish' && !diskFull ? 'unavailable' : 'compute_unavailable',
+    message,
+    details
+  );
+}
+
 /** Transaction boundary handed to runOperation (Document authority). */
 interface OfficeTransaction {
   operation(id: string): Promise<import('@keeco/document').DocumentOperation>;
@@ -722,7 +810,8 @@ export class OfficeService {
             invocation,
             key,
             documentId,
-            guardedCompute
+            guardedCompute,
+            assertActive
           );
           // Throws inside the store transaction, rolling back staged revisions,
           // proposals and receipts if cancellation arrived during an async write.
@@ -855,7 +944,8 @@ export class OfficeService {
     compute: (job: Parameters<OfficeServiceOptions['compute']>[0]) => Promise<{
       document: Uint8Array;
       metadata: unknown;
-    }>
+    }>,
+    assertActive: () => void
   ): Promise<unknown> {
     const args = parsed.args;
     const creating = operation === 'create' || operation === 'open';
@@ -1336,10 +1426,15 @@ export class OfficeService {
       if (targetFormat === 'pdf') {
         // Honest layout export (FLOW-AT-10): the source docx is untouched and
         // degradation (substituted fonts, skipped media) rides the receipt.
-        const exported = await computeForFormat({
-          operation: 'export-pdf',
-          content: document.content
-        });
+        let exported: Awaited<ReturnType<typeof computeForFormat>>;
+        try {
+          exported = await computeForFormat({
+            operation: 'export-pdf',
+            content: document.content
+          });
+        } catch (error) {
+          throw exportFailure(error, 'layout', assertActiveCancelled(assertActive));
+        }
         if (exported.document.length === 0 || exported.document.length > MAX_DOCUMENT_BYTES)
           throw invalidRequest();
         const baseName =
@@ -1349,12 +1444,24 @@ export class OfficeService {
               ? stateOrNull(document)!.title
               : FORMATS[format].title;
         const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}\u0000pdf`)).slice(0, 40)}`;
-        const attachment = await this.options.attachments.publish(
-          context.actor,
-          publicationId,
-          `${baseName}.pdf`,
-          exported.document
-        );
+        // Cancel honesty (E-05): an invocation that aborted during layout must
+        // never publish — a temp artifact is not a completed export.
+        try {
+          assertActive();
+        } catch (error) {
+          throw exportFailure(error, 'publish', true);
+        }
+        let attachment: { id: string; name: string };
+        try {
+          attachment = await this.options.attachments.publish(
+            context.actor,
+            publicationId,
+            `${baseName}.pdf`,
+            exported.document
+          );
+        } catch (error) {
+          throw exportFailure(error, 'publish', assertActiveCancelled(assertActive));
+        }
         const exportMeta = isPlainObject(exported.metadata) ? exported.metadata : {};
         const pdf = isPlainObject(exportMeta['pdf'])
           ? (exportMeta['pdf'] as Record<string, unknown>)
@@ -1368,10 +1475,15 @@ export class OfficeService {
           pdf
         });
       }
-      const exported = await computeForFormat({
-        operation: 'export',
-        content: document.content
-      });
+      let exported: Awaited<ReturnType<typeof computeForFormat>>;
+      try {
+        exported = await computeForFormat({
+          operation: 'export',
+          content: document.content
+        });
+      } catch (error) {
+        throw exportFailure(error, 'layout', assertActiveCancelled(assertActive));
+      }
       if (exported.document.length > MAX_DOCUMENT_BYTES) throw invalidRequest();
       const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}`)).slice(0, 40)}`;
       const generation = format === 'pptx' ? stateOrNull(document) : null;
@@ -1381,14 +1493,25 @@ export class OfficeService {
           : generation && generation.title !== ''
             ? `${generation.title}${FORMATS[format].extension}`
             : `${FORMATS[format].title}${FORMATS[format].extension}`;
-      // Failure here propagates: the store transaction rolls the receipt back,
-      // so a retry re-exports instead of trusting a fake success.
-      const attachment = await this.options.attachments.publish(
-        context.actor,
-        publicationId,
-        name,
-        exported.document
-      );
+      // Cancel honesty (E-05): an aborted invocation never publishes; and
+      // failure here propagates — the store transaction rolls the receipt
+      // back, so a retry re-exports instead of trusting a fake success.
+      try {
+        assertActive();
+      } catch (error) {
+        throw exportFailure(error, 'publish', true);
+      }
+      let attachment: { id: string; name: string };
+      try {
+        attachment = await this.options.attachments.publish(
+          context.actor,
+          publicationId,
+          name,
+          exported.document
+        );
+      } catch (error) {
+        throw exportFailure(error, 'publish', assertActiveCancelled(assertActive));
+      }
       return response(document, format, null, {
         attachmentId: attachment.id,
         name: attachment.name,

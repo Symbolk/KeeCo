@@ -1,0 +1,44 @@
+{
+  "batch": 44,
+  "date": "2026-10-15",
+  "scope": "E-05 导出失败与取消——服务端失败分类/路径消毒/取消诚实门 + HTTP 5xx 消毒 message 附加 + 客户端失败诊断/重试状态/编辑器提示全链",
+  "environment": "worktree .worktree/doc-office-dev @ doc-office-dev；Node 24.18.0；office dist 重建（tsc -p packages/office）",
+  "changes": {
+    "server": [
+      "packages/office/src/errors.ts：mapKernelCode 全分支经 sanitizeDiagnosticMessage；PATH_LIKE 扩展 Windows 反斜杠（[/\\\\][\\\\w.+@~-]{2,}，含盘符/~/ 前缀）；sanitizeDiagnosticMessage 导出",
+      "packages/office/src/service.ts：exportFailure 分类器（duck-type OfficeServiceError/KernelComputeError 跨 src/dist 实例；stage layout/publish；diagnosis disk_full/network/cancelled/internal/unsupported；retryable=同请求永不可活才 false；cause ≤500 字符二次消毒）；runOperation 增 assertActive 参数；两处导出分支：compute try/catch→layout 分类、compute 后 assertActive 取消诚实门（aborted 一律 compute_unavailable 'cancelled; nothing was published'）、publish try/catch→publish 分类",
+      "packages/office/src/index.ts：导出 sanitizeDiagnosticMessage",
+      "apps/api/src/plugin-tools.ts：writePluginToolFailure 5xx 附加 message（cause.message 消毒后），4xx 保持精确 {code}"
+    ],
+    "client": [
+      "src/client/shared/agent/officeExportFailure.ts：describeExportFailure——wire code 优先（unsupported_feature/document_invalid/invalid_request 不重试），no space left/unreachable/网络词/取消/断网分类中文文案，fallback 可重试",
+      "src/client/shared/agent/useOfficeSession.ts：exportFailure 状态（at/targetFormat/attachmentId/name/view）、导出成功清零、下载失败降级为'已生成但下载未完成'可重试下载、execute catch 导出分支专用文案（retryable 时附'原文档未受影响'）、retryExport（attachmentId→仅重下载，否则重导出）、clearExportFailure",
+      "src/client/shared/agent/OfficeDocumentEditor.tsx：导出失败 Alert（重试 aria-label=重试导出 / 知道了，retryable 门控，busy=export loading）"
+    ]
+  },
+  "verification": {
+    "officeExportFailureSuite": "tests/office/office-export-failure.test.ts 5/5：ENOSPC 布局失败 compute_unavailable+固定文案+details{stage:layout,diagnosis:disk_full,retryable:true,kernelCode:ENOSPC}+message/details JSON 无 /var/folders、零发布、重试成功同版本同 digest 单产物；publish 网络失败 unavailable+the attachment store is unreachable+details 无 /var/run、零发布、失败后 transact version+1 源可继续编辑、两次导出同 attachmentId published=[id]（stub 按 DocumentHostAttachments 生产语义建模：同 id 重放返回既有不重复发布）；取消（onJob 同步 abort→ComputeHost 预中止拒绝）stage=layout diagnosis=cancelled 零发布；text→pdf 保持 unsupported_feature；sanitize 单元（POSIX 引号保留 '[path]'、C:\\ 反斜杠 '[path] is full'、~/、含数字/比较符正文与 a1 资产号不动）",
+    "httpSuite": "tests/api-office-http.test.ts 17/17：新增'carries a sanitized cause on a 5xx export failure and heals on retry'——export-pdf 注入 ENOSPC（含 /var/folders 路径）→503 body 精确 {code:'compute_unavailable',message:'office: export failed: no space left on the target storage'} 且 JSON 无路径；failing=false 后新 key 重试 200 attachmentId /^office-export-[0-9a-f]{40}$/；既有'refuses a mutation without an idempotency key' 400 toEqual({code:'invalid_request'}) 精确 4xx 形状保持",
+    "officeDir": "tests/office/ 全目录 21 文件 287/287（282+5 新增；office-service 46 含其中）",
+    "integrationThree": "collaboration-office-target + first-party-office-catalog + office-execution 18/18（与 api-office-http 17 合计集成四套 35）",
+    "finalRegression": "post-prettier 终态复跑 tests/office/ + 集成三套 = 24 文件 305/305",
+    "client": "officeExportFailure.test.ts 3/3 新增（终态 wire code 三项不重试、5xx 三诊断类、断网与 fallback 可重试）；OfficeStructuredEditors 85/85；OfficePdfEditor 9/11——2 红（cites a read-only PDF page / frames a PDF source region）经 git stash 暂存本批 useOfficeSession.ts+OfficeDocumentEditor.tsx 后 HEAD 基线同名同数 2 红，非本批引入（与批43记录一致）",
+    "static": "eslint 10 个触及文件 0 error（修 PATH_LIKE 字符类尾部连字符 no-useless-escape、删未用 NO_RETRY_CODES）；prettier --check 全过（5 文件 --write 后复检 All matched files use Prettier code style!）；tsc -p packages/office 0 错、tsc --noEmit src/client 0 错、tsc --noEmit apps/api 0 错"
+  },
+  "defectsFoundAndFixed": [
+    "测试初版全数 invalid_request：export 属 mutation，service.invokeWithContext 空幂等键即 invalidRequest（service.ts mutation&&key==='' 分支）——逐调用改专用键",
+    "测试 stub publish 未建模生产幂等语义：DocumentHostAttachments.publish 以 (owner,id) 幂等键经 artifact 服务重放（同 id 返回既有记录）——stub 补同 id 返回既有，published 只记首次发布",
+    "PATH_LIKE 初版仅正斜杠：Windows 盘符反斜杠路径不折叠——扩 [/\\\\] 交替",
+    "eslint no-useless-escape [\\\\w.+@~-] 与未用 NO_RETRY_CODES 两处修复"
+  ],
+  "acceptance": {
+    "claimed": "E-05 服务端+HTTP+客户端失败诊断/消毒/取消诚实/重试状态代码与隔离测试全部通过并有证据",
+    "notClaimed": [
+      "无独立异步导出任务队列与任务级取消令牌（取消=调用方 signal+75s 服务窗内拒绝；无跨请求任务状态机 unknown/retry 状态行）",
+      "AT-01/02/10 浏览器人工轮未做；真实浏览器下载失败→重试下载人工核对未做",
+      "E-05 整项未验收（人工轮与任务队列语义缺）",
+      "OfficePdfEditor 2 红为共享 WIP 既有项留待其归属批次",
+      "106 项核心 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

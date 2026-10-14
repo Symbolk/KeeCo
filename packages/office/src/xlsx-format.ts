@@ -52,6 +52,17 @@ interface ParsedSheet {
   mergedCells: string[];
   frozenRows: number;
   frozenColumns: number;
+  hiddenRows: number[];
+  filter: ActiveFilter | null;
+}
+
+/** A value filter read back from an autoFilter element: the absolute key
+ * column plus the raw criterion values. Only the first criteria column is
+ * reported — this mount never writes more than one. */
+interface ActiveFilter {
+  range: string;
+  column: number;
+  values: string[];
 }
 
 export interface XlsxInspectTarget {
@@ -86,6 +97,13 @@ type CellEdit =
       sortColumn: number;
       descending?: boolean;
       header?: boolean;
+    }
+  | {
+      type: 'filterRange';
+      sheetId: string;
+      range: string;
+      column?: number;
+      values: string[] | null;
     }
   | {
       type: 'setRangeValues';
@@ -138,6 +156,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setAutoFilter',
         'setRangeValues',
         'sortRange',
+        'filterRange',
         'setCellStyle',
         'setRangeStyle',
         'freezePanes',
@@ -252,6 +271,37 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['header'] !== undefined && typeof command['header'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet sort target is invalid.');
+      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
+      if (rangeCells > 20_000)
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet batch range exceeds the cell limit.'
+        );
+      return command as CellEdit;
+    }
+    if (command['type'] === 'filterRange') {
+      const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
+      const values = command['values'];
+      const validValues =
+        Array.isArray(values) &&
+        values.length >= 1 &&
+        values.length <= 1_000 &&
+        values.every(
+          (item) => typeof item === 'string' && [...item].length <= 32_767 && validCellText(item)
+        ) &&
+        new Set(values).size === values.length;
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'range', 'column', 'values'].includes(key)
+        ) ||
+        !bounds ||
+        (values === null && command['column'] !== undefined) ||
+        (values !== null &&
+          (boundedInteger(command['column'], 1, bounds.right - bounds.left + 1) === null ||
+            !validValues ||
+            bounds.bottom <= bounds.top))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet filter target is invalid.');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       if (rangeCells > 20_000)
         throw new OfficeError(
@@ -711,11 +761,14 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   let formula = false;
   let sortConstraint = false;
   let implicitRow = 0;
+  const hiddenRows: number[] = [];
   for (const row of data ? directChildren(data, SHEET, 'row') : []) {
     const rowNumber = attr(row, 'r') === undefined ? implicitRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(rowNumber) || rowNumber <= implicitRow || rowNumber > 1_048_576)
       throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
     implicitRow = rowNumber;
+    const hidden = attr(row, 'hidden');
+    if (hidden === '1' || hidden === 'true') hiddenRows.push(rowNumber);
     rowCount = Math.max(rowCount, rowNumber);
     let implicitColumn = 0;
     let rowColumns = 0;
@@ -789,6 +842,23 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   );
   const pane = view ? child(view, 'pane') : undefined;
   const frozen = pane && attr(pane, 'state') === 'frozen';
+  let filter: ActiveFilter | null = null;
+  const filterElement = child(root, 'autoFilter');
+  if (filterElement) {
+    const ref = attr(filterElement, 'ref') ?? '';
+    const refBounds = rangeBounds(ref);
+    const columnElement = directChildren(filterElement, SHEET, 'filterColumn').find(
+      (element) => child(element, 'filters') !== undefined
+    );
+    if (refBounds && columnElement) {
+      const columnId = Number(attr(columnElement, 'colId'));
+      const values = directChildren(child(columnElement, 'filters')!, SHEET, 'filter').map(
+        (element) => attr(element, 'val') ?? ''
+      );
+      if (Number.isInteger(columnId) && columnId >= 0)
+        filter = { range: ref, column: refBounds.left + columnId, values };
+    }
+  }
   return {
     cells,
     rowCount,
@@ -799,7 +869,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     sortConstraint,
     mergedCells,
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
-    frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0
+    frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
+    hiddenRows,
+    filter
   };
 }
 
@@ -1483,6 +1555,11 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
   const existing = filters[0];
   if (!enabled) {
     if (!existing) return source;
+    if (existing.children.length > 0)
+      throw new OfficeError(
+        'operationUnsupported',
+        'Clear the active filter before removing the auto filter.'
+      );
     return applyBytePatches(source, [
       { start: existing.start, end: existing.end, bytes: new Uint8Array() }
     ]);
@@ -1499,6 +1576,112 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
     ]);
   return insertWorksheetChild(source, root, 'autoFilter', markup);
+}
+
+interface SheetFilterPatch {
+  sheet: Uint8Array;
+  created: boolean;
+}
+
+// A value filter never rewrites a single cell byte: the criteria live in the
+// autoFilter element and non-matching rows only gain (or lose) the hidden flag
+// on their <row> shell, so hiding stays separate from the write range and
+// clearing the filter restores every row. The first row of the range is the
+// header — like a spreadsheet autofilter it never hides.
+function filterCriteriaMarkup(
+  prefix: string,
+  ref: string,
+  column: number,
+  values: string[]
+): string {
+  const tag = (local: string): string => (prefix ? `${prefix}:${local}` : local);
+  return (
+    `<${tag('autoFilter')} ref="${xmlAttribute(ref)}">` +
+    `<${tag('filterColumn')} colId="${column - 1}">` +
+    `<${tag('filters')}>` +
+    values.map((value) => `<${tag('filter')} val="${xmlAttribute(value)}"/>`).join('') +
+    `</${tag('filters')}></${tag('filterColumn')}></${tag('autoFilter')}>`
+  );
+}
+
+function patchRowHidden(
+  source: Uint8Array,
+  bounds: RangeBounds,
+  hidden: (row: number) => boolean
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  let implicitRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? implicitRow + 1 : Number(attr(row, 'r'));
+    implicitRow = number;
+    if (number <= bounds.top || number > bounds.bottom) continue;
+    const wasHidden = ['1', 'true'].includes(attr(row, 'hidden') ?? '');
+    if (wasHidden === hidden(number)) continue;
+    // Rebuild the open tag from parsed attributes so an implicit r becomes
+    // explicit; hidden is dropped and re-added at the end of the tag.
+    const open = openMarkup(row, { r: String(number) }).replace(/ hidden="[^"]*"/, '');
+    const markup = hidden(number)
+      ? open.endsWith('/>')
+        ? `${open.slice(0, -2)} hidden="1"/>`
+        : `${open.slice(0, -1)} hidden="1">`
+      : open;
+    patches.push({ start: row.start, end: row.openEnd, bytes: encode(markup) });
+  }
+  if (patches.length === 0) return source;
+  return applyBytePatches(source, patches);
+}
+
+function patchFilterRange(
+  source: Uint8Array,
+  bounds: RangeBounds,
+  column: number,
+  values: string[] | null,
+  keyByRow: Map<number, SheetCell>
+): SheetFilterPatch {
+  const root = parseXml(source);
+  const filters = directChildren(root, SHEET, 'autoFilter');
+  if (filters.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple auto filters.');
+  const existing = filters[0];
+  const ref = `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`;
+  if (existing && attr(existing, 'ref') !== ref)
+    throw new OfficeError(
+      'operationInvalid',
+      'Filter range does not match the existing auto filter range.'
+    );
+  if (values === null) {
+    if (!existing) return { sheet: source, created: false };
+    let sheet = source;
+    if (existing.children.length > 0)
+      sheet = applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: new TextEncoder().encode(childMarkup(existing.prefix, 'autoFilter', { ref }))
+        }
+      ]);
+    // Clearing restores every row of the range to visible.
+    return { sheet: patchRowHidden(sheet, bounds, () => false), created: false };
+  }
+  const allowed = new Set(values);
+  const prefix = existing?.prefix ?? root.prefix;
+  const markup = filterCriteriaMarkup(prefix, ref, column, values);
+  const sheet = existing
+    ? applyBytePatches(source, [
+        { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
+      ])
+    : insertWorksheetChild(source, root, 'autoFilter', markup);
+  return {
+    sheet: patchRowHidden(sheet, bounds, (row) => {
+      const key = keyByRow.get(row);
+      return !key || !allowed.has(key.value);
+    }),
+    created: !existing
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -3211,6 +3394,7 @@ export class XlsxFormatEngine {
         'setCellFormula',
         'setRangeValues',
         'sortRange',
+        'filterRange',
         'setCellStyle',
         'setRangeStyle',
         'setColumnWidth',
@@ -3307,6 +3491,8 @@ export class XlsxFormatEngine {
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
+          view['hiddenRows'] = parsed.hiddenRows;
+          view['filter'] = parsed.filter;
           view['truncated'] =
             target !== null &&
             (window.rowStart > 1 ||
@@ -3719,6 +3905,16 @@ export class XlsxFormatEngine {
             'operationUnsupported',
             'Worksheet has position-anchored content that cannot follow a sort.'
           );
+        // Hidden flags are positional while a sort moves cells, so a filtered
+        // (or externally hidden) region must be cleared before sorting it.
+        if (
+          parsed.filter ||
+          parsed.hiddenRows.some((row) => row >= bounds.top && row <= bounds.bottom)
+        )
+          throw new OfficeError(
+            'operationUnsupported',
+            'Sorting a filtered range is not supported; clear the filter first.'
+          );
         if (firstRow >= bounds.bottom) continue;
         recalculate = true;
         replacement = patchSortRange(
@@ -3731,6 +3927,46 @@ export class XlsxFormatEngine {
           firstRow,
           keyByRow
         );
+      } else if (command.type === 'filterRange') {
+        const bounds = rangeBounds(command.range)!;
+        if (
+          !expansionSafe(parsed, {
+            rowStart: bounds.top,
+            columnStart: bounds.left,
+            rowCount: bounds.bottom - bounds.top + 1,
+            columnCount: bounds.right - bounds.left + 1
+          })
+        )
+          throw new OfficeError(
+            'unsupportedFeature',
+            'Sparse worksheet exceeds the safe edit range.'
+          );
+        const filterColumn = bounds.left + (command.column ?? 1) - 1;
+        const keyByRow = new Map<number, SheetCell>();
+        for (const cell of parsed.cells) {
+          if (cell.row >= bounds.top && cell.row <= bounds.bottom && cell.column === filterColumn)
+            keyByRow.set(cell.row, cell);
+        }
+        const patch = patchFilterRange(
+          archive.part(entry.part),
+          bounds,
+          command.column ?? 1,
+          command.values,
+          keyByRow
+        );
+        if (!patch.created) {
+          updated = archive.replace(entry.part, patch.sheet);
+          continue;
+        }
+        const workbook = patchFilterName(
+          archive.part('xl/workbook.xml'),
+          catalog.findIndex((item) => item.id === entry.id),
+          entry.name,
+          bounds,
+          true
+        );
+        updated = archive.replaceParts({ [entry.part]: patch.sheet, 'xl/workbook.xml': workbook });
+        continue;
       } else if (command.type === 'setRangeValues') {
         recalculate = true;
         replacement = patchRangeValues(archive.part(entry.part), command, parsed);

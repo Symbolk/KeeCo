@@ -343,4 +343,94 @@ describe('XLSX through the Document-backed Office service', () => {
       expect.objectContaining({ documentId: created.documentId, version: 2 })
     );
   });
+
+  test('filters values through transact, hides rows only, and clears back to all rows', async () => {
+    const onCommit = vi.fn(async () => {});
+    const office = setup(onCommit);
+    const created = (await office.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '筛选传递' }),
+      'xlsx-filter-create'
+    )) as WorkbookReceipt;
+    const base = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as WorkbookReceipt;
+    const capabilities = (await office.invoke(actor, 'capabilities', '{}', '')) as {
+      formatCapabilities: Array<{ format: string; commands?: string[] }>;
+    };
+    const xlsxCommands = capabilities.formatCapabilities.find(
+      (item) => item.format === 'xlsx'
+    )?.commands;
+    expect(xlsxCommands).toEqual(expect.arrayContaining(['filterRange']));
+
+    const saved = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: base.version,
+        baseDigest: base.digest,
+        commands: [
+          {
+            type: 'setRangeValues',
+            sheetId: 's1',
+            range: 'A1:B3',
+            values: [
+              ['名字', '数量'],
+              ['乙', 3],
+              ['甲', 1]
+            ]
+          },
+          {
+            type: 'filterRange',
+            sheetId: 's1',
+            range: 'A1:B3',
+            column: 1,
+            values: ['甲']
+          }
+        ]
+      }),
+      'xlsx-filter-transact'
+    )) as WorkbookReceipt;
+    expect(saved.version).toBe(2);
+    // Hidden rows keep their values: the filter reports state, it never writes.
+    expect(saved.metadata.sheets[0]).toMatchObject({
+      hiddenRows: [2],
+      filter: { range: 'A1:B3', column: 1, values: ['甲'] }
+    });
+    const cells = saved.metadata.sheets[0]!.cells as Array<{ cell: string; value: string }>;
+    expect(cells.find((item) => item.cell === 'A2')).toMatchObject({ value: '乙' });
+    expect(cells.find((item) => item.cell === 'B2')).toMatchObject({ value: '3' });
+
+    // Clearing the filter restores every row in the durable revision.
+    const cleared = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        commands: [{ type: 'filterRange', sheetId: 's1', range: 'A1:B3', values: null }]
+      }),
+      'xlsx-filter-clear'
+    )) as WorkbookReceipt;
+    expect(cleared.version).toBe(3);
+    expect(cleared.metadata.sheets[0]).toMatchObject({ hiddenRows: [], filter: null });
+    const reopened = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId, target: { sheetId: 's1', cell: 'A2' } }),
+      ''
+    )) as WorkbookReceipt;
+    expect(reopened).toMatchObject({ version: 3, digest: cleared.digest });
+    expect(reopened.metadata.sheets[0]?.hiddenRows).toEqual([]);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    expect(onCommit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ documentId: created.documentId, version: 3 })
+    );
+  });
 });

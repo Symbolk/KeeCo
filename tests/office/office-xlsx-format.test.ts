@@ -750,11 +750,10 @@ describe('XLSX read computation', () => {
     expect(() =>
       engine.apply(original, [
         {
-          type: 'filterRange',
+          type: 'setConditionalFormat',
           sheetId: 's5',
           range: 'A1:B2',
-          column: 'A',
-          criteria: 'value'
+          rule: 'red'
         }
       ])
     ).toThrow(/not implemented/);
@@ -1392,5 +1391,173 @@ describe('XLSX range sorting', () => {
       { type: 'sortRange', sheetId: 's5', range: 'A1:B1', sortColumn: 2, header: true }
     ]);
     expect(Buffer.from(unchanged.document).equals(Buffer.from(roster()))).toBe(true);
+  });
+});
+
+describe('XLSX value filtering', () => {
+  const cellAt = (
+    result: { metadata: { sheets: Array<{ cells: Array<{ cell: string; value?: string }> }> } },
+    reference: string
+  ): { cell: string; value?: string } => {
+    const cell = result.metadata.sheets[0]!.cells.find((item) => item.cell === reference);
+    return cell ?? { cell: reference, value: '' };
+  };
+  const partOf = (document: Uint8Array, name: string): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part(name));
+  const roster = (): Uint8Array =>
+    fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>名字</t></is></c><c r="B1" t="inlineStr"><is><t>数量</t></is></c></row>' +
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>乙</t></is></c><c r="B2"><v>3</v></c></row>' +
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>甲</t></is></c><c r="B3"><v>1</v></c></row>' +
+        '<row r="4"><c r="A4" t="inlineStr"><is><t>丙</t></is></c><c r="B4"><v>2</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+
+  test('hides non-matching rows without rewriting cells and reports the active filter', () => {
+    const engine = new XlsxFormatEngine();
+    const filtered = engine.apply(roster(), [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values: ['甲'] }
+    ]);
+    expect(filtered.metadata.sheets[0]).toMatchObject({
+      hiddenRows: [2, 4],
+      filter: { range: 'A1:B4', column: 1, values: ['甲'] }
+    });
+    // Hidden rows keep every cell byte: hiding is separate from the write range.
+    expect(cellAt(filtered, 'A2')).toMatchObject({ value: '乙' });
+    expect(cellAt(filtered, 'B4')).toMatchObject({ value: '2' });
+    const sheetXml = partOf(filtered.document, 'xl/worksheets/sheet9.xml');
+    expect(sheetXml).toContain(
+      '<autoFilter ref="A1:B4"><filterColumn colId="0"><filters><filter val="甲"/></filters></filterColumn></autoFilter>'
+    );
+    expect(sheetXml).toContain('<row r="2" hidden="1">');
+    expect(sheetXml).toContain('<row r="4" hidden="1">');
+    expect(sheetXml).not.toContain('<row r="1" hidden');
+    expect(sheetXml).not.toContain('<row r="3" hidden');
+    // Materializing an auto filter also records the _FilterDatabase name.
+    expect(partOf(filtered.document, 'xl/workbook.xml')).toContain('_xlnm._FilterDatabase');
+    // Re-applying the same filter changes nothing, byte for byte.
+    const again = engine.apply(filtered.document, [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values: ['甲'] }
+    ]);
+    expect(Buffer.from(again.document).equals(Buffer.from(filtered.document))).toBe(true);
+  });
+
+  test('re-filters by another key or column and clearing restores every row', () => {
+    const engine = new XlsxFormatEngine();
+    const first = engine.apply(roster(), [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values: ['甲'] }
+    ]);
+    const second = engine.apply(first.document, [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values: ['乙'] }
+    ]);
+    expect(second.metadata.sheets[0]).toMatchObject({
+      hiddenRows: [3, 4],
+      filter: { range: 'A1:B4', column: 1, values: ['乙'] }
+    });
+    const sheetXml = partOf(second.document, 'xl/worksheets/sheet9.xml');
+    expect(sheetXml).not.toContain('<row r="2" hidden');
+    expect(sheetXml).toContain('<row r="3" hidden="1">');
+    // Numeric keys filter through the second column just the same.
+    const numeric = engine.apply(roster(), [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 2, values: ['1'] }
+    ]);
+    expect(numeric.metadata.sheets[0]).toMatchObject({
+      hiddenRows: [2, 4],
+      filter: { range: 'A1:B4', column: 2, values: ['1'] }
+    });
+    // Clearing strips the criteria and restores every row of the range.
+    const cleared = engine.apply(first.document, [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', values: null }
+    ]);
+    expect(cleared.metadata.sheets[0]).toMatchObject({ hiddenRows: [], filter: null });
+    const clearedXml = partOf(cleared.document, 'xl/worksheets/sheet9.xml');
+    expect(clearedXml).toContain('<autoFilter ref="A1:B4"/>');
+    expect(clearedXml).not.toContain('hidden="1"');
+    expect(clearedXml).toContain('<c r="A2" t="inlineStr"><is><t>乙</t></is></c>');
+    // The dropdown (and its _FilterDatabase name) survives a clear.
+    expect(partOf(cleared.document, 'xl/workbook.xml')).toContain('_xlnm._FilterDatabase');
+  });
+
+  test('refuses range mismatches, silent criteria removal and sorting a filtered range', () => {
+    const engine = new XlsxFormatEngine();
+    const filtered = engine.apply(roster(), [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values: ['甲'] }
+    ]);
+    expect(() =>
+      engine.apply(filtered.document, [
+        { type: 'filterRange', sheetId: 's5', range: 'A1:B5', column: 1, values: ['甲'] }
+      ])
+    ).toThrow(/does not match the existing auto filter/);
+    // Removing the auto filter outright would strand the hidden rows.
+    expect(() =>
+      engine.apply(filtered.document, [
+        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B4', enabled: false }
+      ])
+    ).toThrow(/Clear the active filter/);
+    // Sorting a filtered range would move cells under positional hidden flags.
+    expect(() =>
+      engine.apply(filtered.document, [
+        { type: 'sortRange', sheetId: 's5', range: 'A1:B4', sortColumn: 2, header: true }
+      ])
+    ).toThrow(/clear the filter first/);
+    // After clearing, both operations become available again.
+    const cleared = engine.apply(filtered.document, [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', values: null }
+    ]);
+    const sorted = engine.apply(cleared.document, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:B4', sortColumn: 2, header: true }
+    ]);
+    expect(sorted.metadata.sheets[0]).toMatchObject({ hiddenRows: [] });
+    const removed = engine.apply(cleared.document, [
+      { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B4', enabled: false }
+    ]);
+    expect(partOf(removed.document, 'xl/worksheets/sheet9.xml')).not.toContain('<autoFilter');
+  });
+
+  test('validates filter commands and keeps clears without a filter byte-identical', () => {
+    const engine = new XlsxFormatEngine();
+    const source = roster();
+    // A header-only range cannot host a value filter.
+    expect(() =>
+      engine.apply(source, [
+        { type: 'filterRange', sheetId: 's5', range: 'A1:B1', column: 1, values: ['甲'] }
+      ])
+    ).toThrow(/filter target is invalid/);
+    for (const values of [[], ['甲', '甲'], ['甲', 3]])
+      expect(() =>
+        engine.apply(source, [
+          { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values } as never
+        ])
+      ).toThrow(/filter target is invalid/);
+    expect(() =>
+      engine.apply(source, [
+        { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 3, values: ['甲'] }
+      ])
+    ).toThrow(/filter target is invalid/);
+    // Clearing carries no column, and an unknown key is still unknown.
+    expect(() =>
+      engine.apply(source, [
+        { type: 'filterRange', sheetId: 's5', range: 'A1:B4', column: 1, values: null }
+      ])
+    ).toThrow(/filter target is invalid/);
+    expect(() =>
+      engine.apply(source, [
+        {
+          type: 'filterRange',
+          sheetId: 's5',
+          range: 'A1:B4',
+          column: 1,
+          values: ['甲'],
+          reverse: true
+        }
+      ])
+    ).toThrow(/filter target is invalid/);
+    // Clearing a sheet that never had a filter changes nothing.
+    const untouched = engine.apply(source, [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', values: null }
+    ]);
+    expect(Buffer.from(untouched.document).equals(Buffer.from(source))).toBe(true);
+    expect(untouched.metadata.sheets[0]).toMatchObject({ hiddenRows: [], filter: null });
   });
 });

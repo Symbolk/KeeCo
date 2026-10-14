@@ -391,6 +391,14 @@
 - 验证：office-xlsx-format 31（+5：表头固定行 XML 断言+降序+字节幂等、连续区域扩展拖 B 列孤立 G 锚定、混合类型与空白双向恒末+缺失行补壳、公式原样随行+重算+样式旅行、五类守卫）；office-xlsx-service 4（+1 transact 端到端——capabilities 携带 sortRange、表头不动、行换位、durable 修订重开版本 2、onCommit 一次）；全 tests/office/ 目录 18 文件 262（256+6）；集成四套 34；OfficeWpsExperience 9（+1 降序按钮→transact 命令逐字段断言）；十一文件电池 190；tsc -b packages/office、eslint、prettier（重排三文件后复跑 39+9 绿）全部干净。
 - 边界：X-10 整项未验收——值筛选（filterRange、隐藏行与写入范围分开、筛选后引用显示实际范围、清除恢复全部行）未做；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入排序结果人工核对未做。106 核心项继续未整项验收。证据见 batch37/evidence.json。
 
+## 第三十八批：X-10 第二片（引擎侧）——值筛选 filterRange 挂载
+
+- 定位：批37 挂载排序后，X-10 剩余核心缺口是『autoFilter 设置不等于真实值筛选』。本批挂载 `filterRange`：命令 `{type:'filterRange', sheetId, range, column?(范围内 1 基), values: string[] | null}`——values 列出保留项（其余行隐藏）、null 清除并恢复全部行；范围首行为表头恒不隐藏（与 autoFilter 语义一致）。
+- 核心语义『隐藏行与写入范围分开』：筛选不改写任何单元格字节——判据写入 `autoFilter/filterColumn/filters` 标记（colId 0 基自范围左列），不匹配行仅在 `<row>` 壳上增删 `hidden="1"`（隐式 r 补显式、原属性序保持、自闭合行处理）；清除剥掉判据保留 autoFilter 下拉并取消范围内全部隐藏。物化新 autoFilter 时同步写 `_FilterDatabase` defined name（沿 setAutoFilter 先例）。读取侧新增 `hiddenRows` 与 `filter {range, column(绝对列), values}` 视图——『筛选后引用显示实际范围』的数据基础，客户端下一片消费。
+- 互斥守卫三向：既有 autoFilter ref 与命令范围不一致 → operationInvalid；`setAutoFilter enabled:false` 在判据活跃时拒绝（先清除，防隐藏行被遗弃——直接删元素会让行永久隐藏且无判据可读）；`sortRange` 在筛选活跃或范围内有隐藏行时拒绝（隐藏标记按位置而排序搬单元格，先清除）。校验：header-only 设筛选、values 空数组/重复/非字符串/超长、column 越界、清除携带 column、未知键 → invalid；20 000 格累计上限沿用。
+- 验证：office-xlsx-format 35（+4：隐藏不写格+活跃筛选回读+字节幂等、换键/数值列/清除恢复、范围不一致/静默移除判据/筛选中排序三向拒绝+清除后恢复、命令校验+无筛选清除字节幂等）；office-xlsx-service 5（+1 transact 端到端——版本 2 隐藏 [2] 判据回读、版本 3 清除恢复、durable 重开一致）；全 tests/office/ 目录 267（262+5）；集成四套 34；十一文件电池 190（零客户端改动，确认读取侧新字段与 capabilities 增项零牵连）；tsc/eslint/prettier 干净（首跑仅 1 处测试侧未用变量）。首跑无产品缺陷——对照批37 两项引擎缺陷，本批纯增量标记路径未触碰搬移逻辑。
+- 边界：X-10 客户端片未做（值筛选面板、网格隐藏行渲染、实际可见范围展示——读取侧字段已就绪待消费）；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入筛选状态人工核对未做；X-10 整项未验收。106 核心项继续未整项验收。证据见 batch38/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

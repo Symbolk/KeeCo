@@ -7,11 +7,7 @@ import {
 import type { QuotaGuard } from '@keeco/quota';
 import type { UsageMeter } from '@keeco/usage';
 import { createSpendCappedRecorder, enforceSpendGate, enforceTpmGate } from './model-governance.js';
-import {
-  reserveProviderBudget,
-  boundNativeProviderRequest,
-  scheduleProviderCall
-} from './provider-budget.js';
+import { reserveProviderBudget, boundNativeProviderRequest } from './provider-budget.js';
 
 /** Media and embedding operations share the language gateway's authorization and accounting. */
 export function createGovernedNativeModelCall(
@@ -82,17 +78,9 @@ export function createGovernedNativeModelCall(
         }
       };
       await trace(base);
-      let releaseSlot: (() => Promise<void>) | undefined;
       let settlement: Awaited<ReturnType<typeof reserveProviderBudget>> | undefined;
       return {
         beforeDispatch: async () => {
-          releaseSlot ??= await scheduleProviderCall(
-            options.quotaGuard,
-            binding,
-            principal.userId,
-            request.signal,
-            requestId
-          );
           if (request.operation !== 'count_tokens') {
             settlement ??= await reserveProviderBudget(
               options.quotaGuard,
@@ -136,7 +124,6 @@ export function createGovernedNativeModelCall(
           });
         },
         settle: async (receipt) => {
-          if (receipt.dispatched === false || !receipt.errorCode) await releaseSlot?.();
           await settlement?.(
             receipt.dispatched === false
               ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }

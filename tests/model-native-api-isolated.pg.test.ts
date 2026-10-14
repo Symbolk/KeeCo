@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, PgFairScheduler } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { PgBudgetReservations } from '@keeco/quota';
 import { buildApp } from '../apps/api/src/app.js';
@@ -113,6 +113,31 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         payload: { name: 'isolated-key' }
       });
       expect(key.statusCode, key.body).toBe(201);
+      // Historical active model slots must no longer block the real API assembly.
+      const providerSubject = (
+        await pool.query('SELECT id,tenant_id,owner_user_id FROM model_providers')
+      ).rows[0];
+      const scheduler = new PgFairScheduler(pool);
+      const oldSlots: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        for (const resource of [
+          'model-dispatch',
+          `provider:${providerSubject.tenant_id}:${providerSubject.id}`
+        ]) {
+          const id = newEntityId();
+          expect(
+            await scheduler.enqueue({
+              id,
+              resource,
+              actor: providerSubject.owner_user_id,
+              limit: 4,
+              actorLimit: 4
+            })
+          ).toBe(true);
+          expect(await scheduler.claim(id)).toBe(true);
+          oldSlots.push(id);
+        }
+      }
       const input = [
         {
           role: 'user',
@@ -150,6 +175,11 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       expect(wrongOperation.statusCode, wrongOperation.body).toBe(400);
       expect(wrongOperation.json().error.code).toBe('model_protocol_mismatch');
       expect(received).toHaveLength(2);
+      expect(
+        (await pool.query('SELECT id FROM resource_dispatch_queue ORDER BY id')).rows.map(
+          (row) => row.id
+        )
+      ).toEqual([...oldSlots].sort());
       const available = await api.app.inject({
         url: '/api/self/v1/models?view=execution',
         headers
@@ -191,6 +221,9 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         ])
       );
       const subject = (await pool.query('SELECT id,tenant_id FROM identity_users')).rows[0];
+      // The billing assertions below exercise a platform-funded provider;
+      // personal providers deliberately bypass the platform monthly ledger.
+      await pool.query('UPDATE model_providers SET owner_user_id=NULL');
       await pool.query(
         `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
         VALUES ($1,1000,1,1000,1)`,

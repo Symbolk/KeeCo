@@ -19,6 +19,8 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import { createGovernedNativeModelCall } from '@keeco/execution-plane';
+import type { FairScheduler } from '@keeco/storage';
+import { deferred } from './helpers/resource-deferred.js';
 import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
 
 const closes: (() => Promise<unknown>)[] = [];
@@ -27,7 +29,7 @@ afterEach(async () => {
   for (const close of closes.splice(0).reverse()) await close();
 });
 
-async function fixture() {
+async function fixture(scheduler?: FairScheduler) {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), admin: false };
   let subjects: ModelPrincipal[] = [actor];
   const store = new InMemoryModelCatalogStore();
@@ -65,7 +67,10 @@ async function fixture() {
   vi.stubGlobal('fetch', upstream);
   const usage = new InMemoryUsageStore();
   const traces: GatewayTraceRecord[] = [];
-  const quotaGuard = new QuotaGuard(createInMemoryRateWindows());
+  const quotaGuard = new QuotaGuard({
+    ...createInMemoryRateWindows(),
+    ...(scheduler ? { scheduler } : {})
+  });
   const nativeCall = createGovernedNativeModelCall({
     store,
     policy,
@@ -121,6 +126,30 @@ async function fixture() {
 }
 
 describe('personal provider native addresses', () => {
+  it('admits 33 simultaneous native requests without the retired concurrency queue', async () => {
+    const scheduler = {
+      enqueue: vi.fn(async () => false),
+      claim: vi.fn(async () => false),
+      release: vi.fn(async () => {})
+    };
+    const f = await fixture(scheduler);
+    const gate = deferred<void>();
+    const response = f.upstream.getMockImplementation()!;
+    f.upstream.mockImplementation(async (url, init) => {
+      await gate.promise;
+      return response(url, init);
+    });
+    const calls = Array.from({ length: 33 }, () => Promise.resolve(f.request()));
+    const completed = Promise.all(calls);
+    try {
+      await vi.waitFor(() => expect(f.upstream).toHaveBeenCalledTimes(33));
+      expect(scheduler.enqueue).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+    }
+    expect((await completed).every((r) => r.statusCode === 200)).toBe(true);
+  });
+
   it('forwards an unregistered model, preserves nested upstream names and records honest identities/cost', async () => {
     const f = await fixture();
     const response = await f.request('zai/vendor/glm-5.3');

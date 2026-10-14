@@ -1,0 +1,18 @@
+{
+  "testCommit": "6916fd955fa1acfcb98227d48d6a001799ce81fa",
+  "baseMaster": "cef52e42adbb67e69f5edf759c1b7eabb64358e8",
+  "sourceFiles": [
+    "src/client/app/session/ArtifactCard.tsx",
+    "src/client/app/session/SessionAttachment.tsx",
+    "src/client/app/session/SessionChangesCard.tsx",
+    "src/client/app/session/SessionCreationCards.tsx",
+    "src/client/app/session/SessionTimeline.tsx",
+    "src/client/components/advanced/ConversationContent.css",
+    "src/client/components/advanced/ConversationContent.tsx",
+    "src/client/components/advanced/index.ts",
+    "src/client/components/advanced/styles/presets/app/session/session.css"
+  ],
+  "sourceFileCount": 9,
+  "backendDependencyMigrationChanges": false,
+  "otherUncommittedChangesExcluded": true
+}

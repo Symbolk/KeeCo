@@ -1,0 +1,2 @@
+{"maintenanceHosts":2,"noMigrations":true,"servicePrepared":true}
+{"changedSourceFiles":["src/client/app/session/ArtifactCard.tsx","src/client/app/session/SessionAttachment.tsx","src/client/app/session/SessionChangesCard.tsx","src/client/app/session/SessionCreationCards.tsx","src/client/app/session/SessionTimeline.tsx","src/client/components/advanced/ConversationContent.css","src/client/components/advanced/ConversationContent.tsx","src/client/components/advanced/index.ts","src/client/components/advanced/styles/presets/app/session/session.css"]}

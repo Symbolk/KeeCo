@@ -214,6 +214,21 @@ export function OfficeTextEditor({
   const [tableRows, setTableRows] = useState(3);
   const [tableColumns, setTableColumns] = useState(3);
   const blocks = session.document?.result?.inspect?.blocks ?? [];
+  const decorations = session.document?.result?.inspect?.decorations ?? null;
+  // W-08: header/footer fields start from the committed section state and
+  // re-sync whenever a save lands a new decorations view.
+  const [headerText, setHeaderText] = useState('');
+  const [headerAlign, setHeaderAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [footerText, setFooterText] = useState('');
+  const [footerAlign, setFooterAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [footerPageNumbers, setFooterPageNumbers] = useState(false);
+  useEffect(() => {
+    setHeaderText(decorations?.header?.text ?? '');
+    setHeaderAlign(decorations?.header?.align ?? 'center');
+    setFooterText(decorations?.footer?.text ?? '');
+    setFooterAlign(decorations?.footer?.align ?? 'center');
+    setFooterPageNumbers(decorations?.footer?.pageNumbers ?? false);
+  }, [decorations]);
   const pendingParagraphFocus = useRef<{ blockId: string; nextBlockId?: string } | undefined>(
     undefined
   );
@@ -446,6 +461,100 @@ export function OfficeTextEditor({
         }
       ]
     });
+  };
+  // W-08: header/footer is section-level committed state — applying runs an
+  // immediate version-bound transaction like lists. An empty text with no
+  // page number removes the reference (engine keeps the part as orphan).
+  const applyDecorations = () => {
+    if (locked || session.dirty) return;
+    const spec = (
+      text: string,
+      align: 'left' | 'center' | 'right',
+      pageNumbers: boolean
+    ): { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null =>
+      text.trim() === '' && !pageNumbers ? null : { text, align, pageNumbers };
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setPageDecorations',
+          header: spec(headerText, headerAlign, false),
+          footer: spec(footerText, footerAlign, footerPageNumbers)
+        }
+      ]
+    });
+  };
+  /** Page furniture: every page repeats the committed header/footer; the
+   * editing fields ride the first page's header and the last page's footer
+   * so one transaction edits both. */
+  const decorationStrip = (kind: 'header' | 'footer', interactive: boolean) => {
+    const committed = decorations?.[kind] ?? null;
+    if (interactive) {
+      const text = kind === 'header' ? headerText : footerText;
+      const setText = kind === 'header' ? setHeaderText : setFooterText;
+      const align = kind === 'header' ? headerAlign : footerAlign;
+      const setAlign = kind === 'header' ? setHeaderAlign : setFooterAlign;
+      return (
+        <div
+          className="office-word-decoration"
+          role="group"
+          aria-label={kind === 'header' ? '页眉设置' : '页脚设置'}
+        >
+          <TextInput
+            aria-label={kind === 'header' ? '页眉文本' : '页脚文本'}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={
+              kind === 'header'
+                ? '页眉文本（留空且无页码即清除）'
+                : '页脚文本（留空且无页码即清除）'
+            }
+            disabled={locked}
+          />
+          <AntSelect
+            aria-label={kind === 'header' ? '页眉对齐' : '页脚对齐'}
+            value={align}
+            onChange={(selectedValue) => setAlign(selectedValue as 'left' | 'center' | 'right')}
+            options={[
+              { value: 'left', label: <>左对齐</> },
+              { value: 'center', label: <>居中</> },
+              { value: 'right', label: <>右对齐</> }
+            ]}
+            disabled={locked}
+          />
+          {kind === 'footer' ? (
+            <label className="office-word-decoration-pages">
+              <input
+                type="checkbox"
+                checked={footerPageNumbers}
+                onChange={(event) => setFooterPageNumbers(event.target.checked)}
+                disabled={locked}
+              />
+              显示页码
+            </label>
+          ) : null}
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            disabled={locked || session.dirty}
+            onClick={applyDecorations}
+            type="text"
+          >
+            应用页眉页脚
+          </TextButton>
+        </div>
+      );
+    }
+    if (!committed) return null;
+    return (
+      <div
+        className={`office-word-decoration is-committed is-${kind}`}
+        style={{ textAlign: committed.align }}
+        aria-hidden
+      >
+        {committed.text}
+        {committed.pageNumbers ? ' N' : ''}
+      </div>
+    );
   };
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageNotice, setImageNotice] = useState('');
@@ -1371,7 +1480,7 @@ export function OfficeTextEditor({
           className="office-word-pages"
           style={fitWidth ? ({ '--office-document-zoom': fittedZoom } as CSSProperties) : undefined}
         >
-          {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
+          {officeWordPages(blocks).map((pageBlocks, pageIndex, allPages) => (
             <article
               key={pageIndex}
               className="office-word-paper"
@@ -1386,6 +1495,7 @@ export function OfficeTextEditor({
               }}
             >
               <span className="office-word-page-number">{pageIndex + 1}</span>
+              {decorationStrip('header', mode === 'edit' && pageIndex === 0)}
               {pageBlocks.map((block) => {
                 if (block.type === 'paragraph') return renderParagraph(block);
                 const tableId = block.type === 'table' ? block.blockId : block.table;
@@ -1698,6 +1808,7 @@ export function OfficeTextEditor({
                   </div>
                 );
               })}
+              {decorationStrip('footer', mode === 'edit' && pageIndex === allPages.length - 1)}
             </article>
           ))}
         </div>

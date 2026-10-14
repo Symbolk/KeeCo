@@ -1034,6 +1034,64 @@ describe('Word operations over the Document authority', () => {
       media: 'word/media/image1.png'
     });
   });
+
+  test('page decorations round-trip through the service and undo removes them', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Decorations', theme: 'blank' }),
+      'pd-create'
+    )) as { documentId: string; version: number; digest: string };
+    const decorated = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '公司文件', align: 'center' },
+            footer: { pageNumbers: true }
+          }
+        ]
+      }),
+      'pd-set'
+    )) as {
+      version: number;
+      digest: string;
+      operationId: string;
+      metadata: {
+        decorations: {
+          header: { text: string; align: string; pageNumbers: boolean } | null;
+          footer: { text: string; align: string; pageNumbers: boolean } | null;
+        };
+      };
+    };
+    expect(decorated.metadata.decorations).toEqual({
+      header: { text: '公司文件', align: 'center', pageNumbers: false },
+      footer: { text: '', align: 'left', pageNumbers: true }
+    });
+    const reverted = (await service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: decorated.version,
+        baseDigest: decorated.digest,
+        operationId: decorated.operationId
+      }),
+      'pd-undo'
+    )) as {
+      version: number;
+      metadata: { decorations: { header: unknown; footer: unknown } };
+    };
+    // Undo writes a new revision that carries the pre-decoration content.
+    expect(reverted.version).toBe(decorated.version + 1);
+    expect(reverted.metadata.decorations).toEqual({ header: null, footer: null });
+  });
 });
 
 describe('sealed human review scopes', () => {

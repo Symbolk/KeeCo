@@ -825,19 +825,20 @@
       "id": "W-08",
       "stage": "R1",
       "name": "页面与分页",
-      "status": "分页符分片代码与证据交付（批24：引擎 65/office 目录 225+组件 69+回归 93 绿——pageBreakBefore 端到端）",
+      "status": "分页符+页眉页脚页码两分片代码与证据交付（批24：pageBreakBefore 端到端；批25：setPageDecorations 端到端——引擎 68/office 目录 229+服务 41+组件 71+回归 93 绿）",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "页眉页脚页码未做；PDF 输出与分页后渲染影响（FLOW-AT-10）未做；字体替代未做；真实 Word 打开核对与 live 轮未做；整项未验收",
+      "gap": "首页不同/奇偶不同（titlePg/first/even 引用类型，当前仅 default）未做；PDF 输出与分页后渲染影响（FLOW-AT-10）未做；字体替代未做；真实 Word 打开核对与 live 轮未做；整项未验收",
       "plannedChange": "纸张大小/方向/页边距、分页符、基础页眉页脚页码；局部与全文范围明确",
       "validation": "AT-04；FLOW-AT-09/10；打印预览与导出页数/方向/边距一致，溢出可见",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-10；全部未验收 批24：pageBreakBefore ST_OnOff 原位翻转与两态标记（docs/reviews/evidence/2026-10-14-document-office-development/batch24/evidence.json）",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-10；全部未验收 批24：pageBreakBefore ST_OnOff 原位翻转与两态标记 批25：页眉页脚页码三态部件迁移+PAGE 域+服务 undo 新修订+每页 committed 家什条（7 项缺陷全修）",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch24/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch24/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch25/evidence.json"
       ]
     },
     {

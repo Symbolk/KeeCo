@@ -669,6 +669,98 @@ describe('Word page breaks (W-08)', () => {
   });
 });
 
+describe('Word page decorations (W-08)', () => {
+  test('creates header and footer parts with page numbers and reads them back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      {
+        type: 'setPageDecorations',
+        header: { text: '公司文件', align: 'center' },
+        footer: { pageNumbers: true, align: 'center' }
+      }
+    ]);
+    expect(result.metadata['decorations']).toEqual({
+      header: { text: '公司文件', align: 'center', pageNumbers: false },
+      footer: { text: '', align: 'center', pageNumbers: true }
+    });
+    const packageFile = new OoxmlPackage(result.document);
+    expect(packageFile.has('word/header1.xml')).toBe(true);
+    expect(packageFile.has('word/footer1.xml')).toBe(true);
+    const types = new TextDecoder().decode(packageFile.part('[Content_Types].xml'));
+    expect(types).toContain('PartName="/word/header1.xml"');
+    expect(types).toContain('PartName="/word/footer1.xml"');
+    expect(new TextDecoder().decode(packageFile.part('word/_rels/document.xml.rels'))).toContain(
+      '/header"'
+    );
+    const document = new TextDecoder().decode(packageFile.part('word/document.xml'));
+    const headerAt = document.indexOf('<w:headerReference');
+    const footerAt = document.indexOf('<w:footerReference');
+    const sizeAt = document.indexOf('<w:pgSz');
+    // CT_SectPr requires the references before pgSz; their order within the
+    // header/footer reference group is not meaningful.
+    expect(headerAt).toBeGreaterThanOrEqual(0);
+    expect(footerAt).toBeGreaterThanOrEqual(0);
+    expect(sizeAt).toBeGreaterThan(headerAt);
+    expect(sizeAt).toBeGreaterThan(footerAt);
+    expect(document.slice(headerAt, headerAt + 60)).toContain('w:type="default"');
+    const header = new TextDecoder().decode(packageFile.part('word/header1.xml'));
+    expect(header).toContain('<w:t xml:space="preserve">公司文件</w:t>');
+    expect(header).toContain('<w:jc w:val="center"/>');
+    const footer = new TextDecoder().decode(packageFile.part('word/footer1.xml'));
+    expect(footer).toContain('w:instr=" PAGE "');
+  });
+
+  test('replaces an existing header part in place and removes its reference with null', () => {
+    const engine = new DocxFormatEngine();
+    const first = engine.apply(documentFixture(), [
+      { type: 'setPageDecorations', header: { text: '第一版' } }
+    ]);
+    const second = engine.apply(first.document, [
+      { type: 'setPageDecorations', header: { text: '第二版', align: 'right' } }
+    ]);
+    expect(second.metadata['decorations']).toEqual({
+      header: { text: '第二版', align: 'right', pageNumbers: false },
+      footer: null
+    });
+    const packageFile = new OoxmlPackage(second.document);
+    expect(packageFile.has('word/header1.xml')).toBe(true);
+    expect(packageFile.has('word/header2.xml')).toBe(false);
+    const removed = engine.apply(second.document, [
+      { type: 'setPageDecorations', header: null, footer: { pageNumbers: true } }
+    ]);
+    expect(removed.metadata['decorations']).toEqual({
+      header: null,
+      footer: { text: '', align: 'left', pageNumbers: true }
+    });
+    const removedDocument = new TextDecoder().decode(
+      new OoxmlPackage(removed.document).part('word/document.xml')
+    );
+    expect(removedDocument).not.toContain('<w:headerReference');
+    expect(removedDocument).toContain('<w:footerReference');
+    // The orphaned part stays in the package (data preservation); Word
+    // ignores parts no reference points at.
+    expect(new OoxmlPackage(removed.document).has('word/header1.xml')).toBe(true);
+  });
+
+  test('rejects malformed decoration specs', () => {
+    const engine = new DocxFormatEngine();
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setPageDecorations', header: {} }])
+    ).toThrow(/invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setPageDecorations', header: { text: 'a'.repeat(201) } }
+      ])
+    ).toThrow(/invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setPageDecorations', footer: '页脚' }])
+    ).toThrow(/invalid/);
+    expect(() => engine.apply(documentFixture(), [{ type: 'setPageDecorations' }])).toThrow(
+      /invalid/
+    );
+  });
+});
+
 describe('Word paragraph lists (W-04)', () => {
   function listFixture(): Uint8Array {
     const document = `<?xml version="1.0" encoding="UTF-8"?>

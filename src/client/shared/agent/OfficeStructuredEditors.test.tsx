@@ -1505,6 +1505,77 @@ it('reflects a committed page break in the pressed button, the marker and the to
   );
 });
 
+it('applies header and footer decorations from the page furniture in one transaction', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.change(screen.getByRole('textbox', { name: '页眉文本' }), {
+    target: { value: '公司文件' }
+  });
+  await selectOption(screen.getByRole('combobox', { name: '页眉对齐' }), '居中');
+  fireEvent.click(screen.getByRole('checkbox', { name: '显示页码' }));
+  // Header and footer furniture each carry an apply entry; both fire the same
+  // section transaction, so exercising the first one is enough.
+  fireEvent.click(screen.getAllByRole('button', { name: '应用页眉页脚' })[0]);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '公司文件', align: 'center', pageNumbers: false },
+            footer: { text: '', align: 'center', pageNumbers: true }
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('repeats committed decorations on every page and keeps them out of reading mode', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '首页', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '次页', editable: true, pageBreakBefore: true }
+        ],
+        decorations: {
+          header: { text: '公司文件', align: 'center', pageNumbers: false },
+          footer: { text: '', align: 'left', pageNumbers: true }
+        }
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await waitFor(() =>
+    expect(
+      rendered.container.querySelectorAll('.office-word-decoration.is-committed.is-header')
+    ).toHaveLength(2)
+  );
+  expect(
+    rendered.container.querySelectorAll('.office-word-decoration.is-committed.is-footer')
+  ).toHaveLength(2);
+  const header = rendered.container.querySelector(
+    '.office-word-decoration.is-committed.is-header'
+  ) as HTMLElement;
+  expect(header.textContent).toBe('公司文件');
+  expect(header.style.textAlign).toBe('center');
+  const footer = rendered.container.querySelector(
+    '.office-word-decoration.is-committed.is-footer'
+  ) as HTMLElement;
+  expect(footer.textContent).toBe(' N');
+  // Reading mode carries no editable page-furniture entries.
+  expect(screen.queryByRole('group', { name: '页眉设置' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: '页脚文本' })).toBeNull();
+});
+
 it('lists a paragraph in the outline once it is saved as a heading', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation) => {
     if (operation === 'transact') {

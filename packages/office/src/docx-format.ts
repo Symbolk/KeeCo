@@ -991,6 +991,247 @@ function hyperlinkUrlMap(archive: OoxmlPackage, root: XmlElement): Map<XmlElemen
 }
 
 const IMAGE_REL_TYPE = `${WORD_REL}/image`;
+const HEADER_REL_TYPE = `${WORD_REL}/header`;
+const FOOTER_REL_TYPE = `${WORD_REL}/footer`;
+const PAGE_DECORATION_CONTENT_TYPES: Record<'header' | 'footer', string> = {
+  header: 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml',
+  footer: 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml'
+};
+
+export interface PageDecorationSpec {
+  text?: string;
+  align?: 'left' | 'center' | 'right';
+  pageNumbers?: boolean;
+}
+
+export interface PageDecorationCommand {
+  type: 'setPageDecorations';
+  header?: PageDecorationSpec | null;
+  footer?: PageDecorationSpec | null;
+}
+
+/** Builds the standalone header/footer part for one decoration spec. The
+ * paragraph carries the literal text first and Word's simple PAGE field
+ * after it; an all-empty spec yields an empty paragraph so a reference can
+ * exist without content. */
+function pageDecorationPart(kind: 'header' | 'footer', spec: PageDecorationSpec): Uint8Array {
+  const root = kind === 'header' ? 'hdr' : 'ftr';
+  const runs: string[] = [];
+  if (spec.text !== undefined && spec.text !== '')
+    runs.push(`<w:r><w:t xml:space="preserve">${escapeXmlText(spec.text)}</w:t></w:r>`);
+  if (spec.pageNumbers)
+    runs.push('<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>');
+  const properties = spec.align !== undefined ? `<w:pPr><w:jc w:val="${spec.align}"/></w:pPr>` : '';
+  return new TextEncoder().encode(
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<w:${root} xmlns:w="${WORD}" xmlns:r="${WORD_REL}">` +
+      `<w:p>${properties}${runs.join('')}</w:p>` +
+      `</w:${root}>`
+  );
+}
+
+/** Resolves the part a default headerReference/footerReference points at,
+ * through the document rels. Returns '' when no default reference or no
+ * usable relationship exists. */
+function decorationPartOf(
+  archive: OoxmlPackage,
+  section: XmlElement,
+  kind: 'header' | 'footer'
+): { part: string; refElement: XmlElement } | null {
+  const reference = directChildren(
+    section,
+    WORD,
+    kind === 'header' ? 'headerReference' : 'footerReference'
+  ).find((node) => attr(node, 'type', WORD) === 'default');
+  if (!reference) return null;
+  const relId = attr(reference, 'id', WORD_REL);
+  if (!relId || !archive.has('word/_rels/document.xml.rels')) return null;
+  const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships') return null;
+  const relation = directChildren(relations, PACKAGE_REL, 'Relationship').find(
+    (node) => attr(node, 'Id') === relId
+  );
+  const target = relation ? attr(relation, 'Target') : undefined;
+  if (!target) return null;
+  const part = target.startsWith('/') ? target.slice(1) : posix.join('word', target);
+  return archive.has(part) ? { part, refElement: reference } : null;
+}
+
+/** One setPageDecorations application over the whole package: rewriting an
+ * existing default reference replaces its part in place (stable identity);
+ * null removes the reference and leaves the part as harmless orphan; a new
+ * reference lazily allocates part + relationship + Content-Types override
+ * and must be the first sectPr child (CT_SectPr order). */
+function applyPageDecoration(
+  content: Uint8Array,
+  kind: 'header' | 'footer',
+  spec: PageDecorationSpec | null
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const archive = new OoxmlPackage(content);
+  let documentPart = archive.part('word/document.xml');
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  let section = child(body, 'sectPr');
+  const existing = section ? decorationPartOf(archive, section, kind) : null;
+  if (spec === null) {
+    if (!existing) return content;
+    documentPart = applyBytePatches(documentPart, [
+      { start: existing.refElement.start, end: existing.refElement.end, bytes: new Uint8Array(0) }
+    ]);
+    return archive.replace('word/document.xml', documentPart);
+  }
+  if (existing) return archive.replace(existing.part, pageDecorationPart(kind, spec));
+  if (!section) {
+    const sectionName = xmlName(body.prefix, 'sectPr');
+    documentPart = insertAt(
+      documentPart,
+      body,
+      undefined,
+      `<${sectionName}><w:pgSz w:w="11906" w:h="16838"/>` +
+        '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>'
+    );
+    section = child(child(parseXml(documentPart), 'body')!, 'sectPr');
+    if (!section) throw new OfficeError('packageInvalid', 'Word document has no section.');
+  }
+  const serials = archive
+    .names()
+    .map((name) =>
+      name.match(new RegExp(`^word/(?:${kind === 'header' ? 'header' : 'footer'})(\\d+)\\.xml$`))
+    )
+    .filter((match): match is RegExpMatchArray => match !== null)
+    .map((match) => Number(match[1]));
+  let serial = 1;
+  while (serials.includes(serial)) serial += 1;
+  const partName = `word/${kind === 'header' ? 'header' : 'footer'}${serial}.xml`;
+  let relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encoder.encode(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
+      );
+  const relations = parseXml(relationsPart);
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+  const usedIds = new Set(
+    directChildren(relations, PACKAGE_REL, 'Relationship')
+      .map((relation) => attr(relation, 'Id'))
+      .filter((id): id is string => typeof id === 'string')
+  );
+  let idSerial = 1;
+  let relId = `rIdOffice${kind === 'header' ? 'Header' : 'Footer'}${idSerial}`;
+  while (usedIds.has(relId)) {
+    idSerial += 1;
+    relId = `rIdOffice${kind === 'header' ? 'Header' : 'Footer'}${idSerial}`;
+  }
+  usedIds.add(relId);
+  relationsPart = appendXmlChild(
+    relationsPart,
+    relations,
+    `<${xmlName(relations.prefix, 'Relationship')} Id="${relId}" ` +
+      `Type="${kind === 'header' ? HEADER_REL_TYPE : FOOTER_REL_TYPE}" ` +
+      `Target="${posix.relative('word', partName)}"/>`
+  );
+  let typesPart = archive.has('[Content_Types].xml')
+    ? archive.part('[Content_Types].xml')
+    : encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '</Types>'
+      );
+  const types = parseXml(typesPart);
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  if (
+    !directChildren(types, CONTENT_TYPES, 'Override').some(
+      (entry) => attr(entry, 'PartName') === `/${partName}`
+    )
+  )
+    typesPart = appendXmlChild(
+      typesPart,
+      types,
+      `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ` +
+        `ContentType="${PAGE_DECORATION_CONTENT_TYPES[kind]}"/>`
+    );
+  const namespaced = relationshipPrefix(documentPart, parseXml(documentPart));
+  // The xmlns:r declaration shifts every offset after the root start tag, so
+  // the insertion point must come from a fresh parse of the patched part.
+  const shifted = child(child(parseXml(namespaced.part), 'body')!, 'sectPr');
+  if (!shifted) throw new OfficeError('packageInvalid', 'Word document has no section.');
+  const referenceName = xmlName(
+    shifted.prefix,
+    kind === 'header' ? 'headerReference' : 'footerReference'
+  );
+  const withReference = applyBytePatches(namespaced.part, [
+    {
+      start: shifted.openEnd,
+      end: shifted.openEnd,
+      bytes: encoder.encode(
+        `<${referenceName} ${namespaced.prefix}:id="${relId}" w:type="default"/>`
+      )
+    }
+  ]);
+  return archive.replaceParts({
+    'word/document.xml': withReference,
+    'word/_rels/document.xml.rels': relationsPart,
+    '[Content_Types].xml': typesPart,
+    [partName]: pageDecorationPart(kind, spec)
+  });
+}
+
+function applyPageDecorations(
+  content: Uint8Array,
+  commands: Array<Extract<PageDecorationCommand, { type: 'setPageDecorations' }>>
+): Uint8Array {
+  let updated = content;
+  for (const command of commands) {
+    for (const kind of ['header', 'footer'] as const) {
+      const spec = command[kind];
+      if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec);
+    }
+  }
+  return updated;
+}
+
+/** Reads the default header/footer back for inspect: literal text excludes
+ * the run a PAGE field caches, pageNumbers is true when any simple PAGE
+ * field exists, align falls back to 'left'. */
+function pageDecorations(
+  archive: OoxmlPackage,
+  body: XmlElement
+): { header: Record<string, unknown> | null; footer: Record<string, unknown> | null } {
+  const section = child(body, 'sectPr');
+  const view: Record<string, unknown> = { header: null, footer: null };
+  if (!section) return view as { header: null; footer: null };
+  for (const kind of ['header', 'footer'] as const) {
+    const resolved = decorationPartOf(archive, section, kind);
+    if (!resolved) continue;
+    const root = parseXml(archive.part(resolved.part));
+    if (root.ns !== WORD || (root.localName !== 'hdr' && root.localName !== 'ftr')) continue;
+    const paragraph = directChildren(root, WORD, 'p')[0];
+    if (!paragraph) continue;
+    let text = '';
+    let pageNumbers = false;
+    for (const node of paragraph.children) {
+      if (node.kind !== 'element' || node.ns !== WORD) continue;
+      if (node.localName === 'r') text += wordText(node);
+      else if (node.localName === 'fldSimple' && (attr(node, 'instr', WORD) ?? '').includes('PAGE'))
+        pageNumbers = true;
+    }
+    const properties = child(paragraph, 'pPr');
+    const justification = properties ? child(properties, 'jc') : undefined;
+    const align = justification ? attribute(justification, 'val') : undefined;
+    view[kind] = {
+      text,
+      align: align === 'center' || align === 'right' ? align : 'left',
+      pageNumbers
+    };
+  }
+  return view as { header: Record<string, unknown> | null; footer: Record<string, unknown> | null };
+}
+
 const IMAGE_CONTENT_TYPES: Record<'png' | 'jpeg', string> = {
   png: 'image/png',
   jpeg: 'image/jpeg'
@@ -1370,6 +1611,7 @@ type WordCommand =
   | HyperlinkCommand
   | InsertImageCommand
   | PageLayoutCommand
+  | PageDecorationCommand
   | ParagraphStyleCommand
   | RunStyleCommand
   | ParagraphListCommand;
@@ -1698,6 +1940,33 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'setPageDecorations') {
+      const validSpec = (spec: unknown): boolean => {
+        if (spec === null) return true;
+        if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return false;
+        const fields = spec as Record<string, unknown>;
+        return (
+          Object.keys(fields).every((key) => ['text', 'align', 'pageNumbers'].includes(key)) &&
+          ['text', 'align', 'pageNumbers'].some((key) => fields[key] !== undefined) &&
+          (fields['text'] === undefined ||
+            (typeof fields['text'] === 'string' &&
+              [...fields['text']].length <= 200 &&
+              validWordText(fields['text']))) &&
+          (fields['align'] === undefined ||
+            ['left', 'center', 'right'].includes(fields['align'] as string)) &&
+          (fields['pageNumbers'] === undefined || typeof fields['pageNumbers'] === 'boolean')
+        );
+      };
+      if (
+        Object.keys(command).some((key) => !['type', 'header', 'footer'].includes(key)) ||
+        (command['header'] === undefined && command['footer'] === undefined) ||
+        (command['header'] !== undefined && !validSpec(command['header'])) ||
+        (command['footer'] !== undefined && !validSpec(command['footer']))
+      )
+        throw new OfficeError('operationInvalid', 'Word page decoration is invalid.');
+      parsed.push(command as unknown as PageDecorationCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -3632,6 +3901,7 @@ export class DocxFormatEngine {
         'removeHyperlink',
         'insertImage',
         'setPageLayout',
+        'setPageDecorations',
         'setParagraphStyle',
         'setParagraphList',
         'setRunStyle'
@@ -3818,7 +4088,14 @@ export class DocxFormatEngine {
       bullet: listWants(commands, 'bullet'),
       decimal: listWants(commands, 'decimal')
     });
-    const archive = new OoxmlPackage(numbering.content);
+    const decorated = applyPageDecorations(
+      numbering.content,
+      commands.filter(
+        (command): command is Extract<PageDecorationCommand, { type: 'setPageDecorations' }> =>
+          command.type === 'setPageDecorations'
+      )
+    );
+    const archive = new OoxmlPackage(decorated);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
     let rPrefix = 'r';
     if (hyperlinks.ids.length > 0 || images.entries.length > 0) {
@@ -3837,6 +4114,7 @@ export class DocxFormatEngine {
         documentPart = applyPageLayout(documentPart, command);
         continue;
       }
+      if (command.type === 'setPageDecorations') continue;
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
         continue;
@@ -4079,6 +4357,7 @@ export class DocxFormatEngine {
         blocks,
         styles: styleViews(archive, blocks),
         pageLayout: pageLayout(body),
+        decorations: pageDecorations(archive, body),
         statistics: { paragraphs, tables, characters }
       }
     };

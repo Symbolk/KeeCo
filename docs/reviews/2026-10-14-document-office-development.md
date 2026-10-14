@@ -283,6 +283,14 @@
 
 边界：W-08 整项未验收——页眉页脚页码未做；PDF 输出与分页后渲染影响（FLOW-AT-10）未做；真实 Word 打开分页核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
 
+## 第二十五批：Word 页眉页脚页码（W-08 第二片）
+
+- 引擎（packages/office/src/docx-format.ts）：新命令 setPageDecorations {header?, footer?}（spec={text≤200, align∈left/center/right, pageNumbers} 或 null=清除；双缺省拒绝）。三态部件迁移：null 删 sectPr 引用字节（孤儿 part 保留，不动用户数据）；既有默认引用原位 replace 该 headerN/footerN（身份稳定）；新引用懒物化（空闲序号 part + rIdOfficeHeader/Footer{N} 关系 + Content_Types Override；sectPr 缺失先落 pgSz/pgMar 骨架；relationshipPrefix 注入 xmlns:r 后字节偏移全体位移——必须重解析取 fresh sectPr.openEnd 插引用，CT_SectPr 只要求引用先于 pgSz）。part 内容=文本 run（xml:space=preserve）+可选 fldSimple PAGE 缓存 run+jc 对齐；inspect 增 decorations（text 排除域缓存 run、pageNumbers=任一 PAGE 域、align 缺省 left）；capabilities 命令表加入。服务层零改动——transact/undo 既有机制承载（reverseOoxml 对新增/删除 part 与 rels 合并本就命令无关）。
+- 前端（OfficeStructuredEditors.tsx + OfficeSuite.css + api/office.ts）：页眉/页脚家什条——编辑态首页页眉/末页页脚出现文本输入、对齐下拉、显示页码 checkbox 与 应用页眉页脚（单事务同时携带 header+footer；空文本且无页码即 null 清除）；committed 态每页重复只读条（text+' N'，页眉 border-bottom/页脚 border-top）；阅读态无任何编辑入口。
+- 验证：引擎 office-docx-format 68（65+3：创建与结构/三态迁移含孤儿 part 保留/校验拒绝）+ 服务 office-service 41（40+1：transact→回读→undo→新修订 version+1 且清除，两套合计 109）；全 tests/office/ 目录 17 文件 229；组件 71（69+2：一次事务命令形状、每页 committed 重复与阅读态只读）+ 回归 93（与 batch24 同集）；tsc（client+office）与 dist 重建（dist/docx-format.js grep applyPageDecoration ×4）、eslint、prettier 干净，prettier 后全部复跑。本轮真实缺陷 7 项全修（part≠整包 ZIP 误用、relationshipPrefix 偏移位移切进标签、w:type/w:instr 命名空间 attr 缺参、CT_SectPr 顺序过严、undo 版本语义、prefer-const、同名双应用入口 getAllByRole）。证据见 batch25/evidence.json。
+
+边界：W-08 整项未验收——首页不同/奇偶不同（titlePg/first/even 引用类型）未做（当前仅 default 引用）；PDF 输出与分页后渲染影响（FLOW-AT-10）未做；字体替代未做；真实 Word 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

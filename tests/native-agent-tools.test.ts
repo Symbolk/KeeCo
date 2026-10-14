@@ -375,9 +375,9 @@ describe('native Agent tools through the execution ledger', () => {
       id: 'scripted-test',
       async generate(request) {
         if (step++ === 0) {
-          expect(request.tools.map((tool) => tool.id)).toEqual([
-            'agent.plan',
-            'agent.capabilities'
+          expect(request.tools.map((tool) => tool.id).sort()).toEqual([
+            'agent.capabilities',
+            'agent.plan'
           ]);
           return {
             content: null,

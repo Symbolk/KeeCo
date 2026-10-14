@@ -46,6 +46,8 @@ export function capabilitySideEffect(
  * operations) can stop consuming instead of running to completion orphaned.
  */
 export interface ExecutionRuntimeContext {
+  /** Host-only, binding-scoped discovery metadata. Never taken from tool arguments. */
+  readonly toolCatalog?: readonly ModelToolSpec[];
   beforeModelDispatch?: ModelGenerateRequest['beforeDispatch'];
   readonly signal?: AbortSignal;
   /**

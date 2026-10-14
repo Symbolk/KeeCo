@@ -45,6 +45,7 @@ import type {
   ExecutionRuntimeContext,
   ExecutionTarget,
   InvocationContext,
+  ModelToolSpec,
   RunRecord,
   RunStore,
   ToolCapability
@@ -58,6 +59,7 @@ import {
 import { WebSearchError, type WebSearchService } from '@keeco/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import { memoryWriteGuidance } from './memory-write-context.js';
+import { searchToolCatalog } from './tool-discovery.js';
 import { suiteInputSchema, type SkillsAdmin, type SkillsAdminInvocation } from '@keeco/skills';
 import {
   readAgentMemory,
@@ -93,7 +95,7 @@ export interface NativeAgentToolContribution {
     input: Record<string, unknown>,
     run: RunRecord,
     signal?: AbortSignal,
-    dispatch?: { readonly callId: string }
+    dispatch?: { readonly callId: string; readonly toolCatalog?: readonly ModelToolSpec[] }
   ): Promise<Record<string, unknown>>;
 }
 
@@ -939,9 +941,33 @@ export class NativeAgentTools implements ExecutionTarget {
     this.tools = [
       {
         id: 'agent.capabilities',
-        description: 'Inspect the exact capabilities approved for this run.',
-        schema: empty,
-        async run(_input, run) {
+        description:
+          'Search approved tools by English keywords in names, descriptions and parameters using query, or discover exact tool names using names. Matching full definitions become available on the next model turn; no separate load call is needed. Search for the capabilities needed for the task together. No arguments lists the approved names and versions without loading all definitions. Ordinary conversation needs no tools. Discovery does not execute work or grant permission.',
+        schema: z
+          .strictObject({
+            query: z.string().trim().min(1).max(500).optional(),
+            names: z.array(z.string().min(1)).min(1).max(20).optional(),
+            limit: z.number().int().min(1).max(20).optional()
+          })
+          .refine((input) => !(input.query && input.names), {
+            message: 'Use query or names, not both.'
+          }),
+        run: async (input, run, _signal, dispatch) => {
+          if (input['query'] || input['names']) {
+            const allowed = new Set(run.binding!.tools.map((tool) => tool.capability));
+            const catalog = (
+              dispatch?.toolCatalog ??
+              run.binding!.tools.map((tool) => {
+                const definition = this.describeCapability(tool.capability);
+                return {
+                  id: tool.capability,
+                  description: definition?.description ?? JSON.stringify(tool.display ?? {}),
+                  ...(definition?.inputSchema ? { inputSchema: definition.inputSchema } : {})
+                };
+              })
+            ).filter((tool) => allowed.has(tool.id));
+            return searchToolCatalog(catalog, input);
+          }
           return {
             tools: run.binding!.tools.map(({ capability, capabilityVersion }) => ({
               id: capability,
@@ -991,7 +1017,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.finish',
         description:
-          "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. For ordinary chat, summary is the natural conversational reply. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.",
+          "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. Ordinary chat and simple answers without a plan may end directly without this tool. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.",
         schema: z.strictObject({
           status: z.enum(['completed', 'blocked']),
           summary: z.string().min(1),
@@ -1830,7 +1856,10 @@ export class NativeAgentTools implements ExecutionTarget {
       if (!call) throw new Error('native_tool_call_invalid');
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
-      const output = await tool.run(input, run, runtime?.signal, { callId: command.callId });
+      const output = await tool.run(input, run, runtime?.signal, {
+        callId: command.callId,
+        ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
+      });
       runtime?.signal?.throwIfAborted();
       return {
         ...base,

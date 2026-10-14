@@ -1,0 +1,43 @@
+.office-start-tab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ant-color-bg-container, var(--app-surface, #fff));
+}
+.office-start-header {
+  padding: var(--ant-padding-lg, 24px) var(--ant-padding-lg, 24px) var(--ant-padding, 16px);
+  flex: 0 0 auto;
+}
+.office-start-header h2 {
+  margin: 0;
+  font-size: var(--ant-font-size-heading-3, 20px);
+}
+.office-start-header p {
+  color: var(--ant-color-text-secondary, var(--app-text-muted));
+  margin: var(--ant-margin-sm, 8px) 0 var(--ant-margin-lg, 24px);
+}
+.office-start-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ant-margin, 16px);
+}
+.office-start-formats button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
+  gap: 4px var(--ant-margin-sm, 8px);
+  padding: var(--ant-padding-sm, 8px);
+}
+.office-start-formats button svg {
+  grid-row: span 2;
+  color: var(--ant-color-primary, var(--app-accent));
+}
+.office-start-formats small {
+  color: var(--ant-color-text-secondary, var(--app-text-muted));
+}
+.office-start-tab > .file-system-explorer {
+  flex: 1;
+  min-height: 12rem;
+}

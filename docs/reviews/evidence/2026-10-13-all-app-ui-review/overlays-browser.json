@@ -1,0 +1,281 @@
+[
+  {
+    "name": "session-plugins-mobile-dark",
+    "ax": "- region \"会话窗口\":\n  - button \"返回桌面\":\n  - button \"展开会话历史\":\n  - button \"打开标签页菜单\":\n  - button \"切换应用\":\n  - main:\n    - main:\n      - region \"对话与协作\":\n        - region \"开始新会话\":\n          - heading \"今天有什么可以帮你？\" [level=2]\n          - link \"交心\":\n            - /url: /session/heart-to-heart\n        - button \"选择项目\":\n          - generic: 不使用项目\n        - region \"消息输入区\":\n          - textbox \"消息输入\":\n            - /placeholder: 输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…\n          - alert:\n            - generic: 默认模型不可用，请在设置中选择可用模型。\n            - button \"重新加载模型\"\n          - button \"打开扩展菜单\":\n          - button \"选择执行权限\":\n          - button \"插件，当前 0 项\":\n          - button \"配置模型与执行偏好\":\n          - button \"开始语音输入\":\n          - button \"发送\" [disabled]:\n- dialog \"会话插件组合\":\n  - button \"关闭\" [active]:\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 会话插件组合\n  - paragraph: 将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。\n  - region \"插件目录\":\n    - textbox \"搜索插件\"\n    - article:\n      - strong: 运行监测\n      - paragraph: 记录有界诊断事件并提供运行状态观察。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 运行监测\":\n    - article:\n      - strong: 智能体上下文\n      - paragraph: 为智能体提供会话、记忆与任务执行上下文。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 智能体上下文\" [disabled]:\n    - article:\n      - strong: Cordis 基础装配\n      - paragraph: 观察 Cordis 基础作用域的激活与释放。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 Cordis 基础装配\":\n    - article:\n      - strong: \"@keeco/evaluation/registry\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 @keeco/evaluation/registry\" [disabled]:\n    - article:\n      - strong: \"@keeco/evaluation\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 @keeco/evaluation\" [disabled]:\n    - article:\n      - strong: \"@keeco/bench-skillsbench\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - text: 服务尚未加载。\n      - button \"加入组合 @keeco/bench-skillsbench\" [disabled]:\n    - article:\n      - strong: 创建流程注册\n      - paragraph: 登记创建处理器，连接会话需求、草稿和发布流程。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 创建流程注册\" [disabled]:\n    - article:\n      - strong: Skill Creator · 创建技能\n      - paragraph: 在会话中生成、测试并确认发布个人技能。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Skill Creator · 创建技能\" [disabled]:\n    - article:\n      - strong: Agent Creator · 创建智能体\n      - paragraph: 在会话中创建智能体及配套技能，测试后确认发布。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Agent Creator · 创建智能体\" [disabled]:\n    - article:\n      - strong: 自动任务创建\n      - paragraph: 在会话中准备自动任务草稿，确认后发布。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 自动任务创建\" [disabled]:\n    - article:\n      - strong: 优化流程注册\n      - paragraph: 协调优化处理器、候选评测和采用流程。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 优化流程注册\" [disabled]:\n    - article:\n      - strong: Skill Optimizer · 优化技能\n      - paragraph: 通过开发案例和独立验证改进技能指令，确认后采用。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Skill Optimizer · 优化技能\" [disabled]:\n    - article:\n      - strong: Agent Optimizer · 优化智能体\n      - paragraph: 固定模型与依赖，评测指令候选并在会话中确认采用。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Agent Optimizer · 优化智能体\" [disabled]:\n    - article:\n      - strong: Document\n      - paragraph: 保存文档版本、提案与可核对的修改回执。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Document\" [disabled]:\n    - article:\n      - strong: \"@keeco/genui\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 @keeco/genui\" [disabled]:\n    - article:\n      - strong: \"@keeco/h2h\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - button \"加入组合 @keeco/h2h\":\n    - article:\n      - strong: \"@keeco/intent-router\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - button \"加入组合 @keeco/intent-router\":\n    - article:\n      - strong: 预算与用量\n      - paragraph: 管理执行限流及模型和非模型用量记账。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 预算与用量\" [disabled]:\n    - article:\n      - strong: 凭据\n      - paragraph: 按插件与安装地址保存密封凭据。配置面只看到是否已配置。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 凭据\" [disabled]:\n    - article:\n      - strong: 渠道注册\n      - paragraph: 管理渠道适配器的注册、替换与撤销。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 渠道注册\" [disabled]:\n    - article:\n      - strong: 渠道运行\n      - paragraph: 承载渠道入口、发送与持久恢复扫描。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 渠道运行\" [disabled]:\n    - article:\n      - strong: 飞书渠道\n      - paragraph: 接收并发送已授权的飞书消息。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 飞书渠道\" [disabled]:\n    - article:\n      - strong: 企业微信渠道\n      - paragraph: 接收并发送已授权的企业微信消息。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 企业微信渠道\" [disabled]:\n    - article:\n      - strong: 微信渠道\n      - paragraph: 提供已配置微信公众号的消息适配。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 微信渠道\" [disabled]:\n    - article:\n      - strong: 钉钉渠道\n      - paragraph: 发送已授权的钉钉消息。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 钉钉渠道\" [disabled]:\n    - article:\n      - strong: Telegram 渠道\n      - paragraph: 提供已配置的 Telegram 消息适配。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 Telegram 渠道\" [disabled]:\n    - article:\n      - strong: 账户身份\n      - paragraph: 维护登录账户与会话身份。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 账户身份\" [disabled]:\n    - article:\n      - strong: 团队空间\n      - paragraph: 提供团队空间成员关系与资源范围。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 团队空间\" [disabled]:\n    - article:\n      - strong: Office\n      - paragraph: 在 Document 中创建、检查和修改 Office 文件。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 Office\":\n    - article:\n      - strong: 原生工具\n      - paragraph: 向智能体提供受信的任务执行工具。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 原生工具\" [disabled]:\n    - article:\n      - strong: 代码执行环境\n      - paragraph: 为获准的调试和执行提供隔离文件与命令环境。\n      - generic \"插件说明与配置逻辑\"\n      - text: 服务尚未加载。\n      - button \"加入组合 代码执行环境\" [disabled]:\n    - article:\n      - strong: 执行绑定\n      - paragraph: 解析执行时的资源与插件绑定。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 执行绑定\" [disabled]:\n    - article:\n      - strong: 智能体驱动\n      - paragraph: 提供受信的模型调用与执行驱动。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 智能体驱动\" [disabled]:\n    - article:\n      - strong: Agent Loop\n      - paragraph: 驱动持久 Run、调用与失败恢复。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Agent Loop\" [disabled]:\n    - article:\n      - strong: 工作流运行\n      - paragraph: Cordis 插件，在既有持久账本上驱动工作流图。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 工作流运行\" [disabled]:\n    - article:\n      - strong: KeeCoMem\n      - paragraph: 保存会话记忆，供智能体按需检索。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 KeeCoMem\":\n    - article:\n      - strong: 自动任务\n      - paragraph: 安排定时任务并从持久账本恢复执行。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 自动任务\" [disabled]:\n    - article:\n      - strong: 技能运行\n      - paragraph: Cordis 插件，装配技能发布、读取及授权服务。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 技能运行\" [disabled]:\n    - article:\n      - strong: 标签服务\n      - paragraph: 维护能力目录与模型使用的标签。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 标签服务\" [disabled]:\n    - article:\n      - strong: 联网检索\n      - paragraph: 按租户策略调用已配置的检索与网页读取服务。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 联网检索\":\n    - article:\n      - strong: 能力转化\n      - paragraph: 把任务执行经验整理为待审核的技能候选。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 能力转化\" [disabled]:\n    - article:\n      - strong: 受管网关密钥\n      - paragraph: 管理服务账户使用的受管模型网关密钥。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 受管网关密钥\" [disabled]:\n    - article:\n      - strong: A2A 协议\n      - paragraph: 为已发布智能体提供授权的 A2A 入口。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 A2A 协议\" [disabled]:\n  - region \"当前会话组合\":\n    - heading \"当前组合 · 0\" [level=3]\n    - img \"暂无数据\"\n    - generic: 从左侧加入插件，组成当前会话的能力\n    - list\n  - contentinfo:\n    - button \"取消\":\n      - generic: 取消\n    - button \"保存组合\":\n      - generic: 保存组合",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 351,
+          "label": "会话插件组合将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。运行监测记录有",
+          "right": 363,
+          "scroll": 351,
+          "width": 351,
+          "x": 12
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "color(srgb 0.716078 0.608627 0.974118)",
+          "text": "保存组合"
+        }
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  },
+  {
+    "name": "knowledge-mobile-dark",
+    "ax": "- region \"知识库窗口\":\n  - button \"返回桌面\":\n  - generic \"显示方式\":\n    - button \"平铺视图\" [pressed]:\n    - button \"列表视图\":\n  - button \"新建知识库\":\n    - generic: 新建知识库\n  - button \"切换应用\":\n  - main:\n    - complementary:\n      - navigation \"知识库分类\":\n        - button \"我的知识库\":\n        - button \"团队知识库\":\n    - region \"知识库内容\":\n      - textbox \"搜索知识库\"\n      - heading \"把常用资料整理成知识库\" [level=2]\n    - generic: 0 个知识库\n- dialog \"新建知识库\":\n  - button \"关闭\" [active]:\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 新建知识库\n  - generic \"名称\": \"* 名称\"\n  - textbox \"* 名称\":\n    - /placeholder: 例如：产品使用手册\n  - generic \"描述\"\n  - textbox \"描述\":\n    - /placeholder: 这个知识库存放什么内容、给谁使用\n  - generic: 0 / 300\n  - button \"取消\":\n    - generic: 取消\n  - button \"保存\":\n    - generic: 保存",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 351,
+          "label": "新建知识库名称描述0 / 300取消保存",
+          "right": 363,
+          "scroll": 351,
+          "width": 351,
+          "x": 12
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "color(srgb 0.716078 0.608627 0.974118)",
+          "text": "保存"
+        }
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  },
+  {
+    "name": "logout-mobile-dark",
+    "ax": "- region \"系统设置窗口\":\n  - button \"返回桌面\":\n  - strong: 系统设置\n  - button \"切换应用\":\n  - button \"打开导航菜单\":\n  - main:\n    - main \"设置\":\n      - region \"账号与安全\":\n        - heading \"账号与安全\" [level=2]\n        - paragraph: 查看当前登录身份，管理密码与账号安全。\n        - region \"当前账号\":\n          - generic \"界面验收个人账号头像\": 账号\n          - strong: 界面验收个人账号\n          - generic: ui-personal@example.test\n          - generic: 已登录\n        - region \"账号信息\":\n          - heading \"账号信息\" [level=3]\n          - term: 角色\n          - definition: 租户管理员\n          - term: 账号 ID\n          - definition: 01a13599-b9af-74ed-b664-21fc9155a642\n        - region \"登录安全\":\n          - heading \"登录安全\" [level=3]\n          - strong: 登录密码\n          - generic: 使用至少 8 位的密码，避免与其他账号重复。\n          - button \"修改密码\":\n            - generic: 修改密码\n        - region \"登录方式\":\n          - heading \"登录方式\" [level=3]\n        - region \"企业与团队\":\n          - heading \"企业与团队\" [level=3]\n          - paragraph: 已加入的企业与团队为你提供更多资源与权限。\n          - paragraph: 尚未加入企业或团队。\n        - paragraph: 退出此设备上的当前账号。\n        - button \"退出登录\":\n          - generic: 退出登录\n- dialog \"退出当前账号？\":\n  - button \"关闭\" [active]:\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 退出当前账号？\n  - generic: 退出此设备上的当前账号，继续使用时需要重新登录。\n  - button \"取消\":\n    - generic: 取消\n  - button \"确认\":\n    - generic: 确认",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 351,
+          "label": "退出当前账号？退出此设备上的当前账号，继续使用时需要重新登录。取消确认",
+          "right": 363,
+          "scroll": 351,
+          "width": 351,
+          "x": 12
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "color(srgb 0.98902 0.573333 0.581177)",
+          "text": "确认"
+        }
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  },
+  {
+    "name": "workflow-create-mobile-dark",
+    "ax": "- region \"智能体与应用窗口\":\n  - button \"返回桌面\":\n  - strong: 智能体与应用\n  - button \"切换应用\":\n  - complementary:\n    - navigation \"智能体与应用菜单\":\n      - list:\n        - link \"智能体管理\":\n          - /url: /tenant/agent?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 智能体管理\n        - link \"工作流管理\":\n          - /url: /tenant/workflows?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 工作流管理\n        - link \"运行监控\":\n          - /url: /tenant/agent/observability?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 运行监控\n        - link \"插件治理\":\n          - /url: /tenant/plugins?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 插件治理\n        - link \"技能管理\":\n          - /url: /tenant/skills?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 技能管理\n        - link \"WebSearch 策略\":\n          - /url: /tenant/websearch?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: WebSearch 策略\n  - generic \"搜索\"\n  - textbox \"搜索\":\n    - /placeholder: 搜索名称、发布状态、关注项或节点\n  - button \"重置\":\n    - generic: 重置\n  - button \"查询\":\n    - generic: 查询\n  - strong: 全局授权\n  - radiogroup \"segmented control\":\n    - radio \"观察\" [checked]\n    - generic \"观察\"\n    - radio \"强制执行\"\n    - generic \"强制执行\"\n  - button \"导入工作流\":\n    - generic: 导入工作流\n  - button \"新建工作流\":\n    - generic: 新建工作流\n  - img \"reload\":\n  - table:\n    - rowgroup:\n      - row \"工作流 发布 关注 节点 使用 版本 更新 创建人 操作\":\n        - columnheader \"工作流\"\n        - columnheader \"发布\"\n        - columnheader \"关注\"\n        - columnheader \"节点\"\n        - columnheader \"使用\"\n        - columnheader \"版本\"\n        - columnheader \"更新\"\n        - columnheader \"创建人\"\n        - columnheader \"操作\"\n    - rowgroup:\n      - row \"暂无工作流，可新建或导入后进入画布编排\":\n        - cell \"暂无工作流，可新建或导入后进入画布编排\":\n          - generic: 暂无工作流，可新建或导入后进入画布编排\n- dialog \"新建工作流\":\n  - button \"关闭\":\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 新建工作流\n  - generic \"名称\"\n  - textbox \"名称\" [active]:\n    - /placeholder: 例如：报销审批流\n  - generic \"描述\"\n  - textbox \"描述\":\n    - /placeholder: 说明这个工作流要解决的问题和预期结果\n  - generic: 0 / 2000\n  - generic \"标签\"\n  - generic: 例如：finance、approval\n  - combobox \"标签\"\n  - img \"down\":\n  - generic: 使用小写字母、数字、短横线或下划线，输入后按回车添加\n  - button \"取消\":\n    - generic: 取消\n  - button \"创建并进入编辑器\":\n    - generic: 创建并进入编辑器",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 351,
+          "label": "新建工作流名称描述0 / 2000标签例如：finance、approval使用小写字母、数字、短横线或下划线",
+          "right": 363,
+          "scroll": 351,
+          "width": 351,
+          "x": 12
+        }
+      ],
+      "save": [],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  },
+  {
+    "name": "tag-create-mobile-dark",
+    "ax": "- region \"全局标签窗口\":\n  - button \"返回桌面\":\n  - strong: 全局标签\n  - button \"切换应用\":\n  - generic \"搜索\"\n  - textbox \"搜索\":\n    - /placeholder: 标签名称、徽标或描述\n  - button \"重置\":\n    - generic: 重置\n  - button \"查询\":\n    - generic: 查询\n  - text: 展开\n  - img \"down\":\n  - button \"新增标签\":\n  - img \"reload\":\n  - table:\n    - rowgroup:\n      - row \"标签 ID 类型 徽标 主题 使用 状态 更新时间 操作\":\n        - columnheader \"标签\":\n          - generic: 标签\n        - columnheader \"ID\"\n        - columnheader \"类型\"\n        - columnheader \"徽标\"\n        - columnheader \"主题\"\n        - columnheader \"使用\":\n          - generic: 使用\n        - columnheader \"状态\"\n        - columnheader \"更新时间\"\n        - columnheader \"操作\"\n    - rowgroup:\n      - generic: 标签\n      - generic: 使用\n      - row \"暂无标签，请新增标签或调整筛选条件\":\n        - cell \"暂无标签，请新增标签或调整筛选条件\":\n          - generic: 暂无标签，请新增标签或调整筛选条件\n- dialog \"新增标签\":\n  - button \"关闭\" [active]:\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 新增标签\n  - generic \"标签文本\": \"* 标签文本\"\n  - button \"主题色\":\n    - generic: 主题色\n  - textbox \"标签文本\":\n    - /placeholder: 例如：官方 / 多模态 / 1M 上下文\n  - generic: 标签文本\n  - generic \"类型\"\n  - generic \"自定义\":\n    - text: 自定义\n    - combobox \"类型\"\n  - img \"down\":\n  - generic \"右上徽标\"\n  - switch \"右上徽标\":\n    - generic: 开启\n    - generic: 关闭\n  - generic \"描述\"\n  - textbox \"描述\":\n    - /placeholder: 可选，说明这个标签的用途\n  - generic \"启用状态\"\n  - switch \"启用状态\" [checked]:\n    - generic: 启用\n    - generic: 停用\n  - button \"取消\":\n    - generic: 取消\n  - button \"保存\":\n    - generic: 保存",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 351,
+          "label": "新增标签标签文本主题色标签文本类型自定义右上徽标开启关闭描述启用状态启用停用取消保存",
+          "right": 363,
+          "scroll": 351,
+          "width": 351,
+          "x": 12
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "color(srgb 0.716078 0.608627 0.974118)",
+          "text": "保存"
+        }
+      ],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  },
+  {
+    "name": "skill-create-mobile-dark",
+    "ax": "- region \"智能体与应用窗口\":\n  - button \"返回桌面\":\n  - button \"导入开源技能\":\n    - generic: 导入开源技能\n  - button \"新建技能\":\n    - generic: 新建技能\n  - button \"切换应用\":\n  - complementary:\n    - navigation \"智能体与应用菜单\":\n      - list:\n        - link \"智能体管理\":\n          - /url: /tenant/agent?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 智能体管理\n        - link \"工作流管理\":\n          - /url: /tenant/workflows?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 工作流管理\n        - link \"运行监控\":\n          - /url: /tenant/agent/observability?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 运行监控\n        - link \"插件治理\":\n          - /url: /tenant/plugins?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 插件治理\n        - link \"技能管理\":\n          - /url: /tenant/skills?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 技能管理\n        - link \"WebSearch 策略\":\n          - /url: /tenant/websearch?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: WebSearch 策略\n  - article:\n    - generic: 技能总数\n    - strong: \"0\"\n    - emphasis: 当前租户可见\n  - article:\n    - generic: 可用技能\n    - strong: \"0\"\n    - emphasis: 就绪且未撤销\n  - article:\n    - generic: 待处理\n    - strong: \"0\"\n    - emphasis: 待解析、未创建或已撤销\n  - region \"技能库\":\n    - heading \"暂无技能资产\" [level=2]\n- dialog \"新建技能\":\n  - button \"关闭\" [active]:\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 新建技能\n  - generic \"名称\": \"* 名称\"\n  - textbox \"* 名称\":\n    - /placeholder: 如 周报摘要技能\n  - generic \"描述\"\n  - textbox \"描述\":\n    - /placeholder: 技能的用途与适用场景\n  - generic \"技能正文\": \"* 技能正文\"\n  - textbox \"* 技能正文\":\n    - /placeholder: 说明什么时候使用、怎样完成，以及需要输出什么。\n  - button \"取消\":\n    - generic: 取消\n  - button \"创建\":\n    - generic: 创建",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 351,
+          "label": "新建技能名称描述技能正文取消创建",
+          "right": 363,
+          "scroll": 351,
+          "width": 351,
+          "x": 12
+        }
+      ],
+      "save": [],
+      "viewport": [
+        375,
+        812
+      ]
+    }
+  },
+  {
+    "name": "provider-create-320-light",
+    "ax": "- region \"模型与供应商窗口\":\n  - button \"返回桌面\":\n  - strong: 模型与供应商\n  - button \"切换应用\":\n  - complementary:\n    - navigation \"模型与供应商菜单\":\n      - list:\n        - link \"供应商\":\n          - /url: /tenant/endpoints?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 供应商\n        - link \"模型\":\n          - /url: /tenant/models?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 模型\n        - link \"语音识别\":\n          - /url: /tenant/speech-recognition?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 语音识别\n        - link \"网关安全策略\":\n          - /url: /tenant/gateway-security?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 网关安全策略\n        - link \"链路追踪\":\n          - /url: /tenant/traces?tid=01a13599-ba54-749c-a664-673b65e014c8\n          - generic: 链路追踪\n  - button \"新增供应商\":\n    - generic: 新增供应商\n  - heading \"暂无供应商\" [level=2]\n- dialog \"新增供应商\":\n  - button \"关闭\":\n    - img \"close\":\n  - generic: 新增供应商\n  - separator:\n    - generic: 基础信息\n  - generic \"供应商标识\": \"* 供应商标识\"\n  - textbox \"* 供应商标识\":\n    - /placeholder: zai-official\n  - generic \"显示名称\": \"* 显示名称\"\n  - textbox \"* 显示名称\":\n    - /placeholder: 智谱官方\n  - separator:\n    - generic: 连接与凭据\n  - generic \"连接地址\": \"* 连接地址\"\n  - textbox \"* 连接地址\":\n    - /placeholder: https://api.example.com/v1\n  - generic: 请包含 API 版本路径，例如 https://api.example.com/v1 或 …/v1beta\n  - generic \"API Key\": \"* API Key\"\n  - textbox \"* API Key\":\n    - /placeholder: sk-...\n  - button \"显示\":\n    - img \"eye-invisible\":\n  - separator:\n    - generic: 限流\n  - generic \"RPM\"\n  - spinbutton \"RPM\": \"0\"\n  - button \"Increase Value\":\n    - img \"up\":\n  - button \"Decrease Value\" [disabled]:\n    - img \"down\":\n  - generic \"TPM\"\n  - spinbutton \"TPM\": \"0\"\n  - button \"Increase Value\":\n    - img \"up\":\n  - button \"Decrease Value\" [disabled]:\n    - img \"down\":\n  - button \"取消\":\n    - generic: 取消\n  - button \"保存\":\n    - generic: 保存",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 320,
+          "label": "新增供应商基础信息供应商标识显示名称连接与凭据连接地址请包含 API 版本路径，例如 https://api.",
+          "right": 320,
+          "scroll": 320,
+          "width": 320,
+          "x": 0
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "color(srgb 0.427922 0.200157 0.817882)",
+          "text": "保存"
+        }
+      ],
+      "viewport": [
+        320,
+        740
+      ]
+    }
+  },
+  {
+    "name": "login-host-320-light",
+    "ax": "- region \"域名与准入窗口\":\n  - button \"返回桌面\":\n  - strong: 域名与准入\n  - button \"切换应用\":\n  - button \"新建 Host\":\n    - generic: 新建 Host\n  - img \"reload\":\n  - table:\n    - rowgroup:\n      - row \"显示名称 域名 登录方式 操作\":\n        - columnheader \"显示名称\"\n        - columnheader \"域名\"\n        - columnheader \"登录方式\"\n        - columnheader \"操作\"\n    - rowgroup:\n      - row \"KeeCo 默认 Host localhost 复制 密码 基础信息 第三方登录\":\n        - cell \"KeeCo 默认 Host\":\n          - generic: KeeCo\n          - generic: 默认 Host\n        - cell \"localhost 复制\":\n          - generic: localhost\n          - button \"复制\":\n            - img \"copy\":\n        - cell \"密码\":\n          - generic: 密码\n        - cell \"基础信息 第三方登录\":\n          - button \"基础信息\":\n            - generic: 基础信息\n          - button \"第三方登录\":\n            - generic: 第三方登录\n  - list:\n    - listitem: 第 1-1 条/总共 1 条\n    - listitem \"上一页\":\n      - button \"left\" [disabled]:\n        - img \"left\":\n    - listitem \"1/1\":\n      - textbox \"跳至\": \"1\"\n      - generic: /\n      - text: \"1\"\n    - listitem \"下一页\":\n      - button \"right\" [disabled]:\n        - img \"right\":\n- dialog \"KeeCo · 基础信息\":\n  - button \"关闭\":\n    - img \"close\":\n  - generic: KeeCo · 基础信息\n  - generic \"域名\": \"* 域名\"\n  - textbox \"* 域名\": localhost\n  - generic \"显示名称\": \"* 显示名称\"\n  - textbox \"* 显示名称\": KeeCo\n  - generic \"设为默认 Host\"\n  - switch \"设为默认 Host\" [checked]:\n    - generic: 已启用\n    - generic: 已停用\n  - generic \"密码登录\"\n  - switch \"密码登录\" [checked]:\n    - generic: 已启用\n    - generic: 已停用\n  - generic \"邮箱验证码登录\"\n  - switch \"邮箱验证码登录\":\n    - generic: 已启用\n    - generic: 已停用\n  - generic \"飞书\"\n  - switch \"飞书\":\n    - generic: 已启用\n    - generic: 已停用\n  - generic \"钉钉\"\n  - switch \"钉钉\":\n    - generic: 已启用\n    - generic: 已停用\n  - generic \"企业微信\"\n  - switch \"企业微信\":\n    - generic: 已启用\n    - generic: 已停用\n  - button \"取消\":\n    - generic: 取消\n  - button \"保存\" [disabled]:\n    - generic: 保存",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 320,
+          "label": "KeeCo · 基础信息域名显示名称设为默认 Host已启用已停用密码登录已启用已停用邮箱验证码登录已启用已停",
+          "right": 320,
+          "scroll": 320,
+          "width": 320,
+          "x": 0
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "rgba(51, 65, 85, 0.25)",
+          "text": "保存"
+        }
+      ],
+      "viewport": [
+        320,
+        740
+      ]
+    }
+  },
+  {
+    "name": "oauth-320-light",
+    "ax": "- region \"域名与准入窗口\":\n  - button \"返回桌面\":\n  - strong: 域名与准入\n  - button \"切换应用\":\n  - button \"新建 Host\":\n    - generic: 新建 Host\n  - img \"reload\":\n  - table:\n    - rowgroup:\n      - row \"显示名称 域名 登录方式 操作\":\n        - columnheader \"显示名称\"\n        - columnheader \"域名\"\n        - columnheader \"登录方式\"\n        - columnheader \"操作\"\n    - rowgroup:\n      - row \"KeeCo 默认 Host localhost 复制 密码 基础信息 第三方登录\":\n        - cell \"KeeCo 默认 Host\":\n          - generic: KeeCo\n          - generic: 默认 Host\n        - cell \"localhost 复制\":\n          - generic: localhost\n          - button \"复制\":\n            - img \"copy\":\n        - cell \"密码\":\n          - generic: 密码\n        - cell \"基础信息 第三方登录\":\n          - button \"基础信息\":\n            - generic: 基础信息\n          - button \"第三方登录\":\n            - generic: 第三方登录\n  - list:\n    - listitem: 第 1-1 条/总共 1 条\n    - listitem \"上一页\":\n      - button \"left\" [disabled]:\n        - img \"left\":\n    - listitem \"1/1\":\n      - textbox \"跳至\": \"1\"\n      - generic: /\n      - text: \"1\"\n    - listitem \"下一页\":\n      - button \"right\" [disabled]:\n        - img \"right\":\n- dialog \"KeeCo · 第三方登录设置\":\n  - button \"关闭\" [active]:\n    - img \"close\":\n  - generic: KeeCo · 第三方登录设置\n  - tablist:\n    - tab \"飞书\" [selected]\n    - tab \"钉钉\"\n    - tab \"企业微信\"\n  - tabpanel \"飞书\":\n    - region \"共享应用凭证\":\n      - heading \"共享应用凭证\" [level=3]\n      - paragraph: 登录和机器人共用同一套 App ID / App Secret，只需维护一次。\n      - generic \"App ID\"\n      - textbox \"App ID\":\n        - /placeholder: cli_xxxxxxxx\n      - generic \"App Secret\"\n      - textbox \"App Secret\":\n        - /placeholder: 请输入 App Secret\n      - button \"显示\":\n        - img \"eye-invisible\":\n      - generic: 尚未保存 App Secret\n    - region \"飞书登录\":\n      - heading \"飞书登录\" [level=3]\n      - switch \"启用 OAuth 登录\":\n        - generic: 启用\n        - generic: 停用\n      - text: 暂不开放飞书登录时可以保持关闭，不影响机器人消息接入。\n    - region \"机器人消息\":\n      - heading \"机器人消息\" [level=3]\n      - switch \"启用消息接入\":\n        - generic: 启用\n        - generic: 停用\n      - text: 需要在飞书中直接与智能体对话时再开启；飞书登录可独立使用。\n  - button \"取消\":\n    - generic: 取消\n  - button \"保存\" [disabled]:\n    - generic: 保存",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 320,
+          "label": "KeeCo · 第三方登录设置飞书钉钉企业微信共享应用凭证登录和机器人共用同一套 App ID / App S",
+          "right": 344.01518058776855,
+          "scroll": 320,
+          "width": 320,
+          "x": 24.015180587768555
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "rgba(51, 65, 85, 0.25)",
+          "text": "保存"
+        },
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "rgba(51, 65, 85, 0.25)",
+          "text": "保存"
+        }
+      ],
+      "viewport": [
+        320,
+        740
+      ]
+    }
+  },
+  {
+    "name": "session-plugins-320-light",
+    "ax": "- region \"会话窗口\":\n  - button \"返回桌面\":\n  - button \"展开会话历史\":\n  - button \"打开标签页菜单\":\n  - button \"切换应用\":\n  - main:\n    - main:\n      - region \"对话与协作\":\n        - region \"开始新会话\":\n          - heading \"今天有什么可以帮你？\" [level=2]\n          - link \"交心\":\n            - /url: /session/heart-to-heart\n        - button \"选择项目\":\n          - generic: 不使用项目\n        - region \"消息输入区\":\n          - textbox \"消息输入\":\n            - /placeholder: 输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…\n          - alert:\n            - generic: 默认模型不可用，请在设置中选择可用模型。\n            - button \"重新加载模型\"\n          - button \"打开扩展菜单\":\n          - button \"选择执行权限\":\n          - button \"插件，当前 0 项\":\n          - button \"配置模型与执行偏好\":\n          - button \"开始语音输入\":\n          - button \"发送\" [disabled]:\n- dialog \"会话插件组合\":\n  - button \"关闭\" [active]:\n    - generic \"关闭\":\n      - img \"close\":\n  - generic: 会话插件组合\n  - paragraph: 将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。\n  - region \"插件目录\":\n    - textbox \"搜索插件\"\n    - article:\n      - strong: 运行监测\n      - paragraph: 记录有界诊断事件并提供运行状态观察。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 运行监测\":\n    - article:\n      - strong: 智能体上下文\n      - paragraph: 为智能体提供会话、记忆与任务执行上下文。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 智能体上下文\" [disabled]:\n    - article:\n      - strong: Cordis 基础装配\n      - paragraph: 观察 Cordis 基础作用域的激活与释放。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 Cordis 基础装配\":\n    - article:\n      - strong: \"@keeco/evaluation/registry\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 @keeco/evaluation/registry\" [disabled]:\n    - article:\n      - strong: \"@keeco/evaluation\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 @keeco/evaluation\" [disabled]:\n    - article:\n      - strong: \"@keeco/bench-skillsbench\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - text: 服务尚未加载。\n      - button \"加入组合 @keeco/bench-skillsbench\" [disabled]:\n    - article:\n      - strong: 创建流程注册\n      - paragraph: 登记创建处理器，连接会话需求、草稿和发布流程。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 创建流程注册\" [disabled]:\n    - article:\n      - strong: Skill Creator · 创建技能\n      - paragraph: 在会话中生成、测试并确认发布个人技能。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Skill Creator · 创建技能\" [disabled]:\n    - article:\n      - strong: Agent Creator · 创建智能体\n      - paragraph: 在会话中创建智能体及配套技能，测试后确认发布。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Agent Creator · 创建智能体\" [disabled]:\n    - article:\n      - strong: 自动任务创建\n      - paragraph: 在会话中准备自动任务草稿，确认后发布。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 自动任务创建\" [disabled]:\n    - article:\n      - strong: 优化流程注册\n      - paragraph: 协调优化处理器、候选评测和采用流程。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 优化流程注册\" [disabled]:\n    - article:\n      - strong: Skill Optimizer · 优化技能\n      - paragraph: 通过开发案例和独立验证改进技能指令，确认后采用。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Skill Optimizer · 优化技能\" [disabled]:\n    - article:\n      - strong: Agent Optimizer · 优化智能体\n      - paragraph: 固定模型与依赖，评测指令候选并在会话中确认采用。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Agent Optimizer · 优化智能体\" [disabled]:\n    - article:\n      - strong: Document\n      - paragraph: 保存文档版本、提案与可核对的修改回执。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Document\" [disabled]:\n    - article:\n      - strong: \"@keeco/genui\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 @keeco/genui\" [disabled]:\n    - article:\n      - strong: \"@keeco/h2h\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - button \"加入组合 @keeco/h2h\":\n    - article:\n      - strong: \"@keeco/intent-router\"\n      - paragraph: KeeCo 内置 Cordis 能力。\n      - button \"加入组合 @keeco/intent-router\":\n    - article:\n      - strong: 预算与用量\n      - paragraph: 管理执行限流及模型和非模型用量记账。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 预算与用量\" [disabled]:\n    - article:\n      - strong: 凭据\n      - paragraph: 按插件与安装地址保存密封凭据。配置面只看到是否已配置。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 凭据\" [disabled]:\n    - article:\n      - strong: 渠道注册\n      - paragraph: 管理渠道适配器的注册、替换与撤销。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 渠道注册\" [disabled]:\n    - article:\n      - strong: 渠道运行\n      - paragraph: 承载渠道入口、发送与持久恢复扫描。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 渠道运行\" [disabled]:\n    - article:\n      - strong: 飞书渠道\n      - paragraph: 接收并发送已授权的飞书消息。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 飞书渠道\" [disabled]:\n    - article:\n      - strong: 企业微信渠道\n      - paragraph: 接收并发送已授权的企业微信消息。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 企业微信渠道\" [disabled]:\n    - article:\n      - strong: 微信渠道\n      - paragraph: 提供已配置微信公众号的消息适配。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 微信渠道\" [disabled]:\n    - article:\n      - strong: 钉钉渠道\n      - paragraph: 发送已授权的钉钉消息。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 钉钉渠道\" [disabled]:\n    - article:\n      - strong: Telegram 渠道\n      - paragraph: 提供已配置的 Telegram 消息适配。\n      - generic \"插件说明与配置逻辑\"\n      - text: 需要完成配置后才能使用。\n      - button \"加入组合 Telegram 渠道\" [disabled]:\n    - article:\n      - strong: 账户身份\n      - paragraph: 维护登录账户与会话身份。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 账户身份\" [disabled]:\n    - article:\n      - strong: 团队空间\n      - paragraph: 提供团队空间成员关系与资源范围。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 团队空间\" [disabled]:\n    - article:\n      - strong: Office\n      - paragraph: 在 Document 中创建、检查和修改 Office 文件。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 Office\":\n    - article:\n      - strong: 原生工具\n      - paragraph: 向智能体提供受信的任务执行工具。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 原生工具\" [disabled]:\n    - article:\n      - strong: 代码执行环境\n      - paragraph: 为获准的调试和执行提供隔离文件与命令环境。\n      - generic \"插件说明与配置逻辑\"\n      - text: 服务尚未加载。\n      - button \"加入组合 代码执行环境\" [disabled]:\n    - article:\n      - strong: 执行绑定\n      - paragraph: 解析执行时的资源与插件绑定。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 执行绑定\" [disabled]:\n    - article:\n      - strong: 智能体驱动\n      - paragraph: 提供受信的模型调用与执行驱动。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 智能体驱动\" [disabled]:\n    - article:\n      - strong: Agent Loop\n      - paragraph: 驱动持久 Run、调用与失败恢复。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 Agent Loop\" [disabled]:\n    - article:\n      - strong: 工作流运行\n      - paragraph: Cordis 插件，在既有持久账本上驱动工作流图。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 工作流运行\" [disabled]:\n    - article:\n      - strong: KeeCoMem\n      - paragraph: 保存会话记忆，供智能体按需检索。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 KeeCoMem\":\n    - article:\n      - strong: 自动任务\n      - paragraph: 安排定时任务并从持久账本恢复执行。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 自动任务\" [disabled]:\n    - article:\n      - strong: 技能运行\n      - paragraph: Cordis 插件，装配技能发布、读取及授权服务。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 技能运行\" [disabled]:\n    - article:\n      - strong: 标签服务\n      - paragraph: 维护能力目录与模型使用的标签。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 标签服务\" [disabled]:\n    - article:\n      - strong: 联网检索\n      - paragraph: 按租户策略调用已配置的检索与网页读取服务。\n      - generic \"插件说明与配置逻辑\"\n      - button \"加入组合 联网检索\":\n    - article:\n      - strong: 能力转化\n      - paragraph: 把任务执行经验整理为待审核的技能候选。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 能力转化\" [disabled]:\n    - article:\n      - strong: 受管网关密钥\n      - paragraph: 管理服务账户使用的受管模型网关密钥。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 受管网关密钥\" [disabled]:\n    - article:\n      - strong: A2A 协议\n      - paragraph: 为已发布智能体提供授权的 A2A 入口。\n      - generic \"插件说明与配置逻辑\"\n      - text: 平台服务已加载，由运行组合管理，不提供可选的会话操作。\n      - button \"加入组合 A2A 协议\" [disabled]:\n  - region \"当前会话组合\":\n    - heading \"当前组合 · 0\" [level=3]\n    - img \"暂无数据\"\n    - generic: 从左侧加入插件，组成当前会话的能力\n    - list\n  - contentinfo:\n    - button \"取消\":\n      - generic: 取消\n    - button \"保存组合\":\n      - generic: 保存组合",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 296,
+          "label": "会话插件组合将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。运行监测记录有",
+          "right": 304.7555923461914,
+          "scroll": 296,
+          "width": 290.9981994628906,
+          "x": 13.75739288330078
+        }
+      ],
+      "save": [
+        {
+          "bg": "rgba(0, 0, 0, 0)",
+          "color": "color(srgb 0.427922 0.200157 0.817882)",
+          "text": "保存组合"
+        }
+      ],
+      "viewport": [
+        320,
+        740
+      ]
+    }
+  },
+  {
+    "name": "oauth-320-light-stable",
+    "ax": "- region \"域名与准入窗口\":\n  - button \"返回桌面\":\n  - strong: 域名与准入\n  - button \"切换应用\":\n  - button \"新建 Host\":\n    - generic: 新建 Host\n  - img \"reload\":\n  - table:\n    - rowgroup:\n      - row \"显示名称 域名 登录方式 操作\":\n        - columnheader \"显示名称\"\n        - columnheader \"域名\"\n        - columnheader \"登录方式\"\n        - columnheader \"操作\"\n    - rowgroup:\n      - row \"KeeCo 默认 Host localhost 复制 密码 基础信息 第三方登录\":\n        - cell \"KeeCo 默认 Host\":\n          - generic: KeeCo\n          - generic: 默认 Host\n        - cell \"localhost 复制\":\n          - generic: localhost\n          - button \"复制\":\n            - img \"copy\":\n        - cell \"密码\":\n          - generic: 密码\n        - cell \"基础信息 第三方登录\":\n          - button \"基础信息\":\n            - generic: 基础信息\n          - button \"第三方登录\":\n            - generic: 第三方登录\n  - list:\n    - listitem: 第 1-1 条/总共 1 条\n    - listitem \"上一页\":\n      - button \"left\" [disabled]:\n        - img \"left\":\n    - listitem \"1/1\":\n      - textbox \"跳至\": \"1\"\n      - generic: /\n      - text: \"1\"\n    - listitem \"下一页\":\n      - button \"right\" [disabled]:\n        - img \"right\":\n- dialog \"KeeCo · 第三方登录设置\":\n  - button \"关闭\":\n    - img \"close\":\n  - generic: KeeCo · 第三方登录设置\n  - tablist:\n    - tab \"飞书\" [selected]\n    - tab \"钉钉\"\n    - tab \"企业微信\"\n  - tabpanel \"飞书\":\n    - region \"共享应用凭证\":\n      - heading \"共享应用凭证\" [level=3]\n      - paragraph: 登录和机器人共用同一套 App ID / App Secret，只需维护一次。\n      - generic \"App ID\"\n      - textbox \"App ID\":\n        - /placeholder: cli_xxxxxxxx\n      - generic \"App Secret\"\n      - textbox \"App Secret\":\n        - /placeholder: 请输入 App Secret\n      - button \"显示\":\n        - img \"eye-invisible\":\n      - generic: 尚未保存 App Secret\n    - region \"飞书登录\":\n      - heading \"飞书登录\" [level=3]\n      - switch \"启用 OAuth 登录\":\n        - generic: 启用\n        - generic: 停用\n      - text: 暂不开放飞书登录时可以保持关闭，不影响机器人消息接入。\n    - region \"机器人消息\":\n      - heading \"机器人消息\" [level=3]\n      - switch \"启用消息接入\":\n        - generic: 启用\n        - generic: 停用\n      - text: 需要在飞书中直接与智能体对话时再开启；飞书登录可独立使用。\n  - button \"取消\":\n    - generic: 取消\n  - button \"保存\" [disabled]:\n    - generic: 保存",
+    "geometry": {
+      "dialogs": [
+        {
+          "client": 320,
+          "right": 320,
+          "scroll": 320,
+          "width": 320,
+          "x": 0
+        }
+      ],
+      "viewport": 320
+    }
+  }
+]

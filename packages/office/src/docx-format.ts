@@ -4715,6 +4715,10 @@ export class DocxFormatEngine {
           }
         }
         const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+        const cantSplit = rowElements.map((row) => {
+          const trPr = child(row, 'trPr');
+          return trPr !== undefined && child(trPr, 'cantSplit') !== undefined;
+        });
         blocks.push({
           blockId: `t${tables}`,
           type: 'table',
@@ -4728,7 +4732,10 @@ export class DocxFormatEngine {
             const height = trPr ? child(trPr, 'trHeight') : undefined;
             const value = height ? Number(attribute(height, 'val')) : NaN;
             return Number.isFinite(value) && value > 0 ? value : null;
-          })
+          }),
+          // Only carried when at least one row declares it, so plain tables
+          // keep their exact historical view shape.
+          ...(cantSplit.some(Boolean) ? { rowCantSplit: cantSplit } : {})
         });
       }
     }

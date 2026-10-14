@@ -354,6 +354,14 @@
 - 验证：office-docx-pdf 7/office-service 45（断言扩展：availableFonts 数组、逐项 GlobalFonts.has 真、不含被替代字体）；全 tests/office/ 目录 18 文件 248；集成四套 34；officeFontSubstitution 4（新）+ OfficeDocumentEditor.fonts 2（新：面板出现→选择→单条 start0/count6 setRunStyle→保存→重导出→面板消失、附件两次；『知道了』不触 transact）+ useOfficeSession +1（exportNotice 四键暴露与清除）；回归 94+组件 78 合计 178；tsc/lint 干净；prettier 三文件重排后复跑 131 绿。
 - 边界：W-08 整项仍未验收——表格跨页整行拆行未做；PDF 副本未逐页断言文本分布；面板 live 浏览器轮自 batch13 仍阻塞、真实 WPS 人工核对未做。106 核心项继续未整项验收。证据见 batch32/evidence.json。
 
+## 第三十三批：表格跨页整行拆行（W-08 缺口闭环分片）
+
+- 定位：Word 行拆分语义进引擎。默认行内容逐行跨页续排——每页段内各单元格独立续行、段顶对齐（(slot+0.85)\*lineH 局部行位）、逐页纵框线 span（closeSpan/spanTop，退化 span ≤0.01pt 跳过）、拆点无横线（行横线仅真行界）；`w:trPr/w:cantSplit` 行整行原子跨页，整行高超过整页时仍拆（裁剪更糟）；beginTable 闩锁让顶边画在首行实际起画处。inspect 表格视图新增 rowCantSplit（仅当至少一行声明时携带——普通表格视图形状零变化），客户端 DocxBlock 类型同步。
+- 重大既有缺陷（batch 26 起、本批新测试先行当场抓获并修复）：inspect 先发 cell 块后发 table 块，而 docx-pdf 从 table 块向后位置扫描 cell——从未匹配到，表格从未向导出 PDF 渲染过任何文字/网格，cell 全部静默丢弃；此前无测试覆盖表格 PDF 输出，batch 26『表格行原子』只是代码意图。修复为 owner-id 分组：表格在其首个 cell 位置（文档真实次序）渲染，尾随 table 块 no-op。
+- 开发期缺陷（自审当场抓获）：closeSpan 首版内赋 spanTop=y 在 startPage 重置 y 后陈旧——移除赋值、每个 closeSpan();startPage(); 位点显式重设；cantSplit zip 注入首版 replace('<w:tr>') 命中第 0 行——lastIndexOf 定位高行；compose 无条件前置 Title 段（hasTitle 识别规避）、边距上限 288pt，夹具按 288/288 全精确算术（内容高 265.9pt、Title 44.4pt、单行 17.65pt、38 CJK/行）。
+- 验证：office-docx-pdf 9（新 2：逐行拆分——第10行/拆头在页1、拆尾/收尾行在页2、双向不含、两页均有 constructPath；cantSplit 原子——注入后 rowCantSplit=[7 false,true,false]、整行头尾同现页2）；全 tests/office/ 目录 18 文件 250（248+2）；集成四套 34；客户端回归 10 文件 178；tsc（packages/office + src/client）/eslint 4 文件干净；prettier 两文件重排后复跑 9/9 与全目录 250 绿。
+- 边界：W-08 整项仍未验收——FLOW-AT-10 后半句『复制后再重开』未做；全文档 PDF 副本逐页文本分布断言未做（本批仅表格两用例逐页断言）；替代面板 live 浏览器轮自 batch13 仍阻塞、真实 WPS 人工核对未做。106 核心项继续未整项验收。证据见 batch33/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

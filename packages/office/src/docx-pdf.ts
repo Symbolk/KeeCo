@@ -68,6 +68,8 @@ interface BlockView {
   continuation?: boolean;
   columnWidths?: number[];
   rowHeights?: Array<number | null>;
+  /** Rows declaring <w:trPr><w:cantSplit/> stay atomic across pages. */
+  rowCantSplit?: boolean[];
   rows?: number;
   columns?: number;
 }
@@ -504,8 +506,11 @@ export async function renderDocxPdf(
     }
   };
 
-  /** Tables keep rows atomic: a row that does not fit moves to the next page
-   *  whole; a row taller than a page overflows visibly instead of clipping. */
+  /** Rows break across pages line-by-line (Word's default: only a row that
+   *  declares cantSplit is atomic, and even that splits when taller than a
+   *  full page — clipping would be worse). A row that fits the remaining
+   *  space renders exactly as before; each page portion carries its own
+   *  vertical rules so no rule ever references another page's coordinates. */
   const drawTable = (table: BlockView, cells: BlockView[]): void => {
     const widths = (table.columnWidths ?? []).map((twips) => twips / 20);
     const totalWidth = widths.reduce((sum, width) => sum + width, 0) || contentW;
@@ -516,15 +521,36 @@ export async function renderDocxPdf(
     const lineH = CELL_SIZE_PT * DEFAULT_LINE_FACTOR;
     const rowsByIndex: BlockView[][] = Array.from({ length: rowCount }, () => []);
     for (const cell of cells) rowsByIndex[cell.row ?? 0]!.push(cell);
-    const tableTop = y;
-    page.push({
-      kind: 'rule',
-      x1: contentX,
-      y1: y,
-      x2: columnX(widths.length),
-      y2: y,
-      width: 0.75
-    });
+    const horizontal = (yAt: number): void => {
+      page.push({
+        kind: 'rule',
+        x1: contentX,
+        y1: yAt,
+        x2: columnX(widths.length),
+        y2: yAt,
+        width: 0.75
+      });
+    };
+    let spanTop = y;
+    const verticals = (topY: number, bottomY: number): void => {
+      for (let column = 0; column <= widths.length; column += 1) {
+        const x = column >= widths.length ? contentX + contentW : columnX(column);
+        page.push({ kind: 'rule', x1: x, y1: topY, x2: x, y2: bottomY, width: 0.5 });
+      }
+    };
+    // A span with nothing drawn (the whole table moved on) leaves no rules.
+    const closeSpan = (): void => {
+      if (y - spanTop > 0.01) verticals(spanTop, y);
+    };
+    // The top edge lands where the first row actually starts — an atomic
+    // first row that moves whole leaves no dangling edge behind.
+    let tableStarted = false;
+    const beginTable = (): void => {
+      if (!tableStarted) {
+        horizontal(y);
+        tableStarted = true;
+      }
+    };
     for (const [rowIndex, rowCells] of rowsByIndex.entries()) {
       const wrapped = rowCells
         .filter((cell) => !cell.continuation)
@@ -546,53 +572,103 @@ export async function renderDocxPdf(
       const declaredHeight = table.rowHeights?.[rowIndex] ?? null;
       const autoHeight = Math.max(...wrapped.map((item) => item.lines.length * lineH), lineH);
       const rowHeight = Math.max(declaredHeight ? declaredHeight / 20 : 0, autoHeight) + 4;
-      if (y + rowHeight > bottom && page.length > 0) startPage();
-      const rowTop = y;
-      for (const { cell, lines, cellWidth } of wrapped) {
-        const cellX = columnX(cell.column ?? 0) + 3;
-        for (const [lineIndex, line] of lines.entries()) {
-          const x0 = cell.format?.align === 'center' ? cellX + (cellWidth - line.width) / 2 : cellX;
-          page.push({
-            kind: 'text',
-            x: x0,
-            y: rowTop + 4 + (lineIndex + 0.85) * lineH,
-            units: line.units
-          });
+      const atomic = (table.rowCantSplit?.[rowIndex] ?? false) && rowHeight <= bottom - top;
+      const drawCellLines = (topY: number, first: number[], upto: number[]): void => {
+        for (const [index, item] of wrapped.entries()) {
+          const cellX = columnX(item.cell.column ?? 0) + 3;
+          for (const [slot, line] of item.lines.slice(first[index], upto[index]).entries()) {
+            const x0 =
+              item.cell.format?.align === 'center'
+                ? cellX + (item.cellWidth - line.width) / 2
+                : cellX;
+            page.push({
+              kind: 'text',
+              x: x0,
+              y: topY + 4 + (slot + 0.85) * lineH,
+              units: line.units
+            });
+          }
+        }
+      };
+      if (wrapped.length === 0 || y + rowHeight <= bottom || atomic) {
+        // Whole row on one page (fits, must stay atomic and fits a full
+        // page, or nothing to lay out): placement identical to a row that
+        // simply fits. Anything else — including at a fresh page top — flows
+        // through the splitting path below rather than overflowing.
+        if (y + rowHeight > bottom && page.length > 0) {
+          closeSpan();
+          startPage();
+          spanTop = y;
+        }
+        const rowTop = y;
+        beginTable();
+        drawCellLines(
+          rowTop,
+          wrapped.map(() => 0),
+          wrapped.map((item) => item.lines.length)
+        );
+        y = rowTop + rowHeight;
+        horizontal(y);
+        continue;
+      }
+      // Splittable row: lines flow page by page and every cell continues
+      // where it stopped; portions top-align at each split. Declared minimum
+      // heights apply to rows rendered whole — a split portion is sized by
+      // its content.
+      const drawn = wrapped.map(() => 0);
+      let portionTop = y;
+      while (drawn.some((count, index) => count < wrapped[index]!.lines.length)) {
+        if (bottom - y - 4 < lineH && page.length > 0) {
+          closeSpan();
+          startPage();
+          spanTop = y;
+          portionTop = y;
+          continue;
+        }
+        const fit = Math.max(1, Math.floor((bottom - y - 4) / lineH));
+        const upto = wrapped.map((item, index) => Math.min(item.lines.length, drawn[index]! + fit));
+        beginTable();
+        drawCellLines(portionTop, drawn, upto);
+        const portionLines = Math.max(...upto.map((count, index) => count - drawn[index]!));
+        for (const [index, count] of upto.entries()) drawn[index] = count;
+        y = portionTop + 4 + portionLines * lineH;
+        if (drawn.some((count, index) => count < wrapped[index]!.lines.length)) {
+          closeSpan();
+          startPage();
+          spanTop = y;
+          portionTop = y;
         }
       }
-      y = rowTop + rowHeight;
-      page.push({
-        kind: 'rule',
-        x1: contentX,
-        y1: y,
-        x2: columnX(widths.length),
-        y2: y,
-        width: 0.75
-      });
+      horizontal(y);
     }
-    for (let column = 0; column <= widths.length; column += 1) {
-      const x = column >= widths.length ? contentX + contentW : columnX(column);
-      page.push({ kind: 'rule', x1: x, y1: tableTop, x2: x, y2: y, width: 0.5 });
-    }
+    closeSpan();
   };
 
-  // Group cell blocks after their table block (inspect keeps document order).
-  for (const [index, block] of blocks.entries()) {
-    if (block.type === 'table') {
-      const cells: BlockView[] = [];
-      for (let scan = index + 1; scan < blocks.length; scan += 1) {
-        const next = blocks[scan]!;
-        if (next.type === 'table') break;
-        if (next.type === 'cell') cells.push(next);
+  // Inspect emits a table's cell paragraphs BEFORE the table block itself,
+  // so a table renders at its first cell's position — the table's true place
+  // in document order — and the trailing table block is a no-op. (Grouping
+  // cells positionally after the table block never matched the real view and
+  // silently dropped every table from the copy.)
+  const drawnTables = new Set<string>();
+  for (const block of blocks) {
+    if (block.type === 'cell') {
+      const owner = block.table;
+      if (owner && !drawnTables.has(owner)) {
+        drawnTables.add(owner);
+        const tableBlock = blocks.find((item) => item.blockId === owner && item.type === 'table');
+        if (tableBlock) {
+          if (y + 20 > bottom && page.length > 0) startPage();
+          drawTable(
+            tableBlock,
+            blocks.filter((item) => item.type === 'cell' && item.table === owner)
+          );
+        }
       }
-      if (y + 20 > bottom && page.length > 0) startPage();
-      drawTable(block, cells);
-    } else if (block.type === 'cell') {
-      continue; // drawn with its table
-    } else {
-      drawParagraph(block);
-      drawImages(block);
+      continue;
     }
+    if (block.type === 'table') continue; // drawn with its cells
+    drawParagraph(block);
+    drawImages(block);
   }
   startPage();
 

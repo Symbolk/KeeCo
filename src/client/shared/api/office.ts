@@ -133,9 +133,12 @@ export interface DocxBlock {
   rowSpan?: number;
   continuation?: boolean;
   /** Table block extras: grid column widths and per-row trHeight in twips
-   * (dxa); null row height = auto. */
+   * (dxa); null row height = auto. rowCantSplit is only present when at
+   * least one row declares <w:cantSplit/> (PDF export keeps those rows
+   * whole across pages). */
   columnWidths?: number[];
   rowHeights?: Array<number | null>;
+  rowCantSplit?: boolean[];
   rows?: number;
   columns?: number;
   truncated?: boolean;

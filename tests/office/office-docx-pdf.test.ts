@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PNG } from 'pngjs';
+import { parseZip, replaceZipParts, writeZip } from '@keeco/office-kernel';
 import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new DocxFormatEngine();
 
@@ -274,5 +276,115 @@ describe('Word PDF export (W-08 / FLOW-AT-10)', () => {
       applied = engine.apply(applied, commands.slice(index, index + 100)).document;
     }
     await expect(engine.renderPdf(applied)).rejects.toThrow(/at most 200 pages/);
+  });
+
+  /** Compose-native single-column table under max-tall margins (288pt top
+   * and bottom → 265.9pt of content). The compose plan leads with its own
+   * Title paragraph (28pt + 8pt after = 44.4pt), so the table starts at
+   * exactly 332.4pt and every row is exact arithmetic — one line per cell is
+   * 4 + 10.5×1.3 = 17.65pt. ~38 CJK chars wrap per full-width line, so the
+   * split point does not depend on font metrics. */
+  function tableDocument(rows: string[][]): { content: Uint8Array } {
+    const composed = engine.compose(engine.create('表格拆行', '', true).document, {
+      kind: 'docx',
+      title: '表格拆行',
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph' as const, text: '表格拆行', style: 'Title' },
+        { type: 'table' as const, rows }
+      ]
+    });
+    const laidOut = engine.apply(composed.document, [
+      {
+        type: 'setPageLayout',
+        pageLayout: { pageSize: 'A4', marginTopPt: 288, marginBottomPt: 288 }
+      }
+    ]);
+    return { content: laidOut.document };
+  }
+
+  test('splits table rows across pages line-by-line with per-page grid rules', async () => {
+    // After the Title (44.4pt) eleven one-line rows (194.15pt) leave 27.35pt
+    // — exactly one cell line — of the 265.9pt page, so the ~10-line row
+    // must break across the page boundary instead of moving whole.
+    const tallCell = `拆头甲乙丙丁${'容'.repeat(331)}拆尾戌亥子丑`;
+    const { content } = tableDocument([
+      ...Array.from({ length: 11 }, (_, index) => [`第${index}行`]),
+      [tallCell],
+      ['收尾行']
+    ]);
+    // Plain tables keep their exact historical view: the cantSplit report is
+    // only carried when a row actually declares it.
+    const tableBlock = (
+      engine.inspect(content).metadata['blocks'] as Array<Record<string, unknown>>
+    ).find((block) => block['type'] === 'table')!;
+    expect(tableBlock['rowCantSplit']).toBeUndefined();
+    const result = await engine.renderPdf(content);
+    expect(result.metadata['pdf']).toMatchObject({ pageCount: 2 });
+    const { pdf, close } = await openPdf(result.document);
+    const first = await pageText(pdf, 1);
+    const second = await pageText(pdf, 2);
+    expect(first).toContain('第10行');
+    expect(first).toContain('拆头甲乙丙丁');
+    // Only the fitting lines render on page 1; the tail continues on page 2.
+    expect(first).not.toContain('拆尾');
+    expect(first).not.toContain('收尾行');
+    expect(second).toContain('拆尾');
+    expect(second).toContain('收尾行');
+    expect(second).not.toContain('拆头');
+    expect(second).not.toContain('第10行');
+    // The grid rules span each page portion (no rule references another
+    // page's coordinates any more).
+    for (const pageNumber of [1, 2]) {
+      const operators = await (await pdf.getPage(pageNumber)).getOperatorList();
+      expect(operators.fnArray).toContain(OPS.constructPath);
+    }
+    await close();
+  });
+
+  test('keeps a cantSplit row whole across the break and reports it in inspect', async () => {
+    // After the Title and seven one-line rows the remainder is 97.95pt —
+    // the ~9-line row (126.85pt) does not fit it but fits the full 265.9pt
+    // page, so cantSplit must move it whole instead of splitting it.
+    const tallCell = `拆头甲乙丙丁${'容'.repeat(293)}拆尾戌亥子丑`;
+    const built = tableDocument([
+      ...Array.from({ length: 7 }, (_, index) => [`第${index}行`]),
+      [tallCell],
+      ['收尾行']
+    ]);
+    // Inject <w:cantSplit/> into the tall row (located by its marker text)
+    // exactly the way an imported Word document would carry it.
+    const parsed = parseZip(built.content);
+    const xml = new TextDecoder().decode(new OoxmlPackage(built.content).part('word/document.xml'));
+    const rowStart = xml.lastIndexOf('<w:tr>', xml.indexOf('拆头'));
+    expect(rowStart).toBeGreaterThan(0);
+    const injected =
+      xml.slice(0, rowStart) +
+      '<w:tr><w:trPr><w:cantSplit/></w:trPr>' +
+      xml.slice(rowStart + '<w:tr>'.length);
+    const content = writeZip(
+      replaceZipParts(parsed, { 'word/document.xml': new TextEncoder().encode(injected) }).zip
+    );
+    // Inspect surfaces the flag per row, for the renderer and the client.
+    const tableBlock = (
+      engine.inspect(content).metadata['blocks'] as Array<Record<string, unknown>>
+    ).find((block) => block['type'] === 'table')!;
+    expect(tableBlock['rowCantSplit']).toEqual([...Array(7).fill(false), true, false]);
+    const result = await engine.renderPdf(content);
+    expect(result.metadata['pdf']).toMatchObject({ pageCount: 2 });
+    const { pdf, close } = await openPdf(result.document);
+    const first = await pageText(pdf, 1);
+    const second = await pageText(pdf, 2);
+    // The whole row moved: page 1 keeps only the filler rows, page 2 carries
+    // the row's head AND tail plus the closing row.
+    expect(first).toContain('第6行');
+    expect(first).not.toContain('拆头');
+    expect(first).not.toContain('拆尾');
+    expect(first).not.toContain('收尾行');
+    expect(second).toContain('拆头');
+    expect(second).toContain('拆尾');
+    expect(second).toContain('收尾行');
+    expect(second).not.toContain('第6行');
+    await close();
   });
 });

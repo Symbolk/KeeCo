@@ -1,0 +1,20 @@
+import type { DriverState } from '../domain/driver.js';
+import type { ModelToolSpec } from './model.js';
+
+/** Visibility is a projection of the sealed tools, never an execution grant. */
+export function discoveredModelTools(tools: ModelToolSpec[], state: DriverState): ModelToolSpec[] {
+  if (state.toolDiscovery !== 'search-v1') return tools;
+  const byName = new Map(tools.map((tool) => [tool.id, tool]));
+  const discovery = byName.get('agent.capabilities');
+  // A pinned catalog that is unavailable must not silently expand to all schemas.
+  if (!discovery) throw new Error('tool_discovery_unavailable');
+  const names = new Set(['agent.capabilities', 'agent.plan', 'session.question']);
+  for (const name of state.discoveredTools ?? []) names.add(name);
+  for (const entry of state.transcript)
+    for (const call of entry.toolCalls ?? []) names.add(call.name);
+  if (state.plan?.length || state.requireCompletion) names.add('agent.finish');
+  return [...names].flatMap((name) => {
+    const tool = byName.get(name);
+    return tool ? [tool] : [];
+  });
+}

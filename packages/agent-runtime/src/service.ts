@@ -1,4 +1,5 @@
 import { modelFacingToolSchema } from './execution/tool-schema.js';
+import { discoveredModelTools } from './execution/tool-discovery.js';
 import { planProgressRefusal } from './domain/plan-progress.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import type { GraphDriverState } from './graph/driver-state.js';
@@ -877,12 +878,29 @@ export class AgentRunService {
     if (run.binding?.graph) throw new Error('A sealed graph cannot fall back to the agent loop');
     let initial: DriverState;
     try {
+      // Published agent recipes keep their explicit execution contract. Discovery
+      // is the ordinary (unconfigured) loop's model-surface policy.
+      const discoveryProperties = this.admissibleTarget(
+        'agent.capabilities',
+        run.binding?.targetRequirements ?? null
+      )?.capability?.inputSchema?.['properties'];
+      const discoverable =
+        this.driver.id === 'keeco.agent-loop' &&
+        !run.binding?.agent &&
+        run.binding?.tools.some((tool) => tool.capability === 'agent.capabilities') &&
+        discoveryProperties &&
+        typeof discoveryProperties === 'object' &&
+        'query' in discoveryProperties &&
+        'names' in discoveryProperties;
       initial = this.pinDriver({
         ...this.driver.initialize(run.input.prompt),
         ...(this.driver.id === 'keeco.agent-loop' &&
         run.binding?.tools.some((tool) => tool.capability === 'agent.finish')
-          ? { requireCompletion: true }
-          : {})
+          ? discoverable
+            ? { completionPolicy: 'when-planned' as const }
+            : { requireCompletion: true }
+          : {}),
+        ...(discoverable ? { toolDiscovery: 'search-v1' as const } : {})
       });
     } catch {
       await this.failRun(run, 'internal_error', 'Agent driver initialization failed');
@@ -1519,7 +1537,15 @@ export class AgentRunService {
     const contextControllers = this.inflight.get(runId) ?? new Set<AbortController>();
     this.inflight.set(runId, contextControllers);
     contextControllers.add(contextController);
-    const tools = this.toolSpecs(toolIds, binding?.targetRequirements ?? null, sealedTools);
+    const availableTools = this.toolSpecs(
+      toolIds,
+      binding?.targetRequirements ?? null,
+      sealedTools
+    );
+    const tools =
+      !selectedTools && isDriverState(run.driverState)
+        ? discoveredModelTools(availableTools, run.driverState)
+        : availableTools;
     let modelCapacity: ContextModelCapacity | null = null;
     if (this.modelCapacity && binding?.model?.modelCatalogId) {
       const principal = run.input.principal ?? null;
@@ -2145,7 +2171,18 @@ export class AgentRunService {
             ...claim.command,
             input: { ...claim.command.input, invocation: invocationOf(claim, claim.attempt) }
           },
-          this.modelStreamRuntime(claim, controller.signal)
+          {
+            ...this.modelStreamRuntime(claim, controller.signal),
+            ...(claim.command.capabilityId === 'agent.capabilities' && claim.run.binding
+              ? {
+                  toolCatalog: this.toolSpecs(
+                    claim.run.binding.tools.map((tool) => tool.capability),
+                    claim.run.binding.targetRequirements,
+                    claim.run.binding.tools
+                  )
+                }
+              : {})
+          }
         ));
     } catch (error) {
       if (this.shutdownAbort || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;

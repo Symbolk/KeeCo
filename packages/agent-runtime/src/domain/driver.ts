@@ -57,6 +57,11 @@ export interface DriverState {
   completionRetries?: number;
   completionFailure?: string;
   requireCompletion?: boolean;
+  /** New ordinary runs require explicit finalization once a plan is established. */
+  completionPolicy?: 'when-planned';
+  /** Successful discovery receipts determine model visibility, not authorization. */
+  toolDiscovery?: 'search-v1';
+  discoveredTools?: string[];
   modelRetryCount?: number;
   modelRetryNotBefore?: string;
 }
@@ -213,7 +218,12 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
       ]
     };
   }
-  if (state.requireCompletion || state.plan?.some((step) => step.status !== 'completed')) {
+  if (
+    state.requireCompletion ||
+    (state.completionPolicy === 'when-planned' && state.plan?.length) ||
+    state.planReviewRequired ||
+    state.plan?.some((step) => step.status !== 'completed')
+  ) {
     const retries = state.completionRetries ?? 0;
     return {
       ...state,
@@ -253,8 +263,24 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
   const transcript = [...state.transcript];
   let plan = state.plan;
   let planReviewRequired = state.planReviewRequired ?? false;
+  const discoveredTools = new Set(state.discoveredTools ?? []);
   for (const pending of state.pendingTools) {
     const outcome = byCall.get(pending.toolCallId);
+    if (
+      state.toolDiscovery === 'search-v1' &&
+      pending.name === 'agent.capabilities' &&
+      outcome?.succeeded
+    ) {
+      try {
+        const result: unknown = JSON.parse(outcome.output);
+        const discovery = result as { toolDiscovery?: unknown; loadedTools?: unknown } | null;
+        if (discovery?.toolDiscovery === 'search-v1' && Array.isArray(discovery.loadedTools))
+          for (const name of discovery.loadedTools)
+            if (typeof name === 'string') discoveredTools.add(name);
+      } catch {
+        // Invalid or failed search results never change visibility.
+      }
+    }
     if (pending.name === 'agent.plan' && outcome?.succeeded) {
       try {
         const value: unknown = JSON.parse(outcome.output);
@@ -304,6 +330,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     planReviewRequired = true;
   const next = {
     ...state,
+    ...(state.toolDiscovery === 'search-v1' ? { discoveredTools: [...discoveredTools] } : {}),
     ...(plan ? { plan, planReviewRequired } : {}),
     pendingTools: [],
     transcript
@@ -343,7 +370,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     )
       ? byCall.get(state.pendingTools.find((tool) => tool.name === 'agent.finish')!.toolCallId)
       : undefined;
-  if (state.requireCompletion && finish?.succeeded) {
+  if (finish?.succeeded) {
     try {
       const result = JSON.parse(finish.output) as {
         status?: string;

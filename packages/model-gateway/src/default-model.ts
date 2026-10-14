@@ -17,6 +17,23 @@ export async function resolveDefaultModelIdentifier(
   const preference = await store.getPreference(principal.tenantId, principal.userId, 'personal');
   if (preference && preference.defaultModelId !== 'auto') return preference.defaultModelId;
   const subjects = (await policy.subjects?.(principal)) ?? [principal];
+  const defaults = [
+    ...new Set(
+      (
+        await Promise.all(subjects.map((subject) => store.getCatalogDefault(subject.tenantId)))
+      ).filter((id): id is string => id !== null)
+    )
+  ].sort();
+  for (const id of defaults) {
+    try {
+      await resolveAuthorizedModelById(store, policy, principal, id);
+      return id;
+    } catch (error) {
+      if (!(error instanceof CatalogError)) throw error;
+    }
+  }
+  // An unavailable configured default must not silently select a pricier model.
+  if (defaults.length) return null;
   const candidates = (
     await Promise.all(
       subjects.map((subject) => store.listModels(subject.tenantId, { status: 'enabled' }))

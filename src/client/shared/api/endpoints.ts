@@ -103,6 +103,7 @@ import type {
   MeResponse,
   AccountContextsResponse,
   MonthlyQuota,
+  AccountQuota,
   ObservabilityAlertActionRequest,
   NotificationChannelType,
   ObservabilitySummary,
@@ -1146,7 +1147,13 @@ export const billingApi = {
 
 // ---- Quota ----
 
+export const catalogDefaultApi = {
+  get: () => apiQuery<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default'),
+  set: (modelCatalogId: string) => apiUpdate<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default', { modelCatalogId })
+};
+
 export const quotaApi = {
+  account: () => apiQuery<{ data: AccountQuota[] }>('/api/self/v1/account-quotas'),
   tenant: () => apiQuery<TenantQuota>('/api/v1/quota'),
   update: (body: UpdateTenantQuotaRequest) => apiUpdate<TenantQuota>('/api/v1/quota/update', body),
   self: (params?: UsageQueryParams) =>

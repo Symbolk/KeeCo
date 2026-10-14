@@ -12,7 +12,7 @@ import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowC
 
 const sharedMock = vi.hoisted(() => ({
   useAuth: vi.fn(),
-  useSelfQuota: vi.fn(),
+  useAccountQuotas: vi.fn(),
   useSubmitFeedback: vi.fn(),
   useCollaborationRuns: vi.fn(),
   useAgentCatalog: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
-    useSelfQuota: sharedMock.useSelfQuota,
+    useAccountQuotas: sharedMock.useAccountQuotas,
     useSubmitFeedback: sharedMock.useSubmitFeedback,
     useCollaborationRuns: sharedMock.useCollaborationRuns,
     useAgentCatalog: sharedMock.useAgentCatalog,
@@ -132,8 +132,8 @@ describe('AppLayout', () => {
       completeExternalLogin: vi.fn(),
       refreshUser: vi.fn()
     });
-    sharedMock.useSelfQuota.mockReturnValue({
-      data: {
+    sharedMock.useAccountQuotas.mockReturnValue({
+      data: [{ tenantId: "tenant-a", tenantName: "测试企业", kind: "organization", status: "available", quota: {
         tenantId: 'tenant-a',
         subjectType: 'user',
         subjectId: 'u1',
@@ -142,7 +142,7 @@ describe('AppLayout', () => {
         costLimitCents: 10_000,
         usedTokens: 120_000,
         usedCostCents: 1250
-      },
+      }}],
       isLoading: false,
       isFetching: false,
       isError: false,
@@ -426,14 +426,14 @@ describe('AppLayout', () => {
     );
 
     const card = await screen.findByLabelText(/^账户菜单$/);
-    expect(within(card).getByText('已用 / 额度')).toBeTruthy();
+    expect(within(card).getByText('费用 · 已用 / 额度')).toBeTruthy();
     // 额度必须按租户结算周期读取：不传自然月，由后端解析当前账期。
-    expect(sharedMock.useSelfQuota).toHaveBeenCalledWith(undefined, {
+    expect(sharedMock.useAccountQuotas).toHaveBeenCalledWith({
       retry: false,
       staleTime: 60_000
     });
     expect(within(card).getByText('￥12.50 / ￥100.00')).toBeTruthy();
-    expect(within(card).getByRole('progressbar')).toBeTruthy();
+    expect(within(card).getAllByRole('progressbar')[0]).toBeTruthy();
     expect(within(card).getByRole('link', { name: '张小明，个人中心' }).getAttribute('href')).toBe(
       '/profile'
     );
@@ -459,8 +459,8 @@ describe('AppLayout', () => {
   });
 
   it('labels the account card quota with the custom billing cycle range', async () => {
-    sharedMock.useSelfQuota.mockReturnValue({
-      data: {
+    sharedMock.useAccountQuotas.mockReturnValue({
+      data: [{ tenantId: "tenant-a", tenantName: "测试企业", kind: "organization", status: "available", quota: {
         tenantId: 'tenant-a',
         subjectType: 'user',
         subjectId: 'u1',
@@ -475,7 +475,7 @@ describe('AppLayout', () => {
         costLimitCents: 10_000,
         usedTokens: 120_000,
         usedCostCents: 1250
-      },
+      }}],
       isLoading: false,
       isFetching: false,
       isError: false,
@@ -1071,7 +1071,7 @@ describe('AppLayout', () => {
     fireEvent.click(screen.getByRole('button', { name: '张小明，账户菜单' }));
 
     const card = await screen.findByLabelText(/^账户菜单$/);
-    expect(within(card).getByText('已用 / 额度')).toBeTruthy();
+    expect(within(card).getByText('费用 · 已用 / 额度')).toBeTruthy();
     expect(within(card).getByRole('link', { name: '张小明，个人中心' })).toBeTruthy();
     expect(within(card).getByRole('button', { name: '功能反馈' })).toBeTruthy();
   });

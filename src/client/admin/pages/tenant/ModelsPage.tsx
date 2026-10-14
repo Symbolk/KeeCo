@@ -63,6 +63,8 @@ import {
 } from '@keeco/shared/domain';
 import {
   useCatalogTable,
+  useCatalogDefault,
+  useSetCatalogDefault,
   useCreateGrant,
   useDeleteCatalog,
   useDeleteGrant,
@@ -256,6 +258,8 @@ function ModelsCatalogPage() {
   }>({ status: 'all', modelSource: 'all' });
   const { user } = useAuth();
   const currentTenantId = user?.tenantId;
+  const catalogDefault = useCatalogDefault();
+  const setCatalogDefault = useSetCatalogDefault();
   const grantsQuery = useGrants();
   const providersQuery = useProviders();
   useModelReferenceRevision();
@@ -764,6 +768,7 @@ function ModelsCatalogPage() {
           <Text strong ellipsis={{ tooltip: record.displayName }}>
             {record.displayName}
           </Text>
+          {catalogDefault.data?.modelCatalogId === record.id && <Tag color="blue">默认模型</Tag>}
           <Text
             type="secondary"
             copyable={{ text: record.modelId }}
@@ -943,6 +948,23 @@ function ModelsCatalogPage() {
                 ariaLabel: '删除',
                 danger: true,
                 onClick: () => handleDeleteCatalog(record)
+              },
+              {
+                key: 'default',
+                label: catalogDefault.data?.modelCatalogId === record.id ? '默认模型' : '设为默认',
+                ariaLabel: `将 ${record.displayName} 设为模型库默认模型`,
+                disabled:
+                  record.status !== 'enabled' ||
+                  setCatalogDefault.isPending ||
+                  catalogDefault.data?.modelCatalogId === record.id,
+                onClick: async () => {
+                  try {
+                    await setCatalogDefault.mutateAsync(record.id);
+                    message.success('已设为模型库默认模型；已有个人选择不变');
+                  } catch (error) {
+                    message.error((error as Error).message || '设置失败');
+                  }
+                }
               }
             ]}
           />
@@ -1383,12 +1405,7 @@ function ModelPriceCell({
           </Descriptions>
         }
       >
-        <Button
-          type="link"
-          size="small"
-          aria-label="价格详情"
-          style={{ width: 'fit-content' }}
-        >
+        <Button type="link" size="small" aria-label="价格详情" style={{ width: 'fit-content' }}>
           价格详情
         </Button>
       </Popover>

@@ -1,5 +1,6 @@
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import ProfileDevicesSection from './ProfileDevicesSection';
 import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
@@ -31,16 +32,14 @@ import {
   formatCost,
   formatCostByCurrency,
   formatTokens,
-  percentLabel,
   resolveCacheTokenBuckets
 } from '@keeco/shared/domain';
 import {
   useAccountWorkContexts,
   useSelfProfile,
-  useSelfQuota,
+  useAccountQuotas,
   useSelfUsage
 } from '@keeco/shared/hooks';
-import { auroraTokens } from '@keeco/shared/theme';
 import { NameAvatar, QueryState } from '@keeco/components/basic';
 import {
   DataTable,
@@ -148,7 +147,7 @@ export default function ProfilePage() {
   const needsDetailUsage = currentSection === 'token' || currentSection === 'billing';
   const profile = useSelfProfile({ enabled: signedIn });
   const memberships = useAccountWorkContexts(profile.data?.id, signedIn);
-  const quota = useSelfQuota(undefined, { enabled: signedIn });
+  const quota = useAccountQuotas({ enabled: signedIn });
   const usageSummaryParams = useMemo<UsageQueryParams>(
     () => ({ period: 'billing', sections: PROFILE_USAGE_SUMMARY_SECTIONS }),
     []
@@ -380,7 +379,6 @@ export default function ProfilePage() {
   }
 
   const user = profile.data;
-  const userQuota = quota.data;
   const usageSummary = usageDetailQuery.data ?? usageSummaryQuery.data;
   const usagePeriodKey = usageSummary?.billingPeriod?.key ?? usageMonth;
   const usageDetail = usageDetailQuery.data;
@@ -393,18 +391,14 @@ export default function ProfilePage() {
     : Boolean(callVolumeQuery.error) && !callVolumeQuery.data;
   const overviewBreakdownLoading =
     isOverviewSection && callVolumeQuery.isLoading && !callVolumeQuery.data;
-  const usedTokens = userQuota?.usedTokens ?? usageSummary?.totals.totalTokens ?? 0;
-  const usedCostCents = userQuota?.usedCostCents ?? usageSummary?.totals.costCents ?? 0;
-  const tokenLimit = userQuota?.tokenLimit ?? 0;
-  const costLimit = userQuota?.costLimitCents ?? 0;
-  const tokenPercent = percentOf(usedTokens, tokenLimit);
-  const costPercent = percentOf(usedCostCents, costLimit);
-  const tokenQuotaDetail =
-    tokenLimit > 0 ? `额度已用 ${percentLabel(tokenPercent)}` : '未设置 Token 上限';
-  const costQuotaDetail =
-    costLimit > 0 ? `费用额度已用 ${percentLabel(costPercent)}` : '未设置费用上限';
+  const usedTokens = usageSummary?.totals.totalTokens ?? 0;
+  const usedCostCents = usageSummary?.totals.costCents ?? 0;
+  const tokenQuotaDetail = '成员额度按企业分别展示';
+  const costQuotaDetail = '成员额度按企业分别展示';
   const usageTrend = (usageDetail?.trend ?? []).slice(-14);
-  const costRemainingCents = costLimit > 0 ? Math.max(0, costLimit - usedCostCents) : undefined;
+  const accountQuotas = (
+    <AccountQuotaSummary data={quota.data} hasError={Boolean(quota.error) || quota.isError} />
+  );
   const monthlyRequestCount = usageSummary?.totals.requestCount ?? 0;
   const monthlyRequestCountText = usageUnavailable
     ? '—'
@@ -534,7 +528,6 @@ export default function ProfilePage() {
                 label="本周期 Token"
                 value={formatTokens(usedTokens)}
                 detail={tokenQuotaDetail}
-                percent={tokenLimit > 0 ? tokenPercent : undefined}
               />
               <ProfileMetricTile
                 icon={Bot}
@@ -547,7 +540,6 @@ export default function ProfilePage() {
                 label="预估费用"
                 value={formatCost(usedCostCents)}
                 detail={costQuotaDetail}
-                percent={costLimit > 0 ? costPercent : undefined}
               />
               <ProfileMetricTile
                 icon={Bot}
@@ -557,6 +549,7 @@ export default function ProfilePage() {
               />
             </section>
 
+            <Panel title="我的成员额度">{accountQuotas}</Panel>
             <section className="profile-token-dashboard-grid" aria-label="Token 用量图表">
               <Panel
                 className="profile-token-trend-panel"
@@ -599,7 +592,7 @@ export default function ProfilePage() {
           <section className="profile-single-page profile-billing-page" aria-label="费用账单">
             <ProfileSectionIntro
               title="费用账单"
-              meta={costLimit > 0 ? `费用额度 ${formatCost(costLimit)}` : '未设置费用上限'}
+              meta="成员额度按企业分别展示"
               action={
                 <Link className="profile-link" to="/profile/token">
                   Token 用量 <ChevronRight size={14} aria-hidden />
@@ -612,26 +605,7 @@ export default function ProfilePage() {
                   <span>本结算周期费用（含税）</span>
                   <strong>{formatCost(usedCostCents)}</strong>
                   <small>{costQuotaDetail}</small>
-                  {costLimit > 0 && (
-                    <Progress percent={costPercent} showInfo={false} size="small" />
-                  )}
                 </div>
-                {costLimit > 0 && (
-                  <div className="profile-billing-meter">
-                    <Progress
-                      type="circle"
-                      percent={costPercent}
-                      size={96}
-                      strokeColor={auroraTokens.indigo}
-                    />
-                    <span>
-                      <strong>
-                        {costRemainingCents === undefined ? '不限' : formatCost(costRemainingCents)}
-                      </strong>
-                      <small>剩余额度</small>
-                    </span>
-                  </div>
-                )}
                 <div className="profile-billing-stat-strip" aria-label="费用关键指标">
                   <BillingStat
                     icon={LineChart}
@@ -649,6 +623,7 @@ export default function ProfilePage() {
               </div>
             </Panel>
 
+            <Panel title="我的成员额度">{accountQuotas}</Panel>
             <section className="profile-billing-dashboard-grid" aria-label="账单维度分析">
               <Panel className="profile-billing-trend-panel" title="费用趋势">
                 <AppUsageMetricTrendChart
@@ -768,21 +743,10 @@ export default function ProfilePage() {
                 <div className="profile-postcard-quota-heading">
                   <span>
                     <WalletCards size={16} aria-hidden />
-                    个人额度
+                    我的成员额度
                   </span>
                 </div>
-                <QuotaLine
-                  label="Token 额度"
-                  percent={tokenPercent}
-                  used={formatTokens(usedTokens)}
-                  limit={tokenLimit > 0 ? formatTokens(tokenLimit) : '未设置'}
-                />
-                <QuotaLine
-                  label="费用额度"
-                  percent={costPercent}
-                  used={formatCost(usedCostCents)}
-                  limit={costLimit > 0 ? formatCost(costLimit) : '未设置'}
-                />
+                {accountQuotas}
               </div>
             </section>
 
@@ -879,32 +843,6 @@ export default function ProfilePage() {
         <section className="profile-main-column">{sectionContent}</section>
       </main>
     </ProPageContainer>
-  );
-}
-
-function QuotaLine({
-  label,
-  percent,
-  used,
-  limit
-}: {
-  label: string;
-  percent: number;
-  used: string;
-  limit: string;
-}) {
-  return (
-    <div className="profile-quota-line">
-      <div>
-        <span>{label}</span>
-        <strong>{limit === '未设置' ? '未设上限' : percent + '%'}</strong>
-      </div>
-      {limit !== '未设置' && <Progress percent={percent} showInfo={false} size="small" />}
-      <small>
-        已用 {used}
-        {limit !== '未设置' ? ' / ' + limit : ''}
-      </small>
-    </div>
   );
 }
 
@@ -1074,11 +1012,6 @@ function EmptyFeatureState({
       {action}
     </div>
   );
-}
-
-function percentOf(used: number, limit: number): number {
-  if (limit <= 0) return 0;
-  return Math.min(100, Math.round((used / limit) * 100));
 }
 
 function buildBillingDetailRows(

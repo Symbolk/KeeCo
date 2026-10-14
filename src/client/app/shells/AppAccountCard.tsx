@@ -1,10 +1,9 @@
-import type { LoginCandidate, MonthlyQuota } from '@keeco/shared/api';
+import AccountQuotaSummary from '../components/AccountQuotaSummary';
+import type { LoginCandidate } from '@keeco/shared/api';
 import { loginCandidateKey } from '@keeco/shared/auth';
-import { formatCost, formatTokens } from '@keeco/shared/domain';
-import { useSelfQuota } from '@keeco/shared/hooks';
+import { useAccountQuotas } from '@keeco/shared/hooks';
 import { NameAvatar } from '@keeco/components/basic';
-import { formatBillingPeriodRange } from '@keeco/components/advanced';
-import { Button, Progress, Button as TextButton } from '@keeco/components/basic';
+import { Button, Button as TextButton } from '@keeco/components/basic';
 import {
   Bell,
   BookOpen,
@@ -81,9 +80,7 @@ export default function AppAccountCard({
   const { t } = useTranslation();
   // 不传 month：后端按租户账期（BillingCycleDay）解析当前结算周期，
   // 与 Check/Reserve/RecordUsage 的入账桶保持同一口径。
-  const quotaQuery = useSelfQuota(undefined, { retry: false, staleTime: 60_000 });
-  const summary = resolveAccountQuota(quotaQuery.data, quotaQuery.isError);
-  const cycleLabel = resolveBillingCycleLabel(quotaQuery.data?.billingPeriod);
+  const quotaQuery = useAccountQuotas({ retry: false, staleTime: 60_000 });
 
   return (
     <div className="app-account-card" aria-label="账户菜单" style={themeStyle}>
@@ -109,23 +106,7 @@ export default function AppAccountCard({
         </div>
 
         <div className="app-account-card-quota" aria-label="已用与额度">
-          <div className="app-account-card-quota-head">
-            <span>已用 / 额度</span>
-            {cycleLabel ? <span className="app-account-card-quota-cycle">{cycleLabel}</span> : null}
-          </div>
-          <strong className="app-account-card-quota-value">{summary.usageLabel}</strong>
-          {summary.hasLimit ? (
-            <Progress
-              percent={summary.percent}
-              showInfo={false}
-              size="small"
-              strokeColor={summary.tone === 'warning' ? 'var(--app-warning, #fa8c16)' : undefined}
-              className="app-account-card-quota-bar"
-              aria-label={`已使用 ${summary.percent}%`}
-            />
-          ) : (
-            <span className="app-account-card-quota-note">{summary.note}</span>
-          )}
+          <AccountQuotaSummary data={quotaQuery.data} hasError={quotaQuery.isError} />
         </div>
       </section>
 
@@ -235,70 +216,4 @@ export default function AppAccountCard({
       </div>
     </div>
   );
-}
-
-function resolveBillingCycleLabel(period: MonthlyQuota['billingPeriod']): string {
-  // 账期日为 1 时结算周期与自然月重合，无需额外标注。
-  if (!period || period.cycleDay === 1) return '';
-  return `账期 ${formatBillingPeriodRange(period)}`;
-}
-
-export function resolveAccountQuota(
-  quota: MonthlyQuota | undefined,
-  hasError: boolean
-): {
-  usageLabel: string;
-  percent: number;
-  hasLimit: boolean;
-  note: string;
-  tone: 'default' | 'warning';
-} {
-  if (hasError && !quota) {
-    return {
-      usageLabel: '— / —',
-      percent: 0,
-      hasLimit: false,
-      note: '加载失败',
-      tone: 'default'
-    };
-  }
-  if (!quota) {
-    return {
-      usageLabel: '加载中',
-      percent: 0,
-      hasLimit: false,
-      note: '正在读取额度',
-      tone: 'default'
-    };
-  }
-
-  if (quota.costLimitCents > 0) {
-    const percent = Math.min(100, Math.round((quota.usedCostCents / quota.costLimitCents) * 100));
-    return {
-      usageLabel: `${formatCost(quota.usedCostCents)} / ${formatCost(quota.costLimitCents)}`,
-      percent,
-      hasLimit: true,
-      note: '',
-      tone: percent >= 80 ? 'warning' : 'default'
-    };
-  }
-
-  if (quota.tokenLimit > 0) {
-    const percent = Math.min(100, Math.round((quota.usedTokens / quota.tokenLimit) * 100));
-    return {
-      usageLabel: `${formatTokens(quota.usedTokens)} / ${formatTokens(quota.tokenLimit)}`,
-      percent,
-      hasLimit: true,
-      note: '',
-      tone: percent >= 80 ? 'warning' : 'default'
-    };
-  }
-
-  return {
-    usageLabel: `${formatCost(quota.usedCostCents)} / 未设置`,
-    percent: 0,
-    hasLimit: false,
-    note: `已用 Token ${formatTokens(quota.usedTokens)}`,
-    tone: 'default'
-  };
 }

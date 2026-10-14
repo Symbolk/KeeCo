@@ -384,6 +384,16 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       .map(clone);
   }
 
+  private readonly catalogDefaults = new Map<string, string>();
+
+  async getCatalogDefault(tenantId: string): Promise<string | null> {
+    return this.catalogDefaults.get(tenantId) ?? null;
+  }
+
+  async setCatalogDefault(tenantId: string, modelCatalogId: string, _updatedBy: string): Promise<void> {
+    this.catalogDefaults.set(tenantId, modelCatalogId);
+  }
+
   async savePreference(
     input: Omit<ModelPreferenceRecord, 'updatedAt'>
   ): Promise<ModelPreferenceRecord> {

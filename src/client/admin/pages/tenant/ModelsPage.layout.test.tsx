@@ -11,10 +11,12 @@ const {
   providerRows,
   refetch,
   updateCatalogMutation,
+  setDefaultMutation,
   viewport
 } = vi.hoisted(() => ({
   catalogRows: [] as Array<Record<string, unknown>>,
   modelSpecRows: [] as Array<Record<string, unknown>>,
+  setDefaultMutation: vi.fn(),
   mutation: {
     isPending: false,
     mutateAsync: vi.fn()
@@ -36,6 +38,8 @@ vi.mock('@keeco/shared/auth', () => ({
 
 vi.mock('@keeco/shared/hooks', () => ({
   useCatalog: () => ({ data: [], isLoading: false, error: null }),
+  useCatalogDefault: () => ({ data: { modelCatalogId: null } }),
+  useSetCatalogDefault: () => ({ mutateAsync: setDefaultMutation, isPending: false }),
   useCatalogTable: () => ({
     data: {
       data: catalogRows,
@@ -175,6 +179,16 @@ describe('ModelsPage layout', () => {
     vi.unstubAllGlobals();
   });
 
+  it('sets a library default from the model row without editing user preferences', async () => {
+    viewport.width = 1440;
+    const model = catalogFixture();
+    catalogRows.push(model);
+    renderModelsPage();
+    fireEvent.click(getButton('更多操作'));
+    fireEvent.click(await screen.findByText('设为默认'));
+    await waitFor(() => expect(setDefaultMutation).toHaveBeenCalledWith(model.id));
+  });
+
   it('uses one concise ProTable workspace without decorative metrics', () => {
     viewport.width = 1440;
     render(
@@ -217,7 +231,7 @@ describe('ModelsPage layout', () => {
     }
     expect(queryButton('协议探测')).toBeNull();
     expect(queryButton('候选路由')).toBeNull();
-    expect(queryButton('更多操作')).toBeNull();
+    expect(getButton('更多操作')).toBeTruthy();
   });
 
   it.each([
@@ -243,7 +257,7 @@ describe('ModelsPage layout', () => {
       hidden: [] as string[],
       visibleActions: ['编辑', '查看模型 GLM-5 的网关请求', '删除'],
       overflowActions: [] as string[],
-      expectMoreActions: false
+      expectMoreActions: true
     },
     {
       width: 1440,
@@ -251,7 +265,7 @@ describe('ModelsPage layout', () => {
       hidden: [] as string[],
       visibleActions: ['编辑', '查看模型 GLM-5 的网关请求', '删除'],
       overflowActions: [] as string[],
-      expectMoreActions: false
+      expectMoreActions: true
     }
   ])(
     'keeps overflow inside ProTable at $width px',
@@ -275,7 +289,7 @@ describe('ModelsPage layout', () => {
       if (expectMoreActions) {
         expect(getButton('更多操作')).toBeTruthy();
       } else {
-        expect(queryButton('更多操作')).toBeNull();
+        expect(getButton('更多操作')).toBeTruthy();
       }
 
       const tableScroller = document.querySelector<HTMLElement>(

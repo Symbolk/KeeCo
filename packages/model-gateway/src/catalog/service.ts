@@ -678,6 +678,24 @@ export class ModelCatalogService {
 
   // ---- runtime preferences ----
 
+  async catalogDefaultView(actor: CatalogActor) {
+    requireAdmin(actor);
+    return { modelCatalogId: await this.store.getCatalogDefault(actor.tenantId) };
+  }
+
+  async setCatalogDefault(actor: CatalogActor, modelCatalogId: string) {
+    requireAdmin(actor);
+    const model = await this.store.getModel(actor.tenantId, modelCatalogId);
+    if (!model || model.ownerUserId !== null || model.status !== 'enabled')
+      throw new CatalogError('modelhub_invalid_request', 400, 'Default must be an enabled shared catalog model');
+    await resolveAuthorizedModel(this.store, this.policy, {
+      tenantId: actor.tenantId, userId: requireUserId(actor),
+      ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {})
+    }, model.id);
+    await this.store.setCatalogDefault(actor.tenantId, model.id, requireUserId(actor));
+    return this.catalogDefaultView(actor);
+  }
+
   async savePreference(
     actor: CatalogActor,
     input: {

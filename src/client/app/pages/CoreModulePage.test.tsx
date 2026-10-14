@@ -44,7 +44,7 @@ const sharedMock = vi.hoisted(() => ({
   useSelfMaasProviders: vi.fn(),
   useSelfProtocolRouteGraph: vi.fn(),
   useSelfModels: vi.fn(),
-  useSelfQuota: vi.fn(),
+  useAccountQuotas: vi.fn(),
   useSelfUsage: vi.fn(),
   useUpdateSelfMaasModel: vi.fn(),
   useUpdateSelfMaasProvider: vi.fn()
@@ -69,7 +69,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useSelfMaasProviders: sharedMock.useSelfMaasProviders,
     useSelfProtocolRouteGraph: sharedMock.useSelfProtocolRouteGraph,
     useSelfModels: sharedMock.useSelfModels,
-    useSelfQuota: sharedMock.useSelfQuota,
+    useAccountQuotas: sharedMock.useAccountQuotas,
     useSelfUsage: sharedMock.useSelfUsage,
     useUpdateSelfMaasModel: sharedMock.useUpdateSelfMaasModel,
     useUpdateSelfMaasProvider: sharedMock.useUpdateSelfMaasProvider
@@ -272,7 +272,7 @@ describe('CoreModulePage feedback cards', () => {
       data: undefined,
       isLoading: false
     });
-    sharedMock.useSelfQuota.mockReturnValue({
+    sharedMock.useAccountQuotas.mockReturnValue({
       data: undefined,
       isLoading: false
     });

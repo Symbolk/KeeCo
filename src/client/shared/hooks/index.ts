@@ -17,6 +17,7 @@ import {
   type UseQueryOptions
 } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../auth/useCurrentUser';
 import { discoveredComposerModel, type ComposerExecutionModel } from './composerModelDiscovery';
 import {
   feedbackApi,
@@ -48,6 +49,7 @@ import {
   pluginConfigurationsApi,
   providersApi,
   quotaApi,
+  catalogDefaultApi,
   sessionPluginCatalogApi,
   collaborationsApi,
   mattersApi,
@@ -250,6 +252,7 @@ import type {
   SelfMaasProviderView,
   QuotaActionRequest,
   MonthlyQuota,
+  AccountQuota,
   QuotaPolicy,
   QuotaRisk,
   QuotaUsageResetRequest,
@@ -4650,6 +4653,28 @@ export function useUpdateTenantQuota(
       qc.invalidateQueries({ queryKey: queryKeys.identityGovernance.members });
       options?.onSuccess?.(...args);
     },
+    ...options
+  });
+}
+
+export function useCatalogDefault() {
+  const { user } = useAuth();
+  return useQuery({ queryKey: ['models', 'catalog-default', user?.tenantId], queryFn: catalogDefaultApi.get });
+}
+export function useSetCatalogDefault() {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  return useMutation({ mutationFn: catalogDefaultApi.set, onSuccess: (data) => {
+    client.setQueryData(['models', 'catalog-default', user?.tenantId], data);
+    void client.invalidateQueries({ queryKey: ['account'] });
+  } });
+}
+
+export function useAccountQuotas(options?: QueryOpts<AccountQuota[]>) {
+  const { user } = useAuth();
+  return useQuery<AccountQuota[], ApiError>({
+    queryKey: ['quota', 'account', user?.accountId ?? user?.id],
+    queryFn: async () => (await quotaApi.account()).data,
     ...options
   });
 }

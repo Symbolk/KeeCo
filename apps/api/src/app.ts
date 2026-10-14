@@ -394,6 +394,7 @@ import { registerAdminRoutes } from './admin-surfaces.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { registerAccountContextRoutes } from './account-contexts.js';
 import { registerTeamSpaceRoutes } from './team-spaces.js';
+import { registerAccountQuotaRoutes } from './account-quotas.js';
 import { registerResidualRoutes } from './residual.js';
 import {
   AgentRuntimeSessionStore,
@@ -1048,6 +1049,7 @@ async function buildAppCore(
     '/api/self/v1/matter/update',
     '/api/self/v1/matter-relations',
     '/api/self/v1/quota',
+    '/api/self/v1/account-quotas',
     '/api/self/v1/workflows',
     '/api/self/v1/workspace',
     '/api/v1/observability',
@@ -6542,6 +6544,11 @@ async function buildAppCore(
             }
             // Residual batch: every remaining pending endpoint.
             if (pool) {
+              registerAccountQuotaRoutes(app, {
+                pool,
+                resolveAuthentication: (request) => request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication ?? request.sessionPrincipal?.user.id ?? null,
+                authorize: async (actor, permission) => hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+              });
               registerResidualRoutes(app, {
                 pool,
                 ...(secretsBox

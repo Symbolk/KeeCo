@@ -188,6 +188,17 @@
 
 边界：W-03 整项验收口径（跨样式选区修改后未选文字不变、撤销恢复）组件+会话+后端三层证据齐，但 live 浏览器轮未做（隔离验收账号口令处置待用户裁决，沿 batch13）；FLOW-AT-09/10 整项、IME（FLOW-AT-21）未验；混合色板仅回退色显示；106 核心项继续未整项验收。
 
+## 第十五批：Word 段落列表与左缩进（W-04）
+
+- W-04 主体代码落地（后端 packages/office/src/docx-format.ts）：新增 setParagraphList 命令（list ∈ none/bullet/decimal，严格校验）。ensureDocxNumbering 惰性物化 word/numbering.xml——事务里出现列表命令才补部件，自动写入 [Content_Types].xml Override 与 document.xml.rels 关系；已存在同 kind num 定义时复用其 numId（重复保存幂等，定义不堆积），定义够用时零重写。
+- Word 真编号语义：段落共用同一 numId 连续编号、跨非列表段续号。applyParagraphList 按 PARAGRAPH_PROPERTY_ORDER 位序（numPr 第 4 位）在 pPr 内插入/替换/删除 numPr，pPr 缺失则创建（含自闭合段落路径）。applyListViews 在 inspect 时解析 numId→abstractNum→numFmt，仅 bullet/decimal 生成 block.list（marker •/n.、number、level），计数器按 numId 全文档累加（空档不占号：p1=1./p2=2./p4=3.）；未知 numFmt 不标记、既有定义不重写。
+- 左缩进：w:ind w:leftChars 解析/写出（indentLeftChars ×100 字符单位），0–10 整数校验。
+- 前端（OfficeStructuredEditors.tsx + OfficeSuite.css）：项目符号/编号按钮按选中段 list.kind 显 aria-pressed，点击即时 transact setParagraphList（列表成员是提交态非草稿覆盖，与插入表格同一 API；locked/session.dirty 禁用）；阅读与编辑两态渲染只读标记（.office-word-list-line + aria-hidden 标记 span，正文 contenteditable 不含标记）；更多格式内新增左缩进选择器（paddingLeft 联动渲染）；标题样式保存后目录面板联动（空态文案→列出新标题）。
+- 验证：后端 office-docx-format 28（23+5：连续编号跨空档、bullet/none、幂等复用、导出保真+校验拒绝、左缩进读写）+ 组件 OfficeStructuredEditors 45（41+4：即时事务命令形状、标记只读渲染、按钮状态与 none 切换、目录联动）+ 回归 93（WpsExperience/App/FilesPage/OfficeDocumentEditor.ppt/OfficeStylePickers/OfficeDocumentHistory/useOfficeSession）全部通过；tsc（client+office）0 错误、eslint 干净、prettier 已应用。证据见 batch15/evidence.json。
+- 事实澄清：ListParagraph 样式不含真实编号（后端事实延续）；列表身份唯一来源是 numPr→numId→numFmt 链。既有文档复杂编号（lvlOverride/startOverride/多 abstractNum 同 kind）保守解析：未知不标记、不重写。
+
+边界：W-04 整项验收——三层证据齐（组件 45 + 后端 28 + 回归 93），但 live 浏览器轮与真实 Word 打开核对 numbering.xml 未做（账号口令处置待用户裁决，沿 batch13）；多级列表（ilvl>0、Tab 升降级）不在本批；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

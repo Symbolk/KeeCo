@@ -220,6 +220,25 @@
 .office-word-editor .office-word-block.is-selected .office-word-paragraph {
   outline: 0;
 }
+.office-word-list-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  min-height: 1.25em;
+}
+.office-word-list-line > .office-word-paragraph {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.office-word-list-marker {
+  flex: 0 0 auto;
+  min-width: 1.25em;
+  color: var(--app-text-secondary, #6b7789);
+  user-select: none;
+}
+p .office-word-list-marker {
+  margin-inline-end: 0.25em;
+}
 .office-word-navigation {
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
 }

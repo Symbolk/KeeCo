@@ -604,3 +604,164 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 });
+
+describe('Word paragraph lists (W-04)', () => {
+  function listFixture(): Uint8Array {
+    const document = `<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="${WORD}"><w:body>
+  <w:p><w:r><w:t>One</w:t></w:r></w:p>
+  <w:p><w:r><w:t>Two</w:t></w:r></w:p>
+  <w:p><w:r><w:t>Gap</w:t></w:r></w:p>
+  <w:p><w:r><w:t>Three</w:t></w:r></w:p>
+</w:body></w:document>`;
+    return zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(document)
+    });
+  }
+  const listOf = (source: Uint8Array, blockId: string) =>
+    ((
+      new DocxFormatEngine().inspect(source).metadata['blocks'] as Array<Record<string, unknown>>
+    ).find((block) => block['blockId'] === blockId) ?? {})['list'];
+
+  test('numbers decimal list paragraphs continuously across a non-list gap', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p1', list: 'decimal' },
+      { type: 'setParagraphList', blockId: 'p2', list: 'decimal' },
+      { type: 'setParagraphList', blockId: 'p4', list: 'decimal' }
+    ]);
+    expect(listOf(result.document, 'p1')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 0
+    });
+    expect(listOf(result.document, 'p2')).toEqual({
+      kind: 'decimal',
+      marker: '2.',
+      number: 2,
+      level: 0
+    });
+    // p3 stays outside the list and must not consume a number.
+    expect(listOf(result.document, 'p3')).toBeUndefined();
+    expect(listOf(result.document, 'p4')).toEqual({
+      kind: 'decimal',
+      marker: '3.',
+      number: 3,
+      level: 0
+    });
+    const numbering = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/numbering.xml')
+    );
+    expect(numbering).toContain('w:numFmt w:val="decimal"');
+    expect(numbering).toContain('<w:num w:numId="1">');
+    const content = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('[Content_Types].xml')
+    );
+    expect(content).toContain('wordprocessingml.numbering+xml');
+    const relations = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/_rels/document.xml.rels')
+    );
+    expect(relations).toContain('/numbering"');
+  });
+
+  test('marks bullet paragraphs and removes list membership with none', () => {
+    const engine = new DocxFormatEngine();
+    const bulleted = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p1', list: 'bullet' }
+    ]);
+    expect(listOf(bulleted.document, 'p1')).toEqual({ kind: 'bullet', marker: '•', level: 0 });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(bulleted.document).part('word/numbering.xml'))
+    ).toContain('w:numFmt w:val="bullet"');
+    const cleared = engine.apply(bulleted.document, [
+      { type: 'setParagraphList', blockId: 'p1', list: 'none' }
+    ]);
+    expect(listOf(cleared.document, 'p1')).toBeUndefined();
+    const documentXml = new TextDecoder().decode(
+      new OoxmlPackage(cleared.document).part('word/document.xml')
+    );
+    expect(documentXml).not.toContain('<w:numPr>');
+    // Removing the last reference keeps the shared definitions; Word tolerates
+    // unreferenced numbering and repeated saves reuse them.
+    expect(new OoxmlPackage(cleared.document).has('word/numbering.xml')).toBe(true);
+  });
+
+  test('reuses existing numbering definitions so repeated saves stay idempotent', () => {
+    const engine = new DocxFormatEngine();
+    const first = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p1', list: 'decimal' }
+    ]);
+    const numberingFirst = new TextDecoder().decode(
+      new OoxmlPackage(first.document).part('word/numbering.xml')
+    );
+    expect((numberingFirst.match(/<w:abstractNum /g) ?? []).length).toBe(1);
+    expect((numberingFirst.match(/<w:num w:numId=/g) ?? []).length).toBe(1);
+    const second = engine.apply(first.document, [
+      { type: 'setParagraphList', blockId: 'p3', list: 'decimal' }
+    ]);
+    const numberingSecond = new TextDecoder().decode(
+      new OoxmlPackage(second.document).part('word/numbering.xml')
+    );
+    expect((numberingSecond.match(/<w:abstractNum /g) ?? []).length).toBe(1);
+    expect((numberingSecond.match(/<w:num w:numId=/g) ?? []).length).toBe(1);
+    // p3 joins the same sequence as p1: markers stay continuous.
+    expect(listOf(second.document, 'p1')).toMatchObject({ marker: '1.', number: 1 });
+    expect(listOf(second.document, 'p3')).toMatchObject({ marker: '2.', number: 2 });
+  });
+
+  test('keeps numbering through export and rejects invalid list values', () => {
+    const engine = new DocxFormatEngine();
+    const listed = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p2', list: 'decimal' }
+    ]);
+    const exported = engine.export(listed.document);
+    expect(exported.document).toBe(listed.document);
+    expect(listOf(exported.document, 'p2')).toMatchObject({ kind: 'decimal', marker: '1.' });
+    expect(() =>
+      engine.apply(listFixture(), [
+        // @ts-expect-error invalid list value must be rejected before formatting
+        { type: 'setParagraphList', blockId: 'p1', list: 'upperRoman' }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(listFixture(), [
+        // @ts-expect-error unknown keys are rejected
+        { type: 'setParagraphList', blockId: 'p1', list: 'bullet', level: 2 }
+      ])
+    ).toThrow();
+  });
+
+  test('parses and writes left indent in character units', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:pPr><w:ind w:leftChars="150"/></w:pPr><w:r><w:t>Indented</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const parsed = engine.inspect(source).metadata;
+    expect((parsed['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { indentLeftChars: 1.5 }
+    });
+    const edited = engine.apply(listFixture(), [
+      { type: 'setParagraphStyle', blockId: 'p2', indentLeftChars: 2 }
+    ]);
+    expect(
+      (edited.metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 'p2'
+      )
+    ).toMatchObject({ format: { indentLeftChars: 2 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(edited.document).part('word/document.xml'))
+    ).toContain('w:leftChars="200"');
+    expect(() =>
+      engine.apply(listFixture(), [
+        { type: 'setParagraphStyle', blockId: 'p2', indentLeftChars: 11 }
+      ])
+    ).toThrow();
+  });
+});

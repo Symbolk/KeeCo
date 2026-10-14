@@ -166,6 +166,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const chars = Number(attribute(indent, 'firstLineChars'));
     if (Number.isFinite(chars) && attribute(indent, 'firstLineChars') !== '')
       format['firstLineChars'] = chars / 100;
+    const left = Number(attribute(indent, 'leftChars'));
+    if (Number.isFinite(left) && attribute(indent, 'leftChars') !== '')
+      format['indentLeftChars'] = left / 100;
   }
   const outline = child(properties, 'outlineLvl');
   if (outline) {
@@ -182,6 +185,26 @@ function stylePart(archive: OoxmlPackage): string | undefined {
     for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
       const type = attr(relation, 'Type') ?? '';
       if (!type.endsWith('/styles') || attr(relation, 'TargetMode') === 'External') continue;
+      const target = attr(relation, 'Target') ?? '';
+      if (target === '' || target.includes('\\')) continue;
+      const resolved = target.startsWith('/')
+        ? posix.normalize(target.slice(1))
+        : posix.normalize(posix.join('word', target));
+      if (resolved === '..' || resolved.startsWith('../')) continue;
+      part = resolved;
+      break;
+    }
+  }
+  return archive.has(part) ? part : undefined;
+}
+
+function numberingPart(archive: OoxmlPackage): string | undefined {
+  let part = 'word/numbering.xml';
+  if (archive.has('word/_rels/document.xml.rels')) {
+    const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
+    for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
+      const type = attr(relation, 'Type') ?? '';
+      if (!type.endsWith('/numbering') || attr(relation, 'TargetMode') === 'External') continue;
       const target = attr(relation, 'Target') ?? '';
       if (target === '' || target.includes('\\')) continue;
       const resolved = target.startsWith('/')
@@ -261,6 +284,11 @@ function paragraphView(
   const editable = editableParagraph(paragraph);
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
+  const numbering = props ? child(props, 'numPr') : undefined;
+  const numIdRef = numbering ? child(numbering, 'numId') : undefined;
+  const levelRef = numbering ? child(numbering, 'ilvl') : undefined;
+  const numId = numIdRef ? Number(attribute(numIdRef, 'val')) : NaN;
+  const level = levelRef ? Number(attribute(levelRef, 'val')) : 0;
   return {
     blockId: id,
     type,
@@ -273,8 +301,61 @@ function paragraphView(
     ...(pageBreak
       ? { pageBreakBefore: !['0', 'false', 'off'].includes(attribute(pageBreak, 'val')) }
       : {}),
+    ...(Number.isInteger(numId) && numId > 0
+      ? {
+          numbering: {
+            numId,
+            level: Number.isInteger(level) && level >= 0 && level <= 8 ? level : 0
+          }
+        }
+      : {}),
     ...(editable ? { runs } : {})
   };
+}
+
+/** Word numbers list paragraphs through numbering.xml: paragraphs sharing a
+ * numId form one continuous sequence, even across non-list paragraphs. The
+ * view resolves each numId to bullet/decimal via its abstract definition and
+ * assigns the running number; unknown formats are left unmarked. */
+function applyListViews(archive: OoxmlPackage, blocks: Array<Record<string, unknown>>): void {
+  const part = numberingPart(archive);
+  if (!part) return;
+  const root = parseXml(archive.part(part));
+  if (root.ns !== WORD || root.localName !== 'numbering') return;
+  const abstractFormat = new Map<number, string>();
+  for (const node of directChildren(root, WORD, 'abstractNum')) {
+    const abstractId = Number(attribute(node, 'abstractNumId'));
+    const level = directChildren(node, WORD, 'lvl').find(
+      (entry) => attribute(entry, 'ilvl') === '0'
+    );
+    const format = level ? child(level, 'numFmt') : undefined;
+    const value = format ? attribute(format, 'val') : undefined;
+    if (Number.isInteger(abstractId) && value) abstractFormat.set(abstractId, value);
+  }
+  const kinds = new Map<number, 'bullet' | 'decimal'>();
+  for (const node of directChildren(root, WORD, 'num')) {
+    const numId = Number(attribute(node, 'numId'));
+    const reference = child(node, 'abstractNumId');
+    const abstractId = reference ? Number(attribute(reference, 'val')) : NaN;
+    const format = abstractFormat.get(abstractId);
+    if (Number.isInteger(numId) && (format === 'bullet' || format === 'decimal'))
+      kinds.set(numId, format);
+  }
+  if (kinds.size === 0) return;
+  const counters = new Map<number, number>();
+  for (const block of blocks) {
+    const numbering = block['numbering'] as { numId: number; level: number } | undefined;
+    if (!numbering) continue;
+    delete block['numbering'];
+    const kind = kinds.get(numbering.numId);
+    if (!kind) continue;
+    const count = (counters.get(numbering.numId) ?? 0) + 1;
+    counters.set(numbering.numId, count);
+    block['list'] =
+      kind === 'bullet'
+        ? { kind, marker: '•', level: numbering.level }
+        : { kind, marker: `${count}.`, number: count, level: numbering.level };
+  }
 }
 
 function pageLayout(body: XmlElement): Record<string, unknown> {
@@ -541,6 +622,196 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
   });
 }
 
+interface NumberingIds {
+  bullet: number;
+  decimal: number;
+}
+
+const NUMBERING_REL = `${WORD_REL}/numbering`;
+const NUMBERING_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml';
+
+/** Ensures word/numbering.xml defines one shared decimal and one shared
+ * bullet sequence (paragraphs sharing a numId number continuously, as in
+ * Word) and returns the numIds to reference. Existing entries of the wanted
+ * kind are reused so repeated saves stay idempotent; imported numbering with
+ * other formats is left untouched. */
+function ensureDocxNumbering(
+  content: Uint8Array,
+  wants: { bullet: boolean; decimal: boolean }
+): { content: Uint8Array; ids: NumberingIds } {
+  if (!wants.bullet && !wants.decimal) return { content, ids: { bullet: 0, decimal: 0 } };
+  const encoder = new TextEncoder();
+  const partName = numberingPart(new OoxmlPackage(content)) ?? 'word/numbering.xml';
+  const archive = new OoxmlPackage(content);
+  const exists = archive.has(partName);
+  let numberingPartBytes = exists
+    ? archive.part(partName)
+    : encoder.encode(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${WORD}"></w:numbering>`
+      );
+  const root = parseXml(numberingPartBytes);
+  if (root.ns !== WORD || root.localName !== 'numbering')
+    throw new OfficeError('packageInvalid', 'Word numbering part root is invalid.');
+  const abstractFormat = new Map<number, string>();
+  const usedAbstract = new Set<number>();
+  for (const node of directChildren(root, WORD, 'abstractNum')) {
+    const abstractId = Number(attribute(node, 'abstractNumId'));
+    const level = directChildren(node, WORD, 'lvl').find(
+      (entry) => attribute(entry, 'ilvl') === '0'
+    );
+    const format = level ? child(level, 'numFmt') : undefined;
+    const value = format ? attribute(format, 'val') : undefined;
+    if (!Number.isInteger(abstractId)) continue;
+    usedAbstract.add(abstractId);
+    if (value === 'bullet' || value === 'decimal') abstractFormat.set(abstractId, value);
+  }
+  const abstractOfNum = new Map<number, number>();
+  const usedNum = new Set<number>();
+  for (const node of directChildren(root, WORD, 'num')) {
+    const numId = Number(attribute(node, 'numId'));
+    const reference = child(node, 'abstractNumId');
+    const abstractId = reference ? Number(attribute(reference, 'val')) : NaN;
+    if (!Number.isInteger(numId)) continue;
+    usedNum.add(numId);
+    if (Number.isInteger(abstractId)) abstractOfNum.set(numId, abstractId);
+  }
+  const ids: NumberingIds = { bullet: 0, decimal: 0 };
+  let append = '';
+  for (const kind of ['decimal', 'bullet'] as const) {
+    if (!wants[kind]) continue;
+    const existing = [...abstractOfNum.entries()].find(
+      ([, abstractId]) => abstractFormat.get(abstractId) === kind
+    );
+    if (existing) {
+      ids[kind] = existing[0];
+      continue;
+    }
+    let abstractId = 1;
+    while (usedAbstract.has(abstractId)) abstractId += 1;
+    usedAbstract.add(abstractId);
+    let numId = 1;
+    while (usedNum.has(numId)) numId += 1;
+    usedNum.add(numId);
+    append +=
+      `<w:abstractNum w:abstractNumId="${abstractId}">` +
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+      `<w:numFmt w:val="${kind}"/>` +
+      `<w:lvlText w:val="${kind === 'decimal' ? '%1.' : '•'}"/>` +
+      '<w:lvlJc w:val="left"/>' +
+      '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>' +
+      '</w:lvl></w:abstractNum>' +
+      `<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/></w:num>`;
+    ids[kind] = numId;
+  }
+  if (append) numberingPartBytes = appendXmlChild(numberingPartBytes, root, append);
+  if (exists && !append) return { content, ids };
+  let typesPart = archive.has('[Content_Types].xml')
+    ? archive.part('[Content_Types].xml')
+    : encoder.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '</Types>'
+      );
+  const types = parseXml(typesPart);
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  if (
+    !directChildren(types, CONTENT_TYPES, 'Override').some(
+      (override) => attr(override, 'PartName') === `/${partName}`
+    )
+  )
+    typesPart = appendXmlChild(
+      typesPart,
+      types,
+      `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${NUMBERING_CONTENT_TYPE}"/>`
+    );
+  let relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encoder.encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+  const relations = parseXml(relationsPart);
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+  const target = posix.relative('word', partName);
+  if (
+    !directChildren(relations, PACKAGE_REL, 'Relationship').some(
+      (relation) => attr(relation, 'Type') === NUMBERING_REL && attr(relation, 'Target') === target
+    )
+  )
+    relationsPart = appendXmlChild(
+      relationsPart,
+      relations,
+      `<${xmlName(relations.prefix, 'Relationship')} Id="rIdOfficeNumbering1" Type="${NUMBERING_REL}" Target="${target}"/>`
+    );
+  return {
+    content: archive.replaceParts({
+      [partName]: numberingPartBytes,
+      '[Content_Types].xml': typesPart,
+      'word/_rels/document.xml.rels': relationsPart
+    }),
+    ids
+  };
+}
+
+/** Sets or clears the numPr reference that makes a paragraph a list member.
+ * numPr is a container element, so it is replaced or removed as a whole. */
+function applyParagraphList(
+  documentPart: Uint8Array,
+  command: ParagraphListCommand,
+  ids: NumberingIds
+): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const props = child(paragraph, 'pPr');
+  const numPr = props ? child(props, 'numPr') : undefined;
+  const prefix = (numPr ?? props ?? paragraph).prefix;
+  const markup =
+    command.list === 'none'
+      ? ''
+      : `<${xmlName(prefix, 'numPr')}><${xmlName(prefix, 'ilvl')} w:val="0"/>` +
+        `<${xmlName(prefix, 'numId')} w:val="${
+          command.list === 'decimal' ? ids.decimal : ids.bullet
+        }"/></${xmlName(prefix, 'numPr')}>`;
+  if (numPr) {
+    if (!markup)
+      return applyBytePatches(documentPart, [
+        { start: numPr.start, end: numPr.end, bytes: encode('') }
+      ]);
+    return applyBytePatches(documentPart, [
+      { start: numPr.start, end: numPr.end, bytes: encode(markup) }
+    ]);
+  }
+  if (!markup) return documentPart;
+  if (props) {
+    const rank = PARAGRAPH_PROPERTY_ORDER.indexOf('numPr');
+    const next = props.children
+      .filter((node): node is XmlElement => node.kind === 'element' && node.ns === WORD)
+      .find((node) => PARAGRAPH_PROPERTY_ORDER.indexOf(node.localName) > rank);
+    const offset = next ? next.start : props.closeStart;
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+  }
+  const container = xmlName(paragraph.prefix, 'pPr');
+  if (documentPart[paragraph.openEnd - 2] === 47)
+    return applyBytePatches(documentPart, [
+      {
+        start: paragraph.openEnd - 2,
+        end: paragraph.openEnd,
+        bytes: encode(`><${container}>${markup}</${container}></${paragraph.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(documentPart, [
+    {
+      start: paragraph.openEnd,
+      end: paragraph.openEnd,
+      bytes: encode(`<${container}>${markup}</${container}>`)
+    }
+  ]);
+}
+
 function packDocx(title: string, template: string, blank = false): Uint8Array {
   const encoder = new TextEncoder();
   const starting: Array<[string, string]> = blank
@@ -639,6 +910,12 @@ interface InsertTableCommand {
   columns: number;
 }
 
+interface ParagraphListCommand {
+  type: 'setParagraphList';
+  blockId: string;
+  list: 'none' | 'bullet' | 'decimal';
+}
+
 interface PageLayoutCommand {
   type: 'setPageLayout';
   pageLayout: {
@@ -670,6 +947,7 @@ interface ParagraphStyleCommand extends RunStyleFields {
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   firstLineChars?: number;
+  indentLeftChars?: number;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -687,7 +965,8 @@ type WordCommand =
   | InsertTableCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
-  | RunStyleCommand;
+  | RunStyleCommand
+  | ParagraphListCommand;
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
@@ -810,6 +1089,16 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as InsertTableCommand);
       continue;
     }
+    if (command['type'] === 'setParagraphList') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'list'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        !['none', 'bullet', 'decimal'].includes(command['list'] as string)
+      )
+        throw new OfficeError('operationInvalid', 'Word paragraph list is invalid.');
+      parsed.push(command as unknown as ParagraphListCommand);
+      continue;
+    }
     if (command['type'] === 'setPageLayout') {
       const layout = command['pageLayout'];
       if (
@@ -860,7 +1149,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
-            'firstLineChars'
+            'firstLineChars',
+            'indentLeftChars'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -903,6 +1193,10 @@ function textCommands(raw: unknown): WordCommand[] {
             (!Number.isInteger(command['firstLineChars']) ||
               (command['firstLineChars'] as number) < 0 ||
               (command['firstLineChars'] as number) > 10)) ||
+          (command['indentLeftChars'] !== undefined &&
+            (!Number.isInteger(command['indentLeftChars']) ||
+              (command['indentLeftChars'] as number) < 0 ||
+              (command['indentLeftChars'] as number) > 10)) ||
           ![
             'style',
             'align',
@@ -910,6 +1204,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceBeforePt',
             'spaceAfterPt',
             'firstLineChars',
+            'indentLeftChars',
             'fontSizePt',
             'bold',
             'italic',
@@ -1488,11 +1783,12 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
   if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
+  const indent: Record<string, string> = {};
   if (command.firstLineChars !== undefined)
-    properties.push({
-      localName: 'ind',
-      values: { firstLineChars: String(command.firstLineChars * 100) }
-    });
+    indent['firstLineChars'] = String(command.firstLineChars * 100);
+  if (command.indentLeftChars !== undefined)
+    indent['leftChars'] = String(command.indentLeftChars * 100);
+  if (Object.keys(indent).length > 0) properties.push({ localName: 'ind', values: indent });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
@@ -2167,7 +2463,15 @@ export class DocxFormatEngine {
 
   apply(content: Uint8Array, rawCommands: unknown): DocxResult {
     const commands = textCommands(rawCommands);
-    const archive = new OoxmlPackage(content);
+    const numbering = ensureDocxNumbering(content, {
+      bullet: commands.some(
+        (command) => command.type === 'setParagraphList' && command.list === 'bullet'
+      ),
+      decimal: commands.some(
+        (command) => command.type === 'setParagraphList' && command.list === 'decimal'
+      )
+    });
+    const archive = new OoxmlPackage(numbering.content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
     for (const command of commands) {
       if (command.type === 'replaceAllText') {
@@ -2180,6 +2484,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setParagraphList') {
+        documentPart = applyParagraphList(documentPart, command, numbering.ids);
         continue;
       }
       if (command.type === 'setRunStyle') {
@@ -2303,6 +2611,7 @@ export class DocxFormatEngine {
       const name = directChildren(core, DC, 'title')[0];
       if (name) title = nodeText(name).trim();
     }
+    applyListViews(archive, blocks);
     return {
       document: content,
       metadata: {

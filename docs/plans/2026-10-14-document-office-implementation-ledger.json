@@ -25,9 +25,7 @@
       "plannedChange": "所有入口解析同一权威文档；只有显式导入才创建副本；无企业/无模型也可打开",
       "validation": "AT-01/02/03；同一文件从三入口打开只有一份编辑会话；未授权入口均拒绝",
       "notes": "",
-      "evidence": [
-        "docs/reviews/2026-10-14-document-office-development.md"
-      ]
+      "evidence": ["docs/reviews/2026-10-14-document-office-development.md"]
     },
     {
       "id": "F-02",
@@ -634,9 +632,7 @@
       "plannedChange": "截断范围不能冒充全文；任何修改校验范围和摘要；未知包内容保留或拒绝写入",
       "validation": "AT-01/08/10；AI-AT-31—42；只读未支持对象不会在保存其他区域时丢失；越界修改失败且文件完整",
       "notes": "",
-      "evidence": [
-        "docs/reviews/2026-10-14-document-office-development.md"
-      ]
+      "evidence": ["docs/reviews/2026-10-14-document-office-development.md"]
     },
     {
       "id": "V-11",
@@ -743,18 +739,20 @@
       "id": "W-04",
       "stage": "R1",
       "name": "段落样式与排版",
-      "status": "未验收",
+      "status": "代码与三层证据交付（后端+组件+回归），live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有段落样式；需列表编号/大纲/导出一致性",
+      "gap": "第十五批已交付段落列表（setParagraphList none/bullet/decimal 端到端；ensureDocxNumbering 惰性物化 numbering.xml，共享 numId 连续编号跨空档续号、重复保存幂等复用；applyListViews 解析 numFmt→block.list，未知格式保守不标记）、左缩进 indentLeftChars 读写、前端列表按钮（即时事务、aria-pressed 提交态）与只读标记渲染、左缩进选择器、目录随标题保存联动；后端 28+组件 45+回归 93 全绿；live 浏览器轮与真实 Word 打开核对未做",
       "plannedChange": "标题级别、对齐、缩进、行距、段前后距、列表；列表编号有连续规则",
       "validation": "AT-04；FLOW-AT-09/10；大纲随标题更新；列表增删后编号正确且导出保留",
-      "notes": "",
-      "evidence": []
+      "notes": "多级列表（ilvl>0、Tab 升降级）不在本批，命令固定 ilvl=0；ListParagraph 样式不含真实编号，列表身份唯一来源 numPr→numId→numFmt 链；既有复杂编号（lvlOverride/startOverride）保守解析不重写",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch15/evidence.json"
+      ]
     },
     {
       "id": "W-05",

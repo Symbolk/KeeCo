@@ -133,6 +133,9 @@ export interface DocxBlock {
   editable?: boolean;
   pageBreakBefore?: boolean;
   runs?: { text: string; format?: NonNullable<DocxBlock['format']> }[];
+  /** Resolved list membership: marker is the display string Word would show
+   * ("•", "1."), number only for decimal sequences. */
+  list?: { kind: 'bullet' | 'decimal'; marker: string; number?: number; level: number };
   format?: {
     align?: 'left' | 'center' | 'right' | 'justify';
     bold?: boolean;
@@ -144,6 +147,7 @@ export interface DocxBlock {
     fontEa?: string;
     lineSpacingPercent?: number;
     firstLineChars?: number;
+    indentLeftChars?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
   };

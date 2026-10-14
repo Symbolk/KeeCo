@@ -11,7 +11,17 @@ import {
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import { Bold, ChevronDown, Italic, Link2, Plus, Table2, Underline } from 'lucide-react';
+import {
+  Bold,
+  ChevronDown,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Plus,
+  Table2,
+  Underline
+} from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -309,6 +319,20 @@ export function OfficeTextEditor({
       }
     ]);
   };
+  // W-04: list membership is committed state, not a staged overlay — the marker
+  // comes from resolved numbering, so toggling runs an immediate transaction.
+  const toggleList = (kind: 'bullet' | 'decimal') => {
+    if (!selectedBlock || locked || session.dirty) return;
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setParagraphList',
+          blockId: selectedBlock.blockId,
+          list: selectedBlock.list?.kind === kind ? 'none' : kind
+        }
+      ]
+    });
+  };
   const navigateParagraph = (blockId: string, direction: 'previous' | 'next'): boolean => {
     const position = paragraphIds.indexOf(blockId);
     const targetId = paragraphIds[position + (direction === 'previous' ? -1 : 1)];
@@ -418,6 +442,7 @@ export function OfficeTextEditor({
       fontFamily: wordFontFamily(style),
       lineHeight: style.lineSpacingPercent ? style.lineSpacingPercent / 100 : undefined,
       textIndent: style.firstLineChars ? `${style.firstLineChars}em` : undefined,
+      paddingLeft: style.indentLeftChars ? `${style.indentLeftChars}em` : undefined,
       marginTop: style.spaceBeforePt ? `${style.spaceBeforePt}pt` : undefined,
       marginBottom: style.spaceAfterPt ? `${style.spaceAfterPt}pt` : undefined
     };
@@ -473,73 +498,93 @@ export function OfficeTextEditor({
           // Reading mode shows the committed body (plus any staged draft) as
           // plain text: no textbox, no caret, no writable entry at all.
           <p className={paragraphClassName} style={paragraphStyle} data-reading="true">
+            {block.list ? (
+              <span
+                className="office-word-list-marker"
+                data-list-kind={block.list.kind}
+                aria-hidden
+              >
+                {block.list.marker}
+              </span>
+            ) : null}
             {text}
           </p>
         ) : (
-          <OfficeWordText
-            block={block}
-            label={wordParagraphLabel(block.blockId, blocks)}
-            runChanges={runChanges(block.blockId)}
-            onRange={setTextRange}
-            onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
-            onSplit={(range, currentText) => {
-              if (locked || block.table || block.editable === false || block.truncated)
-                return false;
-              const characters = [...currentText];
-              const before = characters.slice(0, range.start).join('');
-              const after = characters.slice(range.start + range.count).join('');
-              const currentStyle = String(style.style || block.style || 'Normal');
-              const nextStyle = /^(title|heading\s*[1-9])$/i.test(currentStyle)
-                ? 'Normal'
-                : currentStyle;
-              const nextBlockId =
-                blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId;
-              pendingParagraphFocus.current = { blockId: block.blockId, nextBlockId };
-              void session
-                .run('transact', {
-                  commands: [
-                    { type: 'setTextBody', blockId: block.blockId, text: before },
-                    {
-                      type: 'insertParagraph',
-                      afterBlockId: block.blockId,
-                      style: nextStyle,
-                      text: after
-                    }
-                  ]
-                })
-                .then((saved) => {
-                  if (!saved) pendingParagraphFocus.current = undefined;
+          <div className="office-word-list-line">
+            {block.list ? (
+              <span
+                className="office-word-list-marker"
+                data-list-kind={block.list.kind}
+                aria-hidden
+              >
+                {block.list.marker}
+              </span>
+            ) : null}
+            <OfficeWordText
+              block={block}
+              label={wordParagraphLabel(block.blockId, blocks)}
+              runChanges={runChanges(block.blockId)}
+              onRange={setTextRange}
+              onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
+              onSplit={(range, currentText) => {
+                if (locked || block.table || block.editable === false || block.truncated)
+                  return false;
+                const characters = [...currentText];
+                const before = characters.slice(0, range.start).join('');
+                const after = characters.slice(range.start + range.count).join('');
+                const currentStyle = String(style.style || block.style || 'Normal');
+                const nextStyle = /^(title|heading\s*[1-9])$/i.test(currentStyle)
+                  ? 'Normal'
+                  : currentStyle;
+                const nextBlockId =
+                  blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId;
+                pendingParagraphFocus.current = { blockId: block.blockId, nextBlockId };
+                void session
+                  .run('transact', {
+                    commands: [
+                      { type: 'setTextBody', blockId: block.blockId, text: before },
+                      {
+                        type: 'insertParagraph',
+                        afterBlockId: block.blockId,
+                        style: nextStyle,
+                        text: after
+                      }
+                    ]
+                  })
+                  .then((saved) => {
+                    if (!saved) pendingParagraphFocus.current = undefined;
+                  });
+                return true;
+              }}
+              onMergeStart={() => mergeParagraphUp(block.blockId)}
+              className={paragraphClassName}
+              style={paragraphStyle}
+              disabled={textLocked || Boolean(block.truncated) || block.editable === false}
+              value={text}
+              onFocus={() => {
+                if (selected !== block.blockId) setTextRange({ start: 0, count: 0 });
+                setSelection({ version: session.document?.version, blockId: block.blockId });
+                onSelection({
+                  blockId: block.blockId,
+                  label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
                 });
-              return true;
-            }}
-            onMergeStart={() => mergeParagraphUp(block.blockId)}
-            className={paragraphClassName}
-            style={paragraphStyle}
-            disabled={textLocked || Boolean(block.truncated) || block.editable === false}
-            value={text}
-            onFocus={() => {
-              if (selected !== block.blockId) setTextRange({ start: 0, count: 0 });
-              setSelection({ version: session.document?.version, blockId: block.blockId });
-              onSelection({
-                blockId: block.blockId,
-                label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
-              });
-            }}
-            onChange={(value) => {
-              maintainRunRanges(
-                block.blockId,
-                session.values[`block:${block.blockId}`] ?? block.text ?? '',
-                value
-              );
-              session.stage(
-                key,
-                value === block.text
-                  ? []
-                  : [{ type: 'setTextBody', blockId: block.blockId, text: value }],
-                value
-              );
-            }}
-          />
+              }}
+              onChange={(value) => {
+                maintainRunRanges(
+                  block.blockId,
+                  session.values[`block:${block.blockId}`] ?? block.text ?? '',
+                  value
+                );
+                session.stage(
+                  key,
+                  value === block.text
+                    ? []
+                    : [{ type: 'setTextBody', blockId: block.blockId, text: value }],
+                  value
+                );
+              }}
+            />
+          </div>
         )}
       </div>
     );
@@ -698,6 +743,28 @@ export function OfficeTextEditor({
                 disabled={formatLocked}
               />
             </OfficeColorPicker>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="项目符号列表"
+              aria-pressed={selectedBlock?.list?.kind === 'bullet'}
+              disabled={locked || session.dirty}
+              onClick={() => toggleList('bullet')}
+              type="text"
+            >
+              <List size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="编号列表"
+              aria-pressed={selectedBlock?.list?.kind === 'decimal'}
+              disabled={locked || session.dirty}
+              onClick={() => toggleList('decimal')}
+              type="text"
+            >
+              <ListOrdered size={14} />
+            </TextButton>
           </div>
           <Disclosure className="office-word-more-format">
             <Disclosure.Summary aria-label="更多段落格式">
@@ -757,6 +824,18 @@ export function OfficeTextEditor({
                 options={[
                   { value: String(0), label: <>无首行缩进</> },
                   { value: String(2), label: <>首行缩进 2 字</> }
+                ]}
+              />
+              <AntSelect
+                aria-label="左缩进"
+                disabled={formatLocked}
+                value={String(format.indentLeftChars || 0)}
+                onChange={(selectedValue) => setFormat({ indentLeftChars: Number(selectedValue) })}
+                options={[
+                  { value: String(0), label: <>无左缩进</> },
+                  { value: String(1), label: <>左缩进 1 字</> },
+                  { value: String(2), label: <>左缩进 2 字</> },
+                  { value: String(4), label: <>左缩进 4 字</> }
                 ]}
               />
               <AntSelect

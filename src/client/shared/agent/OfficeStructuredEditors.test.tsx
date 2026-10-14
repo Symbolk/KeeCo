@@ -1168,6 +1168,143 @@ it('stages Word run fonts and paragraph spacing through the existing commands', 
   );
 });
 
+it('toggles paragraph list membership through an immediate transaction', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  expect(screen.getByRole('button', { name: '项目符号列表' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '项目符号列表' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphList', blockId: 'p1', list: 'bullet' }]
+      }),
+      expect.any(String)
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: '编号列表' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphList', blockId: 'p1', list: 'decimal' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('shows committed list markers without exposing them as editable text', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '第一点',
+            editable: true,
+            list: { kind: 'decimal', marker: '1.', number: 1, level: 0 }
+          },
+          { blockId: 'p2', type: 'paragraph', text: '普通段落', editable: true }
+        ]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  const marker = await screen.findByText('1.');
+  expect(marker.getAttribute('aria-hidden')).toBe('true');
+  expect(marker.getAttribute('data-list-kind')).toBe('decimal');
+  expect(marker.className).toContain('office-word-list-marker');
+  expect(
+    rendered.container.querySelector('[data-office-block="p2"] .office-word-list-marker')
+  ).toBeNull();
+  await enterWordEditing();
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(editor.textContent).toBe('第一点');
+  expect(
+    rendered.container.querySelector('[data-office-block="p1"] .office-word-list-marker')
+      ?.textContent
+  ).toBe('1.');
+});
+
+it('reflects committed list state in pressed buttons and toggles it off or across kinds', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '条目',
+            editable: true,
+            list: { kind: 'bullet', marker: '•', level: 0 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  expect(screen.getByRole('button', { name: '项目符号列表' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  expect(screen.getByRole('button', { name: '编号列表' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '项目符号列表' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphList', blockId: 'p1', list: 'none' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('lists a paragraph in the outline once it is saved as a heading', async () => {
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              { blockId: 'p1', type: 'paragraph', text: '正文', editable: true, style: 'Heading1' }
+            ]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+  const outline = screen.getByRole('navigation', { name: '文档大纲' });
+  expect(within(outline).getByText('暂无目录。将段落设为标题样式后，会在这里显示。')).toBeTruthy();
+  await selectOption(screen.getByRole('combobox', { name: '段落样式' }), '标题 1');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(within(outline).getByRole('button', { name: '正文' })).toBeTruthy());
+  expect(within(outline).queryByText('暂无目录。将段落设为标题样式后，会在这里显示。')).toBeNull();
+});
+
 it('restores Word content without automatically committing the recovered draft', async () => {
   const { EditorDraftScope, editorDraftKey } = await import('./editorDraftStorage');
   const key = editorDraftKey('word-recovery-test', 'office:word');

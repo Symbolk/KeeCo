@@ -2283,3 +2283,162 @@ it('cancels a staged run format whose characters were replaced and says so', asy
   );
   window.getSelection()!.removeAllRanges();
 });
+
+it('renders committed hyperlinks as reading-mode anchors and refuses unsafe schemes', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '甲示例站点乙坏链接丙',
+            editable: false,
+            links: [
+              { start: 1, count: 4, url: 'https://example.com/docs' },
+              { start: 6, count: 3, url: 'javascript:alert(1)' }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />
+  );
+  const anchor = await screen.findByRole('link', { name: '示例站点' });
+  expect(anchor.getAttribute('href')).toBe('https://example.com/docs');
+  expect(anchor.getAttribute('target')).toBe('_blank');
+  expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(anchor.className).toContain('office-word-link');
+  // The engine never emits a javascript: target, but a stale payload must not
+  // become clickable either: only engine-sanctioned schemes render as anchors.
+  expect(screen.queryByRole('link', { name: '坏链接' })).toBeNull();
+  const paragraph = rendered.container.querySelector('p[data-reading="true"]')!;
+  expect(paragraph.textContent).toBe('甲示例站点乙坏链接丙');
+  expect(paragraph.querySelectorAll('a')).toHaveLength(1);
+});
+
+it('links a selected range through the toolbar as an immediate transaction', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '访问示例站点即可', editable: true }]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const paragraph = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(paragraph);
+  const span = paragraph.querySelector('span')!;
+  const range = document.createRange();
+  range.setStart(span.firstChild!, 2);
+  range.setEnd(span.firstChild!, 6);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  const insert = screen.getByRole('button', { name: '插入链接' });
+  expect((insert as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.change(screen.getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'https://example.com/docs' }
+  });
+  fireEvent.click(insert);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'insertHyperlink',
+            blockId: 'p1',
+            start: 2,
+            count: 4,
+            url: 'https://example.com/docs'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  window.getSelection()!.removeAllRanges();
+});
+
+it('rejects non-http(s) link targets locally with a notice instead of sending', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '访问示例站点即可', editable: true }]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />
+  );
+  await enterWordEditing();
+  const paragraph = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(paragraph);
+  const span = paragraph.querySelector('span')!;
+  const range = document.createRange();
+  range.setStart(span.firstChild!, 2);
+  range.setEnd(span.firstChild!, 6);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.change(screen.getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'javascript:alert(1)' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '插入链接' }));
+  const toolbar = rendered.container.querySelector<HTMLElement>('.office-word-format-actions')!;
+  expect(within(toolbar).getByRole('status').textContent).toContain(
+    '链接需以 http(s):// 或 mailto: 开头且不超过 500 字'
+  );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+  window.getSelection()!.removeAllRanges();
+});
+
+it('replaces the format toolbar with per-link removal on a linked paragraph', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '访问示例站点即可',
+            editable: false,
+            links: [{ start: 2, count: 4, url: 'https://example.com/docs' }]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  // A linked paragraph is not plain-text editable, so text formatting gives
+  // way to link-specific actions naming the committed link text.
+  const remove = await screen.findByRole('button', { name: '移除链接「示例站点」' });
+  expect(remove.getAttribute('title')).toBe('https://example.com/docs');
+  expect(screen.queryByRole('button', { name: '段落加粗' })).toBeNull();
+  fireEvent.click(remove);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'removeHyperlink', blockId: 'p1', start: 2 }]
+      }),
+      expect.any(String)
+    )
+  );
+});

@@ -1337,3 +1337,233 @@ describe('Word table cell merge and split (W-05)', () => {
     ).toThrow();
   });
 });
+
+describe('Word hyperlinks (W-06)', () => {
+  const xmlOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('word/document.xml'));
+  const relsOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('word/_rels/document.xml.rels'));
+  const blockOf = (result: { metadata: { blocks: Array<Record<string, unknown>> } }, id: string) =>
+    result.metadata.blocks.find((block) => block['blockId'] === id)!;
+
+  test('inserts a link over a range, splitting the run and exposing links in inspect', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    // 'Hello\t world' — cover 'ell' (scalars 1..4) inside the first run.
+    const result = engine.apply(document, [
+      {
+        type: 'insertHyperlink',
+        blockId: 'p10',
+        start: 1,
+        count: 3,
+        url: 'https://example.com/a?x=1&y=2'
+      }
+    ]);
+    const xml = xmlOf(result.document);
+    // The root learned an xmlns:r binding; the covered fragment is wrapped.
+    expect(xml).toContain(
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    );
+    expect(xml).toContain(
+      '<w:hyperlink r:id="rIdOfficeLink1" w:history="1"><w:r><w:t xml:space="preserve">ell</w:t></w:r></w:hyperlink>'
+    );
+    // The surrounding run was split; the paragraph text is unchanged.
+    expect(blockOf(result, 'p10')['text']).toBe('Hello\t world');
+    // The rels part carries one external relationship, attribute-escaped.
+    const rels = relsOf(result.document);
+    expect(rels).toContain('Id="rIdOfficeLink1"');
+    expect(rels).toContain('TargetMode="External"');
+    expect(rels).toContain('Target="https://example.com/a?x=1&amp;y=2"');
+    // inspect reports the link with scalar offsets and the resolved url.
+    expect(blockOf(result, 'p10')['links']).toEqual([
+      { start: 1, count: 3, url: 'https://example.com/a?x=1&y=2' }
+    ]);
+    // A linked paragraph is not plain-text editable and carries no run views.
+    expect(blockOf(result, 'p10')['editable']).toBe(false);
+    expect(blockOf(result, 'p10')['runs']).toBeUndefined();
+  });
+
+  test('links a range across two runs, preserving tabs and byte-identical fragments', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    // Cover 'o\t ' — the tail of run 1 plus the tab and space of run 2.
+    const result = engine.apply(document, [
+      {
+        type: 'insertHyperlink',
+        blockId: 'p10',
+        start: 4,
+        count: 3,
+        url: 'mailto:someone@example.test'
+      }
+    ]);
+    const xml = xmlOf(result.document);
+    expect(xml.match(/<w:hyperlink /g)).toHaveLength(1);
+    // The wrapped fragment keeps its tab element and both split runs.
+    expect(xml).toContain('<w:r><w:t xml:space="preserve">Hell</w:t></w:r>');
+    expect(xml).toMatch(
+      /<w:hyperlink r:id="rIdOfficeLink1"[^>]*><w:r><w:t xml:space="preserve">o<\/w:t><\/w:r><w:r><w:tab\/><w:t xml:space="preserve"> <\/w:t><\/w:r><\/w:hyperlink>/
+    );
+    expect(blockOf(result, 'p10')['text']).toBe('Hello\t world');
+    expect(blockOf(result, 'p10')['links']).toEqual([
+      { start: 4, count: 3, url: 'mailto:someone@example.test' }
+    ]);
+  });
+
+  test('inserts two links in one transaction with distinct relationships', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const result = engine.apply(document, [
+      {
+        type: 'insertHyperlink',
+        blockId: 'p10',
+        start: 0,
+        count: 2,
+        url: 'https://a.example.test/'
+      },
+      {
+        type: 'insertHyperlink',
+        blockId: 'p10',
+        start: 6,
+        count: 5,
+        url: 'https://b.example.test/'
+      }
+    ]);
+    const xml = xmlOf(result.document);
+    expect(xml.match(/<w:hyperlink /g)).toHaveLength(2);
+    expect(xml).toContain('r:id="rIdOfficeLink1"');
+    expect(xml).toContain('r:id="rIdOfficeLink2"');
+    expect(relsOf(result.document)).toContain('Target="https://b.example.test/"');
+    expect(blockOf(result, 'p10')['links']).toEqual([
+      { start: 0, count: 2, url: 'https://a.example.test/' },
+      { start: 6, count: 5, url: 'https://b.example.test/' }
+    ]);
+  });
+
+  test('removes a link, restoring identical text and plain editability', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const linked = engine.apply(document, [
+      { type: 'insertHyperlink', blockId: 'p10', start: 1, count: 3, url: 'https://example.com/' }
+    ]);
+    const removed = engine.apply(linked.document, [
+      { type: 'removeHyperlink', blockId: 'p10', start: 2 }
+    ]);
+    const block = blockOf(removed, 'p10');
+    expect(block['text']).toBe('Hello\t world');
+    expect(block['editable']).toBe(true);
+    expect(block['links']).toBeUndefined();
+    expect(xmlOf(removed.document)).not.toContain('<w:hyperlink');
+    // The external relationship stays behind by design: Word drops unused
+    // rels itself, and the edit remains a pure document.xml patch.
+    expect(relsOf(removed.document)).toContain('Target="https://example.com/"');
+  });
+
+  test('refuses unsafe schemes, oversized urls and malformed commands', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const badUrls = [
+      ['javascript', 'javascript:alert(1)'],
+      ['uppercase javascript', 'JAVASCRIPT:alert(1)'],
+      ['data', 'data:text/html,hi'],
+      ['file', 'file:///etc/passwd'],
+      ['vbscript', 'vbscript:msg'],
+      ['ftp', 'ftp://example.test/'],
+      ['empty', ''],
+      ['scheme only', 'https://'],
+      ['quote', `"https://x.test/"`],
+      ['angle bracket', `https://x.test/<tag>`],
+      ['control char', `https://x.test/\u0007`],
+      ['oversized', 'https://' + 'a'.repeat(494)]
+    ] as const;
+    for (const [name, url] of badUrls)
+      expect(
+        () =>
+          engine.apply(document, [
+            { type: 'insertHyperlink', blockId: 'p10', start: 0, count: 2, url }
+          ]),
+        `case: ${name} (${[...url].length} scalars)`
+      ).toThrow(/hyperlink command is invalid/);
+    expect(() =>
+      engine.apply(document, [
+        { type: 'insertHyperlink', blockId: 'x1', start: 0, count: 2, url: 'https://ok.test/' }
+      ])
+    ).toThrow(/hyperlink command is invalid/);
+    expect(() =>
+      engine.apply(document, [
+        { type: 'insertHyperlink', blockId: 'p10', start: 0, count: 0, url: 'https://ok.test/' }
+      ])
+    ).toThrow(/hyperlink command is invalid/);
+    expect(() =>
+      engine.apply(document, [
+        // @ts-expect-error unknown keys are rejected
+        {
+          type: 'insertHyperlink',
+          blockId: 'p10',
+          start: 0,
+          count: 1,
+          url: 'https://ok.test/',
+          extra: 1
+        }
+      ])
+    ).toThrow(/hyperlink command is invalid/);
+  });
+
+  test('refuses overlapping inserts, grapheme splits and offsets outside any link', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const linked = engine.apply(document, [
+      { type: 'insertHyperlink', blockId: 'p10', start: 1, count: 3, url: 'https://example.com/' }
+    ]);
+    // Overlap with the existing link (1..4).
+    expect(() =>
+      engine.apply(linked.document, [
+        { type: 'insertHyperlink', blockId: 'p10', start: 3, count: 2, url: 'https://x.test/' }
+      ])
+    ).toThrow(/overlaps an existing link/);
+    // Touching ranges do not overlap.
+    expect(() =>
+      engine.apply(linked.document, [
+        { type: 'insertHyperlink', blockId: 'p10', start: 4, count: 2, url: 'https://x.test/' }
+      ])
+    ).not.toThrow();
+    // Grapheme-splitting ranges are refused, matching setRunStyle semantics:
+    // a flag emoji is two scalars forming one grapheme.
+    const emojiDocument = engine.apply(document, [
+      { type: 'setTextBody', blockId: 'p10', text: 'a🇨🇳b' }
+    ]).document;
+    expect(() =>
+      engine.apply(emojiDocument, [
+        { type: 'insertHyperlink', blockId: 'p10', start: 1, count: 1, url: 'https://x.test/' }
+      ])
+    ).toThrow(/splits a grapheme/);
+    // removeHyperlink addresses the link containing the offset.
+    expect(() =>
+      engine.apply(linked.document, [{ type: 'removeHyperlink', blockId: 'p10', start: 9 }])
+    ).toThrow(/not inside a link/);
+    // Text edits on a linked paragraph are still refused.
+    expect(() =>
+      engine.apply(linked.document, [{ type: 'setTextBody', blockId: 'p10', text: 'nope' }])
+    ).toThrow(/fields, links or embedded objects/);
+  });
+
+  test('round-trips a link through export and a fresh inspect of the saved package', () => {
+    const engine = new DocxFormatEngine();
+    const document = documentFixture();
+    const linked = engine.apply(document, [
+      {
+        type: 'insertHyperlink',
+        blockId: 'p10',
+        start: 6,
+        count: 5,
+        url: 'https://example.com/docs'
+      }
+    ]);
+    const exported = engine.export(linked.document);
+    expect(exported.document).toBe(linked.document);
+    const reInspected = new DocxFormatEngine().inspect(exported.document);
+    expect(blockOf(reInspected, 'p10')['links']).toEqual([
+      { start: 6, count: 5, url: 'https://example.com/docs' }
+    ]);
+    expect(blockOf(reInspected, 'p10')['editable']).toBe(false);
+  });
+});

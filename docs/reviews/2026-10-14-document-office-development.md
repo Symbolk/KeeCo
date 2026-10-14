@@ -229,6 +229,16 @@
 
 边界：W-05 代码与三层证据齐（批16 结构、批17 尺寸与合并感知视图、批18 合并拆分），但 live 浏览器轮与真实 Word 打开核对仍未做（沿 batch13 裁决等待），W-05 仍不能整项验收；多级列表 ilvl>0（W-04 余项）、W-06 图片链接、W-07 查找替换整项待做；106 核心项继续未整项验收。
 
+## 第十九批：Word 超链接（W-06 第一片）
+
+- 后端（packages/office/src/docx-format.ts）：新增 HyperlinkCommand——insertHyperlink{blockId,start,count,url} 与 removeHyperlink{blockId,start}。校验 validHyperlinkUrl：仅 http(s)（要求非空主机字符）与 mailto、≤500 标量、禁引号/尖括号/控制字符；范围沿用 setRunStyle 的标量（grapheme 簇码位）语义与 Intl.Segmenter 边界检查，与已有链接重叠拒绝、相邻允许。插入：ensureHyperlinkRels 惰性分配 rIdOfficeLinkN（跳过已用）写 word/_rels/document.xml.rels（Target 转义、TargetMode=External）；relationshipPrefix 确保 xmlns:r 在根 start tag 内（缺失时零长插入）；linkEditableParagraph 容忍内部全为简单 run 的 hyperlink；applyInsertHyperlink 走全部子元素（hyperlink 仅推进游标防已有链接段偏移）、run 拆分为 before/inside/after 片段保 rPr，跨 run 范围合成单个 w:hyperlink 包裹。
+- inspect：paragraphView 增 linkUrls 参数（hyperlinkUrlMap 与 inspect 同一解析根走 rels→URL，修复元素身份 Map 失效）；links=[{start,count,url}] 标量范围；链接段 editable=false（文字编辑不能丢链接）。移除：摘除开/闭标签两处零长删除，文本逐字节不变、恢复可编辑；外部 rel 保留（Word 语义）。
+- 前端（OfficeStructuredEditors.tsx + api/office.ts）：DocxBlock.links 类型；阅读态 linkedSegments 分段渲染，SAFE_LINK（http(s)/mailto）之外的目标不成链仅纯文本（陈旧载荷不可注入可点击脚本 URL）；编辑态格式工具栏组内 链接地址 输入 + 插入链接 按钮（无选区/有草稿禁用、非法 URL 本地 role=status 提示不发事务）；链接段专用 移除链接「文本」 按钮栏（title=URL、点击即时 removeHyperlink），与文字格式工具栏互斥（链接段不可纯文本编辑）。
+- 测试先行暴露并修复五个真实缺陷：包裹标签位置（开标签拼在 before 前吞前缀）、游标错位（只走直接 w:r 漏 hyperlink 兄弟标量）、xmlns:r 插在 '>' 后成游离文本、hyperlinkUrlMap 重解析致 Map 身份失效 URL 恒空、'https://' 空主机漏拒（命名化 badUrls 表暴露）。
+- 验证：后端 office-docx-format 52（45+7）+ 全 tests/office/ 目录 17 文件 210 + 组件 OfficeStructuredEditors 57（53+4：阅读锚点与不安全协议拒链、插入即时事务、非法 URL 本地提示不发送、移除按钮事务与工具栏互斥）+ 回归 93（prettier 后复跑）全部通过；tsc（client+office）、eslint、prettier 干净。证据见 batch19/evidence.json。
+
+边界：W-06 整项未验收——图片按附件授权导入（media part+rels+drawing 标记与 validateImage 尺寸）未做；链接与图片在保存/复制/导出后资源有效性的核对未做（FLOW-AT-09/10）；live 浏览器轮与真实 Word 打开核对未做（沿 batch13 裁决等待）；W-07 查找替换整项、W-04 多级列表 ilvl>0、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

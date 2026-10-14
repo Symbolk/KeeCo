@@ -64,6 +64,33 @@ function wordBlockLabel(block: DocxBlock, blocks: readonly DocxBlock[]): string 
     : wordParagraphLabel(block.blockId, blocks);
 }
 
+/** Same scheme gate as the engine: only http(s)/mailto become anchors, so a
+ * stale or tampered block payload cannot smuggle a clickable script URL. */
+const SAFE_LINK = /^(https?:|mailto:)/i;
+
+/** Splits committed text into plain and linked segments for the reading
+ * view. Links carry scalar ranges; the engine guarantees they do not
+ * overlap, and a linked paragraph can hold no text draft. */
+function linkedSegments(
+  text: string,
+  links?: Array<{ start: number; count: number; url: string }>
+): Array<{ text: string; url?: string }> {
+  if (!links || links.length === 0) return [{ text }];
+  const scalars = [...text];
+  const segments: Array<{ text: string; url?: string }> = [];
+  let cursor = 0;
+  for (const link of links) {
+    if (link.start > cursor) segments.push({ text: scalars.slice(cursor, link.start).join('') });
+    segments.push({
+      text: scalars.slice(link.start, link.start + link.count).join(''),
+      url: link.url
+    });
+    cursor = link.start + link.count;
+  }
+  if (cursor < scalars.length) segments.push({ text: scalars.slice(cursor).join('') });
+  return segments;
+}
+
 function ColorTrigger({
   label,
   value,
@@ -338,6 +365,32 @@ export function OfficeTextEditor({
           type: 'setParagraphList',
           blockId: selectedBlock.blockId,
           list: selectedBlock.list?.kind === kind ? 'none' : kind
+        }
+      ]
+    });
+  };
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkNotice, setLinkNotice] = useState('');
+  // W-06: links are committed ranges, like lists — staging would let offsets
+  // drift from a text draft, so the insert runs immediately against the
+  // committed text and is disabled while any draft is unsaved.
+  const insertLink = () => {
+    if (!selectedBlock || locked || session.dirty || !textRange.count) return;
+    const url = linkUrl.trim();
+    if (!/^(https?:\/\/[^/\s]|mailto:[^\s])/i.test(url) || [...url].length > 500) {
+      setLinkNotice('链接需以 http(s):// 或 mailto: 开头且不超过 500 字');
+      return;
+    }
+    setLinkNotice('');
+    setLinkUrl('');
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'insertHyperlink',
+          blockId: selectedBlock.blockId,
+          start: textRange.start,
+          count: textRange.count,
+          url
         }
       ]
     });
@@ -622,6 +675,8 @@ export function OfficeTextEditor({
         {mode === 'read' ? (
           // Reading mode shows the committed body (plus any staged draft) as
           // plain text: no textbox, no caret, no writable entry at all.
+          // Hyperlink ranges open in a new tab; only engine-sanctioned
+          // http(s)/mailto targets become anchors.
           <p className={paragraphClassName} style={paragraphStyle} data-reading="true">
             {block.list ? (
               <span
@@ -632,7 +687,21 @@ export function OfficeTextEditor({
                 {block.list.marker}
               </span>
             ) : null}
-            {text}
+            {linkedSegments(text, block.links).map((segment, index) =>
+              segment.url && SAFE_LINK.test(segment.url) ? (
+                <a
+                  key={index}
+                  href={segment.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="office-word-link"
+                >
+                  {segment.text}
+                </a>
+              ) : (
+                segment.text
+              )
+            )}
           </p>
         ) : (
           <div className="office-word-list-line">
@@ -890,6 +959,37 @@ export function OfficeTextEditor({
             >
               <ListOrdered size={14} />
             </TextButton>
+            <TextInput
+              type="text"
+              aria-label="链接地址"
+              placeholder="https://…"
+              disabled={locked || session.dirty}
+              value={linkUrl}
+              onChange={(event) => {
+                setLinkUrl(event.target.value);
+                if (linkNotice) setLinkNotice('');
+              }}
+            />
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="插入链接"
+              title={
+                textRange.count
+                  ? `把选中的 ${textRange.count} 个字符设为链接`
+                  : '先在段落中选中要链接的文字'
+              }
+              disabled={locked || session.dirty || !textRange.count}
+              onClick={insertLink}
+              type="text"
+            >
+              <Link2 size={14} />
+            </TextButton>
+            {linkNotice ? (
+              <span className="office-word-link-notice" role="status">
+                {linkNotice}
+              </span>
+            ) : null}
           </div>
           <Disclosure className="office-word-more-format">
             <Disclosure.Summary aria-label="更多段落格式">
@@ -1038,6 +1138,48 @@ export function OfficeTextEditor({
                 </TextButton>
               </div>
             </Disclosure>
+          </div>
+        </div>
+      ) : null}
+      {mode === 'edit' && selected && (selectedBlock?.links?.length ?? 0) > 0 ? (
+        <div
+          className="office-edit-toolbar office-context-actions office-word-link-actions office-hover-actions"
+          aria-label="文档链接工具"
+          onMouseDown={(event) => {
+            if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+          }}
+        >
+          <div className="office-edit-toolbar-group">
+            {selectedBlock?.links?.map((link, index) => {
+              // Links are scalar ranges; slices use grapheme-safe spread offsets.
+              const linkText = [...(selectedBlock.text ?? '')]
+                .slice(link.start, link.start + link.count)
+                .join('');
+              return (
+                <TextButton
+                  key={`${link.start}:${link.count}:${index}`}
+                  autoInsertSpace={false}
+                  htmlType="button"
+                  aria-label={`移除链接「${linkText}」`}
+                  title={link.url}
+                  disabled={locked || session.dirty}
+                  onClick={() =>
+                    void session.run('transact', {
+                      commands: [
+                        {
+                          type: 'removeHyperlink',
+                          blockId: selectedBlock!.blockId,
+                          start: link.start
+                        }
+                      ]
+                    })
+                  }
+                  type="text"
+                >
+                  移除链接「{linkText}」
+                </TextButton>
+              );
+            })}
           </div>
         </div>
       ) : null}

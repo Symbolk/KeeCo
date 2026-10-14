@@ -142,6 +142,10 @@ export interface DocxBlock {
   editable?: boolean;
   pageBreakBefore?: boolean;
   runs?: { text: string; format?: NonNullable<DocxBlock['format']> }[];
+  /** Hyperlink ranges with scalar offsets into the committed text (same
+   * semantics as setRunStyle ranges); the engine only allows http(s)/mailto
+   * targets. A paragraph with links is not plain-text editable. */
+  links?: Array<{ start: number; count: number; url: string }>;
   /** Resolved list membership: marker is the display string Word would show
    * ("•", "1."), number only for decimal sequences. */
   list?: { kind: 'bullet' | 'decimal'; marker: string; number?: number; level: number };

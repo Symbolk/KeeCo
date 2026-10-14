@@ -25,7 +25,9 @@
       "plannedChange": "所有入口解析同一权威文档；只有显式导入才创建副本；无企业/无模型也可打开",
       "validation": "AT-01/02/03；同一文件从三入口打开只有一份编辑会话；未授权入口均拒绝",
       "notes": "",
-      "evidence": ["docs/reviews/2026-10-14-document-office-development.md"]
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
     },
     {
       "id": "F-02",
@@ -632,7 +634,9 @@
       "plannedChange": "截断范围不能冒充全文；任何修改校验范围和摘要；未知包内容保留或拒绝写入",
       "validation": "AT-01/08/10；AI-AT-31—42；只读未支持对象不会在保存其他区域时丢失；越界修改失败且文件完整",
       "notes": "",
-      "evidence": ["docs/reviews/2026-10-14-document-office-development.md"]
+      "evidence": [
+        "docs/reviews/2026-10-14-document-office-development.md"
+      ]
     },
     {
       "id": "V-11",
@@ -779,18 +783,20 @@
       "id": "W-06",
       "stage": "R1",
       "name": "图片与链接",
-      "status": "未验收",
+      "status": "超链接分片代码与三层证据交付（后端 52+office 目录 210+组件 57+回归 93 绿）；图片导入未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "未见完整图片/链接插入移除与附件关系链",
+      "gap": "第十九批已交付超链接（insertHyperlink/removeHyperlink 端到端：校验仅 http(s) 非空主机/mailto ≤500 标量禁引号尖括号控制字符；标量范围 grapheme 边界与重叠拒绝；ensureHyperlinkRels 惰性 rIdOfficeLinkN External 目标；根 xmlns:r start tag 内确保；linkEditableParagraph 容忍简单 run 的 hyperlink；跨 run 范围单包裹拆分保 rPr；hyperlinkUrlMap 与 inspect 同解析根走 rels→URL；inspect links 标量范围+链接段 editable=false；remove 摘标签文本逐字节不变恢复可编辑、外部 rel 保留；前端阅读态 SAFE_LINK 仅 http(s)/mailto 成链、编辑态链接地址输入+插入链接即时事务非法本地提示不发送、按链接移除栏与格式工具栏互斥）；测试先行修五个真实缺陷（包裹位置/游标/xmlns 位置/Map 身份/空主机）",
       "plannedChange": "本地图片按附件授权导入；链接可编辑移除；嵌入内容不自动执行",
       "validation": "AT-04；FLOW-AT-09/10；图像尺寸和链接导出正确；恶意协议不可触发",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09、FLOW-AT-10；全部未验收",
-      "evidence": []
+      "notes": "未做：图片按附件授权导入（media part+rels+drawing 标记与 validateImage 尺寸）；图片与链接导出后资源有效性核对（FLOW-AT-09/10）；live 浏览器轮与真实 Word 打开核对（沿 batch13 裁决等待）。有意边界：链接段不可纯文本编辑（editableParagraph 拒绝带链接段，linkEditableParagraph 仅供链接命令）；removeHyperlink 保留外部 rel（Word 语义：未用 rel 由 Word 清理）；链接命令是提交态 transact API，有草稿时禁用",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch19/evidence.json"
+      ]
     },
     {
       "id": "W-07",

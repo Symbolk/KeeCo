@@ -54,17 +54,45 @@ function wordText(element: XmlElement): string {
   return value;
 }
 
+/** A run whose element children are only simple text containers: safe to
+ * rebuild byte-identically when a range edit splits it. */
+function simpleWordRun(run: XmlElement): boolean {
+  for (const part of run.children) {
+    if (part.kind !== 'element') continue;
+    if (part.ns !== WORD || !['rPr', 't', 'tab', 'br'].includes(part.localName)) return false;
+    if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
+      return false;
+  }
+  return true;
+}
+
 function editableParagraph(paragraph: XmlElement): boolean {
   for (const node of paragraph.children) {
     if (node.kind !== 'element') continue;
     if (node.ns !== WORD) return false;
     if (['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) continue;
     if (node.localName !== 'r') return false;
+    if (!simpleWordRun(node)) return false;
+  }
+  return true;
+}
+
+/** Like editableParagraph, but tolerates hyperlink wrappers whose inner runs
+ * are themselves simple: inserting and removing links works on paragraphs
+ * that plain text editing refuses (a text edit would drop the link). */
+function linkEditableParagraph(paragraph: XmlElement): boolean {
+  for (const node of paragraph.children) {
+    if (node.kind !== 'element') continue;
+    if (node.ns !== WORD) return false;
+    if (['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) continue;
+    if (node.localName === 'r') {
+      if (!simpleWordRun(node)) return false;
+      continue;
+    }
+    if (node.localName !== 'hyperlink') return false;
     for (const part of node.children) {
       if (part.kind !== 'element') continue;
-      if (part.ns !== WORD || !['rPr', 't', 'tab', 'br'].includes(part.localName)) return false;
-      if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
-        return false;
+      if (part.ns !== WORD || part.localName !== 'r' || !simpleWordRun(part)) return false;
     }
   }
   return true;
@@ -272,7 +300,8 @@ function styleViews(
 function paragraphView(
   paragraph: XmlElement,
   id: string,
-  type: 'paragraph' | 'cell'
+  type: 'paragraph' | 'cell',
+  linkUrls?: Map<XmlElement, string>
 ): Record<string, unknown> {
   const text = wordText(paragraph);
   const props = child(paragraph, 'pPr');
@@ -289,6 +318,14 @@ function paragraphView(
   const levelRef = numbering ? child(numbering, 'ilvl') : undefined;
   const numId = numIdRef ? Number(attribute(numIdRef, 'val')) : NaN;
   const level = levelRef ? Number(attribute(levelRef, 'val')) : 0;
+  // Scalar offsets, same semantics as setRunStyle ranges; a paragraph that
+  // carries links is not plain-text editable, so offsets always address the
+  // committed text.
+  const links = linkedRangesOf(paragraph).map((range) => ({
+    start: range.start,
+    count: range.count,
+    url: linkUrls ? (linkUrls.get(range.hyperlink) ?? '') : ''
+  }));
   return {
     blockId: id,
     type,
@@ -309,6 +346,7 @@ function paragraphView(
           }
         }
       : {}),
+    ...(links.length > 0 ? { links } : {}),
     ...(editable ? { runs } : {})
   };
 }
@@ -755,6 +793,85 @@ function ensureDocxNumbering(
   };
 }
 
+const HYPERLINK_REL_TYPE = `${WORD_REL}/hyperlink`;
+
+/** Adds one external hyperlink relationship per requested URL to the
+ * document rels part, allocating fresh rIdOfficeLinkN ids that skip every
+ * existing id. Returns the updated package plus the id for each URL, in
+ * request order. URLs were scheme-checked before this point; escapeXmlText
+ * keeps them attribute-safe (& in query strings becomes &amp;). */
+function ensureHyperlinkRels(
+  content: Uint8Array,
+  urls: string[]
+): { content: Uint8Array; ids: string[] } {
+  if (urls.length === 0) return { content, ids: [] };
+  const encoder = new TextEncoder();
+  const archive = new OoxmlPackage(content);
+  let relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encoder.encode(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
+      );
+  const relations = parseXml(relationsPart);
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+  const usedIds = new Set(
+    directChildren(relations, PACKAGE_REL, 'Relationship')
+      .map((relation) => attr(relation, 'Id'))
+      .filter((id): id is string => typeof id === 'string')
+  );
+  const ids: string[] = [];
+  let append = '';
+  for (const url of urls) {
+    let serial = 1;
+    let id = `rIdOfficeLink${serial}`;
+    while (usedIds.has(id)) {
+      serial += 1;
+      id = `rIdOfficeLink${serial}`;
+    }
+    usedIds.add(id);
+    ids.push(id);
+    append +=
+      `<${xmlName(relations.prefix, 'Relationship')} Id="${id}" Type="${HYPERLINK_REL_TYPE}" ` +
+      `Target="${escapeXmlText(url)}" TargetMode="External"/>`;
+  }
+  if (append) relationsPart = appendXmlChild(relationsPart, relations, append);
+  return {
+    content: archive.replaceParts({ 'word/_rels/document.xml.rels': relationsPart }),
+    ids
+  };
+}
+
+/** Maps each hyperlink element in the document part to its external target,
+ * resolved through the document rels part. Walks the SAME parsed root the
+ * block views use — the map is keyed by element identity. Hyperlinks without
+ * a usable external relationship are not mapped and render as plain text. */
+function hyperlinkUrlMap(archive: OoxmlPackage, root: XmlElement): Map<XmlElement, string> {
+  const map = new Map<XmlElement, string>();
+  if (!archive.has('word/_rels/document.xml.rels')) return map;
+  const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
+  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships') return map;
+  const targets = new Map<string, string>();
+  for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
+    const id = attr(relation, 'Id');
+    if (
+      id &&
+      attr(relation, 'Type') === HYPERLINK_REL_TYPE &&
+      attr(relation, 'TargetMode') === 'External'
+    )
+      targets.set(id, attr(relation, 'Target') ?? '');
+  }
+  if (targets.size === 0) return map;
+  walkElements(root, (node) => {
+    if (node.ns === WORD && node.localName === 'hyperlink') {
+      const id = attr(node, 'id', WORD_REL);
+      const url = id ? targets.get(id) : undefined;
+      if (url !== undefined) map.set(node, url);
+    }
+  });
+  return map;
+}
+
 /** Sets or clears the numPr reference that makes a paragraph a list member.
  * numPr is a container element, so it is replaced or removed as a whole. */
 function applyParagraphList(
@@ -931,6 +1048,16 @@ type TableMergeCommand =
     }
   | { type: 'splitTableCell'; tableId: string; row: number; column: number };
 
+type HyperlinkCommand =
+  | {
+      type: 'insertHyperlink';
+      blockId: string;
+      start: number;
+      count: number;
+      url: string;
+    }
+  | { type: 'removeHyperlink'; blockId: string; start: number };
+
 interface ParagraphListCommand {
   type: 'setParagraphList';
   blockId: string;
@@ -987,6 +1114,7 @@ type WordCommand =
   | TableStructureCommand
   | TableSizingCommand
   | TableMergeCommand
+  | HyperlinkCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand
@@ -994,6 +1122,23 @@ type WordCommand =
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
+}
+
+/** Only http(s)/mailto targets are accepted, so no other scheme can be
+ * smuggled into an exported document (javascript:, data:, file:, vbscript:
+ * and unknown schemes are rejected before the rels part is written). http(s)
+ * needs a non-empty host, mailto a non-empty address; the value also has to
+ * survive a double-quoted XML attribute unchanged. */
+function validHyperlinkUrl(url: string): boolean {
+  if (/^https?:\/\//i.test(url)) {
+    if (!/^https?:\/\/[^/\s]/i.test(url)) return false;
+  } else if (!/^mailto:[^\s]/i.test(url)) return false;
+  const symbols = [...url];
+  if (symbols.length < 1 || symbols.length > 500) return false;
+  return symbols.every((symbol) => {
+    const code = symbol.codePointAt(0)!;
+    return code >= 0x20 && code !== 0x7f && !'"<>'.includes(symbol);
+  });
 }
 
 const RUN_STYLE_FIELDS = [
@@ -1178,6 +1323,34 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word table merge edit is invalid.');
       parsed.push(command as unknown as TableMergeCommand);
+      continue;
+    }
+    if (command['type'] === 'insertHyperlink') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'start', 'count', 'url'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        !Number.isInteger(command['start']) ||
+        !Number.isInteger(command['count']) ||
+        (command['start'] as number) < 0 ||
+        (command['count'] as number) < 1 ||
+        typeof command['url'] !== 'string' ||
+        !validHyperlinkUrl(command['url'])
+      )
+        throw new OfficeError('operationInvalid', 'Word hyperlink command is invalid.');
+      parsed.push(command as unknown as HyperlinkCommand);
+      continue;
+    }
+    if (command['type'] === 'removeHyperlink') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'start'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        !Number.isInteger(command['start']) ||
+        (command['start'] as number) < 0
+      )
+        throw new OfficeError('operationInvalid', 'Word hyperlink command is invalid.');
+      parsed.push(command as unknown as HyperlinkCommand);
       continue;
     }
     if (command['type'] === 'setParagraphList') {
@@ -2524,6 +2697,193 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
   return applyBytePatches(documentPart, patches);
 }
 
+/** Scalar ranges of the runs that already sit inside w:hyperlink wrappers,
+ * in paragraph order (same scalar semantics as setRunStyle ranges). */
+function linkedRangesOf(
+  paragraph: XmlElement
+): Array<{ start: number; count: number; hyperlink: XmlElement }> {
+  const ranges: Array<{ start: number; count: number; hyperlink: XmlElement }> = [];
+  let cursor = 0;
+  for (const node of paragraph.children) {
+    if (node.kind !== 'element' || node.ns !== WORD) continue;
+    if (node.localName === 'hyperlink') {
+      const count = [...wordText(node)].length;
+      if (count > 0) ranges.push({ start: cursor, count, hyperlink: node });
+      cursor += count;
+    } else if (node.localName === 'r') {
+      cursor += [...wordText(node)].length;
+    }
+  }
+  return ranges;
+}
+
+/** The prefix bound to the relationships namespace on the document root,
+ * adding an xmlns:r declaration when the root declares no binding for it
+ * (engine-created documents ship without one). */
+function relationshipPrefix(
+  documentPart: Uint8Array,
+  root: XmlElement
+): { part: Uint8Array; prefix: string } {
+  const declared = root.attrs.find(
+    (item) => item.rawName.startsWith('xmlns:') && item.value === WORD_REL
+  );
+  if (declared) return { part: documentPart, prefix: declared.rawName.slice('xmlns:'.length) };
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  // openEnd sits just past '>'; the declaration belongs before it.
+  const patched = applyBytePatches(documentPart, [
+    { start: root.openEnd - 1, end: root.openEnd - 1, bytes: encode(` xmlns:r="${WORD_REL}"`) }
+  ]);
+  return { part: patched, prefix: 'r' };
+}
+
+/** Wraps the covered runs of one paragraph in a single w:hyperlink element.
+ * Partially covered runs are split (byte-identical fragments, rPr preserved);
+ * the wrap tags ride inside the split replacement or as zero-length inserts
+ * around fully covered runs, so one applyBytePatches call lands the whole
+ * link. Ranges may not overlap an existing link or split a grapheme. */
+function applyInsertHyperlink(
+  documentPart: Uint8Array,
+  command: Extract<HyperlinkCommand, { type: 'insertHyperlink' }>,
+  rId: string,
+  rPrefix: string
+): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!linkEditableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const value = wordText(paragraph);
+  const scalars = [...value];
+  const start = command.start;
+  const end = start + command.count;
+  if (end > scalars.length)
+    throw new OfficeError('operationInvalid', 'Word hyperlink range exceeds its paragraph.');
+  const codeUnitStart = scalars.slice(0, start).join('').length;
+  const codeUnitEnd = scalars.slice(0, end).join('').length;
+  const boundaries = new Set<number>([0, value.length]);
+  for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
+    boundaries.add(segment.index);
+  if (!boundaries.has(codeUnitStart) || !boundaries.has(codeUnitEnd))
+    throw new OfficeError('unsupportedFeature', 'Word hyperlink range splits a grapheme.');
+  for (const range of linkedRangesOf(paragraph)) {
+    if (range.start < end && start < range.start + range.count)
+      throw new OfficeError(
+        'unsupportedFeature',
+        'Word hyperlink range overlaps an existing link.'
+      );
+  }
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  const name = xmlName(paragraph.prefix, 'hyperlink');
+  const history = paragraph.prefix ? ` ${paragraph.prefix}:history="1"` : '';
+  const open = `<${name} ${rPrefix}:id="${rId}"${history}>`;
+  const close = `</${name}>`;
+  // Covered content pieces in order. `before`/`after` hold the byte-identical
+  // fragments of a partially covered run that stay outside the link (empty
+  // for fully covered runs); `inside` is the covered fragment markup.
+  const pieces: Array<{
+    absStart: number;
+    absEnd: number;
+    before: string;
+    inside: string;
+    after: string;
+    split: boolean;
+  }> = [];
+  let cursor = 0;
+  // Walk every child in order, not just direct runs: existing hyperlinks
+  // consume scalars too (their runs are not direct children), and the range
+  // may not touch them — the overlap check above already guaranteed that, so
+  // here they only advance the cursor.
+  for (const node of paragraph.children) {
+    if (node.kind !== 'element' || node.ns !== WORD) continue;
+    if (node.localName === 'hyperlink') {
+      cursor += [...wordText(node)].length;
+      continue;
+    }
+    if (node.localName !== 'r') continue;
+    const run = node;
+    const runScalars = [...wordText(run)];
+    const from = Math.max(0, start - cursor);
+    const to = Math.min(runScalars.length, end - cursor);
+    cursor += runScalars.length;
+    if (from >= to) continue;
+    if (from === 0 && to === runScalars.length) {
+      pieces.push({
+        absStart: run.start,
+        absEnd: run.end,
+        before: '',
+        inside: '',
+        after: '',
+        split: false
+      });
+      continue;
+    }
+    if (!rangeRunCanSplit(run))
+      throw new OfficeError(
+        'unsupportedFeature',
+        'Word run has content that cannot be split safely.'
+      );
+    const originalProps = child(run, 'rPr');
+    const propsText = originalProps
+      ? decode(documentPart.subarray(originalProps.start, originalProps.end))
+      : '';
+    const openTag = decode(documentPart.subarray(run.start, run.openEnd));
+    const closeTag = decode(documentPart.subarray(run.closeStart, run.end));
+    const fragment = (text: string): string =>
+      text === '' ? '' : `${openTag}${propsText}${textParts(text, run.prefix)}${closeTag}`;
+    pieces.push({
+      absStart: run.start,
+      absEnd: run.end,
+      before: fragment(runScalars.slice(0, from).join('')),
+      inside: fragment(runScalars.slice(from, to).join('')),
+      after: fragment(runScalars.slice(to).join('')),
+      split: true
+    });
+  }
+  if (pieces.length === 0)
+    throw new OfficeError('operationInvalid', 'Word hyperlink range has no editable text.');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [index, piece] of pieces.entries()) {
+    const first = index === 0;
+    const last = index === pieces.length - 1;
+    if (!piece.split) {
+      if (first) patches.push({ start: piece.absStart, end: piece.absStart, bytes: encode(open) });
+      if (last) patches.push({ start: piece.absEnd, end: piece.absEnd, bytes: encode(close) });
+      continue;
+    }
+    // Wrap tags ride inside the split replacement: before + open + inside +
+    // close + after, all in one patch.
+    patches.push({
+      start: piece.absStart,
+      end: piece.absEnd,
+      bytes: encode(
+        `${piece.before}${first ? open : ''}${piece.inside}${last ? close : ''}${piece.after}`
+      )
+    });
+  }
+  return applyBytePatches(documentPart, patches);
+}
+
+/** Unwraps the hyperlink whose scalar range contains `start`; the runs stay
+ * byte-identical, so removing a link restores plain-text editability. The
+ * external relationship is left in place — Word drops unused rels itself on
+ * the next save, and keeping it makes the edit a pure document.xml patch. */
+function applyRemoveHyperlink(
+  documentPart: Uint8Array,
+  command: Extract<HyperlinkCommand, { type: 'removeHyperlink' }>
+): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!linkEditableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const range = linkedRangesOf(paragraph).find(
+    (item) => command.start >= item.start && command.start < item.start + item.count
+  );
+  if (!range) throw new OfficeError('operationInvalid', 'Word offset is not inside a link.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  return applyBytePatches(documentPart, [
+    { start: range.hyperlink.start, end: range.hyperlink.openEnd, bytes: encode('') },
+    { start: range.hyperlink.closeStart, end: range.hyperlink.end, bytes: encode('') }
+  ]);
+}
+
 function applyParagraphFormatting(
   documentPart: Uint8Array,
   command: ParagraphStyleCommand
@@ -2870,8 +3230,19 @@ export class DocxFormatEngine {
         'insertParagraph',
         'deleteParagraph',
         'insertTable',
+        'insertTableRow',
+        'deleteTableRow',
+        'insertTableColumn',
+        'deleteTableColumn',
+        'setColumnWidth',
+        'setRowHeight',
+        'mergeTableCells',
+        'splitTableCell',
+        'insertHyperlink',
+        'removeHyperlink',
         'setPageLayout',
         'setParagraphStyle',
+        'setParagraphList',
         'setRunStyle'
       ],
       commandSchemas: {
@@ -3033,7 +3404,16 @@ export class DocxFormatEngine {
 
   apply(content: Uint8Array, rawCommands: unknown): DocxResult {
     const commands = textCommands(rawCommands);
-    const numbering = ensureDocxNumbering(content, {
+    const hyperlinks = ensureHyperlinkRels(
+      content,
+      commands
+        .filter(
+          (command): command is Extract<HyperlinkCommand, { type: 'insertHyperlink' }> =>
+            command.type === 'insertHyperlink'
+        )
+        .map((command) => command.url)
+    );
+    const numbering = ensureDocxNumbering(hyperlinks.content, {
       bullet: commands.some(
         (command) => command.type === 'setParagraphList' && command.list === 'bullet'
       ),
@@ -3043,6 +3423,13 @@ export class DocxFormatEngine {
     });
     const archive = new OoxmlPackage(numbering.content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
+    let rPrefix = 'r';
+    if (hyperlinks.ids.length > 0) {
+      const namespaced = relationshipPrefix(documentPart, parseXml(documentPart));
+      documentPart = namespaced.part;
+      rPrefix = namespaced.prefix;
+    }
+    let linkIndex = 0;
     for (const command of commands) {
       if (command.type === 'replaceAllText') {
         documentPart = bulkReplace(documentPart, command);
@@ -3094,6 +3481,20 @@ export class DocxFormatEngine {
       }
       if (command.type === 'splitTableCell') {
         documentPart = applyTableCellSplit(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertHyperlink') {
+        documentPart = applyInsertHyperlink(
+          documentPart,
+          command,
+          hyperlinks.ids[linkIndex]!,
+          rPrefix
+        );
+        linkIndex += 1;
+        continue;
+      }
+      if (command.type === 'removeHyperlink') {
+        documentPart = applyRemoveHyperlink(documentPart, command);
         continue;
       }
       const root = parseXml(documentPart);
@@ -3162,6 +3563,7 @@ export class DocxFormatEngine {
     const body = child(root, 'body');
     if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
     const ids = paragraphIDs(root, body, documentPart);
+    const linkUrls = hyperlinkUrlMap(archive, root);
     const blocks: Array<Record<string, unknown>> = [];
     let tables = 0;
     let paragraphs = 0;
@@ -3169,7 +3571,7 @@ export class DocxFormatEngine {
     for (const node of body.children) {
       if (node.kind !== 'element' || node.ns !== WORD) continue;
       if (node.localName === 'p') {
-        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph'));
+        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph', linkUrls));
         paragraphs += 1;
         characters += [...wordText(node)].length;
       } else if (node.localName === 'tbl') {
@@ -3222,7 +3624,7 @@ export class DocxFormatEngine {
             const rowSpan = mergeState === 'restart' ? rowSpanFrom(rowIndex, gridColumn) : 1;
             for (const paragraph of paragraphsUnder(cell)) {
               blocks.push({
-                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell'),
+                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell', linkUrls),
                 table: `t${tables}`,
                 row: rowIndex,
                 column: gridColumn,

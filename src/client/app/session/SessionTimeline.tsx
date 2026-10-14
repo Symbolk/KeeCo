@@ -1,7 +1,9 @@
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import {
+  ConversationDisclosure as Disclosure,
+  ConversationContentButton
+} from '@keeco/components/advanced/ConversationContent';
 /**
  * 统一 Session — SessionTimeline: the natural-alternation timeline (US10;
  * UX §5). Renders semantic items from the ONE session view store — user
@@ -318,8 +320,8 @@ function TimelineRound({
           {showPin ? (
             <div className="sess-round-pin-frame">
               <div className="sess-round-pin-card" data-overflow={overflow || undefined}>
-                <ControlButton
-                  htmlType="button"
+                <ConversationContentButton
+                  kind="pinned-message"
                   className="sess-round-pin-bar"
                   title="回到这条消息"
                   aria-label={`回到这条消息：${text}`}
@@ -330,7 +332,7 @@ function TimelineRound({
                   <span className="sess-round-pin-text" ref={pinTextRef}>
                     {text}
                   </span>
-                </ControlButton>
+                </ConversationContentButton>
                 {overflow ? <span className="sess-round-pin-mask" aria-hidden /> : null}
                 {head.undo ? <div className="sess-round-pin-undo">{head.undo}</div> : null}
               </div>
@@ -363,14 +365,14 @@ function ForkOrigin({
       <span>
         分支来自{' '}
         {source && onOpenSession ? (
-          <ControlButton
-            htmlType="button"
+          <ConversationContentButton
+            kind="source-link"
             className="sess-fork-origin-source"
             onClick={() => onOpenSession(source)}
             title={name}
           >
             {name}
-          </ControlButton>
+          </ConversationContentButton>
         ) : source ? (
           name
         ) : (
@@ -1446,8 +1448,8 @@ export default function SessionTimeline({
           {children}
         </div>
         {!pinned ? (
-          <ControlButton
-            htmlType="button"
+          <ConversationContentButton
+            kind="scroll-hint"
             className="sess-new-content"
             data-new={newContent || undefined}
             aria-label={newContent ? '有新内容' : '滚动到底部'}
@@ -1460,7 +1462,7 @@ export default function SessionTimeline({
           >
             <ArrowDown size={15} aria-hidden />
             {newContent ? <span>有新内容</span> : null}
-          </ControlButton>
+          </ConversationContentButton>
         ) : null}
       </div>
     </div>

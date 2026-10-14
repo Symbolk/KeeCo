@@ -278,3 +278,9 @@ export { MessageActionButton } from './MessageActionButton';
 export { TimelineNavigationButton } from './TimelineNavigationButton';
 
 export { PluginConfigEditor } from './PluginConfigEditor';
+
+export {
+  ConversationContentButton,
+  ConversationFileSurface,
+  ConversationDisclosure
+} from './ConversationContent';

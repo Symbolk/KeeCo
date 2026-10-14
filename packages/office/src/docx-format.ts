@@ -998,6 +998,9 @@ const PAGE_DECORATION_CONTENT_TYPES: Record<'header' | 'footer', string> = {
   header: 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml',
   footer: 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml'
 };
+const SETTINGS_REL_TYPE = `${WORD_REL}/settings`;
+const SETTINGS_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
 
 export interface PageDecorationSpec {
   text?: string;
@@ -1013,9 +1016,16 @@ export interface PageDecorationCommand {
    *  while differentFirstPage is on. */
   firstHeader?: PageDecorationSpec | null;
   firstFooter?: PageDecorationSpec | null;
+  /** Even-page header/footer (w:type="even"); rendered on even-numbered
+   *  pages only while evenAndOddHeaders is on. */
+  evenHeader?: PageDecorationSpec | null;
+  evenFooter?: PageDecorationSpec | null;
   /** <w:titlePg/> in sectPr: page 1 uses the first references (blank when
    *  absent) instead of the default ones. */
   differentFirstPage?: boolean;
+  /** <w:evenAndOddHeaders/> in settings.xml: even-numbered pages use the
+   *  even references (blank when absent) instead of the default ones. */
+  evenAndOddHeaders?: boolean;
 }
 
 /** Builds the standalone header/footer part for one decoration spec. The
@@ -1038,14 +1048,16 @@ function pageDecorationPart(kind: 'header' | 'footer', spec: PageDecorationSpec)
   );
 }
 
+type DecorationVariant = 'default' | 'first' | 'even';
+
 /** Resolves the part a headerReference/footerReference of one variant
- *  (default | first) points at, through the document rels. Returns null when
- *  no such reference or no usable relationship exists. */
+ *  (default | first | even) points at, through the document rels. Returns
+ *  null when no such reference or no usable relationship exists. */
 function decorationPartOf(
   archive: OoxmlPackage,
   section: XmlElement,
   kind: 'header' | 'footer',
-  variant: 'default' | 'first' = 'default'
+  variant: DecorationVariant = 'default'
 ): { part: string; refElement: XmlElement } | null {
   const reference = directChildren(
     section,
@@ -1129,6 +1141,170 @@ function applyDifferentFirstPage(content: Uint8Array, enabled: boolean): Uint8Ar
   return archive.replace('word/document.xml', withTitle);
 }
 
+/** Resolves the settings part through the document rels (Word's own layout),
+ *  falling back to the conventional part name when a minimal producer wrote
+ *  the part without a relationship. Returns null when the package has none. */
+function settingsPartOf(archive: OoxmlPackage): string | null {
+  if (archive.has('word/_rels/document.xml.rels')) {
+    const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
+    if (relations.ns === PACKAGE_REL && relations.localName === 'Relationships') {
+      const relation = directChildren(relations, PACKAGE_REL, 'Relationship').find(
+        (node) => attr(node, 'Type') === SETTINGS_REL_TYPE
+      );
+      const target = relation ? attr(relation, 'Target') : undefined;
+      if (target) {
+        const part = target.startsWith('/') ? target.slice(1) : posix.join('word', target);
+        if (archive.has(part)) return part;
+      }
+    }
+  }
+  return archive.has('word/settings.xml') ? 'word/settings.xml' : null;
+}
+
+/** CT_Settings places evenAndOddHeaders after defaultTableStyle and before
+ *  these elements, so a new toggle inserts before the first of them (or at
+ *  the settings close). */
+const AFTER_EVEN_ODD = [
+  'bookFoldRevPrinting',
+  'bookFoldPrinting',
+  'bookFoldPrintingSheets',
+  'drawingGridHorizontalSpacing',
+  'drawingGridVerticalSpacing',
+  'displayHorizontalDrawingGridEvery',
+  'displayVerticalDrawingGridEvery',
+  'doNotUseMarginsForDrawingGridOrigin',
+  'drawingGridHorizontalOrigin',
+  'drawingGridVerticalOrigin',
+  'doNotShadeFormData',
+  'noPunctuationKerning',
+  'characterSpacingControl',
+  'printTwoOnOne',
+  'strictFirstAndLastChars',
+  'noLineBreaksAfter',
+  'noLineBreaksBefore',
+  'savePreviewPicture',
+  'doNotValidateAgainstSchema',
+  'saveInvalidXml',
+  'ignoreMixedContent',
+  'alwaysShowPlaceholderText',
+  'doNotDemarcateInvalidXml',
+  'saveXmlDataOnly',
+  'useXSLTWhenSaving',
+  'saveThroughXslt',
+  'showXMLTags',
+  'alwaysMergeEmptyNamespace',
+  'updateFields',
+  'hdrShapeDefaults',
+  'footnotePr',
+  'endnotePr',
+  'compat',
+  'rsids',
+  'themeFontLang',
+  'clrSchemeMapping',
+  'doNotIncludeSubdocsInStats',
+  'doNotAutoCompressPictures',
+  'forceUpgrade',
+  'captions',
+  'readModeInkLockDown',
+  'smartTagType',
+  'decimalSymbol',
+  'listSeparator'
+] as const;
+
+/** Toggles <w:evenAndOddHeaders/> in settings.xml — a document-level switch,
+ *  unlike the section-level titlePg. With it, even-numbered pages render the
+ *  even header/footer references instead of the default ones (blank when no
+ *  even reference exists). Turning it off keeps every even part and
+ *  reference. A package without settings.xml lazily gains the part plus its
+ *  relationship and Content-Types override. */
+function applyEvenAndOddHeaders(content: Uint8Array, enabled: boolean): Uint8Array {
+  const encoder = new TextEncoder();
+  const archive = new OoxmlPackage(content);
+  const settingsPartName = settingsPartOf(archive);
+  if (!settingsPartName) {
+    if (!enabled) return content;
+    let relationsPart = archive.has('word/_rels/document.xml.rels')
+      ? archive.part('word/_rels/document.xml.rels')
+      : encoder.encode(
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
+        );
+    const relations = parseXml(relationsPart);
+    if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
+      throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+    const usedIds = new Set(
+      directChildren(relations, PACKAGE_REL, 'Relationship')
+        .map((relation) => attr(relation, 'Id'))
+        .filter((id): id is string => typeof id === 'string')
+    );
+    let idSerial = 1;
+    let relId = `rIdOfficeSettings${idSerial}`;
+    while (usedIds.has(relId)) {
+      idSerial += 1;
+      relId = `rIdOfficeSettings${idSerial}`;
+    }
+    relationsPart = appendXmlChild(
+      relationsPart,
+      relations,
+      `<${xmlName(relations.prefix, 'Relationship')} Id="${relId}" ` +
+        `Type="${SETTINGS_REL_TYPE}" Target="settings.xml"/>`
+    );
+    let typesPart = archive.has('[Content_Types].xml')
+      ? archive.part('[Content_Types].xml')
+      : encoder.encode(
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+            '<Default Extension="xml" ContentType="application/xml"/>' +
+            '</Types>'
+        );
+    const types = parseXml(typesPart);
+    if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+      throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+    if (
+      !directChildren(types, CONTENT_TYPES, 'Override').some(
+        (entry) => attr(entry, 'PartName') === '/word/settings.xml'
+      )
+    )
+      typesPart = appendXmlChild(
+        typesPart,
+        types,
+        `<${xmlName(types.prefix, 'Override')} PartName="/word/settings.xml" ` +
+          `ContentType="${SETTINGS_CONTENT_TYPE}"/>`
+      );
+    return archive.replaceParts({
+      'word/settings.xml': encoder.encode(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<w:settings xmlns:w="${WORD}"><w:evenAndOddHeaders/></w:settings>`
+      ),
+      'word/_rels/document.xml.rels': relationsPart,
+      '[Content_Types].xml': typesPart
+    });
+  }
+  const settingsRoot = parseXml(archive.part(settingsPartName));
+  if (settingsRoot.ns !== WORD || settingsRoot.localName !== 'settings')
+    throw new OfficeError('packageInvalid', 'Word settings part is invalid.');
+  const existing = directChildren(settingsRoot, WORD, 'evenAndOddHeaders')[0];
+  if (enabled === Boolean(existing)) return content;
+  if (!enabled) {
+    const stripped = applyBytePatches(archive.part(settingsPartName), [
+      { start: existing!.start, end: existing!.end, bytes: new Uint8Array(0) }
+    ]);
+    return archive.replace(settingsPartName, stripped);
+  }
+  const later = AFTER_EVEN_ODD.map((name) => directChildren(settingsRoot, WORD, name)[0])
+    .filter((node): node is XmlElement => node !== undefined)
+    .sort((left, right) => left.start - right.start)[0];
+  const position = later ? later.start : settingsRoot.closeStart;
+  const withToggle = applyBytePatches(archive.part(settingsPartName), [
+    {
+      start: position,
+      end: position,
+      bytes: encoder.encode(`<${xmlName(settingsRoot.prefix, 'evenAndOddHeaders')}/>`)
+    }
+  ]);
+  return archive.replace(settingsPartName, withToggle);
+}
+
 /** One setPageDecorations application over the whole package: rewriting an
  * existing reference of the same variant replaces its part in place (stable
  * identity); null removes the reference and leaves the part as harmless
@@ -1139,7 +1315,7 @@ function applyPageDecoration(
   content: Uint8Array,
   kind: 'header' | 'footer',
   spec: PageDecorationSpec | null,
-  variant: 'default' | 'first' = 'default'
+  variant: DecorationVariant = 'default'
 ): Uint8Array {
   const encoder = new TextEncoder();
   const archive = new OoxmlPackage(content);
@@ -1250,10 +1426,12 @@ function applyPageDecorations(
 ): Uint8Array {
   let updated = content;
   for (const command of commands) {
-    // titlePg first: every later step re-parses the part, so the toggle only
-    // needs to land before its readers.
+    // Both toggles first: every later step re-parses the part, so a switch
+    // only needs to land before its readers.
     if (command.differentFirstPage !== undefined)
       updated = applyDifferentFirstPage(updated, command.differentFirstPage);
+    if (command.evenAndOddHeaders !== undefined)
+      updated = applyEvenAndOddHeaders(updated, command.evenAndOddHeaders);
     for (const kind of ['header', 'footer'] as const) {
       const spec = command[kind];
       if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec);
@@ -1262,43 +1440,59 @@ function applyPageDecorations(
       const spec = kind === 'header' ? command.firstHeader : command.firstFooter;
       if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec, 'first');
     }
+    for (const kind of ['header', 'footer'] as const) {
+      const spec = kind === 'header' ? command.evenHeader : command.evenFooter;
+      if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec, 'even');
+    }
   }
   return updated;
 }
+
+type PageDecorationView = {
+  header: Record<string, unknown> | null;
+  footer: Record<string, unknown> | null;
+  firstHeader: Record<string, unknown> | null;
+  firstFooter: Record<string, unknown> | null;
+  evenHeader: Record<string, unknown> | null;
+  evenFooter: Record<string, unknown> | null;
+  differentFirstPage: boolean;
+  evenAndOddHeaders: boolean;
+};
 
 /** Reads the header/footer state back for inspect: literal text excludes
  * the run a PAGE field caches, pageNumbers is true when any simple PAGE
  * field exists, align falls back to 'left'. firstHeader/firstFooter expose
  * the w:type="first" references and differentFirstPage the <w:titlePg/>
- * switch that activates them on page 1. */
-function pageDecorations(
-  archive: OoxmlPackage,
-  body: XmlElement
-): {
-  header: Record<string, unknown> | null;
-  footer: Record<string, unknown> | null;
-  firstHeader: Record<string, unknown> | null;
-  firstFooter: Record<string, unknown> | null;
-  differentFirstPage: boolean;
-} {
+ * switch that activates them on page 1; evenHeader/evenFooter expose the
+ * w:type="even" references and evenAndOddHeaders the settings.xml switch
+ * that activates them on even-numbered pages. */
+function pageDecorations(archive: OoxmlPackage, body: XmlElement): PageDecorationView {
   const section = child(body, 'sectPr');
   const view: Record<string, unknown> = {
     header: null,
     footer: null,
     firstHeader: null,
     firstFooter: null,
-    differentFirstPage: false
+    evenHeader: null,
+    evenFooter: null,
+    differentFirstPage: false,
+    evenAndOddHeaders: false
   };
-  if (!section)
-    return view as {
-      header: null;
-      footer: null;
-      firstHeader: null;
-      firstFooter: null;
-      differentFirstPage: false;
-    };
+  const settingsPartName = settingsPartOf(archive);
+  if (settingsPartName) {
+    const settingsRoot = parseXml(archive.part(settingsPartName));
+    if (settingsRoot.ns === WORD && settingsRoot.localName === 'settings')
+      view['evenAndOddHeaders'] =
+        directChildren(settingsRoot, WORD, 'evenAndOddHeaders').length > 0;
+  }
+  if (!section) return view as PageDecorationView;
   view['differentFirstPage'] = directChildren(section, WORD, 'titlePg').length > 0;
-  for (const variant of ['default', 'first'] as const) {
+  const variantKeys: Record<DecorationVariant, string> = {
+    default: '',
+    first: 'first',
+    even: 'even'
+  };
+  for (const variant of ['default', 'first', 'even'] as const) {
     for (const kind of ['header', 'footer'] as const) {
       const resolved = decorationPartOf(archive, section, kind, variant);
       if (!resolved) continue;
@@ -1320,20 +1514,17 @@ function pageDecorations(
       const properties = child(paragraph, 'pPr');
       const justification = properties ? child(properties, 'jc') : undefined;
       const align = justification ? attribute(justification, 'val') : undefined;
-      view[variant === 'default' ? kind : `first${kind === 'header' ? 'Header' : 'Footer'}`] = {
+      const variantPrefix = variantKeys[variant];
+      view[
+        variantPrefix === '' ? kind : `${variantPrefix}${kind === 'header' ? 'Header' : 'Footer'}`
+      ] = {
         text,
         align: align === 'center' || align === 'right' ? align : 'left',
         pageNumbers
       };
     }
   }
-  return view as {
-    header: Record<string, unknown> | null;
-    footer: Record<string, unknown> | null;
-    firstHeader: Record<string, unknown> | null;
-    firstFooter: Record<string, unknown> | null;
-    differentFirstPage: boolean;
-  };
+  return view as PageDecorationView;
 }
 
 const IMAGE_CONTENT_TYPES: Record<'png' | 'jpeg', string> = {
@@ -2072,20 +2263,30 @@ function textCommands(raw: unknown): WordCommand[] {
               'footer',
               'firstHeader',
               'firstFooter',
-              'differentFirstPage'
+              'evenHeader',
+              'evenFooter',
+              'differentFirstPage',
+              'evenAndOddHeaders'
             ].includes(key)
         ) ||
         (command['header'] === undefined &&
           command['footer'] === undefined &&
           command['firstHeader'] === undefined &&
           command['firstFooter'] === undefined &&
-          command['differentFirstPage'] === undefined) ||
+          command['evenHeader'] === undefined &&
+          command['evenFooter'] === undefined &&
+          command['differentFirstPage'] === undefined &&
+          command['evenAndOddHeaders'] === undefined) ||
         (command['header'] !== undefined && !validSpec(command['header'])) ||
         (command['footer'] !== undefined && !validSpec(command['footer'])) ||
         (command['firstHeader'] !== undefined && !validSpec(command['firstHeader'])) ||
         (command['firstFooter'] !== undefined && !validSpec(command['firstFooter'])) ||
+        (command['evenHeader'] !== undefined && !validSpec(command['evenHeader'])) ||
+        (command['evenFooter'] !== undefined && !validSpec(command['evenFooter'])) ||
         (command['differentFirstPage'] !== undefined &&
-          typeof command['differentFirstPage'] !== 'boolean')
+          typeof command['differentFirstPage'] !== 'boolean') ||
+        (command['evenAndOddHeaders'] !== undefined &&
+          typeof command['evenAndOddHeaders'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Word page decoration is invalid.');
       parsed.push(command as unknown as PageDecorationCommand);

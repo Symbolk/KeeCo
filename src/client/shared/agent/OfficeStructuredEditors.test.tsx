@@ -1550,7 +1550,10 @@ it('repeats committed decorations on every page and keeps them out of reading mo
           footer: { text: '', align: 'left', pageNumbers: true },
           firstHeader: null,
           firstFooter: null,
-          differentFirstPage: false
+          evenHeader: null,
+          evenFooter: null,
+          differentFirstPage: false,
+          evenAndOddHeaders: false
         }
       }
     }
@@ -1631,7 +1634,10 @@ it('renders the first-page header on page 1 only when 首页不同 is committed'
           footer: null,
           firstHeader: { text: '首页专用', align: 'center', pageNumbers: false },
           firstFooter: null,
-          differentFirstPage: true
+          evenHeader: null,
+          evenFooter: null,
+          differentFirstPage: true,
+          evenAndOddHeaders: false
         }
       }
     }
@@ -1653,6 +1659,87 @@ it('renders the first-page header on page 1 only when 首页不同 is committed'
   expect(headers[0].textContent).toBe('首页专用');
   expect(headers[1].textContent).toBe('默认页眉');
   expect(headers[1].className).not.toContain('is-first');
+});
+
+it('applies 奇偶不同 with the even-page pair in the same section transaction', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.change(screen.getByRole('textbox', { name: '页眉文本' }), {
+    target: { value: '默认页眉' }
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: '奇偶不同' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '偶数页页眉文本' }), {
+    target: { value: '偶数页专用' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '偶数页页脚文本' }), {
+    target: { value: '偶数页页脚' }
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: '偶数页显示页码' }));
+  fireEvent.click(screen.getAllByRole('button', { name: '应用页眉页脚' })[0]);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '默认页眉', align: 'center', pageNumbers: false },
+            footer: null,
+            evenAndOddHeaders: true,
+            evenHeader: { text: '偶数页专用', align: 'center', pageNumbers: false },
+            evenFooter: { text: '偶数页页脚', align: 'center', pageNumbers: true }
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('renders the even-page header on even pages only when 奇偶不同 is committed', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '首页', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '次页', editable: true, pageBreakBefore: true },
+          { blockId: 'p3', type: 'paragraph', text: '三页', editable: true, pageBreakBefore: true }
+        ],
+        decorations: {
+          header: { text: '默认页眉', align: 'left', pageNumbers: false },
+          footer: null,
+          firstHeader: null,
+          firstFooter: null,
+          evenHeader: { text: '偶数页专用', align: 'center', pageNumbers: false },
+          evenFooter: null,
+          differentFirstPage: false,
+          evenAndOddHeaders: true
+        }
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await waitFor(() =>
+    expect(
+      rendered.container.querySelectorAll('.office-word-decoration.is-committed.is-header')
+    ).toHaveLength(3)
+  );
+  const headers = rendered.container.querySelectorAll(
+    '.office-word-decoration.is-committed.is-header'
+  );
+  // Odd pages keep the default header; the even page switches to the even
+  // reference and is marked as the even variant.
+  expect(headers[0].textContent).toBe('默认页眉');
+  expect(headers[0].className).not.toContain('is-even');
+  expect(headers[1].className).toContain('is-even');
+  expect(headers[1].textContent).toBe('偶数页专用');
+  expect(headers[2].textContent).toBe('默认页眉');
+  expect(headers[2].className).not.toContain('is-even');
 });
 
 it('lists a paragraph in the outline once it is saved as a heading', async () => {

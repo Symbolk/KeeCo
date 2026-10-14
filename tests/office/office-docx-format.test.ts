@@ -7,6 +7,7 @@ import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
@@ -684,7 +685,10 @@ describe('Word page decorations (W-08)', () => {
       footer: { text: '', align: 'center', pageNumbers: true },
       firstHeader: null,
       firstFooter: null,
-      differentFirstPage: false
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
     const packageFile = new OoxmlPackage(result.document);
     expect(packageFile.has('word/header1.xml')).toBe(true);
@@ -726,7 +730,10 @@ describe('Word page decorations (W-08)', () => {
       footer: null,
       firstHeader: null,
       firstFooter: null,
-      differentFirstPage: false
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
     const packageFile = new OoxmlPackage(second.document);
     expect(packageFile.has('word/header1.xml')).toBe(true);
@@ -739,7 +746,10 @@ describe('Word page decorations (W-08)', () => {
       footer: { text: '', align: 'left', pageNumbers: true },
       firstHeader: null,
       firstFooter: null,
-      differentFirstPage: false
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
     const removedDocument = new TextDecoder().decode(
       new OoxmlPackage(removed.document).part('word/document.xml')
@@ -776,6 +786,15 @@ describe('Word page decorations (W-08)', () => {
     expect(() =>
       engine.apply(documentFixture(), [{ type: 'setPageDecorations', firstHeader: 3 }])
     ).toThrow(/invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // Same boolean rule for the settings.xml-level switch.
+        { type: 'setPageDecorations', evenAndOddHeaders: 'yes' }
+      ])
+    ).toThrow(/invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setPageDecorations', evenHeader: 3 }])
+    ).toThrow(/invalid/);
   });
 
   test('different first page allocates titlePg and first references without touching defaults', () => {
@@ -795,7 +814,10 @@ describe('Word page decorations (W-08)', () => {
       footer: { text: '', align: 'left', pageNumbers: true },
       firstHeader: { text: '首页页眉', align: 'right', pageNumbers: false },
       firstFooter: { text: '首页页脚', align: 'left', pageNumbers: false },
-      differentFirstPage: true
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: true,
+      evenAndOddHeaders: false
     });
     const packageFile = new OoxmlPackage(result.document);
     // default and first live in separate parts with separate references.
@@ -837,9 +859,12 @@ describe('Word page decorations (W-08)', () => {
       footer: null,
       firstHeader: { text: '首页页眉', align: 'left', pageNumbers: false },
       firstFooter: null,
+      evenHeader: null,
+      evenFooter: null,
       // The switch is off but the first content survives — flipping it back
       // on restores the exact same parts.
-      differentFirstPage: false
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
     const document = new TextDecoder().decode(
       new OoxmlPackage(off.document).part('word/document.xml')
@@ -866,7 +891,10 @@ describe('Word page decorations (W-08)', () => {
       footer: null,
       firstHeader: null,
       firstFooter: null,
-      differentFirstPage: false
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
     const document = new TextDecoder().decode(
       new OoxmlPackage(cleared.document).part('word/document.xml')
@@ -874,6 +902,134 @@ describe('Word page decorations (W-08)', () => {
     expect(document.match(/w:type="first"/g)).toBe(null);
     expect(document).toContain('w:type="default"');
     expect(new OoxmlPackage(cleared.document).has('word/header2.xml')).toBe(true);
+  });
+
+  test('even and odd headers lazily create settings.xml and even references', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉', align: 'center' },
+        evenAndOddHeaders: true,
+        evenHeader: { text: '偶数页页眉', align: 'right' },
+        evenFooter: { text: '偶数页页脚', pageNumbers: true }
+      }
+    ]);
+    expect(result.metadata['decorations']).toEqual({
+      header: { text: '默认页眉', align: 'center', pageNumbers: false },
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      evenHeader: { text: '偶数页页眉', align: 'right', pageNumbers: false },
+      evenFooter: { text: '偶数页页脚', align: 'left', pageNumbers: true },
+      differentFirstPage: false,
+      evenAndOddHeaders: true
+    });
+    const packageFile = new OoxmlPackage(result.document);
+    // Composed packages ship no settings.xml: the toggle lazily creates the
+    // part plus its relationship and Content-Types override.
+    expect(packageFile.has('word/settings.xml')).toBe(true);
+    const settings = new TextDecoder().decode(packageFile.part('word/settings.xml'));
+    expect(settings).toContain('<w:evenAndOddHeaders/>');
+    const document = new TextDecoder().decode(packageFile.part('word/document.xml'));
+    expect(document).toContain('w:type="even"');
+    // default and even live in separate parts; the footer serial is scoped
+    // by kind, so the even footer takes footer1 when no default footer exists.
+    expect(new TextDecoder().decode(packageFile.part('word/header2.xml'))).toContain('偶数页页眉');
+    expect(new TextDecoder().decode(packageFile.part('word/footer1.xml'))).toContain(
+      'w:instr=" PAGE "'
+    );
+    expect(packageFile.has('word/footer2.xml')).toBe(false);
+    const relations = new TextDecoder().decode(packageFile.part('word/_rels/document.xml.rels'));
+    expect(relations).toContain(`${WORD_REL}/settings"`);
+    expect(new TextDecoder().decode(packageFile.part('[Content_Types].xml'))).toContain(
+      'PartName="/word/settings.xml"'
+    );
+  });
+
+  test('inserts evenAndOddHeaders at its CT_Settings position and removes it on toggle-off', () => {
+    const engine = new DocxFormatEngine();
+    // A realistic settings.xml: defaultTabStop precedes evenAndOddHeaders,
+    // characterSpacingControl and compat follow it.
+    const document = `<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="${WORD}"><w:body>
+  <w:p><w:r><w:t>Body</w:t></w:r></w:p>
+</w:body></w:document>`;
+    const fixture = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="rId1" Type="${WORD_REL}/officeDocument" Target="document.xml"/>` +
+          `<Relationship Id="rId2" Type="${WORD_REL}/settings" Target="settings.xml"/>` +
+          '</Relationships>'
+      ),
+      'word/document.xml': bytes(document),
+      'word/settings.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?>` +
+          `<w:settings xmlns:w="${WORD}">` +
+          '<w:defaultTabStop w:val="420"/>' +
+          '<w:characterSpacingControl w:val="compressPunctuation"/>' +
+          '<w:compat/>' +
+          '</w:settings>'
+      )
+    });
+    const on = engine.apply(fixture, [{ type: 'setPageDecorations', evenAndOddHeaders: true }]);
+    const settingsOn = new TextDecoder().decode(
+      new OoxmlPackage(on.document).part('word/settings.xml')
+    );
+    const toggleAt = settingsOn.indexOf('<w:evenAndOddHeaders/>');
+    const tabAt = settingsOn.indexOf('<w:defaultTabStop');
+    const spacingAt = settingsOn.indexOf('<w:characterSpacingControl');
+    expect(toggleAt).toBeGreaterThan(tabAt);
+    expect(spacingAt).toBeGreaterThan(toggleAt);
+    const off = engine.apply(on.document, [
+      { type: 'setPageDecorations', evenAndOddHeaders: false }
+    ]);
+    expect((off.metadata['decorations'] as Record<string, unknown>)['evenAndOddHeaders']).toBe(
+      false
+    );
+    const settingsOff = new TextDecoder().decode(
+      new OoxmlPackage(off.document).part('word/settings.xml')
+    );
+    expect(settingsOff).not.toContain('evenAndOddHeaders');
+    // The rest of the settings part survives the byte patch untouched.
+    expect(settingsOff).toContain('<w:defaultTabStop w:val="420"/>');
+    expect(settingsOff).toContain('<w:compat/>');
+  });
+
+  test('turning even and odd off keeps the even parts and reads back as off', () => {
+    const engine = new DocxFormatEngine();
+    const setup = engine.apply(documentFixture(), [
+      {
+        type: 'setPageDecorations',
+        evenAndOddHeaders: true,
+        evenHeader: { text: '偶数页页眉' }
+      }
+    ]);
+    expect((setup.metadata['decorations'] as Record<string, unknown>)['evenAndOddHeaders']).toBe(
+      true
+    );
+    const off = engine.apply(setup.document, [
+      { type: 'setPageDecorations', evenAndOddHeaders: false }
+    ]);
+    expect(off.metadata['decorations']).toEqual({
+      header: null,
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      evenHeader: { text: '偶数页页眉', align: 'left', pageNumbers: false },
+      // The switch is off but the even content survives — flipping it back
+      // on restores the exact same parts, mirroring the first-page switch.
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
+    });
+    const document = new TextDecoder().decode(
+      new OoxmlPackage(off.document).part('word/document.xml')
+    );
+    expect(document).toContain('w:type="even"');
+    expect(new OoxmlPackage(off.document).has('word/header1.xml')).toBe(true);
+    expect(new OoxmlPackage(off.document).has('word/settings.xml')).toBe(true);
   });
 });
 

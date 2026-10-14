@@ -1164,7 +1164,10 @@ describe('Word operations over the Document authority', () => {
       footer: { text: '', align: 'left', pageNumbers: true },
       firstHeader: null,
       firstFooter: null,
-      differentFirstPage: false
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
     const reverted = (await service.invoke(
       actor,
@@ -1187,7 +1190,10 @@ describe('Word operations over the Document authority', () => {
       footer: null,
       firstHeader: null,
       firstFooter: null,
-      differentFirstPage: false
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
     });
   });
 
@@ -1254,7 +1260,77 @@ describe('Word operations over the Document authority', () => {
       footer: null,
       firstHeader: { text: '首页页眉', align: 'center', pageNumbers: false },
       firstFooter: null,
-      differentFirstPage: true
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: true,
+      evenAndOddHeaders: false
+    });
+  });
+
+  test('even and odd headers survive the service round-trip and a reopen', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '奇偶不同', theme: 'blank' }),
+      'eo-create'
+    )) as { documentId: string; version: number; digest: string };
+    const decorated = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '默认页眉' },
+            evenAndOddHeaders: true,
+            evenHeader: { text: '偶数页页眉', align: 'right' },
+            evenFooter: { pageNumbers: true }
+          }
+        ]
+      }),
+      'eo-set'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: {
+        decorations: {
+          evenHeader: { text: string; align: string; pageNumbers: boolean } | null;
+          evenAndOddHeaders: boolean;
+        };
+      };
+    };
+    expect(decorated.metadata.decorations.evenAndOddHeaders).toBe(true);
+    expect(decorated.metadata.decorations.evenHeader).toEqual({
+      text: '偶数页页眉',
+      align: 'right',
+      pageNumbers: false
+    });
+    // A fresh read of the same revision sees the same even/odd state — the
+    // settings.xml switch and the even references are persisted, not cached.
+    const reopened = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: decorated.documentId, targetVersion: decorated.version }),
+      ''
+    )) as {
+      metadata: {
+        decorations: Record<string, unknown>;
+      };
+    };
+    expect(reopened.metadata.decorations).toEqual({
+      header: { text: '默认页眉', align: 'left', pageNumbers: false },
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      evenHeader: { text: '偶数页页眉', align: 'right', pageNumbers: false },
+      evenFooter: { text: '', align: 'left', pageNumbers: true },
+      differentFirstPage: false,
+      evenAndOddHeaders: true
     });
   });
 });

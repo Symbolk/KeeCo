@@ -1,0 +1,51 @@
+{
+  "batch": 28,
+  "date": "2026-10-14",
+  "scope": "W-08 第三片收尾：奇偶不同（evenAndOddHeaders——document 级开关在 word/settings.xml + w:type=even 引用）。引擎 setPageDecorations 扩展 evenHeader/evenFooter/evenAndOddHeaders：applyEvenAndOddHeaders 切换 settings.xml 的 <w:evenAndOddHeaders/>——AFTER_EVEN_ODD 锚定 CT_Settings 顺序（defaultTabStart 之后、characterSpacingControl/compat/rsids/themeFontLang/decimalSymbol/listSeparator 等之前，插入点取最早现存后继 start，无则 settings closeStart），关闭仅删字节、even 内容与引用全保留；包无 settings.xml 时懒物化 part+关系（Type=settings）+Content_Types Override（组合文档常态路径）；settingsPartOf 经 document.xml.rels 按 Type 解析、回退字面名。applyPageDecoration/decorationPartOf 的 variant 扩为 default|first|even（w:type=even 引用查找与插入同源，懒物化机器共用、序号按 kind 作用域各自续号）。校验：evenAndOddHeaders 必须 boolean、even specs 同三键规则、八值全缺省拒绝。inspect decorations 扩为八键视图（evenHeader/evenFooter/evenAndOddHeaders）——又一轮破坏性扩展，全部精确断言与客户端类型同步。PDF：LayoutView decorations 增三键，decorationPrims 页选择优先级 titlePg（页 1）> evenAndOddHeaders（1 基偶数页）> default，缺 even 引用该页无家什绝无默认顶替。客户端：奇偶不同 checkbox 与（勾选时）偶数页页眉文本/偶数页页脚文本/偶数页对齐/偶数页显示页码；applyDecorations 单事务携带（开关仅偏离 committed 时下发、关闭不下发 even specs）；committed 家什条偶数页选 even 变体（is-even 类）。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "liveEnv": "隔离验收环境 4331/5179 仍在运行但本轮未做 live 浏览器轮（账号口令处置待用户裁决，见 batch13 incidents）",
+    "distNote": "沿 batch23 方法论：服务级测试前 npx tsc -p packages/office/tsconfig.json 重建 dist；prettier 后重建并复跑全绿"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-docx-format.test.ts tests/office/office-service.test.ts tests/office/office-docx-pdf.test.ts（dist 重建后；prettier 后再重建复跑）；全 tests/office/ 目录；集成四套 tests/api-office-http + collaboration-office-target + first-party-office-catalog + office-execution",
+    "result": "office-docx-format 74（71+3）+ office-service 44（43+1）+ office-docx-pdf 7（6+1）= 125；全 tests/office/ 目录 245（batch27 后 240 + 5：引擎 3 + PDF 1 + 服务 1）；集成四套 34 passed",
+    "newCases": [
+      "引擎懒物化（office-docx-format 新 3 例之一）：组合文档（无 settings.xml）+ {header 默认页眉, evenAndOddHeaders:true, evenHeader 偶数页页眉 right, evenFooter 偶数页页脚+页码} → inspect 八键等值；word/settings.xml 懒创建含 <w:evenAndOddHeaders/>；document.xml 含 w:type=even；header2=偶数页眉、footer1=PAGE 域（footer 序号按 kind 作用域——无默认 footer 则 even 取 footer1，footer2 不存在）；rels 含 Type=settings、Content_Types 含 /word/settings.xml Override",
+      "引擎 CT_Settings 顺序与开关不删内容（第二例）：真实形 settings.xml（defaultTabStop/characterSpacingControl/compat）→ evenAndOddHeaders 落在 defaultTabStop 之后 characterSpacingControl 之前；关闭后字节消失而 defaultTabStop/compat 原样幸存；第三例：differentFirstPage 同型——关闭 evenAndOddHeaders 后 w:type=even 引用与 header1 部件幸存、inspect evenHeader 原值返回、settings.xml 保留",
+      "引擎校验：evenAndOddHeaders:'yes'（非 boolean）与 evenHeader:3 均 operationInvalid",
+      "PDF 奇偶选择（office-docx-pdf +1）：三页 + default 默认页眉 + evenAndOddHeaders + even 偶数页页眉 → 页 1/3 默认页眉、页 2 偶数页页眉且无默认页眉；开关开而 even 引用缺 → 页 2 无页眉（无默认顶替）、页 3 默认页眉在",
+      "服务全链路（office-service +1）：transact {header 默认页眉, evenAndOddHeaders:true, evenHeader 偶数页页眉 right, evenFooter 页码} → 回读八键等值；同修订 targetVersion 重开持久一致；既有 round-trip/undo/首页不同断言更新到八键视图"
+    ]
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- shared/agent/OfficeStructuredEditors.test.tsx",
+    "result": "76 passed（74+2）",
+    "newCases": [
+      "一次事务携带偶数页对：编辑态填 页眉文本=默认页眉、勾选 奇偶不同、填 偶数页页眉文本=偶数页专用、偶数页页脚文本=偶数页页脚、勾选 偶数页显示页码 → 应用页眉页脚 → 单命令 {type:'setPageDecorations', header 默认页眉, footer:null, evenAndOddHeaders:true, evenHeader 偶数页专用 center, evenFooter 偶数页页脚+页码}",
+      "committed 偶数页变体：三页 + decorations {header 默认页眉, evenHeader 偶数页专用, evenAndOddHeaders:true} → 页 1/3 家什条默认页眉无 is-even、页 2 偶数页专用带 is-even；既有两处 fixture 更新八键"
+    ]
+  },
+  "static": "npx tsc -p src/client --noEmit、npx tsc -p packages/office/tsconfig.json --noEmit 与 emit 重建均通过；eslint（docx-format.ts、docx-pdf.ts、三个 office 测试、office.ts、OfficeStructuredEditors.tsx/.test.tsx --max-warnings=0）首轮通过（本轮无 eslint 发现）；prettier 应用（docx-format.ts/docx-pdf.ts/office-docx-format.test.ts 重排），重建后 125 复跑绿；回归集 93 passed（batch25/26/27 同集）",
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（PageDecorationCommand +evenHeader/evenFooter/evenAndOddHeaders；DecorationVariant 三态；SETTINGS_REL_TYPE/SETTINGS_CONTENT_TYPE 常量；settingsPartOf 关系解析回退；AFTER_EVEN_ODD CT_Settings 顺序表；applyEvenAndOddHeaders 含懒物化与字节切换；applyPageDecorations 三段循环；pageDecorations 八键视图 PageDecorationView；校验扩展）",
+    "packages/office/src/docx-pdf.ts（LayoutView decorations +evenHeader/evenFooter/evenAndOddHeaders；decorationPrims 优先级 titlePg>even>default）",
+    "src/client/shared/api/office.ts（OfficeInspectResult.decorations 八键类型）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（奇偶不同 状态组与 sync；applyDecorations 单事务携带偶数页对；编辑组四个偶数页控件；committed 家什条偶数页 is-even）",
+    "tests/office/office-docx-format.test.ts（+3 例，既有六处断言更新八键；WORD_REL 常量）",
+    "tests/office/office-docx-pdf.test.ts（+1 例 奇偶页眉三页选择与无引用空白）",
+    "tests/office/office-service.test.ts（+1 例，既有三处断言更新八键）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（+2 例，既有两处 fixture 更新八键）"
+  ],
+  "defectsFoundAndFixed": [
+    "PageDecorationView 先写成 interface：interface 无隐式索引签名，Record<string,unknown> 断言 TS2352（旧代码内联字面量有）——改 type alias，行为不变",
+    "测试夹具复犯 batch27 同型错误：偶数页页脚期望 footer2，但 footer 序号按 kind 作用域、无默认 footer 时 even 取 footer1——node debug 打印部件名后按实际修正并加 footer2 不存在断言"
+  ],
+  "acceptance": {
+    "claim": "W-08 奇偶不同分片代码与三层证据齐（引擎 74+PDF 7/office 目录 245、服务 44、组件 76、回归 93、集成 34、静态全绿）：evenAndOddHeaders/evenHeader/evenFooter 端到端（settings.xml 懒物化与 CT_Settings 顺序插入删除、关闭开关保留内容、even 引用独立部件与 default 隔离、非 boolean 拒绝、PDF 偶数页选 even 无默认顶替、服务持久重开一致、客户端单事务携带与 committed 偶数页变体）",
+    "notClaimed": [
+      "W-08 整项未验收：FLOW-AT-10 后半句『复制后再重开』未做；字体替代仅如实报告未提供替代选择；表格跨页整行原子未拆行；真实 Word/WPS 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）",
+      "106 R0+R1 核心项仍未整项验收——核心交付未完成"
+    ]
+  }
+}

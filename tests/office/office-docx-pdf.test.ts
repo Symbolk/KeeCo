@@ -158,6 +158,53 @@ describe('Word PDF export (W-08 / FLOW-AT-10)', () => {
     await barePdf.close();
   });
 
+  test('evenAndOddHeaders renders the even header on even pages only, without default bleed', async () => {
+    const { content, blocks } = composedDocument('奇偶页眉报告', [
+      '第一页正文。',
+      '第二页正文。',
+      '第三页正文。'
+    ]);
+    const second = blocks.find((block) => block['text'] === '第二页正文。')!['blockId'] as string;
+    const third = blocks.find((block) => block['text'] === '第三页正文。')!['blockId'] as string;
+    const applied = engine.apply(content, [
+      { type: 'setParagraphStyle', blockId: second, pageBreakBefore: true },
+      { type: 'setParagraphStyle', blockId: third, pageBreakBefore: true },
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉', align: 'center' },
+        evenAndOddHeaders: true,
+        evenHeader: { text: '偶数页页眉', align: 'center' }
+      }
+    ]);
+    const result = await engine.renderPdf(applied.document);
+    expect(result.metadata['pdf']).toMatchObject({ pageCount: 3 });
+    const { pdf, close } = await openPdf(result.document);
+    // Odd pages (1-based 1 and 3) keep the default header; the even page
+    // switches to the even reference — Word's 奇偶不同 semantics.
+    expect((await pageText(pdf, 1)).normalize('NFKC')).toContain('默认页眉');
+    const page2 = (await pageText(pdf, 2)).normalize('NFKC');
+    expect(page2).toContain('偶数页页眉');
+    expect(page2).not.toContain('默认页眉');
+    expect((await pageText(pdf, 3)).normalize('NFKC')).toContain('默认页眉');
+    await close();
+    // With the switch on but no even reference at all, even pages carry no
+    // header — content is never invented from the default.
+    const bare = engine.apply(content, [
+      { type: 'setParagraphStyle', blockId: second, pageBreakBefore: true },
+      { type: 'setParagraphStyle', blockId: third, pageBreakBefore: true },
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉' },
+        evenAndOddHeaders: true
+      }
+    ]);
+    const bareResult = await engine.renderPdf(bare.document);
+    const barePdf = await openPdf(bareResult.document);
+    expect((await pageText(barePdf.pdf, 2)).normalize('NFKC')).not.toContain('默认页眉');
+    expect((await pageText(barePdf.pdf, 3)).normalize('NFKC')).toContain('默认页眉');
+    await barePdf.close();
+  });
+
   test('reports substituted fonts instead of silently rendering a missing family', async () => {
     const { content, blocks } = composedDocument('字体核对', ['字体核对文本']);
     const target = blocks.find((block) => block['text'] === '字体核对文本')!['blockId'] as string;

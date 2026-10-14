@@ -217,7 +217,8 @@ export function OfficeTextEditor({
   const decorations = session.document?.result?.inspect?.decorations ?? null;
   // W-08: header/footer fields start from the committed section state and
   // re-sync whenever a save lands a new decorations view. The 首页不同 pair
-  // mirrors the same lifecycle for the w:type="first" references.
+  // mirrors the same lifecycle for the w:type="first" references and the
+  // 奇偶不同 pair for the w:type="even" ones.
   const [headerText, setHeaderText] = useState('');
   const [headerAlign, setHeaderAlign] = useState<'left' | 'center' | 'right'>('center');
   const [footerText, setFooterText] = useState('');
@@ -228,6 +229,11 @@ export function OfficeTextEditor({
   const [firstFooterText, setFirstFooterText] = useState('');
   const [firstAlign, setFirstAlign] = useState<'left' | 'center' | 'right'>('center');
   const [firstFooterPageNumbers, setFirstFooterPageNumbers] = useState(false);
+  const [evenDifferent, setEvenDifferent] = useState(false);
+  const [evenHeaderText, setEvenHeaderText] = useState('');
+  const [evenFooterText, setEvenFooterText] = useState('');
+  const [evenAlign, setEvenAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [evenFooterPageNumbers, setEvenFooterPageNumbers] = useState(false);
   useEffect(() => {
     setHeaderText(decorations?.header?.text ?? '');
     setHeaderAlign(decorations?.header?.align ?? 'center');
@@ -239,6 +245,11 @@ export function OfficeTextEditor({
     setFirstFooterText(decorations?.firstFooter?.text ?? '');
     setFirstAlign(decorations?.firstHeader?.align ?? decorations?.firstFooter?.align ?? 'center');
     setFirstFooterPageNumbers(decorations?.firstFooter?.pageNumbers ?? false);
+    setEvenDifferent(decorations?.evenAndOddHeaders ?? false);
+    setEvenHeaderText(decorations?.evenHeader?.text ?? '');
+    setEvenFooterText(decorations?.evenFooter?.text ?? '');
+    setEvenAlign(decorations?.evenHeader?.align ?? decorations?.evenFooter?.align ?? 'center');
+    setEvenFooterPageNumbers(decorations?.evenFooter?.pageNumbers ?? false);
   }, [decorations]);
   const pendingParagraphFocus = useRef<{ blockId: string; nextBlockId?: string } | undefined>(
     undefined
@@ -476,8 +487,8 @@ export function OfficeTextEditor({
   // W-08: header/footer is section-level committed state — applying runs an
   // immediate version-bound transaction like lists. An empty text with no
   // page number removes the reference (engine keeps the part as orphan).
-  // 首页不同 rides the same transaction: the switch only lands when it
-  // actually changed, and turning it off never deletes the first content.
+  // 首页不同 and 奇偶不同 ride the same transaction: a switch only lands when
+  // it actually changed, and turning one off never deletes its content.
   const applyDecorations = () => {
     if (locked || session.dirty) return;
     const spec = (
@@ -500,6 +511,15 @@ export function OfficeTextEditor({
                 firstHeader: spec(firstHeaderText, firstAlign, false),
                 firstFooter: spec(firstFooterText, firstAlign, firstFooterPageNumbers)
               }
+            : {}),
+          ...(evenDifferent !== (decorations?.evenAndOddHeaders ?? false)
+            ? { evenAndOddHeaders: evenDifferent }
+            : {}),
+          ...(evenDifferent
+            ? {
+                evenHeader: spec(evenHeaderText, evenAlign, false),
+                evenFooter: spec(evenFooterText, evenAlign, evenFooterPageNumbers)
+              }
             : {})
         }
       ]
@@ -509,12 +529,17 @@ export function OfficeTextEditor({
    * editing fields ride the first page's header and the last page's footer
    * so one transaction edits both. With 首页不同 on, page 1's committed
    * furniture shows the first references (blank when absent) and the first
-   * page's editing group grows the first-page fields. */
+   * page's editing group grows the first-page fields; with 奇偶不同 on,
+   * even-numbered pages show the even references the same way. */
   const decorationStrip = (kind: 'header' | 'footer', interactive: boolean, pageIndex = 0) => {
     const useFirst = decorations?.differentFirstPage === true && pageIndex === 0;
+    const useEven =
+      !useFirst && decorations?.evenAndOddHeaders === true && (pageIndex + 1) % 2 === 0;
     const committed = useFirst
       ? ((kind === 'header' ? decorations?.firstHeader : decorations?.firstFooter) ?? null)
-      : (decorations?.[kind] ?? null);
+      : useEven
+        ? ((kind === 'header' ? decorations?.evenHeader : decorations?.evenFooter) ?? null)
+        : (decorations?.[kind] ?? null);
     if (interactive) {
       const text = kind === 'header' ? headerText : footerText;
       const setText = kind === 'header' ? setHeaderText : setFooterText;
@@ -610,6 +635,55 @@ export function OfficeTextEditor({
                   </label>
                 </>
               ) : null}
+              <label className="office-word-decoration-pages">
+                <input
+                  type="checkbox"
+                  checked={evenDifferent}
+                  onChange={(event) => setEvenDifferent(event.target.checked)}
+                  disabled={locked}
+                />
+                奇偶不同
+              </label>
+              {evenDifferent ? (
+                <>
+                  <TextInput
+                    aria-label="偶数页页眉文本"
+                    value={evenHeaderText}
+                    onChange={(event) => setEvenHeaderText(event.target.value)}
+                    placeholder="偶数页页眉（留空即偶数页无页眉）"
+                    disabled={locked}
+                  />
+                  <TextInput
+                    aria-label="偶数页页脚文本"
+                    value={evenFooterText}
+                    onChange={(event) => setEvenFooterText(event.target.value)}
+                    placeholder="偶数页页脚（留空即偶数页无页脚）"
+                    disabled={locked}
+                  />
+                  <AntSelect
+                    aria-label="偶数页对齐"
+                    value={evenAlign}
+                    onChange={(selectedValue) =>
+                      setEvenAlign(selectedValue as 'left' | 'center' | 'right')
+                    }
+                    options={[
+                      { value: 'left', label: <>左对齐</> },
+                      { value: 'center', label: <>居中</> },
+                      { value: 'right', label: <>右对齐</> }
+                    ]}
+                    disabled={locked}
+                  />
+                  <label className="office-word-decoration-pages">
+                    <input
+                      type="checkbox"
+                      checked={evenFooterPageNumbers}
+                      onChange={(event) => setEvenFooterPageNumbers(event.target.checked)}
+                      disabled={locked}
+                    />
+                    偶数页显示页码
+                  </label>
+                </>
+              ) : null}
             </>
           ) : null}
           <TextButton
@@ -627,7 +701,7 @@ export function OfficeTextEditor({
     if (!committed) return null;
     return (
       <div
-        className={`office-word-decoration is-committed is-${kind}${useFirst ? ' is-first' : ''}`}
+        className={`office-word-decoration is-committed is-${kind}${useFirst ? ' is-first' : ''}${useEven ? ' is-even' : ''}`}
         style={{ textAlign: committed.align }}
         aria-hidden
       >

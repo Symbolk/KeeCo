@@ -213,13 +213,18 @@ export interface OfficeInspectResult {
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
   /** Header/footer carried by the section: literal text plus whether Word's
    * PAGE field renders; null means no reference of that variant exists.
-   * differentFirstPage (<w:titlePg/>) makes page 1 use the first pair. */
+   * differentFirstPage (<w:titlePg/>) makes page 1 use the first pair;
+   * evenAndOddHeaders (settings.xml) makes even-numbered pages use the even
+   * pair. */
   decorations?: {
     header: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     footer: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     firstHeader: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     firstFooter: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    evenHeader: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    evenFooter: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     differentFirstPage: boolean;
+    evenAndOddHeaders: boolean;
   };
   pageLayout?: {
     pageSize: string;

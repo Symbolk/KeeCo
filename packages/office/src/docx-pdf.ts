@@ -80,9 +80,14 @@ export interface LayoutView {
     footer: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     firstHeader?: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     firstFooter?: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    evenHeader?: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    evenFooter?: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     /** <w:titlePg/>: page 1 renders the first references (blank when absent)
      *  instead of the default ones — Word semantics. */
     differentFirstPage?: boolean;
+    /** <w:evenAndOddHeaders/> in settings.xml: even-numbered pages render
+     *  the even references (blank when absent) instead of the default ones. */
+    evenAndOddHeaders?: boolean;
   };
   pageLayout?: {
     orientation: 'portrait' | 'landscape';
@@ -307,14 +312,19 @@ export async function renderDocxPdf(
   const decorationPrims = (pageIndex: number): Prim[] => {
     const prims: Prim[] = [];
     for (const kind of ['header', 'footer'] as const) {
-      // With <w:titlePg/> page 1 uses the first references; a missing first
-      // reference means the decoration is simply absent there — never the
-      // default content.
+      // With <w:titlePg/> page 1 uses the first references; with
+      // <w:evenAndOddHeaders/> even-numbered pages use the even ones. A
+      // missing variant reference means the decoration is simply absent on
+      // that page — never the default content.
       const first = view.decorations?.differentFirstPage === true && pageIndex === 0;
+      const even = view.decorations?.evenAndOddHeaders === true && (pageIndex + 1) % 2 === 0;
       const spec = first
         ? ((kind === 'header' ? view.decorations?.firstHeader : view.decorations?.firstFooter) ??
           null)
-        : view.decorations?.[kind];
+        : even
+          ? ((kind === 'header' ? view.decorations?.evenHeader : view.decorations?.evenFooter) ??
+            null)
+          : view.decorations?.[kind];
       if (!spec) continue;
       const parts = [
         spec.text !== '' ? spec.text : '',

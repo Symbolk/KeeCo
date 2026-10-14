@@ -308,6 +308,15 @@
 
 边界：W-08 整项仍未验收——奇偶不同（evenAndOddHeaders，settings.xml 部件面）未做；FLOW-AT-10 后半句『复制后再重开』未做；字体替代仅报告未提供替代选择；表格跨页整行原子未拆行；真实 Word/WPS 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
 
+## 第二十八批：奇偶不同（W-08 第三片收尾，evenAndOddHeaders + even 引用）
+
+- 引擎（docx-format.ts）：setPageDecorations 扩展 evenHeader/evenFooter/evenAndOddHeaders。applyEvenAndOddHeaders 切换 settings.xml 的 <w:evenAndOddHeaders/>——document 级开关（titlePg 是节级），CT_Settings 顺序锚定（defaultTabStop 之后、characterSpacingControl/compat/rsids/themeFontLang/decimalSymbol/listSeparator 等之后来者之前，无则 settings closeStart），关闭仅删字节、even 内容与引用全保留；包无 settings.xml 时懒物化 part + 关系（Type=settings）+ Content_Types Override——组合文档常态路径（自身 create 的包本无 settings.xml）；settingsPartOf 经 document.xml.rels 按 Type 解析、回退字面名。applyPageDecoration/decorationPartOf 的 variant 扩为 default|first|even（w:type=even 引用查找与插入同源、懒物化机器共用、序号按 kind 作用域各自续号）。校验：evenAndOddHeaders 必须 boolean、even specs 同三键规则、八值全缺省拒绝。inspect decorations 八键视图（又一轮破坏性扩展，全部精确断言与客户端类型同步）。
+- PDF（docx-pdf.ts）：decorationPrims 页选择优先级 titlePg（页 1）> evenAndOddHeaders（1 基偶数页）> default，缺 even 引用该页无家什绝无默认顶替（Word 语义）。
+- 客户端：office.ts 八键类型；家什条编辑组新增 奇偶不同 checkbox（勾选展开 偶数页页眉文本/偶数页页脚文本/偶数页对齐/偶数页显示页码）；applyDecorations 单事务携带——开关仅偏离 committed 时下发、关闭不下发 even specs；committed 家什条偶数页选 even 变体（is-even 类）。
+- 验证：引擎 office-docx-format 74（71+3：懒物化 settings.xml+关系+Override 与 footer 序号按 kind 作用域、真实形 settings.xml 的 CT_Settings 顺序插入与关闭字节删除而其余元素幸存、关闭开关 even 引用与部件幸存 inspect 原值、非 boolean 拒绝）；PDF office-docx-pdf 7（6+1：三页 奇/偶/奇 页眉选择、bare 开关偶数页空白无顶替）；服务 office-service 44（43+1：transact 八键往返 + 同修订重开持久一致）；全 tests/office/ 目录 245；集成四套 34；组件 76（74+2：勾选奇偶不同后单命令携带偶数页对、committed 页 2 is-even 偶数页专用/页 1/3 默认页眉）+ 回归 93；tsc（client/office）+ dist 重建 + eslint（首轮零发现）+ prettier 干净，prettier 后重建复跑 125 绿。本轮修 2 项（PageDecorationView 误用 interface 致 Record 断言 TS2352——改 type alias、夹具复犯 batch27 序号错误——偶数页 footer1 而非 footer2）。证据见 batch28/evidence.json。
+
+边界：W-08 整项仍未验收——FLOW-AT-10 后半句『复制后再重开』未做；字体替代仅报告未提供替代选择；表格跨页整行原子未拆行；真实 Word/WPS 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

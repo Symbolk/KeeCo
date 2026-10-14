@@ -724,18 +724,20 @@
       "id": "W-03",
       "stage": "R1",
       "name": "字符格式",
-      "status": "未验收",
+      "status": "代码与三层证据交付（组件+会话+后端既有），live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有setRunStyle；需混合值、准确范围、撤销证据",
+      "gap": "第十四批已交付混合值显式（wordSelectionMixed 逐字段判定，B/I/U aria-pressed=mixed+（混合）标签，字号/颜色/字体混合空显，混合点击确定式应用）、格式范围跟随文本（标量前缀/后缀定位：编辑区后不动/前平移/触及取消+提示）、事务合成 setTextBody 先行+越界选区发送前取消、保存后撤销走操作账本；组件 41+会话 46+回归 47 全绿；live 浏览器轮与 FLOW-AT-09/10 整项未验",
       "plannedChange": "字体、字号、粗斜体、下划线、颜色；仅作用选区，混合值明确",
       "validation": "AT-04；FLOW-AT-09/10；跨样式选区修改后未选文字不变，撤销恢复",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收",
-      "evidence": []
+      "notes": "范围维护按 Unicode 标量与后端同口径；净长度不变替换可正确定位；不经草稿路径的结构编辑靠事务守卫（分段留前缀、合并尾部追加天然保持）；混合色板仅回退色显示",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch14/evidence.json"
+      ]
     },
     {
       "id": "W-04",

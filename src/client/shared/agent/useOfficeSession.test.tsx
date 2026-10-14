@@ -1565,3 +1565,103 @@ it('reports operation-read failures without saving or discarding a dirty draft',
     false
   );
 });
+
+it('sends text drafts before run formats and cancels ranges that outgrew the final text', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  // Baseline p1 is 源内容 (3 characters). One run still fits the final draft
+  // text, one does not: the outgrown range is cancelled with a notice instead
+  // of letting the backend reject the whole transaction.
+  act(() => {
+    result.current.stage('run:p1:0:5', [
+      { type: 'setRunStyle', blockId: 'p1', start: 0, count: 5, bold: true }
+    ]);
+    result.current.stage('run:p1:0:2', [
+      { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, italic: true }
+    ]);
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '新稿' }],
+      '新稿'
+    );
+  });
+  await act(async () => {
+    await result.current.run('transact');
+  });
+  expect(
+    vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')[0]?.[1]
+  ).toMatchObject({
+    commands: [
+      { type: 'setTextBody', blockId: 'p1', text: '新稿' },
+      { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, italic: true }
+    ]
+  });
+  expect(result.current.error).toContain('部分选区格式已取消');
+});
+
+it('undoes a saved run-format revision through the operation ledger', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  const savedId = '019f0000-0000-7000-8000-000000000021';
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'listoperations')
+      return {
+        documentId: 'doc',
+        version: latest.version,
+        digest: latest.digest,
+        result: {
+          operations: [
+            {
+              id: savedId,
+              documentId: 'doc',
+              kind: 'transact',
+              source: 'human',
+              baseVersion: 4,
+              baseDigest: '4'.repeat(64),
+              resultVersion: 5,
+              resultDigest: '5'.repeat(64),
+              createdAt: '2026-10-14T00:00:00.000Z'
+            }
+          ]
+        }
+      } as OfficeDocument;
+    if (operation === 'transact' || operation === 'undo') {
+      const prior = latest;
+      latest = version(latest.version + 1);
+      latest = {
+        ...latest,
+        operationId: savedId,
+        operation: {
+          id: savedId,
+          documentId: 'doc',
+          kind: operation === 'undo' ? 'revert_operation' : 'transact',
+          source: 'human',
+          baseVersion: prior.version,
+          baseDigest: prior.digest,
+          resultVersion: latest.version,
+          resultDigest: latest.digest,
+          createdAt: '2026-10-14T00:00:00.000Z',
+          ...(operation === 'undo' ? { reversionDepth: 1 } : {})
+        }
+      };
+    }
+    return latest;
+  });
+  act(() =>
+    result.current.stage('run:p1:0:2', [
+      { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, bold: true }
+    ])
+  );
+  await act(async () => {
+    await result.current.save();
+  });
+  expect(result.current.dirty).toBe(false);
+  await act(async () => {
+    expect(await result.current.undo()).toBe(true);
+  });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'undo',
+    expect.objectContaining({ operationId: savedId, baseVersion: 5 }),
+    expect.any(String)
+  );
+});

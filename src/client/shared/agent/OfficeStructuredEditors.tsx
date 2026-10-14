@@ -3,7 +3,9 @@ import {
   restoreWordTextRange,
   wordFontFamily,
   wordParagraphLabel,
+  wordRunRangeAfterEdit,
   wordSelectionFormat,
+  wordSelectionMixed,
   type WordTextRange
 } from '@keeco/components/advanced/OfficeWordText';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
@@ -264,6 +266,12 @@ export function OfficeTextEditor({
   const format: WordFormat = selectedBlock
     ? wordSelectionFormat(selectedBlock, textRange, runChanges(selectedBlock.blockId))
     : {};
+  // W-03: a selection can span differently formatted characters; the toolbar
+  // shows an explicit mixed state instead of silently reporting the first
+  // character's format.
+  const formatMixed: Record<string, boolean> = selectedBlock
+    ? wordSelectionMixed(selectedBlock, textRange, runChanges(selectedBlock.blockId))
+    : {};
   const formatLocked =
     textLocked || !selectedBlock || selectedBlock.editable === false || selectedBlock.truncated;
   const setFormat = (change: Record<string, unknown>) => {
@@ -320,6 +328,31 @@ export function OfficeTextEditor({
     return true;
   };
   const [structureNotice, setStructureNotice] = useState('');
+  /** W-03: staged run formats must follow the text they were set on. When a
+   * paragraph draft changes, ranges before/after the edit shift with it, and
+   * ranges over replaced characters are cancelled — otherwise saving would
+   * format whatever text now sits at the old offsets. */
+  const maintainRunRanges = (blockId: string, previous: string, next: string) => {
+    if (previous === next) return;
+    for (const [runKey, commands] of Object.entries(session.staged)) {
+      if (!runKey.startsWith(`run:${blockId}:`)) continue;
+      const command = commands[0] as (WordFormat & Partial<WordTextRange>) | undefined;
+      if (!command || command.start === undefined || command.count === undefined) continue;
+      const adjusted = wordRunRangeAfterEdit(previous, next, {
+        start: command.start,
+        count: command.count
+      });
+      if (adjusted && adjusted.start === command.start) continue;
+      session.stage(runKey, []);
+      if (adjusted) {
+        session.stage(`run:${blockId}:${adjusted.start}:${adjusted.count}`, [
+          { ...command, type: 'setRunStyle', start: adjusted.start, count: adjusted.count }
+        ]);
+      } else {
+        setStructureNotice('文字已修改，原选区格式已取消，请重新选择后再设置。');
+      }
+    }
+  };
   /** W-02: Backspace at a paragraph start merges the paragraph into the
    * previous one (or deletes it when empty) as one saved transaction. */
   const mergeParagraphUp = (blockId: string): boolean => {
@@ -492,15 +525,20 @@ export function OfficeTextEditor({
                 label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
               });
             }}
-            onChange={(value) =>
+            onChange={(value) => {
+              maintainRunRanges(
+                block.blockId,
+                session.values[`block:${block.blockId}`] ?? block.text ?? '',
+                value
+              );
               session.stage(
                 key,
                 value === block.text
                   ? []
                   : [{ type: 'setTextBody', blockId: block.blockId, text: value }],
                 value
-              )
-            }
+              );
+            }}
           />
         )}
       </div>
@@ -598,12 +636,12 @@ export function OfficeTextEditor({
             />
             <TextInput
               type="number"
-              aria-label="段落字号"
+              aria-label={formatMixed.fontSizePt ? '段落字号（混合）' : '段落字号'}
               min={1}
               max={400}
               step={0.5}
               disabled={formatLocked}
-              value={Number(format.fontSizePt || 10.5)}
+              value={formatMixed.fontSizePt ? '' : Number(format.fontSizePt || 10.5)}
               onChange={(event) => {
                 const size = Number(event.target.value);
                 if (size >= 1 && size <= 400) setFormat({ fontSizePt: size });
@@ -612,10 +650,11 @@ export function OfficeTextEditor({
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              aria-label="段落加粗"
-              aria-pressed={Boolean(format.bold)}
+              aria-label={formatMixed.bold ? '段落加粗（混合）' : '段落加粗'}
+              data-mixed={formatMixed.bold || undefined}
+              aria-pressed={formatMixed.bold ? 'mixed' : Boolean(format.bold)}
               disabled={formatLocked}
-              onClick={() => setFormat({ bold: !format.bold })}
+              onClick={() => setFormat({ bold: formatMixed.bold ? true : !format.bold })}
               type="text"
             >
               <Bold size={14} />
@@ -623,10 +662,11 @@ export function OfficeTextEditor({
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              aria-label="段落斜体"
-              aria-pressed={Boolean(format.italic)}
+              aria-label={formatMixed.italic ? '段落斜体（混合）' : '段落斜体'}
+              data-mixed={formatMixed.italic || undefined}
+              aria-pressed={formatMixed.italic ? 'mixed' : Boolean(format.italic)}
               disabled={formatLocked}
-              onClick={() => setFormat({ italic: !format.italic })}
+              onClick={() => setFormat({ italic: formatMixed.italic ? true : !format.italic })}
               type="text"
             >
               <Italic size={14} />
@@ -634,23 +674,26 @@ export function OfficeTextEditor({
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              aria-label="段落下划线"
-              aria-pressed={Boolean(format.underline)}
+              aria-label={formatMixed.underline ? '段落下划线（混合）' : '段落下划线'}
+              data-mixed={formatMixed.underline || undefined}
+              aria-pressed={formatMixed.underline ? 'mixed' : Boolean(format.underline)}
               disabled={formatLocked}
-              onClick={() => setFormat({ underline: !format.underline })}
+              onClick={() =>
+                setFormat({ underline: formatMixed.underline ? true : !format.underline })
+              }
               type="text"
             >
               <Underline size={14} />
             </TextButton>
             <OfficeColorPicker
-              label="段落文字颜色"
-              value={String(format.textColor || '#263445')}
+              label={formatMixed.textColor ? '段落文字颜色（混合）' : '段落文字颜色'}
+              value={formatMixed.textColor ? '' : String(format.textColor || '#263445')}
               disabled={formatLocked}
               onChange={(color) => setFormat({ textColor: color || '#263445' })}
             >
               <ColorTrigger
-                label="段落文字颜色"
-                value={format.textColor}
+                label={formatMixed.textColor ? '段落文字颜色（混合）' : '段落文字颜色'}
+                value={formatMixed.textColor ? undefined : format.textColor}
                 fallback="#263445"
                 disabled={formatLocked}
               />
@@ -663,9 +706,9 @@ export function OfficeTextEditor({
             </Disclosure.Summary>
             <div className="office-edit-toolbar-group">
               <AntSelect
-                aria-label="中文字体"
+                aria-label={formatMixed.fontEa ? '中文字体（混合）' : '中文字体'}
                 disabled={formatLocked}
-                value={String(format.fontEa || '')}
+                value={formatMixed.fontEa ? '' : String(format.fontEa || '')}
                 onChange={(selectedValue) => setRun({ fontEa: selectedValue })}
                 options={[
                   { value: '', label: <>中文字体</> },
@@ -678,9 +721,9 @@ export function OfficeTextEditor({
                 ]}
               />
               <AntSelect
-                aria-label="西文字体"
+                aria-label={formatMixed.fontLatin ? '西文字体（混合）' : '西文字体'}
                 disabled={formatLocked}
-                value={String(format.fontLatin || '')}
+                value={formatMixed.fontLatin ? '' : String(format.fontLatin || '')}
                 onChange={(selectedValue) => setRun({ fontLatin: selectedValue })}
                 options={[
                   { value: '', label: <>西文字体</> },

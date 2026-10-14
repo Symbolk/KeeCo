@@ -1587,3 +1587,172 @@ it('does not merge while an IME composition is active', async () => {
     false
   );
 });
+
+it('shows an explicit mixed state for a cross-format selection and applies bold deterministically', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '重点结束',
+            editable: true,
+            format: {},
+            runs: [
+              { text: '重点', format: { bold: true } },
+              { text: '结束', format: {} }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="混合格式.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const paragraph = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(paragraph);
+  const spans = paragraph.querySelectorAll('span');
+  const range = document.createRange();
+  range.setStart(spans[0]!.firstChild!, 0);
+  range.setEnd(spans[1]!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  const bold = screen.getByRole('button', { name: '段落加粗（混合）' });
+  expect(bold.getAttribute('aria-pressed')).toBe('mixed');
+  expect(bold.hasAttribute('data-mixed')).toBe(true);
+  // Italic is uniform (all off) across the selection, so it must not claim a
+  // mixed state — only fields that actually differ are flagged.
+  expect(screen.getByRole('button', { name: '段落斜体' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
+  // A mixed toggle applies the format instead of toggling based on whatever
+  // the first selected character happens to carry (here: already bold).
+  fireEvent.click(bold);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 4, bold: true }]
+      }),
+      expect.any(String)
+    )
+  );
+  window.getSelection()!.removeAllRanges();
+});
+
+it('keeps a staged run format on its characters when the text before them changes', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '重点结束',
+            editable: true,
+            format: {},
+            runs: [
+              { text: '重点', format: {} },
+              { text: '结束', format: {} }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="格式随文.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const paragraph = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(paragraph);
+  const spans = paragraph.querySelectorAll('span');
+  const range = document.createRange();
+  range.setStart(spans[1]!.firstChild!, 0);
+  range.setEnd(spans[1]!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.click(screen.getByRole('button', { name: '段落斜体' }));
+  // Typing before the formatted selection shifts the characters; the staged
+  // format must follow them instead of landing on whatever text later sits
+  // at the old offsets.
+  paragraph.textContent = '前重点结束';
+  fireEvent.input(paragraph);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTextBody', blockId: 'p1', text: '前重点结束' },
+          { type: 'setRunStyle', blockId: 'p1', start: 3, count: 2, italic: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  window.getSelection()!.removeAllRanges();
+});
+
+it('cancels a staged run format whose characters were replaced and says so', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '重点结束',
+            editable: true,
+            format: {},
+            runs: [
+              { text: '重点', format: {} },
+              { text: '结束', format: {} }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="格式取消.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const paragraph = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(paragraph);
+  const spans = paragraph.querySelectorAll('span');
+  const range = document.createRange();
+  range.setStart(spans[0]!.firstChild!, 0);
+  range.setEnd(spans[0]!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  const italic = screen.getByRole('button', { name: '段落斜体' });
+  fireEvent.click(italic);
+  expect(italic.getAttribute('aria-pressed')).toBe('true');
+  // Replacing the formatted characters invalidates the format: applying it at
+  // the old offsets would format characters the user never selected.
+  paragraph.textContent = '全新内容';
+  fireEvent.input(paragraph);
+  expect(italic.getAttribute('aria-pressed')).toBe('false');
+  expect(document.querySelector('.office-word-structure-notice')?.textContent).toContain(
+    '原选区格式已取消'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTextBody', blockId: 'p1', text: '全新内容' }]
+      }),
+      expect.any(String)
+    )
+  );
+  window.getSelection()!.removeAllRanges();
+});

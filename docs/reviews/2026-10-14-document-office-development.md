@@ -177,6 +177,17 @@
 
 边界：W-02 整项验收口径（连续中文输入、粘贴、多段删除后保存回读一致）未整项验收——组件级证据齐、live 轮与 IME（FLOW-AT-21）待后续；隔离验收账号口令处置待用户裁决；106 核心项继续未整项验收。
 
+## 第十四批：Word 字符格式（W-03）
+
+- W-03 主体代码落地：混合值显式——wordSelectionMixed 逐字符解析（block.format + runs + 暂存 run 变更）逐字段判定，仅真不一致字段标混合；B/I/U 按钮混合态 aria-pressed="mixed" + data-mixed +（混合）标签，字号/文字颜色/中英文字体混合时空显并加（混合）标签；混合点击确定式应用（mixed→true，全开→false），不再按首字符运气翻转。
+- 格式范围跟随文本：wordRunRangeAfterEdit 以 Unicode 标量公共前缀/后缀定位编辑区，选区在编辑区之后不动、之前平移、触及被替换字符失效；maintainRunRanges 挂入段落 onChange，平移后以新键重暂存、失效即取消并给 role=status 提示（斜体按钮即时回弹，预览不再说谎）。净长度不变的替换也能正确定位（锚点长度法做不到）。
+- 事务合成保护（useOfficeSession.composeStagedCommands）：setTextBody 草稿一律排在 setRunStyle 之前（后端对最终文本校验并应用范围）；对最终文本越界的暂存选区在发送前取消并提示（后端 applyRangeRunStyle 越界抛 operationInvalid 会整笔拒绝——守卫避免一次过期选区拖垮文字草稿）；提示在 execute 成功后设置，不被成功清空路径抹掉。auto-save 与 run('transact') 两处接线。
+- 撤销证据：新增会话级用例——暂存 setRunStyle→save 产生 v5 修订→session.undo() 经 listoperations 定位未回退 transact 行并发出 undo {operationId, baseVersion:5}；格式修订与文本修订走同一操作账本收敛。选区仅作用/未选文字保留的后端证据沿用 office-docx-format 既有用例（本批未改后端）。
+- 验证：OfficeStructuredEditors 41（38+3）+ useOfficeSession 46（44+2）+ 回归 47（WpsExperience/App/FilesPage/OfficeDocumentEditor.ppt/OfficeStylePickers/OfficeDocumentHistory）全部通过；tsc 0 错误、eslint 干净、prettier 已应用。证据见 batch14/evidence.json。
+- 边界事实：不经草稿路径的结构编辑不加范围维护——Enter 分段只留前缀文本，越界暂存选区由事务守卫取消（分段点之前的合规选区保留）；Backspace 合并是尾部追加，承接段上的选区位置天然保持，被删段上的暂存格式随段落一起丢弃。
+
+边界：W-03 整项验收口径（跨样式选区修改后未选文字不变、撤销恢复）组件+会话+后端三层证据齐，但 live 浏览器轮未做（隔离验收账号口令处置待用户裁决，沿 batch13）；FLOW-AT-09/10 整项、IME（FLOW-AT-21）未验；混合色板仅回退色显示；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

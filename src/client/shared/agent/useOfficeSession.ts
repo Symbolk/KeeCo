@@ -848,6 +848,43 @@ export function useOfficeSessionController(
     }
   };
 
+  // W-03: staged run formats must apply to the text they were set on. Text
+  // drafts (setTextBody) go first so the backend validates and applies run
+  // ranges against the final text; a run range that no longer fits the final
+  // text is cancelled with a notice instead of failing the whole transaction.
+  const composeStagedCommands = (
+    commands: OfficeCommand[]
+  ): { commands: OfficeCommand[]; droppedRuns: boolean } => {
+    if (!commands.some((command) => command.type === 'setRunStyle'))
+      return { commands, droppedRuns: false };
+    const texts = new Map<string, string>();
+    for (const block of current.current?.result?.inspect?.blocks ?? [])
+      texts.set(block.blockId, block.text ?? '');
+    for (const command of commands)
+      if (command.type === 'setTextBody') texts.set(String(command.blockId), String(command.text));
+    let droppedRuns = false;
+    const ordered = [
+      ...commands.filter((command) => command.type === 'setTextBody'),
+      ...commands.filter((command) => command.type !== 'setTextBody')
+    ].filter((command) => {
+      if (command.type !== 'setRunStyle') return true;
+      const start = command.start;
+      const count = command.count;
+      if (typeof start !== 'number' || typeof count !== 'number') return true;
+      const text = texts.get(String(command.blockId));
+      if (text !== undefined && start + count > [...text].length) {
+        droppedRuns = true;
+        return false;
+      }
+      return true;
+    });
+    return { commands: ordered, droppedRuns };
+  };
+  // The cancellation notice is set after a successful save: execute() clears
+  // the error line on its own success path.
+  const runFormatDropNotice = () =>
+    setError('文字已修改，部分选区格式已取消，请重新选择后再设置。');
+
   const run = async (operation: OfficeOperation, extra: Record<string, unknown> = {}) => {
     if (
       !document ||
@@ -889,35 +926,42 @@ export function useOfficeSessionController(
       const sourceBaseline = isSourceDocumentFormat(document.format)
         ? (stagedSourceBaseline.current ?? { version: document.version, digest: document.digest })
         : undefined;
+      const composed = composeStagedCommands(Object.values(staged).flat());
       const saved = await execute({
         operation: 'transact',
         input: {
           documentId: document.documentId,
-          commands: Object.values(staged).flat(),
+          commands: composed.commands,
           baseVersion: sourceBaseline?.version ?? document.version,
           baseDigest: sourceBaseline?.digest ?? document.digest
         },
         key: createClientCorrelationToken()
       });
       if (!saved) return false;
+      if (composed.droppedRuns) runFormatDropNotice();
     }
     // Export is pinned to the version actually inspected after saving. The
     // render's document may still hold the pre-save version in this async call.
     const baseline = current.current;
     if (!baseline || baseline.documentId !== document.documentId) return false;
+    let composedRuns: { droppedRuns: boolean } | undefined;
     if (operation === 'transact') {
-      const commands = [
+      const composed = composeStagedCommands([
         ...Object.values(draft.current.staged).flat(),
         ...((extra.commands as OfficeCommand[] | undefined) ?? [])
-      ];
-      if (!commands.length) return true;
-      extra = { ...extra, commands };
+      ]);
+      if (!composed.commands.length) {
+        if (composed.droppedRuns) runFormatDropNotice();
+        return true;
+      }
+      composedRuns = composed;
+      extra = { ...extra, commands: composed.commands };
     }
     const sourceBaseline = stagedSourceBaseline.current ?? {
       version: baseline.version,
       digest: baseline.digest
     };
-    return execute({
+    const saved = await execute({
       operation,
       input: {
         documentId: document.documentId,
@@ -931,6 +975,8 @@ export function useOfficeSessionController(
       },
       key: createClientCorrelationToken()
     });
+    if (saved && composedRuns?.droppedRuns) runFormatDropNotice();
+    return saved;
   };
   const keepDraft = async () => {
     if (!document || requestLock.current || pending.current) return;

@@ -53,6 +53,92 @@ export function wordSelectionFormat(
   return format;
 }
 
+const MIXABLE_FIELDS = [
+  'fontLatin',
+  'fontEa',
+  'fontSizePt',
+  'bold',
+  'italic',
+  'underline',
+  'textColor'
+] as const;
+
+/** Character-level formats inside a selection. A field is `true` in `mixed`
+ * when the selected characters do not agree on its value, so the toolbar can
+ * show an explicit mixed state instead of the first character's format. */
+export function wordSelectionMixed(
+  block: DocxBlock,
+  selection: WordTextRange,
+  changes: Array<TextFormat & Partial<WordTextRange>>
+): Record<string, boolean> {
+  const length = [...(block.text ?? '')].length;
+  const from = Math.min(selection.start, Math.max(0, length - 1));
+  const to = Math.min(selection.start + selection.count, length);
+  const mixed: Record<string, boolean> = {};
+  if (to - from < 2) return mixed;
+  const resolve = (position: number): TextFormat => {
+    const format: TextFormat = { ...block.format };
+    let offset = 0;
+    for (const run of block.runs ?? []) {
+      const end = offset + [...run.text].length;
+      if (position >= offset && position < end) Object.assign(format, run.format);
+      offset = end;
+    }
+    for (const change of changes) {
+      if (
+        change.start === undefined ||
+        change.count === undefined ||
+        (position >= change.start && position < change.start + change.count)
+      )
+        Object.assign(format, change);
+    }
+    return format;
+  };
+  const first = resolve(from);
+  for (let position = from + 1; position < to; position += 1) {
+    const format = resolve(position);
+    for (const field of MIXABLE_FIELDS) {
+      if (format[field] !== first[field]) mixed[field] = true;
+    }
+  }
+  return mixed;
+}
+
+/** How a staged run range survives a text edit between `previous` and `next`.
+ * Ranges entirely before or after the edited characters keep their meaning
+ * (shifted by the length change); a range touching the replaced characters
+ * would format the wrong text and is invalidated (`undefined`). */
+export function wordRunRangeAfterEdit(
+  previous: string,
+  next: string,
+  range: WordTextRange
+): WordTextRange | undefined {
+  if (previous === next) return range;
+  const previousScalars = [...previous];
+  const nextScalars = [...next];
+  const cap = Math.min(previousScalars.length, nextScalars.length);
+  let prefix = 0;
+  while (prefix < cap && previousScalars[prefix] === nextScalars[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < cap - prefix &&
+    previousScalars[previousScalars.length - 1 - suffix] ===
+      nextScalars[nextScalars.length - 1 - suffix]
+  )
+    suffix += 1;
+  const replacedEnd = previousScalars.length - suffix;
+  const end = range.start + range.count;
+  // Edit strictly after the range: the selected characters did not move.
+  if (end <= prefix) return range;
+  // Edit strictly before the range: shift with the surrounding text.
+  if (range.start >= replacedEnd)
+    return {
+      start: range.start + (nextScalars.length - previousScalars.length),
+      count: range.count
+    };
+  return undefined;
+}
+
 export function wordTextStyle(format: TextFormat): CSSProperties {
   return {
     fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,

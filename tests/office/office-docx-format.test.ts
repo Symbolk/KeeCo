@@ -766,32 +766,32 @@ describe('Word paragraph lists (W-04)', () => {
   });
 });
 
-describe('Word table structure edits (W-05)', () => {
-  /** A 2×2 table with committed text in the first column, built through the
-   * public insertTable + setTextBody path the client uses. */
-  function tableFixture(): { engine: DocxFormatEngine; document: Uint8Array } {
-    const engine = new DocxFormatEngine();
-    const document = zipFromParts({
-      '[Content_Types].xml': contentTypes(),
-      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
-      'word/document.xml': bytes(
-        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>表格前</w:t></w:r></w:p></w:body></w:document>`
-      )
-    });
-    const created = engine.apply(document, [{ type: 'insertTable', rows: 2, columns: 2 }]);
-    const cells = (created.metadata['blocks'] as Array<Record<string, unknown>>).filter(
-      (block) => block['type'] === 'cell'
-    );
-    const ids = cells.map((block) => String(block['blockId']));
-    const filled = engine.apply(created.document, [
-      { type: 'setTextBody', blockId: ids[0]!, text: '甲' },
-      { type: 'setTextBody', blockId: ids[2]!, text: '乙' }
-    ]);
-    return { engine, document: filled.document };
-  }
-  const blocksOf = (engine: DocxFormatEngine, document: Uint8Array) =>
-    engine.inspect(document).metadata['blocks'] as Array<Record<string, unknown>>;
+/** A 2×2 table with committed text in the first column, built through the
+ * public insertTable + setTextBody path the client uses. */
+function tableFixture(): { engine: DocxFormatEngine; document: Uint8Array } {
+  const engine = new DocxFormatEngine();
+  const document = zipFromParts({
+    '[Content_Types].xml': contentTypes(),
+    'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>表格前</w:t></w:r></w:p></w:body></w:document>`
+    )
+  });
+  const created = engine.apply(document, [{ type: 'insertTable', rows: 2, columns: 2 }]);
+  const cells = (created.metadata['blocks'] as Array<Record<string, unknown>>).filter(
+    (block) => block['type'] === 'cell'
+  );
+  const ids = cells.map((block) => String(block['blockId']));
+  const filled = engine.apply(created.document, [
+    { type: 'setTextBody', blockId: ids[0]!, text: '甲' },
+    { type: 'setTextBody', blockId: ids[2]!, text: '乙' }
+  ]);
+  return { engine, document: filled.document };
+}
+const blocksOf = (engine: DocxFormatEngine, document: Uint8Array) =>
+  engine.inspect(document).metadata['blocks'] as Array<Record<string, unknown>>;
 
+describe('Word table structure edits (W-05)', () => {
   test('inserts a row at a position or at the end, keeping committed cells', () => {
     const { engine, document } = tableFixture();
     const before = blocksOf(engine, document);
@@ -914,5 +914,164 @@ describe('Word table structure edits (W-05)', () => {
         { type: 'deleteTableColumn', tableId: 'p1', column: 0 }
       ])
     ).toThrow();
+  });
+});
+
+describe('Word table sizing and merged views (W-05)', () => {
+  /** Hand-written table documents exercising merge markup our own commands
+   * cannot produce yet: gridSpan and vMerge. */
+  function mergedFixture(body: string): { engine: DocxFormatEngine; document: Uint8Array } {
+    return {
+      engine: new DocxFormatEngine(),
+      document: zipFromParts({
+        '[Content_Types].xml': contentTypes(),
+        'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+        'word/document.xml': bytes(
+          `<w:document xmlns:w="${WORD}"><w:body>${body}</w:body></w:document>`
+        )
+      })
+    };
+  }
+  const xmlOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('word/document.xml'));
+  const tc = (tcPr: string, text: string): string =>
+    `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+
+  test('sets a column width through the grid and every cell', () => {
+    const { engine, document } = tableFixture();
+    const before = blocksOf(engine, document).find((block) => block['blockId'] === 't1')!;
+    const sized = engine.apply(document, [
+      { type: 'setColumnWidth', tableId: 't1', column: 0, widthDxa: 2400 }
+    ]);
+    expect(
+      blocksOf(engine, sized.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ columnWidths: [2400, (before['columnWidths'] as number[])[1]] });
+    // gridCol + one tcW per row all carry the new width.
+    expect(xmlOf(sized.document).match(/w:w="2400"/g)).toHaveLength(3);
+    // Setting the other column leaves the first untouched.
+    const second = engine.apply(sized.document, [
+      { type: 'setColumnWidth', tableId: 't1', column: 1, widthDxa: 3600 }
+    ]);
+    expect(
+      blocksOf(engine, second.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ columnWidths: [2400, 3600] });
+  });
+
+  test('validates sizing commands and refuses widths on merged grids', () => {
+    const { engine, document } = tableFixture();
+    expect(() =>
+      engine.apply(document, [{ type: 'setColumnWidth', tableId: 't1', column: 0, widthDxa: 99 }])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [
+        { type: 'setColumnWidth', tableId: 't1', column: 0, widthDxa: 31681 }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [
+        // @ts-expect-error unknown keys are rejected
+        { type: 'setRowHeight', tableId: 't1', row: 0, heightDxa: 600, column: 0 }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [{ type: 'setRowHeight', tableId: 't1', row: 5, heightDxa: 600 }])
+    ).toThrow();
+    const merged = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:tcW w:w="8000" w:type="dxa"/><w:gridSpan w:val="2"/>', '横')}</w:tr>` +
+        `<w:tr>${tc('<w:tcW w:w="4000" w:type="dxa"/>', '甲')}${tc('<w:tcW w:w="4000" w:type="dxa"/>', '乙')}</w:tr></w:tbl>`
+    );
+    expect(() =>
+      merged.engine.apply(merged.document, [
+        { type: 'setColumnWidth', tableId: 't1', column: 0, widthDxa: 2400 }
+      ])
+    ).toThrow(/merged or irregular/);
+  });
+
+  test('sets row heights as atLeast and stays safe on merged tables', () => {
+    const { engine, document } = tableFixture();
+    const sized = engine.apply(document, [
+      { type: 'setRowHeight', tableId: 't1', row: 1, heightDxa: 600 }
+    ]);
+    expect(xmlOf(sized.document)).toContain('<w:trHeight w:val="600" w:hRule="atLeast"/>');
+    expect(
+      blocksOf(engine, sized.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ rowHeights: [null, 600] });
+    // Re-sizing replaces instead of duplicating.
+    const resized = engine.apply(sized.document, [
+      { type: 'setRowHeight', tableId: 't1', row: 1, heightDxa: 800 }
+    ]);
+    expect(xmlOf(resized.document).match(/<w:trHeight/g)).toHaveLength(1);
+    expect(
+      blocksOf(engine, resized.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ rowHeights: [null, 800] });
+    // Height touches no cell structure, so vertically merged tables allow it.
+    const merged = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:vMerge w:val="restart"/>', '上')}${tc('', '甲')}</w:tr>` +
+        `<w:tr>${tc('<w:vMerge/>', '')}${tc('', '乙')}</w:tr></w:tbl>`
+    );
+    const tall = merged.engine.apply(merged.document, [
+      { type: 'setRowHeight', tableId: 't1', row: 0, heightDxa: 600 }
+    ]);
+    expect(xmlOf(tall.document)).toContain('<w:trHeight w:val="600" w:hRule="atLeast"/>');
+    expect(xmlOf(tall.document)).toContain('<w:vMerge w:val="restart"/>');
+    expect(xmlOf(tall.document)).toContain('<w:vMerge/>');
+  });
+
+  test('reports merged cells with true grid coordinates and spans', () => {
+    const spanned = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>` +
+        `<w:tr>${tc('', '甲')}${tc('<w:gridSpan w:val="2"/>', '横并')}</w:tr>` +
+        `<w:tr>${tc('', '丙')}${tc('', '丁')}${tc('', '戊')}</w:tr></w:tbl>`
+    );
+    const spanBlocks = blocksOf(spanned.engine, spanned.document);
+    expect(spanBlocks.find((block) => block['text'] === '横并')).toMatchObject({
+      type: 'cell',
+      row: 0,
+      column: 1,
+      columnSpan: 2
+    });
+    // The second row's cells sit at true grid columns, not tc indexes.
+    expect(spanBlocks.find((block) => block['text'] === '戊')).toMatchObject({ row: 1, column: 2 });
+    expect(spanBlocks.find((block) => block['blockId'] === 't1')).toMatchObject({
+      rows: 2,
+      columns: 3
+    });
+    const vmerged = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:vMerge w:val="restart"/>', '上')}${tc('', '甲')}</w:tr>` +
+        `<w:tr>${tc('<w:vMerge/>', '下余')}${tc('', '乙')}</w:tr></w:tbl>`
+    );
+    const vBlocks = blocksOf(vmerged.engine, vmerged.document);
+    expect(vBlocks.find((block) => block['text'] === '上')).toMatchObject({
+      row: 0,
+      column: 0,
+      rowSpan: 2
+    });
+    expect(vBlocks.find((block) => block['text'] === '下余')).toMatchObject({
+      row: 1,
+      column: 0,
+      continuation: true
+    });
+    expect(vBlocks.find((block) => block['text'] === '乙')).toMatchObject({ row: 1, column: 1 });
+  });
+
+  test('refuses structural edits on vertically merged tables', () => {
+    // tc counts match the grid here, so only the vMerge awareness catches it.
+    const { engine, document } = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:vMerge w:val="restart"/>', '上')}${tc('', '甲')}</w:tr>` +
+        `<w:tr>${tc('<w:vMerge/>', '')}${tc('', '乙')}</w:tr></w:tbl>`
+    );
+    expect(() =>
+      engine.apply(document, [{ type: 'insertTableRow', tableId: 't1', atRow: 1 }])
+    ).toThrow(/merged or irregular/);
+    expect(() =>
+      engine.apply(document, [{ type: 'deleteTableRow', tableId: 't1', row: 0 }])
+    ).toThrow(/merged or irregular/);
+    expect(() =>
+      engine.apply(document, [{ type: 'deleteTableColumn', tableId: 't1', column: 0 }])
+    ).toThrow(/merged or irregular/);
   });
 });

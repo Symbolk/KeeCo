@@ -916,6 +916,10 @@ type TableStructureCommand =
   | { type: 'insertTableColumn'; tableId: string; atColumn?: number }
   | { type: 'deleteTableColumn'; tableId: string; column: number };
 
+type TableSizingCommand =
+  | { type: 'setColumnWidth'; tableId: string; column: number; widthDxa: number }
+  | { type: 'setRowHeight'; tableId: string; row: number; heightDxa: number };
+
 interface ParagraphListCommand {
   type: 'setParagraphList';
   blockId: string;
@@ -970,6 +974,7 @@ type WordCommand =
   | DeleteParagraphCommand
   | InsertTableCommand
   | TableStructureCommand
+  | TableSizingCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand
@@ -1122,6 +1127,23 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word table structure edit is invalid.');
       parsed.push(command as unknown as TableStructureCommand);
+      continue;
+    }
+    if (command['type'] === 'setColumnWidth' || command['type'] === 'setRowHeight') {
+      const positional = command['type'] === 'setColumnWidth' ? 'column' : 'row';
+      const size = command['type'] === 'setColumnWidth' ? 'widthDxa' : 'heightDxa';
+      if (
+        Object.keys(command).some((key) => !['type', 'tableId', positional, size].includes(key)) ||
+        !/^t[1-9]\d{0,9}$/.test(String(command['tableId'])) ||
+        !Number.isInteger(command[positional]) ||
+        (command[positional] as number) < 0 ||
+        (command[positional] as number) > (positional === 'column' ? 100 : 1000) ||
+        !Number.isInteger(command[size]) ||
+        (command[size] as number) < 100 ||
+        (command[size] as number) > 31680
+      )
+        throw new OfficeError('operationInvalid', 'Word table sizing edit is invalid.');
+      parsed.push(command as unknown as TableSizingCommand);
       continue;
     }
     if (command['type'] === 'setParagraphList') {
@@ -1529,6 +1551,38 @@ interface TableGrid {
   rows: XmlElement[];
 }
 
+/** Horizontal span of a cell (gridSpan), 1 when unmerged. */
+function columnSpanOf(cell: XmlElement): number {
+  const tcPr = child(cell, 'tcPr');
+  const gridSpan = tcPr ? child(tcPr, 'gridSpan') : undefined;
+  const value = gridSpan ? Number(attribute(gridSpan, 'val')) : NaN;
+  return Number.isInteger(value) && value > 1 ? value : 1;
+}
+
+/** Vertical-merge state of a cell: undefined = no merge, 'restart' anchors a
+ * region, 'continue' (also the attribute-less form) extends the one above. */
+function vMergeStateOf(cell: XmlElement): 'restart' | 'continue' | undefined {
+  const vMerge = child(cell, 'tcPr') ? child(child(cell, 'tcPr')!, 'vMerge') : undefined;
+  if (!vMerge) return undefined;
+  return attribute(vMerge, 'val') === 'restart' ? 'restart' : 'continue';
+}
+
+/** Structural and width edits need every row to match the grid exactly:
+ * merged cells (gridSpan/vMerge) and short or long rows are refused whole —
+ * a plain inserted row would corrupt a vMerge chain, so none may pass. */
+function regularCellsOf(gridCols: XmlElement[], rows: XmlElement[]): XmlElement[][] {
+  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
+  const merged = cellsOf.some((cells) =>
+    cells.some((cell) => columnSpanOf(cell) > 1 || vMergeStateOf(cell) !== undefined)
+  );
+  if (merged || cellsOf.some((cells) => cells.length !== gridCols.length))
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Word table has merged or irregular cells; row/column edits need a regular grid.'
+    );
+  return cellsOf;
+}
+
 /** Resolves a body-level table by its inspect blockId (t1, t2, … in body
  * order) with its grid parts. Nested tables are not addressable. */
 function tableGridOf(body: XmlElement, tableId: string): TableGrid {
@@ -1561,6 +1615,7 @@ function applyTableStructure(documentPart: Uint8Array, command: TableStructureCo
   const fallbackWidth = regularWidths.length
     ? Math.round(regularWidths.reduce((sum, width) => sum + width, 0) / regularWidths.length)
     : Math.floor(8306 / Math.max(1, gridCols.length));
+  const cellsOf = regularCellsOf(gridCols, rows);
   if (command.type === 'insertTableRow') {
     const at = command.atRow === undefined ? rows.length : command.atRow;
     if (!Number.isInteger(at) || at < 0 || at > rows.length)
@@ -1588,12 +1643,6 @@ function applyTableStructure(documentPart: Uint8Array, command: TableStructureCo
       { start: row.start, end: row.end, bytes: new Uint8Array() }
     ]);
   }
-  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
-  if (cellsOf.some((cells) => cells.length !== gridCols.length))
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Word table has merged or irregular cells; row/column edits need a regular grid.'
-    );
   if (command.type === 'insertTableColumn') {
     const at = command.atColumn === undefined ? gridCols.length : command.atColumn;
     if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
@@ -1627,6 +1676,72 @@ function applyTableStructure(documentPart: Uint8Array, command: TableStructureCo
       return { start: cell.start, end: cell.end, bytes: new Uint8Array() };
     })
   ]);
+}
+
+/** W-05: column widths and row heights in twips (dxa). Widths touch the
+ * grid and every row's cell widths, so they need a regular grid like the
+ * structural edits; row heights only add a trPr and stay safe on merged
+ * tables. Heights are written as hRule=atLeast — content can still grow a
+ * row, matching what a manual editor expects from "at least this tall". */
+function applyTableSizing(documentPart: Uint8Array, command: TableSizingCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const { table, gridCols, rows } = tableGridOf(body, command.tableId);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  type Patch = { start: number; end: number; bytes: Uint8Array };
+  /** Replace `element` when it already exists, else nest `markup` inside a
+   * (possibly created) container that must sit first in its parent. */
+  const patchInto = (
+    parent: XmlElement,
+    container: XmlElement | undefined,
+    element: XmlElement | undefined,
+    containerName: string,
+    markup: string
+  ): Patch => {
+    if (element) return { start: element.start, end: element.end, bytes: encode(markup) };
+    if (container && container.children.length)
+      return { start: container.openEnd, end: container.openEnd, bytes: encode(markup) };
+    if (container)
+      return {
+        start: container.start,
+        end: container.end,
+        bytes: encode(`<${name(containerName)}>${markup}</${name(containerName)}>`)
+      };
+    return {
+      start: parent.openEnd,
+      end: parent.openEnd,
+      bytes: encode(`<${name(containerName)}>${markup}</${name(containerName)}>`)
+    };
+  };
+  if (command.type === 'setRowHeight') {
+    const row = rows[command.row];
+    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
+    const trPr = child(row, 'trPr');
+    const markup = `<${name('trHeight')} w:val="${command.heightDxa}" w:hRule="atLeast"/>`;
+    return applyBytePatches(documentPart, [
+      patchInto(row, trPr, trPr ? child(trPr, 'trHeight') : undefined, 'trPr', markup)
+    ]);
+  }
+  const cellsOf = regularCellsOf(gridCols, rows);
+  const column = gridCols[command.column];
+  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  const patches: Patch[] = [
+    {
+      start: column.start,
+      end: column.end,
+      bytes: encode(`<${name('gridCol')} w:w="${command.widthDxa}"/>`)
+    }
+  ];
+  for (const [rowIndex] of rows.entries()) {
+    const cell = cellsOf[rowIndex]![command.column]!;
+    const tcPr = child(cell, 'tcPr');
+    const markup = `<${name('tcW')} w:w="${command.widthDxa}" w:type="dxa"/>`;
+    patches.push(patchInto(cell, tcPr, tcPr ? child(tcPr, 'tcW') : undefined, 'tcPr', markup));
+  }
+  return applyBytePatches(documentPart, patches);
 }
 
 function pageAttributePatches(
@@ -2656,6 +2771,10 @@ export class DocxFormatEngine {
         documentPart = applyTableStructure(documentPart, command);
         continue;
       }
+      if (command.type === 'setColumnWidth' || command.type === 'setRowHeight') {
+        documentPart = applyTableSizing(documentPart, command);
+        continue;
+      }
       const root = parseXml(documentPart);
       const body = child(root, 'body');
       if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
@@ -2734,26 +2853,83 @@ export class DocxFormatEngine {
         characters += [...wordText(node)].length;
       } else if (node.localName === 'tbl') {
         tables += 1;
-        let rows = 0;
-        let columns = 0;
-        for (const row of directChildren(node, WORD, 'tr')) {
-          rows += 1;
+        // True grid coordinates: a gridSpan cell occupies several grid
+        // columns and shifts everything after it, so cell indexes are not
+        // grid columns. vMerge continuations stay at their own coordinates
+        // but carry a marker; the restart cell carries the region's rowSpan.
+        const gridCols = directChildren(child(node, 'tblGrid') ?? node, WORD, 'gridCol');
+        const rowElements = directChildren(node, WORD, 'tr');
+        const spansByRow = rowElements.map((row) =>
+          directChildren(row, WORD, 'tc').map((cell) => columnSpanOf(cell))
+        );
+        const startColumns = spansByRow.map((spans) => {
+          const starts: number[] = [];
+          let column = 0;
+          for (const span of spans) {
+            starts.push(column);
+            column += span;
+          }
+          return starts;
+        });
+        const cellIndexAt = (rowIndex: number, gridColumn: number): number =>
+          startColumns[rowIndex]?.indexOf(gridColumn) ?? -1;
+        const mergeStates = rowElements.map((row) =>
+          directChildren(row, WORD, 'tc').map((cell) => vMergeStateOf(cell))
+        );
+        const rowSpanFrom = (rowIndex: number, gridColumn: number): number => {
+          let span = 1;
+          while (rowIndex + span < rowElements.length) {
+            const below = cellIndexAt(rowIndex + span, gridColumn);
+            const state = below >= 0 ? mergeStates[rowIndex + span]![below] : undefined;
+            if (state !== 'continue') break;
+            span += 1;
+          }
+          return span;
+        };
+        let columns = gridCols.length;
+        for (const [rowIndex, row] of rowElements.entries()) {
           const cells = directChildren(row, WORD, 'tc');
-          columns = Math.max(columns, cells.length);
-          for (const [column, cell] of cells.entries()) {
+          const starts = startColumns[rowIndex]!;
+          columns = Math.max(
+            columns,
+            starts.length ? starts[starts.length - 1]! + spansByRow[rowIndex]!.at(-1)! : 0
+          );
+          for (const [cellIndex, cell] of cells.entries()) {
+            const gridColumn = starts[cellIndex]!;
+            const columnSpan = spansByRow[rowIndex]![cellIndex]!;
+            const mergeState = mergeStates[rowIndex]![cellIndex];
+            const rowSpan = mergeState === 'restart' ? rowSpanFrom(rowIndex, gridColumn) : 1;
             for (const paragraph of paragraphsUnder(cell)) {
               blocks.push({
                 ...paragraphView(paragraph, ids.get(paragraph)!, 'cell'),
                 table: `t${tables}`,
-                row: rows - 1,
-                column
+                row: rowIndex,
+                column: gridColumn,
+                ...(columnSpan > 1 ? { columnSpan } : {}),
+                ...(rowSpan > 1 ? { rowSpan } : {}),
+                ...(mergeState === 'continue' ? { continuation: true } : {})
               });
               paragraphs += 1;
               characters += [...wordText(paragraph)].length;
             }
           }
         }
-        blocks.push({ blockId: `t${tables}`, type: 'table', rows, columns });
+        const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+        blocks.push({
+          blockId: `t${tables}`,
+          type: 'table',
+          rows: rowElements.length,
+          columns,
+          ...(widths.every((width) => Number.isFinite(width) && width > 0)
+            ? { columnWidths: widths }
+            : {}),
+          rowHeights: rowElements.map((row) => {
+            const trPr = child(row, 'trPr');
+            const height = trPr ? child(trPr, 'trHeight') : undefined;
+            const value = height ? Number(attribute(height, 'val')) : NaN;
+            return Number.isFinite(value) && value > 0 ? value : null;
+          })
+        });
       }
     }
     let title = '';

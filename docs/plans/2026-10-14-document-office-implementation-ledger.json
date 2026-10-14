@@ -758,19 +758,20 @@
       "id": "W-05",
       "stage": "R1",
       "name": "表格编辑",
-      "status": "代码与三层证据交付（后端+组件+回归），合并拆分与尺寸未做，live 轮未做，整项未验收",
+      "status": "代码与三层证据交付（后端+组件+回归），合并拆分命令未做，live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "第十六批已交付行列结构编辑（insertTableRow/deleteTableRow/insertTableColumn/deleteTableColumn 端到端；tableGridOf body 级寻址嵌套表不可达；不规则网格 gridSpan/vMerge 整体保守拒改；末行末列保留拒绝；插列多点补丁单次拼接；前端表格结构工具栏、非空行/列两步删除确认含草稿统计、空目标直删、cell 无障碍命名按表坐标）；后端 33+组件 48+回归 93 全绿；live 浏览器轮与真实 Word 打开核对未做",
+      "gap": "第十六批已交付行列结构编辑（insert/deleteTableRow/Column 四命令端到端；tableGridOf body 级寻址嵌套表不可达；不规则网格保守拒改；末行末列保留拒绝；插列多点补丁单次拼接；前端表格结构工具栏、非空行/列两步删除确认含草稿统计、空目标直删、cell 无障碍命名按表坐标）；第十七批已交付尺寸与合并感知视图（setColumnWidth/setRowHeight dxa 端到端、行高恒 atLeast 重设替换；inspect 网格坐标 gridSpan 累积+columnSpan/rowSpan/continuation+columnWidths/rowHeights；vMerge 表即使 tc 数与网格一致也整体拒改结构编辑，行高例外安全；前端 colspan/rowspan 覆盖图渲染、continuation 段落归锚点、colgroup/tr 提交尺寸、工具栏厘米输入回车提交无效不发送）；后端 38+组件 50+回归 93 全绿；live 浏览器轮与真实 Word 打开核对未做",
       "plannedChange": "行列增删、单元格编辑、尺寸、合并拆分；非空合并先说明数据影响",
       "validation": "AT-04；FLOW-AT-09/10；表格操作保存回读结构一致；取消合并风险提示不改数据",
-      "notes": "未做：单元格合并/拆分（gridSpan/vMerge 读写与取消合并数据影响说明）、列宽/行高尺寸编辑；嵌套表不可寻址（有意边界，未在 UI 提示）；结构编辑与 insertTable 同一 transact 提交态 API",
+      "notes": "未做：单元格合并/拆分命令（gridSpan/vMerge 写路径与取消合并数据影响说明）——视图与守卫已就绪；嵌套表不可寻址（有意边界，未在 UI 提示）；结构编辑与列宽是提交态 transact API；行高恒 atLeast（原文 exact 经设置后变 atLeast，有意选择）；列宽不做同表其他列补偿",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch16/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch16/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch17/evidence.json"
       ]
     },
     {

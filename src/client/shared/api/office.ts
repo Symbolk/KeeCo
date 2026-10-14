@@ -127,6 +127,15 @@ export interface DocxBlock {
   table?: string;
   row?: number;
   column?: number;
+  /** Merged cells: gridSpan across columns / vMerge rows (restart cell only);
+   * continuation rows carry `continuation` and stay at their own coordinates. */
+  columnSpan?: number;
+  rowSpan?: number;
+  continuation?: boolean;
+  /** Table block extras: grid column widths and per-row trHeight in twips
+   * (dxa); null row height = auto. */
+  columnWidths?: number[];
+  rowHeights?: Array<number | null>;
   rows?: number;
   columns?: number;
   truncated?: boolean;

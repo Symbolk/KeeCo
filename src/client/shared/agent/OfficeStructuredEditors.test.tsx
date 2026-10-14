@@ -1337,7 +1337,14 @@ function tableView(): OfficeDocument {
             editable: true
           },
           { blockId: 'p5', type: 'cell', table: 't1', row: 1, column: 1, text: '', editable: true },
-          { blockId: 't1', type: 'table', rows: 2, columns: 2 }
+          {
+            blockId: 't1',
+            type: 'table',
+            rows: 2,
+            columns: 2,
+            columnWidths: [1418, 1418],
+            rowHeights: [null, 1134]
+          }
         ]
       }
     }
@@ -1408,6 +1415,172 @@ it('deletes an empty column immediately and states column impact separately', as
     })
   );
   expect(within(tools).queryByRole('status')).toBeNull();
+});
+
+/** W-05: an imported table with horizontal and vertical merges plus
+ * committed sizes, as the backend now reports them. */
+function mergedTableView(): OfficeDocument {
+  return {
+    documentId: 'word',
+    version: 1,
+    digest: 'word-1',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '表格前', editable: true },
+          {
+            blockId: 'p2',
+            type: 'cell',
+            table: 't1',
+            row: 0,
+            column: 0,
+            text: '上',
+            editable: true,
+            rowSpan: 2
+          },
+          {
+            blockId: 'p3',
+            type: 'cell',
+            table: 't1',
+            row: 0,
+            column: 1,
+            text: '甲',
+            editable: true
+          },
+          {
+            blockId: 'p4',
+            type: 'cell',
+            table: 't1',
+            row: 0,
+            column: 2,
+            text: '横并',
+            editable: true,
+            columnSpan: 2
+          },
+          {
+            blockId: 'p5',
+            type: 'cell',
+            table: 't1',
+            row: 1,
+            column: 0,
+            text: '下余',
+            editable: true,
+            continuation: true
+          },
+          {
+            blockId: 'p6',
+            type: 'cell',
+            table: 't1',
+            row: 1,
+            column: 1,
+            text: '乙',
+            editable: true
+          },
+          {
+            blockId: 'p7',
+            type: 'cell',
+            table: 't1',
+            row: 1,
+            column: 2,
+            text: '丙',
+            editable: true
+          },
+          {
+            blockId: 'p8',
+            type: 'cell',
+            table: 't1',
+            row: 1,
+            column: 3,
+            text: '丁',
+            editable: true
+          },
+          {
+            blockId: 't1',
+            type: 'table',
+            rows: 2,
+            columns: 4,
+            columnWidths: [1418, 1418, 1418, 1418],
+            rowHeights: [null, null]
+          }
+        ]
+      }
+    }
+  };
+}
+
+it('renders merged cells as spans instead of extra cells, in both modes', async () => {
+  // Reading mode: no toolbar, but the grid geometry must already be true.
+  view = mergedTableView();
+  const reading = render(
+    <OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />
+  );
+  await waitFor(() =>
+    expect(reading.container.querySelector('table.office-word-table')).toBeTruthy()
+  );
+  const readingGrid = reading.container.querySelector<HTMLTableElement>('table.office-word-table')!;
+  expect(readingGrid.rows[0]!.cells).toHaveLength(3);
+  expect(readingGrid.rows[0]!.cells[0]!.rowSpan).toBe(2);
+  expect(readingGrid.rows[0]!.cells[2]!.colSpan).toBe(2);
+  expect(readingGrid.rows[1]!.cells).toHaveLength(3);
+  // Continuation content renders inside the anchor cell, not as a new cell.
+  expect(readingGrid.rows[0]!.cells[0]!.textContent).toContain('下余');
+  expect(readingGrid.rows[0]!.cells[0]!.textContent).toContain('上');
+  reading.unmount();
+
+  view = mergedTableView();
+  const editing = render(
+    <OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />
+  );
+  await enterWordEditing();
+  await waitFor(() =>
+    expect(editing.container.querySelector('table.office-word-table')).toBeTruthy()
+  );
+  const grid = editing.container.querySelector<HTMLTableElement>('table.office-word-table')!;
+  const firstRow = grid.rows[0]!;
+  expect(firstRow.cells).toHaveLength(3);
+  expect(firstRow.cells[0]!.rowSpan).toBe(2);
+  expect(grid.rows[1]!.cells).toHaveLength(3);
+  // The continuation paragraph is still an addressable textbox in the merged
+  // region.
+  expect(
+    within(firstRow.cells[0] as HTMLElement).getByRole('textbox', {
+      name: '编辑表格 t1 第 2 行第 1 列'
+    })
+  ).toBeTruthy();
+});
+
+it('applies column widths and row heights from the table toolbar', async () => {
+  view = tableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' }));
+  const tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  const width = within(tools).getByRole('textbox', { name: '列宽（厘米）' });
+  const height = within(tools).getByRole('textbox', { name: '行高（厘米）' });
+  // Committed sizes surface in centimetres; an auto row shows the placeholder.
+  expect((width as HTMLInputElement).value).toBe('2.5');
+  expect((height as HTMLInputElement).placeholder).toBe('自动');
+  fireEvent.change(width, { target: { value: '3' } });
+  fireEvent.blur(width);
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'setColumnWidth', tableId: 't1', column: 0, widthDxa: 1701 }]
+    })
+  );
+  fireEvent.change(height, { target: { value: '2' } });
+  fireEvent.blur(height);
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'setRowHeight', tableId: 't1', row: 0, heightDxa: 1134 }]
+    })
+  );
+  // Nonsense input is ignored, not sent.
+  const before = vi.mocked(invokeOffice).mock.calls.length;
+  fireEvent.change(width, { target: { value: '很宽' } });
+  fireEvent.blur(width);
+  expect(vi.mocked(invokeOffice).mock.calls.length).toBe(before);
 });
 
 it('restores Word content without automatically committing the recovered draft', async () => {

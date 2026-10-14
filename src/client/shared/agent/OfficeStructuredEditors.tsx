@@ -28,7 +28,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent
+  type MouseEvent,
+  type ReactNode
 } from 'react';
 import type { DocxBlock, OfficeCommand, OfficeSelection, XlsxCellFormat } from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
@@ -374,6 +375,30 @@ export function OfficeTextEditor({
           : { type: 'deleteTableColumn', tableId, column: index }
       ]
     });
+  };
+  /** W-05: committed column width / row height for the selected cell's grid
+   * line, in centimetres for humans (backend stores twips). Empty string
+   * means the line has no committed size (auto). */
+  const tableCm = (dxa: number | null | undefined): string =>
+    Number.isFinite(dxa) && (dxa ?? 0) > 0 ? ((dxa ?? 0) / 567).toFixed(1) : '';
+  const commitTableSize = (
+    tableId: string,
+    kind: 'column' | 'row',
+    index: number,
+    raw: string,
+    currentDxa: number | null | undefined
+  ) => {
+    const cm = Number(raw);
+    // Backend bounds are 100–31680 twips (≈0.2–55.8 cm); clamp to a range a
+    // human would mean — nonsense input is ignored, not sent.
+    if (!Number.isFinite(cm) || cm < 0.2 || cm > 50) return;
+    const dxa = Math.round(cm * 567);
+    if (dxa === currentDxa) return;
+    runTableEdit(
+      kind === 'column'
+        ? { type: 'setColumnWidth', tableId, column: index, widthDxa: dxa }
+        : { type: 'setRowHeight', tableId, row: index, heightDxa: dxa }
+    );
   };
   const navigateParagraph = (blockId: string, direction: 'previous' | 'next'): boolean => {
     const position = paragraphIds.indexOf(blockId);
@@ -1104,6 +1129,58 @@ export function OfficeTextEditor({
                         >
                           删除本列
                         </TextButton>
+                        <span className="office-word-table-size">
+                          <label>
+                            列宽
+                            <TextInput
+                              key={`w:${tableId}:${column}:${table?.columnWidths?.[column] ?? ''}`}
+                              aria-label="列宽（厘米）"
+                              title="当前列宽；输入厘米值后回车或失焦应用"
+                              defaultValue={tableCm(table?.columnWidths?.[column])}
+                              placeholder="自动"
+                              disabled={locked || session.dirty}
+                              onBlur={(event) =>
+                                commitTableSize(
+                                  tableId,
+                                  'column',
+                                  column,
+                                  event.target.value,
+                                  table?.columnWidths?.[column] ?? null
+                                )
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') event.currentTarget.blur();
+                              }}
+                            />
+                            厘米
+                          </label>
+                        </span>
+                        <span className="office-word-table-size">
+                          <label>
+                            行高
+                            <TextInput
+                              key={`h:${tableId}:${row}:${table?.rowHeights?.[row] ?? ''}`}
+                              aria-label="行高（厘米）"
+                              title="当前行高；输入厘米值后回车或失焦应用，行为最小高度"
+                              defaultValue={tableCm(table?.rowHeights?.[row])}
+                              placeholder="自动"
+                              disabled={locked || session.dirty}
+                              onBlur={(event) =>
+                                commitTableSize(
+                                  tableId,
+                                  'row',
+                                  row,
+                                  event.target.value,
+                                  table?.rowHeights?.[row] ?? null
+                                )
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') event.currentTarget.blur();
+                              }}
+                            />
+                            厘米
+                          </label>
+                        </span>
                         {pending ? (
                           <span className="office-word-table-confirm" role="status">
                             {pending.kind === 'row' ? '删除本行' : '删除本列'}将丢弃{' '}
@@ -1131,30 +1208,7 @@ export function OfficeTextEditor({
                         ) : null}
                       </div>
                     ) : null}
-                    <table className="office-word-table">
-                      <tbody>
-                        {Array.from(
-                          {
-                            length:
-                              table?.rows ||
-                              Math.max(0, ...cells.map((item) => (item.row ?? 0) + 1))
-                          },
-                          (_, rowIndex) => (
-                            <tr key={rowIndex}>
-                              {Array.from({ length: table?.columns || 1 }, (_, columnIndex) => (
-                                <td key={columnIndex}>
-                                  {cells
-                                    .filter(
-                                      (item) => item.row === rowIndex && item.column === columnIndex
-                                    )
-                                    .map(renderParagraph)}
-                                </td>
-                              ))}
-                            </tr>
-                          )
-                        )}
-                      </tbody>
-                    </table>
+                    <WordTableView table={table} cells={cells} renderParagraph={renderParagraph} />
                   </div>
                 );
               })}
@@ -1163,6 +1217,104 @@ export function OfficeTextEditor({
         </div>
       </OfficeWordTools>
     </div>
+  );
+}
+
+/** W-05: the Word table body with merged cells and committed sizes. A real
+ * (non-continuation) anchor renders one td carrying colSpan/rowSpan; the
+ * coordinates its rectangle covers render no td of their own, and the
+ * continuation paragraphs land inside the anchor's td — how Word shows a
+ * merged region. Widths/heights come from the table block in twips (dxa);
+ * 15 twips ≈ 1 px at 96 dpi. */
+function WordTableView({
+  table,
+  cells,
+  renderParagraph
+}: {
+  table?: DocxBlock;
+  cells: readonly DocxBlock[];
+  renderParagraph: (block: DocxBlock) => ReactNode;
+}) {
+  const groups = new Map<string, DocxBlock[]>();
+  for (const item of cells) {
+    const key = `${item.row ?? 0}:${item.column ?? 0}`;
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  const anchors = [...groups.entries()].map(([key, group]) => {
+    const [row, column] = key.split(':').map(Number) as [number, number];
+    return {
+      key,
+      row,
+      column,
+      columnSpan: group[0]!.columnSpan ?? 1,
+      rowSpan: group[0]!.rowSpan ?? 1,
+      continuation: group[0]!.continuation === true
+    };
+  });
+  const covered = new Set<string>();
+  for (const anchor of anchors) {
+    if (anchor.continuation) continue;
+    for (let row = anchor.row; row < anchor.row + anchor.rowSpan; row += 1)
+      for (let column = anchor.column; column < anchor.column + anchor.columnSpan; column += 1)
+        covered.add(`${row}:${column}`);
+  }
+  const anchorAt = new Map(anchors.map((anchor) => [anchor.key, anchor]));
+  const blocksIn = (anchor: (typeof anchors)[number]): DocxBlock[] =>
+    cells.filter(
+      (item) =>
+        (item.row ?? 0) >= anchor.row &&
+        (item.row ?? 0) < anchor.row + anchor.rowSpan &&
+        (item.column ?? 0) >= anchor.column &&
+        (item.column ?? 0) < anchor.column + anchor.columnSpan
+    );
+  return (
+    <table className="office-word-table">
+      {table?.columnWidths ? (
+        <colgroup>
+          {table.columnWidths.map((width, index) => (
+            <col key={index} style={{ width: `${Math.max(1, Math.round(width / 15))}px` }} />
+          ))}
+        </colgroup>
+      ) : null}
+      <tbody>
+        {Array.from(
+          { length: table?.rows || Math.max(0, ...cells.map((item) => (item.row ?? 0) + 1)) },
+          (_, rowIndex) => (
+            <tr
+              key={rowIndex}
+              style={
+                table?.rowHeights?.[rowIndex]
+                  ? {
+                      height: `${Math.max(1, Math.round((table.rowHeights[rowIndex] ?? 0) / 15))}px`
+                    }
+                  : undefined
+              }
+            >
+              {Array.from({ length: table?.columns || 1 }, (_, columnIndex) => {
+                const key = `${rowIndex}:${columnIndex}`;
+                const found = anchorAt.get(key);
+                // Orphaned continuations (no restart above) fall back to a
+                // plain cell so no content disappears.
+                const anchor = found && !found.continuation ? found : undefined;
+                if (covered.has(key) && !anchor) return null;
+                return (
+                  <td
+                    key={columnIndex}
+                    colSpan={anchor && anchor.columnSpan > 1 ? anchor.columnSpan : undefined}
+                    rowSpan={anchor && anchor.rowSpan > 1 ? anchor.rowSpan : undefined}
+                  >
+                    {(anchor
+                      ? blocksIn(anchor)
+                      : cells.filter((item) => item.row === rowIndex && item.column === columnIndex)
+                    ).map(renderParagraph)}
+                  </td>
+                );
+              })}
+            </tr>
+          )
+        )}
+      </tbody>
+    </table>
   );
 }
 

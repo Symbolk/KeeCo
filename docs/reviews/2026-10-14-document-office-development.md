@@ -209,6 +209,16 @@
 
 边界：W-05 整项未验收——本批只交付行列增删；合并/拆分（gridSpan/vMerge）与列宽/行高尺寸编辑未做；live 浏览器轮与真实 Word 打开核对未做（沿 batch13 裁决等待）；嵌套表不可寻址未在 UI 提示；106 核心项继续未整项验收。
 
+## 第十七批：Word 表格尺寸与合并感知视图（W-05 后半之一）
+
+- 后端（packages/office/src/docx-format.ts）：新增 TableSizingCommand——setColumnWidth{tableId, column, widthDxa}（gridCol+每行同列 tcW 一次多点补丁，需规则网格）与 setRowHeight{tableId, row, heightDxa}（trHeight 恒 hRule=atLeast，重设替换不堆积，只写 trPr 故合并表安全）；尺寸校验 100–31680 dxa 整数。patchInto 统一元素已存在/容器有子/容器自闭合/无容器四种插入位形。
+- 合并感知 inspect：cell 块 column 改为网格坐标（gridSpan 累积，此前导入的合并表坐标是错的）；vMerge restart 锚点向下数链得 rowSpan、continuation 行保持自身坐标加 continuation 标记；table 块附 columnWidths/rowHeights（null=自动）。
+- 守卫收紧：regularCellsOf 统一——任一 gridSpan>1 或 vMerge（含 tc 数与网格一致、批16检查会漏的纵并表）或行不齐，所有行列结构编辑与列宽整体拒改（插普通行会断 vMerge 链，宁可拒改）；行高是唯一例外。
+- 前端（OfficeStructuredEditors.tsx + OfficeEditor.css）：WordTableView 组件——锚点 td 带 colSpan/rowSpan、被覆盖坐标不渲染 td、continuation 段落按矩形归入锚点（Word 显示语义，孤儿 continuation 回退普通格防内容消失）、colgroup/tr 按 dxa/15≈px 应用提交尺寸；工具栏增列宽/行高输入（厘米↔dxa ×567 换算、显示提交值、回车=失焦提交、0.2–50cm 外或未变化不发送）。
+- 验证：后端 office-docx-format 38（33+5：列宽走网格全行/校验与合并拒改/行高 atLeast 与合并表安全/合并视图真坐标/vMerge 结构拒改）+ 组件 OfficeStructuredEditors 50（48+2：合并跨模式渲染、尺寸输入提交与无效不发送）+ 回归 93（prettier 后复跑）全部通过；tsc（client+office）0 错误、eslint 干净（修一处未用变量）、prettier 已应用。证据见 batch17/evidence.json。
+
+边界：W-05 整项未验收——合并/拆分命令（gridSpan/vMerge 写路径与取消合并数据影响说明）未做，视图与守卫已就绪；列宽调整不做同表其他列补偿（表格总宽随变，未做固定总宽再分配）；live 浏览器轮与真实 Word 打开核对未做（沿 batch13）；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

@@ -1218,6 +1218,20 @@
   gap: 4px;
   color: var(--app-text-secondary, #6b7789);
 }
+.office-word-table-size {
+  display: inline-flex;
+  align-items: center;
+}
+.office-word-table-size label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--app-text-secondary, #6b7789);
+}
+.office-word-table-size input {
+  width: 56px;
+}
 .office-document-editor .office-preview-stage:has(.office-grid-editor) {
   padding: 0;
   align-items: stretch;

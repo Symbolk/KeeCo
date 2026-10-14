@@ -1045,7 +1045,7 @@
       "id": "X-10",
       "stage": "R1",
       "name": "排序与筛选",
-      "status": "未验收（引擎两片+客户端片已交付）",
+      "status": "未验收（引擎两片+客户端片+WPS 筛选核对已过）",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
@@ -1053,21 +1053,22 @@
         "src/client/shared/api/office.ts"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "引擎（批37 sortRange/批38 filterRange+hiddenRows/filter 视图）与客户端（批39 值筛选面板/网格隐藏行渲染/实际可见范围披露）均已挂载；余 AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对、跨列自定义键列等进阶交互",
+      "gap": "引擎（批37 sortRange/批38 filterRange+hiddenRows/filter 视图）、客户端（批39）与真实 WPS 筛选态核对（批42）均已完成；余 AT-05/FLOW-AT-11/12 人工轮（验收账号凭据待用户决定）、跨列自定义键列等进阶交互",
       "plannedChange": "支持文本/数值基础排序及值筛选；默认按完整关联区域排序；隐藏行与写入范围分开",
       "validation": "AT-05；FLOW-AT-11/12；排序不打散行关系；筛选后引用显示实际范围；清除恢复全部行",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批37（2026-10-15）：sortRange——关联区域默认排序、公式随行+重算、缺失行补壳、守卫齐备，修 2 真实引擎缺陷。批38（2026-10-15）：filterRange 值筛选——values 列保留项/null 清除恢复全部行、首行表头恒不隐藏、隐藏行与写入范围彻底分离（行壳 hidden 手术零单元格字节改写）、读取侧 hiddenRows/filter 视图、_FilterDatabase 物化、范围不一致/活跃判据下 setAutoFilter 关闭/筛选中排序三向互斥守卫；服务 transact 端到端。未做：客户端值筛选面板/隐藏行渲染/实际可见范围展示；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收。批39（2026-10-15）：客户端收片——值筛选面板（勾选保留→filterRange、全保留视同 null 清除、活跃筛选锁定记录范围与键列、表头值不入候选）、网格隐藏行渲染（隐藏行不渲染编辑器/rowSpan 按可见行收缩/方向键跳行）、筛选可见性披露（筛选生效状态行+清除、引用工具栏实际可见行数）；修 1 真实客户端缺陷（状态行列字母 0/1 基混淆 columnName→sheetColumnName）。未做：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批37（2026-10-15）：sortRange——关联区域默认排序、公式随行+重算、缺失行补壳、守卫齐备，修 2 真实引擎缺陷。批38（2026-10-15）：filterRange 值筛选——values 列保留项/null 清除恢复全部行、首行表头恒不隐藏、隐藏行与写入范围彻底分离（行壳 hidden 手术零单元格字节改写）、读取侧 hiddenRows/filter 视图、_FilterDatabase 物化、范围不一致/活跃判据下 setAutoFilter 关闭/筛选中排序三向互斥守卫；服务 transact 端到端。批39（2026-10-15）：客户端收片——值筛选面板、网格隐藏行渲染、筛选可见性披露；修 1 真实客户端缺陷（状态行列字母 0/1 基混淆）。批42（2026-10-15）：真实 WPS 核对通过——filter-state.xlsx（filterRange 列 1 保留 甲）在 com.kingsoft.wpsoffice.mac 打开：行号栏 1、2、4、6、7…（行 3/5 均隐藏与 hiddenRows [3,5] 一致）、表头带筛选下拉图标、可见数据 甲 1/甲 3 无残影；放大裁剪复核定案（首轮远距误读行 5 可见）。未做：AT-05/FLOW-AT-11/12 人工轮（验收账号凭据待用户决定）；跨列自定义键列/文本搜索式筛选；仅 WPS 单一宿主；整项未验收",
       "evidence": [
         "docs/reviews/evidence/2026-10-14-document-office-development/batch37/evidence.json",
         "docs/reviews/evidence/2026-10-14-document-office-development/batch38/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch39/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch39/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch42/evidence.json"
       ]
     },
     {
       "id": "X-11",
       "stage": "R1",
       "name": "选区统计与基础图表",
-      "status": "未验收（引擎+客户端片已交付）",
+      "status": "未验收（引擎+客户端片+WPS 图表核对已过）",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
@@ -1077,13 +1078,14 @@
         "packages/office/src/service.ts"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "引擎+客户端两片已交付（批40 insertChart 三型+部件五件套+缓存随写刷新+charts 视图；批41 kind 读侧字段+选区统计状态栏+插图 UI+图表卡片渲染）；余 AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对",
+      "gap": "引擎+客户端两片（批40/批41）与真实 WPS 图表核对（批42）均已完成；余 AT-05/FLOW-AT-11/12 人工轮（验收账号凭据待用户决定）、图表编辑/删除与样式变体",
       "plannedChange": "计数/求和/平均按可见选区语义；柱/线/饼图明确源范围；更新源值刷新图表",
       "validation": "AT-05；FLOW-AT-11/12；空值/错误值处理明确；图表保存回读与导出正确",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批40（2026-10-15）：引擎片——insertChart 原生图表 （bar/line/pie、anchor 锚点、categories/series 同表范围、pie 恰一系列）；真实 OOXML 部件五件套（chartSpace 含字面系列名/绝对同表 c:f/numCache+strCache、twoCellAnchor 图表框、drawing/worksheet 两侧关系与 Content_Types Override、worksheet xmlns:r 注入）；空值/文本/错误格缓存留空隙不成零；每批后 refreshChartCaches 重写全部图表缓存（幂等字节不变、无图表簿原样返回、改源值跨批刷新）；同表第二图合并同一 drawing；外源 drawing 拒绝扩展；外源图表保持整簿只读（workbookSafety 由任何 xl/charts/ 即拒放宽为超出建模才拒，自有图表簿可继续编辑）；inspect 条件报告 charts 视图；capabilities+insertChart 与工具注记；服务 transact 端到端。修 2 实现缺陷：charts 视图 series 读取层级错误（ser 在 barChart 等容器内而非 plotArea 直下）、自有图表簿被 packageConstraint 误锁只读。批41（2026-10-15）：客户端片——引擎 cell view 增发 kind（n/b/e/d→number/boolean/error/date，其余 text，旧视图缺 kind 按 text）作统计权威依据；客户端类型 XlsxCell.kind/XlsxSheet.charts；选区统计状态栏（多格选区：计数=非空可见格错误计入、数值计数=number 有限、求和/平均仅数值格 1e10 舍入、错误 N 格已排除数值统计、筛选仅统计可见行、超出加载窗口如实注记、单格不显示）；插入图表 UI（capabilities 含 insertChart 才出现：表头行选区派生 categories 首列/每余列一系列名取表头/anchor 右邻顶格，三型可选、范围可编辑、系列可增删非饼 1..8、饼图仅取第一个系列，提交单条 transact insertChart）；图表卡片区（figure+figcaption+缓存值 SVG：柱形零基线负值悬下、折线空隙断段、饼图首系列正有限值扇形、无数据显暂无缓存数据；系列图例 name：range；区域注记按缓存值渲染随源数据写入刷新）。未做：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对（含 X-10 筛选态）；图表样式/编辑删除命令/堆积变体；渲染为缓存值预览非完整图表引擎；整项未验收",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批40（2026-10-15）：引擎片——insertChart 原生图表 （bar/line/pie、anchor 锚点、categories/series 同表范围、pie 恰一系列）；真实 OOXML 部件五件套（chartSpace 含字面系列名/绝对同表 c:f/numCache+strCache、twoCellAnchor 图表框、drawing/worksheet 两侧关系与 Content_Types Override、worksheet xmlns:r 注入）；空值/文本/错误格缓存留空隙不成零；每批后 refreshChartCaches 重写全部图表缓存（幂等字节不变、无图表簿原样返回、改源值跨批刷新）；同表第二图合并同一 drawing；外源 drawing 拒绝扩展；外源图表保持整簿只读（workbookSafety 放宽为超出建模才拒）；inspect 条件报告 charts 视图；capabilities+insertChart 与工具注记；服务 transact 端到端。修 2 实现缺陷：charts 视图 series 读取层级错误、自有图表簿被 packageConstraint 误锁只读。批41（2026-10-15）：客户端片——引擎 cell view 增发 kind 作统计权威依据；客户端类型 XlsxCell.kind/XlsxSheet.charts；选区统计状态栏（计数/数值计数/求和/平均的可见语义、错误格排除数值、仅统计可见行、超出加载窗口如实注记）；插入图表 UI（选区派生默认、三型、系列增删、饼图切一系列）；图表卡片区（缓存值 SVG：柱形零基线负值悬下、折线空隙断段、饼图正有限值扇形、无数据不造假）。批42（2026-10-15）：真实 WPS 核对通过——charts.xlsx（数量 3/5/2、金额 30/-50/文本缺，bar/line/pie 同表单一 drawing）在真实 WPS 打开：三图同视口全部渲染（柱形 库存对比 双系列、折线 数量趋势、饼图三扇区），乙金额 -50 柱正确下悬零轴下方，丙槽位橙色金额柱完全缺失（文本缺→缓存空隙语义保留不成零），网格数据原样；放大裁剪复核丙槽位定案。未做：AT-05/FLOW-AT-11/12 人工轮（验收账号凭据待用户决定）；图表样式/编辑删除命令/堆积变体；渲染为缓存值预览非完整图表引擎；仅 WPS 单一宿主；整项未验收",
       "evidence": [
         "docs/reviews/evidence/2026-10-14-document-office-development/batch40/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch41/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch41/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch42/evidence.json"
       ]
     },
     {

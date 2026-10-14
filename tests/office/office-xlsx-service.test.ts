@@ -264,4 +264,83 @@ describe('XLSX through the Document-backed Office service', () => {
       expect.objectContaining({ documentId: created.documentId, version: 2 })
     );
   });
+
+  test('sorts a range through transact with header kept and rows intact', async () => {
+    const onCommit = vi.fn(async () => {});
+    const office = setup(onCommit);
+    const created = (await office.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '排序传递' }),
+      'xlsx-sort-create'
+    )) as WorkbookReceipt;
+    const base = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as WorkbookReceipt;
+    const capabilities = (await office.invoke(actor, 'capabilities', '{}', '')) as {
+      formatCapabilities: Array<{ format: string; commands?: string[] }>;
+    };
+    const xlsxCommands = capabilities.formatCapabilities.find(
+      (item) => item.format === 'xlsx'
+    )?.commands;
+    expect(xlsxCommands).toEqual(expect.arrayContaining(['sortRange']));
+
+    const saved = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: base.version,
+        baseDigest: base.digest,
+        commands: [
+          {
+            type: 'setRangeValues',
+            sheetId: 's1',
+            range: 'A1:B3',
+            values: [
+              ['名字', '数量'],
+              ['乙', 3],
+              ['甲', 1]
+            ]
+          },
+          {
+            type: 'sortRange',
+            sheetId: 's1',
+            range: 'A1:B3',
+            sortColumn: 2,
+            header: true
+          }
+        ]
+      }),
+      'xlsx-sort-transact'
+    )) as WorkbookReceipt;
+    expect(saved.version).toBe(2);
+    const cells = saved.metadata.sheets[0]!.cells as Array<{
+      cell: string;
+      value: string;
+    }>;
+    expect(cells.find((item) => item.cell === 'A1')).toMatchObject({ value: '名字' });
+    expect(cells.find((item) => item.cell === 'A2')).toMatchObject({ value: '甲' });
+    expect(cells.find((item) => item.cell === 'B2')).toMatchObject({ value: '1' });
+    expect(cells.find((item) => item.cell === 'A3')).toMatchObject({ value: '乙' });
+    expect(cells.find((item) => item.cell === 'B3')).toMatchObject({ value: '3' });
+
+    // The durable revision keeps the sorted order, matching the receipt.
+    const reopened = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId, target: { sheetId: 's1', cell: 'A3' } }),
+      ''
+    )) as WorkbookReceipt;
+    expect(reopened).toMatchObject({ version: 2, digest: saved.digest });
+    expect(reopened.metadata.sheets[0]?.cells).toEqual([
+      expect.objectContaining({ cell: 'A3', value: '乙' })
+    ]);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ documentId: created.documentId, version: 2 })
+    );
+  });
 });

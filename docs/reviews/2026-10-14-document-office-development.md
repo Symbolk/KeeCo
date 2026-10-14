@@ -383,6 +383,14 @@
 - 验证：OfficeStructuredEditors 81（+3：面板点亮 aria-pressed 反映已提交格式+单格单击暂存 setCellStyle、地址栏 A1:A2 区域选中 td data-in-range+一次暂存单条 setRangeStyle、显示格式 0.25→25%/25.00%、44927→2023-01-01、1234.5→1234.50、文本格不发明渲染、聚焦回底值 0.25+公式栏改 0.5 走 setTableCell number 通道；既有 'edits calculated formulas while keeping unmounted cell styling disabled' 默认空 capabilities 面板保持隐藏继续通过）；OfficeSuiteUpgrade+OfficeWpsExperience 16（officeSheetEditing 全部导入面）；十文件电池 10 文件 181（178+3）；tsc -p src/client/eslint 三文件/prettier 干净、重排后复跑 81 绿。
 - 边界：X-04 整项仍未验收——AT-05/FLOW-AT-11/12 人工轮、真实 WPS 导出再导入样式不丢人工核对、边框/对齐/填充宽度人工目验未做；批35 边界中『0.25 显示 25%』组件级已补，人工目验仍缺。106 核心项继续未整项验收。证据见 batch36/evidence.json。
 
+## 第三十七批：X-10 第一片——排序引擎挂载 sortRange
+
+- 定位：X-10『排序与筛选』此前完全未挂载（工具注记明示『排序未挂载』），而客户端 OfficeSheetTools 两枚排序按钮（按选区首列升序/降序排序）自批3 起就按 capabilities 过滤并发送 `{type:'sortRange', sortColumn:1, header:true, descending:false|true}`，execute 补 sheetId+range——本批补齐引擎命令，形状与之逐字段一致，零客户端产品改动即点亮。语义：默认按完整关联区域排序——选区水平扩展至连续占用列（行关系不打散：按 B 列排序时 A 列姓名同行旅行），区域外非连续列位置锚定；排序键 rank 0 数值/1 文本/2 布尔/3 错误/4 空白、空白双向恒排末；稳定排序+索引 tiebreak，同参数重排字节幂等；公式文本原样随行搬移（Excel 排序语义——相对引用在新位置重新解释）并 `recalculate=true` 刷新缓存值；行壳（行高/属性）留在原位，仅区域单元格随行旅行并重写 r 属性；缺失行接收旅行单元格时补建全新 `<row r="N">` 壳；header 固定首行。
+- 守卫：扩展后区域 20000 格上限+expansionSafe；合并单元格相交 → operationInvalid；位置锚定内容（hyperlink/conditionalFormatting/dataValidation/drawing——既有 `sortConstraint` 解析标志本批启用，此前自批20 起一直存在未用）→ operationUnsupported『position-anchored content that cannot follow a sort』；header-only/单行范围（首行 >= 区域底）字节幂等 no-op；cellSortable 守卫（属性 ⊆ {r,s,t}、子元素 ⊆ {f,v,is}、f 无属性）拒绝不可安全搬运的单元格而非静默损坏。校验：键白名单、sortColumn 为范围内 1 基有界整数（1..区域宽）、可选布尔、批量累计 20000 格。服务工具注记更新为『排序已挂载（总是移动整个连续区域保持行关系）、值筛选未挂载』。
+- 真实引擎缺陷 2 项（排序首跑捕获）：①空位直通 `position.raw` 会把已搬走的单元格在原位再输出（行内容重复）——移除直通、空位重建空壳；②输出循环仅行走既有行元素，缺失行接收旅行单元格时永不落盘（稀疏 fixture 期望 A2='9' 实得 ''）——pending 数组 + flushPending 在目标位置前插入全新行壳。另有首跑测试自身问题 4 处（占位用例改 filterRange、稀疏行位次、公式期望写反——引擎语义为原式随行+缓存重算故 B1={formula:'A2\*2',value:'6'} 正确、超范围上限断言、单行守卫夹具需两行）与一次 Edit 误吞 `const target` 行当即恢复，诚实记录。
+- 验证：office-xlsx-format 31（+5：表头固定行 XML 断言+降序+字节幂等、连续区域扩展拖 B 列孤立 G 锚定、混合类型与空白双向恒末+缺失行补壳、公式原样随行+重算+样式旅行、五类守卫）；office-xlsx-service 4（+1 transact 端到端——capabilities 携带 sortRange、表头不动、行换位、durable 修订重开版本 2、onCommit 一次）；全 tests/office/ 目录 18 文件 262（256+6）；集成四套 34；OfficeWpsExperience 9（+1 降序按钮→transact 命令逐字段断言）；十一文件电池 190；tsc -b packages/office、eslint、prettier（重排三文件后复跑 39+9 绿）全部干净。
+- 边界：X-10 整项未验收——值筛选（filterRange、隐藏行与写入范围分开、筛选后引用显示实际范围、清除恢复全部行）未做；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入排序结果人工核对未做。106 核心项继续未整项验收。证据见 batch37/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

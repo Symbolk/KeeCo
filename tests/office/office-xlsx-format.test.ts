@@ -750,11 +750,11 @@ describe('XLSX read computation', () => {
     expect(() =>
       engine.apply(original, [
         {
-          type: 'sortRange',
+          type: 'filterRange',
           sheetId: 's5',
           range: 'A1:B2',
           column: 'A',
-          direction: 'ascending'
+          criteria: 'value'
         }
       ])
     ).toThrow(/not implemented/);
@@ -1189,5 +1189,208 @@ describe('XLSX cell and range styling', () => {
       style: { bold: true }
     }));
     expect(() => engine.apply(fixture(), wide)).toThrow(/exceeds the cell limit/);
+  });
+});
+
+describe('XLSX range sorting', () => {
+  const cellAt = (
+    result: { metadata: { sheets: Array<{ cells: Array<{ cell: string; value?: string }> }> } },
+    reference: string
+  ): { cell: string; value?: string; formula?: string } => {
+    const cell = result.metadata.sheets[0]!.cells.find((item) => item.cell === reference);
+    return cell ?? { cell: reference, value: '' };
+  };
+  const partOf = (document: Uint8Array, name: string): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part(name));
+  const roster = (): Uint8Array =>
+    fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>名字</t></is></c><c r="B1" t="inlineStr"><is><t>数量</t></is></c></row>' +
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>乙</t></is></c><c r="B2"><v>3</v></c></row>' +
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>甲</t></is></c><c r="B3"><v>1</v></c></row>' +
+        '<row r="4"><c r="A4" t="inlineStr"><is><t>丙</t></is></c><c r="B4"><v>2</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+
+  test('sorts rows by the key column with a fixed header and is idempotent', () => {
+    const engine = new XlsxFormatEngine();
+    const sorted = engine.apply(roster(), [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:B4', sortColumn: 2, header: true }
+    ]);
+    expect(cellAt(sorted, 'A1')).toMatchObject({ value: '名字' });
+    expect(cellAt(sorted, 'B2')).toMatchObject({ value: '1' });
+    expect(cellAt(sorted, 'A2')).toMatchObject({ value: '甲' });
+    expect(cellAt(sorted, 'B3')).toMatchObject({ value: '2' });
+    expect(cellAt(sorted, 'A3')).toMatchObject({ value: '丙' });
+    expect(cellAt(sorted, 'B4')).toMatchObject({ value: '3' });
+    expect(cellAt(sorted, 'A4')).toMatchObject({ value: '乙' });
+    // Whole rows travel together: the name lands on the same row as its count.
+    const sheetXml = partOf(sorted.document, 'xl/worksheets/sheet9.xml');
+    expect(sheetXml).toContain(
+      '<row r="2"><c r="A2" t="inlineStr"><is><t>甲</t></is></c><c r="B2"><v>1</v></c></row>'
+    );
+    // Re-sorting a sorted range is a no-op, byte for byte.
+    const again = engine.apply(sorted.document, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:B4', sortColumn: 2, header: true }
+    ]);
+    expect(Buffer.from(again.document).equals(Buffer.from(sorted.document))).toBe(true);
+
+    const descending = engine.apply(roster(), [
+      {
+        type: 'sortRange',
+        sheetId: 's5',
+        range: 'A1:B4',
+        sortColumn: 2,
+        header: true,
+        descending: true
+      }
+    ]);
+    expect(cellAt(descending, 'B2')).toMatchObject({ value: '3' });
+    expect(cellAt(descending, 'A2')).toMatchObject({ value: '乙' });
+    expect(cellAt(descending, 'B4')).toMatchObject({ value: '1' });
+    expect(cellAt(descending, 'A4')).toMatchObject({ value: '甲' });
+  });
+
+  test('expands to the contiguous region and leaves distant columns anchored', () => {
+    const engine = new XlsxFormatEngine();
+    const sparse = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1"><v>3</v></c><c r="B1" t="inlineStr"><is><t>乙</t></is></c><c r="G1" t="inlineStr"><is><t>g3</t></is></c></row>' +
+        '<row r="2"><c r="A2"><v>1</v></c><c r="B2" t="inlineStr"><is><t>甲</t></is></c><c r="G2" t="inlineStr"><is><t>g1</t></is></c></row>' +
+        '<row r="3"><c r="A3"><v>2</v></c><c r="B3" t="inlineStr"><is><t>丙</t></is></c><c r="G3" t="inlineStr"><is><t>g2</t></is></c></row>' +
+        '</sheetData></worksheet>'
+    );
+    // The caller only named the key column; the contiguous B column follows
+    // the sort so row relationships stay whole, while the isolated G column
+    // keeps its original rows.
+    const sorted = engine.apply(sparse, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:A3', sortColumn: 1 }
+    ]);
+    expect(cellAt(sorted, 'A1')).toMatchObject({ value: '1' });
+    expect(cellAt(sorted, 'B1')).toMatchObject({ value: '甲' });
+    expect(cellAt(sorted, 'A3')).toMatchObject({ value: '3' });
+    expect(cellAt(sorted, 'B3')).toMatchObject({ value: '乙' });
+    expect(cellAt(sorted, 'G1')).toMatchObject({ value: 'g3' });
+    expect(cellAt(sorted, 'G2')).toMatchObject({ value: 'g1' });
+    expect(cellAt(sorted, 'G3')).toMatchObject({ value: 'g2' });
+    // Row shells (heights, styles) stay with their position; cells carry
+    // their own s attribute through the move.
+  });
+
+  test('orders mixed types with numbers first and blanks always last', () => {
+    const engine = new XlsxFormatEngine();
+    const mixed = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1"><v>2</v></c></row>' +
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>文本</t></is></c></row>' +
+        '<row r="3"><c r="A3"><v>1</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+    const asc = engine.apply(mixed, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:A4', sortColumn: 1 }
+    ]);
+    expect(cellAt(asc, 'A1')).toMatchObject({ value: '1' });
+    expect(cellAt(asc, 'A2')).toMatchObject({ value: '2' });
+    expect(cellAt(asc, 'A3')).toMatchObject({ value: '文本' });
+    expect(cellAt(asc, 'A4')).toMatchObject({ value: '' });
+    const desc = engine.apply(mixed, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:A4', sortColumn: 1, descending: true }
+    ]);
+    expect(cellAt(desc, 'A1')).toMatchObject({ value: '文本' });
+    expect(cellAt(desc, 'A2')).toMatchObject({ value: '2' });
+    expect(cellAt(desc, 'A3')).toMatchObject({ value: '1' });
+    expect(cellAt(desc, 'A4')).toMatchObject({ value: '' });
+    // A virtual row (never present in the XML) receiving travelling cells
+    // gets a fresh row shell; a row whose cells all moved away is emptied.
+    const gapped = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1"><v>9</v></c></row>' +
+        '<row r="3"><c r="A3"><v>1</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+    const filled = engine.apply(gapped, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:A3', sortColumn: 1 }
+    ]);
+    expect(cellAt(filled, 'A1')).toMatchObject({ value: '1' });
+    expect(cellAt(filled, 'A2')).toMatchObject({ value: '9' });
+    expect(cellAt(filled, 'A3')).toMatchObject({ value: '' });
+    expect(partOf(filled.document, 'xl/worksheets/sheet9.xml')).toContain('<row r="2">');
+  });
+
+  test('moves formulas and cell styles with their rows and refreshes caches', () => {
+    const engine = new XlsxFormatEngine();
+    const styled = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1"><v>3</v></c><c r="B1" s="1"><f>A1*2</f><v>6</v></c></row>' +
+        '<row r="2"><c r="A2"><v>1</v></c><c r="B2"><f>A2*2</f><v>2</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+    const sorted = engine.apply(styled, [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:B2', sortColumn: 1 }
+    ]);
+    expect(cellAt(sorted, 'A1')).toMatchObject({ value: '1' });
+    // Formula text moves verbatim (a relative reference is reinterpreted
+    // from the new position, like a spreadsheet sort) and the cache is
+    // recalculated against that arrangement: B1 now reads A2*2 where
+    // A2 holds 3, so the refreshed cache is 6.
+    expect(cellAt(sorted, 'B1')).toMatchObject({ formula: 'A2*2', value: '6' });
+    expect(cellAt(sorted, 'B2')).toMatchObject({ formula: 'A1*2', value: '2' });
+    expect(partOf(sorted.document, 'xl/worksheets/sheet9.xml')).toContain('<c r="B2" s="1">');
+  });
+
+  test('rejects merges, anchored content, invalid targets and oversized ranges', () => {
+    const engine = new XlsxFormatEngine();
+    // The default fixture merges D1:E1; any region reaching column D refuses.
+    expect(() =>
+      engine.apply(fixture(), [{ type: 'sortRange', sheetId: 's5', range: 'D1:E2', sortColumn: 1 }])
+    ).toThrow(/overlaps an existing merged cell/);
+    // Position-anchored content (a data validation) cannot follow a sort.
+    const anchored = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>2</v></c></row><row r="2"><c r="A2"><v>1</v></c></row></sheetData><dataValidations><dataValidation/></dataValidations></worksheet>`
+    );
+    expect(() =>
+      engine.apply(anchored, [{ type: 'sortRange', sheetId: 's5', range: 'A1:A2', sortColumn: 1 }])
+    ).toThrow(/position-anchored content/);
+    // sortColumn must address a column inside the range.
+    expect(() =>
+      engine.apply(roster(), [{ type: 'sortRange', sheetId: 's5', range: 'A1:B4', sortColumn: 3 }])
+    ).toThrow(/sort target is invalid/);
+    expect(() =>
+      engine.apply(roster(), [
+        {
+          type: 'sortRange',
+          sheetId: 's5',
+          range: 'A1:B4',
+          sortColumn: 1,
+          descending: 'yes'
+        } as unknown as { type: 'sortRange'; sheetId: string; range: string; sortColumn: number }
+      ])
+    ).toThrow(/sort target is invalid/);
+    expect(() =>
+      engine.apply(roster(), [
+        { type: 'sortRange', sheetId: 's5', range: 'A1:B4', sortColumn: 1, reverse: true } as never
+      ])
+    ).toThrow(/sort target is invalid/);
+    // Cumulative batch cap: five full-height single-column sorts exceed
+    // 20 000 cells (a single range is itself capped at 5 000 by bounds).
+    const tall = Array.from({ length: 5 }, () => ({
+      type: 'sortRange' as const,
+      sheetId: 's5',
+      range: 'A1:A5000',
+      sortColumn: 1
+    }));
+    expect(() => engine.apply(fixture(), tall)).toThrow(/exceeds the cell limit/);
+    // Cell metadata outside the movable set is refused, not dropped.
+    const metadata = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" cm="1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData></worksheet>`
+    );
+    expect(() =>
+      engine.apply(metadata, [{ type: 'sortRange', sheetId: 's5', range: 'A1:A2', sortColumn: 1 }])
+    ).toThrow(/unsupported metadata/);
+    // A header-only range has nothing to reorder and stays byte-identical.
+    const unchanged = engine.apply(roster(), [
+      { type: 'sortRange', sheetId: 's5', range: 'A1:B1', sortColumn: 2, header: true }
+    ]);
+    expect(Buffer.from(unchanged.document).equals(Buffer.from(roster()))).toBe(true);
   });
 });

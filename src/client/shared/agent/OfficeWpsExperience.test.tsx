@@ -155,6 +155,29 @@ it('shows only supported range commands for a real selection without a function 
   expect(formula).toHaveBeenCalledWith('B5', '=SUM(B2:B4)');
 });
 
+it('dispatches a contiguous-region sort with the header fixed when the engine mounts sortRange', () => {
+  const value = session({});
+  value.capabilities = {
+    formatCapabilities: [{ format: 'xlsx', commands: ['sortRange'] }]
+  } as OfficeSession['capabilities'];
+  const sheet = { sheetId: 's1', name: '模板', rowCount: 2, cells: [] };
+  const props = { session: value, sheet, activeCell: 'B2', onRange: () => {}, onFormula: () => {} };
+  render(<OfficeSheetTools {...props} range="B2:B4" />);
+  fireEvent.click(screen.getByRole('button', { name: '按选区首列降序排序' }));
+  expect(value.run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'sortRange',
+        sheetId: 's1',
+        range: 'B2:B4',
+        sortColumn: 1,
+        header: true,
+        descending: true
+      }
+    ]
+  });
+});
+
 it('retains the PPT outline mode across document refreshes and supports arrow-key navigation', () => {
   const select = vi.fn();
   const slide = {

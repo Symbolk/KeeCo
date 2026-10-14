@@ -80,6 +80,14 @@ type CellEdit =
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
   | {
+      type: 'sortRange';
+      sheetId: string;
+      range: string;
+      sortColumn: number;
+      descending?: boolean;
+      header?: boolean;
+    }
+  | {
       type: 'setRangeValues';
       sheetId: string;
       range: string;
@@ -129,6 +137,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'unmergeCells',
         'setAutoFilter',
         'setRangeValues',
+        'sortRange',
         'setCellStyle',
         'setRangeStyle',
         'freezePanes',
@@ -223,6 +232,26 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         )
           throw new OfficeError('operationInvalid', 'Spreadsheet range values are invalid.');
       }
+      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
+      if (rangeCells > 20_000)
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet batch range exceeds the cell limit.'
+        );
+      return command as CellEdit;
+    }
+    if (command['type'] === 'sortRange') {
+      const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'range', 'sortColumn', 'descending', 'header'].includes(key)
+        ) ||
+        !bounds ||
+        boundedInteger(command['sortColumn'], 1, bounds.right - bounds.left + 1) === null ||
+        (command['descending'] !== undefined && typeof command['descending'] !== 'boolean') ||
+        (command['header'] !== undefined && typeof command['header'] !== 'boolean')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sort target is invalid.');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       if (rangeCells > 20_000)
         throw new OfficeError(
@@ -2164,6 +2193,218 @@ function patchRangeStyle(
   ]);
 }
 
+// Sort keys follow the spreadsheet convention: numbers, then text, then
+// booleans, then errors; blanks always land last regardless of direction.
+interface SortKey {
+  rank: number;
+  number: number;
+  text: string;
+}
+
+function sortKeyOf(cell: SheetCell | undefined): SortKey {
+  if (!cell || (cell.value === '' && cell.formula === '')) return { rank: 4, number: 0, text: '' };
+  if (cell.type === 'b') return { rank: 2, number: cell.rawValue === '1' ? 1 : 0, text: '' };
+  if (cell.type === 'e') return { rank: 3, number: 0, text: cell.value };
+  if (cell.type !== 's' && cell.type !== 'inlineStr') {
+    const numeric = Number(cell.value);
+    if (cell.value !== '' && Number.isFinite(numeric))
+      return { rank: 0, number: numeric, text: '' };
+  }
+  return { rank: 1, number: 0, text: cell.value };
+}
+
+function compareSortKeys(left: SortKey, right: SortKey, descending: boolean): number {
+  if (left.rank !== right.rank) {
+    if (left.rank === 4) return 1;
+    if (right.rank === 4) return -1;
+    return descending ? right.rank - left.rank : left.rank - right.rank;
+  }
+  let delta: number;
+  if (left.rank === 0 || left.rank === 2) delta = left.number - right.number;
+  else delta = left.text < right.text ? -1 : left.text > right.text ? 1 : 0;
+  return descending ? -delta : delta;
+}
+
+// Sorting moves whole rows of the contiguous region so row relationships
+// stay intact: every region cell (value, formula text and cell style alike)
+// keeps its bytes and only the row part of its reference is rewritten.
+// Formula text is deliberately left verbatim — like a spreadsheet sort, a
+// relative reference is reinterpreted from the row's new position, and the
+// recalculation pass after apply refreshes caches against that arrangement.
+function patchSortRange(
+  source: Uint8Array,
+  bounds: RangeBounds,
+  regionLeft: number,
+  regionRight: number,
+  sortColumn: number,
+  descending: boolean,
+  firstRow: number,
+  keyByRow: Map<number, SheetCell>
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const decoder = new TextDecoder();
+  const cellSortable = (cell: XmlElement): boolean =>
+    !cell.attrs.some((item) => !['r', 's', 't'].includes(item.localName)) &&
+    !cell.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || !['f', 'v', 'is'].includes(node.localName)
+        : node.kind === 'other' || (node.kind === 'text' && node.text.trim() !== '')
+    ) &&
+    !child(cell, 'f')?.attrs.length;
+  interface SortableCell {
+    column: number;
+    element: XmlElement;
+  }
+  interface SortableRow {
+    number: number;
+    open: string;
+    openExpanded: string;
+    outside: Array<{ column: number; raw: string }>;
+    region: SortableCell[];
+  }
+  const rows = new Map<number, SortableRow>();
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (number < bounds.top || number > bounds.bottom) continue;
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    const outside: Array<{ column: number; raw: string }> = [];
+    const region: SortableCell[] = [];
+    let previousColumn = 0;
+    for (const cell of directChildren(row, SHEET, 'c')) {
+      const reference = attr(cell, 'r');
+      const position = reference
+        ? cellPosition(reference)
+        : { row: number, column: previousColumn + 1 };
+      if (!position || position.row !== number || position.column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = position.column;
+      if (!cellSortable(cell))
+        throw new OfficeError('operationUnsupported', 'Sort cell has unsupported metadata.');
+      if (position.column < regionLeft || position.column > regionRight)
+        outside.push({
+          column: position.column,
+          raw: decoder.decode(source.subarray(cell.start, cell.end))
+        });
+      else region.push({ column: position.column, element: cell });
+    }
+    rows.set(number, {
+      number,
+      open: openMarkup(row, { r: String(number) }),
+      openExpanded: openMarkup(row, { r: String(number) }).replace(/\/>$/, '>'),
+      outside,
+      region
+    });
+  }
+  const order = Array.from(
+    { length: bounds.bottom - firstRow + 1 },
+    (_, index) => firstRow + index
+  );
+  const ranking = order
+    .map((number, index) => ({ number, index, key: sortKeyOf(keyByRow.get(number)) }))
+    .sort((left, right) => {
+      const delta = compareSortKeys(left.key, right.key, descending);
+      return delta !== 0 ? delta : left.index - right.index;
+    });
+  const rewriteCell = (cell: SortableCell, rowNumber: number): string => {
+    const target = cellName(rowNumber, cell.column);
+    if (attr(cell.element, 'r') !== undefined)
+      return decoder
+        .decode(source.subarray(cell.element.start, cell.element.end))
+        .replace(/ r="[^"]*"/, ` r="${target}"`);
+    const raw = decoder.decode(source.subarray(cell.element.start, cell.element.end));
+    const tagEnd = raw.indexOf('>');
+    const tag = raw.slice(0, tagEnd + 1);
+    const body = raw.slice(tagEnd + 1);
+    return tag.endsWith('/>')
+      ? `${tag.slice(0, -2)} r="${target}"/>${body}`
+      : `${tag.slice(0, -1)} r="${target}">${body}`;
+  };
+  const rowName = data.prefix ? `${data.prefix}:row` : 'row';
+  const output: string[] = [];
+  // Positions inside the span that have no row element yet still receive
+  // travelling cells; they need a fresh shell emitted in document order.
+  const pending: Array<{ number: number; markup: string }> = [];
+  for (let number = firstRow; number <= bounds.bottom; number += 1) {
+    if (rows.has(number)) continue;
+    const incoming = rows.get(ranking[number - firstRow]!.number);
+    const regionMarkup = (incoming?.region ?? []).map((cell) => rewriteCell(cell, number));
+    if (regionMarkup.length === 0) continue;
+    pending.push({
+      number,
+      markup: `<${rowName} r="${number}">${regionMarkup.join('')}</${rowName}>`
+    });
+  }
+  let pendingIndex = 0;
+  const flushPending = (before: number): void => {
+    while (pendingIndex < pending.length && pending[pendingIndex]!.number < before) {
+      output.push(pending[pendingIndex]!.markup);
+      pendingIndex += 1;
+    }
+  };
+  let previousOutputRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousOutputRow + 1 : Number(attr(row, 'r'));
+    previousOutputRow = number;
+    flushPending(number);
+    if (number < firstRow || number > bounds.bottom) {
+      output.push(decoder.decode(source.subarray(row.start, row.end)));
+      continue;
+    }
+    const incoming = rows.get(ranking[number - firstRow]!.number);
+    const position = rows.get(number);
+    const regionMarkup = (incoming?.region ?? []).map((cell) => rewriteCell(cell, number));
+    const before = (position?.outside ?? [])
+      .filter((cell) => cell.column < regionLeft)
+      .map((cell) => cell.raw);
+    const after = (position?.outside ?? [])
+      .filter((cell) => cell.column > regionRight)
+      .map((cell) => cell.raw);
+    // A row shell keeps the attributes (height, style) of the position it
+    // occupies; only the region cells travelling through the sort move.
+    if (before.length === 0 && regionMarkup.length === 0 && after.length === 0) {
+      if (position)
+        output.push(position.open.endsWith('/>') ? position.open : `${position.open}</${rowName}>`);
+      continue;
+    }
+    const open = position ? position.openExpanded : `<${rowName} r="${number}">`;
+    output.push(`${open}${before.join('')}${regionMarkup.join('')}${after.join('')}</${rowName}>`);
+  }
+  flushPending(Number.MAX_SAFE_INTEGER);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (data.end === data.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.end,
+        bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(source, [
+    { start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) }
+  ]);
+}
+
 const WORKBOOK_CHILD_ORDER = [
   'fileVersion',
   'fileSharing',
@@ -2969,6 +3210,7 @@ export class XlsxFormatEngine {
         'setTableCell',
         'setCellFormula',
         'setRangeValues',
+        'sortRange',
         'setCellStyle',
         'setRangeStyle',
         'setColumnWidth',
@@ -3422,6 +3664,73 @@ export class XlsxFormatEngine {
         const sheet = patchRangeStyle(archive.part(entry.part), bounds, styleOf);
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/styles.xml': table.source });
         continue;
+      } else if (command.type === 'sortRange') {
+        const bounds = rangeBounds(command.range)!;
+        const sortColumn = bounds.left + command.sortColumn - 1;
+        const firstRow = command.header === true ? bounds.top + 1 : bounds.top;
+        // The sort column selects the key; the contiguous region around the
+        // range decides what travels, so rows never shed related columns.
+        const occupied = new Set<number>();
+        const keyByRow = new Map<number, SheetCell>();
+        for (const cell of parsed.cells) {
+          if (cell.row < bounds.top || cell.row > bounds.bottom) continue;
+          occupied.add(cell.column);
+          if (cell.column === sortColumn) keyByRow.set(cell.row, cell);
+        }
+        let regionLeft = bounds.left;
+        let regionRight = bounds.right;
+        while (occupied.has(regionLeft - 1)) regionLeft -= 1;
+        while (occupied.has(regionRight + 1)) regionRight += 1;
+        if (
+          (regionRight - regionLeft + 1) * (bounds.bottom - bounds.top + 1) > 20_000 ||
+          !expansionSafe(parsed, {
+            rowStart: bounds.top,
+            columnStart: regionLeft,
+            rowCount: bounds.bottom - bounds.top + 1,
+            columnCount: regionRight - regionLeft + 1
+          })
+        )
+          throw new OfficeError(
+            'unsupportedFeature',
+            'Sparse worksheet exceeds the safe edit range.'
+          );
+        for (const merge of parsed.mergedCells) {
+          const current = rangeBounds(merge);
+          if (!current)
+            throw new OfficeError(
+              'operationUnsupported',
+              'Existing merge range exceeds the safe edit limit.'
+            );
+          if (
+            bounds.top <= current.bottom &&
+            bounds.bottom >= current.top &&
+            regionLeft <= current.right &&
+            regionRight >= current.left
+          )
+            throw new OfficeError(
+              'operationInvalid',
+              'Sort range overlaps an existing merged cell.'
+            );
+        }
+        // Position-anchored features (hyperlinks, validations…) cannot move
+        // with their cells; sorting would strand them on the wrong data.
+        if (parsed.sortConstraint)
+          throw new OfficeError(
+            'operationUnsupported',
+            'Worksheet has position-anchored content that cannot follow a sort.'
+          );
+        if (firstRow >= bounds.bottom) continue;
+        recalculate = true;
+        replacement = patchSortRange(
+          archive.part(entry.part),
+          bounds,
+          regionLeft,
+          regionRight,
+          sortColumn,
+          command.descending === true,
+          firstRow,
+          keyByRow
+        );
       } else if (command.type === 'setRangeValues') {
         recalculate = true;
         replacement = patchRangeValues(archive.part(entry.part), command, parsed);

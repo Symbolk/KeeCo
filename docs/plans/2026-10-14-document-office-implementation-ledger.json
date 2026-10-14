@@ -1045,18 +1045,20 @@
       "id": "X-10",
       "stage": "R1",
       "name": "排序与筛选",
-      "status": "未验收",
+      "status": "未验收（第一片已交付）",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeSheetTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "未挂载排序；autoFilter设置不等于真实值筛选",
+      "gap": "排序已挂载（批37 sortRange 引擎/服务/按钮点亮）；余值筛选：filterRange 值筛选、隐藏行与写入范围分开、筛选后引用显示实际范围、清除恢复",
       "plannedChange": "支持文本/数值基础排序及值筛选；默认按完整关联区域排序；隐藏行与写入范围分开",
       "validation": "AT-05；FLOW-AT-11/12；排序不打散行关系；筛选后引用显示实际范围；清除恢复全部行",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
-      "evidence": []
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批37（2026-10-15）：sortRange 第一片——关联区域默认排序（连续占用列扩展、区域外锚定）、数值<文本<布尔<错误且空白恒末、稳定幂等、公式原样随行+重算、行壳留位/缺失行补壳、header 固定；守卫合并/位置锚定（sortConstraint 启用）/20000 格/cellSortable；服务 transact 端到端、OfficeWpsExperience 按钮命令逐字段断言。真实引擎缺陷 2 项已修（空位 raw 直通重复输出、缺失行不落盘）。未做：值筛选与 AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch37/evidence.json"
+      ]
     },
     {
       "id": "X-11",

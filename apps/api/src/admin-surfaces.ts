@@ -197,7 +197,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     const actor = await requireOrgActor(request, 'workspace.access', reply);
     if (!actor) return reply;
     const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM teams WHERE tenant_id = $1 ORDER BY created_at DESC`,
+      `SELECT * FROM teams WHERE tenant_id = $1 AND NOT deleted ORDER BY created_at DESC`,
       [actor.tenantId]
     );
     return reply.send({

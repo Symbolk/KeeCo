@@ -910,6 +910,146 @@ describe('Word operations over the Document authority', () => {
     expect(pkg.has('word/media/image1.png')).toBe(true);
   });
 
+  // W-08 收尾证据片: per-page text distribution of the reopened PDF copy.
+  // The copy must carry every page's own slice — the forced break, the
+  // batch-33 line-by-line table split and the live PAGE field digits — not
+  // merely "the text appears somewhere in the file".
+  test('reopened PDF copy keeps per-page text distribution across breaks, split tables and page numbers', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '逐页分布', theme: 'blank' }),
+      'ppd-create'
+    )) as { documentId: string };
+    // A4 with 288pt top/bottom margins leaves 265.9pt of content: the Title
+    // (44.4pt) plus one paragraph close page 1; twelve one-line rows plus a
+    // paragraph (21.65 + 211.8 = 233.45pt) leave 32.45pt on page 2 — exactly
+    // two of the tall row's seven 38-char lines — so the row splits 拆头 /
+    // 拆尾 across the boundary and the closing row lands on page 3.
+    const fillers = [
+      '子行',
+      '丑行',
+      '寅行',
+      '卯行',
+      '辰行',
+      '巳行',
+      '午行',
+      '未行',
+      '申行',
+      '酉行',
+      '戌行',
+      '亥行'
+    ];
+    const tallCell = `拆头甲乙丙丁${'容'.repeat(250)}拆尾戌亥子丑`;
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        plan: {
+          kind: 'docx',
+          title: '逐页分布',
+          replaceExisting: true,
+          blocks: [
+            { type: 'paragraph', text: '逐页分布', style: 'Title' },
+            { type: 'paragraph', text: '第一页正文甲。' },
+            { type: 'paragraph', text: '第二页表格前段。' },
+            { type: 'table', rows: [...fillers.map((label) => [label]), [tallCell], ['收尾行']] }
+          ]
+        }
+      }),
+      'ppd-compose'
+    )) as { metadata: { blocks: Array<{ blockId: string; text: string }> } };
+    const secondPage = composed.metadata.blocks.find((block) => block.text === '第二页表格前段。')!;
+    expect(secondPage.blockId).toMatch(/^p[1-9]\d{0,9}$/);
+    await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        commands: [
+          {
+            type: 'setPageLayout',
+            pageLayout: { pageSize: 'A4', marginTopPt: 288, marginBottomPt: 288 }
+          },
+          { type: 'setParagraphStyle', blockId: secondPage.blockId, pageBreakBefore: true },
+          {
+            type: 'setPageDecorations',
+            header: { text: '逐页页眉', align: 'center' },
+            footer: { text: '', align: 'left', pageNumbers: true }
+          }
+        ]
+      }),
+      'ppd-layout'
+    );
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'ppd-pdf'
+    )) as { attachmentId: string; pdf: { pageCount: number } };
+    expect(exported.pdf.pageCount).toBe(3);
+    // 复制后再重开: the published PDF is duplicated and the copy reopened.
+    await attachments.publish(
+      actor,
+      'ppd-copy',
+      '逐页分布-副本.pdf',
+      attachments.published.get(exported.attachmentId)!
+    );
+    const opened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'ppd-copy' }),
+      'ppd-open'
+    )) as { documentId: string; metadata: Record<string, unknown> };
+    expect((opened.metadata as { kind: string; pageCount: number }).kind).toBe('pdf');
+    expect((opened.metadata as { pageCount: number }).pageCount).toBe(3);
+    const pageOf = async (page: number): Promise<string> => {
+      const inspected = (await service.invoke(
+        actor,
+        'inspect',
+        JSON.stringify({ documentId: opened.documentId, target: { page } }),
+        `ppd-page-${page}`
+      )) as { metadata: { pages: Array<{ page: number; text: string }> } };
+      const selected = inspected.metadata.pages.find((item) => item.page === page)!;
+      // Skia ToUnicode may fold same-form CJK to Kangxi radicals (batch 26).
+      return selected.text.normalize('NFKC');
+    };
+    const first = await pageOf(1);
+    const second = await pageOf(2);
+    const third = await pageOf(3);
+    // Page 1: its own paragraph plus the repeated header and the live digit 1.
+    expect(first).toContain('逐页页眉'.normalize('NFKC'));
+    expect(first).toContain('第一页正文甲'.normalize('NFKC'));
+    expect(first).toContain('1');
+    expect(first).not.toContain('第二页表格前段'.normalize('NFKC'));
+    expect(first).not.toContain('亥行'.normalize('NFKC'));
+    expect(first).not.toContain('拆头'.normalize('NFKC'));
+    expect(first).not.toContain('2');
+    expect(first).not.toContain('3');
+    // Page 2: the break target, all twelve fillers and the tall row's head
+    // lines — never its tail or the closing row.
+    expect(second).toContain('第二页表格前段'.normalize('NFKC'));
+    expect(second).toContain('亥行'.normalize('NFKC'));
+    expect(second).toContain('拆头甲乙丙丁'.normalize('NFKC'));
+    expect(second).toContain('2');
+    expect(second).not.toContain('第一页正文甲'.normalize('NFKC'));
+    expect(second).not.toContain('拆尾'.normalize('NFKC'));
+    expect(second).not.toContain('收尾行'.normalize('NFKC'));
+    expect(second).not.toContain('1');
+    expect(second).not.toContain('3');
+    // Page 3: the continued tail plus the closing row — never the head lines.
+    expect(third).toContain('拆尾戌亥子丑'.normalize('NFKC'));
+    expect(third).toContain('收尾行'.normalize('NFKC'));
+    expect(third).toContain('3');
+    expect(third).not.toContain('拆头'.normalize('NFKC'));
+    expect(third).not.toContain('亥行'.normalize('NFKC'));
+    expect(third).not.toContain('第二页表格前段'.normalize('NFKC'));
+    expect(third).not.toContain('1');
+    expect(third).not.toContain('2');
+  });
+
   test('imports a Word attachment and enforces paragraph-scoped proposals', async () => {
     const { service, attachments } = makeService();
     const original = new DocxFormatEngine().create('Imported Word', 'blank').document;

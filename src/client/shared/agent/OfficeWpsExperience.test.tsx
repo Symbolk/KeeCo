@@ -112,6 +112,30 @@ it('does not offer replace-all when a matched Word paragraph is unsafe', () => {
   expect(value.run).not.toHaveBeenCalled();
 });
 
+it('keeps find and outline but removes every document-writing entry in reading mode', () => {
+  const value = session({
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '旧词正文', editable: true }]
+  });
+  render(<OfficeWordTools session={value} showLayout readOnly onFocusBlock={() => {}} />);
+  // Layout selectors stay hidden even with showLayout while reading.
+  expect(screen.queryByRole('combobox', { name: '纸张大小' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '页面方向' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '页边距' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  const panel = screen.getByRole('search', { name: '查找文档文字' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '旧词' }
+  });
+  // Find and locate survive; replace disappears entirely.
+  expect(within(panel).queryByRole('textbox', { name: '替换内容' })).toBeNull();
+  expect(within(panel).queryByRole('button', { name: /全部替换/ })).toBeNull();
+  expect(within(panel).getByRole('button', { name: '定位结果 · 1' })).toBeTruthy();
+  expect(value.run).not.toHaveBeenCalled();
+  // The outline still navigates to matched paragraphs.
+  fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+  expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+});
+
 it('shows only supported range commands for a real selection without a function ribbon', () => {
   const value = session({});
   value.capabilities = {

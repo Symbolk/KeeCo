@@ -47,6 +47,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** W-01: Word opens in reading mode; tests that edit text enter edit mode first. */
+async function enterWordEditing() {
+  fireEvent.click(await screen.findByRole('button', { name: '进入编辑' }));
+}
+
 it('uses installed East Asian font fallbacks while retaining a Latin font for DOCX text', () => {
   expect(wordFontFamily({ fontEa: '宋体' })).toContain('"Songti SC"');
   expect(wordFontFamily({ fontEa: '宋体' })).toMatch(/^"Calibri", "Arial"/);
@@ -57,6 +62,7 @@ it('keeps document controls in the title row as labeled icons', async () => {
   const rendered = render(
     <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
   );
+  await enterWordEditing();
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
   const header = rendered.container.querySelector<HTMLElement>('.office-preview-head')!;
   const toolbar = header.querySelector<HTMLElement>('.office-suite-toolbar')!;
@@ -85,6 +91,7 @@ it('lets a tab-hosted editor disable automatic saves while retaining a manual dr
         onClose={() => {}}
       />
     );
+    await enterWordEditing();
     const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
     const toggle = within(actions).getByRole('checkbox', { name: '自动保存' });
     fireEvent.click(toggle);
@@ -119,6 +126,7 @@ it('moves the caret between adjacent DOCX paragraphs without a block-box interru
     }
   };
   render(<OfficeDocumentEditor documentId="word" name="连续编辑.docx" onClose={() => {}} />);
+  await enterWordEditing();
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   const second = screen.getByRole('textbox', { name: '编辑第 2 段' });
   fireEvent.focus(first);
@@ -164,6 +172,7 @@ it('splits a DOCX paragraph on Enter and focuses the inserted paragraph', async 
     return view;
   });
   render(<OfficeDocumentEditor documentId="word" name="连续编辑.docx" onClose={() => {}} />);
+  await enterWordEditing();
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   fireEvent.focus(first);
   const range = document.createRange();
@@ -394,6 +403,7 @@ it('references a Shift range of Word paragraphs and supports Ctrl removal withou
       onRequestAgentEdits={onRequestAgentEdits}
     />
   );
+  await enterWordEditing();
   const first = await screen.findByRole('button', { name: '选中第 1 段以引用' });
   fireEvent.click(first);
   fireEvent.click(screen.getByRole('button', { name: '选中第 3 段以引用' }), {
@@ -447,6 +457,7 @@ it('fits Word to its available width and keeps manual zoom and drafts stable acr
     const rendered = render(
       <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
     );
+    await enterWordEditing();
     const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
     expect(screen.queryByRole('navigation', { name: '文档大纲' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '大纲' }));
@@ -502,6 +513,7 @@ it('starts another Word document in fit mode while preserving manual zoom throug
   const rendered = render(
     <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
   );
+  await enterWordEditing();
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
   await selectOption(screen.getByRole('combobox', { name: '文档缩放' }), '125%');
   view = { ...view, version: 2, digest: 'word-2' };
@@ -525,6 +537,7 @@ it('starts another Word document in fit mode while preserving manual zoom throug
   rendered.rerender(
     <OfficeDocumentEditor documentId="another-word" name="另一份.docx" onClose={() => {}} />
   );
+  await enterWordEditing();
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
   expect(selectedOption(screen.getByRole('combobox', { name: '文档缩放' }))).toBe('适应宽度');
 });
@@ -549,6 +562,7 @@ it('compares saved versions without replacing the editable document and returns 
       : view
   );
   render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  await enterWordEditing();
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
   const versions = screen.getByRole('button', { name: '查看文档版本' });
@@ -750,6 +764,7 @@ it('loads a distant cell with the same baseline and preserves drafts across wind
 
 it('merges paragraph format edits and keeps the same paragraph selected after saving', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await selectOption(screen.getByRole('combobox', { name: '段落样式' }), '标题 1');
   fireEvent.click(screen.getByRole('button', { name: '段落加粗' }));
@@ -780,6 +795,7 @@ it('merges paragraph format edits and keeps the same paragraph selected after sa
 
 it('inserts a native table through the same transaction API', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByText('表格', { exact: true }));
   fireEvent.change(screen.getByRole('spinbutton', { name: '插入表格行数' }), {
@@ -816,6 +832,7 @@ it('tracks native text selection and toggles only the selected rich Word run', a
     }
   ];
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
   const paragraph = await screen.findByRole('textbox', { name: '编辑第 1 段' });
   fireEvent.focus(paragraph);
   const text = paragraph.querySelectorAll('span')[1]!.firstChild!;
@@ -1031,6 +1048,7 @@ it('opens a converted .doc as Word and explains the layout may simplify', async 
   };
   render(<OfficeDocumentEditor documentId="word" name="论文.doc" onClose={() => {}} />);
   expect(await screen.findByText('已从旧版 .doc 升级为可编辑 DOCX，版式可能简化。')).toBeTruthy();
+  await enterWordEditing();
   expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBeTruthy();
 });
 
@@ -1071,6 +1089,7 @@ it('lets a Word paragraph keep collaboration notes and only send them when asked
   const blockId = 'word-block-97f4c1';
   view.result!.inspect!.blocks![0]!.blockId = blockId;
   render(<AnnotationHarness name="原件.docx" onRequest={onRequest} />);
+  await enterWordEditing();
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
   expect(screen.queryByRole('textbox', { name: new RegExp(blockId) })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
@@ -1129,6 +1148,7 @@ it('lets an Excel cell keep collaboration notes and highlight an AI proposal', a
 
 it('stages Word run fonts and paragraph spacing through the existing commands', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await selectOption(screen.getByRole('combobox', { name: '中文字体' }), '宋体');
   await selectOption(screen.getByRole('combobox', { name: '段落行距' }), '行距 150 %');
@@ -1183,4 +1203,99 @@ it('restores Word content without automatically committing the recovered draft',
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it('opens Word in reading mode with no writable entry until editing is requested', async () => {
+  render(
+    <OfficeDocumentEditor
+      documentId="word"
+      name="发布说明.docx"
+      onClose={() => {}}
+      onRequestAgentEdits={vi.fn()}
+      onAddModificationAnnotation={(selection, text) => ({
+        id: 'note-1',
+        text,
+        status: 'open',
+        createdAt: 't',
+        updatedAt: 't',
+        selection
+      })}
+    />
+  );
+  // Static reading surface: committed text, no textbox, no format toolbar.
+  const paragraph = await screen.findByText('正文');
+  expect(paragraph.getAttribute('data-reading')).toBe('true');
+  expect(paragraph.tagName).toBe('P');
+  expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '段落样式' })).toBeNull();
+  // Explicit non-manual-write affordances remain available while reading.
+  expect(screen.getByRole('button', { name: '选中第 1 段以引用' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' })).toBeTruthy();
+  // Find stays; replace does not exist in reading mode.
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  expect(screen.getByRole('search', { name: '查找文档文字' })).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: '替换内容' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /全部替换/ })).toBeNull();
+  // Entering edit mode reveals the real textbox and flips the toggle.
+  const enter = screen.getByRole('button', { name: '进入编辑' });
+  expect(enter.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(enter);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(editor.textContent).toBe('正文');
+  expect(screen.getByRole('button', { name: '切换为阅读' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  expect(
+    within(screen.getByRole('search', { name: '查找替换文档文字' })).getByRole('textbox', {
+      name: '替换内容'
+    })
+  ).toBeTruthy();
+});
+
+it('switches back to reading while keeping a staged draft visible and savable', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  editor.textContent = '未保存草稿';
+  fireEvent.input(editor);
+  fireEvent.click(screen.getByRole('button', { name: '切换为阅读' }));
+  // The draft is preserved and rendered statically; no writable entry returns.
+  expect(screen.getByText('未保存草稿').getAttribute('data-reading')).toBe('true');
+  expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
+  // The save affordance stays available for the staged draft.
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTextBody', blockId: 'p1', text: '未保存草稿' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('resets to reading mode when another Word document opens', async () => {
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="a.docx" onClose={() => {}} />
+  );
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  view = {
+    ...view,
+    documentId: 'other',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '另一份正文', editable: true }]
+      }
+    }
+  };
+  rendered.rerender(<OfficeDocumentEditor documentId="other" name="b.docx" onClose={() => {}} />);
+  const paragraph = await screen.findByText('另一份正文');
+  expect(paragraph.getAttribute('data-reading')).toBe('true');
+  expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
+  expect(screen.getByRole('button', { name: '进入编辑' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
 });

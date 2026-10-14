@@ -19,12 +19,15 @@ export function OfficeWordTools({
   onFocusBlock,
   activeBlock,
   showLayout,
+  readOnly = false,
   children
 }: {
   session: OfficeSession;
   onFocusBlock: (id: string) => void;
   activeBlock?: string;
   showLayout?: boolean;
+  /** Reading mode keeps find/outline but offers no document-writing entry. */
+  readOnly?: boolean;
   children?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
@@ -91,7 +94,7 @@ export function OfficeWordTools({
           <Search size={14} />
           查找替换
         </TextButton>
-        <span className="office-word-layout-options" hidden={!showLayout}>
+        <span className="office-word-layout-options" hidden={!showLayout || readOnly}>
           <AntSelect
             aria-label="纸张大小"
             disabled={locked}
@@ -188,7 +191,11 @@ export function OfficeWordTools({
           </nav>
         ) : null}
         {panel === 'find' ? (
-          <div className="office-word-find" role="search" aria-label="查找替换文档文字">
+          <div
+            className="office-word-find"
+            role="search"
+            aria-label={readOnly ? '查找文档文字' : '查找替换文档文字'}
+          >
             <TextInput
               aria-label="查找内容"
               placeholder="查找文档文字"
@@ -198,12 +205,14 @@ export function OfficeWordTools({
                 setNotice('');
               }}
             />
-            <TextInput
-              aria-label="替换内容"
-              placeholder="替换为"
-              value={replacement}
-              onChange={(event) => setReplacement(event.target.value)}
-            />
+            {readOnly ? null : (
+              <TextInput
+                aria-label="替换内容"
+                placeholder="替换为"
+                value={replacement}
+                onChange={(event) => setReplacement(event.target.value)}
+              />
+            )}
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
@@ -213,18 +222,20 @@ export function OfficeWordTools({
             >
               定位结果 · {matches.length}
             </TextButton>
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              disabled={
-                locked || session.dirty || !matchCount || unsafeMatch || [...query].length > 256
-              }
-              onClick={() => void replaceAll()}
-              type="text"
-            >
-              <Replace size={14} />
-              全部替换 · {matchCount}
-            </TextButton>
+            {readOnly ? null : (
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={
+                  locked || session.dirty || !matchCount || unsafeMatch || [...query].length > 256
+                }
+                onClick={() => void replaceAll()}
+                type="text"
+              >
+                <Replace size={14} />
+                全部替换 · {matchCount}
+              </TextButton>
+            )}
             {session.dirty ? <span role="status">请先保存当前段落草稿</span> : null}
             {unsafeMatch ? <span role="status">包含不可安全替换或未完整读取的段落</span> : null}
             {notice ? <span role="status">{notice}</span> : null}

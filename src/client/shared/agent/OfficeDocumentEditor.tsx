@@ -15,6 +15,7 @@ import {
 import {
   Check,
   ChevronDown,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -25,6 +26,7 @@ import {
   ListTree,
   MessageSquarePlus,
   PanelLeft,
+  Pencil,
   Play,
   Presentation,
   RefreshCw,
@@ -444,6 +446,14 @@ export function OfficeDocumentEditor({
   const [zoom, setZoom] = useState(100);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
+  // Reading is the safe default for a freshly opened document; a staged draft
+  // forces edit mode so it stays visible and writable. Reset per document.
+  const [wordMode, setWordMode] = useState<'read' | 'edit'>('read');
+  const wordModeDocumentId = useRef('');
+  if (document?.documentId && document.documentId !== wordModeDocumentId.current) {
+    wordModeDocumentId.current = document.documentId;
+    setWordMode(session.dirty ? 'edit' : 'read');
+  }
   const [presenting, setPresenting] = useState(false);
   const [editingOutline, setEditingOutline] = useState(false);
   const generationProgress = useRef('');
@@ -1014,6 +1024,18 @@ export function OfficeDocumentEditor({
           onClick={() => onRequestAgentEdit(target, targetAnnotations)}
         />
       ) : null}
+      {document && format === 'docx' && !sourceFormat ? (
+        <Button
+          size="small"
+          type="text"
+          className="office-word-mode-toggle"
+          aria-label={wordMode === 'read' ? '进入编辑' : '切换为阅读'}
+          title={wordMode === 'read' ? '进入编辑模式' : '切换为阅读模式'}
+          aria-pressed={wordMode === 'edit'}
+          onClick={() => setWordMode(wordMode === 'read' ? 'edit' : 'read')}
+          icon={wordMode === 'read' ? <Pencil size={14} /> : <BookOpen size={14} />}
+        />
+      ) : null}
       {document && format !== 'pdf' && !sourceFormat ? (
         <OfficeSuiteToolbar
           compact={tabHosted}
@@ -1558,6 +1580,7 @@ export function OfficeDocumentEditor({
                 session={session}
                 onSelection={setSelection}
                 fitWidth={fitWordWidth}
+                mode={wordMode}
                 inlineProposal={inlineProposal}
                 {...collaboration}
               />

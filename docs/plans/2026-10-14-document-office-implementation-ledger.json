@@ -690,11 +690,16 @@
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "正文基础已HTTP回读；需只读/编辑模式UI",
+      "gap": "第十二批已交付阅读/编辑双模式：默认阅读（静态正文、无输入框/格式工具栏/替换/布局选择）、显式进入编辑、脏稿打开直接进编辑、切回阅读保留草稿并可保存、按 documentId 渲染期重置、查找/定位/大纲保留；隔离浏览器实测且保存经 DB 权威核对（v4 含草稿、v3 无）；IME 属 W-02/FLOW-AT-21；FLOW-AT-09/10 整项未验",
       "plannedChange": "阅读正文及基础结构；显式进入编辑；选择不会自动把全文发给AI",
       "validation": "AT-04；FLOW-AT-09/10；标题、段落、表格样例显示；只读态不出现可写假入口",
-      "notes": "",
-      "evidence": []
+      "notes": "第十二批（2026-10-14）：实现与浏览器/组件证据见 batch12；阅读态查找面板无替换入口以组件测试为准；整项验收待 FLOW-AT-09/10",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch12/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch12/word-read-mode-default.png",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch12/word-read-mode-draft-preserved.png",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch12/word-read-mode-save-committed.png"
+      ]
     },
     {
       "id": "W-02",

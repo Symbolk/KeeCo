@@ -84,8 +84,9 @@ export function OfficeTextEditor({
   onReferenceSelection,
   onReferenceSelections,
   focus,
-  fitWidth = false
-}: Props & { fitWidth?: boolean }) {
+  fitWidth = false,
+  mode = 'edit'
+}: Props & { fitWidth?: boolean; mode?: 'read' | 'edit' }) {
   const [selection, setSelection] = useState<{ version?: number; blockId: string }>({
     blockId: ''
   });
@@ -309,6 +310,25 @@ export function OfficeTextEditor({
       ...paragraphFormat(block),
       ...(session.staged[`run:${block.blockId}`]?.[0] as WordFormat | undefined)
     };
+    const paragraphClassName = `office-word-paragraph is-${String(
+      style.style || block.style || 'normal'
+    )
+      .toLowerCase()
+      .replace(/\s/g, '')}`;
+    const paragraphStyle: CSSProperties = {
+      fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+      fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
+      fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
+      textDecoration:
+        style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
+      textAlign: style.align as CSSProperties['textAlign'],
+      color: style.textColor as string | undefined,
+      fontFamily: wordFontFamily(style),
+      lineHeight: style.lineSpacingPercent ? style.lineSpacingPercent / 100 : undefined,
+      textIndent: style.firstLineChars ? `${style.firstLineChars}em` : undefined,
+      marginTop: style.spaceBeforePt ? `${style.spaceBeforePt}pt` : undefined,
+      marginBottom: style.spaceAfterPt ? `${style.spaceAfterPt}pt` : undefined
+    };
     const target = selectionForTarget?.({
       blockId: block.blockId,
       label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
@@ -357,78 +377,72 @@ export function OfficeTextEditor({
             onReference={onReferenceSelection}
           />
         </div>
-        <OfficeWordText
-          block={block}
-          label={wordParagraphLabel(block.blockId, blocks)}
-          runChanges={runChanges(block.blockId)}
-          onRange={setTextRange}
-          onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
-          onSplit={(range, currentText) => {
-            if (locked || block.table || block.editable === false || block.truncated) return false;
-            const characters = [...currentText];
-            const before = characters.slice(0, range.start).join('');
-            const after = characters.slice(range.start + range.count).join('');
-            const currentStyle = String(style.style || block.style || 'Normal');
-            const nextStyle = /^(title|heading\s*[1-9])$/i.test(currentStyle)
-              ? 'Normal'
-              : currentStyle;
-            const nextBlockId =
-              blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId;
-            pendingParagraphFocus.current = { blockId: block.blockId, nextBlockId };
-            void session
-              .run('transact', {
-                commands: [
-                  { type: 'setTextBody', blockId: block.blockId, text: before },
-                  {
-                    type: 'insertParagraph',
-                    afterBlockId: block.blockId,
-                    style: nextStyle,
-                    text: after
-                  }
-                ]
-              })
-              .then((saved) => {
-                if (!saved) pendingParagraphFocus.current = undefined;
+        {mode === 'read' ? (
+          // Reading mode shows the committed body (plus any staged draft) as
+          // plain text: no textbox, no caret, no writable entry at all.
+          <p className={paragraphClassName} style={paragraphStyle} data-reading="true">
+            {text}
+          </p>
+        ) : (
+          <OfficeWordText
+            block={block}
+            label={wordParagraphLabel(block.blockId, blocks)}
+            runChanges={runChanges(block.blockId)}
+            onRange={setTextRange}
+            onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
+            onSplit={(range, currentText) => {
+              if (locked || block.table || block.editable === false || block.truncated)
+                return false;
+              const characters = [...currentText];
+              const before = characters.slice(0, range.start).join('');
+              const after = characters.slice(range.start + range.count).join('');
+              const currentStyle = String(style.style || block.style || 'Normal');
+              const nextStyle = /^(title|heading\s*[1-9])$/i.test(currentStyle)
+                ? 'Normal'
+                : currentStyle;
+              const nextBlockId =
+                blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId;
+              pendingParagraphFocus.current = { blockId: block.blockId, nextBlockId };
+              void session
+                .run('transact', {
+                  commands: [
+                    { type: 'setTextBody', blockId: block.blockId, text: before },
+                    {
+                      type: 'insertParagraph',
+                      afterBlockId: block.blockId,
+                      style: nextStyle,
+                      text: after
+                    }
+                  ]
+                })
+                .then((saved) => {
+                  if (!saved) pendingParagraphFocus.current = undefined;
+                });
+              return true;
+            }}
+            className={paragraphClassName}
+            style={paragraphStyle}
+            disabled={textLocked || Boolean(block.truncated) || block.editable === false}
+            value={text}
+            onFocus={() => {
+              if (selected !== block.blockId) setTextRange({ start: 0, count: 0 });
+              setSelection({ version: session.document?.version, blockId: block.blockId });
+              onSelection({
+                blockId: block.blockId,
+                label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
               });
-            return true;
-          }}
-          className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
-            .toLowerCase()
-            .replace(/\s/g, '')}`}
-          style={{
-            fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-            fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
-            fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
-            textDecoration:
-              style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
-            textAlign: style.align as CSSProperties['textAlign'],
-            color: style.textColor as string | undefined,
-            fontFamily: wordFontFamily(style),
-            lineHeight: style.lineSpacingPercent ? style.lineSpacingPercent / 100 : undefined,
-            textIndent: style.firstLineChars ? `${style.firstLineChars}em` : undefined,
-            marginTop: style.spaceBeforePt ? `${style.spaceBeforePt}pt` : undefined,
-            marginBottom: style.spaceAfterPt ? `${style.spaceAfterPt}pt` : undefined
-          }}
-          disabled={textLocked || Boolean(block.truncated) || block.editable === false}
-          value={text}
-          onFocus={() => {
-            if (selected !== block.blockId) setTextRange({ start: 0, count: 0 });
-            setSelection({ version: session.document?.version, blockId: block.blockId });
-            onSelection({
-              blockId: block.blockId,
-              label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
-            });
-          }}
-          onChange={(value) =>
-            session.stage(
-              key,
-              value === block.text
-                ? []
-                : [{ type: 'setTextBody', blockId: block.blockId, text: value }],
-              value
-            )
-          }
-        />
+            }}
+            onChange={(value) =>
+              session.stage(
+                key,
+                value === block.text
+                  ? []
+                  : [{ type: 'setTextBody', blockId: block.blockId, text: value }],
+                value
+              )
+            }
+          />
+        )}
       </div>
     );
   };
@@ -466,7 +480,7 @@ export function OfficeTextEditor({
           </TextButton>
         </div>
       ) : null}
-      {selected && !formatLocked ? (
+      {mode === 'edit' && selected && !formatLocked ? (
         <div
           className="office-edit-toolbar office-context-actions office-word-format-actions office-hover-actions"
           aria-label="文档编辑工具"
@@ -718,12 +732,13 @@ export function OfficeTextEditor({
       <OfficeWordTools
         session={session}
         activeBlock={selected}
+        readOnly={mode === 'read'}
         onFocusBlock={(id) => {
           const block = [
             ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
           ].find((node) => node.dataset.officeBlock === id);
           block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-          block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+          if (mode === 'edit') block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
         }}
       >
         <div
@@ -1024,7 +1039,6 @@ export function OfficeSheetEditor({
       {!styleLocked && !cellLocked ? (
         <div
           className="office-edit-toolbar office-context-actions office-hover-actions"
-
           aria-label="工作簿编辑工具"
         >
           <div className="office-edit-toolbar-group">

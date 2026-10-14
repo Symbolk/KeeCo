@@ -145,6 +145,18 @@
 
 边界：本批是插件入口、新标签空态、人工闭环与同名决策。四格式完整 R0/R1 工具、双视图、历史对照、键盘焦点、真实转换/OCR/渲染性能、三意图与真实模型协作、持久任务/取消/租约仍待；106 核心项继续未整项验收。
 
+## 第十一批：对照窗格——版本并排对照、只读快照与键盘焦点
+
+- T-09 主体落地：WorkspaceTabs 在主窗格右侧新增对照窗格（role=region + 关闭按钮），承载两类内容——另一个已打开标签，或版本历史里「并排对照 vN」打开的只读快照标签（kind=snapshot，键 `snapshot:<documentId>:v<version>`，与可编辑文档标签永不冲突）。快照头部固定标注「只读快照 · vN」与说明（新输入在编辑窗格、恢复历史需另行确认），正文按 docx/xlsx/pptx/pdf 结构只读渲染，无任何编辑按钮；读取走 `inspect targetVersion` 并做 documentId+version+digest+format 严格身份核对，不符即报错并仅重试同一版本，绝不回落当前稿。
+- 选择不被夺取的修复：首测发现快照经 `open()` 激活成主视图（编辑器被替换）。新增 `openBackground(tab)`（插入/刷新标签但不改 active）供快照使用，复验后并排对照 v3 时主窗格保持可编辑文档。closeMany 同步清理悬空 compare。
+- 布局持久化扩展：workspaceTabStorage 增加 compare 字段与快照描述符校验（hex64 摘要、整数版本≥1、拒绝伪造），刷新后快照标签/选中/对照窗格全部恢复；既有「不持久化草稿/预览」约束不变。
+- T-10 增量：对照窗格 Esc 关闭并把焦点送回 `[aria-selected="true"]` 标签（实测 AX focused 落点正确）；标签键盘导航实测 ArrowRight 焦点+选中同步移动；右键菜单新增「在对照窗格打开」。
+- 宽度调整复用 OfficePreviewResize 契约与 SplitHandle：键盘 ArrowLeft/shift 步进/双击复位浏览器实测（520→544→624→520，AXSplitter 位置同步）；指针拖拽在 Chromium 自动化下不生效（工具已知限制），拖拽与边界钳制逻辑以组件测试为准。现场发现并修复 `.sess-tab-compare` 缺 `position:relative` 导致分隔条锚到窗口左缘（AX x=0→1396）。
+- 验证：定向 5 文件 36 测试 + 回归 3 文件 128 测试通过，tsc 0 错误，eslint/prettier 干净。隔离环境（4331/5179，批十文档 v3）全流程实测：并排对照 v2/v3、对照窗格切换、Esc/焦点、键盘导航、刷新恢复。证据 `evidence/2026-10-14-document-office-development/batch11/`（两张截图 + evidence.json）。
+- 现场事故：验收中根卷磁盘写满致命令中断约 8 分钟；清理本会话早前 /tmp/keeco-* 归档（约 484MB，运行中环境 artifacts 保留）后恢复。用户整机磁盘仍接近满（875Gi/926Gi），与代码无关，已提示。
+
+边界：T-09 同步滚动（清单标注可选）未做；T-10 IME 全链路（FLOW-AT-21）与纯键盘全流程、T-06 专注模式在会话工作区的联动（Office 工作台无 onToggleFull）未整项验收；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

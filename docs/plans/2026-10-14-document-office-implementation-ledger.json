@@ -334,11 +334,13 @@
         "src/client/shared/agent/OfficePreview.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有full/ratio；需双组共享会话与返回来源位置",
+      "gap": "有full/ratio；第十一批对照窗格接入（专注隐藏对照、宽度复用Resize契约，组件测试）；双组共享会话与返回来源位置、内部放映与窗口全屏区分未做",
       "plannedChange": "同一编辑会话切换；并排可调比例；专注保留返回会话入口；内部放映与窗口全屏分开",
       "validation": "AT-03；FLOW-AT-17—24；切换前后未保存内容和选区一致；退出放映回到原文件",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18、FLOW-AT-22、FLOW-AT-24；全部未验收",
-      "evidence": []
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18、FLOW-AT-22、FLOW-AT-24；第十一批部分浏览器证据见 batch11；全部未整项验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch11/evidence.json"
+      ]
     },
     {
       "id": "T-07",
@@ -387,11 +389,15 @@
         "src/client/shared/agent/OfficePreview.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有历史基础；需只读并排对照和版本角色",
+      "gap": "第十一批已交付对照窗格：版本历史并排对照只读快照、严格身份核对、openBackground 不夺选中、布局持久化、Esc 关闭/焦点返回，隔离浏览器实测；同步滚动（清单可选）未做；FLOW 整项未验",
       "plannedChange": "当前稿与快照明确标注；同步滚动可选；只读快照无编辑按钮",
       "validation": "AT-03；FLOW-AT-17—24；恢复历史需另行命令；对照关闭不影响当前稿",
-      "notes": "",
-      "evidence": []
+      "notes": "第十一批（2026-10-14）：实现与浏览器/组件证据见 batch11；恢复历史仍走版本对比里另行命令；对照关闭不影响当前稿已实测；整项验收待 FLOW",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch11/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch11/compare-v3-beside-editor.png",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch11/keyboard-tab-nav-snapshot-primary.png"
+      ]
     },
     {
       "id": "T-10",
@@ -404,11 +410,13 @@
         "src/client/shared/agent/OfficePreview.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有keydown；需真实焦点路由与IME全链路",
+      "gap": "第十一批补对照窗格 Esc 返回与焦点落点、右键菜单入口并实测，标签键盘导航实测；IME 全链路（FLOW-AT-21）、纯键盘完成打开/切换/保存/关闭全流程未验",
       "plannedChange": "焦点可见；Esc返回入口；编辑器与应用快捷键不冲突；标签关闭后焦点落邻近标签",
       "validation": "AT-03；FLOW-AT-17—24；只用键盘完成打开/切换/保存/关闭；图标有可访问名称",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18、FLOW-AT-21；全部未验收",
-      "evidence": []
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-18、FLOW-AT-21；第十一批部分浏览器证据见 batch11；全部未整项验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch11/evidence.json"
+      ]
     },
     {
       "id": "V-01",

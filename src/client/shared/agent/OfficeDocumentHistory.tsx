@@ -3,6 +3,7 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
 import { invokeOffice, type OfficeDocument, type OfficeOperationRecord } from '../api/office';
 import { OfficeProposalChanges } from './OfficeProposalChanges';
+import { useWorkspaceCompare } from './WorkspaceCompareContext';
 import './OfficeDocumentHistory.css';
 
 interface Props {
@@ -65,6 +66,7 @@ function OfficeRevisionComparison({
   onReverseOperation,
   onRetryOperations
 }: Props) {
+  const compare = useWorkspaceCompare();
   const [pair, setPair] = useState(() => latestPair(document.version));
   const [beforeInput, setBeforeInput] = useState(String(pair.before));
   const [afterInput, setAfterInput] = useState(String(pair.after));
@@ -215,6 +217,27 @@ function OfficeRevisionComparison({
               <p>
                 已保存版本 v{visible.before.version} → v{visible.after.version}
               </p>
+              {compare ? (
+                <p className="office-history-compare-actions">
+                  {[visible.before, visible.after].map((revision) => (
+                    <ControlButton
+                      key={revision.version}
+                      htmlType="button"
+                      onClick={() =>
+                        compare.openSnapshot({
+                          documentId: document.documentId,
+                          version: revision.version,
+                          digest: revision.digest,
+                          name: document.name ?? document.documentId,
+                          format: document.format
+                        })
+                      }
+                    >
+                      并排对照 v{revision.version}
+                    </ControlButton>
+                  ))}
+                </p>
+              ) : null}
               <OfficeProposalChanges
                 before={visible.before.result?.inspect}
                 after={visible.after.result?.inspect}

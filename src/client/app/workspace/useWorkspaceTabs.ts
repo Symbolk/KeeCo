@@ -5,14 +5,34 @@ import type { FileEntry } from './FileEntries';
 import { fileEntryKey } from './FileOpenContext';
 
 export type SessionTool =
-  'artifacts' | 'changes' | 'highlights' | 'goals' | 'participants' | 'fork';
+  | 'artifacts'
+  | 'changes'
+  | 'highlights'
+  | 'goals'
+  | 'participants'
+  | 'fork';
+/** A pinned saved revision shown read-only beside the current editor. The key
+ *  never collides with the editable document tab, so history never replaces it. */
+export type SnapshotTab = {
+  key: string;
+  kind: 'snapshot';
+  title: string;
+  documentId: string;
+  version: number;
+  digest: string;
+  name: string;
+  format?: string;
+};
+export const snapshotTabKey = (documentId: string, version: number) =>
+  `snapshot:${documentId}:v${version}`;
 export type SessionTab =
   | { key: string; kind: SessionTool | 'start'; title: string }
   | { key: string; kind: 'document'; title: string; file: PreviewFile }
   | { key: string; kind: 'file'; title: string; entry: FileEntry }
   | { key: string; kind: 'project-file'; title: string; projectId: string; path: string }
   | { key: string; kind: 'git'; title: string; projectId: string }
-  | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string };
+  | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string }
+  | SnapshotTab;
 export const sessionToolNames: Record<SessionTool, string> = {
   artifacts: '文件',
   changes: '产物与变更',
@@ -38,6 +58,7 @@ export function useWorkspaceTabs(scope: string, persist = false) {
       active: null as string | null,
       full: false,
       ratio: undefined as number | undefined,
+      compare: null as string | null,
       ...layout,
       restored: Boolean(layout),
       closed: [] as { tab: SessionTab; index: number; order: string[] }[]
@@ -54,7 +75,8 @@ export function useWorkspaceTabs(scope: string, persist = false) {
         tabs: state.tabs,
         active: state.active,
         full: state.full,
-        ratio: state.ratio
+        ratio: state.ratio,
+        compare: state.compare
       });
   }, [persist, scope, state]);
   const sequence = useRef(0);
@@ -78,6 +100,23 @@ export function useWorkspaceTabs(scope: string, persist = false) {
   const openTool = useCallback(
     (kind: SessionTool) => open({ key: kind, kind, title: sessionToolNames[kind] }),
     [open]
+  );
+  /** Adds or refreshes a tab without taking selection, so a read-only compare
+   *  pane can appear beside the active editor without interrupting it. */
+  const openBackground = useCallback(
+    (tab: SessionTab) => {
+      setState((previous) => {
+        const base = previous.scope === scope ? previous : initial;
+        return {
+          ...base,
+          tabs: base.tabs.some((item) => item.key === tab.key)
+            ? base.tabs.map((item) => (item.key === tab.key ? tab : item))
+            : [...base.tabs, tab],
+          closed: base.closed.filter((item) => item.tab.key !== tab.key)
+        };
+      });
+    },
+    [scope, initial]
   );
   const newTab = useCallback(
     (full = false) => {
@@ -137,7 +176,15 @@ export function useWorkspaceTabs(scope: string, persist = false) {
           ...previous.closed.filter((item) => !closing.has(item.tab.key)),
           ...removed
         ].slice(-30);
-        return { ...previous, tabs, active, closed, full: active ? previous.full : false };
+        return {
+          ...previous,
+          tabs,
+          active,
+          closed,
+          full: active ? previous.full : false,
+          // The compare pane shows one of the tabs; it cannot outlive its tab.
+          compare: previous.compare && closing.has(previous.compare) ? null : previous.compare
+        };
       }),
     []
   );
@@ -187,6 +234,18 @@ export function useWorkspaceTabs(scope: string, persist = false) {
     (ratio?: number) => setState((previous) => ({ ...previous, ratio })),
     []
   );
+  /** Shows an existing tab beside the primary pane. The primary session stays
+   *  untouched: comparing never activates, saves or closes anything. */
+  const openCompare = useCallback((key: string) => {
+    setState((previous) =>
+      previous.tabs.some((tab) => tab.key === key) && previous.compare !== key
+        ? { ...previous, compare: key }
+        : previous
+    );
+  }, []);
+  const closeCompare = useCallback(() => {
+    setState((previous) => (previous.compare ? { ...previous, compare: null } : previous));
+  }, []);
   const toggleFull = useCallback(
     () => setState((previous) => ({ ...previous, full: !previous.full })),
     []
@@ -207,6 +266,7 @@ export function useWorkspaceTabs(scope: string, persist = false) {
   return {
     ...current,
     open,
+    openBackground,
     openTool,
     newTab,
     hide,
@@ -220,6 +280,8 @@ export function useWorkspaceTabs(scope: string, persist = false) {
     restoreClosed,
     toggleFull,
     setRatio,
+    openCompare,
+    closeCompare,
     onKeyDown
   };
 }

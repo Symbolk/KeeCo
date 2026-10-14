@@ -13,10 +13,12 @@ import { SplitHandle } from '@keeco/components/basic';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Bookmark,
+  Columns2,
   Files,
   FileDiff,
   FileText,
   GitBranch,
+  History,
   Maximize2,
   Minimize2,
   Plus,
@@ -42,6 +44,9 @@ export function WorkspaceTabs({
   active,
   full,
   resize,
+  compare,
+  compareResize,
+  onCompare,
   onSelect,
   onClose,
   onCloseMany,
@@ -60,6 +65,11 @@ export function WorkspaceTabs({
   active: string | null;
   full: boolean;
   resize?: OfficePreviewResize;
+  /** Tab shown beside the primary pane; it shares the same sessions without
+   *  becoming the active tab. */
+  compare?: string | null;
+  compareResize?: OfficePreviewResize;
+  onCompare?: (key: string | null) => void;
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
   onClose: (key: string) => void | boolean | Promise<void | boolean>;
   onCloseMany?: (keys: string[]) => void | boolean | Promise<void | boolean>;
@@ -125,6 +135,22 @@ export function WorkspaceTabs({
     drag.current = null;
     setResizing(false);
   }, [active, full]);
+  const comparePane = useRef<HTMLElement>(null);
+  const compareTab =
+    compare && !full
+      ? tabs.find((tab) => tab.key === compare && tab.kind !== 'document')
+      : undefined;
+  const closeCompare = () => {
+    onCompare?.(null);
+    // The pane swallowed keyboard focus; return it to the selected tab.
+    tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  };
+  const compareDrag = useRef<{ x: number; width: number } | null>(null);
+  const [compareResizing, setCompareResizing] = useState(false);
+  useEffect(() => {
+    compareDrag.current = null;
+    setCompareResizing(false);
+  }, [compare]);
   return (
     <aside
       className="sess-tabs"
@@ -210,7 +236,9 @@ export function WorkspaceTabs({
                 ? toolIcons[tab.kind as SessionTool]
                 : tab.kind === 'start'
                   ? Plus
-                  : FileText;
+                  : tab.kind === 'snapshot'
+                    ? History
+                    : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -220,6 +248,9 @@ export function WorkspaceTabs({
                     ...(onNew ? [{ key: 'new', label: '新建标签页' }] : []),
                     ...(onOpen ? [{ key: 'open', label: '打开文件…' }] : []),
                     ...(onReopen ? [{ key: 'reopen', label: '重新打开已关闭的标签页' }] : []),
+                    ...(onCompare && tab.kind !== 'start' && compare !== tab.key
+                      ? [{ key: 'compare', label: '在对照窗格打开' }]
+                      : []),
                     ...tabCloseMenu(tabs, tab.key)
                   ],
                   onClick: ({ key }) =>
@@ -229,7 +260,9 @@ export function WorkspaceTabs({
                         ? onReopen?.()
                         : key === 'open'
                           ? onOpen?.()
-                          : void close(tab.key, key as TabCloseAction)
+                          : key === 'compare'
+                            ? onCompare?.(tab.key)
+                            : void close(tab.key, key as TabCloseAction)
                 }}
               >
                 <EditorTab
@@ -330,71 +363,177 @@ export function WorkspaceTabs({
           <X size={17} />
         </EditorTabAction>
       </EditorTabHeader>
-      <EditorActionBar
-        ref={setDocumentActions}
-        role="toolbar"
-        aria-label="文档操作"
-        hidden={
-          active !== documentTabKey ||
-          !tabs.some((tab) => tab.key === active && tab.kind === 'document')
-        }
-      />
-      {tabs
-        .filter(
-          (tab) =>
-            tab.kind === 'file' ||
-            tab.kind === 'artifact' ||
-            tab.kind === 'project-file' ||
-            tab.kind === 'git'
-        )
-        .map((tab) => {
-          if (!actionRefs.current.has(tab.key))
-            actionRefs.current.set(tab.key, (node) => {
-              setFileActions((current) =>
-                current[tab.key] === node ? current : { ...current, [tab.key]: node }
+      <div className="sess-tab-body">
+        <div className="sess-tab-main">
+          <EditorActionBar
+            ref={setDocumentActions}
+            role="toolbar"
+            aria-label="文档操作"
+            hidden={
+              active !== documentTabKey ||
+              !tabs.some((tab) => tab.key === active && tab.kind === 'document')
+            }
+          />
+          {tabs
+            .filter(
+              (tab) =>
+                tab.kind === 'file' ||
+                tab.kind === 'artifact' ||
+                tab.kind === 'project-file' ||
+                tab.kind === 'git'
+            )
+            .map((tab) => {
+              if (!actionRefs.current.has(tab.key))
+                actionRefs.current.set(tab.key, (node) => {
+                  setFileActions((current) =>
+                    current[tab.key] === node ? current : { ...current, [tab.key]: node }
+                  );
+                });
+              return (
+                <EditorActionBar
+                  key={tab.key}
+                  ref={actionRefs.current.get(tab.key)}
+                  role="toolbar"
+                  aria-label="文件操作"
+                  hidden={active !== tab.key}
+                />
               );
-            });
-          return (
-            <EditorActionBar
-              key={tab.key}
-              ref={actionRefs.current.get(tab.key)}
-              role="toolbar"
-              aria-label="文件操作"
-              hidden={active !== tab.key}
-            />
-          );
-        })}
-      {tabs.map((tab, index) =>
-        tab.kind !== 'document' ? (
+            })}
+          {tabs.map((tab, index) =>
+            tab.kind !== 'document' ? (
+              <div
+                className="sess-tab-panel"
+                role="tabpanel"
+                id={`${id}-panel-${index}`}
+                aria-labelledby={`${id}-tab-${index}`}
+                hidden={active !== tab.key}
+                key={tab.key}
+              >
+                <FileEditingTab tabKey={tab.key}>
+                  {renderTab(tab, fileActions[tab.key] ?? null)}
+                </FileEditingTab>
+              </div>
+            ) : null
+          )}
           <div
-            className="sess-tab-panel"
-            role="tabpanel"
-            id={`${id}-panel-${index}`}
-            aria-labelledby={`${id}-tab-${index}`}
-            hidden={active !== tab.key}
-            key={tab.key}
+            className="sess-tab-panel sess-tab-document"
+            hidden={
+              active !== documentTabKey ||
+              !tabs.some((tab) => tab.key === documentTabKey && tab.kind === 'document')
+            }
+            role={tabs.some((tab) => tab.key === documentTabKey) ? 'tabpanel' : undefined}
+            id={`${id}-panel-${tabs.findIndex((tab) => tab.key === documentTabKey)}`}
+            aria-labelledby={
+              tabs.some((tab) => tab.key === documentTabKey)
+                ? `${id}-tab-${tabs.findIndex((tab) => tab.key === documentTabKey)}`
+                : undefined
+            }
           >
-            <FileEditingTab tabKey={tab.key}>
-              {renderTab(tab, fileActions[tab.key] ?? null)}
-            </FileEditingTab>
+            {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
           </div>
-        ) : null
-      )}
-      <div
-        className="sess-tab-panel sess-tab-document"
-        hidden={
-          active !== documentTabKey ||
-          !tabs.some((tab) => tab.key === documentTabKey && tab.kind === 'document')
-        }
-        role={tabs.some((tab) => tab.key === documentTabKey) ? 'tabpanel' : undefined}
-        id={`${id}-panel-${tabs.findIndex((tab) => tab.key === documentTabKey)}`}
-        aria-labelledby={
-          tabs.some((tab) => tab.key === documentTabKey)
-            ? `${id}-tab-${tabs.findIndex((tab) => tab.key === documentTabKey)}`
-            : undefined
-        }
-      >
-        {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
+        </div>
+        {compareTab && onCompare ? (
+          <aside
+            ref={comparePane}
+            className="sess-tab-compare"
+            role="region"
+            aria-label={`对照窗格：${compareTab.title}`}
+            tabIndex={-1}
+            data-resizing={compareResizing}
+            style={compareResize ? { width: compareResize.width } : undefined}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeCompare();
+              }
+            }}
+          >
+            {compareResize ? (
+              <SplitHandle
+                aria-label="调整对照窗格宽度"
+                aria-orientation="vertical"
+                aria-valuemin={compareResize.min}
+                aria-valuemax={compareResize.max}
+                aria-valuenow={compareResize.width}
+                title="拖动调整宽度；双击恢复默认宽度"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  compareDrag.current = { x: event.clientX, width: compareResize.width };
+                  setCompareResizing(true);
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={(event) => {
+                  if (compareDrag.current)
+                    compareResize.onResize(
+                      Math.max(
+                        compareResize.min,
+                        Math.min(
+                          compareResize.max,
+                          compareDrag.current.width - event.clientX + compareDrag.current.x
+                        )
+                      )
+                    );
+                }}
+                onPointerUp={(event) => {
+                  compareDrag.current = null;
+                  setCompareResizing(false);
+                  if (event.currentTarget.hasPointerCapture(event.pointerId))
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                }}
+                onPointerCancel={() => {
+                  compareDrag.current = null;
+                  setCompareResizing(false);
+                }}
+                onLostPointerCapture={() => {
+                  compareDrag.current = null;
+                  setCompareResizing(false);
+                }}
+                onDoubleClick={compareResize.onReset}
+                onKeyDown={(event) => {
+                  const step = event.shiftKey ? 80 : 24;
+                  const next =
+                    event.key === 'ArrowLeft'
+                      ? compareResize.width + step
+                      : event.key === 'ArrowRight'
+                        ? compareResize.width - step
+                        : event.key === 'Home'
+                          ? compareResize.min
+                          : event.key === 'End'
+                            ? compareResize.max
+                            : undefined;
+                  if (next !== undefined) {
+                    event.preventDefault();
+                    compareResize.onResize(
+                      Math.max(compareResize.min, Math.min(compareResize.max, next))
+                    );
+                  }
+                }}
+              />
+            ) : null}
+            <header className="sess-tab-compare-head">
+              <Columns2 size={15} aria-hidden />
+              <strong title={compareTab.title}>{compareTab.title}</strong>
+              {compareTab.kind === 'snapshot' ? (
+                <span className="sess-compare-badge">只读快照 v{compareTab.version}</span>
+              ) : (
+                <span className="sess-compare-badge">对照视图</span>
+              )}
+              <EditorTabAction
+                htmlType="button"
+                aria-label="关闭对照窗格"
+                title="关闭对照窗格（Esc）"
+                onClick={closeCompare}
+              >
+                <X size={16} />
+              </EditorTabAction>
+            </header>
+            <div className="sess-tab-panel sess-tab-compare-panel">
+              <FileEditingTab tabKey={compareTab.key}>{renderTab(compareTab, null)}</FileEditingTab>
+            </div>
+          </aside>
+        ) : null}
       </div>
     </aside>
   );

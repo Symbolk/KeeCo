@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invokeOffice, type OfficeDocument, type OfficeOperationRecord } from '../api/office';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
+import { WorkspaceCompareProvider, type WorkspaceCompareActions } from './WorkspaceCompareContext';
 
 vi.mock('../api/office', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/office')>()),
@@ -159,6 +160,35 @@ it('closes with Escape from inside the comparison', async () => {
   );
   fireEvent.keyDown(screen.getByRole('spinbutton', { name: '原版本' }), { key: 'Escape' });
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('hands a compared revision to the workspace compare pane without mutating anything', async () => {
+  const actions: WorkspaceCompareActions = {
+    openSnapshot: vi.fn(),
+    openTab: vi.fn()
+  };
+  render(
+    <WorkspaceCompareProvider actions={actions}>
+      <OfficeDocumentHistory document={revision(3)} dirty={false} onClose={() => {}} />
+    </WorkspaceCompareProvider>
+  );
+  await screen.findByText('已保存版本 v2 → v3');
+  fireEvent.click(screen.getByRole('button', { name: '并排对照 v2' }));
+  expect(actions.openSnapshot).toHaveBeenCalledExactlyOnceWith({
+    documentId: 'release-document',
+    version: 2,
+    digest: revision(2).digest,
+    name: 'release-document',
+    format: 'docx'
+  });
+  fireEvent.click(screen.getByRole('button', { name: '并排对照 v3' }));
+  expect(actions.openSnapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({ version: 3, digest: revision(3).digest })
+  );
+  // Comparing is a read: the history surface never issues a mutation itself.
+  expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
+    true
+  );
 });
 
 const operationRecord: OfficeOperationRecord = {

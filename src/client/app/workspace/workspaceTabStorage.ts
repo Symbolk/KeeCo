@@ -5,6 +5,7 @@ export type WorkspaceLayout = {
   active: string | null;
   full: boolean;
   ratio?: number;
+  compare?: string | null;
 };
 export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
 const text = (value: unknown, max = 2048): value is string =>
@@ -27,6 +28,26 @@ function descriptor(value: unknown): SessionTab | undefined {
     return { key, title, kind, projectId: value.projectId };
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
+  if (
+    kind === 'snapshot' &&
+    text(value.documentId) &&
+    typeof value.version === 'number' &&
+    Number.isSafeInteger(value.version) &&
+    value.version >= 1 &&
+    typeof value.digest === 'string' &&
+    /^[a-f0-9]{64}$/.test(value.digest) &&
+    text(value.name, 1024)
+  )
+    return {
+      key,
+      title,
+      kind,
+      documentId: value.documentId,
+      version: value.version,
+      digest: value.digest,
+      name: value.name,
+      format: text(value.format, 32) ? String(value.format) : undefined
+    };
   if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {
     const { documentId, attachmentId, name } = value.file;
     if (text(documentId)) return { key, title, kind, file: { name, documentId } };
@@ -89,7 +110,12 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
         value.ratio > 0 &&
         value.ratio < 1
           ? value.ratio
-          : undefined
+          : undefined,
+      // A compare pane can only point at a tab that survived restoration.
+      compare:
+        typeof value.compare === 'string'
+          ? (tabs.find((tab) => tab.key === value.compare)?.key ?? null)
+          : null
     };
   } catch {
     return;

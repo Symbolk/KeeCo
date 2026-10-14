@@ -258,6 +258,14 @@
 
 边界：W-07 整项未验收——成组撤销（替换后一次撤销整组）链路未做专项核对；FLOW-AT-09/10 与 live 浏览器轮未做（沿 batch13 裁决等待）；W-06 收尾（导出后资源有效性）、W-04 多级列表 ilvl>0、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
 
+## 第二十二批：Word 多级列表（W-04 第二片）
+
+- 引擎（packages/office/src/docx-format.ts）：setParagraphList 增可选 level（整数 0–8；list=none 禁止携带，非整数/越界 operationInvalid）。ensureDocxNumbering 新建序列定义全部九级——decimal 每级 lvlText %N.、bullet •/◦/▪ 三级循环，每级 w:ind left=(级+1)×720 hanging=360；复用改为覆盖校验：既有序列须定义本事务引用的每个级别才复用，仅 ilvl 0 的浅定义（导入文档或批15 存量保存）原样保留，深层级写入另配全新九级序列（编号独立起算，属有意边界）。applyListViews 逐级解析 abstractNum 每级 numFmt/lvlText；计数按 numId:level 独立、回到浅层重置更深层计数（Word 多级语义）；bullet 标记取该级别 lvlText（含 % 占位或空则 '•' 兜底）。
+- 前端（OfficeStructuredEditors.tsx）：编号列表后新增 减少列表层级/增加列表层级 按钮——同 kind 提交 level±1、0–8 边界与非列表段禁用、脏稿禁用；标记 span 增 data-list-level 与每级 1.5em margin-inline-start 缩进（阅读/编辑两态）。
+- 测试：后端 office-docx-format 62（58+4：多级计数与九级定义断言、深层重置、bullet 三级循环、浅序列复用边界、校验拒绝三项）+ 全 tests/office/ 目录 220；组件 67（64+3：层级切换事务、边界与非列表禁用、标记按级缩进两态）+ 回归 93。批15 的『level 属未知键被拒』断言按新契约更新。tsc/eslint/prettier 绿，prettier 后复跑确认。本轮引擎无真实缺陷暴露（首跑全绿）；两处测试侧修正（旧断言与新契约冲突、querySelector 返回 Element 需显式 HTMLElement）。证据见 batch22/evidence.json。
+
+边界：W-04 整项未验收——真实 Word 打开多级渲染核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；W-06 收尾（FLOW-AT-09/10 导出后资源有效性）、W-07 成组撤销专项、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

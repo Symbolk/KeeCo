@@ -410,45 +410,71 @@ function inlineImagesOf(
 /** Word numbers list paragraphs through numbering.xml: paragraphs sharing a
  * numId form one continuous sequence, even across non-list paragraphs. The
  * view resolves each numId to bullet/decimal via its abstract definition and
- * assigns the running number; unknown formats are left unmarked. */
+ * assigns the running number; unknown formats are left unmarked. Each level
+ * numbers separately, and returning to a shallower level restarts the deeper
+ * counters, matching Word's multilevel sequences. */
 function applyListViews(archive: OoxmlPackage, blocks: Array<Record<string, unknown>>): void {
   const part = numberingPart(archive);
   if (!part) return;
   const root = parseXml(archive.part(part));
   if (root.ns !== WORD || root.localName !== 'numbering') return;
-  const abstractFormat = new Map<number, string>();
+  const abstractLevels = new Map<number, Map<number, { format: string; text: string }>>();
   for (const node of directChildren(root, WORD, 'abstractNum')) {
     const abstractId = Number(attribute(node, 'abstractNumId'));
-    const level = directChildren(node, WORD, 'lvl').find(
-      (entry) => attribute(entry, 'ilvl') === '0'
-    );
-    const format = level ? child(level, 'numFmt') : undefined;
-    const value = format ? attribute(format, 'val') : undefined;
-    if (Number.isInteger(abstractId) && value) abstractFormat.set(abstractId, value);
+    if (!Number.isInteger(abstractId)) continue;
+    const levels = new Map<number, { format: string; text: string }>();
+    for (const level of directChildren(node, WORD, 'lvl')) {
+      const ilvl = Number(attribute(level, 'ilvl'));
+      const format = level ? child(level, 'numFmt') : undefined;
+      const value = format ? attribute(format, 'val') : undefined;
+      const text = level ? child(level, 'lvlText') : undefined;
+      if (Number.isInteger(ilvl) && value)
+        levels.set(ilvl, { format: value, text: text ? (attribute(text, 'val') ?? '') : '' });
+    }
+    if (levels.size > 0) abstractLevels.set(abstractId, levels);
   }
   const kinds = new Map<number, 'bullet' | 'decimal'>();
+  const numAbstract = new Map<number, number>();
   for (const node of directChildren(root, WORD, 'num')) {
     const numId = Number(attribute(node, 'numId'));
     const reference = child(node, 'abstractNumId');
     const abstractId = reference ? Number(attribute(reference, 'val')) : NaN;
-    const format = abstractFormat.get(abstractId);
-    if (Number.isInteger(numId) && (format === 'bullet' || format === 'decimal'))
-      kinds.set(numId, format);
+    const levelZero = Number.isInteger(abstractId)
+      ? abstractLevels.get(abstractId)?.get(0)
+      : undefined;
+    if (
+      Number.isInteger(numId) &&
+      Number.isInteger(abstractId) &&
+      (levelZero?.format === 'bullet' || levelZero?.format === 'decimal')
+    ) {
+      kinds.set(numId, levelZero.format);
+      numAbstract.set(numId, abstractId);
+    }
   }
   if (kinds.size === 0) return;
-  const counters = new Map<number, number>();
+  const counters = new Map<string, number>();
   for (const block of blocks) {
     const numbering = block['numbering'] as { numId: number; level: number } | undefined;
     if (!numbering) continue;
     delete block['numbering'];
     const kind = kinds.get(numbering.numId);
     if (!kind) continue;
-    const count = (counters.get(numbering.numId) ?? 0) + 1;
-    counters.set(numbering.numId, count);
+    const count = (counters.get(`${numbering.numId}:${numbering.level}`) ?? 0) + 1;
+    counters.set(`${numbering.numId}:${numbering.level}`, count);
+    for (let deeper = numbering.level + 1; deeper <= 8; deeper += 1)
+      counters.delete(`${numbering.numId}:${deeper}`);
+    const definition = abstractLevels.get(numAbstract.get(numbering.numId) ?? NaN);
+    const levelText = definition?.get(numbering.level)?.text ?? '';
+    const marker =
+      kind === 'bullet'
+        ? levelText !== '' && !levelText.includes('%')
+          ? levelText
+          : '•'
+        : `${count}.`;
     block['list'] =
       kind === 'bullet'
-        ? { kind, marker: '•', level: numbering.level }
-        : { kind, marker: `${count}.`, number: count, level: numbering.level };
+        ? { kind, marker, level: numbering.level }
+        : { kind, marker, number: count, level: numbering.level };
   }
 }
 
@@ -725,16 +751,33 @@ const NUMBERING_REL = `${WORD_REL}/numbering`;
 const NUMBERING_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml';
 
+/** Bullet glyphs cycle through Word's default multilevel set. */
+const BULLET_LEVEL_TEXT = ['•', '◦', '▪'];
+
+/** Deepest level referenced by this transaction's list commands of one kind;
+ * -1 when the kind is not written at all. */
+function listWants(commands: WordCommand[], kind: 'bullet' | 'decimal'): number {
+  let max = -1;
+  for (const command of commands) {
+    if (command.type === 'setParagraphList' && command.list === kind)
+      max = Math.max(max, command.level ?? 0);
+  }
+  return max;
+}
+
 /** Ensures word/numbering.xml defines one shared decimal and one shared
  * bullet sequence (paragraphs sharing a numId number continuously, as in
- * Word) and returns the numIds to reference. Existing entries of the wanted
- * kind are reused so repeated saves stay idempotent; imported numbering with
- * other formats is left untouched. */
+ * Word) and returns the numIds to reference. Definitions cover all nine
+ * levels (ilvl 0–8) with per-level indents so multilevel writes reference a
+ * fully-defined sequence. An existing sequence of the wanted kind is reused
+ * only when it defines every requested level — imported level-0-only
+ * definitions stay untouched and a fresh full definition is allocated
+ * instead; other formats are never modified. */
 function ensureDocxNumbering(
   content: Uint8Array,
-  wants: { bullet: boolean; decimal: boolean }
+  wants: { bullet: number; decimal: number }
 ): { content: Uint8Array; ids: NumberingIds } {
-  if (!wants.bullet && !wants.decimal) return { content, ids: { bullet: 0, decimal: 0 } };
+  if (wants.bullet < 0 && wants.decimal < 0) return { content, ids: { bullet: 0, decimal: 0 } };
   const encoder = new TextEncoder();
   const partName = numberingPart(new OoxmlPackage(content)) ?? 'word/numbering.xml';
   const archive = new OoxmlPackage(content);
@@ -748,17 +791,23 @@ function ensureDocxNumbering(
   if (root.ns !== WORD || root.localName !== 'numbering')
     throw new OfficeError('packageInvalid', 'Word numbering part root is invalid.');
   const abstractFormat = new Map<number, string>();
+  const coveredLevels = new Map<number, Set<number>>();
   const usedAbstract = new Set<number>();
   for (const node of directChildren(root, WORD, 'abstractNum')) {
     const abstractId = Number(attribute(node, 'abstractNumId'));
-    const level = directChildren(node, WORD, 'lvl').find(
-      (entry) => attribute(entry, 'ilvl') === '0'
-    );
-    const format = level ? child(level, 'numFmt') : undefined;
+    const levels = directChildren(node, WORD, 'lvl');
+    const levelZero = levels.find((entry) => attribute(entry, 'ilvl') === '0');
+    const format = levelZero ? child(levelZero, 'numFmt') : undefined;
     const value = format ? attribute(format, 'val') : undefined;
     if (!Number.isInteger(abstractId)) continue;
     usedAbstract.add(abstractId);
-    if (value === 'bullet' || value === 'decimal') abstractFormat.set(abstractId, value);
+    if (value === 'bullet' || value === 'decimal') {
+      abstractFormat.set(abstractId, value);
+      coveredLevels.set(
+        abstractId,
+        new Set(levels.map((entry) => Number(attribute(entry, 'ilvl'))).filter(Number.isInteger))
+      );
+    }
   }
   const abstractOfNum = new Map<number, number>();
   const usedNum = new Set<number>();
@@ -773,10 +822,15 @@ function ensureDocxNumbering(
   const ids: NumberingIds = { bullet: 0, decimal: 0 };
   let append = '';
   for (const kind of ['decimal', 'bullet'] as const) {
-    if (!wants[kind]) continue;
-    const existing = [...abstractOfNum.entries()].find(
-      ([, abstractId]) => abstractFormat.get(abstractId) === kind
-    );
+    const maxLevel = wants[kind];
+    if (maxLevel < 0) continue;
+    const existing = [...abstractOfNum.entries()].find(([, abstractId]) => {
+      if (abstractFormat.get(abstractId) !== kind) return false;
+      const covered = coveredLevels.get(abstractId);
+      // Reuse only sequences that define every level this write references.
+      for (let level = 0; level <= maxLevel; level += 1) if (!covered?.has(level)) return false;
+      return true;
+    });
     if (existing) {
       ids[kind] = existing[0];
       continue;
@@ -787,14 +841,22 @@ function ensureDocxNumbering(
     let numId = 1;
     while (usedNum.has(numId)) numId += 1;
     usedNum.add(numId);
+    let levelsMarkup = '';
+    for (let level = 0; level <= 8; level += 1) {
+      levelsMarkup +=
+        `<w:lvl w:ilvl="${level}"><w:start w:val="1"/>` +
+        `<w:numFmt w:val="${kind}"/>` +
+        `<w:lvlText w:val="${
+          kind === 'decimal' ? `%${level + 1}.` : BULLET_LEVEL_TEXT[level % 3]!
+        }"/>` +
+        '<w:lvlJc w:val="left"/>' +
+        `<w:pPr><w:ind w:left="${(level + 1) * 720}" w:hanging="360"/></w:pPr>` +
+        '</w:lvl>';
+    }
     append +=
       `<w:abstractNum w:abstractNumId="${abstractId}">` +
-      '<w:lvl w:ilvl="0"><w:start w:val="1"/>' +
-      `<w:numFmt w:val="${kind}"/>` +
-      `<w:lvlText w:val="${kind === 'decimal' ? '%1.' : '•'}"/>` +
-      '<w:lvlJc w:val="left"/>' +
-      '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>' +
-      '</w:lvl></w:abstractNum>' +
+      levelsMarkup +
+      '</w:abstractNum>' +
       `<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/></w:num>`;
     ids[kind] = numId;
   }
@@ -1068,7 +1130,7 @@ function applyParagraphList(
   const markup =
     command.list === 'none'
       ? ''
-      : `<${xmlName(prefix, 'numPr')}><${xmlName(prefix, 'ilvl')} w:val="0"/>` +
+      : `<${xmlName(prefix, 'numPr')}><${xmlName(prefix, 'ilvl')} w:val="${command.level ?? 0}"/>` +
         `<${xmlName(prefix, 'numId')} w:val="${
           command.list === 'decimal' ? ids.decimal : ids.bullet
         }"/></${xmlName(prefix, 'numPr')}>`;
@@ -1250,6 +1312,8 @@ interface ParagraphListCommand {
   type: 'setParagraphList';
   blockId: string;
   list: 'none' | 'bullet' | 'decimal';
+  /** Word list level (ilvl) 0–8; defaults to 0 and is rejected with 'none'. */
+  level?: number;
 }
 
 interface PageLayoutCommand {
@@ -1579,10 +1643,16 @@ function textCommands(raw: unknown): WordCommand[] {
       continue;
     }
     if (command['type'] === 'setParagraphList') {
+      const level = command['level'];
       if (
-        Object.keys(command).some((key) => !['type', 'blockId', 'list'].includes(key)) ||
+        Object.keys(command).some((key) => !['type', 'blockId', 'list', 'level'].includes(key)) ||
         !validParagraphId(command['blockId']) ||
-        !['none', 'bullet', 'decimal'].includes(command['list'] as string)
+        !['none', 'bullet', 'decimal'].includes(command['list'] as string) ||
+        (level !== undefined &&
+          (!Number.isInteger(level) ||
+            (level as number) < 0 ||
+            (level as number) > 8 ||
+            command['list'] === 'none'))
       )
         throw new OfficeError('operationInvalid', 'Word paragraph list is invalid.');
       parsed.push(command as unknown as ParagraphListCommand);
@@ -3733,12 +3803,8 @@ export class DocxFormatEngine {
       assets
     );
     const numbering = ensureDocxNumbering(images.content, {
-      bullet: commands.some(
-        (command) => command.type === 'setParagraphList' && command.list === 'bullet'
-      ),
-      decimal: commands.some(
-        (command) => command.type === 'setParagraphList' && command.list === 'decimal'
-      )
+      bullet: listWants(commands, 'bullet'),
+      decimal: listWants(commands, 'decimal')
     });
     const archive = new OoxmlPackage(numbering.content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));

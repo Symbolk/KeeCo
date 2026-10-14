@@ -743,19 +743,20 @@
       "id": "W-04",
       "stage": "R1",
       "name": "段落样式与排版",
-      "status": "代码与三层证据交付（后端+组件+回归），live 轮未做，整项未验收",
+      "status": "段落列表与多级列表代码与证据齐（批15 单级 + 批22 多级 ilvl 0–8：后端 62/office 目录 220+组件 67+回归 93 绿）；真实 Word 打开核对与 live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "第十五批已交付段落列表（setParagraphList none/bullet/decimal 端到端；ensureDocxNumbering 惰性物化 numbering.xml，共享 numId 连续编号跨空档续号、重复保存幂等复用；applyListViews 解析 numFmt→block.list，未知格式保守不标记）、左缩进 indentLeftChars 读写、前端列表按钮（即时事务、aria-pressed 提交态）与只读标记渲染、左缩进选择器、目录随标题保存联动；后端 28+组件 45+回归 93 全绿；live 浏览器轮与真实 Word 打开核对未做",
+      "gap": "第十五批已交付段落列表（setParagraphList none/bullet/decimal 端到端；ensureDocxNumbering 惰性物化 numbering.xml，共享 numId 连续编号跨空档续号、重复保存幂等复用；applyListViews 解析 numFmt→block.list，未知格式保守不标记）、左缩进 indentLeftChars 读写、前端列表按钮（即时事务、aria-pressed 提交态）与只读标记渲染、左缩进选择器、目录随标题保存联动；后端 28+组件 45+回归 93 全绿；live 浏览器轮与真实 Word 打开核对未做。第二十二批已交付多级列表（setParagraphList level 整数 0–8、none 禁带；ensureDocxNumbering wants 改每 kind 最深级别、新建序列九级全定义（decimal %N./bullet •/◦/▪ 循环、每级 (级+1)×720 hanging 360）、复用覆盖校验——仅 ilvl 0 浅定义（导入或批15 存量）原样保留、深层级另配全新序列独立起算；applyListViews 逐级 numFmt/lvlText、计数键 numId:level 独立、回到浅层重置更深层、bullet 标记取该级 lvlText 非 % 兜底 •；前端 shiftList ±1 同 kind 显式 level、0–8 边界与非列表段与脏稿禁用，标记 data-list-level+每级 1.5em margin-inline-start 两态缩进；批15 的 level 未知键拒绝断言按新契约更新为 level 9/1.5/none+level 三项）",
       "plannedChange": "标题级别、对齐、缩进、行距、段前后距、列表；列表编号有连续规则",
       "validation": "AT-04；FLOW-AT-09/10；大纲随标题更新；列表增删后编号正确且导出保留",
-      "notes": "多级列表（ilvl>0、Tab 升降级）不在本批，命令固定 ilvl=0；ListParagraph 样式不含真实编号，列表身份唯一来源 numPr→numId→numFmt 链；既有复杂编号（lvlOverride/startOverride）保守解析不重写",
+      "notes": "未做：真实 Word 打开多级渲染核对；live 浏览器轮（沿 batch13 裁决等待）；FLOW-AT-09/10 专项。有意边界：复用以级别覆盖为准——浅定义序列永不修改，深层级写入切换到新全定义序列并独立起算（编号连续性在序列内保持）；层级按钮仅在列表段可用且同 kind 提交；标记缩进为前端呈现，Word 侧缩进由 numbering.xml 每级 w:ind 承载",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch15/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch15/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch22/evidence.json"
       ]
     },
     {

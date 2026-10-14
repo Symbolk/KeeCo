@@ -1278,6 +1278,154 @@ it('reflects committed list state in pressed buttons and toggles it off or acros
   );
 });
 
+it('shifts the active paragraph list level within the engine range', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '条目',
+            editable: true,
+            list: { kind: 'decimal', marker: '1.', number: 1, level: 1 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const deeper = screen.getByRole('button', { name: '增加列表层级' }) as HTMLButtonElement;
+  const shallower = screen.getByRole('button', { name: '减少列表层级' }) as HTMLButtonElement;
+  // Level 1 of the 0–8 range: both directions stay available.
+  expect(deeper.disabled).toBe(false);
+  expect(shallower.disabled).toBe(false);
+  fireEvent.click(deeper);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphList', blockId: 'p1', list: 'decimal', level: 2 }]
+      }),
+      expect.any(String)
+    )
+  );
+  fireEvent.click(shallower);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphList', blockId: 'p1', list: 'decimal', level: 0 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('disables level shifts at the range bounds and outside lists', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '顶层',
+            editable: true,
+            list: { kind: 'bullet', marker: '•', level: 0 }
+          },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '深层',
+            editable: true,
+            list: { kind: 'bullet', marker: '▪', level: 8 }
+          },
+          { blockId: 'p3', type: 'paragraph', text: '普通', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  expect((screen.getByRole('button', { name: '减少列表层级' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect((screen.getByRole('button', { name: '增加列表层级' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑第 2 段' }));
+  expect((screen.getByRole('button', { name: '增加列表层级' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑第 3 段' }));
+  expect((screen.getByRole('button', { name: '增加列表层级' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect((screen.getByRole('button', { name: '减少列表层级' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
+it('indents list markers by level in reading and editing modes', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '一级',
+            editable: true,
+            list: { kind: 'bullet', marker: '•', level: 0 }
+          },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '二级',
+            editable: true,
+            list: { kind: 'bullet', marker: '◦', level: 2 }
+          }
+        ]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await waitFor(() =>
+    expect(
+      rendered.container.querySelector('[data-office-block="p2"] .office-word-list-marker')
+    ).toBeTruthy()
+  );
+  const deep = rendered.container.querySelector(
+    '[data-office-block="p2"] .office-word-list-marker'
+  ) as HTMLElement;
+  expect(deep.getAttribute('data-list-level')).toBe('2');
+  expect(deep.style.marginInlineStart).toBe('3em');
+  const shallow = rendered.container.querySelector(
+    '[data-office-block="p1"] .office-word-list-marker'
+  ) as HTMLElement;
+  expect(shallow.getAttribute('data-list-level')).toBe('0');
+  expect(shallow.style.marginInlineStart).toBe('');
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  const deepEdit = rendered.container.querySelector(
+    '[data-office-block="p2"] .office-word-list-marker'
+  ) as HTMLElement;
+  expect(deepEdit.getAttribute('data-list-level')).toBe('2');
+  expect(deepEdit.style.marginInlineStart).toBe('3em');
+});
+
 it('lists a paragraph in the outline once it is saved as a heading', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation) => {
     if (operation === 'transact') {

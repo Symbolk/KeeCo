@@ -16,10 +16,12 @@ import {
   Bold,
   ChevronDown,
   ImagePlus,
+  Indent,
   Italic,
   Link2,
   List,
   ListOrdered,
+  Outdent,
   Plus,
   Table2,
   Underline
@@ -398,6 +400,26 @@ export function OfficeTextEditor({
       ]
     });
   };
+  // W-04: multilevel lists shift the active paragraph's ilvl within the same
+  // sequence; 0–8 is the engine's accepted range and each shift commits once.
+  const shiftList = (delta: 1 | -1) => {
+    const current = selectedBlock?.list;
+    if (!current || locked || session.dirty) return;
+    const level = current.level + delta;
+    if (level < 0 || level > 8) return;
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setParagraphList',
+          blockId: selectedBlock!.blockId,
+          list: current.kind,
+          level
+        }
+      ]
+    });
+  };
+  const listMarkerStyle = (level: number): CSSProperties =>
+    level > 0 ? { marginInlineStart: `${level * 1.5}em` } : {};
   const [linkUrl, setLinkUrl] = useState('');
   const [linkNotice, setLinkNotice] = useState('');
   // W-06: links are committed ranges, like lists — staging would let offsets
@@ -752,6 +774,8 @@ export function OfficeTextEditor({
               <span
                 className="office-word-list-marker"
                 data-list-kind={block.list.kind}
+                data-list-level={block.list.level}
+                style={listMarkerStyle(block.list.level)}
                 aria-hidden
               >
                 {block.list.marker}
@@ -780,6 +804,8 @@ export function OfficeTextEditor({
               <span
                 className="office-word-list-marker"
                 data-list-kind={block.list.kind}
+                data-list-level={block.list.level}
+                style={listMarkerStyle(block.list.level)}
                 aria-hidden
               >
                 {block.list.marker}
@@ -1030,6 +1056,32 @@ export function OfficeTextEditor({
               type="text"
             >
               <ListOrdered size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="减少列表层级"
+              title="减少列表层级"
+              disabled={
+                locked || session.dirty || !selectedBlock?.list || selectedBlock.list.level <= 0
+              }
+              onClick={() => shiftList(-1)}
+              type="text"
+            >
+              <Outdent size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="增加列表层级"
+              title="增加列表层级"
+              disabled={
+                locked || session.dirty || !selectedBlock?.list || selectedBlock.list.level >= 8
+              }
+              onClick={() => shiftList(1)}
+              type="text"
+            >
+              <Indent size={14} />
             </TextButton>
             <TextInput
               type="text"

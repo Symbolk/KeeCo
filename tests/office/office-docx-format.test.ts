@@ -730,10 +730,172 @@ describe('Word paragraph lists (W-04)', () => {
     ).toThrow();
     expect(() =>
       engine.apply(listFixture(), [
-        // @ts-expect-error unknown keys are rejected
-        { type: 'setParagraphList', blockId: 'p1', list: 'bullet', level: 2 }
+        // @ts-expect-error level beyond Word's ilvl 0–8 range is rejected
+        { type: 'setParagraphList', blockId: 'p1', list: 'bullet', level: 9 }
       ])
     ).toThrow();
+    expect(() =>
+      engine.apply(listFixture(), [
+        // @ts-expect-error fractional levels are rejected
+        { type: 'setParagraphList', blockId: 'p1', list: 'bullet', level: 1.5 }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(listFixture(), [
+        // @ts-expect-error clearing a list cannot carry a level
+        { type: 'setParagraphList', blockId: 'p1', list: 'none', level: 1 }
+      ])
+    ).toThrow();
+  });
+
+  test('numbers multilevel decimal lists with per-level counters and nine-level definitions', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p1', list: 'decimal' },
+      // p2/p4 deepen to level 1 across the p3 gap: their own sequence runs 1., 2.
+      { type: 'setParagraphList', blockId: 'p2', list: 'decimal', level: 1 },
+      { type: 'setParagraphList', blockId: 'p4', list: 'decimal', level: 1 }
+    ]);
+    expect(listOf(result.document, 'p1')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 0
+    });
+    expect(listOf(result.document, 'p2')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 1
+    });
+    expect(listOf(result.document, 'p4')).toEqual({
+      kind: 'decimal',
+      marker: '2.',
+      number: 2,
+      level: 1
+    });
+    const documentXml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(documentXml).toContain('<w:ilvl w:val="0"/>');
+    expect(documentXml).toContain('<w:ilvl w:val="1"/>');
+    const numbering = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/numbering.xml')
+    );
+    // The created sequence defines every level with its own counter text and
+    // step indent, so Word renders the multilevel list as written.
+    for (let level = 0; level <= 8; level += 1) {
+      expect(numbering).toContain(`<w:lvl w:ilvl="${level}">`);
+      expect(numbering).toContain(`<w:lvlText w:val="%${level + 1}."/>`);
+      expect(numbering).toContain(`<w:ind w:left="${(level + 1) * 720}" w:hanging="360"/>`);
+    }
+    expect((numbering.match(/<w:abstractNum /g) ?? []).length).toBe(1);
+  });
+
+  test('restarts deeper counters when the list returns to a shallower level', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p1', list: 'decimal', level: 1 },
+      // Dropping back to level 0 restarts the level-1 counter for later items.
+      { type: 'setParagraphList', blockId: 'p2', list: 'decimal' },
+      { type: 'setParagraphList', blockId: 'p3', list: 'decimal', level: 1 }
+    ]);
+    expect(listOf(result.document, 'p1')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 1
+    });
+    expect(listOf(result.document, 'p2')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 0
+    });
+    expect(listOf(result.document, 'p3')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 1
+    });
+  });
+
+  test('marks multilevel bullets with per-level glyphs', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(listFixture(), [
+      { type: 'setParagraphList', blockId: 'p1', list: 'bullet' },
+      { type: 'setParagraphList', blockId: 'p2', list: 'bullet', level: 1 },
+      { type: 'setParagraphList', blockId: 'p3', list: 'bullet', level: 2 },
+      // Level 3 cycles back to the first glyph, like Word's default set.
+      { type: 'setParagraphList', blockId: 'p4', list: 'bullet', level: 3 }
+    ]);
+    expect(listOf(result.document, 'p1')).toEqual({ kind: 'bullet', marker: '•', level: 0 });
+    expect(listOf(result.document, 'p2')).toEqual({ kind: 'bullet', marker: '◦', level: 1 });
+    expect(listOf(result.document, 'p3')).toEqual({ kind: 'bullet', marker: '▪', level: 2 });
+    expect(listOf(result.document, 'p4')).toEqual({ kind: 'bullet', marker: '•', level: 3 });
+  });
+
+  test('reuses level-0-only sequences for level-0 writes but allocates a full sequence for deeper levels', () => {
+    const engine = new DocxFormatEngine();
+    const NUMBERING_REL = `${WORD}/numbering`;
+    // A part whose decimal sequence defines only ilvl 0, like an imported
+    // document or a pre-multilevel save; it must stay untouched.
+    const shallow = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdOfficeNumbering1" Type="${NUMBERING_REL}" Target="numbering.xml"/></Relationships>`
+      ),
+      'word/numbering.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:numbering xmlns:w="${WORD}">` +
+          '<w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+          '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/></w:lvl>' +
+          '</w:abstractNum>' +
+          '<w:num w:numId="4"><w:abstractNumId w:val="7"/></w:num></w:numbering>'
+      ),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body>` +
+          '<w:p><w:r><w:t>One</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Two</w:t></w:r></w:p>' +
+          '</w:body></w:document>'
+      )
+    });
+    const levelZero = engine.apply(shallow, [
+      { type: 'setParagraphList', blockId: 'p1', list: 'decimal' }
+    ]);
+    const zeroNumbering = new TextDecoder().decode(
+      new OoxmlPackage(levelZero.document).part('word/numbering.xml')
+    );
+    expect((zeroNumbering.match(/<w:abstractNum /g) ?? []).length).toBe(1);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(levelZero.document).part('word/document.xml'))
+    ).toContain('<w:numId w:val="4"/>');
+    const deeper = engine.apply(levelZero.document, [
+      { type: 'setParagraphList', blockId: 'p2', list: 'decimal', level: 1 }
+    ]);
+    const deepNumbering = new TextDecoder().decode(
+      new OoxmlPackage(deeper.document).part('word/numbering.xml')
+    );
+    expect((deepNumbering.match(/<w:abstractNum /g) ?? []).length).toBe(2);
+    const deepDocument = new TextDecoder().decode(
+      new OoxmlPackage(deeper.document).part('word/document.xml')
+    );
+    expect(deepDocument).toContain('<w:numId w:val="1"/>');
+    expect(deepNumbering).toContain('<w:abstractNum w:abstractNumId="1">');
+    for (let level = 0; level <= 8; level += 1)
+      expect(deepNumbering).toContain(`<w:lvl w:ilvl="${level}">`);
+    // The shallow sequence still numbers p1; the new sequence numbers p2 from 1.
+    expect(listOf(deeper.document, 'p1')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 0
+    });
+    expect(listOf(deeper.document, 'p2')).toEqual({
+      kind: 'decimal',
+      marker: '1.',
+      number: 1,
+      level: 1
+    });
   });
 
   test('parses and writes left indent in character units', () => {

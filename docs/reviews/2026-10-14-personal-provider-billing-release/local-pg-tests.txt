@@ -1,0 +1,10 @@
+
+ RUN  v5.0.1 /Users/zhpeng/workspace/projects/code/company/KeeCo
+
+(node:48520) [FSTDEP022] FastifyWarning: The router options for maxParamLength property access is deprecated. Please use "options.routerOptions" instead for accessing router options. The router options will be removed in `fastify@6`.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  3 passed (3)
+      Tests  29 passed (29)
+   Start at  03:02:51
+   Duration  21.56s (tests 84%, transform 11%, import 5%)

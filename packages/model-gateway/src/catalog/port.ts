@@ -55,6 +55,8 @@ export interface ListPage {
 
 /** Store port for the model catalog. All reads/writes are tenant-scoped. */
 export interface ModelCatalogStore {
+  getCatalogDefault(tenantId: string): Promise<string | null>;
+  setCatalogDefault(tenantId: string, modelCatalogId: string, updatedBy: string): Promise<void>;
   // Providers
   createProvider(
     input: Omit<ProviderRecord, 'createdAt' | 'updatedAt'>

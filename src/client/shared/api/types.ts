@@ -3271,6 +3271,14 @@ export interface UpdateTenantQuotaRequest {
   acknowledged?: boolean;
 }
 
+export type AccountQuota = {
+  tenantId: string;
+  tenantName: string;
+  kind: 'personal' | 'organization' | 'team';
+} & ({ status: 'available'; quota: MonthlyQuota } | {
+  status: 'not_configured' | 'unavailable' | 'authentication_required';
+});
+
 export interface MonthlyQuota {
   tenantId: string;
   subjectType: 'tenant' | 'team' | 'user';

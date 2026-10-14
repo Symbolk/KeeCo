@@ -25,7 +25,7 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
 const sharedMock = vi.hoisted(() => ({
   useSelfProfile: vi.fn(),
   useAccountWorkContexts: vi.fn(),
-  useSelfQuota: vi.fn(),
+  useAccountQuotas: vi.fn(),
   useSelfUsage: vi.fn(),
   useAgentCatalog: vi.fn(),
   useLaunchAgent: vi.fn(),
@@ -52,7 +52,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     ...actual,
     useSelfProfile: sharedMock.useSelfProfile,
     useAccountWorkContexts: sharedMock.useAccountWorkContexts,
-    useSelfQuota: sharedMock.useSelfQuota,
+    useAccountQuotas: sharedMock.useAccountQuotas,
     useSelfUsage: sharedMock.useSelfUsage,
     useAgentCatalog: sharedMock.useAgentCatalog,
     useLaunchAgent: sharedMock.useLaunchAgent,
@@ -159,9 +159,9 @@ describe('ProfilePage', () => {
         roles: ['member'],
       }
     });
-    sharedMock.useSelfQuota.mockReturnValue({
+    sharedMock.useAccountQuotas.mockReturnValue({
       isLoading: false,
-      data: {
+      data: [{ tenantId: "tenant-a", tenantName: "测试企业", kind: "organization", status: "available", quota: {
         tenantId: 'tenant-a',
         subjectType: 'user',
         subjectId: 'user-12345678',
@@ -170,7 +170,7 @@ describe('ProfilePage', () => {
         costLimitCents: 50000,
         usedTokens: 2350000,
         usedCostCents: 26800
-      }
+      }}]
     });
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
@@ -463,8 +463,8 @@ describe('ProfilePage', () => {
     const { container } = renderProfile();
 
     expect(screen.getAllByText('张小明').length).toBeGreaterThan(0);
-    expect(screen.getByText(/已用 235\.00万 \/ 500\.00万/)).toBeTruthy();
-    expect(screen.getByText(/已用 ￥268\.00 \/ ￥500\.00/)).toBeTruthy();
+    expect(screen.getByText(/235\.00万 \/ 500\.00万/)).toBeTruthy();
+    expect(screen.getByText(/￥268\.00 \/ ￥500\.00/)).toBeTruthy();
     expect(screen.queryByText('用量建议')).toBeNull();
     const postcard = screen.getByLabelText('个人明信片');
     expect(postcard).toBeTruthy();
@@ -481,8 +481,8 @@ describe('ProfilePage', () => {
     expect(within(postcard).queryByText('额度平稳')).toBeNull();
     expect(within(postcard).queryByText('额度需关注')).toBeNull();
     expect(within(postcard).queryByRole('button', { name: '查看账号与安全' })).toBeNull();
-    expect(within(postcard).getByText('Token 额度')).toBeTruthy();
-    expect(within(postcard).getByText('费用额度')).toBeTruthy();
+    expect(within(postcard).getByText('Token · 已用 / 额度')).toBeTruthy();
+    expect(within(postcard).getByText('费用 · 已用 / 额度')).toBeTruthy();
     expect(within(postcard).queryByText('本月请求')).toBeNull();
     expect(within(postcard).queryByText('调用智能体')).toBeNull();
     expect(screen.getByLabelText('额度信息')).toBeTruthy();

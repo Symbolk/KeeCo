@@ -523,6 +523,22 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     return result.rows.map(checkRow);
   }
 
+  async getCatalogDefault(tenantId: string): Promise<string | null> {
+    const result = await this.pool.query<{ model_catalog_id: string }>(
+      'SELECT model_catalog_id FROM model_catalog_defaults WHERE tenant_id=$1', [tenantId]
+    );
+    return result.rows[0]?.model_catalog_id ?? null;
+  }
+
+  async setCatalogDefault(tenantId: string, modelCatalogId: string, updatedBy: string): Promise<void> {
+    const result = await this.pool.query(`INSERT INTO model_catalog_defaults(tenant_id,model_catalog_id,updated_by)
+      SELECT $1,id,$3 FROM models WHERE tenant_id=$1 AND id=$2 AND owner_user_id IS NULL AND NOT deleted AND status='enabled'
+      ON CONFLICT(tenant_id) DO UPDATE SET model_catalog_id=EXCLUDED.model_catalog_id,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+      [tenantId, modelCatalogId, updatedBy]);
+    if (result.rowCount !== 1)
+      throw new CatalogError('modelhub_invalid_request', 409, 'Catalog model is no longer available');
+  }
+
   async savePreference(
     input: Omit<ModelPreferenceRecord, 'updatedAt'>
   ): Promise<ModelPreferenceRecord> {

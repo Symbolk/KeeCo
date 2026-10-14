@@ -478,6 +478,21 @@ export function registerModelCatalogRoutes(
     }
   );
 
+  // Catalog policy is separate from each person's saved preference.
+  app.get('/api/v1/models/catalog-default', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    return handle(request, reply, () => service.catalogDefaultView(who));
+  });
+  app.post('/api/v1/models/catalog-default', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const body = request.body as { modelCatalogId?: unknown } | null;
+    if (typeof body?.modelCatalogId !== 'string' || !body.modelCatalogId)
+      return reply.code(400).send({ error: { code: 'modelhub_invalid_request' } });
+    return handle(request, reply, () => service.setCatalogDefault(who, body.modelCatalogId as string));
+  });
+
   // ---- /api/v1/models (tenant admin, platform catalog) ----
 
   const onGETModels: RouteHandlerMethod = async (request, reply) => {

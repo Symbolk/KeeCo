@@ -938,6 +938,30 @@ it('reads a lost export receipt for the original inspected version without dispa
   expect(downloadOfficeAttachment).toHaveBeenCalledExactlyOnceWith('export-v4', '稿件.docx');
 });
 
+it('exposes the PDF degradation report from the export receipt until cleared', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'export')
+      return {
+        ...latest,
+        attachmentId: 'export-v4',
+        name: '稿件.pdf',
+        pdf: { pageCount: 2, substitutedFonts: ['缺字体'], availableFonts: ['黑体'] }
+      };
+    return latest;
+  });
+  await act(async () => {
+    await result.current.run('export');
+  });
+  expect(result.current.exportNotice?.name).toBe('稿件.pdf');
+  expect(result.current.exportNotice?.pdf?.pageCount).toBe(2);
+  expect(result.current.exportNotice?.pdf?.substitutedFonts).toEqual(['缺字体']);
+  expect(result.current.exportNotice?.pdf?.availableFonts).toEqual(['黑体']);
+  act(() => result.current.clearExportNotice());
+  expect(result.current.exportNotice).toBeNull();
+});
+
 it('keeps the draft and does not export when its preceding save fails', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
   await waitFor(() => expect(result.current.document?.version).toBe(4));

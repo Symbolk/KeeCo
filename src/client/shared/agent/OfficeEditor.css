@@ -1009,6 +1009,47 @@
   border-bottom: 1px solid var(--app-border-soft, #edf0f4);
   font-size: 12px;
 }
+.office-font-substitution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: color-mix(in srgb, #d97706 8%, var(--app-surface, #fff));
+  border-bottom: 1px solid var(--app-border-soft, #edf0f4);
+  font-size: 12px;
+}
+.office-font-substitution-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.office-font-substitution-head small {
+  color: var(--app-text-secondary, #5b6b7c);
+}
+.office-font-substitution ul {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-font-substitution li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.office-font-substitution-from {
+  font-weight: 600;
+}
+.office-font-substitution-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .office-word-block {
   position: relative;
 }

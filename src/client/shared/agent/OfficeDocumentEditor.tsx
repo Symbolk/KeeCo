@@ -9,6 +9,7 @@ import {
   Input,
   Modal,
   Popover,
+  Select as AntSelect,
   Space,
   Spin
 } from '@keeco/components/basic';
@@ -64,6 +65,7 @@ import {
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import './OfficeEditor.css';
 import { officeLatestGenerationPage, officeVisibleSlides } from './officeGeneration';
+import { fontSubstitutionCommands } from './officeFontSubstitution';
 import { OfficeGenerationProgress } from './OfficeGenerationProgress';
 import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
 import { OfficeOutlineEditor } from './OfficeOutlineEditor';
@@ -462,6 +464,13 @@ export function OfficeDocumentEditor({
   const [renderError, setRenderError] = useState('');
   const [renderRetry, setRenderRetry] = useState(0);
   const [proposalIndex, setProposalIndex] = useState(0);
+  // Per-family replacement choices for the export receipt's substituted
+  // fonts (batch 32); reset whenever a fresh export receipt arrives.
+  const [fontChoices, setFontChoices] = useState<Record<string, string>>({});
+  const exportNoticeAt = session.exportNotice?.at;
+  useEffect(() => {
+    setFontChoices({});
+  }, [exportNoticeAt]);
   const [proposalReviewExpanded, setProposalReviewExpanded] = useState(false);
   const [proposalDecision, setProposalDecision] = useState('');
   const [historyDocumentId, setHistoryDocumentId] = useState<string>();
@@ -535,6 +544,21 @@ export function OfficeDocumentEditor({
     });
   }, [document?.generation, dirty, busy]);
   const locked = Boolean(busy || conflict || uncertain || awaitingRefresh || sourceRebasePending);
+  const exportPdfNotice = document && format === 'docx' ? session.exportNotice?.pdf : undefined;
+  // Act on the export receipt's degradation report: move every run that
+  // carries a substituted family onto the user's chosen replacement, save,
+  // then re-export so the downloaded PDF uses real fonts.
+  const applyExportFontSubstitutions = async () => {
+    const notice = session.exportNotice?.pdf;
+    if (!notice || !document) return;
+    const commands = fontSubstitutionCommands(
+      inspect?.blocks,
+      notice.substitutedFonts.map((from) => ({ from, to: fontChoices[from] ?? '' }))
+    );
+    if (!commands.length) return;
+    session.stage('run:export-font-substitution', commands);
+    if (await session.save()) await session.run('export', { targetFormat: 'pdf' });
+  };
   const label = `第 ${index + 1} 页：${slide?.elements.find((item) => item.text)?.text || '幻灯片'}`;
   const completeTarget = (
     value: Partial<OfficeSelection>,
@@ -1363,6 +1387,52 @@ export function OfficeDocumentEditor({
           已从旧版 .{inspect.sourceFormat || 'office'} 升级为可编辑 {format.toUpperCase()}
           ，版式可能简化。
         </p>
+      ) : null}
+      {document && exportPdfNotice?.substitutedFonts.length ? (
+        <section className="office-font-substitution" aria-label="导出字体替代">
+          <div className="office-font-substitution-head">
+            <strong>导出的 PDF 含本机不可用字体</strong>
+            <small>
+              渲染时已用替代字体；可为以下字体选择本机可用字体，写回文档后重新导出
+              {exportPdfNotice.pageCount ? `（本次导出 ${exportPdfNotice.pageCount} 页）` : ''}。
+            </small>
+          </div>
+          <ul>
+            {exportPdfNotice.substitutedFonts.map((family) => (
+              <li key={family}>
+                <span className="office-font-substitution-from">{family}</span>
+                <AntSelect
+                  aria-label={`替代字体：${family}`}
+                  placeholder="选择替代字体"
+                  value={fontChoices[family]}
+                  disabled={locked}
+                  onChange={(next) =>
+                    setFontChoices((previous) => ({ ...previous, [family]: next }))
+                  }
+                  options={(exportPdfNotice.availableFonts ?? []).map((font) => ({
+                    value: font,
+                    label: font
+                  }))}
+                />
+              </li>
+            ))}
+          </ul>
+          <div className="office-font-substitution-actions">
+            <Button
+              size="small"
+              aria-label="应用替代字体并重新导出"
+              disabled={
+                locked || inspect?.editable === false || !Object.values(fontChoices).some(Boolean)
+              }
+              onClick={() => void applyExportFontSubstitutions()}
+            >
+              应用替代字体并重新导出
+            </Button>
+            <Button size="small" onClick={session.clearExportNotice}>
+              知道了
+            </Button>
+          </div>
+        </section>
       ) : null}
       {staleFocusedSelection && document ? (
         <Alert

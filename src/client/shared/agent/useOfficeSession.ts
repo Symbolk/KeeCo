@@ -11,6 +11,7 @@ import {
   type OfficeCapabilities,
   type OfficeCommand,
   type OfficeDocument,
+  type OfficeExportPdfResult,
   type OfficeOperation,
   type OfficeProposalSummary
 } from '../api/office';
@@ -144,6 +145,13 @@ export function useOfficeSessionController(
   const [awaitingRefresh, setAwaitingRefresh] = useState(false);
   const [sourceRebasePending, setSourceRebasePending] = useState(false);
   const [retry, setRetry] = useState(0);
+  // Last export receipt's PDF degradation report (batch 32: font substitution
+  // picker). Sticky until the next export or an explicit dismiss.
+  const [exportNotice, setExportNotice] = useState<{
+    at: number;
+    name: string;
+    pdf?: OfficeExportPdfResult;
+  } | null>(null);
   const [capabilities, setCapabilities] = useState<OfficeCapabilities>();
   const current = useRef(document);
   const dirty =
@@ -761,6 +769,13 @@ export function useOfficeSessionController(
       onReceipt?.(result);
       if (request.operation === 'export') {
         if (!result.attachmentId) throw new Error('导出未返回可下载附件。');
+        // The degradation report (substituted fonts, host-verified candidates)
+        // stays visible after the download so the user can act on it.
+        setExportNotice({
+          at: Date.now(),
+          name: result.name || source.name,
+          pdf: result.pdf
+        });
         await downloadOfficeAttachment(result.attachmentId, result.name || source.name);
       } else {
         acknowledged.current = result;
@@ -1022,6 +1037,7 @@ export function useOfficeSessionController(
         if (acknowledged.current && view.version < acknowledged.current.version)
           throw new Error('尚未读到保存版本');
         accept(view);
+        setExportNotice(null);
       }
     } catch {
       setError(
@@ -1307,6 +1323,8 @@ export function useOfficeSessionController(
     capabilities,
     loading,
     busy,
+    exportNotice,
+    clearExportNotice: () => setExportNotice(null),
     error: recoveryError || error,
     recovered,
     recoverySourceWindow: recoverySourceWindow.current,

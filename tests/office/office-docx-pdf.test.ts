@@ -212,8 +212,20 @@ describe('Word PDF export (W-08 / FLOW-AT-10)', () => {
       { type: 'setRunStyle', blockId: target, start: 0, count: 2, fontLatin: 'KeeCoMissingFont' }
     ]);
     const result = await engine.renderPdf(applied.document);
-    const meta = result.metadata['pdf'] as { substitutedFonts: string[] };
+    const meta = result.metadata['pdf'] as {
+      substitutedFonts: string[];
+      availableFonts: string[];
+    };
     expect(meta.substitutedFonts).toContain('KeeCoMissingFont');
+    // The receipt also names host-verified replacement candidates: every
+    // entry is loadable by the renderer and none is itself substituted.
+    const { GlobalFonts } = await import('@napi-rs/canvas');
+    expect(Array.isArray(meta.availableFonts)).toBe(true);
+    expect(new Set(meta.availableFonts).size).toBe(meta.availableFonts.length);
+    for (const family of meta.availableFonts) {
+      expect(GlobalFonts.has(family)).toBe(true);
+      expect(meta.substitutedFonts).not.toContain(family);
+    }
     // The export still renders the text through the fallback stack.
     const { pdf, close } = await openPdf(result.document);
     expect(await pageText(pdf, 1)).toContain('字体核对');

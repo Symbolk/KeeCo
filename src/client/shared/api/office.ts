@@ -405,6 +405,17 @@ export interface OfficeDocument {
   name?: string;
   proposalId?: string;
   proposalDigest?: string;
+  /** PDF export receipt extras: honest degradation report from the renderer —
+   * fonts missing on this host (substituted), usable replacement candidates
+   * (availableFonts, host-verified), and media it skipped (unsupported). */
+  pdf?: OfficeExportPdfResult;
+}
+
+export interface OfficeExportPdfResult {
+  pageCount: number;
+  substitutedFonts: string[];
+  availableFonts?: string[];
+  unsupported?: string[];
 }
 
 export interface OfficeProposalSummary {

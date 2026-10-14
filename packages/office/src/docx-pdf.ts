@@ -127,8 +127,45 @@ export interface DocxPdfMetadata {
   heightPt: number;
   orientation: 'portrait' | 'landscape';
   substitutedFonts: string[];
+  /** Families the renderer verified on this host as usable replacements for
+   * the substituted ones (batch 32: the export receipt carries them so the
+   * client can offer an honest picker instead of silent fallback). */
+  availableFonts: string[];
   unsupported: string[];
 }
+
+/** Curated families offered as replacement candidates — CJK first because
+ * this is a CJK-first product, then Latin staples. Only candidates the
+ * renderer can actually load (GlobalFonts.has) and that are not themselves
+ * substituted are reported; the list is intentionally short and predictable
+ * rather than a dump of the full system font registry. */
+const SUBSTITUTE_FONT_CANDIDATES = [
+  '宋体',
+  '黑体',
+  '楷体',
+  '仿宋',
+  '微软雅黑',
+  '苹方',
+  '华文黑体',
+  '华文楷体',
+  '华文宋体',
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Songti SC',
+  'Kaiti SC',
+  'Heiti SC',
+  'Noto Sans CJK SC',
+  'Noto Serif CJK SC',
+  'Source Han Sans SC',
+  'Arial',
+  'Helvetica',
+  'Times New Roman',
+  'Georgia',
+  'Verdana',
+  'Courier New',
+  'Calibri',
+  'Tahoma'
+];
 
 function isCjk(char: string): boolean {
   const code = char.codePointAt(0) ?? 0;
@@ -202,6 +239,9 @@ export async function renderDocxPdf(
   }
   const stackFor = (family: string | undefined): string =>
     family && !substituted.has(family) ? `"${family}",${FALLBACK_STACK}` : FALLBACK_STACK;
+  const availableFonts = SUBSTITUTE_FONT_CANDIDATES.filter(
+    (family) => GlobalFonts.has(family) && !substituted.has(family)
+  );
   const fontOf = (format: RunFormat | undefined, effective: BlockFormat): string => {
     const merged = { ...effective, ...format } as BlockFormat;
     const cjkGuess = (merged.fontEa ?? '') !== '' || (merged.fontLatin ?? '') === '';
@@ -601,6 +641,7 @@ export async function renderDocxPdf(
       heightPt: layout.heightPt,
       orientation: layout.orientation,
       substitutedFonts: [...substituted].sort(),
+      availableFonts,
       unsupported
     }
   };

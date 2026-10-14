@@ -346,6 +346,14 @@
 - 观察记录（非本批所致、未修复，沿 batch30）：旧 P14-5b PG 套件 10/12 红，留待统一验证裁决。
 - 边界：W-03..W-08 各整项仍未验收——本批只补真实应用打开一面，live 浏览器轮自 batch13 起仍阻塞；removeHyperlink 真实手工核对未做（引擎断言已覆盖）；字体替代选择、表格跨页整行拆行未做。106 核心项继续未整项验收。证据见 batch31/evidence.json。
 
+## 第三十二批：字体替代选择（W-08 缺口闭环分片）
+
+- 定位：把导出 PDF『缺字体仅报告』升级为人工可选择并写回的闭环。链条：引擎渲染元数据新增 availableFonts（25 家 CJK 优先固定候选经 GlobalFonts.has 主机实证、剔除自身缺字者）→ 服务回执 pdf.extras 自动携带 → 会话 exportNotice 状态 → 编辑器『导出字体替代』面板（每个缺失字体一个 Select，候选即 availableFonts——所见即渲染器可加载）→ 应用替代字体并重新导出：fontSubstitutionCommands 把携带该字体的 run 映射为标量 setRunStyle，暂存（run: 前缀合流规则天然允许）→ 保存 → 自动带 targetFormat 重导出并下载新 PDF，二次回执无缺字则面板消失。
+- 开发期缺陷（测试先行当场抓获）：首版标量长度用码点展开——旗子 emoji 🇨🇳 计 2 而引擎 Intl.Segmenter grapheme 计 1，选区会漂移；grapheme 专用用例首跑即红，修复为与引擎同款 Segmenter 语义（无该 API 的运行时回退码点计数并注明）。引擎标量语义（批19/21）必须在客户端映射函数里复刻。
+- 主机实证（availableFonts-host-check.txt）：本机 宋体 模板字体按该家族名本身缺失——如实入 substitutedFonts 且被候选剔除；候选 9 项全部实证可加载。诚实性不变：候选只报渲染器真能用的家族。
+- 验证：office-docx-pdf 7/office-service 45（断言扩展：availableFonts 数组、逐项 GlobalFonts.has 真、不含被替代字体）；全 tests/office/ 目录 18 文件 248；集成四套 34；officeFontSubstitution 4（新）+ OfficeDocumentEditor.fonts 2（新：面板出现→选择→单条 start0/count6 setRunStyle→保存→重导出→面板消失、附件两次；『知道了』不触 transact）+ useOfficeSession +1（exportNotice 四键暴露与清除）；回归 94+组件 78 合计 178；tsc/lint 干净；prettier 三文件重排后复跑 131 绿。
+- 边界：W-08 整项仍未验收——表格跨页整行拆行未做；PDF 副本未逐页断言文本分布；面板 live 浏览器轮自 batch13 仍阻塞、真实 WPS 人工核对未做。106 核心项继续未整项验收。证据见 batch32/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

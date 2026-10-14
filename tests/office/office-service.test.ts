@@ -851,12 +851,16 @@ describe('Word operations over the Document authority', () => {
       attachmentId: string;
       version: number;
       digest: string;
-      pdf: { pageCount: number; substitutedFonts: string[] };
+      pdf: { pageCount: number; substitutedFonts: string[]; availableFonts: string[] };
     };
     // 缺字与分页在导出结果上可见: the made-up font lands in substitutedFonts
     // deterministically and the break yields two laid-out pages.
     expect(exported.pdf.pageCount).toBe(2);
     expect(exported.pdf.substitutedFonts).toContain('KeeCo缺字替代体');
+    // The receipt also names host-verified replacement candidates (batch 32:
+    // the client offers them as the substitution picker) — none substituted.
+    expect(Array.isArray(exported.pdf.availableFonts)).toBe(true);
+    expect(exported.pdf.availableFonts).not.toContain('KeeCo缺字替代体');
     // 复制后再重开: duplicate the published PDF and open the copy read-only.
     const pdfBytes = attachments.published.get(exported.attachmentId)!;
     await attachments.publish(actor, 'cr-pdf-copy', '缺字分页重开-副本.pdf', pdfBytes);

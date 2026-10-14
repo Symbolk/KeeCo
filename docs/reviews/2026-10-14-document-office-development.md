@@ -335,6 +335,17 @@
 - 观察记录（非本批所致、未修复）：旧 P14-5b PG 套件 tests/integration/office.test.ts 现 10/12 红（期望 legacy office-<hash40> 而身份分配器回 UUID，分支共享 WIP 所致）；批26–29 的『集成四套』一直是根目录四文件，不含该套件；留待统一验证裁决。
 - 边界：FLOW-AT-10 整项仍未验收——字体替代仅报告未提供替代选择、表格跨页整行未拆行、真实 Word/WPS 打开核对、live 浏览器轮未做；PDF 副本未逐页断言文本分布。106 核心项继续未整项验收。证据见 batch30/evidence.json。
 
+## 第三十一批：真实 WPS Office 打开核对（W-03..W-08 真实应用一面）
+
+- 定位：把引擎生成的 docx 放进真实办公应用核对渲染——四份夹具（decorations 页眉页脚矩阵 / table 列宽合并替换 / rich 字体列表超链接图片 / replace 表情图词替换）在本机 WPS Office（com.kingsoft.wpsoffice.mac）逐一打开、截图、分析。
+- 发现并修复真实缺陷（本批核心产出）：insertHyperlink 只写功能 hyperlink 元素与 r:id 外链，run 无 rStyle、styles.xml 无 Hyperlink 字符样式——WPS 实测链接渲染为普通黑字（wps-rich-pre-hyperlink-plain.png）。修复：builtInStyle 增 Hyperlink 字符样式（color 0563C1+u single）；linkedRunProps() 给覆盖 run 打 rStyle 且置于 rPr 首子元素（空/自闭合/已有 rStyle 三态）；跨 run 拆分中段带样式；removeHyperlink 剥离 rStyle；apply() 有该命令时 ensureDocxStyles 注入。修复后 WPS 实测蓝色下划线（wps-rich-post-hyperlink-blue.png）。OOXML 语义：链接视觉样式来自字符样式而非渲染器默认——依赖默认样式的查看器看不出此缺陷，真实应用核对因此不可替代。
+- 撤回本批早期误读：『WPS 默认页脚渗到第 1 页』为过滚截图误判；干净捕获证实页 1 页脚空白，与 ECMA-376/[MS-OE376] §2.10.6 titlePg+空 firstFooter 语义及本引擎一致——WPS 在装饰上与本引擎无分歧。
+- 其余核对全过：W-03 四页页眉页脚逐页对上（首页专用/偶数/默认页眉、页脚 2/3、4 页指示 1/4）；W-04 表头角格替换、右列加宽、底右跨两列合并；W-05 富内容（banner 图片、18pt 粗斜、嵌套 decimal 列表、楷体结尾）；W-07 replaceAllText 🇨🇳→CN 干净无 mojibake 无残 flag、1/1 页；W-08 真实分页布局成立。
+- 核对方法学（记录）：① WPS 对已开文档保留内存副本，同名再生须换名打开（rich-v2.docx）；② -R 屏幕区域捕获两次撞上用户前台窗口叠放（Stage Manager）捕到无关内容——本地即删未用；终法 winlist.swift 取 CGWindowID + screencapture -l 直捕窗口本体，对遮挡免疫；③ 用户在用机期间一切按键注入限于 frontmost 校验后且仅滚动复位/Cmd+W 关闭本人窗口。
+- 验证：office-docx-format 76（超链接三例断言升级：rStyle 首位、样式定义三断言、跨 run 两段、remove 后无残留）；全 tests/office/ 目录 18 文件 248；集成四套 34；回归 93；tsc（office）+ eslint 干净；prettier 一处重排后重建 dist、76 复跑绿、夹具复再生字节不变。
+- 观察记录（非本批所致、未修复，沿 batch30）：旧 P14-5b PG 套件 10/12 红，留待统一验证裁决。
+- 边界：W-03..W-08 各整项仍未验收——本批只补真实应用打开一面，live 浏览器轮自 batch13 起仍阻塞；removeHyperlink 真实手工核对未做（引擎断言已覆盖）；字体替代选择、表格跨页整行拆行未做。106 核心项继续未整项验收。证据见 batch31/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

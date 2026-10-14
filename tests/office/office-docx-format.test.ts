@@ -1996,8 +1996,16 @@ describe('Word hyperlinks (W-06)', () => {
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
     );
     expect(xml).toContain(
-      '<w:hyperlink r:id="rIdOfficeLink1" w:history="1"><w:r><w:t xml:space="preserve">ell</w:t></w:r></w:hyperlink>'
+      '<w:hyperlink r:id="rIdOfficeLink1" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">ell</w:t></w:r></w:hyperlink>'
     );
+    // The Hyperlink character style is defined so real Office apps paint the
+    // covered text as a link (batch 31 WPS verification finding).
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/styles.xml')
+    );
+    expect(styles).toContain('w:type="character" w:styleId="Hyperlink"');
+    expect(styles).toContain('<w:color w:val="0563C1"/>');
+    expect(styles).toContain('<w:u w:val="single"/>');
     // The surrounding run was split; the paragraph text is unchanged.
     expect(blockOf(result, 'p10')['text']).toBe('Hello\t world');
     // The rels part carries one external relationship, attribute-escaped.
@@ -2029,10 +2037,11 @@ describe('Word hyperlinks (W-06)', () => {
     ]);
     const xml = xmlOf(result.document);
     expect(xml.match(/<w:hyperlink /g)).toHaveLength(1);
-    // The wrapped fragment keeps its tab element and both split runs.
+    // The wrapped fragment keeps its tab element and both split runs; every
+    // covered run carries the Hyperlink character style.
     expect(xml).toContain('<w:r><w:t xml:space="preserve">Hell</w:t></w:r>');
     expect(xml).toMatch(
-      /<w:hyperlink r:id="rIdOfficeLink1"[^>]*><w:r><w:t xml:space="preserve">o<\/w:t><\/w:r><w:r><w:tab\/><w:t xml:space="preserve"> <\/w:t><\/w:r><\/w:hyperlink>/
+      /<w:hyperlink r:id="rIdOfficeLink1"[^>]*><w:r><w:rPr><w:rStyle w:val="Hyperlink"\/><\/w:rPr><w:t xml:space="preserve">o<\/w:t><\/w:r><w:r><w:rPr><w:rStyle w:val="Hyperlink"\/><\/w:rPr><w:tab\/><w:t xml:space="preserve"> <\/w:t><\/w:r><\/w:hyperlink>/
     );
     expect(blockOf(result, 'p10')['text']).toBe('Hello\t world');
     expect(blockOf(result, 'p10')['links']).toEqual([
@@ -2084,6 +2093,9 @@ describe('Word hyperlinks (W-06)', () => {
     expect(block['editable']).toBe(true);
     expect(block['links']).toBeUndefined();
     expect(xmlOf(removed.document)).not.toContain('<w:hyperlink');
+    // The Hyperlink character style reference left with the wrapper, so the
+    // unwrapped text renders plain again.
+    expect(xmlOf(removed.document)).not.toContain('w:rStyle w:val="Hyperlink"');
     // The external relationship stays behind by design: Word drops unused
     // rels itself, and the edit remains a pure document.xml patch.
     expect(relsOf(removed.document)).toContain('Target="https://example.com/"');

@@ -574,6 +574,15 @@ function starterStyles(): string {
 }
 
 function builtInStyle(name: string, prefix: string): string {
+  const element = (local: string): string => xmlName(prefix, local);
+  if (name === 'Hyperlink')
+    return (
+      `<${element('style')} w:type="character" w:styleId="Hyperlink">` +
+      `<${element('name')} w:val="Hyperlink"/><${element('uiPriority')} w:val="99"/>` +
+      `<${element('rPr')}><${element('color')} w:val="0563C1"/>` +
+      `<${element('u')} w:val="single"/></${element('rPr')}>` +
+      `</${element('style')}>`
+    );
   const sizes: Record<string, number> = {
     Normal: 21,
     Title: 56,
@@ -589,7 +598,6 @@ function builtInStyle(name: string, prefix: string): string {
   };
   const size = sizes[name];
   if (!size) throw new OfficeError('operationInvalid', `Word style ${name} is not defined.`);
-  const element = (local: string): string => xmlName(prefix, local);
   const heading = /^Heading[1-6]$/.test(name);
   const outline = heading
     ? `<${element('outlineLvl')} w:val="${Number(name.slice(-1)) - 1}"/>`
@@ -3635,11 +3643,27 @@ function relationshipPrefix(
   return { part: patched, prefix: 'r' };
 }
 
+/** Run properties markup for linked text: the Hyperlink character style rides
+ * first inside rPr (schema order), replacing any earlier rStyle — the same
+ * single-character-style semantics Word applies when formatting a link. A bare
+ * wrapper without the style renders as plain text in Word and WPS. */
+function linkedRunProps(propsText: string, prefix: string): string {
+  const element = (local: string): string => xmlName(prefix, local);
+  const style = `<${element('rStyle')} w:val="Hyperlink"/>`;
+  if (propsText === '' || /<[^>]*\brPr\b[^>]*\/>/.test(propsText))
+    return `<${element('rPr')}>${style}</${element('rPr')}>`;
+  const existing = /<[^>]*\brStyle\b[^>]*>/.exec(propsText);
+  if (existing) return propsText.replace(existing[0], style);
+  return propsText.replace(/<[^>]*\brPr\b[^>]*>/, (open) => `${open}${style}`);
+}
+
 /** Wraps the covered runs of one paragraph in a single w:hyperlink element.
  * Partially covered runs are split (byte-identical fragments, rPr preserved);
  * the wrap tags ride inside the split replacement or as zero-length inserts
  * around fully covered runs, so one applyBytePatches call lands the whole
- * link. Ranges may not overlap an existing link or split a grapheme. */
+ * link. Covered runs take the Hyperlink character style so real Office apps
+ * paint them as links. Ranges may not overlap an existing link or split a
+ * grapheme. */
 function applyInsertHyperlink(
   documentPart: Uint8Array,
   command: Extract<HyperlinkCommand, { type: 'insertHyperlink' }>,
@@ -3677,7 +3701,9 @@ function applyInsertHyperlink(
   const close = `</${name}>`;
   // Covered content pieces in order. `before`/`after` hold the byte-identical
   // fragments of a partially covered run that stay outside the link (empty
-  // for fully covered runs); `inside` is the covered fragment markup.
+  // for fully covered runs); `inside` is the covered fragment markup. Fully
+  // covered runs additionally carry `stylePatch`, which swaps their rPr for
+  // the Hyperlink-styled variant without touching other run bytes.
   const pieces: Array<{
     absStart: number;
     absEnd: number;
@@ -3685,6 +3711,7 @@ function applyInsertHyperlink(
     inside: string;
     after: string;
     split: boolean;
+    stylePatch: { start: number; end: number; bytes: Uint8Array };
   }> = [];
   let cursor = 0;
   // Walk every child in order, not just direct runs: existing hyperlinks
@@ -3705,13 +3732,24 @@ function applyInsertHyperlink(
     cursor += runScalars.length;
     if (from >= to) continue;
     if (from === 0 && to === runScalars.length) {
+      const props = child(run, 'rPr');
+      const styled = linkedRunProps(
+        props ? decode(documentPart.subarray(props.start, props.end)) : '',
+        run.prefix
+      );
       pieces.push({
         absStart: run.start,
         absEnd: run.end,
         before: '',
         inside: '',
         after: '',
-        split: false
+        split: false,
+        // Covered runs always carry text, so the run tag is never
+        // self-closing: patching the rPr (or inserting one after the open
+        // tag) stays inside the run.
+        stylePatch: props
+          ? { start: props.start, end: props.end, bytes: encode(styled) }
+          : { start: run.openEnd, end: run.openEnd, bytes: encode(styled) }
       });
       continue;
     }
@@ -3726,15 +3764,16 @@ function applyInsertHyperlink(
       : '';
     const openTag = decode(documentPart.subarray(run.start, run.openEnd));
     const closeTag = decode(documentPart.subarray(run.closeStart, run.end));
-    const fragment = (text: string): string =>
-      text === '' ? '' : `${openTag}${propsText}${textParts(text, run.prefix)}${closeTag}`;
+    const fragment = (text: string, props: string): string =>
+      text === '' ? '' : `${openTag}${props}${textParts(text, run.prefix)}${closeTag}`;
     pieces.push({
       absStart: run.start,
       absEnd: run.end,
-      before: fragment(runScalars.slice(0, from).join('')),
-      inside: fragment(runScalars.slice(from, to).join('')),
-      after: fragment(runScalars.slice(to).join('')),
-      split: true
+      before: fragment(runScalars.slice(0, from).join(''), propsText),
+      inside: fragment(runScalars.slice(from, to).join(''), linkedRunProps(propsText, run.prefix)),
+      after: fragment(runScalars.slice(to).join(''), propsText),
+      split: true,
+      stylePatch: { start: run.start, end: run.start, bytes: encode('') }
     });
   }
   if (pieces.length === 0)
@@ -3745,6 +3784,7 @@ function applyInsertHyperlink(
     const last = index === pieces.length - 1;
     if (!piece.split) {
       if (first) patches.push({ start: piece.absStart, end: piece.absStart, bytes: encode(open) });
+      if (piece.stylePatch.bytes.length > 0) patches.push(piece.stylePatch);
       if (last) patches.push({ start: piece.absEnd, end: piece.absEnd, bytes: encode(close) });
       continue;
     }
@@ -3762,9 +3802,11 @@ function applyInsertHyperlink(
 }
 
 /** Unwraps the hyperlink whose scalar range contains `start`; the runs stay
- * byte-identical, so removing a link restores plain-text editability. The
- * external relationship is left in place — Word drops unused rels itself on
- * the next save, and keeping it makes the edit a pure document.xml patch. */
+ * byte-identical apart from dropping the Hyperlink character style insertion
+ * added, so removing a link restores plain text both structurally and
+ * visually. The external relationship is left in place — Word drops unused
+ * rels itself on the next save, and keeping it makes the edit a pure
+ * document.xml patch. */
 function applyRemoveHyperlink(
   documentPart: Uint8Array,
   command: Extract<HyperlinkCommand, { type: 'removeHyperlink' }>
@@ -3777,10 +3819,17 @@ function applyRemoveHyperlink(
   );
   if (!range) throw new OfficeError('operationInvalid', 'Word offset is not inside a link.');
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  return applyBytePatches(documentPart, [
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
     { start: range.hyperlink.start, end: range.hyperlink.openEnd, bytes: encode('') },
     { start: range.hyperlink.closeStart, end: range.hyperlink.end, bytes: encode('') }
-  ]);
+  ];
+  for (const run of directChildren(range.hyperlink, WORD, 'r')) {
+    const props = child(run, 'rPr');
+    const style = props ? child(props, 'rStyle') : undefined;
+    if (!style || attribute(style, 'val') !== 'Hyperlink') continue;
+    patches.push({ start: style.start, end: style.end, bytes: encode('') });
+  }
+  return applyBytePatches(documentPart, patches);
 }
 
 /** Content width in EMU from the body sectPr (page minus margins); falls back
@@ -4535,6 +4584,10 @@ export class DocxFormatEngine {
       )
       .map((command) => command.style)
       .filter((style): style is string => style !== undefined);
+    // Linked runs reference the Hyperlink character style; without a style
+    // definition real Office apps render the URL as plain text (batch 31
+    // WPS verification finding).
+    if (commands.some((command) => command.type === 'insertHyperlink')) styles.push('Hyperlink');
     const styled = ensureDocxStyles(updated, styles);
     return this.inspect(styled);
   }

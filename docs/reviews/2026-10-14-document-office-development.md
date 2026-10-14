@@ -406,6 +406,15 @@
 - 验证：OfficeWpsExperience 11（+2：选区列值勾选→transact 命令逐字段断言含表头值不入候选与面板提交后关闭、活跃筛选清除锁定记录范围 A1:B4 而非当前选区 B2:B4）；OfficeStructuredEditors 85（+2：hiddenRows [2] 行编辑器不渲染且 A1/A3 在+状态行断言+选区 A1:A3 引用工具栏 3 格/实际可见 2 行、状态行清除筛选经 session.run 落到 invokeOffice transact 边界）；十一文件电池 194（190+4）；引擎未动确认性复跑 tests/office/ 全目录 267、集成四套 34；tsc -p src/client、eslint 五文件、prettier（重排两实现后复跑两文件 94 绿）全部干净。
 - 边界：X-10 整项仍未验收——AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入筛选状态人工核对未做；面板键列目前为选区首列，跨列自定义键列与文本搜索式筛选未做（引擎已支持任意范围内 column）；真实 WPS 中隐藏行可见性/下拉交互人工目验未做。106 核心项继续未整项验收。证据见 batch39/evidence.json。
 
+## 第四十批：X-11 第一片（引擎侧）——insertChart 原生图表与缓存刷新
+
+- 定位：X-11『柱/线/饼图明确源范围；更新源值刷新图表』的引擎半边，两实现文件均在 packages/office。命令 `{type:'insertChart', sheetId, anchor, chartType:'bar'|'line'|'pie', title?, categories?, series:[{range,name?}]}`（categories/series 范围一律解析到图表所在工作表；≤256 格、系列 1..8、pie 恰 1 系列、标题 ≤120 字素、系列名 ≤255，非法即 operationInvalid）。写出真实 OOXML 五件套：xl/charts/chartN.xml（chartSpace：c:rich 标题或 autoTitleDeleted、bar[col+极简 catAx/valAx 轴对]/line[marker=1+轴]/pie[varyColors+firstSliceAng 无轴] 变体、每系列字面 c:tx 系列名 + c:cat strRef + c:val numRef 绝对同表引用、dispBlanksAs gap）、xl/drawings/drawingN.xml（twoCellAnchor editAs=oneCell、graphicFrame 图表 N、c:chart r:id）、drawing _rels chart 关系、worksheet 侧 drawing 关系 + `<drawing r:id/>`（按 WORKSHEET_CHILD_ORDER 插入）+ 缺失时 xmlns:r 注入、[Content_Types] 两个 Override。
+- 缓存语义（X-11 验收项『空值/错误值处理明确』『更新源值刷新图表』的引擎落点）：数字缓存只收 type n 有限值；文本类值进标签缓存；空值与错误格（t=e，如 #DIV/0!）在缓存中留空隙绝不成零（稀疏 c:pt + ptCount）；每批 apply 末尾 refreshChartCaches 按每个 c:f 引用从当前工作表数据重写 numCache/strCache——引用不可解析原样保留、缓存已合批字节幂等、无图表部件的簿原样返回。同表第二张图合并进同一 drawing（新增关系与 anchor、帧号递增、工作表恒单 drawing 元素）。
+- 守卫与边界：外源 drawing（oneCellAnchor/pic/sp/异型锚）operationUnsupported 拒绝合并；外源图表（非三型单图或引用不可解析）经 workbookSafety packageConstraint 保持整簿只读——本轮把『任何 xl/charts/ 即拒』放宽为『超出引擎建模的图表才拒』，否则自有图表簿插图后即被锁死无法再编辑（首跑测试捕获的缺陷 2）；既有守卫自然延伸：图表工作表不可删（_rels 守卫）、不可排序（sortConstraint drawing 标志）。inspect 仅当工作表有图表时报告 charts 视图（anchor/chartType/title/categories/series 范围与缓存值，每表 ≤32），无图表簿形状零变化。capabilities +insertChart、工具注记补图表说明、服务 transact 端到端（建表+插图→缓存值；后批改源值→缓存随版本刷新；重开 digest 一致）。
+- 真实实现缺陷 2 项（测试首跑捕获）：(1) charts 视图在 plotArea 直下找 c:ser，实际系列在 barChart/lineChart/pieChart 容器内，读回 series 恒空——先定位 plot 容器再取 ser/cat；(2) 上述 packageConstraint 误锁。另有过程修正：初版合并检查循环各路径同返回值（死逻辑）重写为 assertMergeableDrawing 真实断言并顺带返回最大帧 id。
+- 验证：office-xlsx-format 45（+6：bar 全量读回+部件字节断言、缓存刷新 number 10/文本改写留空隙/幂等批、line/pie 变体+pie 双系列拒绝、同批两图合并、空值/错误格稀疏缓存无零无错误串、外源图纸拒绝+9 组非法命令）；office-xlsx-service 6（+1 transact 端到端含耐久重开）；tests/office/ 全目录 274（267+7）、集成四套 34；tsc --noEmit、四文件 eslint、prettier（重排两文件后 51 用例复跑全绿）全部干净。
+- 边界：X-11 整项仍未验收——客户端选区统计状态栏（计数/数值计数/求和/平均的可见语义）、插图 UI、图表渲染未做（批41）；真实 WPS/Excel 打开导出再导入图表人工核对未做；图表样式/图例/数据标签、堆积等变体、图表编辑与删除命令未做。106 核心项继续未整项验收。证据见 batch40/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

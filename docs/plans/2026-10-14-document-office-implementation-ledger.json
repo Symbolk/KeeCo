@@ -1067,18 +1067,21 @@
       "id": "X-11",
       "stage": "R1",
       "name": "选区统计与基础图表",
-      "status": "未验收",
+      "status": "未验收（引擎片已交付）",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
-        "src/client/shared/agent/OfficeSheetTools.tsx"
+        "src/client/shared/agent/OfficeSheetTools.tsx",
+        "packages/office/src/service.ts"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "需原生图表源与缓存更新、可见统计语义",
+      "gap": "引擎图表已挂载（批40 insertChart 三型+部件五件套+缓存随写刷新+charts 视图）；余客户端选区统计状态栏、插图 UI 与图表渲染，及 AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对",
       "plannedChange": "计数/求和/平均按可见选区语义；柱/线/饼图明确源范围；更新源值刷新图表",
       "validation": "AT-05；FLOW-AT-11/12；空值/错误值处理明确；图表保存回读与导出正确",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
-      "evidence": []
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批40（2026-10-15）：引擎片——insertChart 原生图表 （bar/line/pie、anchor 锚点、categories/series 同表范围、pie 恰一系列）；真实 OOXML 部件五件套（chartSpace 含字面系列名/绝对同表 c:f/numCache+strCache、twoCellAnchor 图表框、drawing/worksheet 两侧关系与 Content_Types Override、worksheet xmlns:r 注入）；空值/文本/错误格缓存留空隙不成零；每批后 refreshChartCaches 重写全部图表缓存（幂等字节不变、无图表簿原样返回、改源值跨批刷新）；同表第二图合并同一 drawing；外源 drawing 拒绝扩展；外源图表保持整簿只读（workbookSafety 由任何 xl/charts/ 即拒放宽为超出建模才拒，自有图表簿可继续编辑）；inspect 条件报告 charts 视图；capabilities+insertChart 与工具注记；服务 transact 端到端。修 2 实现缺陷：charts 视图 series 读取层级错误（ser 在 barChart 等容器内而非 plotArea 直下）、自有图表簿被 packageConstraint 误锁只读。未做：客户端选区统计/插图 UI/图表渲染（批41）；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch40/evidence.json"
+      ]
     },
     {
       "id": "X-12",

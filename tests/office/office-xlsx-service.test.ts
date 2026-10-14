@@ -40,6 +40,13 @@ interface WorkbookReceipt {
       sheetId: string;
       editable?: boolean;
       cells: Array<{ cell: string; value: string }>;
+      charts?: Array<{
+        anchor: string;
+        chartType: string;
+        title: string;
+        categories: { range: string; values: string[] } | null;
+        series: Array<{ name: string; range: string; values: string[] }>;
+      }>;
     }>;
   };
 }
@@ -432,5 +439,100 @@ describe('XLSX through the Document-backed Office service', () => {
     expect(onCommit).toHaveBeenLastCalledWith(
       expect.objectContaining({ documentId: created.documentId, version: 3 })
     );
+  });
+
+  test('inserts a native chart through transact, refreshes its caches on later writes, and reopens durably', async () => {
+    const onCommit = vi.fn(async () => {});
+    const office = setup(onCommit);
+    const created = (await office.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '库存图表' }),
+      'xlsx-chart-create'
+    )) as WorkbookReceipt;
+    const base = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as WorkbookReceipt;
+    const capabilities = (await office.invoke(actor, 'capabilities', '{}', '')) as {
+      formatCapabilities: Array<{ format: string; commands?: string[] }>;
+    };
+    const xlsxCommands = capabilities.formatCapabilities.find(
+      (item) => item.format === 'xlsx'
+    )?.commands;
+    expect(xlsxCommands).toEqual(expect.arrayContaining(['insertChart']));
+
+    const saved = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: base.version,
+        baseDigest: base.digest,
+        commands: [
+          {
+            type: 'setRangeValues',
+            sheetId: 's1',
+            range: 'A1:B3',
+            values: [
+              ['名字', '数量'],
+              ['乙', 3],
+              ['甲', 1]
+            ]
+          },
+          {
+            type: 'insertChart',
+            sheetId: 's1',
+            anchor: 'D2',
+            chartType: 'bar',
+            title: '库存',
+            categories: 'A2:A3',
+            series: [{ range: 'B2:B3', name: '数量' }]
+          }
+        ]
+      }),
+      'xlsx-chart-transact'
+    )) as WorkbookReceipt;
+    expect(saved.version).toBe(2);
+    expect(saved.metadata.sheets[0]!.charts).toEqual([
+      {
+        anchor: 'D2',
+        chartType: 'bar',
+        title: '库存',
+        categories: { range: 'A2:A3', values: ['乙', '甲'] },
+        series: [{ name: '数量', range: 'B2:B3', values: ['3', '1'] }]
+      }
+    ]);
+
+    // A later write refreshes the cached chart values in the same revision.
+    const refreshed = (await office.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 10 }]
+      }),
+      'xlsx-chart-refresh'
+    )) as WorkbookReceipt;
+    expect(refreshed.version).toBe(3);
+    expect(refreshed.metadata.sheets[0]!.charts![0]!.series[0]!.values).toEqual(['10', '1']);
+
+    const reopened = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as WorkbookReceipt;
+    expect(reopened).toMatchObject({ version: 3, digest: refreshed.digest });
+    expect(reopened.metadata.sheets[0]?.charts?.[0]).toMatchObject({
+      anchor: 'D2',
+      chartType: 'bar',
+      series: [{ name: '数量', range: 'B2:B3', values: ['10', '1'] }]
+    });
+    expect(onCommit).toHaveBeenCalledTimes(2);
   });
 });

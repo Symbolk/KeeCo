@@ -1561,3 +1561,251 @@ describe('XLSX value filtering', () => {
     expect(untouched.metadata.sheets[0]).toMatchObject({ hiddenRows: [], filter: null });
   });
 });
+
+describe('XLSX charts', () => {
+  const CHART_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+  const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+  const partOf = (document: Uint8Array, name: string): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part(name));
+  const roster = (): Uint8Array =>
+    fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>名字</t></is></c><c r="B1" t="inlineStr"><is><t>数量</t></is></c></row>' +
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>乙</t></is></c><c r="B2"><v>3</v></c></row>' +
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>甲</t></is></c><c r="B3"><v>1</v></c></row>' +
+        '<row r="4"><c r="A4" t="inlineStr"><is><t>丙</t></is></c><c r="B4"><v>2</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+  const chartCommand = {
+    type: 'insertChart',
+    sheetId: 's5',
+    anchor: 'D2',
+    chartType: 'bar',
+    title: '库存',
+    categories: 'A2:A4',
+    series: [{ range: 'B2:B4', name: '数量' }]
+  } as const;
+
+  test('inserts a bar chart with explicit refs and cached values, and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const charted = engine.apply(roster(), [chartCommand]);
+    expect(charted.metadata.sheets[0]!.charts).toEqual([
+      {
+        anchor: 'D2',
+        chartType: 'bar',
+        title: '库存',
+        categories: { range: 'A2:A4', values: ['乙', '甲', '丙'] },
+        series: [{ name: '数量', range: 'B2:B4', values: ['3', '1', '2'] }]
+      }
+    ]);
+    // The chart part carries absolute same-sheet refs and literal caches.
+    const chartXml = partOf(charted.document, 'xl/charts/chart1.xml');
+    expect(chartXml).toContain('<c:tx><c:v>数量</c:v></c:tx>');
+    expect(chartXml).toContain('<c:f>Data!$B$2:$B$4</c:f>');
+    expect(chartXml).toContain('<c:ptCount val="3"/><c:pt idx="0"><c:v>3</c:v></c:pt>');
+    expect(chartXml).toContain('<c:pt idx="1"><c:v>1</c:v></c:pt>');
+    expect(chartXml).toContain('<c:f>Data!$A$2:$A$4</c:f>');
+    expect(chartXml).toContain('<c:pt idx="2"><c:v>丙</c:v></c:pt>');
+    expect(chartXml).toContain('<c:barDir val="col"/><c:grouping val="clustered"/>');
+    expect(chartXml).toContain('<c:axId val="111111111"/>');
+    expect(chartXml).toContain('<c:dispBlanksAs val="gap"/>');
+    // The drawing anchors a chart frame at D2 spanning 8 columns by 16 rows.
+    const drawingXml = partOf(charted.document, 'xl/drawings/drawing1.xml');
+    expect(drawingXml).toContain('<xdr:twoCellAnchor editAs="oneCell">');
+    expect(drawingXml).toContain('<xdr:col>3</xdr:col>');
+    expect(drawingXml).toContain('<xdr:row>1</xdr:row>');
+    expect(drawingXml).toContain('<xdr:col>10</xdr:col>');
+    expect(drawingXml).toContain('name="图表 1"');
+    expect(drawingXml).toContain(`uri="${CHART_NS}"`);
+    expect(partOf(charted.document, 'xl/drawings/_rels/drawing1.xml.rels')).toContain(
+      'Target="../charts/chart1.xml"'
+    );
+    // The worksheet gains exactly one drawing reference and the r namespace.
+    const sheetXml = partOf(charted.document, 'xl/worksheets/sheet9.xml');
+    expect(sheetXml).toContain(`xmlns:r="${REL}"`);
+    expect(sheetXml.match(/<drawing /g)).toHaveLength(1);
+    expect(partOf(charted.document, 'xl/worksheets/_rels/sheet9.xml.rels')).toContain(
+      'Target="../drawings/drawing1.xml"'
+    );
+    const types = partOf(charted.document, '[Content_Types].xml');
+    expect(types).toContain('PartName="/xl/charts/chart1.xml"');
+    expect(types).toContain('PartName="/xl/drawings/drawing1.xml"');
+    // A chartless workbook reports no charts view at all.
+    expect(engine.inspect(roster()).metadata.sheets[0]!.charts).toBeUndefined();
+  });
+
+  test('refreshes cached chart values when source cells change and stays idle otherwise', () => {
+    const engine = new XlsxFormatEngine();
+    const charted = engine.apply(roster(), [chartCommand]);
+    const refreshed = engine.apply(charted.document, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'B2', number: 10 }
+    ]);
+    expect(refreshed.metadata.sheets[0]!.charts![0]!.series[0]!.values).toEqual(['10', '1', '2']);
+    expect(partOf(refreshed.document, 'xl/charts/chart1.xml')).toContain(
+      '<c:pt idx="0"><c:v>10</c:v></c:pt>'
+    );
+    expect(partOf(refreshed.document, 'xl/charts/chart1.xml')).not.toContain(
+      '<c:pt idx="0"><c:v>3</c:v></c:pt>'
+    );
+    // Overwriting a numeric cell with text drops its cache point to a gap —
+    // text never masquerades as a zero.
+    const textual = engine.apply(refreshed.document, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'B2', value: '十' }
+    ]);
+    expect(textual.metadata.sheets[0]!.charts![0]!.series[0]!.values).toEqual(['', '1', '2']);
+    // A batch that changes no cell rewrites nothing: chart caches that
+    // already match the sheet keep the package byte-identical.
+    const again = engine.apply(textual.document, [
+      { type: 'filterRange', sheetId: 's5', range: 'A1:B4', values: null }
+    ]);
+    expect(Buffer.from(again.document).equals(Buffer.from(textual.document))).toBe(true);
+  });
+
+  test('writes line and pie variants and refuses pie with multiple series', () => {
+    const engine = new XlsxFormatEngine();
+    const line = engine.apply(roster(), [
+      {
+        type: 'insertChart',
+        sheetId: 's5',
+        anchor: 'F2',
+        chartType: 'line',
+        series: [{ range: 'B2:B4' }]
+      }
+    ]);
+    const lineXml = partOf(line.document, 'xl/charts/chart1.xml');
+    expect(lineXml).toContain('<c:lineChart><c:grouping val="standard"/>');
+    expect(lineXml).toContain('<c:marker val="1"/>');
+    expect(lineXml).toContain('<c:tx><c:v>系列 1</c:v></c:tx>');
+    expect(lineXml).toContain('<c:autoTitleDeleted val="1"/>');
+    expect(line.metadata.sheets[0]!.charts![0]).toMatchObject({
+      anchor: 'F2',
+      chartType: 'line',
+      title: '',
+      series: [{ name: '系列 1', values: ['3', '1', '2'] }]
+    });
+    const pie = engine.apply(roster(), [
+      {
+        type: 'insertChart',
+        sheetId: 's5',
+        anchor: 'F2',
+        chartType: 'pie',
+        series: [{ range: 'B2:B4', name: '份额' }]
+      }
+    ]);
+    const pieXml = partOf(pie.document, 'xl/charts/chart1.xml');
+    expect(pieXml).toContain('<c:pieChart><c:varyColors val="1"/>');
+    expect(pieXml).toContain('<c:firstSliceAng val="0"/>');
+    expect(pieXml).not.toContain('<c:axId');
+    expect(() =>
+      engine.apply(roster(), [
+        {
+          type: 'insertChart',
+          sheetId: 's5',
+          anchor: 'F2',
+          chartType: 'pie',
+          series: [{ range: 'B2:B4' }, { range: 'A2:A4' }]
+        }
+      ])
+    ).toThrow(/chart command is invalid/);
+  });
+
+  test('merges a second chart into the same drawing with its own relationship', () => {
+    const engine = new XlsxFormatEngine();
+    const charted = engine.apply(roster(), [
+      chartCommand,
+      {
+        type: 'insertChart',
+        sheetId: 's5',
+        anchor: 'D20',
+        chartType: 'line',
+        series: [{ range: 'B2:B4', name: '走势' }]
+      }
+    ]);
+    const view = charted.metadata.sheets[0]!.charts!;
+    expect(view).toHaveLength(2);
+    expect(view[1]).toMatchObject({ anchor: 'D20', chartType: 'line' });
+    expect(view[1]!.series[0]).toMatchObject({ name: '走势', values: ['3', '1', '2'] });
+    const drawingXml = partOf(charted.document, 'xl/drawings/drawing1.xml');
+    expect(drawingXml.match(/<xdr:twoCellAnchor/g)).toHaveLength(2);
+    expect(drawingXml).toContain('id="2" name="图表 1"');
+    expect(drawingXml).toContain('id="3" name="图表 2"');
+    const rels = partOf(charted.document, 'xl/drawings/_rels/drawing1.xml.rels');
+    expect(rels.match(/\/chart" Target="..\/charts\/chart[12].xml"/g)).toHaveLength(2);
+    expect(partOf(charted.document, 'xl/worksheets/sheet9.xml').match(/<drawing /g)).toHaveLength(
+      1
+    );
+    const types = partOf(charted.document, '[Content_Types].xml');
+    expect(types).toContain('PartName="/xl/charts/chart1.xml"');
+    expect(types).toContain('PartName="/xl/charts/chart2.xml"');
+  });
+
+  test('leaves blank and error cells as gaps in the caches, never as zeros', () => {
+    const engine = new XlsxFormatEngine();
+    const sparse = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData>` +
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>名字</t></is></c><c r="B1" t="inlineStr"><is><t>数量</t></is></c></row>' +
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>乙</t></is></c><c r="B2"><v>3</v></c></row>' +
+        '<row r="4"><c r="A4" t="inlineStr"><is><t>丙</t></is></c><c r="B4" t="e"><v>#DIV/0!</v></c></row>' +
+        '</sheetData></worksheet>'
+    );
+    const charted = engine.apply(sparse, [
+      {
+        type: 'insertChart',
+        sheetId: 's5',
+        anchor: 'D2',
+        chartType: 'bar',
+        categories: 'A2:A4',
+        series: [{ range: 'B2:B4' }]
+      }
+    ]);
+    const chart = charted.metadata.sheets[0]!.charts![0]!;
+    expect(chart.categories!.values).toEqual(['乙', '', '丙']);
+    expect(chart.series[0]!.values).toEqual(['3', '', '']);
+    const chartXml = partOf(charted.document, 'xl/charts/chart1.xml');
+    expect(chartXml).toContain(
+      '<c:ptCount val="3"/><c:pt idx="0"><c:v>3</c:v></c:pt></c:numCache>'
+    );
+    expect(chartXml).toContain('<c:pt idx="2"><c:v>丙</c:v></c:pt></c:strCache>');
+    expect(chartXml).not.toContain('<c:v>0</c:v>');
+    expect(chartXml).not.toContain('#DIV/0!');
+  });
+
+  test('refuses foreign drawings and validates chart commands', () => {
+    const engine = new XlsxFormatEngine();
+    const foreign = zipFromParts({
+      '[Content_Types].xml': bytes(
+        `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet9.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+      ),
+      'xl/workbook.xml': bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets></workbook>`
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId8" Type="${REL}/worksheet" Target="worksheets/sheet9.xml"/></Relationships>`
+      ),
+      'xl/worksheets/sheet9.xml': bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="rId1"/></worksheet>`
+      ),
+      'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+      ),
+      'xl/drawings/drawing1.xml': bytes(
+        `<xdr:wsDr xmlns:xdr="${DRAWING_NS}"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="100" cy="100"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="图"/></xdr:nvPicPr></xdr:pic></xdr:oneCellAnchor></xdr:wsDr>`
+      )
+    });
+    expect(() => engine.apply(foreign, [chartCommand])).toThrow(/cannot extend/);
+    // Command validation: unknown keys, anchors, types, sizes, and shapes.
+    const invalid: unknown[] = [
+      { ...chartCommand, extra: 1 },
+      { ...chartCommand, anchor: 'D' },
+      { ...chartCommand, chartType: 'scatter' },
+      { ...chartCommand, title: '标'.repeat(121) },
+      { ...chartCommand, categories: 'A2:A258' },
+      { ...chartCommand, series: [] },
+      { ...chartCommand, series: Array.from({ length: 9 }, () => ({ range: 'B2:B4' })) },
+      { ...chartCommand, series: [{ range: 'B2:B4', extra: 1 }] },
+      { ...chartCommand, series: [{ range: 'B2:B4', name: '名'.repeat(256) }] }
+    ];
+    for (const command of invalid)
+      expect(() => engine.apply(roster(), [command])).toThrow(/chart command is invalid/);
+  });
+});

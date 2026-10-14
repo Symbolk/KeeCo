@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { MonthlyBudgetService } from '@keeco/usage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { PgIdentityStore, hashPassword, OrgSyncService } from '@keeco/identity';
 import { buildApp } from '../../apps/api/dist/app.js';
@@ -32,6 +33,9 @@ try {
   ({ app } = await buildApp(
     configSchema.parse({
       database,
+      ...(process.argv.includes('--browser')
+        ? { dev: { ui: { upstream: 'http://127.0.0.1:5173' } } }
+        : {}),
       runtime: { tenantId },
       artifacts: { directory },
       identity: { cookieName },
@@ -367,7 +371,81 @@ try {
   assert.ok(!teamList.json().data.some((team) => team.id === retiredTeam));
   assert.equal((await pool.query('SELECT 1 FROM teams WHERE id=$1', [retiredTeam])).rowCount, 1);
   check('deleted_teams_hidden_from_HTTP_list_without_removing_history');
+  await pool.query(
+    "UPDATE teams SET status='active',deleted=false,member_monthly_cost_limit=12.5 WHERE id=$1",
+    [childTeam]
+  );
+  await pool.query(
+    'INSERT INTO team_members(team_id,user_id,is_primary) VALUES($1,$2,true) ON CONFLICT(team_id,user_id) DO UPDATE SET is_primary=true',
+    [childTeam, existing]
+  );
+  // More than the old /users limit; directory-only members have no login credentials.
+  for (let i = 0; i < 105; i++)
+    await pool.query(
+      `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+     VALUES($1,$2,$3,$4,'active','["member"]','unusable:directory',now(),now())`,
+      [newEntityId(), tenantId, `directory-${i}@example.test`, `Directory ${i}`]
+    );
+  const ledgerBefore = (await pool.query('SELECT count(*)::int AS n FROM monthly_quotas')).rows[0]
+    .n;
+  await pool.query('INSERT INTO tenant_quotas(tenant_id) VALUES($1) ON CONFLICT DO NOTHING', [
+    tenantId
+  ]);
+  const directoryResponse = await app.inject({
+    url: '/api/v1/identity/members-governance',
+    headers
+  });
+  assert.equal(directoryResponse.statusCode, 200, directoryResponse.body);
+  const view = directoryResponse.json();
+  const expectedCount = (
+    await pool.query(
+      "SELECT count(*)::int AS n FROM identity_users WHERE tenant_id=$1 AND status<>'deleted'",
+      [tenantId]
+    )
+  ).rows[0].n;
+  assert.equal(view.members.length, expectedCount);
+  assert.ok(view.members.length > 100);
+  assert.ok(!view.members.some((m) => m.id === crossUser));
+  const visibleMember = view.members.find((m) => m.id === existing);
+  assert.ok(visibleMember.teamIds.includes(childTeam));
+  assert.ok(visibleMember.teamIds.includes(manualTeam));
+  const budget = await new MonthlyBudgetService(pool).userView(tenantId, existing);
+  assert.equal(visibleMember.quotaTokenLimit, budget.tokenLimit);
+  assert.equal(visibleMember.quotaCostLimitYuan, Number(budget.costLimit));
+  assert.equal(visibleMember.monthlyCostCents, budget.usedCostCents);
+  const visibleChild = view.teams.find((t) => t.id === childTeam);
+  assert.equal(visibleChild.parentTeamId, rootTeam);
+  assert.equal(visibleChild.status, 'active');
+  assert.equal(visibleChild.memberCount, 1);
+  assert.equal(visibleChild.memberMonthlyCostLimitCents, 1250);
+  const refreshedTeams = (await app.inject({ url: '/api/v1/teams', headers })).json().data;
+  assert.deepEqual(refreshedTeams, view.teams);
+  assert.equal(
+    (
+      await app.inject({
+        url: '/api/v1/identity/members-governance',
+        headers: { cookie: memberCookie }
+      })
+    ).statusCode,
+    403
+  );
+  assert.equal(
+    (await pool.query('SELECT count(*)::int AS n FROM monthly_quotas')).rows[0].n,
+    ledgerBefore
+  );
+  check('directory_HTTP_hierarchy_members_over_100_quota_parity_tenant_isolation_and_permission');
   report.passed = true;
+  if (process.argv.includes('--browser')) {
+    globalThis.fetch = originalFetch;
+    await app.listen({ host: '127.0.0.1', port: 4329 });
+    console.log(
+      `BROWSER http://127.0.0.1:4329/tenant/teams PID ${process.pid}; SIGTERM cleans isolated data`
+    );
+    await new Promise((resolve) => {
+      process.once('SIGTERM', resolve);
+      process.once('SIGINT', resolve);
+    });
+  }
 } finally {
   globalThis.fetch = originalFetch;
   if (app) await app.close();

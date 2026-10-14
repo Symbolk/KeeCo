@@ -472,11 +472,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   });
 
   // ==================== identity governance ====================
-  app.get('/api/v1/identity/members-governance', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ overview: [], members: [] });
-  });
   app.get('/api/v1/identity/sso-governance', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;

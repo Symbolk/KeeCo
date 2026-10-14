@@ -196,14 +196,14 @@ export default function TeamsPage() {
 
   const memberStatsByTeamId = useMemo(() => {
     const stats = new Map<string, { direct: number; total: number }>();
-    const walk = (node: TeamTreeNode): number => {
+    const walk = (node: TeamTreeNode): Set<string> => {
       const direct = membersByTeamId.get(node.id)?.length ?? 0;
-      let total = direct;
+      const memberIds = new Set((membersByTeamId.get(node.id) ?? []).map((member) => member.id));
       for (const child of node.children ?? []) {
-        total += walk(child);
+        for (const memberId of walk(child)) memberIds.add(memberId);
       }
-      stats.set(node.id, { direct, total });
-      return total;
+      stats.set(node.id, { direct, total: memberIds.size });
+      return memberIds;
     };
     for (const root of teamTree) walk(root);
     return stats;
@@ -328,6 +328,7 @@ export default function TeamsPage() {
     const firstRoot = teamTree[0];
     if (firstRoot) {
       setSelectedKey(firstRoot.id);
+      setSidebarExpandedKeys((cur) => mergeExpandedKeys(cur, firstRoot.id));
     }
   }, [selectedKey, teamsQuery.isLoading, teams.length, teamTree]);
 
@@ -766,6 +767,13 @@ export default function TeamsPage() {
             </QueryFilter>
 
             <div className="tenant-teams-detail-scroll">
+              {teamsQuery.isError || membersQuery.isError ? (
+                <Alert
+                  showIcon
+                  type="error"
+                  title="组织或成员数据加载失败，请刷新重试。当前空列表不代表没有成员。"
+                />
+              ) : null}
               {queryActive ? (
                 <Alert
                   showIcon

@@ -55,6 +55,14 @@ const EA_FONTS = ['微软雅黑', '宋体', '黑体', '楷体', '仿宋', '思�
 const LATIN_FONTS = ['Arial', 'Calibri', 'Segoe UI', 'Times New Roman', 'Georgia', 'Verdana'];
 const LINE_SPACING = [100, 115, 125, 150, 200];
 
+/** Cells sit inside a table; a row/column address reads better than the
+ * paragraph ordinal, which does not include cell blocks at all. */
+function wordBlockLabel(block: DocxBlock, blocks: readonly DocxBlock[]): string {
+  return block.type === 'cell' && block.table !== undefined
+    ? `表格 ${block.table} 第 ${(block.row ?? 0) + 1} 行第 ${(block.column ?? 0) + 1} 列`
+    : wordParagraphLabel(block.blockId, blocks);
+}
+
 function ColorTrigger({
   label,
   value,
@@ -245,7 +253,7 @@ export function OfficeTextEditor({
     const references = selectedReferenceBlocks.flatMap((block) => {
       const reference = selectionForTarget?.({
         blockId: block.blockId,
-        label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
+        label: `${wordBlockLabel(block, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
       });
       return reference ? [reference] : [];
     });
@@ -333,6 +341,40 @@ export function OfficeTextEditor({
       ]
     });
   };
+  const cellDraftText = (blockId: string, committed: string | undefined): string =>
+    session.values[`block:${blockId}`] ?? committed ?? '';
+  const runTableEdit = (command: OfficeCommand) => {
+    if (locked || session.dirty) return;
+    setPendingTableDelete(undefined);
+    void session.run('transact', { commands: [command] });
+  };
+  /** First click of a destructive row/column edit: count the non-empty cells
+   * that would be lost and ask once. Empty targets delete immediately. */
+  const requestTableDelete = (tableId: string, kind: 'row' | 'column', index: number) => {
+    if (locked || session.dirty) return;
+    const nonEmpty = blocks.filter(
+      (item) =>
+        item.type === 'cell' &&
+        item.table === tableId &&
+        (kind === 'row' ? item.row === index : item.column === index) &&
+        cellDraftText(item.blockId, item.text).trim().length > 0
+    ).length;
+    if (!nonEmpty) {
+      runTableDelete(tableId, kind, index);
+      return;
+    }
+    setPendingTableDelete({ tableId, kind, index, nonEmpty });
+  };
+  const runTableDelete = (tableId: string, kind: 'row' | 'column', index: number) => {
+    setPendingTableDelete(undefined);
+    void session.run('transact', {
+      commands: [
+        kind === 'row'
+          ? { type: 'deleteTableRow', tableId, row: index }
+          : { type: 'deleteTableColumn', tableId, column: index }
+      ]
+    });
+  };
   const navigateParagraph = (blockId: string, direction: 'previous' | 'next'): boolean => {
     const position = paragraphIds.indexOf(blockId);
     const targetId = paragraphIds[position + (direction === 'previous' ? -1 : 1)];
@@ -352,6 +394,11 @@ export function OfficeTextEditor({
     return true;
   };
   const [structureNotice, setStructureNotice] = useState('');
+  /** W-05: deleting a row/column with content is a two-step gesture — the
+   * first click only states the data impact; nothing is sent until 确认. */
+  const [pendingTableDelete, setPendingTableDelete] = useState<
+    { tableId: string; kind: 'row' | 'column'; index: number; nonEmpty: number } | undefined
+  >();
   /** W-03: staged run formats must follow the text they were set on. When a
    * paragraph draft changes, ranges before/after the edit shift with it, and
    * ranges over replaced characters are cancelled — otherwise saving would
@@ -448,7 +495,7 @@ export function OfficeTextEditor({
     };
     const target = selectionForTarget?.({
       blockId: block.blockId,
-      label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
+      label: `${wordBlockLabel(block, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
     });
     return (
       <div
@@ -472,7 +519,7 @@ export function OfficeTextEditor({
               autoInsertSpace={false}
               htmlType="button"
               className="office-word-reference-select"
-              aria-label={`选中${wordParagraphLabel(block.blockId, blocks)}以引用`}
+              aria-label={`选中${wordBlockLabel(block, blocks)}以引用`}
               aria-pressed={referenceBlockIds.includes(block.blockId)}
               title="选择段落；Shift 连选，Cmd/Ctrl 增减选"
               onClick={(event) => chooseReferenceBlock(block.blockId, event)}
@@ -522,7 +569,7 @@ export function OfficeTextEditor({
             ) : null}
             <OfficeWordText
               block={block}
-              label={wordParagraphLabel(block.blockId, blocks)}
+              label={wordBlockLabel(block, blocks)}
               runChanges={runChanges(block.blockId)}
               onRange={setTextRange}
               onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
@@ -566,7 +613,7 @@ export function OfficeTextEditor({
                 setSelection({ version: session.document?.version, blockId: block.blockId });
                 onSelection({
                   blockId: block.blockId,
-                  label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
+                  label: `${wordBlockLabel(block, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
                 });
               }}
               onChange={(value) => {
@@ -959,28 +1006,156 @@ export function OfficeTextEditor({
                 const table = blocks.find(
                   (item) => item.blockId === tableId && item.type === 'table'
                 );
+                // W-05: structural table edits hang off the selected cell of
+                // this table — same immediate-transaction path as insertTable.
+                const selectedCell =
+                  selected && mode === 'edit'
+                    ? cells.find((item) => item.blockId === selected)
+                    : undefined;
+                const row = selectedCell?.row ?? 0;
+                const column = selectedCell?.column ?? 0;
+                const pending =
+                  pendingTableDelete &&
+                  pendingTableDelete.tableId === tableId &&
+                  pendingTableDelete.index === (pendingTableDelete.kind === 'row' ? row : column)
+                    ? pendingTableDelete
+                    : undefined;
                 return (
-                  <table key={tableId} className="office-word-table">
-                    <tbody>
-                      {Array.from(
-                        {
-                          length:
-                            table?.rows || Math.max(0, ...cells.map((item) => (item.row ?? 0) + 1))
-                        },
-                        (_, row) => (
-                          <tr key={row}>
-                            {Array.from({ length: table?.columns || 1 }, (_, column) => (
-                              <td key={column}>
-                                {cells
-                                  .filter((item) => item.row === row && item.column === column)
-                                  .map(renderParagraph)}
-                              </td>
-                            ))}
-                          </tr>
-                        )
-                      )}
-                    </tbody>
-                  </table>
+                  <div key={tableId} className="office-word-table-block">
+                    {selectedCell ? (
+                      <div
+                        className="office-edit-toolbar office-context-actions office-word-table-actions office-hover-actions"
+                        role="toolbar"
+                        aria-label={`表格 ${tableId} 结构`}
+                      >
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="上方插入行"
+                          disabled={locked || session.dirty}
+                          onClick={() =>
+                            runTableEdit({ type: 'insertTableRow', tableId, atRow: row })
+                          }
+                          type="text"
+                        >
+                          <Plus size={13} aria-hidden />
+                          上方插入行
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="下方插入行"
+                          disabled={locked || session.dirty}
+                          onClick={() =>
+                            runTableEdit({ type: 'insertTableRow', tableId, atRow: row + 1 })
+                          }
+                          type="text"
+                        >
+                          <Plus size={13} aria-hidden />
+                          下方插入行
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="删除本行"
+                          disabled={locked || session.dirty}
+                          onClick={() => requestTableDelete(tableId, 'row', row)}
+                          type="text"
+                        >
+                          删除本行
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="左侧插入列"
+                          disabled={locked || session.dirty}
+                          onClick={() =>
+                            runTableEdit({ type: 'insertTableColumn', tableId, atColumn: column })
+                          }
+                          type="text"
+                        >
+                          <Plus size={13} aria-hidden />
+                          左侧插入列
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="右侧插入列"
+                          disabled={locked || session.dirty}
+                          onClick={() =>
+                            runTableEdit({
+                              type: 'insertTableColumn',
+                              tableId,
+                              atColumn: column + 1
+                            })
+                          }
+                          type="text"
+                        >
+                          <Plus size={13} aria-hidden />
+                          右侧插入列
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="删除本列"
+                          disabled={locked || session.dirty}
+                          onClick={() => requestTableDelete(tableId, 'column', column)}
+                          type="text"
+                        >
+                          删除本列
+                        </TextButton>
+                        {pending ? (
+                          <span className="office-word-table-confirm" role="status">
+                            {pending.kind === 'row' ? '删除本行' : '删除本列'}将丢弃{' '}
+                            {pending.nonEmpty} 个非空单元格
+                            <TextButton
+                              autoInsertSpace={false}
+                              htmlType="button"
+                              aria-label={`确认${pending.kind === 'row' ? '删除本行' : '删除本列'}`}
+                              disabled={locked || session.dirty}
+                              onClick={() => runTableDelete(tableId, pending.kind, pending.index)}
+                              type="text"
+                            >
+                              确认删除
+                            </TextButton>
+                            <TextButton
+                              autoInsertSpace={false}
+                              htmlType="button"
+                              aria-label="取消删除"
+                              onClick={() => setPendingTableDelete(undefined)}
+                              type="text"
+                            >
+                              取消
+                            </TextButton>
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <table className="office-word-table">
+                      <tbody>
+                        {Array.from(
+                          {
+                            length:
+                              table?.rows ||
+                              Math.max(0, ...cells.map((item) => (item.row ?? 0) + 1))
+                          },
+                          (_, rowIndex) => (
+                            <tr key={rowIndex}>
+                              {Array.from({ length: table?.columns || 1 }, (_, columnIndex) => (
+                                <td key={columnIndex}>
+                                  {cells
+                                    .filter(
+                                      (item) => item.row === rowIndex && item.column === columnIndex
+                                    )
+                                    .map(renderParagraph)}
+                                </td>
+                              ))}
+                            </tr>
+                          )
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 );
               })}
             </article>

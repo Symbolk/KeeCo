@@ -1305,6 +1305,111 @@ it('lists a paragraph in the outline once it is saved as a heading', async () =>
   expect(within(outline).queryByText('暂无目录。将段落设为标题样式后，会在这里显示。')).toBeNull();
 });
 
+/** W-05: a 2×2 table with committed cell text for structural edit tests. */
+function tableView(): OfficeDocument {
+  return {
+    documentId: 'word',
+    version: 1,
+    digest: 'word-1',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '表格前', editable: true },
+          {
+            blockId: 'p2',
+            type: 'cell',
+            table: 't1',
+            row: 0,
+            column: 0,
+            text: '甲',
+            editable: true
+          },
+          { blockId: 'p3', type: 'cell', table: 't1', row: 0, column: 1, text: '', editable: true },
+          {
+            blockId: 'p4',
+            type: 'cell',
+            table: 't1',
+            row: 1,
+            column: 0,
+            text: '乙',
+            editable: true
+          },
+          { blockId: 'p5', type: 'cell', table: 't1', row: 1, column: 1, text: '', editable: true },
+          { blockId: 't1', type: 'table', rows: 2, columns: 2 }
+        ]
+      }
+    }
+  };
+}
+const lastTransact = () =>
+  vi
+    .mocked(invokeOffice)
+    .mock.calls.filter(([operation]) => operation === 'transact')
+    .at(-1);
+
+it('shows table structure tools for a selected cell and inserts rows and columns', async () => {
+  view = tableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  // Paragraph selection shows no table tools.
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  expect(screen.queryByRole('toolbar', { name: '表格 t1 结构' })).toBeNull();
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' }));
+  const tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  fireEvent.click(within(tools).getByRole('button', { name: '下方插入行' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'insertTableRow', tableId: 't1', atRow: 1 }]
+    })
+  );
+  fireEvent.click(within(tools).getByRole('button', { name: '右侧插入列' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'insertTableColumn', tableId: 't1', atColumn: 1 }]
+    })
+  );
+});
+
+it('confirms before deleting a non-empty row and sends nothing on cancel', async () => {
+  view = tableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' }));
+  const tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  const before = vi.mocked(invokeOffice).mock.calls.length;
+  fireEvent.click(within(tools).getByRole('button', { name: '删除本行' }));
+  const status = within(tools).getByRole('status');
+  expect(status.textContent).toContain('删除本行将丢弃 1 个非空单元格');
+  expect(vi.mocked(invokeOffice).mock.calls.length).toBe(before);
+  fireEvent.click(within(tools).getByRole('button', { name: '取消删除' }));
+  expect(within(tools).queryByRole('status')).toBeNull();
+  expect(vi.mocked(invokeOffice).mock.calls.length).toBe(before);
+  fireEvent.click(within(tools).getByRole('button', { name: '删除本行' }));
+  fireEvent.click(within(tools).getByRole('button', { name: '确认删除本行' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'deleteTableRow', tableId: 't1', row: 0 }]
+    })
+  );
+});
+
+it('deletes an empty column immediately and states column impact separately', async () => {
+  view = tableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑表格 t1 第 1 行第 2 列' }));
+  const tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  fireEvent.click(within(tools).getByRole('button', { name: '删除本列' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'deleteTableColumn', tableId: 't1', column: 1 }]
+    })
+  );
+  expect(within(tools).queryByRole('status')).toBeNull();
+});
+
 it('restores Word content without automatically committing the recovered draft', async () => {
   const { EditorDraftScope, editorDraftKey } = await import('./editorDraftStorage');
   const key = editorDraftKey('word-recovery-test', 'office:word');
@@ -1688,7 +1793,7 @@ it('leaves the first paragraph and table cells untouched on Backspace at start',
   caretAtStart(first);
   fireEvent.keyDown(first, { key: 'Backspace' });
   // A table cell keeps its own paragraph (structure boundary).
-  const cell = screen.getByRole('textbox', { name: '编辑段落' });
+  const cell = screen.getByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' });
   caretAtStart(cell);
   fireEvent.keyDown(cell, { key: 'Backspace' });
   // Body text never merges backwards across a table border.

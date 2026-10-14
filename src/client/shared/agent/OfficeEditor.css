@@ -1202,6 +1202,22 @@
   padding: 4px;
   vertical-align: top;
 }
+.office-word-table-block .office-word-table {
+  margin: 4px 0 12px;
+}
+.office-word-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 12px 0 0;
+}
+.office-word-table-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--app-text-secondary, #6b7789);
+}
 .office-document-editor .office-preview-stage:has(.office-grid-editor) {
   padding: 0;
   align-items: stretch;

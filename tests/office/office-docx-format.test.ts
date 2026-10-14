@@ -765,3 +765,154 @@ describe('Word paragraph lists (W-04)', () => {
     ).toThrow();
   });
 });
+
+describe('Word table structure edits (W-05)', () => {
+  /** A 2×2 table with committed text in the first column, built through the
+   * public insertTable + setTextBody path the client uses. */
+  function tableFixture(): { engine: DocxFormatEngine; document: Uint8Array } {
+    const engine = new DocxFormatEngine();
+    const document = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>表格前</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const created = engine.apply(document, [{ type: 'insertTable', rows: 2, columns: 2 }]);
+    const cells = (created.metadata['blocks'] as Array<Record<string, unknown>>).filter(
+      (block) => block['type'] === 'cell'
+    );
+    const ids = cells.map((block) => String(block['blockId']));
+    const filled = engine.apply(created.document, [
+      { type: 'setTextBody', blockId: ids[0]!, text: '甲' },
+      { type: 'setTextBody', blockId: ids[2]!, text: '乙' }
+    ]);
+    return { engine, document: filled.document };
+  }
+  const blocksOf = (engine: DocxFormatEngine, document: Uint8Array) =>
+    engine.inspect(document).metadata['blocks'] as Array<Record<string, unknown>>;
+
+  test('inserts a row at a position or at the end, keeping committed cells', () => {
+    const { engine, document } = tableFixture();
+    const before = blocksOf(engine, document);
+    const ids = before
+      .filter((block) => block['type'] === 'cell')
+      .map((block) => String(block['blockId']));
+    const middle = engine.apply(document, [{ type: 'insertTableRow', tableId: 't1', atRow: 1 }]);
+    const after = blocksOf(engine, middle.document);
+    const table = after.find((block) => block['blockId'] === 't1')!;
+    expect(table).toMatchObject({ type: 'table', rows: 3, columns: 2 });
+    // Committed text survives with the same blockIds; the new row is empty.
+    expect(after.find((block) => block['blockId'] === ids[0])).toMatchObject({
+      text: '甲',
+      row: 0,
+      column: 0
+    });
+    expect(after.find((block) => block['blockId'] === ids[2])).toMatchObject({
+      text: '乙',
+      row: 2,
+      column: 0
+    });
+    const inserted = after.filter((block) => block['type'] === 'cell' && block['row'] === 1);
+    expect(inserted).toHaveLength(2);
+    expect(inserted.every((block) => block['text'] === '' && block['editable'] === true)).toBe(
+      true
+    );
+    // Default position appends after the last row.
+    const appended = engine.apply(middle.document, [{ type: 'insertTableRow', tableId: 't1' }]);
+    expect(
+      blocksOf(engine, appended.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ rows: 4, columns: 2 });
+  });
+
+  test('deletes a row but never the last one, and refuses unknown tables', () => {
+    const { engine, document } = tableFixture();
+    const deleted = engine.apply(document, [{ type: 'deleteTableRow', tableId: 't1', row: 0 }]);
+    const after = blocksOf(engine, deleted.document);
+    expect(after.find((block) => block['blockId'] === 't1')).toMatchObject({ rows: 1, columns: 2 });
+    expect(after.some((block) => block['text'] === '甲')).toBe(false);
+    expect(after.find((block) => block['text'] === '乙')).toMatchObject({ row: 0, column: 0 });
+    expect(() =>
+      engine.apply(deleted.document, [{ type: 'deleteTableRow', tableId: 't1', row: 0 }])
+    ).toThrow(/retain a row/);
+    expect(() =>
+      engine.apply(document, [{ type: 'deleteTableRow', tableId: 't9', row: 0 }])
+    ).toThrow();
+  });
+
+  test('inserts and deletes columns through the grid', () => {
+    const { engine, document } = tableFixture();
+    const widened = engine.apply(document, [
+      { type: 'insertTableColumn', tableId: 't1', atColumn: 1 }
+    ]);
+    const after = blocksOf(engine, widened.document);
+    expect(after.find((block) => block['blockId'] === 't1')).toMatchObject({ rows: 2, columns: 3 });
+    expect(after.find((block) => block['text'] === '甲')).toMatchObject({ row: 0, column: 0 });
+    const inserted = after.filter((block) => block['type'] === 'cell' && block['column'] === 1);
+    expect(inserted).toHaveLength(2);
+    expect(inserted.every((block) => block['text'] === '')).toBe(true);
+    const grid = new TextDecoder()
+      .decode(new OoxmlPackage(widened.document).part('word/document.xml'))
+      .match(/<w:gridCol [^>]*/g)!;
+    expect(grid).toHaveLength(3);
+    const narrowed = engine.apply(widened.document, [
+      { type: 'deleteTableColumn', tableId: 't1', column: 1 }
+    ]);
+    expect(
+      blocksOf(engine, narrowed.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ rows: 2, columns: 2 });
+    const single = engine.apply(narrowed.document, [
+      { type: 'deleteTableColumn', tableId: 't1', column: 1 }
+    ]);
+    expect(
+      blocksOf(engine, single.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ rows: 2, columns: 1 });
+    expect(() =>
+      engine.apply(single.document, [{ type: 'deleteTableColumn', tableId: 't1', column: 0 }])
+    ).toThrow(/retain a column/);
+  });
+
+  test('refuses column edits on merged or irregular grids instead of corrupting them', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+          `<w:tr><w:tc><w:tcPr><w:tcW w:w="8000" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p/></w:tc></w:tr>` +
+          `<w:tr><w:tc><w:tcPr/></w:tc><w:tc><w:tcPr/></w:tc></w:tr></w:tbl></w:body></w:document>`
+      )
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'insertTableColumn', tableId: 't1', atColumn: 0 }])
+    ).toThrow(/merged or irregular/);
+    expect(() =>
+      engine.apply(source, [{ type: 'deleteTableColumn', tableId: 't1', column: 0 }])
+    ).toThrow(/merged or irregular/);
+  });
+
+  test('validates table structure commands before touching the document', () => {
+    const { engine, document } = tableFixture();
+    expect(() =>
+      engine.apply(document, [
+        // @ts-expect-error unknown keys are rejected
+        { type: 'insertTableRow', tableId: 't1', atRow: 0, row: 0 }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [{ type: 'insertTableRow', tableId: 't1', atRow: -1 }])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [
+        // @ts-expect-error row is required for deletes
+        { type: 'deleteTableRow', tableId: 't1' }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [
+        // @ts-expect-error table ids must address a real table
+        { type: 'deleteTableColumn', tableId: 'p1', column: 0 }
+      ])
+    ).toThrow();
+  });
+});

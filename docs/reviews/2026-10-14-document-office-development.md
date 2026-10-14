@@ -199,6 +199,16 @@
 
 边界：W-04 整项验收——三层证据齐（组件 45 + 后端 28 + 回归 93），但 live 浏览器轮与真实 Word 打开核对 numbering.xml 未做（账号口令处置待用户裁决，沿 batch13）；多级列表（ilvl>0、Tab 升降级）不在本批；106 核心项继续未整项验收。
 
+## 第十六批：Word 表格行列结构编辑（W-05 前半）
+
+- 后端（packages/office/src/docx-format.ts）：新增 TableStructureCommand 四命令（insertTableRow{tableId, atRow?}/deleteTableRow{tableId, row}/insertTableColumn{tableId, atColumn?}/deleteTableColumn{tableId, column}），校验固定位置键白名单、tableId /^t[1-9]\d{0,9}$/、行界 1000 列界 100、删除必须带 row/column。
+- 寻址与网格：tableGridOf 按 body 级 w:tbl 体序解析 t1..tN（嵌套表不可寻址，有意边界）；缺 tblGrid 抛 unsupportedFeature。列操作前先做规则网格判定——任一行 tc 数≠gridCol 数（gridSpan/vMerge 合并均触发）整体拒绝（merged or irregular），宁可拒改不可改坏；合并/拆分编辑属 W-05 后半。
+- 应用语义：插行按网格列宽写 tcW+新段落（paragraphIdAllocator 新 id），缺省 atRow 追加末尾；删行保底 rows>1；插列一次 applyBytePatches 多点补丁（gridCol+每行同位空格，原始偏移由 office-kernel 排序去重叠单次拼接）；删列保底 gridCols>1。结构编辑与 insertTable 同一 transact 提交态 API，保存回读后行列数即时反映。
+- 前端（OfficeStructuredEditors.tsx + OfficeEditor.css）：选中单元格出现『表格 tN 结构』工具栏（上/下方插入行、左/右侧插入列、删除本行/本列，locked/session.dirty 禁用，即时 transact）；非空行/列两步删除——首击只报『将丢弃 N 个非空单元格』（统计含未保存草稿），确认才发请求、取消零调用，空目标直删；wordBlockLabel 为 cell 按『表格 tN 第 r 行第 c 列』命名（段落序号标签天然不含 cell 块，此前单元格只能显示歧义的『段落』），引用选择与阅读态复用。
+- 验证：后端 office-docx-format 33（28+5：插行保位保文/删行保底寻址/插删列走网格/不规则网格拒改/校验先行）+ 组件 OfficeStructuredEditors 48（45+3：工具栏结构命令、非空行两步删除、空列直删）+ 回归 93 全部通过；tsc（client+office）0 错误、eslint 干净、prettier 已应用。证据见 batch16/evidence.json。
+
+边界：W-05 整项未验收——本批只交付行列增删；合并/拆分（gridSpan/vMerge）与列宽/行高尺寸编辑未做；live 浏览器轮与真实 Word 打开核对未做（沿 batch13 裁决等待）；嵌套表不可寻址未在 UI 提示；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

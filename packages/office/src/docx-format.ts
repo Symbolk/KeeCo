@@ -910,6 +910,12 @@ interface InsertTableCommand {
   columns: number;
 }
 
+type TableStructureCommand =
+  | { type: 'insertTableRow'; tableId: string; atRow?: number }
+  | { type: 'deleteTableRow'; tableId: string; row: number }
+  | { type: 'insertTableColumn'; tableId: string; atColumn?: number }
+  | { type: 'deleteTableColumn'; tableId: string; column: number };
+
 interface ParagraphListCommand {
   type: 'setParagraphList';
   blockId: string;
@@ -963,6 +969,7 @@ type WordCommand =
   | InsertParagraphCommand
   | DeleteParagraphCommand
   | InsertTableCommand
+  | TableStructureCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand
@@ -1087,6 +1094,34 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word table size or anchor is invalid.');
       parsed.push(command as unknown as InsertTableCommand);
+      continue;
+    }
+    if (
+      command['type'] === 'insertTableRow' ||
+      command['type'] === 'deleteTableRow' ||
+      command['type'] === 'insertTableColumn' ||
+      command['type'] === 'deleteTableColumn'
+    ) {
+      const positional =
+        command['type'] === 'insertTableRow'
+          ? 'atRow'
+          : command['type'] === 'deleteTableRow'
+            ? 'row'
+            : command['type'] === 'insertTableColumn'
+              ? 'atColumn'
+              : 'column';
+      const bounds = positional === 'atRow' || positional === 'row' ? 1000 : 100;
+      if (
+        Object.keys(command).some((key) => !['type', 'tableId', positional].includes(key)) ||
+        !/^t[1-9]\d{0,9}$/.test(String(command['tableId'])) ||
+        (command[positional] !== undefined &&
+          (!Number.isInteger(command[positional]) ||
+            (command[positional] as number) < 0 ||
+            (command[positional] as number) > bounds)) ||
+        ((positional === 'row' || positional === 'column') && command[positional] === undefined)
+      )
+        throw new OfficeError('operationInvalid', 'Word table structure edit is invalid.');
+      parsed.push(command as unknown as TableStructureCommand);
       continue;
     }
     if (command['type'] === 'setParagraphList') {
@@ -1485,6 +1520,113 @@ function applyStructure(
   }).join('');
   const table = `<${name('tbl')}><${name('tblPr')}><${name('tblW')} w:w="0" w:type="auto"/><${name('tblBorders')}>${borders}</${name('tblBorders')}></${name('tblPr')}><${name('tblGrid')}>${grid}</${name('tblGrid')}>${rows}</${name('tbl')}>`;
   return insertAt(documentPart, body, anchor, table);
+}
+
+interface TableGrid {
+  table: XmlElement;
+  grid: XmlElement;
+  gridCols: XmlElement[];
+  rows: XmlElement[];
+}
+
+/** Resolves a body-level table by its inspect blockId (t1, t2, … in body
+ * order) with its grid parts. Nested tables are not addressable. */
+function tableGridOf(body: XmlElement, tableId: string): TableGrid {
+  const index = /^t([1-9]\d{0,9})$/.test(tableId) ? Number(tableId.slice(1)) - 1 : -1;
+  const table = directChildren(body, WORD, 'tbl')[index];
+  if (!table) throw new OfficeError('targetMissing', `Word table ${tableId} is missing.`);
+  const grid = child(table, 'tblGrid');
+  if (!grid) throw new OfficeError('unsupportedFeature', 'Word table has no column grid.');
+  return {
+    table,
+    grid,
+    gridCols: directChildren(grid, WORD, 'gridCol'),
+    rows: directChildren(table, WORD, 'tr')
+  };
+}
+
+/** W-05: row and column edits on regular (unmerged) grids. Tables whose rows
+ * do not match the grid — merged cells via gridSpan/vMerge — are refused
+ * rather than corrupted; merge/split support is tracked separately. */
+function applyTableStructure(documentPart: Uint8Array, command: TableStructureCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const { table, grid, gridCols, rows } = tableGridOf(body, command.tableId);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const regularWidths = widths.filter((width) => Number.isFinite(width) && width > 0);
+  const fallbackWidth = regularWidths.length
+    ? Math.round(regularWidths.reduce((sum, width) => sum + width, 0) / regularWidths.length)
+    : Math.floor(8306 / Math.max(1, gridCols.length));
+  if (command.type === 'insertTableRow') {
+    const at = command.atRow === undefined ? rows.length : command.atRow;
+    if (!Number.isInteger(at) || at < 0 || at > rows.length)
+      throw new OfficeError('operationInvalid', 'Word table row position is invalid.');
+    const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
+    const cells = gridCols
+      .map(
+        (_, column) =>
+          `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${
+            widths[column] && Number.isFinite(widths[column]) ? widths[column] : fallbackWidth
+          }" w:type="dxa"/></${name('tcPr')}>` +
+          `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`
+      )
+      .join('');
+    const markup = `<${name('tr')}>${cells}</${name('tr')}>`;
+    const offset = at < rows.length ? rows[at]!.start : (rows[rows.length - 1] ?? grid).end;
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+  }
+  if (command.type === 'deleteTableRow') {
+    const row = rows[command.row];
+    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
+    if (rows.length <= 1)
+      throw new OfficeError('operationInvalid', 'Word table must retain a row.');
+    return applyBytePatches(documentPart, [
+      { start: row.start, end: row.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
+  if (cellsOf.some((cells) => cells.length !== gridCols.length))
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Word table has merged or irregular cells; row/column edits need a regular grid.'
+    );
+  if (command.type === 'insertTableColumn') {
+    const at = command.atColumn === undefined ? gridCols.length : command.atColumn;
+    if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
+      throw new OfficeError('operationInvalid', 'Word table column position is invalid.');
+    const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
+    const cellMarkup =
+      `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${fallbackWidth}" w:type="dxa"/></${name('tcPr')}>` +
+      `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`;
+    const gridOffset = at < gridCols.length ? gridCols[at]!.start : grid.closeStart;
+    return applyBytePatches(documentPart, [
+      {
+        start: gridOffset,
+        end: gridOffset,
+        bytes: encode(`<${name('gridCol')} w:w="${fallbackWidth}"/>`)
+      },
+      ...rows.map((row, rowIndex) => {
+        const cells = cellsOf[rowIndex]!;
+        const offset = at < cells.length ? cells[at]!.start : row.closeStart;
+        return { start: offset, end: offset, bytes: encode(cellMarkup) };
+      })
+    ]);
+  }
+  const column = gridCols[command.column];
+  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  if (gridCols.length <= 1)
+    throw new OfficeError('operationInvalid', 'Word table must retain a column.');
+  return applyBytePatches(documentPart, [
+    { start: column.start, end: column.end, bytes: new Uint8Array() },
+    ...rows.map((row, rowIndex) => {
+      const cell = cellsOf[rowIndex]![command.column]!;
+      return { start: cell.start, end: cell.end, bytes: new Uint8Array() };
+    })
+  ]);
 }
 
 function pageAttributePatches(
@@ -2503,6 +2645,15 @@ export class DocxFormatEngine {
         command.type === 'insertTable'
       ) {
         documentPart = applyStructure(documentPart, command);
+        continue;
+      }
+      if (
+        command.type === 'insertTableRow' ||
+        command.type === 'deleteTableRow' ||
+        command.type === 'insertTableColumn' ||
+        command.type === 'deleteTableColumn'
+      ) {
+        documentPart = applyTableStructure(documentPart, command);
         continue;
       }
       const root = parseXml(documentPart);

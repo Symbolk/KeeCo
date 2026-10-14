@@ -2152,6 +2152,9 @@ export function OfficeSheetEditor({
     rows,
     columns
   );
+  // Filtered-out rows keep their data; the grid just does not render them.
+  const hiddenSheetRows = new Set(sheetWindow.sheet?.hiddenRows ?? []);
+  const sheetFilter = sheetWindow.sheet?.filter ?? null;
   const locked = Boolean(
     session.busy ||
     session.conflict ||
@@ -2190,6 +2193,11 @@ export function OfficeSheetEditor({
   const selectedCellCount = range
     ? (range.right - range.left + 1) * (range.bottom - range.top + 1)
     : 0;
+  const visibleRowCount = (top: number, bottom: number): number => {
+    let count = 0;
+    for (let row = top; row <= bottom; row += 1) if (!hiddenSheetRows.has(row)) count += 1;
+    return count;
+  };
   const referenceSelectedCells = () => {
     if (!onReferenceSelections || session.dirty || locked || !range) return;
     if (selectedCellCount > 1) {
@@ -2480,7 +2488,11 @@ export function OfficeSheetEditor({
         >
           <span>
             {range
-              ? `当前选区 ${range.address} · ${selectedCellCount} 格`
+              ? `当前选区 ${range.address} · ${selectedCellCount} 格${
+                  hiddenSheetRows.size > 0
+                    ? ` · 筛选后实际可见 ${visibleRowCount(range.top, range.bottom)} 行`
+                    : ''
+                }`
               : '请输入有效的单元格选区'}
           </span>
           <TextButton
@@ -2558,6 +2570,36 @@ export function OfficeSheetEditor({
           {addressError}
         </p>
       ) : null}
+      {sheetFilter ? (
+        <p className="office-grid-status" role="status">
+          {`筛选生效：${sheetColumnName(sheetFilter.column)} 列保留 ${sheetFilter.values.join('、')} · 隐藏 ${hiddenSheetRows.size} 行 · 数据未改写`}
+          {xlsxCommands?.includes('filterRange') ? (
+            <>
+              {' '}
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={locked}
+                onClick={() =>
+                  void session.run('transact', {
+                    commands: [
+                      {
+                        type: 'filterRange',
+                        sheetId: sheet.sheetId,
+                        range: sheetFilter.range,
+                        values: null
+                      }
+                    ]
+                  })
+                }
+                type="text"
+              >
+                清除筛选
+              </TextButton>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {sheetWindow.loading ? (
         <p className="office-grid-status" role="status">
           正在加载此区域…
@@ -2625,6 +2667,9 @@ export function OfficeSheetEditor({
           <tbody>
             {Array.from({ length: rows }, (_, index) => {
               const row = start + index + 1;
+              // A value filter hides rows by not rendering them; the cells and
+              // drafts of a hidden row are untouched.
+              if (hiddenSheetRows.has(row)) return null;
               return (
                 <tr
                   key={row}
@@ -2665,7 +2710,7 @@ export function OfficeSheetEditor({
                       <td
                         key={cell}
                         colSpan={fullMerge ? merge.right - merge.left + 1 : undefined}
-                        rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
+                        rowSpan={fullMerge ? visibleRowCount(merge.top, merge.bottom) : undefined}
                         data-in-range={inRange(cell) || undefined}
                         className={`${activeCell === cell ? 'is-active' : ''}${
                           proposalKeys.includes(cellKey) ||
@@ -2743,22 +2788,31 @@ export function OfficeSheetEditor({
                             if (event.altKey || event.metaKey || event.ctrlKey) return;
                             event.preventDefault();
                             const position = sheetCellPosition(cell)!;
-                            const nextRow = Math.max(
+                            const rowDirection =
+                              event.key === 'Enter'
+                                ? event.shiftKey
+                                  ? -1
+                                  : 1
+                                : event.key === 'ArrowDown'
+                                  ? 1
+                                  : event.key === 'ArrowUp'
+                                    ? -1
+                                    : 0;
+                            let nextRow = Math.max(
                               1,
-                              Math.min(
-                                1048576,
-                                position.row +
-                                  (event.key === 'Enter'
-                                    ? event.shiftKey
-                                      ? -1
-                                      : 1
-                                    : event.key === 'ArrowDown'
-                                      ? 1
-                                      : event.key === 'ArrowUp'
-                                        ? -1
-                                        : 0)
-                              )
+                              Math.min(1048576, position.row + rowDirection)
                             );
+                            // Navigation steps over rows hidden by a filter
+                            // instead of moving focus into an unrendered cell.
+                            for (
+                              let step = 0;
+                              rowDirection !== 0 && step < 50 && hiddenSheetRows.has(nextRow);
+                              step += 1
+                            ) {
+                              const moved = nextRow + rowDirection;
+                              if (moved < 1 || moved > 1048576) break;
+                              nextRow = moved;
+                            }
                             const nextColumn = Math.max(
                               1,
                               Math.min(

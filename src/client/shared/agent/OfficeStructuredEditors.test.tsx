@@ -1055,6 +1055,101 @@ it('stages range styling for a multi-cell selection and sends one setRangeStyle'
   );
 });
 
+const filterSheetCapabilities = {
+  formatCapabilities: [
+    {
+      format: 'xlsx',
+      editable: true,
+      commands: ['setTableCell', 'setCellFormula', 'filterRange']
+    }
+  ]
+};
+
+it('hides filtered rows in the grid and reports the actually visible extent', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(filterSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '台账',
+            rowCount: 3,
+            cells: [
+              { cell: 'A1', value: '名字', rawValue: '名字' },
+              { cell: 'A2', value: '乙', rawValue: '乙' },
+              { cell: 'A3', value: '甲', rawValue: '甲' }
+            ],
+            hiddenRows: [2],
+            filter: { range: 'A1:A3', column: 1, values: ['甲'] },
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  const onRequestAgentEdits = vi.fn<(selections: OfficeSelection[]) => void>();
+  render(
+    <OfficeDocumentEditor
+      documentId="word"
+      name="台账.xlsx"
+      onClose={() => {}}
+      onRequestAgentEdits={onRequestAgentEdits}
+    />
+  );
+  await screen.findByRole('textbox', { name: '台账 A1' });
+  // Row 2 is hidden by the filter: its data stays readable in the model but the
+  // grid never renders an editor for it.
+  expect(screen.queryByRole('textbox', { name: '台账 A2' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: '台账 A3' })).toBeTruthy();
+  expect(screen.getByText('筛选生效：A 列保留 甲 · 隐藏 1 行 · 数据未改写')).toBeTruthy();
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1:A3' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(screen.getByText('当前选区 A1:A3 · 3 格 · 筛选后实际可见 2 行')).toBeTruthy();
+});
+
+it('clears the active filter from the status line on its recorded range', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(filterSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '台账',
+            rowCount: 2,
+            cells: [
+              { cell: 'A1', value: '名字', rawValue: '名字' },
+              { cell: 'A2', value: '甲', rawValue: '甲' }
+            ],
+            hiddenRows: [],
+            filter: { range: 'A1:B2', column: 1, values: ['甲'] },
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '清除筛选' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'filterRange', sheetId: 's1', range: 'A1:B2', values: null }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('displays stored values through their number format while editing keeps the raw value', async () => {
   vi.mocked(fetchOfficeCapabilities).mockResolvedValue(styledSheetCapabilities);
   view = {

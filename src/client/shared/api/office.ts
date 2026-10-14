@@ -195,6 +195,12 @@ export interface XlsxSheet {
   frozenColumns?: number;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<string, number>;
+  /** Rows hidden by an active value filter (or by the source file); the cell
+   * data of a hidden row stays readable — hiding never rewrites values. */
+  hiddenRows?: number[];
+  /** The active value filter read from the sheet's autoFilter; `column` is the
+   * absolute 1-based key column. Null when no filter is applied. */
+  filter?: { range: string; column: number; values: string[] } | null;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 export interface XlsxCellFormat {

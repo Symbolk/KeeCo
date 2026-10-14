@@ -1,0 +1,44 @@
+{
+  "batch": 39,
+  "date": "2026-10-15",
+  "scope": "X-10 客户端收片：值筛选的人机使用闭环。三处消费批38 读取侧字段（hiddenRows/filter）——(1) OfficeSheetTools 值筛选面板：按选区首列取首见序去重值（表头行不计），勾选保留项 → transact filterRange（column 为范围内 1 基、全保留视同 null 清除）；活跃筛选时面板锁定其记录范围与键列（换选区不与既有 autoFilter ref 打架），工具栏出现 清除筛选（values null 发往 filter.range）；(2) 网格隐藏行渲染：hiddenRows 中的行不渲染编辑器（数据仍可读、隐藏≠删除），合并单元格 rowSpan 按可见行数收缩，方向键导航跳过隐藏行（有界 50 步、边界截停）；(3) 筛选可见性披露：网格上方 筛选生效：X 列保留 … · 隐藏 N 行 · 数据未改写 状态行（含 清除筛选，按引擎 capabilities filterRange 门控），引用工具栏在选区跨隐藏行时追加 筛选后实际可见 M 行——『筛选后引用显示实际范围』的 UI 落点。XlsxSheet 类型 +hiddenRows/filter。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "纯客户端批（5 文件均在 src/client），无 dist 重建"
+  },
+  "backendTests": {
+    "command": "引擎未动，确认性复跑：npx vitest run tests/office/；集成 npx vitest run tests/api-office-http.test.ts tests/collaboration-office-target.test.ts tests/first-party-office-catalog.test.ts tests/office-execution.test.ts",
+    "result": "tests/office/ 全目录 267 passed；集成四套 34 passed（与批38 持平）",
+    "newCases": []
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- app/App.test shared/agent/useOfficeSession shared/agent/OfficeWpsExperience shared/agent/OfficeStylePickers shared/agent/OfficeDocumentHistory shared/agent/OfficeDocumentEditor.ppt app/pages/FilesPage shared/agent/OfficeStructuredEditors shared/agent/OfficeDocumentEditor.fonts shared/agent/officeFontSubstitution shared/agent/OfficeSuiteUpgrade",
+    "result": "11 文件 194 passed（190+4）",
+    "newCases": [
+      "OfficeWpsExperience: dispatches a value filter on the selection column（B2:B4 表头+甲/乙；打开面板、取消勾选 保留 乙、应用 → run('transact', commands:[{type:'filterRange', sheetId:'s1', range:'B2:B4', column:1, values:['甲']}]）；表头值不入候选；面板提交后关闭）",
+      "OfficeWpsExperience: clears an active filter on its recorded range（sheet.filter={range:'A1:B4',column:1,values:['甲']} 时选区 B2:B4 → 工具栏显示 筛选生效中（A 列）、清除筛选 发 {type:'filterRange', range:'A1:B4', values:null}——清除锁定记录范围而非当前选区）",
+      "OfficeStructuredEditors: hides filtered rows in the grid and reports the actually visible extent（hiddenRows [2]：台账 A2 编辑器不渲染、A1/A3 在；状态行 筛选生效：A 列保留 甲 · 隐藏 1 行 · 数据未改写；选区 A1:A3 → 引用工具栏 当前选区 A1:A3 · 3 格 · 筛选后实际可见 2 行）",
+      "OfficeStructuredEditors: clears the active filter from the status line（状态行 清除筛选 → invokeOffice('transact', commands:[{type:'filterRange', sheetId:'s1', range:'A1:B2', values:null}], key)——经 session.run 落到同一 invokeOffice 边界）"
+    ]
+  },
+  "static": "npx tsc -p src/client/tsconfig.json --noEmit 干净（实现与测试后各一次）；eslint 五文件（OfficeSheetTools/OfficeStructuredEditors 两实现 + 两测试 + api/office）零告警；prettier --write 重排两实现后复跑两文件 94 绿、eslint 干净",
+  "changedFiles": [
+    "src/client/shared/api/office.ts（XlsxSheet +hiddenRows?: number[] 与 filter?: {range,column,values}|null，注释写明隐藏行数据仍可读、column 为绝对 1 基）",
+    "src/client/shared/agent/OfficeSheetTools.tsx（值筛选面板：role=dialog 值筛选、保留值勾选清单、未勾选与空白行将被隐藏且数据不改写提示、应用筛选（全保留→null）/取消；columnValues 首见序去重经 sheetCellPosition；活跃筛选锁定 target/keyColumn；新增 按选区首列筛选/筛选生效中（X 列）/清除筛选 动作按 capabilities filterRange 门控；既有区域命令统一经 runCommands 发送）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（网格 hiddenSheetRows 跳行渲染；rowSpan 按可见行数；方向键跳过隐藏行；筛选生效 状态行 + 清除筛选；引用工具栏 追加 筛选后实际可见 N 行）",
+    "src/client/shared/agent/OfficeWpsExperience.test.tsx（+2 用例）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（filterSheetCapabilities 夹具 +2 用例）"
+  ],
+  "defectsFoundAndFixed": [
+    "真实产品缺陷 1 项（首跑客户端测试暴露）：状态行列字母用 columnName（0 基）解读 filter.column（绝对 1 基），filter.column=1 显示成 B 列；改用 sheetColumnName（1 基）修正，测试断言 A 列锁定该语义",
+    "过程记录：临时 console.log 调试语句已随修复移除；测试夹具补 window 字段避免 useOfficeSheetWindow 触发额外 inspect"
+  ],
+  "acceptance": {
+    "claim": "X-10 客户端片交付：值筛选面板（勾选保留→filterRange、全保留=清除、活跃筛选锁定记录范围）、网格隐藏行渲染（含 rowSpan 收缩与导航跳行）、筛选可见性披露（状态行+清除+引用工具栏实际可见行数）经 4 新用例+十一文件回归 194 绿验证；引擎侧复跑 267+34 确认零牵连",
+    "notClaimed": [
+      "X-10 整项仍未验收：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入筛选状态人工核对未做",
+      "面板目前按选区首列取键列；跨列自定义键列、文本搜索式筛选等进阶交互未做（引擎已支持任意范围内 column）",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

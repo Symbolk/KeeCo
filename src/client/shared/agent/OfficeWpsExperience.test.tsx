@@ -178,6 +178,56 @@ it('dispatches a contiguous-region sort with the header fixed when the engine mo
   });
 });
 
+it('dispatches a value filter on the selection column when the engine mounts filterRange', () => {
+  const value = session({});
+  value.capabilities = {
+    formatCapabilities: [{ format: 'xlsx', commands: ['filterRange'] }]
+  } as OfficeSession['capabilities'];
+  const sheet = {
+    sheetId: 's1',
+    name: '模板',
+    rowCount: 4,
+    cells: [
+      { cell: 'B2', value: '名字' },
+      { cell: 'B3', value: '甲' },
+      { cell: 'B4', value: '乙' }
+    ]
+  };
+  const props = { session: value, sheet, activeCell: 'B2', onRange: () => {}, onFormula: () => {} };
+  render(<OfficeSheetTools {...props} range="B2:B4" />);
+  fireEvent.click(screen.getByRole('button', { name: '按选区首列筛选' }));
+  const panel = screen.getByRole('dialog', { name: '值筛选' });
+  // The header cell is not part of the distinct value list; unchecking 乙 keeps 甲 only.
+  fireEvent.click(within(panel).getByRole('checkbox', { name: '保留 乙' }));
+  fireEvent.click(within(panel).getByRole('button', { name: '应用筛选' }));
+  expect(value.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'filterRange', sheetId: 's1', range: 'B2:B4', column: 1, values: ['甲'] }]
+  });
+  expect(screen.queryByRole('dialog', { name: '值筛选' })).toBeNull();
+});
+
+it('clears an active filter on its recorded range instead of the current selection', () => {
+  const value = session({});
+  value.capabilities = {
+    formatCapabilities: [{ format: 'xlsx', commands: ['filterRange'] }]
+  } as OfficeSession['capabilities'];
+  const sheet = {
+    sheetId: 's1',
+    name: '模板',
+    rowCount: 4,
+    cells: [],
+    filter: { range: 'A1:B4', column: 1, values: ['甲'] }
+  };
+  const props = { session: value, sheet, activeCell: 'B2', onRange: () => {}, onFormula: () => {} };
+  render(<OfficeSheetTools {...props} range="B2:B4" />);
+  // A live filter owns its range, so the toolbar shows it and clears the recorded ref.
+  expect(screen.getByRole('button', { name: '筛选生效中（A 列）' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+  expect(value.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'filterRange', sheetId: 's1', range: 'A1:B4', values: null }]
+  });
+});
+
 it('retains the PPT outline mode across document refreshes and supports arrow-key navigation', () => {
   const select = vi.fn();
   const slide = {

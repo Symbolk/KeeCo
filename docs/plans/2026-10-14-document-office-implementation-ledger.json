@@ -1045,20 +1045,22 @@
       "id": "X-10",
       "stage": "R1",
       "name": "排序与筛选",
-      "status": "未验收（引擎两片已交付）",
+      "status": "未验收（引擎两片+客户端片已交付）",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
-        "src/client/shared/agent/OfficeSheetTools.tsx"
+        "src/client/shared/agent/OfficeSheetTools.tsx",
+        "src/client/shared/api/office.ts"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "排序与值筛选引擎均已挂载（批37 sortRange/批38 filterRange+hiddenRows/filter 视图）；余客户端值筛选面板、网格隐藏行渲染、实际可见范围展示",
+      "gap": "引擎（批37 sortRange/批38 filterRange+hiddenRows/filter 视图）与客户端（批39 值筛选面板/网格隐藏行渲染/实际可见范围披露）均已挂载；余 AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对、跨列自定义键列等进阶交互",
       "plannedChange": "支持文本/数值基础排序及值筛选；默认按完整关联区域排序；隐藏行与写入范围分开",
       "validation": "AT-05；FLOW-AT-11/12；排序不打散行关系；筛选后引用显示实际范围；清除恢复全部行",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批37（2026-10-15）：sortRange——关联区域默认排序、公式随行+重算、缺失行补壳、守卫齐备，修 2 真实引擎缺陷。批38（2026-10-15）：filterRange 值筛选——values 列保留项/null 清除恢复全部行、首行表头恒不隐藏、隐藏行与写入范围彻底分离（行壳 hidden 手术零单元格字节改写）、读取侧 hiddenRows/filter 视图、_FilterDatabase 物化、范围不一致/活跃判据下 setAutoFilter 关闭/筛选中排序三向互斥守卫；服务 transact 端到端。未做：客户端值筛选面板/隐藏行渲染/实际可见范围展示；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。批37（2026-10-15）：sortRange——关联区域默认排序、公式随行+重算、缺失行补壳、守卫齐备，修 2 真实引擎缺陷。批38（2026-10-15）：filterRange 值筛选——values 列保留项/null 清除恢复全部行、首行表头恒不隐藏、隐藏行与写入范围彻底分离（行壳 hidden 手术零单元格字节改写）、读取侧 hiddenRows/filter 视图、_FilterDatabase 物化、范围不一致/活跃判据下 setAutoFilter 关闭/筛选中排序三向互斥守卫；服务 transact 端到端。未做：客户端值筛选面板/隐藏行渲染/实际可见范围展示；AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收。批39（2026-10-15）：客户端收片——值筛选面板（勾选保留→filterRange、全保留视同 null 清除、活跃筛选锁定记录范围与键列、表头值不入候选）、网格隐藏行渲染（隐藏行不渲染编辑器/rowSpan 按可见行收缩/方向键跳行）、筛选可见性披露（筛选生效状态行+清除、引用工具栏实际可见行数）；修 1 真实客户端缺陷（状态行列字母 0/1 基混淆 columnName→sheetColumnName）。未做：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 核对；整项未验收",
       "evidence": [
         "docs/reviews/evidence/2026-10-14-document-office-development/batch37/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch38/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch38/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch39/evidence.json"
       ]
     },
     {

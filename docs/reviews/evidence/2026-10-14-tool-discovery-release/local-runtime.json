@@ -1,0 +1,28 @@
+{
+  "branch": "test",
+  "head": "d99f366c3659e48301821d7225899e1b0819c33a",
+  "ready": {
+    "status": 200,
+    "body": {
+      "ready": true,
+      "database": "ready",
+      "release": "independent-execution-e494ba650415"
+    }
+  },
+  "page": {
+    "status": 200,
+    "viteClient": true
+  },
+  "listeners": [
+    {
+      "port": 4310,
+      "pid": "80136",
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo"
+    },
+    {
+      "port": 5173,
+      "pid": "69261",
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client"
+    }
+  ]
+}

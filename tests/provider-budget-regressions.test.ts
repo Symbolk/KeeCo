@@ -1,5 +1,5 @@
 import { deferred } from './helpers/resource-deferred.js';
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { QuotaGuard, createInMemoryRateWindows, MemoryBudgetReservations } from '@keeco/quota';
 import { createTpmAccountingClient } from '@keeco/execution-plane';
 import type { AuthorizedModelBinding } from '@keeco/model-gateway';
@@ -24,6 +24,45 @@ const binding = (spend = false) =>
     },
     route: { protocol: 'openai.chat' }
   }) as unknown as AuthorizedModelBinding;
+
+it('admits more than 32 concurrent model calls even when the retired scheduler is full', async () => {
+  const scheduler = {
+    enqueue: vi.fn(async () => false),
+    claim: vi.fn(async () => false),
+    release: vi.fn(async () => {})
+  };
+  const quota = new QuotaGuard({ ...createInMemoryRateWindows(), scheduler });
+  const configured = binding();
+  const target = { ...configured, provider: { ...configured.provider, tpmLimit: null } };
+  const gate = deferred<void>();
+  let active = 0;
+  const client = createTpmAccountingClient(
+    {
+      id: 'concurrent-upstream',
+      generate: async (request) => {
+        await request.beforeInferenceDispatch?.(request);
+        active++;
+        await gate.promise;
+        return {
+          content: 'ok',
+          toolCalls: [],
+          usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }
+        };
+      }
+    },
+    quota,
+    target
+  );
+  const calls = Array.from({ length: 33 }, () => client.generate({ transcript: [], tools: [] }));
+  const completed = Promise.allSettled(calls);
+  try {
+    await vi.waitFor(() => expect(active).toBe(33));
+    expect(scheduler.enqueue).not.toHaveBeenCalled();
+  } finally {
+    gate.resolve();
+  }
+  expect((await completed).every((result) => result.status === 'fulfilled')).toBe(true);
+});
 
 it('charges only inference HTTP dispatches, after authorization, and refuses before the wire', async () => {
   let wires = 0,

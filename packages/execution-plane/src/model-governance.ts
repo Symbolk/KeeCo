@@ -21,11 +21,7 @@ import {
   type UsageMeter,
   type UsageRecorder
 } from '@keeco/usage';
-import {
-  reserveProviderBudget,
-  providerBudgetRequest,
-  scheduleProviderCall
-} from './provider-budget.js';
+import { reserveProviderBudget, providerBudgetRequest } from './provider-budget.js';
 
 /** The durable attempt key cannot change until historical usage rows are remapped. */
 export function governedModelRequestId(request: ModelGenerateRequest): string {
@@ -240,8 +236,7 @@ export function createTpmAccountingClient(
   quotaGuard: QuotaGuard,
   binding: AuthorizedNativeBinding,
   onError?: (message: string) => void,
-  requestId?: string,
-  actor?: string
+  requestId?: string
 ): ModelClient {
   const limit = tpmLimitOf(binding);
   const account = async (tokens: number | undefined): Promise<void> => {
@@ -267,7 +262,6 @@ export function createTpmAccountingClient(
     id: `tpm:${inner.id}`,
     async generate(request: ModelGenerateRequest) {
       const settlements: Awaited<ReturnType<typeof reserveProviderBudget>>[] = [];
-      const slots: (() => Promise<void>)[] = [];
       const original = request.beforeInferenceDispatch;
       const guarded = {
         ...providerBudgetRequest(binding, request),
@@ -276,28 +270,15 @@ export function createTpmAccountingClient(
           signal?.throwIfAborted();
           // Each HTTP recovery attempt may incur cost. Never reuse a prior
           // attempt's reservation merely because generate() has not returned.
-          const release = await scheduleProviderCall(
-            quotaGuard,
-            binding,
-            actor ?? binding.resourcePrincipal?.userId ?? binding.provider.tenantId,
-            signal,
-            requestId ?? governedModelRequestId(request)
+          settlements.push(
+            await reserveProviderBudget(
+              quotaGuard,
+              binding,
+              current,
+              undefined,
+              requestId ?? governedModelRequestId(request)
+            )
           );
-          try {
-            settlements.push(
-              await reserveProviderBudget(
-                quotaGuard,
-                binding,
-                current,
-                undefined,
-                requestId ?? governedModelRequestId(request)
-              )
-            );
-            slots.push(release);
-          } catch (error) {
-            await release();
-            throw error;
-          }
         }
       };
       const settle = async (
@@ -309,9 +290,6 @@ export function createTpmAccountingClient(
       };
       try {
         const response = await inner.generate(guarded);
-        await slots
-          .at(-1)?.()
-          .catch(() => onError?.('Provider execution capacity release unconfirmed'));
         await settle(response.usage ?? null).catch((reason) =>
           onError?.(`Provider budget settlement unconfirmed: ${String(reason)}`)
         );
@@ -422,14 +400,7 @@ export function createGovernedDispatchModelClient(
       }
       // Outermost: tpm accounting sees the settled response (or the
       // burned usage on a provider error) after meter/trace.
-      return createTpmAccountingClient(
-        client,
-        quotaGuard,
-        binding,
-        options.onError,
-        requestId,
-        principal.userId
-      );
+      return createTpmAccountingClient(client, quotaGuard, binding, options.onError, requestId);
     }
   });
 }
@@ -509,8 +480,7 @@ export function createGovernedAdHocModelCall(
         options.quotaGuard,
         binding,
         options.onError,
-        requestId,
-        principal.userId
+        requestId
       );
     }
   });

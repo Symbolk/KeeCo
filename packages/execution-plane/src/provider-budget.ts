@@ -1,8 +1,7 @@
-import { awaitScheduling } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
 import { computeCostPicos, decimalToPicos, resolvePricingAt, type TokenUsage } from '@keeco/usage';
-import type { AuthorizedModelBinding, AuthorizedNativeBinding } from '@keeco/model-gateway';
+import type { AuthorizedNativeBinding } from '@keeco/model-gateway';
 import type { ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { NativeModelRequest } from '@keeco/agent-protocol';
 
@@ -206,54 +205,5 @@ class ProviderBudgetError extends Error {
   readonly httpStatus = 503;
   constructor(readonly code: string) {
     super(code);
-  }
-}
-
-/** Shared by direct gateway, native operations, workflow and harness model calls. */
-export async function scheduleProviderCall(
-  quota: QuotaGuard,
-  binding: Pick<AuthorizedModelBinding, 'provider'>,
-  actor: string,
-  signal?: AbortSignal,
-  requestId?: string
-): Promise<() => Promise<void>> {
-  if (!quota.scheduler) return async () => {};
-  const provider = await awaitScheduling(
-    quota.scheduler,
-    {
-      id: newEntityId(),
-      ...(requestId ? { requestId } : {}),
-      resource: `provider:${binding.provider.tenantId}:${binding.provider.id}`,
-      actor,
-      limit: 16,
-      actorLimit: 4
-    },
-    signal
-  );
-  try {
-    const global = await awaitScheduling(
-      quota.scheduler,
-      {
-        id: newEntityId(),
-        ...(requestId ? { requestId } : {}),
-        resource: 'model-dispatch',
-        actor,
-        limit: 32,
-        actorLimit: 4
-      },
-      signal
-    );
-    return async () => {
-      const results = await Promise.allSettled([provider(), global()]);
-      const errors = results.filter((result) => result.status === 'rejected');
-      if (errors.length)
-        throw new AggregateError(
-          errors.map((result) => result.reason),
-          'capacity_release_unconfirmed'
-        );
-    };
-  } catch (error) {
-    await provider();
-    throw error;
   }
 }

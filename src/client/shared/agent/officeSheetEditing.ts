@@ -1,4 +1,4 @@
-import type { OfficeCommand } from '../api/office';
+import type { OfficeCommand, XlsxCellFormat } from '../api/office';
 import { sheetCellPosition } from './officeSheetWindow';
 
 export function sheetColumnName(column: number): string {
@@ -6,6 +6,52 @@ export function sheetColumnName(column: number): string {
   for (let value = column; value > 0; value = Math.floor((value - 1) / 26))
     name = String.fromCharCode(65 + ((value - 1) % 26)) + name;
   return name;
+}
+
+/** Built-in number format ids the style toolbar offers by code. */
+export const SHEET_NUMBER_FORMAT_CODES: Record<number, string> = {
+  1: '0',
+  2: '0.00',
+  9: '0%',
+  10: '0.00%'
+};
+
+/** Render a stored cell value the way its number format displays it. The
+ * stored value is never touched — editing always offers the raw value, so
+ * 0.25 displays 25.00% under '0.00%' while keeping 0.25 underneath. Codes we
+ * do not model (custom currency, scientific…) fall back to the raw value
+ * rather than inventing a rendering. */
+export function formatSheetValue(value: string, format?: XlsxCellFormat): string {
+  const code = format?.numberFormat ?? SHEET_NUMBER_FORMAT_CODES[format?.numberFormatId ?? 0];
+  if (!code) return value;
+  const numeric = Number(value);
+  if (value === '' || !Number.isFinite(numeric)) return value;
+  switch (code) {
+    case '0':
+      return String(Math.round(numeric));
+    case '0.00':
+      return numeric.toFixed(2);
+    case '0%':
+      return `${Math.round(numeric * 100)}%`;
+    case '0.00%':
+      return `${(numeric * 100).toFixed(2)}%`;
+    case '#,##0':
+      return Math.round(numeric).toLocaleString();
+    case '#,##0.00':
+      return numeric.toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    case 'yyyy-mm-dd': {
+      // Excel 1900 serial dates; serials ≤ 60 straddle the fake 1900 leap day.
+      const days = numeric > 60 ? numeric - 25569 : numeric - 25568;
+      const date = new Date(days * 86_400_000);
+      const pad = (part: number): string => String(part).padStart(2, '0');
+      return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+    }
+    default:
+      return value;
+  }
 }
 
 function parseSheetRange(value: string, maxCells?: number) {

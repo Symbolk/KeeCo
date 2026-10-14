@@ -939,19 +939,21 @@
       "id": "X-04",
       "stage": "R1",
       "name": "单元格样式",
-      "status": "单元格样式第一片代码与证据交付（批35 引擎/服务挂载 setCellStyle/setRangeStyle——XlsxStylePatch 十三字段与读侧 styleViews 一一对应、styles.xml 组件级 find-or-append 去重、自定义数字格式 numFmts 第一子元素懒物化、不可建模组件 keepId 保留、patchRangeStyle 空隙补格与 s 字节手术、校验与批量上限、capabilities 点亮客户端既有暂存链路、底值与格式并存回读）——客户端样式面板整项 UI 验收（批36）与 AT-05/FLOW-AT-11/12 人工轮未做，整项未验收",
+      "status": "单元格样式两片代码与证据交付（批35 引擎/服务挂载 setCellStyle/setRangeStyle——XlsxStylePatch 十三字段与读侧 styleViews 一一对应、styles.xml 组件级 find-or-append 去重、自定义数字格式 numFmts 第一子元素懒物化、不可建模组件 keepId 保留、patchRangeStyle 空隙补格与 s 字节手术、校验与批量上限、底值与格式并存回读；批36 客户端整项组件验收——面板按 capabilities 点亮、单格/区域暂存命令为引擎契约 style 包裹（修复既有平铺顶层真实缺陷）、显示层 formatSheetValue 存储值与显示分离、工具栏数字格式回显）——AT-05/FLOW-AT-11/12 人工轮与真实 WPS 导出再导入人工核对未做，整项未验收",
       "existingCode": [
         "packages/office/src/xlsx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
-        "src/client/shared/agent/OfficeSheetTools.tsx"
+        "src/client/shared/agent/OfficeSheetTools.tsx",
+        "src/client/shared/agent/officeSheetEditing.ts"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "引擎/服务第一片已挂载（批35）；剩余：客户端样式面板按 capabilities 点亮后的整项 UI 验收、AT-05/FLOW-AT-11/12 人工轮、0.25 显示 25% 显示层与导出再导入样式不丢人工核对；整项未验收",
+      "gap": "引擎/服务/客户端组件面均已交付（批35/36）；剩余：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 导出再导入样式不丢人工核对、边框/对齐/填充宽度人工目验；整项未验收",
       "plannedChange": "数值/日期/百分比格式、字体、颜色、边框、对齐、换行；存储值与显示分离",
       "validation": "AT-05；FLOW-AT-11/12；0.25显示25%但底值不变；导出再导入样式不丢",
-      "notes": "2026-10-15 批35：office-xlsx-format 30（+4）/office-xlsx-service 3（+1）/全 office 目录 256/集成 34/客户端回归 178 全绿，产品零返工（首跑唯一红项为测试误判合法字号 41）；详见 docs/reviews/evidence/2026-10-14-document-office-development/batch35/evidence.json",
+      "notes": "2026-10-15 批35：office-xlsx-format 30（+4）/office-xlsx-service 3（+1）/全 office 目录 256/集成 34/客户端回归 178 全绿；批36：OfficeStructuredEditors 81（+3）/OfficeSuiteUpgrade+OfficeWpsExperience 16/十文件电池 181（178+3）/tsc+eslint+prettier 干净，组件测试首跑捕获并修复既有暂存命令顶层平铺缺陷（style 包裹）。详见 batch35/36 evidence.json",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch35/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch35/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch36/evidence.json"
       ]
     },
     {

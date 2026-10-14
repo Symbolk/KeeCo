@@ -43,7 +43,14 @@ import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
-import { sheetColumnName, sheetPaste, sheetRange, sheetReferenceRange } from './officeSheetEditing';
+import {
+  formatSheetValue,
+  SHEET_NUMBER_FORMAT_CODES,
+  sheetColumnName,
+  sheetPaste,
+  sheetRange,
+  sheetReferenceRange
+} from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -2251,7 +2258,11 @@ export function OfficeSheetEditor({
       {},
       ...rangeStyles.filter((rule) => inRange(cell, rule.range)).map((rule) => rule.style)
     ),
-    ...(session.staged[`cell-format:${sheet.sheetId}:${cell}`]?.[0] as XlsxCellFormat | undefined)
+    ...((
+      session.staged[`cell-format:${sheet.sheetId}:${cell}`]?.[0] as
+        | { style?: XlsxCellFormat }
+        | undefined
+    )?.style ?? {})
   });
   const format = cellFormat(activeCell);
   const setFormat = (change: XlsxCellFormat) => {
@@ -2263,24 +2274,29 @@ export function OfficeSheetEditor({
           type: 'setRangeStyle',
           sheetId: sheet.sheetId,
           range: range.address,
-          style: { ...(session.staged[key]?.[0]?.style as XlsxCellFormat | undefined), ...change }
+          style: {
+            ...rangeStyles.find((rule) => rule.range?.address === range.address)?.style,
+            ...change
+          }
         }
       ]);
       return;
     }
-    session.stage(`cell-format:${sheet.sheetId}:${activeCell}`, [
+    const key = `cell-format:${sheet.sheetId}:${activeCell}`;
+    session.stage(key, [
       {
-        ...session.staged[`cell-format:${sheet.sheetId}:${activeCell}`]?.[0],
-        ...change,
         type: 'setCellStyle',
         sheetId: sheet.sheetId,
-        cell: activeCell
+        cell: activeCell,
+        style: {
+          ...(session.staged[key]?.[0] as { style?: XlsxCellFormat } | undefined)?.style,
+          ...change
+        }
       }
     ]);
   };
   const numberFormat =
-    format.numberFormat ??
-    ({ 1: '0', 2: '0.00', 9: '0%', 10: '0.00%' }[format.numberFormatId ?? 0] || '');
+    format.numberFormat ?? SHEET_NUMBER_FORMAT_CODES[format.numberFormatId ?? 0] ?? '';
   const valueOf = (cell: string) =>
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula
@@ -2677,7 +2693,7 @@ export function OfficeSheetEditor({
                               ? valueOf(cell)
                               : value?.calculation === 'deferred'
                                 ? '待重算'
-                                : (value?.value ?? '')
+                                : formatSheetValue(value?.value ?? '', style)
                           }
                           title={
                             value?.formula

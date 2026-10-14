@@ -376,6 +376,13 @@
 - 验证：office-xlsx-format 30（+4：合并/去重/空隙、null 清除+keepId、自定义 numFmt 首子元素+复用、12 组非法补丁+无 styles.xml+cm 元数据+批量上限守卫）；office-xlsx-service 3（+1）；全 tests/office/ 目录 18 文件 256（251+5）；集成四套 34；客户端回归 178；eslint/prettier/tsc -b packages/office 干净。首跑 29/30 唯一红项为测试自身误判合法字号 41（上限 409），改 410 后全绿，产品代码零返工；exactOptionalPropertyTypes 五处与联合窄化为编译期修正。
 - 边界：X-04 整项未验收——客户端样式面板点亮后的整项 UI 验收（批36）、AT-05/FLOW-AT-11/12 人工轮、0.25 显示 25% 显示层与『导出再导入样式不丢』人工核对未做。106 核心项继续未整项验收。证据见 batch35/evidence.json。
 
+## 第三十六批：X-04 第二片——客户端样式面板点亮整项验收 + 显示层数字格式
+
+- 定位：批35 引擎 capabilities 携带 setCellStyle/setRangeStyle 后既有面板链路自动点亮，本批以组件测试做整项验收并补显示层渲染，零后端改动。显示层 `formatSheetValue`（officeSheetEditing.ts）：存储值永不被触碰——'0%'/'0.00%'/'0'/'0.00'/'#,##0'/'#,##0.00'/'yyyy-mm-dd'（Excel 1900 序列日、≤60 假闰日修正，44927→2023-01-01）按格式渲染，非数值与未建模格式回退原值不发明渲染；活动格、草稿、公式栏始终展示底值，保存走底值通道。工具栏数字格式下拉以 `format.numberFormat ?? SHEET_NUMBER_FORMAT_CODES[format.numberFormatId]` 回显（批35 读侧给 numberFormatId，下拉收 code）。
+- 真实产品缺陷 1 项（组件测试首跑捕获，面板点亮前该链路从未被验证）：既有样式暂存把补丁字段平铺在命令顶层（`{...change, type:'setCellStyle', sheetId, cell}`），而引擎契约（XlsxStylePatch）与读侧 rangeStyles 均要求 `style` 包裹——点亮即会发出引擎必然拒绝的命令。修正 cellFormat 读暂存 `.style` 与 setFormat 单格/区域两分支写 `style` 包裹后转绿；useOfficeSession 十文件回归确认无其他链路依赖旧形状。
+- 验证：OfficeStructuredEditors 81（+3：面板点亮 aria-pressed 反映已提交格式+单格单击暂存 setCellStyle、地址栏 A1:A2 区域选中 td data-in-range+一次暂存单条 setRangeStyle、显示格式 0.25→25%/25.00%、44927→2023-01-01、1234.5→1234.50、文本格不发明渲染、聚焦回底值 0.25+公式栏改 0.5 走 setTableCell number 通道；既有 'edits calculated formulas while keeping unmounted cell styling disabled' 默认空 capabilities 面板保持隐藏继续通过）；OfficeSuiteUpgrade+OfficeWpsExperience 16（officeSheetEditing 全部导入面）；十文件电池 10 文件 181（178+3）；tsc -p src/client/eslint 三文件/prettier 干净、重排后复跑 81 绿。
+- 边界：X-04 整项仍未验收——AT-05/FLOW-AT-11/12 人工轮、真实 WPS 导出再导入样式不丢人工核对、边框/对齐/填充宽度人工目验未做；批35 边界中『0.25 显示 25%』组件级已补，人工目验仍缺。106 核心项继续未整项验收。证据见 batch36/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

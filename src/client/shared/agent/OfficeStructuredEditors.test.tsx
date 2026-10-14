@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   downloadOfficeAttachment,
+  fetchOfficeCapabilities,
   invokeOffice,
   listOfficeProposals,
   resolveOfficeDocumentFormat,
@@ -950,6 +951,171 @@ it('edits calculated formulas while keeping unmounted cell styling disabled', as
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setCellFormula', sheetId: 's3', cell: 'B1', formula: 'A1*3' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+const styledSheetCapabilities = {
+  formatCapabilities: [
+    {
+      format: 'xlsx',
+      editable: true,
+      commands: ['setTableCell', 'setCellFormula', 'setCellStyle', 'setRangeStyle']
+    }
+  ]
+};
+
+it('lights the cell style panel from engine capabilities and stages a single-cell style', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(styledSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's3',
+            name: '数据',
+            rowCount: 1,
+            cells: [
+              { cell: 'A1', value: '3', rawValue: '3' },
+              { cell: 'B1', value: '6', rawValue: '6', format: { bold: true } }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const bold = await screen.findByRole('button', { name: '单元格加粗' });
+  expect(bold.getAttribute('aria-pressed')).toBe('false'); // A1 default-active, unstyled
+  fireEvent.focus(screen.getByRole('textbox', { name: '数据 B1' }));
+  expect(bold.getAttribute('aria-pressed')).toBe('true'); // committed style reflects
+  const italic = screen.getByRole('button', { name: '单元格斜体' });
+  expect(italic.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(italic);
+  expect(italic.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setCellStyle', sheetId: 's3', cell: 'B1', style: { italic: true } }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('stages range styling for a multi-cell selection and sends one setRangeStyle', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(styledSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '清单',
+            rowCount: 2,
+            cells: [
+              { cell: 'A1', value: '列一', rawValue: '列一' },
+              { cell: 'A2', value: '列二', rawValue: '列二' }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="清单.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1:A2' } });
+  fireEvent.submit(address.closest('form')!);
+  const first = screen.getByRole('textbox', { name: '清单 A1' });
+  expect(first.closest('td')?.dataset.inRange).toBe('true');
+  expect(screen.getByRole('textbox', { name: '清单 A2' }).closest('td')?.dataset.inRange).toBe(
+    'true'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '单元格加粗' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRangeStyle', sheetId: 's1', range: 'A1:A2', style: { bold: true } }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('displays stored values through their number format while editing keeps the raw value', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(styledSheetCapabilities);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's3',
+            name: '数据',
+            rowCount: 2,
+            cells: [
+              { cell: 'A1', value: '0.25', rawValue: '0.25' },
+              { cell: 'B1', value: '0.25', rawValue: '0.25', format: { numberFormat: '0%' } },
+              {
+                cell: 'C1',
+                value: '44927',
+                rawValue: '44927',
+                format: { numberFormat: 'yyyy-mm-dd' }
+              },
+              { cell: 'D1', value: '1234.5', rawValue: '1234.5', format: { numberFormatId: 2 } },
+              { cell: 'E1', value: '备注', rawValue: '备注', format: { numberFormat: '0.00%' } },
+              { cell: 'B2', value: '0.25', rawValue: '0.25', format: { numberFormat: '0.00%' } }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  // A1 is the default-active cell, so it keeps offering the raw stored value.
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('0.25');
+  expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('25%');
+  expect((screen.getByRole('textbox', { name: '数据 C1' }) as HTMLInputElement).value).toBe(
+    '2023-01-01'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 D1' }) as HTMLInputElement).value).toBe(
+    '1234.50'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 B2' }) as HTMLInputElement).value).toBe(
+    '25.00%'
+  );
+  // Text cells and unknown-code cells never get a fake rendering.
+  expect((screen.getByRole('textbox', { name: '数据 E1' }) as HTMLInputElement).value).toBe('备注');
+  fireEvent.focus(screen.getByRole('textbox', { name: '数据 B1' }));
+  expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('0.25');
+  expect((screen.getByRole('textbox', { name: '单元格值或公式' }) as HTMLInputElement).value).toBe(
+    '0.25'
+  );
+  fireEvent.change(screen.getByRole('textbox', { name: '单元格值或公式' }), {
+    target: { value: '0.5' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableCell', sheetId: 's3', cell: 'B1', number: 0.5 }]
       }),
       expect.any(String)
     )

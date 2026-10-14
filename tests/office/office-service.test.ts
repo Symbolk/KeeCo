@@ -698,6 +698,95 @@ describe('Word operations over the Document authority', () => {
     expect(attachments.published.get(exported.attachmentId)).toBeDefined();
   });
 
+  test('export targetFormat pdf publishes a laid-out PDF copy and leaves the source revision untouched', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '合同定稿', theme: 'blank' }),
+      'pdf-create'
+    )) as { documentId: string };
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        plan: {
+          kind: 'docx',
+          title: '合同定稿',
+          replaceExisting: true,
+          blocks: [{ type: 'paragraph', text: '第一部分 条款正文。' }]
+        }
+      }),
+      'pdf-compose'
+    )) as { version: number; digest: string };
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'pdf-export'
+    )) as {
+      attachmentId: string;
+      name: string;
+      mediaType: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; substitutedFonts: string[]; unsupported: string[] };
+    };
+    expect(exported.mediaType).toBe('application/pdf');
+    expect(exported.name.endsWith('.pdf')).toBe(true);
+    expect(exported.pdf.pageCount).toBe(1);
+    expect(Array.isArray(exported.pdf.substitutedFonts)).toBe(true);
+    expect(exported.pdf.unsupported).toEqual([]);
+    // The published copy is a real PDF with the laid-out content.
+    const bytes = attachments.published.get(exported.attachmentId)!;
+    expect(bytes[0]).toBe(0x25); // %PDF
+    // FLOW-AT-10: the export is read-only — the docx revision and its font
+    // declarations are exactly what they were before the export.
+    expect(exported.version).toBe(composed.version);
+    expect(exported.digest).toBe(composed.digest);
+    const reopened = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as { version: number; digest: string; metadata: { kind: string } };
+    expect(reopened.version).toBe(composed.version);
+    expect(reopened.digest).toBe(composed.digest);
+    expect(reopened.metadata.kind).toBe('docx');
+    // Repeated exports of the same revision converge on one publication id.
+    const again = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'pdf-export-again'
+    )) as { attachmentId: string };
+    expect(again.attachmentId).toBe(exported.attachmentId);
+    // Only Word documents lay out to PDF; other shapes fail honestly.
+    const deck = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'pptx', title: 'Deck', theme: 'business' }),
+      'pdf-deck-create'
+    )) as { documentId: string };
+    await expect(
+      service.invoke(
+        actor,
+        'export',
+        JSON.stringify({ documentId: deck.documentId, targetFormat: 'pdf' }),
+        'pdf-deck-export'
+      )
+    ).rejects.toMatchObject({ code: 'unsupported_feature' });
+    await expect(
+      service.invoke(
+        actor,
+        'export',
+        JSON.stringify({ documentId: created.documentId, targetFormat: 'xlsx' }),
+        'pdf-xlsx-export'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+  });
+
   test('imports a Word attachment and enforces paragraph-scoped proposals', async () => {
     const { service, attachments } = makeService();
     const original = new DocxFormatEngine().create('Imported Word', 'blank').document;

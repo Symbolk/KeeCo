@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  downloadOfficeAttachment,
   invokeOffice,
   listOfficeProposals,
   resolveOfficeDocumentFormat,
@@ -3036,6 +3037,36 @@ it('replaces across the whole document with the scope named on the button', asyn
         ]
       }),
       expect.any(String)
+    )
+  );
+});
+
+it('exports a Word document as a laid-out PDF from the title row (FLOW-AT-10)', async () => {
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'export')
+      return {
+        ...view,
+        attachmentId: 'office-export-pdf-1',
+        name: '发布说明.pdf'
+      };
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '下载 发布说明.docx' });
+  // The PDF affordance exists only for Word documents.
+  fireEvent.click(screen.getByRole('button', { name: '下载 PDF' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'export',
+      expect.objectContaining({ documentId: 'word', targetFormat: 'pdf' }),
+      expect.any(String)
+    )
+  );
+  // The published PDF copy downloads under its own name.
+  await waitFor(() =>
+    expect(vi.mocked(downloadOfficeAttachment)).toHaveBeenCalledWith(
+      'office-export-pdf-1',
+      '发布说明.pdf'
     )
   );
 });

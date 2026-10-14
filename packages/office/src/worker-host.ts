@@ -34,6 +34,7 @@ export interface ComputeJob {
     | 'inverse'
     | 'compose'
     | 'export'
+    | 'export-pdf'
     | 'create'
     | 'render'
     | 'render-pages'
@@ -157,6 +158,11 @@ async function run(job) {
   }
   if (job.operation === 'export') {
     const result = await engine.export(content, baseHost);
+    return { document: result.document, metadata: result.metadata };
+  }
+  if (job.operation === 'export-pdf') {
+    if (!word) throw new Error('PDF export requires a Word document');
+    const result = await engine.renderPdf(content);
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'render') {

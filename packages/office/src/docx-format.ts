@@ -13,6 +13,7 @@ import {
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
 import { validateImage } from './images.js';
+import { renderDocxPdf } from './docx-pdf.js';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -4234,6 +4235,20 @@ export class DocxFormatEngine {
   export(content: Uint8Array): DocxResult {
     const inspected = this.inspect(content);
     return { document: content, metadata: { kind: 'docx', title: inspected.metadata['title'] } };
+  }
+
+  /** Honest Word → PDF layout (FLOW-AT-10): the source document is never
+   *  rewritten; degradation (substituted fonts, skipped media) rides metadata. */
+  async renderPdf(content: Uint8Array): Promise<DocxResult> {
+    const inspected = this.inspect(content);
+    const pdf = await renderDocxPdf(
+      content,
+      inspected.metadata as unknown as import('./docx-pdf.js').LayoutView
+    );
+    return {
+      document: pdf.bytes,
+      metadata: { kind: 'docx', title: inspected.metadata['title'], pdf: pdf.metadata }
+    };
   }
 
   render(content: Uint8Array): Record<string, unknown> {

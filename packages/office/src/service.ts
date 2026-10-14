@@ -1323,6 +1323,48 @@ export class OfficeService {
       const targetVersion = args['targetVersion'];
       if (targetVersion !== undefined && Number(targetVersion) !== document.version)
         throw conflict();
+      const targetFormat = args['targetFormat'];
+      if (targetFormat !== undefined && (targetFormat !== 'pdf' || format !== 'docx'))
+        throw new OfficeServiceError(
+          'unsupported_feature',
+          'office: PDF export requires a Word document',
+          { targetFormat }
+        );
+      if (targetFormat === 'pdf') {
+        // Honest layout export (FLOW-AT-10): the source docx is untouched and
+        // degradation (substituted fonts, skipped media) rides the receipt.
+        const exported = await computeForFormat({
+          operation: 'export-pdf',
+          content: document.content
+        });
+        if (exported.document.length === 0 || exported.document.length > MAX_DOCUMENT_BYTES)
+          throw invalidRequest();
+        const baseName =
+          document.sourceName !== ''
+            ? document.sourceName.replace(/\.[^.]+$/, '')
+            : format === 'pptx' && stateOrNull(document)?.title !== ''
+              ? stateOrNull(document)!.title
+              : FORMATS[format].title;
+        const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}\u0000pdf`)).slice(0, 40)}`;
+        const attachment = await this.options.attachments.publish(
+          context.actor,
+          publicationId,
+          `${baseName}.pdf`,
+          exported.document
+        );
+        const exportMeta = isPlainObject(exported.metadata) ? exported.metadata : {};
+        const pdf = isPlainObject(exportMeta['pdf'])
+          ? (exportMeta['pdf'] as Record<string, unknown>)
+          : {};
+        return response(document, format, null, {
+          attachmentId: attachment.id,
+          name: attachment.name,
+          mediaType: 'application/pdf',
+          sizeBytes: exported.document.length,
+          contentDigest: RESPONSE_PREFIX + documentDigest(Buffer.from(exported.document)),
+          pdf
+        });
+      }
       const exported = await computeForFormat({
         operation: 'export',
         content: document.content

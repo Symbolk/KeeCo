@@ -291,6 +291,14 @@
 
 边界：W-08 整项未验收——首页不同/奇偶不同（titlePg/first/even 引用类型）未做（当前仅 default 引用）；PDF 输出与分页后渲染影响（FLOW-AT-10）未做；字体替代未做；真实 Word 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
 
+## 第二十六批：Word 导出 PDF（W-08 第三片前半，FLOW-AT-10 前半句）
+
+- 引擎（packages/office/src/docx-pdf.ts 新文件 + docx-format.ts renderPdf）：@napi-rs/canvas PDFDocument（skia 矢量多页）排版渲染——CJK 逐字/拉丁逐词 tokenize、per-run 字体/字号/颜色换行、链接染色 #0563c1、两端对齐 gap、标题字号回退（Title 28/H1 16/H2 13/H3 12）与 /heading|title/i 自动加粗；页眉基线/页脚条 + PAGE 域按页活渲染；pageBreakBefore + 溢出自动分页，>200 页 unsupportedFeature 诚实失败；表格行原子（列宽 twips/20、行横线 0.75/列竖线 0.5、单元格 10.5pt 换行、续行单元格跳过）；图片按 media 部件路径前置解码（PNG/JPEG），失败逐条入 unsupported；GlobalFonts.has 逐字体探测——宿主缺字体（含模板宋体）如实入 substitutedFonts，绝不静默替代。源 docx 只读不回写，降级全部随 pdf 元数据返回。
+- 链路：worker-host ComputeJob 增 'export-pdf'（仅 word）；service export 增 targetFormat（唯一 'pdf' 且仅 docx，否则 unsupported_feature；非法字符串 arguments 层 invalid_request；publicationId 摘要含 \u0000pdf 稳定收敛）；execution-plane 模型工具 inputSchema 增 targetFormat enum；客户端标题行新增 下载 PDF 图标（仅 docx），复用 attachmentId 下载链路。
+- 验证：引擎新文件 office-docx-pdf 5（pdfjs-dist 断言：A4 视口 595.3×841.9、两页分页+每页页眉重复+PAGE 活页码 1/2、缺字体 KeeCoMissingFont 报告、paintImageXObject 真实图片、>200 页拒绝）；服务 office-service 42（41+1：application/pdf 附件、pdf.pageCount、源 version/digest 零改动、回读仍 docx、重复导出同一 attachmentId、pptx 拒绝 unsupported_feature、'xlsx' invalid_request）；全 tests/office/ 目录 18 文件 235；集成四套 34（schema 扩展无回归）；组件 72（71+1：下载 PDF → export targetFormat:'pdf' → 下载 '发布说明.pdf'）+ 回归 93（batch25 同集）；tsc（client/office/execution-plane）+ dist 重建 + eslint + prettier 干净，prettier 后复跑。本轮真实缺陷 5 项全修（图片按显示名而非 media 路径查部件、空白模板空段落夹具越界、219 命令超单次 apply 上限、pdfjs v5 destroy 在 loadingTask、ToUnicode 康熙部首同形码位 NFKC 折叠）。证据见 batch26/evidence.json。
+
+边界：W-08 整项未验收——首页不同/奇偶不同（titlePg/first/even 引用类型）未做；FLOW-AT-10 后半句『复制后再重开』未做；字体替代仅报告未提供替代选择；表格跨页整行原子未拆行；真实 Word/WPS 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

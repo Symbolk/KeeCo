@@ -65,7 +65,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   propose: 'documentId baseVersion baseDigest commands snapshotId',
   snapshot: 'documentId baseVersion baseDigest commands draftSequence',
   compose: 'documentId baseVersion baseDigest plan',
-  export: 'documentId baseVersion baseDigest targetVersion',
+  export: 'documentId baseVersion baseDigest targetVersion targetFormat',
   undo: 'documentId baseVersion baseDigest operationId targetVersion',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
@@ -91,6 +91,8 @@ export interface OfficeArguments {
   generationId?: string;
   pageIndex?: number;
   targetVersion?: number;
+  /** Export destination; 'pdf' lays out a Word document honestly (FLOW-AT-10). */
+  targetFormat?: string;
   documentId?: string;
   attachmentId?: string;
   format?: string;
@@ -173,6 +175,7 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     'generationId',
     'pageIndex',
     'targetVersion',
+    'targetFormat',
     'documentId',
     'attachmentId',
     'format',
@@ -313,6 +316,11 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
 
   if (operation === 'export' && Object.prototype.hasOwnProperty.call(parsed, 'targetVersion')) {
     if (args.targetVersion === undefined || args.targetVersion < 1) throw invalidRequest();
+  }
+  if (operation === 'export' && Object.prototype.hasOwnProperty.call(parsed, 'targetFormat')) {
+    // The only supported destination today; anything else is a hard request
+    // error rather than silently exporting the native format.
+    if (args.targetFormat !== 'pdf') throw invalidRequest();
   }
 
   if (operation === 'inspect') {

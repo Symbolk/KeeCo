@@ -23,6 +23,7 @@ import {
   ListOrdered,
   Outdent,
   Plus,
+  SquareSplitHorizontal,
   Table2,
   Underline
 } from 'lucide-react';
@@ -764,6 +765,15 @@ export function OfficeTextEditor({
             onReference={onReferenceSelection}
           />
         </div>
+        {block.pageBreakBefore ? (
+          // W-08: the engine carries page breaks as a paragraph property, so
+          // the marker rides the block that starts the new page in both modes.
+          <div className="office-word-page-break" aria-hidden>
+            <span className="office-word-page-break-rule" />
+            <span className="office-word-page-break-label">分页符</span>
+            <span className="office-word-page-break-rule" />
+          </div>
+        ) : null}
         {mode === 'read' ? (
           // Reading mode shows the committed body (plus any staged draft) as
           // plain text: no textbox, no caret, no writable entry at all.
@@ -1224,6 +1234,18 @@ export function OfficeTextEditor({
                   { value: 'justify', label: <>两端对齐</> }
                 ]}
               />
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="在此段前分页"
+                aria-pressed={selectedBlock?.pageBreakBefore === true}
+                title={selectedBlock?.pageBreakBefore === true ? '取消段前分页' : '在此段前分页'}
+                disabled={formatLocked}
+                onClick={() => setFormat({ pageBreakBefore: !selectedBlock?.pageBreakBefore })}
+                type="text"
+              >
+                <SquareSplitHorizontal size={14} />
+              </TextButton>
             </div>
           </Disclosure>
           <div className="office-edit-toolbar-group">

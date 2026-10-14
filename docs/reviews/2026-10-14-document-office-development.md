@@ -275,6 +275,14 @@
 
 边界：W-06/W-07 整项未验收——live 浏览器轮未做（沿 batch13 裁决等待）；FLOW-AT-09（跨 run/链接/表格及 emoji 替换、粘贴富文本与纯文本）与 FLOW-AT-10（缺字体/图片/分页后导出 PDF、复制后重开）的粘贴与 PDF 半边未做；真实 Word 打开核对未做；W-02–W-04 live 轮待做；106 核心项继续未整项验收。
 
+## 第二十四批：Word 分页符（W-08 第一片）
+
+- 引擎（packages/office/src/docx-format.ts）：setParagraphStyle 增可选 pageBreakBefore（boolean）——校验非 boolean operationInvalid、setRunStyle 携带该键按未知键拒绝；序列化走既有 pPr 属性机制（PARAGRAPH_PROPERTY_ORDER 位次既定），true 写 w:val="1"、false 写 w:val="0"（ST_OnOff 值改写而非属性行删除——把已有 w:val="0" 翻回开启是改写属性值，不会遗留关标记）；inspect 既有解析覆盖三形态，裸 <w:pageBreakBefore/> 视为开。
+- 前端（OfficeStructuredEditors.tsx + OfficeSuite.css）：格式工具栏段落对齐后新增 在此段前分页 按钮（aria-pressed 随 committed pageBreakBefore、title 随动作提示、disabled=formatLocked、走 setFormat 暂存与其它段落格式同命令合流单事务保存）；块级分页符标记（虚线+『分页符』标签，阅读/编辑两态同渲染、aria-hidden 不入可达名）。
+- 验证：引擎 office-docx-format 65（62+3：原位翻转含 pStyle 保留、裸标记解析、非 boolean/越权拒绝）+ 全 tests/office/ 目录 17 文件 225；组件 69（67+2：暂存合流单命令、committed 回显 aria-pressed 与标记、关断命令）+ 回归 93（prettier 与 dist 重建后复跑）；tsc（client+office）、eslint、prettier 干净。无引擎缺陷；一处组件用例自纠（title 文案不参与可达名，按钮恒按 aria-label 取）。证据见 batch24/evidence.json。
+
+边界：W-08 整项未验收——页眉页脚页码未做；PDF 输出与分页后渲染影响（FLOW-AT-10）未做；真实 Word 打开分页核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

@@ -1348,6 +1348,7 @@ interface ParagraphStyleCommand extends RunStyleFields {
   spaceAfterPt?: number;
   firstLineChars?: number;
   indentLeftChars?: number;
+  pageBreakBefore?: boolean;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1709,7 +1710,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceBeforePt',
             'spaceAfterPt',
             'firstLineChars',
-            'indentLeftChars'
+            'indentLeftChars',
+            'pageBreakBefore'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -1756,6 +1758,8 @@ function textCommands(raw: unknown): WordCommand[] {
             (!Number.isInteger(command['indentLeftChars']) ||
               (command['indentLeftChars'] as number) < 0 ||
               (command['indentLeftChars'] as number) > 10)) ||
+          (command['pageBreakBefore'] !== undefined &&
+            typeof command['pageBreakBefore'] !== 'boolean') ||
           ![
             'style',
             'align',
@@ -1764,6 +1768,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'indentLeftChars',
+            'pageBreakBefore',
             'fontSizePt',
             'bold',
             'italic',
@@ -2827,6 +2832,13 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.indentLeftChars !== undefined)
     indent['leftChars'] = String(command.indentLeftChars * 100);
   if (Object.keys(indent).length > 0) properties.push({ localName: 'ind', values: indent });
+  // ST_OnOff values, not attribute removal: flipping an existing w:val="0"
+  // back on rewrites the attribute instead of leaving a stale off marker.
+  if (command.pageBreakBefore !== undefined)
+    properties.push({
+      localName: 'pageBreakBefore',
+      values: { val: command.pageBreakBefore ? '1' : '0' }
+    });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',

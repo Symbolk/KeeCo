@@ -239,6 +239,23 @@
 p .office-word-list-marker {
   margin-inline-end: 0.25em;
 }
+.office-word-page-break {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+  user-select: none;
+}
+.office-word-page-break-rule {
+  flex: 1 1 auto;
+  border-top: 1px dashed var(--app-border-soft, #c6cdd8);
+}
+.office-word-page-break-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--app-text-secondary, #6b7789);
+}
 .office-word-image {
   display: inline-block;
   box-sizing: border-box;

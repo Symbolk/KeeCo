@@ -607,6 +607,68 @@ describe('Word format computation', () => {
   });
 });
 
+describe('Word page breaks (W-08)', () => {
+  test('marks a paragraph to start on a new page and toggles the break off in place', () => {
+    const engine = new DocxFormatEngine();
+    const broken = engine.apply(documentFixture(), [
+      { type: 'setParagraphStyle', blockId: 'p10', pageBreakBefore: true }
+    ]);
+    expect((broken.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      blockId: 'p10',
+      pageBreakBefore: true
+    });
+    const brokenXml = new TextDecoder().decode(
+      new OoxmlPackage(broken.document).part('word/document.xml')
+    );
+    expect(brokenXml).toContain('<w:pageBreakBefore w:val="1"/>');
+    expect(brokenXml).toContain('<w:pStyle w:val="Heading1"/>');
+    const cleared = engine.apply(broken.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', pageBreakBefore: false }
+    ]);
+    expect((cleared.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      blockId: 'p10',
+      pageBreakBefore: false
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).toContain('<w:pageBreakBefore w:val="0"/>');
+  });
+
+  test('accepts a bare on-off page break marker by treating it as enabled', () => {
+    const engine = new DocxFormatEngine();
+    const marked = engine.apply(documentFixture(), [
+      { type: 'setParagraphStyle', blockId: 'p10', pageBreakBefore: true }
+    ]);
+    // Rewrite the serialized marker to Word's attribute-less true form and
+    // confirm inspect still reports the break as enabled.
+    const packageFile = new OoxmlPackage(marked.document);
+    const xml = new TextDecoder()
+      .decode(packageFile.part('word/document.xml'))
+      .replaceAll('<w:pageBreakBefore w:val="1"/>', '<w:pageBreakBefore/>');
+    const view = engine.inspect(
+      packageFile.replaceParts({ 'word/document.xml': new TextEncoder().encode(xml) })
+    );
+    expect((view.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      blockId: 'p10',
+      pageBreakBefore: true
+    });
+  });
+
+  test('rejects non-boolean page break values and run-style usage', () => {
+    const engine = new DocxFormatEngine();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setParagraphStyle', blockId: 'p10', pageBreakBefore: 'yes' }
+      ])
+    ).toThrow(/invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setRunStyle', blockId: 'p10', start: 0, count: 3, pageBreakBefore: true }
+      ])
+    ).toThrow(/invalid/);
+  });
+});
+
 describe('Word paragraph lists (W-04)', () => {
   function listFixture(): Uint8Array {
     const document = `<?xml version="1.0" encoding="UTF-8"?>

@@ -1426,6 +1426,85 @@ it('indents list markers by level in reading and editing modes', async () => {
   expect(deepEdit.style.marginInlineStart).toBe('3em');
 });
 
+it('stages a paragraph page break and saves it in one paragraph-format command', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const breakButton = screen.getByRole('button', { name: '在此段前分页' });
+  expect(breakButton.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(breakButton);
+  await selectOption(screen.getByRole('combobox', { name: '段落行距' }), '行距 150 %');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            pageBreakBefore: true,
+            lineSpacingPercent: 150
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('reflects a committed page break in the pressed button, the marker and the toggle-off command', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '新页起点',
+            editable: true,
+            pageBreakBefore: true
+          },
+          { blockId: 'p2', type: 'paragraph', text: '普通段落', editable: true }
+        ]
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await waitFor(() =>
+    expect(
+      rendered.container.querySelector('[data-office-block="p1"] .office-word-page-break')
+    ).toBeTruthy()
+  );
+  expect(
+    rendered.container.querySelector('[data-office-block="p1"] .office-word-page-break')
+      ?.textContent
+  ).toContain('分页符');
+  expect(
+    rendered.container.querySelector('[data-office-block="p2"] .office-word-page-break')
+  ).toBeNull();
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  expect(screen.getByRole('button', { name: '在此段前分页' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '在此段前分页' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', pageBreakBefore: false }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('lists a paragraph in the outline once it is saved as a heading', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation) => {
     if (operation === 'transact') {

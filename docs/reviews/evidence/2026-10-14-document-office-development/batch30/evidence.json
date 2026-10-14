@@ -1,0 +1,35 @@
+{
+  "batch": 30,
+  "date": "2026-10-15",
+  "scope": "FLOW-AT-10 后半句『复制后再重开』服务级证据：导出的 PDF 副本作为一等只读文档重开。场景完整对齐 FLOW-AT-10——缺字体（setRunStyle fontEa 指定保证缺失的 KeeCo缺字替代体 → substitutedFonts 确定性命中，不依赖宿主机字体环境）、图片（insertImage 60x40pt）、分页（setParagraphStyle pageBreakBefore）后导出 PDF → pageCount 2；复制发布字节为新附件（cr-pdf-copy）→ open 得 kind=pdf/editable=false/pageCount=2 的只读文档，提取文本 NFKC 折叠后含两段正文（批26 skia ToUnicode 康熙部首同形教训）；同一副本再次 open 收敛同一 documentId（附件身份稳定）；源 Word 侧导出只读——export version/digest 与事务后一致，且导出 docx 字节仍含 eastAsia 字体声明、pageBreakBefore、image1.png 媒体部件（源字体声明和未选内容保留）。纯测试批：不改产品代码。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "本批仅测试文件改动，引擎路径（setRunStyle/insertImage/setParagraphStyle/export-pdf/open-pdf）均为批14/20/24/26 既有且 dist 已新鲜（批28 prettier 后重建）"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-service.test.ts；全 tests/office/ 目录；集成四套 tests/api-office-http + collaboration-office-target + first-party-office-catalog + office-execution",
+    "result": "office-service 45（44+1）；全 tests/office/ 目录 18 文件 248（247+1）；集成四套 34 passed",
+    "newCases": [
+      "exported PDF copy reopens read-only（+1）：缺字+图片+分页 docx → export pdf {pageCount:2, substitutedFonts 含 KeeCo缺字替代体} → 副本附件 open → kind pdf/editable false/pageCount 2/文本 NFKC 后含两段 → 再 open 同 documentId → 源 docx export 字节含字体声明+pageBreakBefore+image1.png，export version/digest 未动"
+    ]
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- OfficeWpsExperience App.test FilesPage OfficeDocumentEditor OfficeStylePickers OfficeDocumentHistory useOfficeSession",
+    "result": "93 passed（7 文件，本批无客户端改动，回归确认）"
+  },
+  "static": "eslint（office-service.test.ts --max-warnings=0）通过；prettier 首查一处重排——--write 后 office-service 45 复跑绿、复查干净",
+  "changedFiles": [
+    "tests/office/office-service.test.ts（+1 例：导出 PDF 副本重开只读+分页可见+缺字替代可见+源字体/内容保留；夹具修正——compose 块号不假设 p1/p2，按文本找回 blockId）"
+  ],
+  "defectsFoundAndFixed": [
+    "无产品缺陷。测试侧 1 项：夹具假设 compose 后块号 p1/p2 触发 target_missing『Word paragraph p1 is missing』——compose 与 create 的块编号不同源，改为从 compose 回执 metadata.blocks 按文本寻回 blockId 并断言形如 ^p[1-9]\\d{0,9}$",
+    "观察记录（非本批所致、未修复）：旧 P14-5b PG 套件 tests/integration/office.test.ts 现 10/12 红——期望 legacy office-<hash40> documentId 而身份分配器已回 UUID（分支共享 WIP 所致），批26–29 的『集成四套』一直是根目录四文件而非该套件；该红项沿分支既有状态，留待统一验证裁决"
+  ],
+  "acceptance": {
+    "claim": "FLOW-AT-10『复制后再重开』半句有服务级证据：导出 PDF 副本重开为一等只读文档、分页与缺字替代在副本上可见、副本身份收敛、源 Word 字体声明/分页/图片字节不动",
+    "notClaimed": [
+      "FLOW-AT-10 整项未验收：字体替代仅报告未提供替代字体选择、表格跨页整行未拆行、真实 Word/WPS 打开核对未做、live 浏览器轮未做（沿 batch13 裁决等待）；PDF 副本逐页文本分布（page1/page2 各含哪段）未逐页断言（整档提取+页数断言）",
+      "W-08 整项与 106 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

@@ -787,6 +787,125 @@ describe('Word operations over the Document authority', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
+  // FLOW-AT-10 后半句: the exported PDF itself is copied and reopened.
+  test('exported PDF copy reopens read-only with pagination while the source keeps fonts and content', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '缺字分页重开', theme: 'blank' }),
+      'cr-create'
+    )) as { documentId: string };
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        plan: {
+          kind: 'docx',
+          title: '缺字分页重开',
+          replaceExisting: true,
+          blocks: [
+            { type: 'paragraph', text: '缺字页第一段正文。' },
+            { type: 'paragraph', text: '分页后第二段正文。' }
+          ]
+        }
+      }),
+      'cr-compose'
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const first = composed.metadata.blocks.find((block) => block.text === '缺字页第一段正文。')!;
+    const second = composed.metadata.blocks.find((block) => block.text === '分页后第二段正文。')!;
+    expect(first.blockId).toMatch(/^p[1-9]\d{0,9}$/);
+    expect(second.blockId).toMatch(/^p[1-9]\d{0,9}$/);
+    await attachments.publish(actor, 'cr-img', 'logo.png', tinyPng());
+    const saved = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        commands: [
+          { type: 'setRunStyle', blockId: first.blockId, fontEa: 'KeeCo缺字替代体' },
+          {
+            type: 'insertImage',
+            assetId: 'cr-img',
+            name: 'Logo',
+            afterBlockId: first.blockId,
+            widthPt: 60,
+            heightPt: 40
+          },
+          { type: 'setParagraphStyle', blockId: second.blockId, pageBreakBefore: true }
+        ]
+      }),
+      'cr-save'
+    )) as { version: number; digest: string };
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'cr-pdf'
+    )) as {
+      attachmentId: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; substitutedFonts: string[] };
+    };
+    // 缺字与分页在导出结果上可见: the made-up font lands in substitutedFonts
+    // deterministically and the break yields two laid-out pages.
+    expect(exported.pdf.pageCount).toBe(2);
+    expect(exported.pdf.substitutedFonts).toContain('KeeCo缺字替代体');
+    // 复制后再重开: duplicate the published PDF and open the copy read-only.
+    const pdfBytes = attachments.published.get(exported.attachmentId)!;
+    await attachments.publish(actor, 'cr-pdf-copy', '缺字分页重开-副本.pdf', pdfBytes);
+    const opened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'cr-pdf-copy' }),
+      'cr-open'
+    )) as { documentId: string; metadata: Record<string, unknown> };
+    const meta = opened.metadata as {
+      kind: string;
+      pageCount: number;
+      editable: boolean;
+      text: string;
+    };
+    expect(meta.kind).toBe('pdf');
+    expect(meta.pageCount).toBe(2);
+    expect(meta.editable).toBe(false);
+    // Skia ToUnicode may map same-form CJK to Kangxi radical codepoints, so
+    // fold both sides with NFKC before comparing (batch 26 lesson).
+    const text = meta.text.normalize('NFKC');
+    expect(text).toContain('缺字页第一段正文'.normalize('NFKC'));
+    expect(text).toContain('分页后第二段正文'.normalize('NFKC'));
+    // Reopening the same copy converges on one document identity.
+    const reopened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'cr-pdf-copy' }),
+      'cr-open-again'
+    )) as { documentId: string };
+    expect(reopened.documentId).toBe(opened.documentId);
+    // 源字体声明和未选内容保留: the export is read-only — the Word source
+    // still carries its declared font, page break and image byte-for-byte.
+    expect(exported.version).toBe(saved.version);
+    expect(exported.digest).toBe(saved.digest);
+    expect(composed.version).toBeGreaterThan(0);
+    const word = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId }),
+      'cr-word'
+    )) as { attachmentId: string };
+    const pkg = new OoxmlPackage(attachments.published.get(word.attachmentId)!);
+    const xml = new TextDecoder().decode(pkg.part('word/document.xml'));
+    expect(xml).toContain('KeeCo缺字替代体');
+    expect(xml).toContain('pageBreakBefore');
+    expect(pkg.has('word/media/image1.png')).toBe(true);
+  });
+
   test('imports a Word attachment and enforces paragraph-scoped proposals', async () => {
     const { service, attachments } = makeService();
     const original = new DocxFormatEngine().create('Imported Word', 'blank').document;

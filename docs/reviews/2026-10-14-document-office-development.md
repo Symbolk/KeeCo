@@ -325,6 +325,16 @@
 - 验证：引擎 office-docx-format 76（74+2）；全 tests/office/ 目录 18 文件 247（245+2）；集成四套 34；组件 78（76+2）+ 回归 93；client tsc 通过；eslint 两改动文件零发现；prettier 首查对新组件测试一处重排——--write 后组件 78 复跑绿。四例全部首跑绿，无产品缺陷（唯一修正是 prettier 重排）。
 - 边界：FLOW-AT-09 整项仍未验收——连续中文 IME 输入、跨应用真实剪贴板、live 浏览器轮未做（沿 batch13 裁决等待）；链接保留替换侧证据沿批19/21 既有、本批未重验。W-07/W-05 整项与 106 核心项继续未整项验收。证据见 batch29/evidence.json。
 
+## 第三十批：FLOW-AT-10 后半句——导出 PDF 副本重开（W-08 收尾分片）
+
+- 定位：纯测试批，不改产品代码。补齐 FLOW-AT-10『复制后再重开』此前缺失的服务级证据：导出的 PDF 本身被复制为新附件并以一等只读文档重开。
+- 场景对齐 FLOW-AT-10 全部三要素：缺字体（setRunStyle fontEa 指定保证缺失的『KeeCo缺字替代体』——substitutedFonts 确定性命中，不依赖宿主机装了什么字体）、图片（insertImage 60×40pt）、分页（setParagraphStyle pageBreakBefore）→ export targetFormat pdf 得 pageCount 2 且 substitutedFonts 含该字体名。
+- 复制后再重开：发布导出字节为 cr-pdf-copy 副本附件 → open 得 kind=pdf、editable=false、pageCount=2 的只读文档；提取文本 NFKC 折叠后两段正文俱在（批26 skia ToUnicode 康熙部首同形教训）；同一副本再次 open 收敛同一 documentId（附件身份稳定）。
+- 源字体声明和未选内容保留：export 只读——version/digest 与事务后一致；再导出 docx 字节仍含 eastAsia=KeeCo缺字替代体、pageBreakBefore、word/media/image1.png。
+- 验证：office-service 45（44+1）；全 tests/office/ 目录 18 文件 248；集成四套 34；回归 93；eslint 干净；prettier 一处重排后 45 复跑绿。测试侧修正 1 项：夹具不可假设 compose 后块号 p1/p2（与 create 编号不同源）——按文本从 compose 回执寻回 blockId。
+- 观察记录（非本批所致、未修复）：旧 P14-5b PG 套件 tests/integration/office.test.ts 现 10/12 红（期望 legacy office-<hash40> 而身份分配器回 UUID，分支共享 WIP 所致）；批26–29 的『集成四套』一直是根目录四文件，不含该套件；留待统一验证裁决。
+- 边界：FLOW-AT-10 整项仍未验收——字体替代仅报告未提供替代选择、表格跨页整行未拆行、真实 Word/WPS 打开核对、live 浏览器轮未做；PDF 副本未逐页断言文本分布。106 核心项继续未整项验收。证据见 batch30/evidence.json。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

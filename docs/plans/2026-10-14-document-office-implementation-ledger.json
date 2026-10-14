@@ -827,7 +827,7 @@
       "id": "W-08",
       "stage": "R1",
       "name": "页面与分页",
-      "status": "五分片代码与证据交付（批24：pageBreakBefore 端到端；批25：setPageDecorations 端到端；批26：targetFormat:'pdf' Word 导出 PDF；批27：首页不同；批28：奇偶不同 evenAndOddHeaders 端到端——office 目录 245+服务 44+组件 76+回归 93+集成 34 绿）",
+      "status": "页面与分页分片代码与证据交付（批24 分页符/批25 页眉页脚页码/批26 Word导出PDF/批27 首页不同/批28 奇偶不同/批29-30 FLOW-AT-09 粘贴与 FLOW-AT-10 副本重开证据片）——字体替代选择、表格跨页拆行、真实 Word 打开核对、live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "packages/office/src/docx-pdf.ts",
@@ -848,7 +848,8 @@
         "docs/reviews/evidence/2026-10-14-document-office-development/batch25/evidence.json",
         "docs/reviews/evidence/2026-10-14-document-office-development/batch26/evidence.json",
         "docs/reviews/evidence/2026-10-14-document-office-development/batch27/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch28/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch28/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch30/evidence.json"
       ]
     },
     {

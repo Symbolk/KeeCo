@@ -356,6 +356,17 @@ try {
   await makeUser('EXISTING@example.test', ['member'], otherTenant);
   await assert.rejects(sync.preview(input), { code: 'org_email_conflict' });
   check('ambiguous_email_rejected');
+  const retiredTeam = newEntityId();
+  await pool.query(
+    'INSERT INTO teams(id,tenant_id,name,parent_team_id,deleted) VALUES($1,$2,$3,$4,true)',
+    [retiredTeam, tenantId, 'Retired employment group', rootTeam]
+  );
+  const teamList = await app.inject({ url: '/api/v1/teams', headers });
+  assert.equal(teamList.statusCode, 200, teamList.body);
+  assert.ok(teamList.json().data.some((team) => team.id === rootTeam));
+  assert.ok(!teamList.json().data.some((team) => team.id === retiredTeam));
+  assert.equal((await pool.query('SELECT 1 FROM teams WHERE id=$1', [retiredTeam])).rowCount, 1);
+  check('deleted_teams_hidden_from_HTTP_list_without_removing_history');
   report.passed = true;
 } finally {
   globalThis.fetch = originalFetch;

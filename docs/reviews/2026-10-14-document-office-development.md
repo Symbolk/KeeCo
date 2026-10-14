@@ -250,6 +250,14 @@
 
 边界：W-06 整项未验收——图片与链接在保存/复制/导出后资源有效性核对（FLOW-AT-09/10）未做；真实 Word 打开图片显示核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；W-07 查找替换整项、W-04 多级列表 ilvl>0、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
 
+## 第二十一批：Word 查找替换（W-07 客户端）
+
+- 引擎侧批前既有（replaceAllText 精确命中数前置校验与 engine.search locations 定位，见批前用例）；本批补全客户端。查找面板重写（src/client/shared/agent/OfficeWordTools.tsx）：逐处导航——按段落全文非重叠收集命中 {blockId,start,end}，上一处/下一处环形步进并 onFocusBlock 聚焦所在段，位置标签 role=status『第 N / M 处』（无命中显示『无匹配』），命中列表每处一个定位按钮（aria-label 定位第 N 处、aria-current 标当前、正文上下文切片）。
+- 替换范围显式化：全文/选中段落下拉（无聚焦段时选中段落禁用）；按钮按范围命名并内联命中数——『全部替换（全文） · N』/『替换选中段落 · N』；段落范围事务附 blockIds:[activeBlock]，全文范围命令数组无 blockIds 键（不隐式限段）；expectedMatches 恒取当前范围命中数，与引擎精确计数前置一致（范围与实际不符整笔拒绝）。保护沿用并收紧：命中段落 editable=false 或 truncated 禁用替换并提示『包含不可安全替换或未完整读取的段落』，脏稿禁发，查询超 256 标量禁发，事务带 baseVersion/baseDigest 版本绑定（全量替换单事务=单版本可撤销一次）。阅读态保留查找、逐处定位与大纲，隐藏替换内容/范围/全部替换入口。
+- 测试：组件 OfficeStructuredEditors 64（61+3：环形导航与聚焦联动、段落范围显式命令、全文范围无 blockIds）；回归 93——其中 OfficeWpsExperience 3 例按新契约更新断言（行为意图不变：版本绑定精确计数事务、不安全禁用、阅读态零写入入口），旧状态断言 getByRole('status',{name:''}) 因位置标签同为 status 改为 getByText 精确文本。修正一处测试侧缺陷：按钮可达名断言漏写『 · 』两侧空格（JSX 字面空格进入可达名）。tsc/eslint/prettier 绿。证据见 batch21/evidence.json。
+
+边界：W-07 整项未验收——成组撤销（替换后一次撤销整组）链路未做专项核对；FLOW-AT-09/10 与 live 浏览器轮未做（沿 batch13 裁决等待）；W-06 收尾（导出后资源有效性）、W-04 多级列表 ilvl>0、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

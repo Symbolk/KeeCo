@@ -84,7 +84,7 @@ it('saves Word replace-all as one version-bound native command with exact hit co
   fireEvent.change(screen.getByRole('textbox', { name: '替换内容' }), {
     target: { value: '新词' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '全部替换 · 3' }));
+  fireEvent.click(screen.getByRole('button', { name: '全部替换（全文） · 3' }));
   await waitFor(() =>
     expect(value.run).toHaveBeenCalledWith('transact', {
       baseVersion: 1,
@@ -93,9 +93,7 @@ it('saves Word replace-all as one version-bound native command with exact hit co
     })
   );
   expect(value.stage).not.toHaveBeenCalled();
-  await waitFor(() =>
-    expect(screen.getByRole('status', { name: '' }).textContent).toContain('已保存替换 3 处')
-  );
+  await waitFor(() => expect(screen.getByText('已保存替换 3 处')).toBeTruthy());
 });
 
 it('does not offer replace-all when a matched Word paragraph is unsafe', () => {
@@ -107,7 +105,9 @@ it('does not offer replace-all when a matched Word paragraph is unsafe', () => {
   fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), {
     target: { value: '旧词' }
   });
-  expect(screen.getByRole('button', { name: '全部替换 · 1' }).hasAttribute('disabled')).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '全部替换（全文） · 1' }).hasAttribute('disabled')
+  ).toBe(true);
   expect(screen.getByText(/不可安全替换/)).toBeTruthy();
   expect(value.run).not.toHaveBeenCalled();
 });
@@ -126,10 +126,12 @@ it('keeps find and outline but removes every document-writing entry in reading m
   fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
     target: { value: '旧词' }
   });
-  // Find and locate survive; replace disappears entirely.
+  // Find and occurrence navigation survive; replace disappears entirely.
   expect(within(panel).queryByRole('textbox', { name: '替换内容' })).toBeNull();
+  expect(within(panel).queryByRole('combobox', { name: '替换范围' })).toBeNull();
   expect(within(panel).queryByRole('button', { name: /全部替换/ })).toBeNull();
-  expect(within(panel).getByRole('button', { name: '定位结果 · 1' })).toBeTruthy();
+  expect(within(panel).getByText('第 1 / 1 处')).toBeTruthy();
+  expect(within(panel).getByRole('button', { name: '定位第 1 处' })).toBeTruthy();
   expect(value.run).not.toHaveBeenCalled();
   // The outline still navigates to matched paragraphs.
   fireEvent.click(screen.getByRole('button', { name: '大纲' }));

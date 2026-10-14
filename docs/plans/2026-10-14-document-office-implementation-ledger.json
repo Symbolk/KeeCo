@@ -803,18 +803,20 @@
       "id": "W-07",
       "stage": "R1",
       "name": "查找替换与大纲",
-      "status": "未验收",
+      "status": "查找替换客户端分片代码与三层证据交付（批21：组件 64+回归 93 绿，引擎 replaceAllText/engine.search 批前既有）；成组撤销专项、导出后核对与 live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有查找基础；需完整范围替换、定位与成组撤销",
+      "gap": "有查找基础；需完整范围替换、定位与成组撤销。第二十一批已交付客户端（逐处导航环形步进+命中列表逐处定位 aria-label 定位第N处/aria-current+第N/M处位置标签；全文/选中段落范围显式——替换范围下拉（无聚焦段时选中段落禁用）、按钮按范围命名并内联命中数、段落范围事务附 blockIds:[activeBlock]、全文命令数组无 blockIds 键；expectedMatches 恒取当前范围命中数与引擎精确计数前置一致；不安全段落 editable=false/truncated 禁改提示、脏稿禁发、查询超256标量禁发；事务带 baseVersion/baseDigest 版本绑定；阅读态保留查找定位隐藏写入入口；回归 OfficeWpsExperience 3 例按新契约更新断言（行为意图不变：版本绑定精确计数、不安全禁用、阅读态零写入），旧 status 角色断言因位置标签同为 status 改 getByText；修一处测试侧缺陷：按钮可达名『 · 』两侧空格漏写）",
       "plannedChange": "全文/选区范围明确；显示匹配数量；替换前保护未加载段落；大纲可跳转",
       "validation": "AT-04；FLOW-AT-09/10；重复文字定位正确；全量替换单次可撤销；缺失范围禁止全量写入",
-      "notes": "",
-      "evidence": []
+      "notes": "未做：成组撤销（替换后一次撤销整组）专项核对；FLOW-AT-09/10；live 浏览器轮（沿 batch13 裁决等待）。有意边界：全文替换不隐式限段（无 blockIds 键）；选中段落仅在聚焦正文段时可用；expectedMatches 恒为客户端当前范围计数，与服务端精确命中前置共同防范围漂移；命中收集按段落全文（草稿值优先）非重叠 indexOf",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch21/evidence.json"
+      ]
     },
     {
       "id": "W-08",

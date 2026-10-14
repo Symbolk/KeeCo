@@ -2604,3 +2604,140 @@ it('surfaces an upload failure as a notice without leaving the document dirty', 
   // The picker is reset so the same file can be retried.
   expect(picker.value).toBe('');
 });
+
+it('walks find occurrences one by one with wraparound and paragraph focus', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '甲乙甲丙', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '乙甲', editable: true },
+          { blockId: 'p3', type: 'paragraph', text: '甲甲', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="查找.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '甲' }
+  });
+  // Five occurrences across three paragraphs: p1×2, p2×1, p3×2.
+  const position = () =>
+    within(screen.getByRole('search', { name: '查找替换文档文字' })).getByText(/第 \d+ \/ 5 处/);
+  expect(position().textContent).toBe('第 1 / 5 处');
+  const next = screen.getByRole('button', { name: '下一处匹配' });
+  fireEvent.click(next);
+  fireEvent.click(next);
+  expect(position().textContent).toBe('第 3 / 5 处');
+  // Occurrence 3 lives in p2: stepping onto it focuses that paragraph.
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('编辑第 2 段')
+  );
+  fireEvent.click(screen.getByRole('button', { name: '上一处匹配' }));
+  expect(position().textContent).toBe('第 2 / 5 处');
+  // Wraparound: four more steps from position 2 land back on position 1.
+  fireEvent.click(next);
+  fireEvent.click(next);
+  fireEvent.click(next);
+  fireEvent.click(next);
+  expect(position().textContent).toBe('第 1 / 5 处');
+});
+
+it('scopes replacement to the active paragraph with an explicit label and command', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '甲乙甲', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '乙甲', editable: true },
+          { blockId: 'p3', type: 'paragraph', text: '甲', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="查找.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 2 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '甲' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '替换内容' }), {
+    target: { value: '乙' }
+  });
+  const panel = screen.getByRole('search', { name: '查找替换文档文字' });
+  // The whole-document button names its scope and the full count (4).
+  expect(within(panel).getByRole('button', { name: /全部替换（全文） · 4/ })).toBeTruthy();
+  await selectOption(within(panel).getByRole('combobox', { name: '替换范围' }), '选中段落');
+  // Scoping to the focused p2 shows only its single occurrence.
+  const scoped = within(panel).getByRole('button', { name: /替换选中段落 · 1/ });
+  expect((scoped as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(scoped);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'replaceAllText',
+            find: '甲',
+            replacement: '乙',
+            expectedMatches: 1,
+            blockIds: ['p2']
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('replaces across the whole document with the scope named on the button', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '甲乙', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '甲甲', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="查找.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '甲' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '替换内容' }), {
+    target: { value: '丙' }
+  });
+  const panel = screen.getByRole('search', { name: '查找替换文档文字' });
+  fireEvent.click(within(panel).getByRole('button', { name: /全部替换（全文） · 3/ }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'replaceAllText',
+            find: '甲',
+            replacement: '丙',
+            expectedMatches: 3
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});

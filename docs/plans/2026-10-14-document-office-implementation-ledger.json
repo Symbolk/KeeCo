@@ -758,7 +758,7 @@
       "id": "W-05",
       "stage": "R1",
       "name": "表格编辑",
-      "status": "代码与三层证据交付（后端+组件+回归），合并拆分命令未做，live 轮未做，整项未验收",
+      "status": "代码与三层证据交付（后端+组件+回归，全 office 目录 203 绿），合并拆分命令已交付；live 轮未做，整项未验收",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
@@ -771,7 +771,8 @@
       "notes": "未做：单元格合并/拆分命令（gridSpan/vMerge 写路径与取消合并数据影响说明）——视图与守卫已就绪；嵌套表不可寻址（有意边界，未在 UI 提示）；结构编辑与列宽是提交态 transact API；行高恒 atLeast（原文 exact 经设置后变 atLeast，有意选择）；列宽不做同表其他列补偿",
       "evidence": [
         "docs/reviews/evidence/2026-10-14-document-office-development/batch16/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch17/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch17/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch18/evidence.json"
       ]
     },
     {

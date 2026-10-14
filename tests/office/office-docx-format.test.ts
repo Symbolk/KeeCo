@@ -1075,3 +1075,265 @@ describe('Word table sizing and merged views (W-05)', () => {
     ).toThrow(/merged or irregular/);
   });
 });
+
+describe('Word table cell merge and split (W-05)', () => {
+  /** Hand-written table documents exercising merge markup our own commands
+   * cannot produce yet: gridSpan and vMerge. */
+  function mergedFixture(body: string): { engine: DocxFormatEngine; document: Uint8Array } {
+    return {
+      engine: new DocxFormatEngine(),
+      document: zipFromParts({
+        '[Content_Types].xml': contentTypes(),
+        'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+        'word/document.xml': bytes(
+          `<w:document xmlns:w="${WORD}"><w:body>${body}</w:body></w:document>`
+        )
+      })
+    };
+  }
+  const xmlOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(new OoxmlPackage(document).part('word/document.xml'));
+  const tc = (tcPr: string, text: string): string =>
+    `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+
+  test('merges cells horizontally, moving paragraphs into the surviving cell', () => {
+    const { engine, document } = tableFixture();
+    const before = blocksOf(engine, document);
+    const ids = before.filter((block) => block['type'] === 'cell').map((b) => String(b['blockId']));
+    const filled = engine.apply(document, [{ type: 'setTextBody', blockId: ids[1]!, text: '丙' }]);
+    const merged = engine.apply(filled.document, [
+      { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 0, toColumn: 1 }
+    ]);
+    const after = blocksOf(engine, merged.document);
+    const keep = after.find((block) => block['blockId'] === ids[0])!;
+    expect(keep).toMatchObject({ type: 'cell', row: 0, column: 0, columnSpan: 2 });
+    expect(String(keep['text'])).toBe('甲');
+    // The absorbed paragraph moved, byte-copied, into the surviving cell.
+    expect(after.find((block) => block['blockId'] === ids[1])).toMatchObject({
+      type: 'cell',
+      row: 0,
+      column: 0,
+      columnSpan: 2,
+      text: '丙'
+    });
+    // One physical cell remains in row 0: both its paragraphs sit at (0,0).
+    expect(after.filter((block) => block['type'] === 'cell' && block['row'] === 0)).toHaveLength(2);
+    expect(
+      after
+        .filter((block) => block['type'] === 'cell' && block['row'] === 0)
+        .every((block) => block['column'] === 0)
+    ).toBe(true);
+    // tcPr keeps schema order: tcW then gridSpan, and the width sums columns.
+    const xml = xmlOf(merged.document);
+    expect(xml).toContain('<w:gridSpan w:val="2"/>');
+    expect(xml).toMatch(/<w:tcW w:w="8306" w:type="dxa"\/><w:gridSpan w:val="2"\/>/);
+    // The merged grid now refuses structural edits.
+    expect(() =>
+      engine.apply(merged.document, [{ type: 'insertTableRow', tableId: 't1', atRow: 1 }])
+    ).toThrow(/merged or irregular/);
+  });
+
+  test('merges cells vertically, keeping each row content in place', () => {
+    const { engine, document } = tableFixture();
+    const merged = engine.apply(document, [
+      { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 1, toColumn: 0 }
+    ]);
+    const after = blocksOf(engine, merged.document);
+    expect(after.find((block) => block['text'] === '甲')).toMatchObject({
+      row: 0,
+      column: 0,
+      rowSpan: 2
+    });
+    expect(after.find((block) => block['text'] === '乙')).toMatchObject({
+      row: 1,
+      column: 0,
+      continuation: true
+    });
+    // Vertical merges move no paragraphs: both rows keep their own cells.
+    const xml = xmlOf(merged.document);
+    expect(xml).toContain('<w:vMerge w:val="restart"/>');
+    expect(xml).toContain('<w:vMerge/>');
+    expect(xml).not.toContain('<w:gridSpan');
+  });
+
+  test('merges a rectangular region and splits it back to a regular grid', () => {
+    const { engine, document } = tableFixture();
+    const before = blocksOf(engine, document);
+    const ids = before.filter((block) => block['type'] === 'cell').map((b) => String(b['blockId']));
+    const merged = engine.apply(document, [
+      { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 1, toColumn: 1 }
+    ]);
+    const mergedBlocks = blocksOf(engine, merged.document);
+    expect(mergedBlocks.find((block) => block['blockId'] === ids[0])).toMatchObject({
+      columnSpan: 2,
+      rowSpan: 2
+    });
+    expect(mergedBlocks.find((block) => block['blockId'] === ids[2])).toMatchObject({
+      continuation: true,
+      columnSpan: 2
+    });
+    // Two physical cells remain, one per row, each holding both paragraphs.
+    expect(xmlOf(merged.document).match(/<\/w:tc>/g)).toHaveLength(2);
+    // Schema order across both merge dimensions.
+    expect(xmlOf(merged.document)).toContain('<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>');
+    // Splitting the top cell releases the whole region.
+    const split = engine.apply(merged.document, [
+      { type: 'splitTableCell', tableId: 't1', row: 0, column: 0 }
+    ]);
+    const after = blocksOf(engine, split.document);
+    expect(xmlOf(split.document).match(/<\/w:tc>/g)).toHaveLength(4);
+    // Row 1 holds two cells again: the kept paragraphs plus one fresh sibling.
+    expect(
+      after
+        .filter((block) => block['type'] === 'cell' && block['row'] === 1)
+        .map((block) => block['column'])
+        .sort()
+    ).toEqual([0, 0, 1]);
+    expect(after.some((block) => block['columnSpan'] !== undefined)).toBe(false);
+    expect(after.some((block) => block['continuation'] !== undefined)).toBe(false);
+    expect(after.find((block) => block['blockId'] === ids[0])).toMatchObject({ text: '甲' });
+    expect(after.find((block) => block['blockId'] === ids[2])).toMatchObject({ text: '乙' });
+    // The freed grid accepts structural edits again.
+    const grown = engine.apply(split.document, [
+      { type: 'insertTableRow', tableId: 't1', atRow: 1 }
+    ]);
+    expect(
+      blocksOf(engine, grown.document).find((block) => block['blockId'] === 't1')
+    ).toMatchObject({ rows: 3, columns: 2 });
+  });
+
+  test('merges bare cells without tcPr into one valid wrapper per cell', () => {
+    // Cells with no tcPr at all must not end up with two w:tcPr wrappers when
+    // a merge adds both gridSpan and vMerge.
+    const { engine, document } = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>` +
+        `<w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>`
+    );
+    const merged = engine.apply(document, [
+      { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 1, toColumn: 1 }
+    ]);
+    const xml = xmlOf(merged.document);
+    expect(xml.match(/<w:tcPr>/g)).toHaveLength(2);
+    expect(xml).toContain(
+      '<w:tcW w:w="8000" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>'
+    );
+    expect(xml).toContain('<w:gridSpan w:val="2"/><w:vMerge/>');
+    expect(xml.match(/<\/w:tc>/g)).toHaveLength(2);
+  });
+
+  test('splits a vertical merge chain and keeps every paragraph in its own cell', () => {
+    const { engine, document } = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:tcW w:w="4000" w:type="dxa"/><w:vMerge w:val="restart"/>', '上')}${tc(
+          '<w:tcW w:w="4000" w:type="dxa"/>',
+          '甲'
+        )}</w:tr>` +
+        `<w:tr>${tc('<w:tcW w:w="4000" w:type="dxa"/><w:vMerge/>', '下余')}${tc(
+          '<w:tcW w:w="4000" w:type="dxa"/>',
+          '乙'
+        )}</w:tr></w:tbl>`
+    );
+    const split = engine.apply(document, [
+      { type: 'splitTableCell', tableId: 't1', row: 0, column: 0 }
+    ]);
+    const after = blocksOf(engine, split.document);
+    const top = after.find((block) => block['text'] === '上')!;
+    expect(top).toMatchObject({ row: 0, column: 0 });
+    expect(top['continuation']).toBeUndefined();
+    expect(top['rowSpan']).toBeUndefined();
+    expect(after.find((block) => block['text'] === '下余')).toMatchObject({ row: 1, column: 0 });
+    expect(xmlOf(split.document)).not.toContain('<w:vMerge');
+  });
+
+  test('refuses to split cells that are not merged or not the merge top', () => {
+    const { engine, document } = tableFixture();
+    expect(() =>
+      engine.apply(document, [{ type: 'splitTableCell', tableId: 't1', row: 0, column: 0 }])
+    ).toThrow(/not merged/);
+    const merged = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:vMerge w:val="restart"/>', '上')}${tc('', '甲')}</w:tr>` +
+        `<w:tr>${tc('<w:vMerge/>', '')}${tc('', '乙')}</w:tr></w:tbl>`
+    );
+    expect(() =>
+      merged.engine.apply(merged.document, [
+        { type: 'splitTableCell', tableId: 't1', row: 1, column: 0 }
+      ])
+    ).toThrow(/top cell/);
+    expect(() =>
+      merged.engine.apply(merged.document, [
+        { type: 'splitTableCell', tableId: 't1', row: 5, column: 0 }
+      ])
+    ).toThrow(/outside the table/);
+  });
+
+  test('refuses misaligned regions, vMerge crossings, nested tables and bad input', () => {
+    const spanned = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:tcW w:w="8000" w:type="dxa"/><w:gridSpan w:val="2"/>', '横')}</w:tr>` +
+        `<w:tr>${tc('', '甲')}${tc('', '乙')}</w:tr></w:tbl>`
+    );
+    // The region cuts through the spanned cell, not along its edge.
+    expect(() =>
+      spanned.engine.apply(spanned.document, [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 1, toRow: 1, toColumn: 1 }
+      ])
+    ).toThrow(/align with cell boundaries/);
+    const vmerged = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr>${tc('<w:vMerge w:val="restart"/>', '上')}${tc('', '甲')}</w:tr>` +
+        `<w:tr>${tc('<w:vMerge/>', '')}${tc('', '乙')}</w:tr></w:tbl>`
+    );
+    expect(() =>
+      vmerged.engine.apply(vmerged.document, [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 0, toColumn: 1 }
+      ])
+    ).toThrow(/cannot cross an existing vertical merge/);
+    const nested = mergedFixture(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:tcPr/><w:p/><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr><w:tc><w:tcPr/><w:p/></w:tc></w:tr></w:tbl></w:tc>${tc(
+          '',
+          '乙'
+        )}</w:tr></w:tbl>`
+    );
+    expect(() =>
+      nested.engine.apply(nested.document, [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 0, toColumn: 1 }
+      ])
+    ).toThrow(/nested table/);
+    const { engine, document } = tableFixture();
+    expect(() =>
+      engine.apply(document, [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 0, toColumn: 0 }
+      ])
+    ).toThrow(/at least two cells/);
+    expect(() =>
+      engine.apply(document, [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 5, toColumn: 5 }
+      ])
+    ).toThrow(/outside the table/);
+    expect(() =>
+      engine.apply(document, [
+        // @ts-expect-error unknown keys are rejected
+        {
+          type: 'mergeTableCells',
+          tableId: 't1',
+          fromRow: 0,
+          fromColumn: 0,
+          toRow: 0,
+          toColumn: 1,
+          row: 0
+        }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 1, fromColumn: 0, toRow: 0, toColumn: 1 }
+      ])
+    ).toThrow();
+    expect(() =>
+      engine.apply(document, [{ type: 'splitTableCell', tableId: 't1', row: 0.5, column: 0 }])
+    ).toThrow();
+  });
+});

@@ -347,6 +347,7 @@ export function OfficeTextEditor({
   const runTableEdit = (command: OfficeCommand) => {
     if (locked || session.dirty) return;
     setPendingTableDelete(undefined);
+    setPendingTableMerge(undefined);
     void session.run('transact', { commands: [command] });
   };
   /** First click of a destructive row/column edit: count the non-empty cells
@@ -374,6 +375,47 @@ export function OfficeTextEditor({
           ? { type: 'deleteTableRow', tableId, row: index }
           : { type: 'deleteTableColumn', tableId, column: index }
       ]
+    });
+  };
+  /** W-05: merging cells keeps every paragraph — horizontal parts stack them
+   * in one cell — so ≥2 non-empty cells still ask once before the layout
+   * changes. Regions with at most one non-empty cell merge immediately. */
+  const requestTableMerge = (
+    tableId: string,
+    fromRow: number,
+    fromColumn: number,
+    toRow: number,
+    toColumn: number
+  ) => {
+    if (locked || session.dirty) return;
+    const nonEmpty = blocks.filter(
+      (item) =>
+        item.type === 'cell' &&
+        item.table === tableId &&
+        item.row !== undefined &&
+        item.column !== undefined &&
+        item.row >= fromRow &&
+        item.row <= toRow &&
+        item.column >= fromColumn &&
+        item.column <= toColumn &&
+        cellDraftText(item.blockId, item.text).trim().length > 0
+    ).length;
+    if (nonEmpty < 2) {
+      runTableMerge(tableId, fromRow, fromColumn, toRow, toColumn);
+      return;
+    }
+    setPendingTableMerge({ tableId, fromRow, fromColumn, toRow, toColumn, nonEmpty });
+  };
+  const runTableMerge = (
+    tableId: string,
+    fromRow: number,
+    fromColumn: number,
+    toRow: number,
+    toColumn: number
+  ) => {
+    setPendingTableMerge(undefined);
+    void session.run('transact', {
+      commands: [{ type: 'mergeTableCells', tableId, fromRow, fromColumn, toRow, toColumn }]
     });
   };
   /** W-05: committed column width / row height for the selected cell's grid
@@ -423,6 +465,17 @@ export function OfficeTextEditor({
    * first click only states the data impact; nothing is sent until 确认. */
   const [pendingTableDelete, setPendingTableDelete] = useState<
     { tableId: string; kind: 'row' | 'column'; index: number; nonEmpty: number } | undefined
+  >();
+  const [pendingTableMerge, setPendingTableMerge] = useState<
+    | {
+        tableId: string;
+        fromRow: number;
+        fromColumn: number;
+        toRow: number;
+        toColumn: number;
+        nonEmpty: number;
+      }
+    | undefined
   >();
   /** W-03: staged run formats must follow the text they were set on. When a
    * paragraph draft changes, ranges before/after the edit shift with it, and
@@ -1039,11 +1092,36 @@ export function OfficeTextEditor({
                     : undefined;
                 const row = selectedCell?.row ?? 0;
                 const column = selectedCell?.column ?? 0;
+                // W-05: merge gestures extend to the neighbouring cell's full
+                // grid extent. The runtime refuses regions crossing a vertical
+                // merge, so the buttons stay disabled for cells already inside
+                // or adjacent to one; split targets the merge anchor only.
+                const cellSpan = selectedCell?.columnSpan ?? 1;
+                const cellRows = selectedCell?.rowSpan ?? 1;
+                const plainCell = (item: (typeof cells)[number] | undefined): item is DocxBlock =>
+                  !!item && !item.continuation && !(item.rowSpan ?? 1 > 1);
+                const nextRight = plainCell(selectedCell)
+                  ? cells.find((item) => item.row === row && item.column === column + cellSpan)
+                  : undefined;
+                const mergeRightOk = plainCell(nextRight);
+                const below = plainCell(selectedCell)
+                  ? cells.find((item) => item.row === row + cellRows && item.column === column)
+                  : undefined;
+                const mergeDownOk = plainCell(below) && (below!.columnSpan ?? 1) === cellSpan;
+                const splitOk =
+                  !!selectedCell && !selectedCell.continuation && (cellSpan > 1 || cellRows > 1);
                 const pending =
                   pendingTableDelete &&
                   pendingTableDelete.tableId === tableId &&
                   pendingTableDelete.index === (pendingTableDelete.kind === 'row' ? row : column)
                     ? pendingTableDelete
+                    : undefined;
+                const pendingMerge =
+                  pendingTableMerge &&
+                  pendingTableMerge.tableId === tableId &&
+                  pendingTableMerge.fromRow === row &&
+                  pendingTableMerge.fromColumn === column
+                    ? pendingTableMerge
                     : undefined;
                 return (
                   <div key={tableId} className="office-word-table-block">
@@ -1129,6 +1207,69 @@ export function OfficeTextEditor({
                         >
                           删除本列
                         </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="向右合并"
+                          title={
+                            mergeRightOk
+                              ? '把右侧相邻单元格并入本格，内容合并为多段'
+                              : '右侧没有可合并的普通单元格（可能已到表格右缘或存在纵向合并）'
+                          }
+                          disabled={locked || session.dirty || !mergeRightOk}
+                          onClick={() =>
+                            nextRight?.column !== undefined &&
+                            requestTableMerge(
+                              tableId,
+                              row,
+                              column,
+                              row,
+                              nextRight.column + (nextRight.columnSpan ?? 1) - 1
+                            )
+                          }
+                          type="text"
+                        >
+                          向右合并
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="向下合并"
+                          title={
+                            mergeDownOk
+                              ? '把下方相邻单元格并入本格，各段内容保留在原行'
+                              : '下方没有列宽相同的普通单元格（可能已到表格底部或存在纵向合并）'
+                          }
+                          disabled={locked || session.dirty || !mergeDownOk}
+                          onClick={() =>
+                            requestTableMerge(tableId, row, column, row + cellRows, column)
+                          }
+                          type="text"
+                        >
+                          向下合并
+                        </TextButton>
+                        <TextButton
+                          autoInsertSpace={false}
+                          htmlType="button"
+                          aria-label="拆分单元格"
+                          title={
+                            splitOk
+                              ? '把合并的单元格还原为独立网格，内容保留在第一格'
+                              : '本格未合并；纵向合并请在最上格拆分'
+                          }
+                          disabled={locked || session.dirty || !splitOk}
+                          onClick={() =>
+                            runTableEdit({
+                              type: 'splitTableCell',
+                              tableId,
+                              row,
+                              column
+                            })
+                          }
+                          type="text"
+                        >
+                          拆分单元格
+                        </TextButton>
                         <span className="office-word-table-size">
                           <label>
                             列宽
@@ -1200,6 +1341,38 @@ export function OfficeTextEditor({
                               htmlType="button"
                               aria-label="取消删除"
                               onClick={() => setPendingTableDelete(undefined)}
+                              type="text"
+                            >
+                              取消
+                            </TextButton>
+                          </span>
+                        ) : null}
+                        {pendingMerge ? (
+                          <span className="office-word-table-confirm" role="status">
+                            合并将把 {pendingMerge.nonEmpty} 个非空单元格的内容合并为多段
+                            <TextButton
+                              autoInsertSpace={false}
+                              htmlType="button"
+                              aria-label="确认合并"
+                              disabled={locked || session.dirty}
+                              onClick={() =>
+                                runTableMerge(
+                                  pendingMerge.tableId,
+                                  pendingMerge.fromRow,
+                                  pendingMerge.fromColumn,
+                                  pendingMerge.toRow,
+                                  pendingMerge.toColumn
+                                )
+                              }
+                              type="text"
+                            >
+                              确认合并
+                            </TextButton>
+                            <TextButton
+                              autoInsertSpace={false}
+                              htmlType="button"
+                              aria-label="取消合并"
+                              onClick={() => setPendingTableMerge(undefined)}
                               type="text"
                             >
                               取消

@@ -1583,6 +1583,118 @@ it('applies column widths and row heights from the table toolbar', async () => {
   expect(vi.mocked(invokeOffice).mock.calls.length).toBe(before);
 });
 
+it('merges right immediately with one non-empty cell and confirms multi-content merges', async () => {
+  view = tableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' }));
+  const tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  // Only 甲 is non-empty in (0,0)-(0,1): merge happens without a prompt.
+  fireEvent.click(within(tools).getByRole('button', { name: '向右合并' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 0, toColumn: 1 }
+      ]
+    })
+  );
+  expect(within(tools).queryByRole('status')).toBeNull();
+  // Merging down covers 甲 and 乙: two non-empty cells ask first.
+  fireEvent.click(within(tools).getByRole('button', { name: '向下合并' }));
+  const status = within(tools).getByRole('status');
+  expect(status.textContent).toContain('合并将把 2 个非空单元格的内容合并为多段');
+  fireEvent.click(within(tools).getByRole('button', { name: '取消合并' }));
+  expect(within(tools).queryByRole('status')).toBeNull();
+  fireEvent.click(within(tools).getByRole('button', { name: '向下合并' }));
+  fireEvent.click(within(tools).getByRole('button', { name: '确认合并' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 0, toRow: 1, toColumn: 0 }
+      ]
+    })
+  );
+});
+
+it('extends merge gestures to the neighbour extent and blocks merged-adjacent cells', async () => {
+  view = mergedTableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  // 甲 merges right across the two-column 横并 cell: the region reaches the
+  // neighbour's full extent, not just the next column. Both cells hold text,
+  // so the merge goes through the confirm step.
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑表格 t1 第 1 行第 2 列' }));
+  let tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  fireEvent.click(within(tools).getByRole('button', { name: '向右合并' }));
+  fireEvent.click(within(tools).getByRole('button', { name: '确认合并' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 0, fromColumn: 1, toRow: 0, toColumn: 3 }
+      ]
+    })
+  );
+  // A vertically merged anchor cannot extend its region further.
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' }));
+  tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  expect(
+    (within(tools).getByRole('button', { name: '向右合并' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(
+    (within(tools).getByRole('button', { name: '向下合并' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  // 乙 has no row below and 丙 is a plain neighbour: down stays disabled,
+  // right still works column-wise.
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑表格 t1 第 2 行第 2 列' }));
+  expect(
+    (within(tools).getByRole('button', { name: '向下合并' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  fireEvent.click(within(tools).getByRole('button', { name: '向右合并' }));
+  fireEvent.click(within(tools).getByRole('button', { name: '确认合并' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [
+        { type: 'mergeTableCells', tableId: 't1', fromRow: 1, fromColumn: 1, toRow: 1, toColumn: 2 }
+      ]
+    })
+  );
+  // Continuation cells are not merge anchors; split must target the top.
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑表格 t1 第 2 行第 1 列' }));
+  expect(
+    (within(tools).getByRole('button', { name: '向右合并' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(
+    (within(tools).getByRole('button', { name: '拆分单元格' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+});
+
+it('splits a merged anchor back into grid cells from the toolbar', async () => {
+  view = mergedTableView();
+  render(<OfficeDocumentEditor documentId="word" name="台账.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑表格 t1 第 1 行第 1 列' }));
+  const tools = screen.getByRole('toolbar', { name: '表格 t1 结构' });
+  fireEvent.click(within(tools).getByRole('button', { name: '拆分单元格' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'splitTableCell', tableId: 't1', row: 0, column: 0 }]
+    })
+  );
+  // A horizontally merged anchor splits at its own column.
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑表格 t1 第 1 行第 3 列' }));
+  fireEvent.click(within(tools).getByRole('button', { name: '拆分单元格' }));
+  await waitFor(() =>
+    expect(lastTransact()?.[1]).toMatchObject({
+      commands: [{ type: 'splitTableCell', tableId: 't1', row: 0, column: 2 }]
+    })
+  );
+  // Plain cells offer no split.
+  fireEvent.focus(screen.getByRole('textbox', { name: '编辑表格 t1 第 2 行第 2 列' }));
+  expect(
+    (within(tools).getByRole('button', { name: '拆分单元格' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+});
+
 it('restores Word content without automatically committing the recovered draft', async () => {
   const { EditorDraftScope, editorDraftKey } = await import('./editorDraftStorage');
   const key = editorDraftKey('word-recovery-test', 'office:word');

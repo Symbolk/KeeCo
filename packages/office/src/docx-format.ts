@@ -920,6 +920,17 @@ type TableSizingCommand =
   | { type: 'setColumnWidth'; tableId: string; column: number; widthDxa: number }
   | { type: 'setRowHeight'; tableId: string; row: number; heightDxa: number };
 
+type TableMergeCommand =
+  | {
+      type: 'mergeTableCells';
+      tableId: string;
+      fromRow: number;
+      fromColumn: number;
+      toRow: number;
+      toColumn: number;
+    }
+  | { type: 'splitTableCell'; tableId: string; row: number; column: number };
+
 interface ParagraphListCommand {
   type: 'setParagraphList';
   blockId: string;
@@ -975,6 +986,7 @@ type WordCommand =
   | InsertTableCommand
   | TableStructureCommand
   | TableSizingCommand
+  | TableMergeCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand
@@ -1144,6 +1156,28 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word table sizing edit is invalid.');
       parsed.push(command as unknown as TableSizingCommand);
+      continue;
+    }
+    if (command['type'] === 'mergeTableCells' || command['type'] === 'splitTableCell') {
+      const bounds =
+        command['type'] === 'mergeTableCells'
+          ? ['fromRow', 'fromColumn', 'toRow', 'toColumn']
+          : ['row', 'column'];
+      if (
+        Object.keys(command).some((key) => !['type', 'tableId', ...bounds].includes(key)) ||
+        !/^t[1-9]\d{0,9}$/.test(String(command['tableId'])) ||
+        bounds.some(
+          (key) =>
+            !Number.isInteger(command[key]) ||
+            (command[key] as number) < 0 ||
+            (command[key] as number) > (key.endsWith('Row') ? 1000 : 100)
+        ) ||
+        (command['type'] === 'mergeTableCells' &&
+          ((command['fromRow'] as number) > (command['toRow'] as number) ||
+            (command['fromColumn'] as number) > (command['toColumn'] as number)))
+      )
+        throw new OfficeError('operationInvalid', 'Word table merge edit is invalid.');
+      parsed.push(command as unknown as TableMergeCommand);
       continue;
     }
     if (command['type'] === 'setParagraphList') {
@@ -1740,6 +1774,285 @@ function applyTableSizing(documentPart: Uint8Array, command: TableSizingCommand)
     const tcPr = child(cell, 'tcPr');
     const markup = `<${name('tcW')} w:w="${command.widthDxa}" w:type="dxa"/>`;
     patches.push(patchInto(cell, tcPr, tcPr ? child(tcPr, 'tcW') : undefined, 'tcPr', markup));
+  }
+  return applyBytePatches(documentPart, patches);
+}
+
+/** Each tc of a row with its starting grid column and span. */
+function rowCellsOf(row: XmlElement): Array<{ tc: XmlElement; startColumn: number; span: number }> {
+  const cells: Array<{ tc: XmlElement; startColumn: number; span: number }> = [];
+  let column = 0;
+  for (const tc of directChildren(row, WORD, 'tc')) {
+    cells.push({ tc, startColumn: column, span: columnSpanOf(tc) });
+    column += columnSpanOf(tc);
+  }
+  return cells;
+}
+
+/** All tcPr child elements this product writes, in schema order. */
+const TC_PR_ORDER = ['cnfStyle', 'tcW', 'gridSpan', 'vMerge'] as const;
+type TcPrName = (typeof TC_PR_ORDER)[number];
+type BytePatch = { start: number; end: number; bytes: Uint8Array };
+
+/** Patch several w:tcPr children of one cell in a single batch: replace,
+ * order-aware insert, or remove (markup null). Schema order puts cnfStyle,
+ * tcW, gridSpan and vMerge before everything else, so a new element inserts
+ * after the last of its predecessors that exists. Inserts landing on the
+ * same offset merge into one patch in schema order — building each element
+ * separately could emit two w:tcPr wrappers for one cell. */
+function tcPrPatches(
+  tc: XmlElement,
+  changes: Array<{ localName: TcPrName; markup: string | null }>,
+  prefix: string
+): BytePatch[] {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const name = (local: string): string => xmlName(prefix, local);
+  const tcPr = child(tc, 'tcPr');
+  const order = (local: string): number => TC_PR_ORDER.indexOf(local as TcPrName);
+  const patches: BytePatch[] = [];
+  const inserts = new Map<number, Array<{ localName: TcPrName; markup: string }>>();
+  for (const change of changes) {
+    const element = tcPr ? child(tcPr, change.localName) : undefined;
+    if (change.markup === null) {
+      if (element)
+        patches.push({ start: element.start, end: element.end, bytes: new Uint8Array() });
+      continue;
+    }
+    if (element) {
+      patches.push({ start: element.start, end: element.end, bytes: encode(change.markup) });
+      continue;
+    }
+    if (!tcPr) {
+      inserts.set(-1, [
+        ...(inserts.get(-1) ?? []),
+        { localName: change.localName, markup: change.markup }
+      ]);
+      continue;
+    }
+    if (!tcPr.children.length) {
+      inserts.set(-2, [
+        ...(inserts.get(-2) ?? []),
+        { localName: change.localName, markup: change.markup }
+      ]);
+      continue;
+    }
+    let offset = tcPr.openEnd;
+    for (const candidate of TC_PR_ORDER.slice(0, order(change.localName))) {
+      const present = child(tcPr, candidate);
+      if (present) offset = present.end;
+    }
+    inserts.set(offset, [
+      ...(inserts.get(offset) ?? []),
+      { localName: change.localName, markup: change.markup }
+    ]);
+  }
+  const build = (group: Array<{ localName: TcPrName; markup: string }>): string =>
+    group.map((item) => item.markup).join('');
+  for (const [key, group] of inserts) {
+    group.sort((left, right) => order(left.localName) - order(right.localName));
+    const markup = build(group);
+    if (key === -1)
+      patches.push({
+        start: tc.openEnd,
+        end: tc.openEnd,
+        bytes: encode(`<${name('tcPr')}>${markup}</${name('tcPr')}>`)
+      });
+    else if (key === -2) {
+      const empty = tcPr!;
+      patches.push({
+        start: empty.start,
+        end: empty.end,
+        bytes: encode(`<${name('tcPr')}>${markup}</${name('tcPr')}>`)
+      });
+    } else patches.push({ start: key, end: key, bytes: encode(markup) });
+  }
+  return patches;
+}
+
+/** W-05: merge a rectangular cell region into one cell. Horizontal parts
+ * move the absorbed cells' paragraphs (byte-identical, ids stable) into the
+ * surviving cell of that row; vertical parts add vMerge restart/continue so
+ * Word keeps showing each row's content inside the merged region. Regions
+ * must tile cell boundaries exactly and may not cross an existing vertical
+ * merge or absorb a nested table. */
+function applyTableCellMerge(
+  documentPart: Uint8Array,
+  command: Extract<TableMergeCommand, { type: 'mergeTableCells' }>
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const { table, gridCols, rows } = tableGridOf(body, command.tableId);
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const width = command.toColumn - command.fromColumn + 1;
+  const height = command.toRow - command.fromRow + 1;
+  if (width * height < 2)
+    throw new OfficeError('operationInvalid', 'Word table merge needs at least two cells.');
+  if (command.toRow >= rows.length || command.toColumn >= gridCols.length)
+    throw new OfficeError('operationInvalid', 'Word table merge range is outside the table.');
+  const regionByRow: XmlElement[][] = [];
+  for (let row = command.fromRow; row <= command.toRow; row += 1) {
+    const cells = rowCellsOf(rows[row]!);
+    const inside = cells.filter(
+      (item) =>
+        item.startColumn < command.toColumn + 1 && item.startColumn + item.span > command.fromColumn
+    );
+    const last = inside[inside.length - 1];
+    if (
+      !inside.length ||
+      inside[0]!.startColumn !== command.fromColumn ||
+      !last ||
+      last.startColumn + last.span !== command.toColumn + 1 ||
+      inside.some(
+        (item) =>
+          item.startColumn < command.fromColumn ||
+          item.startColumn + item.span > command.toColumn + 1
+      )
+    )
+      throw new OfficeError(
+        'unsupportedFeature',
+        'Word table merge must align with cell boundaries.'
+      );
+    if (inside.some((item) => vMergeStateOf(item.tc) !== undefined))
+      throw new OfficeError(
+        'unsupportedFeature',
+        'Word table merge cannot cross an existing vertical merge.'
+      );
+    if (inside.some((item) => directChildren(item.tc, WORD, 'tbl').length))
+      throw new OfficeError('unsupportedFeature', 'Word table merge cannot absorb a nested table.');
+    regionByRow.push(inside.map((item) => item.tc));
+  }
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const finite = widths.filter((value) => Number.isFinite(value) && value > 0);
+  const fallback = finite.length
+    ? Math.round(finite.reduce((sum, value) => sum + value, 0) / finite.length)
+    : Math.floor(8306 / Math.max(1, gridCols.length));
+  const widthAt = (column: number): number =>
+    Number.isFinite(widths[column]) && (widths[column] ?? 0) > 0 ? widths[column]! : fallback;
+  const total = Array.from({ length: width }, (_, offset) =>
+    widthAt(command.fromColumn + offset)
+  ).reduce((sum, value) => sum + value, 0);
+  const patches: BytePatch[] = [];
+  for (const [index, rowTcs] of regionByRow.entries()) {
+    const [keep, ...absorbed] = rowTcs;
+    if (!keep) continue;
+    const moved = absorbed.flatMap((tc) => directChildren(tc, WORD, 'p'));
+    if (moved.length)
+      patches.push({
+        start: keep.closeStart,
+        end: keep.closeStart,
+        bytes: moved.reduce<Uint8Array>(
+          (acc, paragraph) =>
+            new Uint8Array([...acc, ...documentPart.subarray(paragraph.start, paragraph.end)]),
+          new Uint8Array()
+        )
+      });
+    for (const tc of absorbed)
+      patches.push({ start: tc.start, end: tc.end, bytes: new Uint8Array() });
+    patches.push(
+      ...tcPrPatches(
+        keep,
+        [
+          { localName: 'tcW', markup: `<${name('tcW')} w:w="${total}" w:type="dxa"/>` },
+          ...(width > 1
+            ? [
+                {
+                  localName: 'gridSpan' as const,
+                  markup: `<${name('gridSpan')} w:val="${width}"/>`
+                }
+              ]
+            : []),
+          ...(height > 1
+            ? [
+                {
+                  localName: 'vMerge' as const,
+                  markup: `<${name('vMerge')}${index === 0 ? ' w:val="restart"' : ''}/>`
+                }
+              ]
+            : [])
+        ],
+        prefix
+      )
+    );
+  }
+  return applyBytePatches(documentPart, patches);
+}
+
+/** W-05: split a merged cell back into grid cells. All paragraphs stay in
+ * the first cell of each row (Word's split behaviour); the freed cells get
+ * fresh empty paragraphs. Splitting a vertical merge must target its top
+ * (restart) cell and releases the whole chain. */
+function applyTableCellSplit(
+  documentPart: Uint8Array,
+  command: Extract<TableMergeCommand, { type: 'splitTableCell' }>
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const { table, gridCols, rows } = tableGridOf(body, command.tableId);
+  if (command.row >= rows.length || command.column >= gridCols.length)
+    throw new OfficeError('operationInvalid', 'Word table split position is outside the table.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const anchor = rowCellsOf(rows[command.row]!).find((item) => item.startColumn === command.column);
+  if (!anchor)
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Word table split must align with cell boundaries.'
+    );
+  const mergeState = vMergeStateOf(anchor.tc);
+  if (mergeState === 'continue')
+    throw new OfficeError(
+      'operationInvalid',
+      'Word table split must target the top cell of a merged region.'
+    );
+  if (anchor.span === 1 && mergeState !== 'restart')
+    throw new OfficeError('operationInvalid', 'Word table cell is not merged.');
+  const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const finite = widths.filter((value) => Number.isFinite(value) && value > 0);
+  const fallback = finite.length
+    ? Math.round(finite.reduce((sum, value) => sum + value, 0) / finite.length)
+    : Math.floor(8306 / Math.max(1, gridCols.length));
+  const widthAt = (column: number): number =>
+    Number.isFinite(widths[column]) && (widths[column] ?? 0) > 0 ? widths[column]! : fallback;
+  /** One tc back to single width: drop gridSpan, narrow tcW, append empty
+   * siblings with fresh paragraph ids. */
+  const splitSpanOf = (tc: XmlElement, startColumn: number, span: number): BytePatch[] => {
+    if (span <= 1) return [];
+    const siblings = Array.from({ length: span - 1 }, (_, offset) => {
+      const column = startColumn + offset + 1;
+      return (
+        `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${widthAt(column)}" w:type="dxa"/></${name('tcPr')}>` +
+        `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`
+      );
+    }).join('');
+    return [
+      ...tcPrPatches(
+        tc,
+        [
+          { localName: 'gridSpan', markup: null },
+          {
+            localName: 'tcW',
+            markup: `<${name('tcW')} w:w="${widthAt(startColumn)}" w:type="dxa"/>`
+          }
+        ],
+        prefix
+      ),
+      { start: tc.end, end: tc.end, bytes: encode(siblings) }
+    ];
+  };
+  const patches: BytePatch[] = [...splitSpanOf(anchor.tc, command.column, anchor.span)];
+  if (mergeState === 'restart') {
+    patches.push(...tcPrPatches(anchor.tc, [{ localName: 'vMerge', markup: null }], prefix));
+    for (let row = command.row + 1; row < rows.length; row += 1) {
+      const below = rowCellsOf(rows[row]!).find((item) => item.startColumn === command.column);
+      if (!below || vMergeStateOf(below.tc) !== 'continue') break;
+      patches.push(...tcPrPatches(below.tc, [{ localName: 'vMerge', markup: null }], prefix));
+      patches.push(...splitSpanOf(below.tc, command.column, below.span));
+    }
   }
   return applyBytePatches(documentPart, patches);
 }
@@ -2773,6 +3086,14 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setColumnWidth' || command.type === 'setRowHeight') {
         documentPart = applyTableSizing(documentPart, command);
+        continue;
+      }
+      if (command.type === 'mergeTableCells') {
+        documentPart = applyTableCellMerge(documentPart, command);
+        continue;
+      }
+      if (command.type === 'splitTableCell') {
+        documentPart = applyTableCellSplit(documentPart, command);
         continue;
       }
       const root = parseXml(documentPart);

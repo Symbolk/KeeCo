@@ -219,6 +219,16 @@
 
 边界：W-05 整项未验收——合并/拆分命令（gridSpan/vMerge 写路径与取消合并数据影响说明）未做，视图与守卫已就绪；列宽调整不做同表其他列补偿（表格总宽随变，未做固定总宽再分配）；live 浏览器轮与真实 Word 打开核对未做（沿 batch13）；106 核心项继续未整项验收。
 
+## 第十八批：Word 单元格合并与拆分（W-05 收官片）
+
+- 后端（packages/office/src/docx-format.ts）：新增 TableMergeCommand——mergeTableCells{tableId, fromRow/fromColumn, toRow/toColumn} 与 splitTableCell{tableId, row, column}。合并按 Word 语义：水平方向被吸收格段落按字节复制移入存活格（段落 id 与格式稳定、成多段）、垂直方向写 vMerge restart/continue 且各行内容留在原 tc；存活格 tcW=区域列宽和、gridSpan=宽（>1 时）。区域校验：逐行 tc 边界与区域精确贴合（unsupportedFeature）、区域内不得有 vMerge、不得吸收嵌套表、范围越界/1×1 拒绝（operationInvalid）。
+- 拆分：splitTableCell 定位锚点（continuation 拒绝并提示须选最上格、未合并拒绝）；去 gridSpan、tcW 收窄为所在 gridCol 宽、按每列宽追加带新段落 id 的空 tc；vMerge restart 释放整条向下链（逐行去 vMerge 并同样拆跨度）。拆分无内容损失，故不做两步确认。
+- tcPrPatches 批量补丁：一个命令往同一 tc 写多个 tcPr 子元素（tcW/gridSpan/vMerge）时统一计算——已存在替换/删除、缺失按 schema 前驱序插入、同点插入合并为单补丁、空/缺失 tcPr 整包装只重建一次。修复了单元素版会在空 tcPr 格上产生两个 w:tcPr 包装的缺陷（测试先行暴露，未流入提交）。
+- 前端（OfficeStructuredEditors.tsx）：表格工具栏增 向右合并（区域扩展至相邻格完整网格跨度）/向下合并（相邻行同列宽普通格）/拆分单元格 三按钮；与 vMerge 相邻或自身为 continuation/rowSpan 锚点的合并手势禁用（把运行时的保守拒绝前置为不可点，title 说明原因）；区域 ≥2 非空单元格（草稿计入）两步确认『合并将把 N 个非空单元格的内容合并为多段』，≤1 立即发送。
+- 验证：后端 office-docx-format 45（38+7：水平合并段落迁移与 schema 序/垂直合并原位/矩形合并+拆分往返守卫解除/裸格无 tcPr 回归/纯 vMerge 链拆分/拆分拒绝/合并拒绝与校验）+ 全 tests/office/ 目录 17 文件 203 + 组件 OfficeStructuredEditors 53（50+3：合并两步确认、邻格跨度扩展与禁用几何、拆分锚点与普通格禁用）+ 回归 93（prettier 后复跑）全部通过；tsc（client+office）、eslint、prettier 干净。证据见 batch18/evidence.json。
+
+边界：W-05 代码与三层证据齐（批16 结构、批17 尺寸与合并感知视图、批18 合并拆分），但 live 浏览器轮与真实 Word 打开核对仍未做（沿 batch13 裁决等待），W-05 仍不能整项验收；多级列表 ilvl>0（W-04 余项）、W-06 图片链接、W-07 查找替换整项待做；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

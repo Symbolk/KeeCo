@@ -712,11 +712,13 @@
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有段落写入；需IME、富文本粘贴与跨run/表格边界",
+      "gap": "第十三批已交付Backspace段首合并（文档序找上一正文段、草稿随事务提交、批注/AI建议锚点保护、表格/锁定/截断拒绝、首段无操作、IME组合期不触发、合并后光标落拼接点）与空段删除；回车分段沿用既有；组件级38+17测试全绿；live浏览器轮受阻（飞连悬浮窗拦截坐标点击+AX退化+账号口令失效，见batch13 evidence），连续中文输入/粘贴/多段删除回读一致性未验",
       "plannedChange": "支持中文输入法、回车分段、删除/合并基础段落；不损坏结构锚点",
       "validation": "AT-04；FLOW-AT-09/10；连续中文输入、粘贴、多段删除后保存回读内容一致",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收",
-      "evidence": []
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-09；全部未验收 第十三批（2026-10-14）：代码+组件测试交付；live 轮受阻待补。",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch13/evidence.json"
+      ]
     },
     {
       "id": "W-03",

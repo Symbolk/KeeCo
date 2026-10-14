@@ -251,6 +251,14 @@
   width: 100%;
   color: var(--app-text-secondary, #6b7789);
 }
+.office-word-structure-notice {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  color: var(--app-text-secondary, #6b7789);
+  font-size: 12px;
+  flex-shrink: 0;
+}
 .office-sheet-data-tools > label {
   display: flex;
   gap: 6px;

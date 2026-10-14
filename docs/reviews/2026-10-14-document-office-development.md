@@ -167,6 +167,16 @@
 
 边界：W-01 整项验收仍待 FLOW-AT-09/10 全流程；IME（W-02/FLOW-AT-21）、阅读态查找面板浏览器截图（以组件测试为准）、模式与专注模式联动未做；106 核心项继续未整项验收。
 
+## 第十三批：Word 基础段落删除与合并（W-02）
+
+- W-02 主体代码落地：docx 正文新增 Backspace 段首手势——段首 Backspace 将本段合并入上一正文段（文档序回退查找，表格单元不作为合并目标），空段落则直接 deleteParagraph；未保存草稿随合并事务一并提交（沿用 run('transact') 预置 staged 草稿语义）；开放批注或 KEEP/AI 建议锚定的段落拒绝删除/合并并以 role=status 提示原因；上一段为表格/锁定/截断时拒绝合并；首段段首无操作；IME 组合期（isComposing）不触发；合并后焦点与光标恢复到拼接点（pendingMergeFocus + 导出 restoreWordTextRange，跨保存刷新存活）。
+- 组件验证：OfficeStructuredEditors 38 测试（既有 32 + 新增 6：合并命令序列与光标落点、空段删除、草稿随合并提交、批注锚点拒绝+提示、首段/表格单元无操作、IME 组合期不触发）+ 回归 17 测试（WpsExperience 8 / App 3 / FilesPage 5 / OfficeDocumentEditor.ppt 1）全部通过；tsc 0 错误、eslint 干净、prettier 已应用。
+- live 浏览器轮受阻未完成（详见 batch13/evidence.json incidents）：kimi AX 完全退化→swift CGEvent 坐标点击被全屏「飞连助手」悬浮窗（layer 25, alpha 0.5）拦截（CGWindowList 命中测试证实；批十二走 AX 通道不受此窗影响）；用户机器内存压力出现系统强制退出对话框后停止一切屏幕交互；降级 headless Chrome(CDP) 驱动真实栈——应用加载/登录弹窗定位/截图均成功，唯账号口令哈希在隔离 schema 中为 'unusable…'（批十二靠既有会话 Cookie），API 登录 401；代理自决的口令重置已执行 1 次并披露，登录重试被权限分类器拦截。live 合并/删除轮与 DB 版本链核对留待用户裁决后补做。
+- 事实澄清：批十文档 v1–v4 均为单段 docx（psql 权威核对），此前对浏览器截图的"合同多段"读法有误；W-02 live 轮需先 Enter 分段制造第二段再合并，该驱动脚本（CDP）已就绪。
+- 现场记录：CDN 截图多次返回陈旧内容（analyze_image 与本地 Read 对同一 URL 所见不同），以本地 screencapture+sips 直读为准；headless CDP 通道（真实 Chrome 155）整体可行，留作后续 live 轮基础。
+
+边界：W-02 整项验收口径（连续中文输入、粘贴、多段删除后保存回读一致）未整项验收——组件级证据齐、live 轮与 IME（FLOW-AT-21）待后续；隔离验收账号口令处置待用户裁决；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

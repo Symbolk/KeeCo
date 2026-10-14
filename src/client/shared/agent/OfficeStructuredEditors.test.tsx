@@ -1299,3 +1299,291 @@ it('resets to reading mode when another Word document opens', async () => {
     'false'
   );
 });
+
+/** W-02: paragraph merge/delete gestures. Caret sits at the start of a
+ * paragraph editor — inside a run span when runs exist, else at the
+ * content start (empty paragraphs render no span). */
+function caretAtStart(editor: HTMLElement) {
+  fireEvent.focus(editor);
+  const range = document.createRange();
+  const text = editor.querySelector('span')?.firstChild;
+  if (text) range.setStart(text, 0);
+  else range.selectNodeContents(editor);
+  range.collapse(true);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+}
+
+it('merges a paragraph into the previous one on Backspace at its start', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '第二段', editable: true }
+        ]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一段第二段', editable: true }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="合并段落.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const second = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  caretAtStart(second);
+  fireEvent.keyDown(second, { key: 'Backspace' });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTextBody', blockId: 'p1', text: '第一段第二段' },
+          { type: 'deleteParagraph', blockId: 'p2' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  // The saved document now has one paragraph and the caret lands at the
+  // junction: right after the kept paragraph's former text.
+  expect(screen.queryByRole('textbox', { name: '编辑第 2 段' })).toBeNull();
+  const merged = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await waitFor(() => expect(document.activeElement).toBe(merged));
+  const selection = window.getSelection()!;
+  expect(selection.rangeCount).toBe(1);
+  const caret = selection.getRangeAt(0);
+  const prefix = document.createRange();
+  prefix.selectNodeContents(merged);
+  prefix.setEnd(caret.startContainer, caret.startOffset);
+  expect(prefix.toString()).toBe('第一段');
+});
+
+it('deletes an empty paragraph with Backspace without touching its neighbor', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '', editable: true }
+        ]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一段', editable: true }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="空段落.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const empty = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  caretAtStart(empty);
+  fireEvent.keyDown(empty, { key: 'Backspace' });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({ commands: [{ type: 'deleteParagraph', blockId: 'p2' }] }),
+      expect.any(String)
+    )
+  );
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(first.textContent).toBe('第一段');
+  await waitFor(() => expect(document.activeElement).toBe(first));
+});
+
+it('carries a staged paragraph draft into the merge transaction', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '第二段', editable: true }
+        ]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一段未保存草稿', editable: true }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="带草稿合并.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const second = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  second.textContent = '未保存草稿';
+  fireEvent.input(second);
+  caretAtStart(second);
+  fireEvent.keyDown(second, { key: 'Backspace' });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTextBody', blockId: 'p2', text: '未保存草稿' },
+          { type: 'setTextBody', blockId: 'p1', text: '第一段未保存草稿' },
+          { type: 'deleteParagraph', blockId: 'p2' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('refuses to merge a paragraph anchored by an open annotation and explains why', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '第二段', editable: true }
+        ]
+      }
+    }
+  };
+  render(
+    <OfficeDocumentEditor
+      documentId="word"
+      name="批注保护.docx"
+      onClose={() => {}}
+      annotations={[
+        {
+          id: 'note-1',
+          text: '保留此段',
+          status: 'open',
+          createdAt: 't',
+          updatedAt: 't',
+          selection: {
+            documentId: 'word',
+            version: 1,
+            digest: 'word-1',
+            format: 'docx',
+            name: '批注保护.docx',
+            label: '第 2 段 · 第二段',
+            blockId: 'p2'
+          }
+        }
+      ]}
+    />
+  );
+  await enterWordEditing();
+  const second = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  caretAtStart(second);
+  fireEvent.keyDown(second, { key: 'Backspace' });
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+  expect(document.querySelector('.office-word-structure-notice')?.textContent).toContain(
+    '未处理的批注'
+  );
+});
+
+it('leaves the first paragraph and table cells untouched on Backspace at start', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 't1', type: 'table', rows: 1, columns: 1 },
+          {
+            blockId: 'c1',
+            type: 'cell',
+            table: 't1',
+            row: 0,
+            column: 0,
+            text: '单元格',
+            editable: true
+          },
+          { blockId: 'p2', type: 'paragraph', text: '表后段落', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="边界.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  // The first paragraph has nothing before it.
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  caretAtStart(first);
+  fireEvent.keyDown(first, { key: 'Backspace' });
+  // A table cell keeps its own paragraph (structure boundary).
+  const cell = screen.getByRole('textbox', { name: '编辑段落' });
+  caretAtStart(cell);
+  fireEvent.keyDown(cell, { key: 'Backspace' });
+  // Body text never merges backwards across a table border.
+  const afterTable = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  caretAtStart(afterTable);
+  fireEvent.keyDown(afterTable, { key: 'Backspace' });
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('does not merge while an IME composition is active', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '第二段', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="输入法.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  const second = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  caretAtStart(second);
+  const composing = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true });
+  Object.defineProperty(composing, 'isComposing', { value: true });
+  fireEvent(second, composing);
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});

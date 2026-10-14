@@ -76,7 +76,8 @@ function textRange(element: HTMLElement): WordTextRange | undefined {
   return { start: [...prefix.toString()].length, count: [...range.toString()].length };
 }
 
-function restoreRange(element: HTMLElement, selected: WordTextRange) {
+/** Place the caret at a character offset inside the paragraph's text nodes. */
+export function restoreWordTextRange(element: HTMLElement, selected: WordTextRange) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
@@ -119,6 +120,7 @@ export function OfficeWordText({
   onRange,
   onNavigate,
   onSplit,
+  onMergeStart,
   runChanges = []
 }: {
   block: DocxBlock;
@@ -132,6 +134,9 @@ export function OfficeWordText({
   onRange: (range: WordTextRange) => void;
   onNavigate?: (direction: 'previous' | 'next') => boolean;
   onSplit?: (range: WordTextRange, text: string) => boolean;
+  /** Backspace at the paragraph start: merge into the previous paragraph or
+   * delete this one. Return true when the gesture is handled. */
+  onMergeStart?: () => boolean;
   runChanges?: Array<TextFormat & Partial<WordTextRange>>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -190,7 +195,7 @@ export function OfficeWordText({
       offset += characters.length;
     }
     element.replaceChildren(fragment);
-    if (selected) restoreRange(element, selected);
+    if (selected) restoreWordTextRange(element, selected);
   }, [signature, block.text]);
   const insertText = (text: string) => {
     const element = ref.current;
@@ -243,6 +248,13 @@ export function OfficeWordText({
               event.preventDefault();
               return;
             }
+          }
+        }
+        if (event.key === 'Backspace' && !event.nativeEvent.isComposing) {
+          const selected = ref.current && textRange(ref.current);
+          if (selected?.count === 0 && selected.start === 0 && onMergeStart?.()) {
+            event.preventDefault();
+            return;
           }
         }
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

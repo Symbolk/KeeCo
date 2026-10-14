@@ -1,5 +1,6 @@
 import {
   OfficeWordText,
+  restoreWordTextRange,
   wordFontFamily,
   wordParagraphLabel,
   wordSelectionFormat,
@@ -136,6 +137,9 @@ export function OfficeTextEditor({
   const pendingParagraphFocus = useRef<{ blockId: string; nextBlockId?: string } | undefined>(
     undefined
   );
+  // After a merge the caret lands at the junction: end of the kept paragraph's
+  // former text. The ref survives the post-save refresh that re-renders blocks.
+  const pendingMergeFocus = useRef<{ blockId: string; caret: number } | undefined>(undefined);
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
@@ -175,6 +179,18 @@ export function OfficeTextEditor({
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+  }, [blocks, locked]);
+  useEffect(() => {
+    const pending = pendingMergeFocus.current;
+    if (!pending || locked) return;
+    const target = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+    ].find((element) => element.dataset.officeBlock === pending.blockId);
+    const editor = target?.querySelector<HTMLElement>('[role="textbox"]');
+    if (!editor) return;
+    pendingMergeFocus.current = undefined;
+    editor.focus();
+    restoreWordTextRange(editor, { start: pending.caret, count: 0 });
   }, [blocks, locked]);
   const [referenceBlockIds, setReferenceBlockIds] = useState<string[]>([]);
   const referenceAnchor = useRef('');
@@ -303,6 +319,49 @@ export function OfficeTextEditor({
     selection?.addRange(range);
     return true;
   };
+  const [structureNotice, setStructureNotice] = useState('');
+  /** W-02: Backspace at a paragraph start merges the paragraph into the
+   * previous one (or deletes it when empty) as one saved transaction. */
+  const mergeParagraphUp = (blockId: string): boolean => {
+    setStructureNotice('');
+    const block = blocks.find((item) => item.blockId === blockId);
+    if (!block || locked || block.table || block.editable === false || block.truncated)
+      return false;
+    const index = blocks.findIndex((item) => item.blockId === blockId);
+    let previous: DocxBlock | undefined;
+    for (let position = index - 1; position >= 0 && !previous; position -= 1) {
+      const candidate = blocks[position]!;
+      if (candidate.type === 'paragraph' || candidate.type === 'cell') previous = candidate;
+    }
+    // The first paragraph has nothing before it to merge into.
+    if (!previous) return false;
+    const currentText = session.values[`block:${blockId}`] ?? block.text ?? '';
+    // Deleting the paragraph would orphan annotations and AI proposals
+    // anchored to it — they must be handled before the structure changes.
+    if (
+      annotations?.some((item) => item.status === 'open' && item.selection.blockId === blockId) ||
+      proposalKeys.includes(`word:${blockId}`)
+    ) {
+      setStructureNotice('此段落有未处理的批注或 AI 建议，处理后再删除或合并。');
+      return true;
+    }
+    const previousText = session.values[`block:${previous.blockId}`] ?? previous.text ?? '';
+    const commands: OfficeCommand[] = !currentText.length
+      ? [{ type: 'deleteParagraph', blockId }]
+      : previous.table || previous.editable === false || previous.truncated
+        ? []
+        : [
+            { type: 'setTextBody', blockId: previous.blockId, text: previousText + currentText },
+            { type: 'deleteParagraph', blockId }
+          ];
+    // Merging into a table cell is refused: body text never crosses the border.
+    if (!commands.length) return false;
+    pendingMergeFocus.current = { blockId: previous.blockId, caret: [...previousText].length };
+    void session.run('transact', { commands }).then((saved) => {
+      if (!saved) pendingMergeFocus.current = undefined;
+    });
+    return true;
+  };
   const renderParagraph = (block: DocxBlock) => {
     const key = `block:${block.blockId}`;
     const text = session.values[key] ?? block.text ?? '';
@@ -420,6 +479,7 @@ export function OfficeTextEditor({
                 });
               return true;
             }}
+            onMergeStart={() => mergeParagraphUp(block.blockId)}
             className={paragraphClassName}
             style={paragraphStyle}
             disabled={textLocked || Boolean(block.truncated) || block.editable === false}
@@ -449,6 +509,11 @@ export function OfficeTextEditor({
   const renderedTables = new Set<string>();
   return (
     <div className="office-word-editor office-content-surface" ref={wordRoot}>
+      {structureNotice ? (
+        <p className="office-word-structure-notice" role="status">
+          {structureNotice}
+        </p>
+      ) : null}
       {onReferenceSelections &&
       selectedReferenceBlocks.length > 0 &&
       selectedReferenceBlocks.length <= 16 &&

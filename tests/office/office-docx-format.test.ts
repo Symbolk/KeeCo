@@ -681,7 +681,10 @@ describe('Word page decorations (W-08)', () => {
     ]);
     expect(result.metadata['decorations']).toEqual({
       header: { text: '公司文件', align: 'center', pageNumbers: false },
-      footer: { text: '', align: 'center', pageNumbers: true }
+      footer: { text: '', align: 'center', pageNumbers: true },
+      firstHeader: null,
+      firstFooter: null,
+      differentFirstPage: false
     });
     const packageFile = new OoxmlPackage(result.document);
     expect(packageFile.has('word/header1.xml')).toBe(true);
@@ -720,7 +723,10 @@ describe('Word page decorations (W-08)', () => {
     ]);
     expect(second.metadata['decorations']).toEqual({
       header: { text: '第二版', align: 'right', pageNumbers: false },
-      footer: null
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      differentFirstPage: false
     });
     const packageFile = new OoxmlPackage(second.document);
     expect(packageFile.has('word/header1.xml')).toBe(true);
@@ -730,7 +736,10 @@ describe('Word page decorations (W-08)', () => {
     ]);
     expect(removed.metadata['decorations']).toEqual({
       header: null,
-      footer: { text: '', align: 'left', pageNumbers: true }
+      footer: { text: '', align: 'left', pageNumbers: true },
+      firstHeader: null,
+      firstFooter: null,
+      differentFirstPage: false
     });
     const removedDocument = new TextDecoder().decode(
       new OoxmlPackage(removed.document).part('word/document.xml')
@@ -758,6 +767,113 @@ describe('Word page decorations (W-08)', () => {
     expect(() => engine.apply(documentFixture(), [{ type: 'setPageDecorations' }])).toThrow(
       /invalid/
     );
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // The switch must be a real boolean, never a truthy string.
+        { type: 'setPageDecorations', differentFirstPage: 'yes' }
+      ])
+    ).toThrow(/invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setPageDecorations', firstHeader: 3 }])
+    ).toThrow(/invalid/);
+  });
+
+  test('different first page allocates titlePg and first references without touching defaults', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉', align: 'center' },
+        footer: { pageNumbers: true },
+        differentFirstPage: true,
+        firstHeader: { text: '首页页眉', align: 'right' },
+        firstFooter: { text: '首页页脚' }
+      }
+    ]);
+    expect(result.metadata['decorations']).toEqual({
+      header: { text: '默认页眉', align: 'center', pageNumbers: false },
+      footer: { text: '', align: 'left', pageNumbers: true },
+      firstHeader: { text: '首页页眉', align: 'right', pageNumbers: false },
+      firstFooter: { text: '首页页脚', align: 'left', pageNumbers: false },
+      differentFirstPage: true
+    });
+    const packageFile = new OoxmlPackage(result.document);
+    // default and first live in separate parts with separate references.
+    expect(packageFile.has('word/header1.xml')).toBe(true);
+    expect(packageFile.has('word/header2.xml')).toBe(true);
+    expect(packageFile.has('word/footer1.xml')).toBe(true);
+    expect(packageFile.has('word/footer2.xml')).toBe(true);
+    const document = new TextDecoder().decode(packageFile.part('word/document.xml'));
+    expect(document).toContain('<w:titlePg/>');
+    const firstRef = document.indexOf('w:type="first"');
+    const titleAt = document.indexOf('<w:titlePg/>');
+    const sizeAt = document.indexOf('<w:pgSz');
+    expect(firstRef).toBeGreaterThanOrEqual(0);
+    // CT_SectPr: references open the section, titlePg sits after pgSz/pgMar.
+    expect(sizeAt).toBeGreaterThan(firstRef);
+    expect(titleAt).toBeGreaterThan(sizeAt);
+    const firstHeader = new TextDecoder().decode(packageFile.part('word/header2.xml'));
+    expect(firstHeader).toContain('首页页眉');
+    expect(firstHeader).toContain('<w:jc w:val="right"/>');
+  });
+
+  test('turning differentFirstPage off keeps the first parts and reads back as off', () => {
+    const engine = new DocxFormatEngine();
+    const first = engine.apply(documentFixture(), [
+      {
+        type: 'setPageDecorations',
+        differentFirstPage: true,
+        firstHeader: { text: '首页页眉' }
+      }
+    ]);
+    expect((first.metadata['decorations'] as Record<string, unknown>)['differentFirstPage']).toBe(
+      true
+    );
+    const off = engine.apply(first.document, [
+      { type: 'setPageDecorations', differentFirstPage: false }
+    ]);
+    expect(off.metadata['decorations']).toEqual({
+      header: null,
+      footer: null,
+      firstHeader: { text: '首页页眉', align: 'left', pageNumbers: false },
+      firstFooter: null,
+      // The switch is off but the first content survives — flipping it back
+      // on restores the exact same parts.
+      differentFirstPage: false
+    });
+    const document = new TextDecoder().decode(
+      new OoxmlPackage(off.document).part('word/document.xml')
+    );
+    expect(document).not.toContain('<w:titlePg/>');
+    expect(document).toContain('w:type="first"');
+    expect(new OoxmlPackage(off.document).has('word/header1.xml')).toBe(true);
+  });
+
+  test('clearing a first reference with null leaves defaults untouched', () => {
+    const engine = new DocxFormatEngine();
+    const setup = engine.apply(documentFixture(), [
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉' },
+        firstHeader: { text: '首页页眉' }
+      }
+    ]);
+    const cleared = engine.apply(setup.document, [
+      { type: 'setPageDecorations', firstHeader: null }
+    ]);
+    expect(cleared.metadata['decorations']).toEqual({
+      header: { text: '默认页眉', align: 'left', pageNumbers: false },
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      differentFirstPage: false
+    });
+    const document = new TextDecoder().decode(
+      new OoxmlPackage(cleared.document).part('word/document.xml')
+    );
+    expect(document.match(/w:type="first"/g)).toBe(null);
+    expect(document).toContain('w:type="default"');
+    expect(new OoxmlPackage(cleared.document).has('word/header2.xml')).toBe(true);
   });
 });
 

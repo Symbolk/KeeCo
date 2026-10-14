@@ -216,18 +216,29 @@ export function OfficeTextEditor({
   const blocks = session.document?.result?.inspect?.blocks ?? [];
   const decorations = session.document?.result?.inspect?.decorations ?? null;
   // W-08: header/footer fields start from the committed section state and
-  // re-sync whenever a save lands a new decorations view.
+  // re-sync whenever a save lands a new decorations view. The 首页不同 pair
+  // mirrors the same lifecycle for the w:type="first" references.
   const [headerText, setHeaderText] = useState('');
   const [headerAlign, setHeaderAlign] = useState<'left' | 'center' | 'right'>('center');
   const [footerText, setFooterText] = useState('');
   const [footerAlign, setFooterAlign] = useState<'left' | 'center' | 'right'>('center');
   const [footerPageNumbers, setFooterPageNumbers] = useState(false);
+  const [firstDifferent, setFirstDifferent] = useState(false);
+  const [firstHeaderText, setFirstHeaderText] = useState('');
+  const [firstFooterText, setFirstFooterText] = useState('');
+  const [firstAlign, setFirstAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [firstFooterPageNumbers, setFirstFooterPageNumbers] = useState(false);
   useEffect(() => {
     setHeaderText(decorations?.header?.text ?? '');
     setHeaderAlign(decorations?.header?.align ?? 'center');
     setFooterText(decorations?.footer?.text ?? '');
     setFooterAlign(decorations?.footer?.align ?? 'center');
     setFooterPageNumbers(decorations?.footer?.pageNumbers ?? false);
+    setFirstDifferent(decorations?.differentFirstPage ?? false);
+    setFirstHeaderText(decorations?.firstHeader?.text ?? '');
+    setFirstFooterText(decorations?.firstFooter?.text ?? '');
+    setFirstAlign(decorations?.firstHeader?.align ?? decorations?.firstFooter?.align ?? 'center');
+    setFirstFooterPageNumbers(decorations?.firstFooter?.pageNumbers ?? false);
   }, [decorations]);
   const pendingParagraphFocus = useRef<{ blockId: string; nextBlockId?: string } | undefined>(
     undefined
@@ -465,6 +476,8 @@ export function OfficeTextEditor({
   // W-08: header/footer is section-level committed state — applying runs an
   // immediate version-bound transaction like lists. An empty text with no
   // page number removes the reference (engine keeps the part as orphan).
+  // 首页不同 rides the same transaction: the switch only lands when it
+  // actually changed, and turning it off never deletes the first content.
   const applyDecorations = () => {
     if (locked || session.dirty) return;
     const spec = (
@@ -478,16 +491,30 @@ export function OfficeTextEditor({
         {
           type: 'setPageDecorations',
           header: spec(headerText, headerAlign, false),
-          footer: spec(footerText, footerAlign, footerPageNumbers)
+          footer: spec(footerText, footerAlign, footerPageNumbers),
+          ...(firstDifferent !== (decorations?.differentFirstPage ?? false)
+            ? { differentFirstPage: firstDifferent }
+            : {}),
+          ...(firstDifferent
+            ? {
+                firstHeader: spec(firstHeaderText, firstAlign, false),
+                firstFooter: spec(firstFooterText, firstAlign, firstFooterPageNumbers)
+              }
+            : {})
         }
       ]
     });
   };
   /** Page furniture: every page repeats the committed header/footer; the
    * editing fields ride the first page's header and the last page's footer
-   * so one transaction edits both. */
-  const decorationStrip = (kind: 'header' | 'footer', interactive: boolean) => {
-    const committed = decorations?.[kind] ?? null;
+   * so one transaction edits both. With 首页不同 on, page 1's committed
+   * furniture shows the first references (blank when absent) and the first
+   * page's editing group grows the first-page fields. */
+  const decorationStrip = (kind: 'header' | 'footer', interactive: boolean, pageIndex = 0) => {
+    const useFirst = decorations?.differentFirstPage === true && pageIndex === 0;
+    const committed = useFirst
+      ? ((kind === 'header' ? decorations?.firstHeader : decorations?.firstFooter) ?? null)
+      : (decorations?.[kind] ?? null);
     if (interactive) {
       const text = kind === 'header' ? headerText : footerText;
       const setText = kind === 'header' ? setHeaderText : setFooterText;
@@ -532,6 +559,59 @@ export function OfficeTextEditor({
               显示页码
             </label>
           ) : null}
+          {kind === 'header' ? (
+            <>
+              <label className="office-word-decoration-pages">
+                <input
+                  type="checkbox"
+                  checked={firstDifferent}
+                  onChange={(event) => setFirstDifferent(event.target.checked)}
+                  disabled={locked}
+                />
+                首页不同
+              </label>
+              {firstDifferent ? (
+                <>
+                  <TextInput
+                    aria-label="首页页眉文本"
+                    value={firstHeaderText}
+                    onChange={(event) => setFirstHeaderText(event.target.value)}
+                    placeholder="首页页眉（留空即首页无页眉）"
+                    disabled={locked}
+                  />
+                  <TextInput
+                    aria-label="首页页脚文本"
+                    value={firstFooterText}
+                    onChange={(event) => setFirstFooterText(event.target.value)}
+                    placeholder="首页页脚（留空即首页无页脚）"
+                    disabled={locked}
+                  />
+                  <AntSelect
+                    aria-label="首页对齐"
+                    value={firstAlign}
+                    onChange={(selectedValue) =>
+                      setFirstAlign(selectedValue as 'left' | 'center' | 'right')
+                    }
+                    options={[
+                      { value: 'left', label: <>左对齐</> },
+                      { value: 'center', label: <>居中</> },
+                      { value: 'right', label: <>右对齐</> }
+                    ]}
+                    disabled={locked}
+                  />
+                  <label className="office-word-decoration-pages">
+                    <input
+                      type="checkbox"
+                      checked={firstFooterPageNumbers}
+                      onChange={(event) => setFirstFooterPageNumbers(event.target.checked)}
+                      disabled={locked}
+                    />
+                    首页显示页码
+                  </label>
+                </>
+              ) : null}
+            </>
+          ) : null}
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
@@ -547,7 +627,7 @@ export function OfficeTextEditor({
     if (!committed) return null;
     return (
       <div
-        className={`office-word-decoration is-committed is-${kind}`}
+        className={`office-word-decoration is-committed is-${kind}${useFirst ? ' is-first' : ''}`}
         style={{ textAlign: committed.align }}
         aria-hidden
       >
@@ -1495,7 +1575,7 @@ export function OfficeTextEditor({
               }}
             >
               <span className="office-word-page-number">{pageIndex + 1}</span>
-              {decorationStrip('header', mode === 'edit' && pageIndex === 0)}
+              {decorationStrip('header', mode === 'edit' && pageIndex === 0, pageIndex)}
               {pageBlocks.map((block) => {
                 if (block.type === 'paragraph') return renderParagraph(block);
                 const tableId = block.type === 'table' ? block.blockId : block.table;
@@ -1808,7 +1888,11 @@ export function OfficeTextEditor({
                   </div>
                 );
               })}
-              {decorationStrip('footer', mode === 'edit' && pageIndex === allPages.length - 1)}
+              {decorationStrip(
+                'footer',
+                mode === 'edit' && pageIndex === allPages.length - 1,
+                pageIndex
+              )}
             </article>
           ))}
         </div>

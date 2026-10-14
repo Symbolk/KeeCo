@@ -116,6 +116,48 @@ describe('Word PDF export (W-08 / FLOW-AT-10)', () => {
     await close();
   });
 
+  test('titlePg renders the first-page header on page 1 only, without default bleed', async () => {
+    const { content, blocks } = composedDocument('双页眉报告', ['首页正文。', '次页正文。']);
+    const second = blocks.find((block) => block['text'] === '次页正文。')!['blockId'] as string;
+    const applied = engine.apply(content, [
+      { type: 'setParagraphStyle', blockId: second, pageBreakBefore: true },
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉', align: 'center' },
+        differentFirstPage: true,
+        firstHeader: { text: '首页页眉', align: 'center' }
+      }
+    ]);
+    const result = await engine.renderPdf(applied.document);
+    expect(result.metadata['pdf']).toMatchObject({ pageCount: 2 });
+    const { pdf, close } = await openPdf(result.document);
+    const first = (await pageText(pdf, 1)).normalize('NFKC');
+    const secondPage = (await pageText(pdf, 2)).normalize('NFKC');
+    // Page 1 shows the first reference, never the default one; page 2 the
+    // reverse — Word's 首页不同 semantics carried into the PDF copy.
+    expect(first).toContain('首页页眉');
+    expect(first).not.toContain('默认页眉');
+    expect(secondPage).toContain('默认页眉');
+    expect(secondPage).not.toContain('首页页眉');
+    await close();
+    // With titlePg on but no first reference at all, page 1 carries no
+    // header — content is never invented from the default.
+    const bare = engine.apply(content, [
+      { type: 'setParagraphStyle', blockId: second, pageBreakBefore: true },
+      {
+        type: 'setPageDecorations',
+        header: { text: '默认页眉' },
+        differentFirstPage: true
+      }
+    ]);
+    const bareResult = await engine.renderPdf(bare.document);
+    const barePdf = await openPdf(bareResult.document);
+    const bareFirst = (await pageText(barePdf.pdf, 1)).normalize('NFKC');
+    expect(bareFirst).not.toContain('默认页眉');
+    expect((await pageText(barePdf.pdf, 2)).normalize('NFKC')).toContain('默认页眉');
+    await barePdf.close();
+  });
+
   test('reports substituted fonts instead of silently rendering a missing family', async () => {
     const { content, blocks } = composedDocument('字体核对', ['字体核对文本']);
     const target = blocks.find((block) => block['text'] === '字体核对文本')!['blockId'] as string;

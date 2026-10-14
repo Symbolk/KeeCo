@@ -1547,7 +1547,10 @@ it('repeats committed decorations on every page and keeps them out of reading mo
         ],
         decorations: {
           header: { text: '公司文件', align: 'center', pageNumbers: false },
-          footer: { text: '', align: 'left', pageNumbers: true }
+          footer: { text: '', align: 'left', pageNumbers: true },
+          firstHeader: null,
+          firstFooter: null,
+          differentFirstPage: false
         }
       }
     }
@@ -1575,6 +1578,81 @@ it('repeats committed decorations on every page and keeps them out of reading mo
   // Reading mode carries no editable page-furniture entries.
   expect(screen.queryByRole('group', { name: '页眉设置' })).toBeNull();
   expect(screen.queryByRole('textbox', { name: '页脚文本' })).toBeNull();
+});
+
+it('applies 首页不同 with the first-page pair in the same section transaction', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  await enterWordEditing();
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.change(screen.getByRole('textbox', { name: '页眉文本' }), {
+    target: { value: '默认页眉' }
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: '首页不同' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '首页页眉文本' }), {
+    target: { value: '首页专用' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '首页页脚文本' }), {
+    target: { value: '首页页脚' }
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: '首页显示页码' }));
+  fireEvent.click(screen.getAllByRole('button', { name: '应用页眉页脚' })[0]);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '默认页眉', align: 'center', pageNumbers: false },
+            footer: null,
+            differentFirstPage: true,
+            firstHeader: { text: '首页专用', align: 'center', pageNumbers: false },
+            firstFooter: { text: '首页页脚', align: 'center', pageNumbers: true }
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('renders the first-page header on page 1 only when 首页不同 is committed', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '首页', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '次页', editable: true, pageBreakBefore: true }
+        ],
+        decorations: {
+          header: { text: '默认页眉', align: 'left', pageNumbers: false },
+          footer: null,
+          firstHeader: { text: '首页专用', align: 'center', pageNumbers: false },
+          firstFooter: null,
+          differentFirstPage: true
+        }
+      }
+    }
+  };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await waitFor(() =>
+    expect(
+      rendered.container.querySelectorAll('.office-word-decoration.is-committed.is-header')
+    ).toHaveLength(2)
+  );
+  const headers = rendered.container.querySelectorAll(
+    '.office-word-decoration.is-committed.is-header'
+  );
+  // Page 1 carries the first reference and is marked as the first variant;
+  // page 2 keeps the default one.
+  expect(headers[0].className).toContain('is-first');
+  expect(headers[0].textContent).toBe('首页专用');
+  expect(headers[1].textContent).toBe('默认页眉');
+  expect(headers[1].className).not.toContain('is-first');
 });
 
 it('lists a paragraph in the outline once it is saved as a heading', async () => {

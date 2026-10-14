@@ -1009,6 +1009,13 @@ export interface PageDecorationCommand {
   type: 'setPageDecorations';
   header?: PageDecorationSpec | null;
   footer?: PageDecorationSpec | null;
+  /** First-page header/footer (w:type="first"); rendered on page 1 only
+   *  while differentFirstPage is on. */
+  firstHeader?: PageDecorationSpec | null;
+  firstFooter?: PageDecorationSpec | null;
+  /** <w:titlePg/> in sectPr: page 1 uses the first references (blank when
+   *  absent) instead of the default ones. */
+  differentFirstPage?: boolean;
 }
 
 /** Builds the standalone header/footer part for one decoration spec. The
@@ -1031,19 +1038,20 @@ function pageDecorationPart(kind: 'header' | 'footer', spec: PageDecorationSpec)
   );
 }
 
-/** Resolves the part a default headerReference/footerReference points at,
- * through the document rels. Returns '' when no default reference or no
- * usable relationship exists. */
+/** Resolves the part a headerReference/footerReference of one variant
+ *  (default | first) points at, through the document rels. Returns null when
+ *  no such reference or no usable relationship exists. */
 function decorationPartOf(
   archive: OoxmlPackage,
   section: XmlElement,
-  kind: 'header' | 'footer'
+  kind: 'header' | 'footer',
+  variant: 'default' | 'first' = 'default'
 ): { part: string; refElement: XmlElement } | null {
   const reference = directChildren(
     section,
     WORD,
     kind === 'header' ? 'headerReference' : 'footerReference'
-  ).find((node) => attr(node, 'type', WORD) === 'default');
+  ).find((node) => attr(node, 'type', WORD) === variant);
   if (!reference) return null;
   const relId = attr(reference, 'id', WORD_REL);
   if (!relId || !archive.has('word/_rels/document.xml.rels')) return null;
@@ -1058,15 +1066,80 @@ function decorationPartOf(
   return archive.has(part) ? { part, refElement: reference } : null;
 }
 
+/** Parses document.xml and returns the body-level sectPr, creating the A4
+ *  skeleton (pgSz + pgMar) when the document has none. Offsets in the
+ *  returned section refer to the returned part. */
+function ensureSection(documentPart: Uint8Array): { part: Uint8Array; section: XmlElement } {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const existing = child(body, 'sectPr');
+  if (existing) return { part: documentPart, section: existing };
+  const sectionName = xmlName(body.prefix, 'sectPr');
+  const withSection = insertAt(
+    documentPart,
+    body,
+    undefined,
+    `<${sectionName}><w:pgSz w:w="11906" w:h="16838"/>` +
+      '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>'
+  );
+  const section = child(child(parseXml(withSection), 'body')!, 'sectPr');
+  if (!section) throw new OfficeError('packageInvalid', 'Word document has no section.');
+  return { part: withSection, section };
+}
+
+/** CT_SectPr places titlePg after cols/vAlign and before these elements, so a
+ *  new titlePg inserts before the first of them (or at the section close). */
+const AFTER_TITLE_PG = [
+  'textDirection',
+  'bidi',
+  'rtlGutter',
+  'docGrid',
+  'printerSettings',
+  'sectPrChange'
+] as const;
+
+/** Toggles <w:titlePg/> in sectPr: with it, page 1 renders the first
+ *  header/footer references instead of the default ones (blank when no first
+ *  reference exists — Word semantics, content is never invented). */
+function applyDifferentFirstPage(content: Uint8Array, enabled: boolean): Uint8Array {
+  const archive = new OoxmlPackage(content);
+  const ensured = ensureSection(archive.part('word/document.xml'));
+  const { section } = ensured;
+  const encoder = new TextEncoder();
+  const existing = directChildren(section, WORD, 'titlePg')[0];
+  if (enabled === Boolean(existing)) return content;
+  if (!enabled) {
+    const stripped = applyBytePatches(ensured.part, [
+      { start: existing!.start, end: existing!.end, bytes: new Uint8Array(0) }
+    ]);
+    return archive.replace('word/document.xml', stripped);
+  }
+  const later = AFTER_TITLE_PG.map((name) => directChildren(section, WORD, name)[0])
+    .filter((node): node is XmlElement => node !== undefined)
+    .sort((left, right) => left.start - right.start)[0];
+  const position = later ? later.start : section.closeStart;
+  const withTitle = applyBytePatches(ensured.part, [
+    {
+      start: position,
+      end: position,
+      bytes: encoder.encode(`<${xmlName(section.prefix, 'titlePg')}/>`)
+    }
+  ]);
+  return archive.replace('word/document.xml', withTitle);
+}
+
 /** One setPageDecorations application over the whole package: rewriting an
- * existing default reference replaces its part in place (stable identity);
- * null removes the reference and leaves the part as harmless orphan; a new
- * reference lazily allocates part + relationship + Content-Types override
- * and must be the first sectPr child (CT_SectPr order). */
+ * existing reference of the same variant replaces its part in place (stable
+ * identity); null removes the reference and leaves the part as harmless
+ * orphan; a new reference lazily allocates part + relationship +
+ * Content-Types override and must be the first sectPr child (CT_SectPr
+ * order). */
 function applyPageDecoration(
   content: Uint8Array,
   kind: 'header' | 'footer',
-  spec: PageDecorationSpec | null
+  spec: PageDecorationSpec | null,
+  variant: 'default' | 'first' = 'default'
 ): Uint8Array {
   const encoder = new TextEncoder();
   const archive = new OoxmlPackage(content);
@@ -1074,8 +1147,8 @@ function applyPageDecoration(
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  let section = child(body, 'sectPr');
-  const existing = section ? decorationPartOf(archive, section, kind) : null;
+  const section = child(body, 'sectPr');
+  const existing = section ? decorationPartOf(archive, section, kind, variant) : null;
   if (spec === null) {
     if (!existing) return content;
     documentPart = applyBytePatches(documentPart, [
@@ -1084,18 +1157,7 @@ function applyPageDecoration(
     return archive.replace('word/document.xml', documentPart);
   }
   if (existing) return archive.replace(existing.part, pageDecorationPart(kind, spec));
-  if (!section) {
-    const sectionName = xmlName(body.prefix, 'sectPr');
-    documentPart = insertAt(
-      documentPart,
-      body,
-      undefined,
-      `<${sectionName}><w:pgSz w:w="11906" w:h="16838"/>` +
-        '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>'
-    );
-    section = child(child(parseXml(documentPart), 'body')!, 'sectPr');
-    if (!section) throw new OfficeError('packageInvalid', 'Word document has no section.');
-  }
+  if (!section) documentPart = ensureSection(documentPart).part;
   const serials = archive
     .names()
     .map((name) =>
@@ -1170,7 +1232,7 @@ function applyPageDecoration(
       start: shifted.openEnd,
       end: shifted.openEnd,
       bytes: encoder.encode(
-        `<${referenceName} ${namespaced.prefix}:id="${relId}" w:type="default"/>`
+        `<${referenceName} ${namespaced.prefix}:id="${relId}" w:type="${variant}"/>`
       )
     }
   ]);
@@ -1188,49 +1250,90 @@ function applyPageDecorations(
 ): Uint8Array {
   let updated = content;
   for (const command of commands) {
+    // titlePg first: every later step re-parses the part, so the toggle only
+    // needs to land before its readers.
+    if (command.differentFirstPage !== undefined)
+      updated = applyDifferentFirstPage(updated, command.differentFirstPage);
     for (const kind of ['header', 'footer'] as const) {
       const spec = command[kind];
       if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec);
+    }
+    for (const kind of ['header', 'footer'] as const) {
+      const spec = kind === 'header' ? command.firstHeader : command.firstFooter;
+      if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec, 'first');
     }
   }
   return updated;
 }
 
-/** Reads the default header/footer back for inspect: literal text excludes
+/** Reads the header/footer state back for inspect: literal text excludes
  * the run a PAGE field caches, pageNumbers is true when any simple PAGE
- * field exists, align falls back to 'left'. */
+ * field exists, align falls back to 'left'. firstHeader/firstFooter expose
+ * the w:type="first" references and differentFirstPage the <w:titlePg/>
+ * switch that activates them on page 1. */
 function pageDecorations(
   archive: OoxmlPackage,
   body: XmlElement
-): { header: Record<string, unknown> | null; footer: Record<string, unknown> | null } {
+): {
+  header: Record<string, unknown> | null;
+  footer: Record<string, unknown> | null;
+  firstHeader: Record<string, unknown> | null;
+  firstFooter: Record<string, unknown> | null;
+  differentFirstPage: boolean;
+} {
   const section = child(body, 'sectPr');
-  const view: Record<string, unknown> = { header: null, footer: null };
-  if (!section) return view as { header: null; footer: null };
-  for (const kind of ['header', 'footer'] as const) {
-    const resolved = decorationPartOf(archive, section, kind);
-    if (!resolved) continue;
-    const root = parseXml(archive.part(resolved.part));
-    if (root.ns !== WORD || (root.localName !== 'hdr' && root.localName !== 'ftr')) continue;
-    const paragraph = directChildren(root, WORD, 'p')[0];
-    if (!paragraph) continue;
-    let text = '';
-    let pageNumbers = false;
-    for (const node of paragraph.children) {
-      if (node.kind !== 'element' || node.ns !== WORD) continue;
-      if (node.localName === 'r') text += wordText(node);
-      else if (node.localName === 'fldSimple' && (attr(node, 'instr', WORD) ?? '').includes('PAGE'))
-        pageNumbers = true;
-    }
-    const properties = child(paragraph, 'pPr');
-    const justification = properties ? child(properties, 'jc') : undefined;
-    const align = justification ? attribute(justification, 'val') : undefined;
-    view[kind] = {
-      text,
-      align: align === 'center' || align === 'right' ? align : 'left',
-      pageNumbers
+  const view: Record<string, unknown> = {
+    header: null,
+    footer: null,
+    firstHeader: null,
+    firstFooter: null,
+    differentFirstPage: false
+  };
+  if (!section)
+    return view as {
+      header: null;
+      footer: null;
+      firstHeader: null;
+      firstFooter: null;
+      differentFirstPage: false;
     };
+  view['differentFirstPage'] = directChildren(section, WORD, 'titlePg').length > 0;
+  for (const variant of ['default', 'first'] as const) {
+    for (const kind of ['header', 'footer'] as const) {
+      const resolved = decorationPartOf(archive, section, kind, variant);
+      if (!resolved) continue;
+      const root = parseXml(archive.part(resolved.part));
+      if (root.ns !== WORD || (root.localName !== 'hdr' && root.localName !== 'ftr')) continue;
+      const paragraph = directChildren(root, WORD, 'p')[0];
+      if (!paragraph) continue;
+      let text = '';
+      let pageNumbers = false;
+      for (const node of paragraph.children) {
+        if (node.kind !== 'element' || node.ns !== WORD) continue;
+        if (node.localName === 'r') text += wordText(node);
+        else if (
+          node.localName === 'fldSimple' &&
+          (attr(node, 'instr', WORD) ?? '').includes('PAGE')
+        )
+          pageNumbers = true;
+      }
+      const properties = child(paragraph, 'pPr');
+      const justification = properties ? child(properties, 'jc') : undefined;
+      const align = justification ? attribute(justification, 'val') : undefined;
+      view[variant === 'default' ? kind : `first${kind === 'header' ? 'Header' : 'Footer'}`] = {
+        text,
+        align: align === 'center' || align === 'right' ? align : 'left',
+        pageNumbers
+      };
+    }
   }
-  return view as { header: Record<string, unknown> | null; footer: Record<string, unknown> | null };
+  return view as {
+    header: Record<string, unknown> | null;
+    footer: Record<string, unknown> | null;
+    firstHeader: Record<string, unknown> | null;
+    firstFooter: Record<string, unknown> | null;
+    differentFirstPage: boolean;
+  };
 }
 
 const IMAGE_CONTENT_TYPES: Record<'png' | 'jpeg', string> = {
@@ -1961,10 +2064,28 @@ function textCommands(raw: unknown): WordCommand[] {
         );
       };
       if (
-        Object.keys(command).some((key) => !['type', 'header', 'footer'].includes(key)) ||
-        (command['header'] === undefined && command['footer'] === undefined) ||
+        Object.keys(command).some(
+          (key) =>
+            ![
+              'type',
+              'header',
+              'footer',
+              'firstHeader',
+              'firstFooter',
+              'differentFirstPage'
+            ].includes(key)
+        ) ||
+        (command['header'] === undefined &&
+          command['footer'] === undefined &&
+          command['firstHeader'] === undefined &&
+          command['firstFooter'] === undefined &&
+          command['differentFirstPage'] === undefined) ||
         (command['header'] !== undefined && !validSpec(command['header'])) ||
-        (command['footer'] !== undefined && !validSpec(command['footer']))
+        (command['footer'] !== undefined && !validSpec(command['footer'])) ||
+        (command['firstHeader'] !== undefined && !validSpec(command['firstHeader'])) ||
+        (command['firstFooter'] !== undefined && !validSpec(command['firstFooter'])) ||
+        (command['differentFirstPage'] !== undefined &&
+          typeof command['differentFirstPage'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Word page decoration is invalid.');
       parsed.push(command as unknown as PageDecorationCommand);

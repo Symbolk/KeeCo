@@ -1161,7 +1161,10 @@ describe('Word operations over the Document authority', () => {
     };
     expect(decorated.metadata.decorations).toEqual({
       header: { text: '公司文件', align: 'center', pageNumbers: false },
-      footer: { text: '', align: 'left', pageNumbers: true }
+      footer: { text: '', align: 'left', pageNumbers: true },
+      firstHeader: null,
+      firstFooter: null,
+      differentFirstPage: false
     });
     const reverted = (await service.invoke(
       actor,
@@ -1179,7 +1182,80 @@ describe('Word operations over the Document authority', () => {
     };
     // Undo writes a new revision that carries the pre-decoration content.
     expect(reverted.version).toBe(decorated.version + 1);
-    expect(reverted.metadata.decorations).toEqual({ header: null, footer: null });
+    expect(reverted.metadata.decorations).toEqual({
+      header: null,
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      differentFirstPage: false
+    });
+  });
+
+  test('different first page survives the service round-trip and a reopen', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '首页不同', theme: 'blank' }),
+      'fp-create'
+    )) as { documentId: string; version: number; digest: string };
+    const decorated = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '默认页眉' },
+            differentFirstPage: true,
+            firstHeader: { text: '首页页眉', align: 'center' }
+          }
+        ]
+      }),
+      'fp-set'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: {
+        decorations: {
+          firstHeader: { text: string; align: string; pageNumbers: boolean } | null;
+          differentFirstPage: boolean;
+        };
+      };
+    };
+    expect(decorated.metadata.decorations.differentFirstPage).toBe(true);
+    expect(decorated.metadata.decorations.firstHeader).toEqual({
+      text: '首页页眉',
+      align: 'center',
+      pageNumbers: false
+    });
+    // A fresh read of the same revision sees the same first-page state —
+    // the titlePg switch and the first reference are persisted, not cached.
+    const reopened = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: decorated.documentId, targetVersion: decorated.version }),
+      ''
+    )) as {
+      metadata: {
+        decorations: {
+          header: { text: string } | null;
+          firstHeader: { text: string; align: string } | null;
+          differentFirstPage: boolean;
+        };
+      };
+    };
+    expect(reopened.metadata.decorations).toEqual({
+      header: { text: '默认页眉', align: 'left', pageNumbers: false },
+      footer: null,
+      firstHeader: { text: '首页页眉', align: 'center', pageNumbers: false },
+      firstFooter: null,
+      differentFirstPage: true
+    });
   });
 });
 

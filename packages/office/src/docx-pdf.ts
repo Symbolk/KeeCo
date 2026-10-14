@@ -78,6 +78,11 @@ export interface LayoutView {
   decorations?: {
     header: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
     footer: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    firstHeader?: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    firstFooter?: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    /** <w:titlePg/>: page 1 renders the first references (blank when absent)
+     *  instead of the default ones — Word semantics. */
+    differentFirstPage?: boolean;
   };
   pageLayout?: {
     orientation: 'portrait' | 'landscape';
@@ -302,7 +307,14 @@ export async function renderDocxPdf(
   const decorationPrims = (pageIndex: number): Prim[] => {
     const prims: Prim[] = [];
     for (const kind of ['header', 'footer'] as const) {
-      const spec = view.decorations?.[kind];
+      // With <w:titlePg/> page 1 uses the first references; a missing first
+      // reference means the decoration is simply absent there — never the
+      // default content.
+      const first = view.decorations?.differentFirstPage === true && pageIndex === 0;
+      const spec = first
+        ? ((kind === 'header' ? view.decorations?.firstHeader : view.decorations?.firstFooter) ??
+          null)
+        : view.decorations?.[kind];
       if (!spec) continue;
       const parts = [
         spec.text !== '' ? spec.text : '',

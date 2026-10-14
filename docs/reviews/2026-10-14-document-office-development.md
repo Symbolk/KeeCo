@@ -266,6 +266,15 @@
 
 边界：W-04 整项未验收——真实 Word 打开多级渲染核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；W-06 收尾（FLOW-AT-09/10 导出后资源有效性）、W-07 成组撤销专项、W-02/W-03 live 轮待做；106 核心项继续未整项验收。
 
+## 第二十三批：W-07 成组撤销专项 + W-06 导出后资源有效性（服务级）
+
+- W-07 成组撤销（tests/office/office-service.test.ts）：replaceAllText 作为一个不可分撤销组的服务级证据——compose 四段（三段含『旧词』）→ transact replaceAllText {find, replacement, expectedMatches:3} 三段一次替换落单版本；随后对无关段落 setTextBody 独立编辑另落版本；undo 携带替换事务的 operationId 与后续编辑版本的 baseVersion/baseDigest → 整组替换一次回退、无关段落独立编辑幸存；再 undo 该回退 → digest 等于后续编辑版本 digest（重做成立）。此前成组撤销仅有引擎级 inversePreservesAnchors/reverseOoxml 机制用例，本批补 Document authority 全链路（transact→receipt→undo→redo）。
+- W-06 导出后资源有效性：链接与图片经 导出→副本→重开 全周期存活——insertHyperlink+insertImage 事务后 inspect 校验 links[0] {start,count,url} 与 images[0] {name, widthEmu 762000, heightEmu 508000（60pt×40pt）, media word/media/image1.png}；export {targetVersion} 解包导出 zip：media 字节与发布的原始 PNG 逐字节相等、rels 同时含图片关系与超链接 URL；导出字节另发附件再 open，重开文档 links/images 与源完全一致（资源不悬空，FLOW-AT-09/10 的资源半边）。
+- 环境发现（非引擎缺陷，已记方法论）：ComputeHost worker 线程按 builtModuleUrls() 固定加载 packages/office/dist/formats.js——引擎级测试直接 import src 历来全绿，但服务级测试经 worker 走 dist；批19/20 的 insertHyperlink/insertImage 分支未重建 dist 时，首个服务级消费者命中旧解析器 throw『Word command is not implemented yet.』。处置：npx tsc -p packages/office/tsconfig.json 重建 office dist 后转绿。此后凡服务级测试触及新增 Word 命令，必须先重建 packages/office/dist。
+- 验证：office-service 40（38+2）+ 全 tests/office/ 目录 17 文件 222（prettier 后两套复跑）；tsc（office --noEmit 与 emit 重建）、eslint、prettier 干净。本轮引擎无缺陷；缺陷为零、环境发现一项。证据见 batch23/evidence.json。
+
+边界：W-06/W-07 整项未验收——live 浏览器轮未做（沿 batch13 裁决等待）；FLOW-AT-09（跨 run/链接/表格及 emoji 替换、粘贴富文本与纯文本）与 FLOW-AT-10（缺字体/图片/分页后导出 PDF、复制后重开）的粘贴与 PDF 半边未做；真实 Word 打开核对未做；W-02–W-04 live 轮待做；106 核心项继续未整项验收。
+
 ## 下一批必须继续
 
 用户已纠正交付目标：插件要交付与 WorkBuddy Office 同类的完整办公产品，基础办公功能优先，不能只做 AI 工具或执行底座。第十批已交付插件工作台入口、新标签空态与人工闭环（见上）。后续浏览器联调优先使用独立 Cmd+N 验收窗口；用户自己 Chrome 中的标签不动。

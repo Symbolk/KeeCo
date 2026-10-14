@@ -10,6 +10,7 @@ import type { ReviewScope } from '../../packages/office/src/review-scope.js';
 import { ComputeHost } from '../../packages/office/src/worker-host.js';
 import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 import { PNG } from 'pngjs';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
@@ -814,6 +815,223 @@ describe('Word operations over the Document authority', () => {
     expect(completed.metadata.blocks[0]).toMatchObject({
       text: 'First accepted',
       format: { align: 'center' }
+    });
+  });
+
+  // W-07: a whole-document replace is one ledger operation, so one undo must
+  // restore every hit in the group while a later edit to an untouched
+  // paragraph survives, and undoing the revert restores the replacement.
+  test('replaceAllText is a single undoable group across paragraphs', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Replace Group', theme: 'blank' }),
+      'rg-create'
+    )) as { documentId: string };
+    const built = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        plan: {
+          kind: 'docx',
+          title: 'Replace Group',
+          replaceExisting: true,
+          blocks: [
+            { type: 'paragraph', text: '旧词 开头' },
+            { type: 'paragraph', text: '中间含有 旧词 的长段' },
+            { type: 'paragraph', text: '结尾 旧词' },
+            { type: 'paragraph', text: '无关段落' }
+          ]
+        }
+      }),
+      'rg-compose'
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const untouched = built.metadata.blocks.find((block) => block.text === '无关段落')!;
+    const replaced = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: built.version,
+        baseDigest: built.digest,
+        commands: [
+          { type: 'replaceAllText', find: '旧词', replacement: '新词', expectedMatches: 3 }
+        ]
+      }),
+      'rg-replace'
+    )) as {
+      version: number;
+      digest: string;
+      operationId: string;
+      metadata: { blocks: Array<{ text: string }> };
+    };
+    expect(replaced.metadata.blocks.map((block) => block.text)).toEqual([
+      'Replace Group',
+      '新词 开头',
+      '中间含有 新词 的长段',
+      '结尾 新词',
+      '无关段落'
+    ]);
+    const later = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: replaced.version,
+        baseDigest: replaced.digest,
+        commands: [{ type: 'setTextBody', blockId: untouched.blockId, text: '无关段落 改后' }]
+      }),
+      'rg-later'
+    )) as { version: number; digest: string; operationId: string };
+    const reverted = (await service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: later.version,
+        baseDigest: later.digest,
+        operationId: replaced.operationId
+      }),
+      'rg-undo'
+    )) as {
+      version: number;
+      digest: string;
+      operationId: string;
+      metadata: { blocks: Array<{ text: string }> };
+    };
+    expect(reverted.metadata.blocks.map((block) => block.text)).toEqual([
+      'Replace Group',
+      '旧词 开头',
+      '中间含有 旧词 的长段',
+      '结尾 旧词',
+      '无关段落 改后'
+    ]);
+    // Undoing the revert (redo) lands back on the replaced-with-later state.
+    const redone = (await service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: reverted.version,
+        baseDigest: reverted.digest,
+        operationId: reverted.operationId
+      }),
+      'rg-redo'
+    )) as { digest: string };
+    expect(redone.digest).toBe(later.digest);
+  });
+
+  // W-06 / FLOW-AT-10: links and images must stay alive in the exported copy —
+  // a fresh document opened from the exported bytes re-resolves the same
+  // relationships, media part and EMU size, and the media bytes are unchanged.
+  test('export keeps links and images alive through a copy-and-reopen cycle', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Resource Cycle', theme: 'blank' }),
+      'rc-create'
+    )) as {
+      documentId: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const first = created.metadata.blocks[0]!;
+    const logo = tinyPng();
+    await attachments.publish(actor, 'rc-img', 'logo.png', logo);
+    const saved = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        commands: [
+          {
+            type: 'insertHyperlink',
+            blockId: first.blockId,
+            start: 0,
+            count: 8,
+            url: 'https://example.com/docs'
+          },
+          {
+            type: 'insertImage',
+            assetId: 'rc-img',
+            name: 'Logo',
+            afterBlockId: first.blockId,
+            widthPt: 60,
+            heightPt: 40
+          }
+        ]
+      }),
+      'rc-save'
+    )) as {
+      version: number;
+      metadata: {
+        blocks: Array<{
+          text: string;
+          links?: Array<{ start: number; count: number; url: string }>;
+          images?: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }>;
+        }>;
+      };
+    };
+    const linkBlock = saved.metadata.blocks.find((block) => (block.links ?? []).length > 0)!;
+    const imageBlock = saved.metadata.blocks.find((block) => (block.images ?? []).length > 0)!;
+    expect(linkBlock.links![0]).toMatchObject({
+      start: 0,
+      count: 8,
+      url: 'https://example.com/docs'
+    });
+    expect(imageBlock.images![0]).toMatchObject({
+      name: 'Logo',
+      widthEmu: 762_000,
+      heightEmu: 508_000,
+      media: 'word/media/image1.png'
+    });
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetVersion: saved.version }),
+      'rc-export'
+    )) as { attachmentId: string };
+    const exportedBytes = attachments.published.get(exported.attachmentId)!;
+    const pkg = new OoxmlPackage(exportedBytes);
+    expect(Buffer.from(pkg.part('word/media/image1.png')).equals(Buffer.from(logo))).toBe(true);
+    const rels = new TextDecoder().decode(pkg.part('word/_rels/document.xml.rels'));
+    expect(rels).toContain('rIdOfficeImage1');
+    expect(rels).toContain('https://example.com/docs');
+    // The exported copy reopens as a fresh document with resources intact.
+    await attachments.publish(actor, 'rc-copy', 'copy.docx', exportedBytes);
+    const reopened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'rc-copy' }),
+      'rc-open'
+    )) as {
+      metadata: {
+        blocks: Array<{
+          links?: Array<{ start: number; count: number; url: string }>;
+          images?: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }>;
+        }>;
+      };
+    };
+    const reopenedLink = reopened.metadata.blocks.find((block) => (block.links ?? []).length > 0)!;
+    const reopenedImage = reopened.metadata.blocks.find(
+      (block) => (block.images ?? []).length > 0
+    )!;
+    expect(reopenedLink.links![0]).toMatchObject({
+      start: 0,
+      count: 8,
+      url: 'https://example.com/docs'
+    });
+    expect(reopenedImage.images![0]).toMatchObject({
+      name: 'Logo',
+      widthEmu: 762_000,
+      heightEmu: 508_000,
+      media: 'word/media/image1.png'
     });
   });
 });

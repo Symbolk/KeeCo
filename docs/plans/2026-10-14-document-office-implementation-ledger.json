@@ -784,39 +784,41 @@
       "id": "W-06",
       "stage": "R1",
       "name": "图片与链接",
-      "status": "超链接与图片两分片代码与三层证据交付（批19 链接 + 批20 图片：后端 58+office 目录 216+组件 61+回归 93 绿）；导出后资源有效性与 live 轮未做，整项未验收",
+      "status": "超链接与图片两分片+导出后资源有效性分片代码与证据交付（批19 链接 + 批20 图片：后端 58+office 目录 216+组件 61+回归 93 绿；批23 导出资源周期：office-service 40+office 目录 222 绿）——环境发现：ComputeHost worker 固定加载 packages/office/dist，服务级测试触及新 Word 命令须先重建 dist",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "第十九批已交付超链接（insertHyperlink/removeHyperlink 端到端：校验仅 http(s) 非空主机/mailto ≤500 标量禁引号尖括号控制字符；标量范围 grapheme 边界与重叠拒绝；ensureHyperlinkRels 惰性 rIdOfficeLinkN External 目标；根 xmlns:r start tag 内确保；linkEditableParagraph 容忍简单 run 的 hyperlink；跨 run 范围单包裹拆分保 rPr；hyperlinkUrlMap 与 inspect 同解析根走 rels→URL；inspect links 标量范围+链接段 editable=false；remove 摘标签文本逐字节不变恢复可编辑、外部 rel 保留；前端阅读态 SAFE_LINK 仅 http(s)/mailto 成链、编辑态链接地址输入+插入链接即时事务非法本地提示不发送、按链接移除栏与格式工具栏互斥）；测试先行修五个真实缺陷（包裹位置/游标/xmlns 位置/Map 身份/空主机）。第二十批已交付图片（insertImage 端到端：assetId 只取本次授权 assets Map、validateImage 全量解码取尺寸；ensureImageParts 惰性 word/media/imageN.ext（序号按扩展名作用域沿 pptx nextPart 参考）+rIdOfficeImageN+Content_Types Default、rels 单次拼接；applyInsertImage 图片自成新段、afterBlockId 锚定或 body 末、默认 96dpi(px×9525) 或显式 pt(×12700)、超栏宽 cx 封顶 cy 等比、docPr id 现存最大+1、wp:inline 自声明 wp/a/pic 命名空间而 r:embed 用根前缀；inspect imageMediaMap+inlineImagesOf 暴露 images=[{name,widthEmu,heightEmu,media}]、图片段 editable=false；worker-host apply 分派修正使 docx 收到 host+assets（此前 docx 从不接收 assets，insertImage 首个消费者暴露断路）；前端 DocxBlock.images 类型、FilePicker+插入图片先 uploadAgentAttachment 再即时 transact、文件名本地收敛（120 标量/引号换″/控制字符换空格）、阅读/编辑两态 EMU→pt 占位框、非法类型与上传失败本地提示不发送）；测试先行修三个真实缺陷（drawing 内联 xmlns:r 死声明、worker assets 断路、媒体序号扩展名作用域语义）",
+      "gap": "第十九批已交付超链接（insertHyperlink/removeHyperlink 端到端：校验仅 http(s) 非空主机/mailto ≤500 标量禁引号尖括号控制字符；标量范围 grapheme 边界与重叠拒绝；ensureHyperlinkRels 惰性 rIdOfficeLinkN External 目标；根 xmlns:r start tag 内确保；linkEditableParagraph 容忍简单 run 的 hyperlink；跨 run 范围单包裹拆分保 rPr；hyperlinkUrlMap 与 inspect 同解析根走 rels→URL；inspect links 标量范围+链接段 editable=false；remove 摘标签文本逐字节不变恢复可编辑、外部 rel 保留；前端阅读态 SAFE_LINK 仅 http(s)/mailto 成链、编辑态链接地址输入+插入链接即时事务非法本地提示不发送、按链接移除栏与格式工具栏互斥）；测试先行修五个真实缺陷（包裹位置/游标/xmlns 位置/Map 身份/空主机）。第二十批已交付图片（insertImage 端到端：assetId 只取本次授权 assets Map、validateImage 全量解码取尺寸；ensureImageParts 惰性 word/media/imageN.ext（序号按扩展名作用域沿 pptx nextPart 参考）+rIdOfficeImageN+Content_Types Default、rels 单次拼接；applyInsertImage 图片自成新段、afterBlockId 锚定或 body 末、默认 96dpi(px×9525) 或显式 pt(×12700)、超栏宽 cx 封顶 cy 等比、docPr id 现存最大+1、wp:inline 自声明 wp/a/pic 命名空间而 r:embed 用根前缀；inspect imageMediaMap+inlineImagesOf 暴露 images=[{name,widthEmu,heightEmu,media}]、图片段 editable=false；worker-host apply 分派修正使 docx 收到 host+assets（此前 docx 从不接收 assets，insertImage 首个消费者暴露断路）；前端 DocxBlock.images 类型、FilePicker+插入图片先 uploadAgentAttachment 再即时 transact、文件名本地收敛（120 标量/引号换″/控制字符换空格）、阅读/编辑两态 EMU→pt 占位框、非法类型与上传失败本地提示不发送）；测试先行修三个真实缺陷（drawing 内联 xmlns:r 死声明、worker assets 断路、媒体序号扩展名作用域语义）；批23 未闭：FLOW-AT-09/10 粘贴富文本与导出 PDF 半边、真实 Word 打开显示核对、live 浏览器轮",
       "plannedChange": "本地图片按附件授权导入；链接可编辑移除；嵌入内容不自动执行",
       "validation": "AT-04；FLOW-AT-09/10；图像尺寸和链接导出正确；恶意协议不可触发",
-      "notes": "未做：图片与链接导出后资源有效性核对（FLOW-AT-09/10）；真实 Word 打开图片显示核对；live 浏览器轮与真实 Word 打开核对（沿 batch13 裁决等待）。有意边界：图片字节仅经附件授权 assets Map 进入引擎、客户端不可取回（占位框呈现提交尺寸）；deleteParagraph 删图片段保留 media/rel（纯 document.xml 补丁，Word 自清语义与超链接移除一致）；链接段与图片段均不可纯文本编辑；链接/图片命令都是提交态 transact API，有草稿时禁用；图片尺寸显式 pt 必须 width/height 成对给出（不允许单边）",
+      "notes": "未做：图片与链接导出后资源有效性核对（FLOW-AT-09/10）；真实 Word 打开图片显示核对；live 浏览器轮与真实 Word 打开核对（沿 batch13 裁决等待）。有意边界：图片字节仅经附件授权 assets Map 进入引擎、客户端不可取回（占位框呈现提交尺寸）；deleteParagraph 删图片段保留 media/rel（纯 document.xml 补丁，Word 自清语义与超链接移除一致）；链接段与图片段均不可纯文本编辑；链接/图片命令都是提交态 transact API，有草稿时禁用；图片尺寸显式 pt 必须 width/height 成对给出（不允许单边） 批23：export 解包 media 字节与发布 PNG 逐字节相等、rels 含图片+超链接、导出字节另发附件重开 links/images 一致（docs/reviews/evidence/2026-10-14-document-office-development/batch23/evidence.json）",
       "evidence": [
         "docs/reviews/evidence/2026-10-14-document-office-development/batch19/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch20/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch20/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch23/evidence.json"
       ]
     },
     {
       "id": "W-07",
       "stage": "R1",
       "name": "查找替换与大纲",
-      "status": "查找替换客户端分片代码与三层证据交付（批21：组件 64+回归 93 绿，引擎 replaceAllText/engine.search 批前既有）；成组撤销专项、导出后核对与 live 轮未做，整项未验收",
+      "status": "查找替换分片代码与证据交付（批21 客户端：组件 64+回归 93 绿；批23 成组撤销专项：office-service 40 绿——replaceAllText 整组一次 undo 保留后续独立编辑、再 undo 重做 digest 回到后续编辑版本，Document authority 全链路）",
       "existingCode": [
         "packages/office/src/docx-format.ts",
         "src/client/shared/agent/OfficeStructuredEditors.tsx",
         "src/client/shared/agent/OfficeWordTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有查找基础；需完整范围替换、定位与成组撤销。第二十一批已交付客户端（逐处导航环形步进+命中列表逐处定位 aria-label 定位第N处/aria-current+第N/M处位置标签；全文/选中段落范围显式——替换范围下拉（无聚焦段时选中段落禁用）、按钮按范围命名并内联命中数、段落范围事务附 blockIds:[activeBlock]、全文命令数组无 blockIds 键；expectedMatches 恒取当前范围命中数与引擎精确计数前置一致；不安全段落 editable=false/truncated 禁改提示、脏稿禁发、查询超256标量禁发；事务带 baseVersion/baseDigest 版本绑定；阅读态保留查找定位隐藏写入入口；回归 OfficeWpsExperience 3 例按新契约更新断言（行为意图不变：版本绑定精确计数、不安全禁用、阅读态零写入），旧 status 角色断言因位置标签同为 status 改 getByText；修一处测试侧缺陷：按钮可达名『 · 』两侧空格漏写）",
+      "gap": "有查找基础；需完整范围替换、定位与成组撤销。第二十一批已交付客户端（逐处导航环形步进+命中列表逐处定位 aria-label 定位第N处/aria-current+第N/M处位置标签；全文/选中段落范围显式——替换范围下拉（无聚焦段时选中段落禁用）、按钮按范围命名并内联命中数、段落范围事务附 blockIds:[activeBlock]、全文命令数组无 blockIds 键；expectedMatches 恒取当前范围命中数与引擎精确计数前置一致；不安全段落 editable=false/truncated 禁改提示、脏稿禁发、查询超256标量禁发；事务带 baseVersion/baseDigest 版本绑定；阅读态保留查找定位隐藏写入入口；回归 OfficeWpsExperience 3 例按新契约更新断言（行为意图不变：版本绑定精确计数、不安全禁用、阅读态零写入），旧 status 角色断言因位置标签同为 status 改 getByText；修一处测试侧缺陷：按钮可达名『 · 』两侧空格漏写）；批23 未闭：FLOW-AT-09/10、live 浏览器轮",
       "plannedChange": "全文/选区范围明确；显示匹配数量；替换前保护未加载段落；大纲可跳转",
       "validation": "AT-04；FLOW-AT-09/10；重复文字定位正确；全量替换单次可撤销；缺失范围禁止全量写入",
-      "notes": "未做：成组撤销（替换后一次撤销整组）专项核对；FLOW-AT-09/10；live 浏览器轮（沿 batch13 裁决等待）。有意边界：全文替换不隐式限段（无 blockIds 键）；选中段落仅在聚焦正文段时可用；expectedMatches 恒为客户端当前范围计数，与服务端精确命中前置共同防范围漂移；命中收集按段落全文（草稿值优先）非重叠 indexOf",
+      "notes": "未做：成组撤销（替换后一次撤销整组）专项核对；FLOW-AT-09/10；live 浏览器轮（沿 batch13 裁决等待）。有意边界：全文替换不隐式限段（无 blockIds 键）；选中段落仅在聚焦正文段时可用；expectedMatches 恒为客户端当前范围计数，与服务端精确命中前置共同防范围漂移；命中收集按段落全文（草稿值优先）非重叠 indexOf 批23：成组撤销服务级证据（docs/reviews/evidence/2026-10-14-document-office-development/batch23/evidence.json）",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch21/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch21/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch23/evidence.json"
       ]
     },
     {

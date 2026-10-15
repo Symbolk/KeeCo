@@ -13,6 +13,7 @@ import {
   type OfficeDocument,
   type OfficeExportPdfResult,
   type OfficeOperation,
+  type OfficePdfExportOptions,
   type OfficeProposalSummary
 } from '../api/office';
 import { EditorDraftScope, useEditorDraft } from './editorDraftStorage';
@@ -155,10 +156,13 @@ export function useOfficeSessionController(
   } | null>(null);
   // Last export failure with its diagnosable view (E-05). Export is
   // read-only, so the source document is never affected; the notice carries
-  // what died and whether the same request can ever succeed.
+  // what died and whether the same request can ever succeed. D-05: the failed
+  // export's options ride along so a retry replays the same selection instead
+  // of silently falling back to a full export.
   const [exportFailure, setExportFailure] = useState<{
     at: number;
     targetFormat?: string;
+    options?: OfficePdfExportOptions;
     attachmentId?: string;
     name?: string;
     view: ExportFailureView;
@@ -868,6 +872,9 @@ export function useOfficeSessionController(
         setExportFailure({
           at: Date.now(),
           ...(request.input['targetFormat'] === 'pdf' ? { targetFormat: 'pdf' } : {}),
+          ...(request.input['options']
+            ? { options: request.input['options'] as OfficePdfExportOptions }
+            : {}),
           view
         });
         setError(
@@ -1387,7 +1394,10 @@ export function useOfficeSessionController(
           return false;
         }
       }
-      return run('export', failure.targetFormat === 'pdf' ? { targetFormat: 'pdf' } : {});
+      return run('export', {
+        ...(failure.targetFormat === 'pdf' ? { targetFormat: 'pdf' } : {}),
+        ...(failure.options ? { options: failure.options } : {})
+      });
     },
     error: recoveryError || error,
     recovered,

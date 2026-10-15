@@ -439,6 +439,29 @@ export interface OfficeExportPdfResult {
   substitutedFonts: string[];
   availableFonts?: string[];
   unsupported?: string[];
+  /** D-05: the export options as applied by the renderer. Absent when the
+   *  export carried none — the section's own geometry and every page went in. */
+  pdfOptions?: OfficePdfExportEcho;
+}
+
+/** D-05 选范围和页面设置: per-format export options. Word selects laid-out
+ *  pages, spreadsheets select sheets by id (workbook order preserved),
+ *  presentations select visible slide positions; orientation and margins
+ *  belong to Word/Excel only — slide geometry is the deck's own. */
+export interface OfficePdfExportOptions {
+  pageRange?: { from: number; to: number };
+  sheetIds?: string[];
+  orientation?: 'portrait' | 'landscape';
+  margins?: { top: number; right: number; bottom: number; left: number };
+}
+
+/** The receipt's echo of the options as applied: margins in points, the page
+ *  range with the renderer's own honest total. */
+export interface OfficePdfExportEcho {
+  pageRange?: { from: number; to: number; total: number };
+  sheetIds?: string[];
+  orientation?: 'portrait' | 'landscape';
+  marginsPt?: { top: number; right: number; bottom: number; left: number };
 }
 
 /** One per-file outcome inside an exportbatch manifest (E-06). A failed file

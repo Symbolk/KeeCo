@@ -58,6 +58,7 @@ import {
   type OfficeElement,
   type OfficeInspectResult,
   type OfficeModificationAnnotation,
+  type OfficePdfExportOptions,
   type OfficeProposalSummary,
   type OfficeReviewScope,
   type OfficeSelection
@@ -471,6 +472,28 @@ export function OfficeDocumentEditor({
   useEffect(() => {
     setFontChoices({});
   }, [exportNoticeAt]);
+  // D-05 选范围和页面设置: export options dialog state. Empty fields mean
+  // "not set" — the export falls back to the document's own geometry and every
+  // page/sheet, exactly like the option-free path.
+  const [pdfExportOpen, setPdfExportOpen] = useState(false);
+  const [pdfRange, setPdfRange] = useState<{ from: string; to: string }>({ from: '', to: '' });
+  const [pdfSheetIds, setPdfSheetIds] = useState<string[]>([]);
+  const [pdfOrientation, setPdfOrientation] = useState<'default' | 'portrait' | 'landscape'>(
+    'default'
+  );
+  const [pdfMargins, setPdfMargins] = useState<{
+    top: string;
+    right: string;
+    bottom: string;
+    left: string;
+  }>({ top: '', right: '', bottom: '', left: '' });
+  const openPdfExportDialog = () => {
+    setPdfRange({ from: '', to: '' });
+    setPdfSheetIds([]);
+    setPdfOrientation('default');
+    setPdfMargins({ top: '', right: '', bottom: '', left: '' });
+    setPdfExportOpen(true);
+  };
   const [proposalReviewExpanded, setProposalReviewExpanded] = useState(false);
   const [proposalDecision, setProposalDecision] = useState('');
   const [historyDocumentId, setHistoryDocumentId] = useState<string>();
@@ -544,7 +567,74 @@ export function OfficeDocumentEditor({
     });
   }, [document?.generation, dirty, busy]);
   const locked = Boolean(busy || conflict || uncertain || awaitingRefresh || sourceRebasePending);
-  const exportPdfNotice = document && format === 'docx' ? session.exportNotice?.pdf : undefined;
+  const exportPdfNotice =
+    document && ['docx', 'xlsx', 'pptx'].includes(format) ? session.exportNotice?.pdf : undefined;
+  /** Build the export options from the dialog fields, or an error when a field
+   *  is malformed — the client mirrors the server's shape rules so a typo is
+   *  caught before the request; the server remains the authority. */
+  const pdfExportRequest = (): { options?: OfficePdfExportOptions; error?: string } => {
+    const options: OfficePdfExportOptions = {};
+    if (pdfRange.from.trim() !== '' || pdfRange.to.trim() !== '') {
+      const from = Number(pdfRange.from.trim());
+      const to = Number(pdfRange.to.trim());
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from)
+        return { error: '页码范围需为从 1 起的整数，且起点页 ≤ 终点页。' };
+      options.pageRange = { from, to };
+    }
+    if (format === 'xlsx' && pdfSheetIds.length > 0) options.sheetIds = [...pdfSheetIds];
+    if (pdfOrientation !== 'default') options.orientation = pdfOrientation;
+    const sides = (['top', 'right', 'bottom', 'left'] as const).filter(
+      (side) => pdfMargins[side].trim() !== ''
+    );
+    if (sides.length > 0) {
+      if (sides.length !== 4)
+        return { error: '页边距需四边同时填写（5–50 毫米），或全部留空沿用文档设置。' };
+      const margins = {
+        top: Number(pdfMargins.top.trim()),
+        right: Number(pdfMargins.right.trim()),
+        bottom: Number(pdfMargins.bottom.trim()),
+        left: Number(pdfMargins.left.trim())
+      };
+      if (
+        !Object.values(margins).every(
+          (value) => Number.isFinite(value) && value >= 5 && value <= 50
+        )
+      )
+        return { error: '页边距每边需在 5–50 毫米之间。' };
+      options.margins = margins;
+    }
+    return { options: Object.keys(options).length > 0 ? options : undefined };
+  };
+  const pdfExportRequestResult = pdfExportRequest();
+  /** Human summary of the receipt's options echo — sheet names, not ids, and
+   *  points back to millimeters so the user reads what they typed. */
+  const pdfOptionsSummary = (() => {
+    const echo = exportPdfNotice?.pdfOptions;
+    if (!echo) return '';
+    const parts: string[] = [];
+    if (echo.pageRange)
+      parts.push(
+        format === 'pptx'
+          ? `第 ${echo.pageRange.from}–${echo.pageRange.to} 张（共 ${echo.pageRange.total} 张可见幻灯片）`
+          : `第 ${echo.pageRange.from}–${echo.pageRange.to} 页（文档共 ${echo.pageRange.total} 页）`
+      );
+    if (echo.sheetIds?.length)
+      parts.push(
+        `工作表 ${echo.sheetIds
+          .map((id) => inspect?.sheets?.find((sheet) => sheet.sheetId === id)?.name ?? id)
+          .join('、')}`
+      );
+    if (echo.orientation) parts.push(echo.orientation === 'landscape' ? '横向纸张' : '纵向纸张');
+    if (echo.marginsPt) {
+      const mm = (pt: number): number => Math.round(((pt * 25.4) / 72) * 10) / 10;
+      parts.push(
+        `边距 上${mm(echo.marginsPt.top)}/右${mm(echo.marginsPt.right)}/下${mm(
+          echo.marginsPt.bottom
+        )}/左${mm(echo.marginsPt.left)} 毫米`
+      );
+    }
+    return parts.join('；');
+  })();
   // Act on the export receipt's degradation report: move every run that
   // carries a substituted family onto the user's chosen replacement, save,
   // then re-export so the downloaded PDF uses real fonts.
@@ -1207,7 +1297,7 @@ export function OfficeDocumentEditor({
                 : '将幻灯片逐页导出为 PDF'
           }
           disabled={locked || loading || Boolean(busy)}
-          onClick={() => void session.run('export', { targetFormat: 'pdf' })}
+          onClick={openPdfExportDialog}
           icon={<FileDown size={15} />}
         />
       ) : null}
@@ -1423,50 +1513,71 @@ export function OfficeDocumentEditor({
           }
         />
       ) : null}
-      {document && exportPdfNotice?.substitutedFonts.length ? (
+      {document &&
+      exportPdfNotice &&
+      (exportPdfNotice.substitutedFonts.length > 0 || exportPdfNotice.pdfOptions) ? (
         <section className="office-font-substitution" aria-label="导出字体替代">
           <div className="office-font-substitution-head">
-            <strong>导出的 PDF 含本机不可用字体</strong>
+            <strong>
+              {exportPdfNotice.substitutedFonts.length > 0
+                ? '导出的 PDF 含本机不可用字体'
+                : '已导出 PDF'}
+            </strong>
             <small>
-              渲染时已用替代字体；可为以下字体选择本机可用字体，写回文档后重新导出
+              {pdfOptionsSummary ? `本次导出已应用：${pdfOptionsSummary}。` : ''}
+              {exportPdfNotice.substitutedFonts.length > 0
+                ? '渲染时已用替代字体；可为以下字体选择本机可用字体，写回文档后重新导出'
+                : ''}
               {exportPdfNotice.pageCount ? `（本次导出 ${exportPdfNotice.pageCount} 页）` : ''}。
             </small>
           </div>
-          <ul>
-            {exportPdfNotice.substitutedFonts.map((family) => (
-              <li key={family}>
-                <span className="office-font-substitution-from">{family}</span>
-                <AntSelect
-                  aria-label={`替代字体：${family}`}
-                  placeholder="选择替代字体"
-                  value={fontChoices[family]}
-                  disabled={locked}
-                  onChange={(next) =>
-                    setFontChoices((previous) => ({ ...previous, [family]: next }))
+          {exportPdfNotice.substitutedFonts.length > 0 ? (
+            <>
+              <ul>
+                {exportPdfNotice.substitutedFonts.map((family) => (
+                  <li key={family}>
+                    <span className="office-font-substitution-from">{family}</span>
+                    <AntSelect
+                      aria-label={`替代字体：${family}`}
+                      placeholder="选择替代字体"
+                      value={fontChoices[family]}
+                      disabled={locked}
+                      onChange={(next) =>
+                        setFontChoices((previous) => ({ ...previous, [family]: next }))
+                      }
+                      options={(exportPdfNotice.availableFonts ?? []).map((font) => ({
+                        value: font,
+                        label: font
+                      }))}
+                    />
+                  </li>
+                ))}
+              </ul>
+              <div className="office-font-substitution-actions">
+                <Button
+                  size="small"
+                  aria-label="应用替代字体并重新导出"
+                  disabled={
+                    locked ||
+                    inspect?.editable === false ||
+                    !Object.values(fontChoices).some(Boolean)
                   }
-                  options={(exportPdfNotice.availableFonts ?? []).map((font) => ({
-                    value: font,
-                    label: font
-                  }))}
-                />
-              </li>
-            ))}
-          </ul>
-          <div className="office-font-substitution-actions">
-            <Button
-              size="small"
-              aria-label="应用替代字体并重新导出"
-              disabled={
-                locked || inspect?.editable === false || !Object.values(fontChoices).some(Boolean)
-              }
-              onClick={() => void applyExportFontSubstitutions()}
-            >
-              应用替代字体并重新导出
-            </Button>
-            <Button size="small" onClick={session.clearExportNotice}>
-              知道了
-            </Button>
-          </div>
+                  onClick={() => void applyExportFontSubstitutions()}
+                >
+                  应用替代字体并重新导出
+                </Button>
+                <Button size="small" onClick={session.clearExportNotice}>
+                  知道了
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="office-font-substitution-actions">
+              <Button size="small" onClick={session.clearExportNotice}>
+                知道了
+              </Button>
+            </div>
+          )}
         </section>
       ) : null}
       {staleFocusedSelection && document ? (
@@ -1830,6 +1941,128 @@ export function OfficeDocumentEditor({
           />
         ) : null}
       </div>
+      <Modal
+        open={pdfExportOpen}
+        title="导出 PDF 选项"
+        okText="导出 PDF"
+        cancelText="取消"
+        rootClassName="office-float-modal"
+        destroyOnHidden
+        okButtonProps={{ disabled: Boolean(pdfExportRequestResult.error) }}
+        onCancel={() => setPdfExportOpen(false)}
+        onOk={() => {
+          setPdfExportOpen(false);
+          void session.run('export', {
+            targetFormat: 'pdf',
+            ...(pdfExportRequestResult.options ? { options: pdfExportRequestResult.options } : {})
+          });
+        }}
+      >
+        <div className="office-pdf-export-options">
+          <p className="office-pdf-export-hint">
+            {format === 'pptx'
+              ? '按可见幻灯片序号选择范围（隐藏页不计）；留空导出全部。'
+              : format === 'xlsx'
+                ? '选择要导出的工作表并设置纸张；留空导出全部。'
+                : '页码按导出时的排版结果计算；留空导出全部。'}
+          </p>
+          {format !== 'xlsx' ? (
+            <div className="office-pdf-export-field">
+              <span>页码范围</span>
+              <Space>
+                <Input
+                  aria-label="页码起点"
+                  inputMode="numeric"
+                  placeholder="1"
+                  value={pdfRange.from}
+                  onChange={(event) =>
+                    setPdfRange((previous) => ({ ...previous, from: event.target.value }))
+                  }
+                />
+                <span>至</span>
+                <Input
+                  aria-label="页码终点"
+                  inputMode="numeric"
+                  placeholder="末页"
+                  value={pdfRange.to}
+                  onChange={(event) =>
+                    setPdfRange((previous) => ({ ...previous, to: event.target.value }))
+                  }
+                />
+              </Space>
+            </div>
+          ) : null}
+          {format === 'xlsx' ? (
+            <div className="office-pdf-export-field">
+              <span>工作表</span>
+              <AntSelect
+                aria-label="导出工作表"
+                mode="multiple"
+                placeholder="全部工作表"
+                value={pdfSheetIds}
+                onChange={setPdfSheetIds}
+                options={(inspect?.sheets ?? []).map((sheet) => ({
+                  value: sheet.sheetId,
+                  label: sheet.name
+                }))}
+              />
+            </div>
+          ) : null}
+          {format !== 'pptx' ? (
+            <div className="office-pdf-export-field">
+              <span>纸张方向</span>
+              <AntSelect
+                aria-label="纸张方向"
+                value={pdfOrientation}
+                onChange={setPdfOrientation}
+                options={[
+                  { value: 'default', label: '用文档设置' },
+                  { value: 'portrait', label: '纵向' },
+                  { value: 'landscape', label: '横向' }
+                ]}
+              />
+            </div>
+          ) : null}
+          {format !== 'pptx' ? (
+            <div className="office-pdf-export-field">
+              <span>页边距（毫米）</span>
+              <Space>
+                {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
+                  <Input
+                    key={side}
+                    aria-label={`页边距${
+                      side === 'top'
+                        ? '上'
+                        : side === 'right'
+                          ? '右'
+                          : side === 'bottom'
+                            ? '下'
+                            : '左'
+                    }`}
+                    inputMode="decimal"
+                    placeholder={
+                      side === 'top'
+                        ? '上'
+                        : side === 'right'
+                          ? '右'
+                          : side === 'bottom'
+                            ? '下'
+                            : '左'
+                    }
+                    value={pdfMargins[side]}
+                    onChange={(event) =>
+                      setPdfMargins((previous) => ({ ...previous, [side]: event.target.value }))
+                    }
+                  />
+                ))}
+              </Space>
+            </div>
+          ) : null}
+          {pdfExportRequestResult.error ? (
+            <Alert type="error" title={pdfExportRequestResult.error} />
+          ) : null}
+        </div>
+      </Modal>
       <Modal
         open={Boolean(annotationEditor)}
         title={annotationEditor?.id ? '编辑修改批注' : '添加修改批注'}

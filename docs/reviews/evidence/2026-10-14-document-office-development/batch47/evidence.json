@@ -1,0 +1,37 @@
+{
+  "batch": 47,
+  "date": "2026-10-15",
+  "scope": "D-05 选范围和页面设置——PDF 导出选项客户端半边（导出选项对话框：页码区间/工作表选择/纸张方向/页边距，格式分域；回执回显确认；失败重试携带选项；与批46 引擎+服务半边合拢）",
+  "environment": "worktree .worktree/doc-office-dev @ doc-office-dev；Node 24.18.0；纯客户端改动（无 dist 重建需求）",
+  "changes": {
+    "server": [],
+    "client": [
+      "src/client/shared/api/office.ts：OfficePdfExportOptions（pageRange{from,to}/sheetIds/orientation/margins{top,right,bottom,left} 毫米）与 OfficePdfExportEcho（pageRange 含 total、marginsPt 点值）类型；OfficeExportPdfResult 增可选 pdfOptions 回显",
+      "src/client/shared/agent/useOfficeSession.ts：exportFailure 状态记录 options；导出失败暂存 request.input.options；retryExport 重放 targetFormat+options（同字体重导路径 run('export',{targetFormat:'pdf'}) 保持无选项 legacy 行为）",
+      "src/client/shared/agent/OfficeDocumentEditor.tsx：①下载 PDF 改为打开「导出 PDF 选项」对话框（okText 导出 PDF，字段错误时禁用），空字段=不设置（无选项全量导出，兼容既有单键流）；②pdfExportRequest() 客户端预校验镜像服务端形状规则（页码从 1 起整数且起点≤终点；xlsx sheetIds 多选；非 pptx 方向/四边 5–50mm 同填或全空），服务端仍是裁决权威；③格式分域——docx：页码+方向+边距；xlsx：工作表多选（inspect.sheets 命名呈现）+方向+边距，无页码；pptx：仅可见幻灯片序号区间，无方向/边距；④回执 pdfOptionsSummary 人类确认——页/张（共 N，渲染器诚实总量）、工作表 id→名称回查、横/纵向纸张、边距 pt→mm 折算一位小数；⑤通知区扩展：substitutedFonts 或 pdfOptions 任一存在即呈现，头部按情形「导出的 PDF 含本机不可用字体」/「已导出 PDF」，选项独有时仅「知道了」无重导按钮",
+      "src/client/shared/agent/OfficeDocumentEditor.fonts.test.tsx：两用例补两键流（下载 PDF→导出 PDF）适配对话框",
+      "src/client/shared/agent/OfficeStructuredEditors.test.tsx：FLOW-AT-10 补两键流（空对话框=无选项导出）",
+      "src/client/shared/agent/OfficeDocumentEditor.pdfexport.test.tsx（新增）：5 用例覆盖选项端到端、空对话框、pptx/xlsx 分域、回显确认与校验拒绝"
+    ]
+  },
+  "verification": {
+    "newSuite": "src/client/shared/agent/OfficeDocumentEditor.pdfexport.test.tsx 5/5：docx 区间+横向+四边距端到端（invokeOffice export input objectContaining options{pageRange{2,3},orientation,margins}、下载触发、回执回显「第 2–3 页（文档共 3 页）；横向纸张；边距 上10/右12/下10/左12 毫米」pt→mm 折算核对）；空对话框导出不含 options 键（legacy 无选项行为保持）；pptx 分域（无纸张方向/页边距字段，仅区间→options 仅 pageRange，回显「第 2–2 张（共 4 张可见幻灯片）」）；xlsx 分域（无页码字段、工作表多选自 inspect.sheets、sheetIds 送出、回显 id→名称「工作表 汇总」）；校验拒绝（起点>终点/单边边距/4mm 边距→导出禁用+各自错误文案、零 export 派发、修复后复启用）",
+    "relatedSuites": "编辑器/会话相关 9 套 181/181：pdfexport 5 + fonts 2（两键流适配后）+ OfficeStructuredEditors 85（FLOW-AT-10 适配后）+ useOfficeSession + OfficeSessionsProvider + OfficeDocumentEditor.ppt + OfficeOutlineEditor + OfficeSourceEditor + OfficeWpsExperience",
+    "preExistingRed": "OfficePdfEditor.test.tsx 2 例红（cites a read-only PDF page / frames a PDF source region——onReference 实参签名漂移：4 位置参数+enriched 对象 vs 测试单 objectContaining 期望）。经带标签 stash 于 HEAD（61426008）复跑同样 2 failed | 9 passed，WIP 应用前后一致——非本批引入，记录在案待后续批次处置",
+    "static": "eslint 触及 6 文件 0 error；prettier --write 2 文件后 --check 全过；npx tsc --noEmit -p src/client 0 错"
+  },
+  "defectsFoundAndFixed": [
+    "本批无产品缺陷。首轮 2 例测试红均为测试侧：①校验用例未设自身 mock 实现，clearAllMocks 不清除前用例 implementation，继承 xlsx 文档致字段分域不符→该用例显式 mockImplementation；②fonts 第二用例（关闭通知不触文档）漏改两键流→补导出 PDF 点击。另发现并留存 OfficePdfEditor 2 例 HEAD 既有红（见 preExistingRed），未在本批触碰"
+  ],
+  "acceptance": {
+    "claimed": "D-05 客户端半边代码与隔离测试全部通过并有证据：格式分域选项对话框、空=无选项兼容、客户端预校验+服务端权威、回执诚实回显确认、失败重试携带选项；与批46 合拢后导出选项链路（对话框→run→服务→渲染→回执→确认）两端齐备",
+    "notClaimed": [
+      "AT-07/FLOW-AT-15/16 人工轮与真实宿主（Word/Excel/PPT 查看器）打开导出 PDF 人工核对选项效果未做",
+      "OfficePdfEditor 2 例既有红未处置（独立缺陷，非 D-05 范围）",
+      "kernel slide hidden 解析硬编码 false（model.ts:355 既有缺陷记录在案未触碰）",
+      "Excel 为网格排版引擎非打印引擎复刻；PPT 文本栅格不可选（批43 既有边界，rasterized:true 如实标记）",
+      "D-05 整项未验收（人工轮+真实宿主核对缺）",
+      "106 项核心 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

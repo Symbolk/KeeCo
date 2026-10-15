@@ -3676,8 +3676,10 @@ it('exports a Word document as a laid-out PDF from the title row (FLOW-AT-10)', 
   });
   render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
   await screen.findByRole('button', { name: '下载 发布说明.docx' });
-  // The PDF affordance exists only for Word documents.
+  // The PDF affordance exists only for Word documents; the button opens the
+  // D-05 options dialog and an empty dialog exports everything (option-free).
   fireEvent.click(screen.getByRole('button', { name: '下载 PDF' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出 PDF' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'export',

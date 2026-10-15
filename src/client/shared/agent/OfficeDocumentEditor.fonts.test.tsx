@@ -81,6 +81,8 @@ it('surfaces substituted fonts after a PDF export and writes the chosen family b
   expect(screen.queryByRole('region', { name: '导出字体替代' })).toBeNull();
 
   fireEvent.click(await screen.findByRole('button', { name: '下载 PDF' }));
+  // The button opens the D-05 options dialog; a full export is one more click.
+  fireEvent.click(await screen.findByRole('button', { name: '导出 PDF' }));
   await waitFor(() =>
     expect(downloadOfficeAttachment).toHaveBeenCalledExactlyOnceWith('att-1', '字体替代.pdf')
   );
@@ -121,6 +123,8 @@ it('surfaces substituted fonts after a PDF export and writes the chosen family b
 it('keeps the substitution notice dismissible without touching the document', async () => {
   render(<OfficeDocumentEditor documentId="doc" name="字体替代.docx" onClose={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '下载 PDF' }));
+  // Same two-click flow: the options dialog opens first, a full export follows.
+  fireEvent.click(await screen.findByRole('button', { name: '导出 PDF' }));
   await waitFor(() => expect(screen.getByRole('region', { name: '导出字体替代' })).toBeTruthy());
 
   fireEvent.click(screen.getByRole('button', { name: '知道了' }));

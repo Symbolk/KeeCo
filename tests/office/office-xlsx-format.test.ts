@@ -228,10 +228,12 @@ describe('XLSX read computation', () => {
             { cell: 'D1', value: '31', calculation: 'calculated' },
             { cell: 'E1', value: '53', calculation: 'calculated' },
             { cell: 'A2', value: '4' },
-            { cell: 'B2', calculation: 'deferred' },
+            // Text in scalar arithmetic and division by zero are computed
+            // failures now: typed Excel error values, not deferrals.
+            { cell: 'B2', value: '#VALUE!', kind: 'error', calculation: 'calculated' },
             { cell: 'C2', calculation: 'deferred' },
             { cell: 'D2', calculation: 'deferred' },
-            { cell: 'E2', calculation: 'deferred' }
+            { cell: 'E2', value: '#DIV/0!', kind: 'error', calculation: 'calculated' }
           ]
         }
       ]
@@ -264,11 +266,11 @@ describe('XLSX read computation', () => {
       ['F1', 'SUM($A$1:$A$3)', '10'],
       ['F2', 'sum(A1:C3, SUM(1,2), A1*2)', '17'],
       ['F3', 'SUM(B1,C1,A4)', '0'],
-      ['F4', 'SUM(D1)'],
+      ['F4', 'SUM(D1)', '#VALUE!'],
       ['F5', 'SUM(F5)'],
       ['F6', 'SUM(A1:A5001)'],
       ['F7', 'SUM(Data!A1)'],
-      ['F8', 'SUM(AVERAGE(A1:A3))'],
+      ['F8', 'SUM(AVERAGE(A1:A3))', '3.33333333333333'],
       ['F9', 'SUM(A1,)'],
       ['F10', 'SUM()'],
       ['F11', 'SUM(A1:A3)+SUM(2,3)', '15']

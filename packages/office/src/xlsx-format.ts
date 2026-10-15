@@ -939,43 +939,218 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
 
 // This intentionally covers only deterministic numeric expressions. An unsupported
 // formula must remain deferred instead of displaying an unverified OOXML cache.
+// A computed failure is different in kind: a formula the engine fully evaluates
+// and that genuinely fails (division by zero, domain errors, referenced error
+// cells) surfaces as a typed Excel error value instead of deferring.
+const ERROR_CODES = /^#(DIV\/0!|VALUE!|REF!|NAME\?|NUM!|NULL!|N\/A)$/;
+interface FormulaError {
+  error: string;
+}
+type FormulaValue = number | FormulaError;
+
+const isFormulaError = (value: FormulaValue | undefined): value is FormulaError =>
+  typeof value === 'object';
+
 function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): Map<string, string> {
   const cells = new Map(sheet.cells.map((cell) => [cell.cell, cell]));
   const calculated = new Map<string, string>();
   const active = new Set<string>();
   let remainingReferences = 100_000;
 
-  function evaluateCell(address: string): number | undefined {
+  const error = (code: string): FormulaError => ({ error: code });
+
+  function evaluateCell(address: string): FormulaValue | undefined {
     if (--remainingReferences < 0) return undefined;
     const cell = cells.get(address);
     if (!cell) return 0;
     if (!cell.formula) {
-      if (cell.type !== 'n') return undefined;
+      if (cell.type === 'e')
+        return ERROR_CODES.test(cell.rawValue) ? error(cell.rawValue) : error('#VALUE!');
+      if (cell.type === 'b') {
+        const boolean = Number(cell.rawValue);
+        return Number.isFinite(boolean) ? boolean : 0;
+      }
+      if (cell.type !== 'n') {
+        // Scalar arithmetic over a text cell is a typed #VALUE!; aggregator
+        // ranges skip text instead. Dates and other kinds stay deferred.
+        return ['s', 'str', 'inlineStr'].includes(cell.type) ? error('#VALUE!') : undefined;
+      }
       if (cell.rawValue === '') return 0;
       const number = Number(cell.rawValue);
       return Number.isFinite(number) ? number : undefined;
     }
-    if (cell.type !== 'n') return undefined;
+    // A stored error type on a formula cell is this engine's own typed cache
+    // (refreshFormulaCaches writes t="e"); re-evaluate the formula itself.
+    // Other non-numeric results (text-producing formulas) stay deferred.
+    if (cell.type !== 'n' && cell.type !== 'e') return undefined;
     if (active.has(address) || active.size >= 16) return undefined;
     const cached = calculated.get(address);
-    if (cached !== undefined) return Number(cached);
+    if (cached !== undefined) return ERROR_CODES.test(cached) ? error(cached) : Number(cached);
     if (cell.formula.length > 256) return undefined;
     active.add(address);
     const result = evaluateExpression(cell.formula);
     active.delete(address);
-    if (result === undefined || !Number.isFinite(result)) return undefined;
-    const normalized = String(Number(result.toPrecision(15)));
+    if (result === undefined) return undefined;
+    const normalized = isFormulaError(result)
+      ? result.error
+      : String(Number(result.toPrecision(15)));
     calculated.set(address, normalized);
-    return Number(normalized);
+    return isFormulaError(result) ? result : Number(normalized);
   }
 
-  function evaluateExpression(formula: string): number | undefined {
+  /** Excel power semantics: unary sign binds to its operand before '^', the
+   *  chain is left-associative, and domain failures are typed errors. */
+  function powerValue(base: number, exponent: number): FormulaValue {
+    if (base === 0 && exponent === 0) return error('#NUM!');
+    if (base === 0 && exponent < 0) return error('#DIV/0!');
+    const result = Math.pow(base, exponent);
+    return Number.isFinite(result) ? result : error('#NUM!');
+  }
+
+  interface RangeScan {
+    numeric: number[];
+    present: number;
+    failure?: FormulaError;
+  }
+
+  /** Aggregator ranges walk stored cells: text and booleans are skipped (Excel
+   *  range semantics), stored and computed errors are reported, and an
+   *  unsupported formula dependency defers the whole expression. */
+  function scanRange(raw: string): RangeScan | undefined {
+    const range = rangeBounds(raw);
+    if (!range) return undefined;
+    const scan: RangeScan = { numeric: [], present: 0 };
+    for (let row = range.top; row <= range.bottom; row++) {
+      for (let column = range.left; column <= range.right; column++) {
+        const address = cellName(row, column);
+        const cell = cells.get(address);
+        if (cell && !cell.formula) {
+          if (cell.type === 'e') {
+            // Error cells are present for COUNTA even when their failure
+            // propagates to SUM-family aggregators.
+            scan.present += 1;
+            scan.failure = ERROR_CODES.test(cell.rawValue)
+              ? error(cell.rawValue)
+              : error('#VALUE!');
+            return scan;
+          }
+          if (['s', 'str', 'inlineStr', 'b'].includes(cell.type)) {
+            if (--remainingReferences < 0) return undefined;
+            scan.present += 1;
+            continue;
+          }
+        }
+        const value = evaluateCell(address);
+        if (value === undefined) return undefined;
+        if (isFormulaError(value)) {
+          scan.present += 1;
+          scan.failure = value;
+          return scan;
+        }
+        scan.numeric.push(value);
+        scan.present += 1;
+      }
+    }
+    return scan;
+  }
+
+  type Argument =
+    | { kind: 'reference'; text: string; single: string | null }
+    | { kind: 'value'; value: FormulaValue };
+
+  function aggregate(
+    args: Argument[],
+    reduce: (scan: { numeric: number[]; present: number }) => FormulaValue,
+    propagateRangeErrors: boolean
+  ): FormulaValue | undefined {
+    const numeric: number[] = [];
+    let present = 0;
+    let failure: FormulaError | undefined;
+    for (const argument of args) {
+      if (argument.kind === 'reference') {
+        const scan = scanRange(argument.text);
+        if (!scan) return undefined;
+        numeric.push(...scan.numeric);
+        present += scan.present;
+        if (scan.failure && !failure) failure = scan.failure;
+      } else {
+        if (isFormulaError(argument.value)) return argument.value;
+        present += 1;
+        numeric.push(argument.value);
+      }
+    }
+    if (propagateRangeErrors && failure) return failure;
+    return reduce({ numeric, present });
+  }
+
+  /** Scalar functions take single-cell or computed arguments only; a range
+   *  where a scalar is required is a typed #VALUE!, never a silent fold. */
+  function scalarFunction(
+    args: Argument[],
+    arity: number,
+    apply: (values: number[]) => FormulaValue
+  ): FormulaValue | undefined {
+    if (args.length !== arity) return undefined;
+    const values: number[] = [];
+    for (const argument of args) {
+      if (argument.kind === 'reference') {
+        if (!argument.single) return error('#VALUE!');
+        const value = evaluateCell(argument.single);
+        if (value === undefined) return undefined;
+        if (isFormulaError(value)) return value;
+        values.push(value);
+      } else {
+        if (isFormulaError(argument.value)) return argument.value;
+        values.push(argument.value);
+      }
+    }
+    return apply(values);
+  }
+
+  const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0);
+
+  const FUNCTIONS: Record<string, (args: Argument[]) => FormulaValue | undefined> = {
+    SUM: (args) => aggregate(args, ({ numeric }) => sum(numeric), true),
+    AVERAGE: (args) =>
+      aggregate(
+        args,
+        ({ numeric }) => (numeric.length === 0 ? error('#DIV/0!') : sum(numeric) / numeric.length),
+        true
+      ),
+    MIN: (args) =>
+      aggregate(args, ({ numeric }) => (numeric.length === 0 ? 0 : Math.min(...numeric)), true),
+    MAX: (args) =>
+      aggregate(args, ({ numeric }) => (numeric.length === 0 ? 0 : Math.max(...numeric)), true),
+    COUNT: (args) => aggregate(args, ({ numeric }) => numeric.length, false),
+    COUNTA: (args) => aggregate(args, ({ present }) => present, false),
+    ROUND: (args) =>
+      scalarFunction(args, 2, ([value, digits]) => {
+        const places = Math.trunc(digits!);
+        const factor = 10 ** places;
+        if (!Number.isFinite(factor)) return error('#NUM!');
+        const rounded = (Math.sign(value!) * Math.round(Math.abs(value!) * factor)) / factor;
+        return Number.isFinite(rounded) ? rounded : error('#NUM!');
+      }),
+    ABS: (args) => scalarFunction(args, 1, ([value]) => Math.abs(value!)),
+    INT: (args) => scalarFunction(args, 1, ([value]) => Math.floor(value!)),
+    SQRT: (args) =>
+      scalarFunction(args, 1, ([value]) => (value! < 0 ? error('#NUM!') : Math.sqrt(value!))),
+    POWER: (args) => scalarFunction(args, 2, ([base, exponent]) => powerValue(base!, exponent!)),
+    MOD: (args) =>
+      scalarFunction(args, 2, ([value, divisor]) => {
+        if (divisor! === 0) return error('#DIV/0!');
+        const result = value! - divisor! * Math.floor(value! / divisor!);
+        return Number.isFinite(result) ? result : error('#NUM!');
+      })
+  };
+
+  function evaluateExpression(formula: string): FormulaValue | undefined {
     let position = 0;
     let references = 0;
     const skipSpace = () => {
       while (/\s/.test(formula[position] ?? '') && position < formula.length) position++;
     };
-    function primary(depth: number): number | undefined {
+    function primary(depth: number): FormulaValue | undefined {
       if (depth > 16) return undefined;
       skipSpace();
       if (formula[position] === '(') {
@@ -986,48 +1161,40 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
         return result;
       }
       const rest = formula.slice(position);
-      const sum = /^SUM\s*\(/i.exec(rest);
-      if (sum) {
-        position += sum[0].length;
-        let total = 0;
+      const call = /^([A-Za-z][A-Za-z0-9.]*)\s*\(/.exec(rest);
+      if (call) {
+        const fn = FUNCTIONS[call[1]!.toUpperCase()];
+        // Unknown functions stay deferred — the engine never guesses a value.
+        if (!fn) return undefined;
+        position += call[0].length;
+        const args: Argument[] = [];
         let argumentsRead = 0;
         while (argumentsRead++ < 255) {
           skipSpace();
-          // References passed to SUM ignore text/booleans; expressions retain
-          // their normal arithmetic semantics. Unsupported formulas/errors do
-          // not become zero, and the original formula remains deferred.
+          // A plain reference argument keeps Excel's range semantics in
+          // aggregators (text and booleans are skipped); everything else is a
+          // full expression with arithmetic semantics.
           const reference =
             /^(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?:\s*:\s*(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}))?\s*(?=[,)])/.exec(
               formula.slice(position)
             );
-          let value: number | undefined;
           if (reference) {
-            const range = rangeBounds(
-              `${reference[1]}${reference[2] ? `:${reference[2]}` : ''}`.replaceAll('$', '')
-            );
-            if (!range) return undefined;
             position += reference[0].length;
-            value = 0;
-            for (let row = range.top; row <= range.bottom; row++) {
-              for (let column = range.left; column <= range.right; column++) {
-                const address = cellName(row, column);
-                const cell = cells.get(address);
-                if (cell && !cell.formula && ['s', 'str', 'inlineStr', 'b'].includes(cell.type)) {
-                  if (--remainingReferences < 0) return undefined;
-                  continue;
-                }
-                const number = evaluateCell(address);
-                if (number === undefined) return undefined;
-                value += number;
-              }
-            }
-          } else value = expression(depth + 1);
-          if (value === undefined || !Number.isFinite(value)) return undefined;
-          total += value;
-          if (!Number.isFinite(total)) return undefined;
+            args.push({
+              kind: 'reference',
+              text: `${reference[1]}${reference[2] ? `:${reference[2]}` : ''}`.replaceAll('$', ''),
+              single: reference[2]
+                ? null
+                : `${reference[1]!.toUpperCase().replaceAll('$', '')}${reference[2] ?? ''}`
+            });
+          } else {
+            const value = expression(depth + 1);
+            if (value === undefined) return undefined;
+            args.push({ kind: 'value', value });
+          }
           skipSpace();
           const separator = formula[position++];
-          if (separator === ')') return total;
+          if (separator === ')') return fn(args);
           if (separator !== ',') return undefined;
         }
         return undefined;
@@ -1045,31 +1212,50 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
       if (!cellPosition(address)) return undefined;
       return evaluateCell(address);
     }
-    function unary(depth: number): number | undefined {
+    function power(depth: number): FormulaValue | undefined {
+      let value = signed(depth);
+      while (value !== undefined) {
+        skipSpace();
+        if (formula[position] !== '^') break;
+        position++;
+        const right = signed(depth);
+        if (right === undefined) return undefined;
+        if (isFormulaError(value)) return value;
+        if (isFormulaError(right)) return right;
+        value = powerValue(value, right);
+      }
+      return value;
+    }
+    function signed(depth: number): FormulaValue | undefined {
       skipSpace();
       const operator = formula[position];
       if (operator === '+' || operator === '-') {
         position++;
-        const value = unary(depth + 1);
-        return value === undefined || depth > 16 ? undefined : operator === '-' ? -value : value;
+        const value = signed(depth + 1);
+        if (value === undefined || depth > 16) return undefined;
+        if (isFormulaError(value)) return value;
+        return operator === '-' ? -value : value;
       }
       return primary(depth);
     }
-    function term(depth: number): number | undefined {
-      let value = unary(depth);
+    function term(depth: number): FormulaValue | undefined {
+      let value = power(depth);
       while (value !== undefined) {
         skipSpace();
         const operator = formula[position];
         if (operator !== '*' && operator !== '/') break;
         position++;
-        const right = unary(depth);
-        if (right === undefined || (operator === '/' && right === 0)) return undefined;
+        const right = power(depth);
+        if (right === undefined) return undefined;
+        if (isFormulaError(value)) return value;
+        if (isFormulaError(right)) return right;
+        if (operator === '/' && right === 0) return error('#DIV/0!');
         value = operator === '*' ? value * right : value / right;
-        if (!Number.isFinite(value)) return undefined;
+        if (!Number.isFinite(value)) return error('#NUM!');
       }
       return value;
     }
-    function expression(depth: number): number | undefined {
+    function expression(depth: number): FormulaValue | undefined {
       let value = term(depth);
       while (value !== undefined) {
         skipSpace();
@@ -1078,8 +1264,10 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
         position++;
         const right = term(depth);
         if (right === undefined) return undefined;
+        if (isFormulaError(value)) return value;
+        if (isFormulaError(right)) return right;
         value = operator === '+' ? value + right : value - right;
-        if (!Number.isFinite(value)) return undefined;
+        if (!Number.isFinite(value)) return error('#NUM!');
       }
       return value;
     }
@@ -3967,6 +4155,42 @@ function refreshFormulaCaches(source: Uint8Array, calculated: Map<string, string
       );
     const cache = child(element, 'v');
     const value = calculated.get((attr(element, 'r') ?? '').toUpperCase());
+    const failure = value !== undefined && ERROR_CODES.test(value);
+    const storedType = attr(element, 't');
+    // A computed failure is stored as an OOXML error cell: t="e" plus the
+    // code, so reopening in Excel or our reader shows the same honest value.
+    // A healed cell drops a stale t="e" so the numeric cache is not misread
+    // as an error by other readers.
+    if (failure || storedType === 'e') {
+      const attributes = new Map(element.attrs.map((item) => [item.rawName, item.value]));
+      if (failure) attributes.set('t', 'e');
+      else attributes.delete('t');
+      const rendered = [...attributes]
+        .map(([name, item]) => ` ${name}="${xmlAttribute(item)}"`)
+        .join('');
+      patches.push({
+        start: element.start,
+        end: element.openEnd,
+        bytes: new TextEncoder().encode(`<${element.rawName}${rendered}>`)
+      });
+    }
+    if (failure) {
+      if (cache)
+        patches.push({
+          start: cache.start,
+          end: cache.end,
+          bytes: new TextEncoder().encode(`<${cache.rawName}>${value}</${cache.rawName}>`)
+        });
+      else {
+        const prefix = element.rawName.includes(':') ? `${element.rawName.split(':')[0]}:` : '';
+        patches.push({
+          start: element.closeStart,
+          end: element.closeStart,
+          bytes: new TextEncoder().encode(`<${prefix}v>${value}</${prefix}v>`)
+        });
+      }
+      return;
+    }
     if (cache)
       patches.push({
         start: cache.start,
@@ -4074,30 +4298,37 @@ export class XlsxFormatEngine {
               )
             : parsed.cells;
           const calculated = calculatedSheetValues(parsed, visibleCells);
-          view['cells'] = visibleCells.map((cell) => ({
-            cell: cell.cell,
-            value: calculated.get(cell.cell) ?? cell.value,
-            rawValue: cell.rawValue,
-            // The stored kind backs selection statistics: numbers feed numeric
-            // counts and sums; errors count as present but never as numbers.
-            kind:
-              cell.type === 'n'
-                ? 'number'
-                : cell.type === 'b'
-                  ? 'boolean'
-                  : cell.type === 'e'
+          view['cells'] = visibleCells.map((cell) => {
+            const calculatedValue = calculated.get(cell.cell);
+            const computedError =
+              calculatedValue !== undefined && ERROR_CODES.test(calculatedValue);
+            return {
+              cell: cell.cell,
+              value: calculatedValue ?? cell.value,
+              rawValue: cell.rawValue,
+              // The stored kind backs selection statistics: numbers feed numeric
+              // counts and sums; errors count as present but never as numbers.
+              kind:
+                cell.type === 'n'
+                  ? computedError
                     ? 'error'
-                    : cell.type === 'd'
-                      ? 'date'
-                      : 'text',
-            formula: cell.formula,
-            calculation: cell.formula
-              ? calculated.has(cell.cell)
-                ? 'calculated'
-                : 'deferred'
-              : '',
-            format: styles[cell.style] ?? {}
-          }));
+                    : 'number'
+                  : cell.type === 'b'
+                    ? 'boolean'
+                    : cell.type === 'e'
+                      ? 'error'
+                      : cell.type === 'd'
+                        ? 'date'
+                        : 'text',
+              formula: cell.formula,
+              calculation: cell.formula
+                ? calculated.has(cell.cell)
+                  ? 'calculated'
+                  : 'deferred'
+                : '',
+              format: styles[cell.style] ?? {}
+            };
+          });
           view['window'] = target
             ? window
             : {

@@ -25,14 +25,10 @@
       "plannedChange": "所有入口解析同一权威文档；只有显式导入才创建副本；无企业/无模型也可打开",
       "validation": "AT-01/02/03；同一文件从三入口打开只有一份编辑会话；未授权入口均拒绝",
       "notes": "",
-      "evidence": [
-        "docs/reviews/2026-10-14-document-office-development.md"
-      ],
+      "evidence": ["docs/reviews/2026-10-14-document-office-development.md"],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-02",
@@ -61,9 +57,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-03",
@@ -84,10 +78,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09", "OFFICE-FIX-14"]
     },
     {
       "id": "F-04",
@@ -108,9 +99,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-05",
@@ -131,9 +120,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-06",
@@ -154,9 +141,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-07",
@@ -177,9 +162,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-08",
@@ -200,9 +183,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-09",
@@ -223,9 +204,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-10",
@@ -246,9 +225,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "F-11",
@@ -269,10 +246,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-13",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-13", "OFFICE-FIX-14"]
     },
     {
       "id": "F-12",
@@ -293,11 +267,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-02",
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-02", "OFFICE-FIX-07", "OFFICE-FIX-14"]
     },
     {
       "id": "T-01",
@@ -317,9 +287,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-02",
@@ -342,9 +310,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-03",
@@ -364,9 +330,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-04",
@@ -386,9 +350,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-05",
@@ -408,9 +370,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-06",
@@ -432,9 +392,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-07",
@@ -454,9 +412,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-08",
@@ -478,9 +434,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-09",
@@ -504,9 +458,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "T-10",
@@ -528,9 +480,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "V-01",
@@ -557,9 +507,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "V-02",
@@ -580,9 +528,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11"]
     },
     {
       "id": "V-03",
@@ -609,9 +555,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-01"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-01"]
     },
     {
       "id": "V-04",
@@ -636,10 +580,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-02",
-        "OFFICE-FIX-07"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-02", "OFFICE-FIX-07"]
     },
     {
       "id": "V-05",
@@ -665,9 +606,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-01"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-01"]
     },
     {
       "id": "V-06",
@@ -696,10 +635,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-11"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-08", "OFFICE-FIX-11"]
     },
     {
       "id": "V-07",
@@ -725,10 +661,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-08", "OFFICE-FIX-14"]
     },
     {
       "id": "V-08",
@@ -753,10 +686,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-08", "OFFICE-FIX-14"]
     },
     {
       "id": "V-09",
@@ -777,9 +707,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "V-10",
@@ -797,14 +725,10 @@
       "plannedChange": "截断范围不能冒充全文；任何修改校验范围和摘要；未知包内容保留或拒绝写入",
       "validation": "AT-01/08/10；AI-AT-31—42；只读未支持对象不会在保存其他区域时丢失；越界修改失败且文件完整",
       "notes": "",
-      "evidence": [
-        "docs/reviews/2026-10-14-document-office-development.md"
-      ],
+      "evidence": ["docs/reviews/2026-10-14-document-office-development.md"],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "V-11",
@@ -830,10 +754,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-01",
-        "OFFICE-FIX-07"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-01", "OFFICE-FIX-07"]
     },
     {
       "id": "V-12",
@@ -854,9 +775,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "W-01",
@@ -881,9 +800,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "W-02",
@@ -906,9 +823,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "段落增删与文本输入分片交付（批13 Backspace段首合并+空段删除：组件38+17绿；批29 粘贴组件级证据：富剪贴板仅纯文本落盘/脚本不执行/单命令撤销/CRLF归一回读一致，组件78绿）——IME/多段删除live未验，整项未验收"
     },
     {
@@ -931,9 +846,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "代码与三层证据交付（组件+会话+后端既有）；批31 真实 WPS 打开核对（18pt 粗斜/楷体/banner 图片真实渲染对上），live 轮未做，整项未验收"
     },
     {
@@ -957,9 +870,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "段落列表与多级列表代码与证据齐（批15 单级 + 批22 多级 ilvl 0–8：后端 62/office 目录 220+组件 67+回归 93 绿；批31 真实 WPS 打开核对嵌套 decimal 列表渲染对上）；live 轮未做，整项未验收"
     },
     {
@@ -984,9 +895,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "代码与三层证据交付（后端+组件+回归，全 office 目录 203 绿），合并拆分命令已交付；批31 真实 WPS 打开核对（表头角格替换/右列加宽/底右跨两列合并渲染对上）；live 轮未做，整项未验收"
     },
     {
@@ -1011,9 +920,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "超链接与图片分片+导出资源周期代码与证据交付（批19/20/23）；批31 真实 WPS 打开核对发现并修复真实渲染缺陷：insertHyperlink 无 rStyle、styles.xml 无 Hyperlink 字符样式→真实 Office 应用渲染普通黑字（依赖默认样式的查看器看不出）；修复 builtInStyle Hyperlink（color 0563C1+u single）+linkedRunProps rStyle 置 rPr 首子元素（空/自闭合/已有三态）+跨 run 中段带样式+removeHyperlink 剥离+apply 注入 ensureDocxStyles；WPS 修复前后截图对照（黑字→蓝下划线），引擎断言升级 76 绿、office 目录 248/集成 34/回归 93 绿——FLOW-AT-09/10 半边、removeHyperlink 真实手工核对、live 轮未做，整项未验收"
     },
     {
@@ -1038,9 +945,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "查找替换分片代码与证据交付（批21 客户端：组件64+回归93绿；批23 成组撤销专项：office-service 40绿；批29 表格/emoji引擎证据：表格内替换保网格、emoji整词替换/半词拒绝，引擎76绿；批31 真实 WPS 打开核对 🇨🇳→CN 干净无 mojibake 无残 flag）——FLOW-AT-09/10整链路与live轮未做，整项未验收"
     },
     {
@@ -1075,9 +980,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-12"],
       "priorStatusDescription": "页面与分页分片代码与证据交付（批24 分页符/批25 页眉页脚页码/批26 Word导出PDF/批27 首页不同/批28 奇偶不同/批29-30 FLOW-AT-09 粘贴与 FLOW-AT-10 副本重开证据片；批31 真实 WPS 打开核对四页页眉页脚矩阵逐页对上、首页空页脚与 ECMA-376 §2.10.6 一致并撤回早期误读；批32 字体替代选择——导出回执新增 availableFonts 主机实证候选、客户端替代面板 Select 选择、fontSubstitutionCommands 标量 setRunStyle 写回（Intl.Segmenter grapheme 与引擎同语义）暂存→保存→自动重导出，引擎/服务/客户端三层测试齐；批33 表格跨页整行拆行——默认行逐行拆分（每页段内各单元格独立续行、段顶对齐、逐页纵框线 span、拆点无横线）、cantSplit 行整行原子（超整页仍拆）、inspect rowCantSplit 条件携带、客户端类型同步，并修复重大既有缺陷：inspect 先发 cell 后发 table 而 PDF 分组自 table 向后扫 cell 从未匹配——表格自批26 起从未渲染进导出 PDF，改为 owner-id 分组在首 cell 位置渲染，新用例 2 逐页断言拆分/原子；批34 PDF 副本逐页文本分布断言——重开副本服务 inspect target:{page} 逐页读取，分页符边界/表格拆分跨界/页眉/活页码 1-2-3 各归各页双向不含，纯证据批零产品改动）——纯代码面缺口已清零，剩余全为人工/live 侧（替代面板 live 轮自 batch13 阻塞、真实 WPS 人工核对），整项未验收"
     },
     {
@@ -1098,9 +1001,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "W-10",
@@ -1140,9 +1041,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-02",
@@ -1162,9 +1061,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-03",
@@ -1184,9 +1081,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-04",
@@ -1210,9 +1105,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-09"],
       "priorStatusDescription": "单元格样式两片代码与证据交付（批35 引擎/服务挂载 setCellStyle/setRangeStyle——XlsxStylePatch 十三字段与读侧 styleViews 一一对应、styles.xml 组件级 find-or-append 去重、自定义数字格式 numFmts 第一子元素懒物化、不可建模组件 keepId 保留、patchRangeStyle 空隙补格与 s 字节手术、校验与批量上限、底值与格式并存回读；批36 客户端整项组件验收——面板按 capabilities 点亮、单格/区域暂存命令为引擎契约 style 包裹（修复既有平铺顶层真实缺陷）、显示层 formatSheetValue 存储值与显示分离、工具栏数字格式回显）——AT-05/FLOW-AT-11/12 人工轮与真实 WPS 导出再导入人工核对未做，整项未验收"
     },
     {
@@ -1233,9 +1126,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-06",
@@ -1248,11 +1139,16 @@
         "src/client/shared/agent/OfficeSheetTools.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "当前仅有限算术/SUM；最低函数集/跨表/错误/循环缺口",
+      "gap": "第四十八批引擎片已交付：12 函数最低集+幂语义+类型化错误模型+t=\"e\" 缓存写/愈合；缺 IF、比较运算符、跨表引用、循环策略、客户端 fx 体验、真实宿主核对",
       "plannedChange": "最低支持算术、比较、括号、同工作簿引用、SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/IF/ROUND；依赖更新与循环检测",
       "validation": "AT-05；FLOW-AT-11/12；改输入后依赖链同步重算；缓存更新；错误传播一致；参见公式契约",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12；全部未验收",
-      "evidence": []
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-12。2026-10-15 批48：引擎片代码+隔离测试全绿（新套件5/5、tests/office/311/311、周边六套80/80、tsc/eslint/prettier 净、dist 重建）；旧 P14-5b PG 套件 10/12 红为分支既有（批30 起记录）；整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch48/evidence.json"
+      ],
+      "implementationStatus": "部分交付（引擎片）；IF/比较/跨表/循环策略/fx 体验待后续批次",
+      "reviewPriority": "P2",
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-07",
@@ -1272,9 +1168,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-08",
@@ -1294,9 +1188,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-09",
@@ -1316,9 +1208,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-10",
@@ -1344,9 +1234,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-09"],
       "priorStatusDescription": "未验收（引擎两片+客户端片+WPS 筛选核对已过）"
     },
     {
@@ -1374,9 +1262,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-09"],
       "priorStatusDescription": "未验收（引擎+客户端片+WPS 图表核对已过）"
     },
     {
@@ -1397,9 +1283,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-13",
@@ -1419,9 +1303,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-09"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-09"]
     },
     {
       "id": "X-14",
@@ -1461,9 +1343,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-02",
@@ -1483,9 +1363,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-03",
@@ -1505,9 +1383,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-04",
@@ -1527,9 +1403,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-05",
@@ -1549,9 +1423,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-06",
@@ -1571,9 +1443,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-07",
@@ -1593,9 +1463,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-08",
@@ -1615,9 +1483,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-09",
@@ -1637,10 +1503,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-03",
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-03", "OFFICE-FIX-12"]
     },
     {
       "id": "P-10",
@@ -1660,9 +1523,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-12"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-12"]
     },
     {
       "id": "P-11",
@@ -1702,9 +1563,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-10"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-10"]
     },
     {
       "id": "D-02",
@@ -1724,9 +1583,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-10"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-10"]
     },
     {
       "id": "D-03",
@@ -1746,9 +1603,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-10"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-10"]
     },
     {
       "id": "D-04",
@@ -1768,10 +1623,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-04",
-        "OFFICE-FIX-10"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-04", "OFFICE-FIX-10"]
     },
     {
       "id": "D-05",
@@ -1802,10 +1654,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-03",
-        "OFFICE-FIX-10"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-03", "OFFICE-FIX-10"],
       "priorStatusDescription": "未验收（三格式引擎导出与导出选项引擎+服务+客户端半边均已过：Word 批26 在 W-08、Excel/PPT 批43、选范围和页面设置 批46+47；剩 AT-07/FLOW-AT-15/16 人工轮与真实宿主核对）"
     },
     {
@@ -1826,9 +1675,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-10"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-10"]
     },
     {
       "id": "D-07",
@@ -1868,9 +1715,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "D-09",
@@ -1890,9 +1735,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "A-01",
@@ -1924,10 +1767,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11", "OFFICE-FIX-13"]
     },
     {
       "id": "A-02",
@@ -1948,11 +1788,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-04",
-        "OFFICE-FIX-11",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-04", "OFFICE-FIX-11", "OFFICE-FIX-13"]
     },
     {
       "id": "A-03",
@@ -1980,9 +1816,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-13"]
     },
     {
       "id": "A-04",
@@ -2003,10 +1837,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-07", "OFFICE-FIX-13"]
     },
     {
       "id": "A-05",
@@ -2038,11 +1869,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-01",
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-01", "OFFICE-FIX-07", "OFFICE-FIX-13"]
     },
     {
       "id": "A-06",
@@ -2073,10 +1900,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-07", "OFFICE-FIX-13"]
     },
     {
       "id": "A-07",
@@ -2106,10 +1930,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-08", "OFFICE-FIX-13"]
     },
     {
       "id": "A-08",
@@ -2130,10 +1951,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-08", "OFFICE-FIX-13"]
     },
     {
       "id": "A-09",
@@ -2154,12 +1972,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-01",
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-01", "OFFICE-FIX-07", "OFFICE-FIX-08", "OFFICE-FIX-13"]
     },
     {
       "id": "A-10",
@@ -2180,12 +1993,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-02",
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-02", "OFFICE-FIX-07", "OFFICE-FIX-08", "OFFICE-FIX-13"]
     },
     {
       "id": "A-11",
@@ -2206,9 +2014,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-13"]
     },
     {
       "id": "A-12",
@@ -2229,12 +2035,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-02",
-        "OFFICE-FIX-07",
-        "OFFICE-FIX-11",
-        "OFFICE-FIX-13"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-02", "OFFICE-FIX-07", "OFFICE-FIX-11", "OFFICE-FIX-13"]
     },
     {
       "id": "C-01",
@@ -2253,9 +2054,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "C-02",
@@ -2274,9 +2073,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "C-03",
@@ -2295,10 +2092,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-08",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-08", "OFFICE-FIX-14"]
     },
     {
       "id": "C-04",
@@ -2317,9 +2111,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "C-05",
@@ -2338,10 +2130,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-01",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-01", "OFFICE-FIX-14"]
     },
     {
       "id": "C-06",
@@ -2385,9 +2174,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-14"]
     },
     {
       "id": "E-02",
@@ -2407,10 +2194,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-10",
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-10", "OFFICE-FIX-15"]
     },
     {
       "id": "E-03",
@@ -2430,11 +2214,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-03",
-        "OFFICE-FIX-10",
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-03", "OFFICE-FIX-10", "OFFICE-FIX-15"]
     },
     {
       "id": "E-04",
@@ -2454,10 +2234,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-06",
-        "OFFICE-FIX-14"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-06", "OFFICE-FIX-14"]
     },
     {
       "id": "E-05",
@@ -2486,9 +2263,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-02"
-      ],
+      "reviewFollowups": ["OFFICE-FIX-02"],
       "priorStatusDescription": "未验收（批44 全链诊断/消毒/取消诚实门/客户端重试已过；无独立异步任务队列，AT-01/02/10 人工轮未做）"
     },
     {
@@ -2516,9 +2291,7 @@
       ],
       "implementationStatus": "部分实现",
       "reviewPriority": "P0",
-      "reviewFollowups": [
-        "OFFICE-FIX-02"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-02"]
     },
     {
       "id": "Q-01",
@@ -2539,10 +2312,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-06",
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-06", "OFFICE-FIX-15"]
     },
     {
       "id": "Q-02",
@@ -2563,10 +2333,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-11",
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-11", "OFFICE-FIX-15"]
     },
     {
       "id": "Q-03",
@@ -2587,9 +2354,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-15"]
     },
     {
       "id": "Q-04",
@@ -2610,9 +2375,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-15"]
     },
     {
       "id": "Q-05",
@@ -2633,9 +2396,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-15"]
     },
     {
       "id": "Q-06",
@@ -2661,12 +2422,7 @@
       ],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-04",
-        "OFFICE-FIX-05",
-        "OFFICE-FIX-06",
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-04", "OFFICE-FIX-05", "OFFICE-FIX-06", "OFFICE-FIX-15"]
     },
     {
       "id": "Q-07",
@@ -2687,9 +2443,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-15"]
     },
     {
       "id": "Q-08",
@@ -2710,9 +2464,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P2",
-      "reviewFollowups": [
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-15"]
     },
     {
       "id": "Q-09",
@@ -2733,10 +2485,7 @@
       "evidence": [],
       "implementationStatus": "待逐项复核",
       "reviewPriority": "P1",
-      "reviewFollowups": [
-        "OFFICE-FIX-05",
-        "OFFICE-FIX-15"
-      ]
+      "reviewFollowups": ["OFFICE-FIX-05", "OFFICE-FIX-15"]
     }
   ],
   "progressReport": "docs/reviews/2026-10-14-document-office-development.md",
@@ -2758,14 +2507,7 @@
         "id": "OFFICE-FIX-01",
         "priority": "P0",
         "title": "封闭缺失版本基线的写入口",
-        "featureIds": [
-          "V-03",
-          "V-05",
-          "V-11",
-          "A-05",
-          "A-09",
-          "C-05"
-        ],
+        "featureIds": ["V-03", "V-05", "V-11", "A-05", "A-09", "C-05"],
         "status": "未验收",
         "findingState": "已复现缺陷；当前源码仍存在",
         "repair": "枚举人工、AI直接修改、采纳、恢复及撤销的实际原文写入口，强制校验完整的baseVersion/baseDigest，在Document锁内重验版本、权限及取消。不能用读取最新版本自动补齐客户端遗漏的基线。创建、只读导出等按真实语义单列，不把所有isMutation机械视作原文修改。必要的历史兼容入口须受信、显式且可审计，不能成为公共绕过路径。",
@@ -2776,14 +2518,7 @@
         "id": "OFFICE-FIX-02",
         "priority": "P0",
         "title": "取消后准确保留并恢复部分成果",
-        "featureIds": [
-          "A-10",
-          "A-12",
-          "F-12",
-          "E-05",
-          "E-06",
-          "V-04"
-        ],
+        "featureIds": ["A-10", "A-12", "F-12", "E-05", "E-06", "V-04"],
         "status": "未验收",
         "findingState": "已复现缺陷；当前源码仍存在",
         "repair": "分开批任务、每个文件和ZIP归档的状态，记录已发布、失败、未执行、取消及结果未知；取消只停止剩余工作，不倒退既成提交。返回并持久化逐项回执和授权下载入口，错误文案不得把归档未发布说成全部未发布。失败项重试复用成功产物和原请求版本/选项；未知结果先查回执。",
@@ -2794,11 +2529,7 @@
         "id": "OFFICE-FIX-03",
         "priority": "P0",
         "title": "正确解析与输出PPT隐藏页",
-        "featureIds": [
-          "P-09",
-          "D-05",
-          "E-03"
-        ],
+        "featureIds": ["P-09", "D-05", "E-03"],
         "status": "未验收",
         "findingState": "已复现缺陷；当前源码仍存在",
         "repair": "按OOXML真实show属性解析隐藏状态，删除hidden固定false。统一放映、导出范围、可见页计数及回执的语义；默认PDF不包含隐藏页，可见序号映射到真实页。若提供包含隐藏页选项必须显式选择，不得默认泄露；不改写原PPT。",
@@ -2809,11 +2540,7 @@
         "id": "OFFICE-FIX-04",
         "priority": "P1",
         "title": "修复PDF引用回归并核验相关调用点",
-        "featureIds": [
-          "D-04",
-          "A-02",
-          "Q-06"
-        ],
+        "featureIds": ["D-04", "A-02", "Q-06"],
         "status": "未验收",
         "findingState": "已复跑发现2条回归断言失败",
         "repair": "核验OfficePdfEditor的引用回调与所有消费方、快照及draftSequence契约，再修测试或实现；不得删除测试、放宽成无意义匹配或长期归因于旧WIP。顺带核查成果卡导出等调用点的幂等请求标记是否完整，避免入口存在但实际400。",
@@ -2824,10 +2551,7 @@
         "id": "OFFICE-FIX-05",
         "priority": "P1",
         "title": "以需求为单位同步台账和交付统计",
-        "featureIds": [
-          "Q-06",
-          "Q-09"
-        ],
+        "featureIds": ["Q-06", "Q-09"],
         "status": "未验收",
         "findingState": "已确认Markdown/JSON/CSV不同步",
         "repair": "同步总表、CSV、实施台账JSON/Markdown与实施计划；逐项核查111项原编号。分别记录实现状态与验收状态，列出缺口、下一步、测试结果、证据、检查版本；将第47批D-05写为已实现相关子集而整项未验收，清除仍声称不存在PDF服务等过期现状。不得把历史批记录改写成新的通过证据。",
@@ -2838,11 +2562,7 @@
         "id": "OFFICE-FIX-06",
         "priority": "P1",
         "title": "恢复隔离浏览器与真实文件验收",
-        "featureIds": [
-          "Q-01",
-          "Q-06",
-          "E-04"
-        ],
+        "featureIds": ["Q-01", "Q-06", "E-04"],
         "status": "未验收",
         "findingState": "历史多批浏览器验收未闭环；当前需重建验证",
         "repair": "依scripts/acceptance/README.md创建可用独立测试库临时schema、附件及cookie，验证有效账号生命周期和自动化入口。先无企业、无模型四格式人工闭环；真实浏览器与外部文件查看验证共同留证。不得改日常共享库配置、覆盖用户账号或通过旧账号反复试密；工具受阻记录实际原因并修复可控环境。",
@@ -2853,17 +2573,7 @@
         "id": "OFFICE-FIX-07",
         "priority": "P1",
         "title": "AI持久执行、取消与失败重试闭环",
-        "featureIds": [
-          "A-04",
-          "A-05",
-          "A-06",
-          "A-09",
-          "A-10",
-          "A-12",
-          "V-04",
-          "V-11",
-          "F-12"
-        ],
+        "featureIds": ["A-04", "A-05", "A-06", "A-09", "A-10", "A-12", "V-04", "V-11", "F-12"],
         "status": "未验收",
         "findingState": "有局部协议和回执；完整持久闭环未验收",
         "repair": "补任务/单文件/候选/提交/验证的独立持久状态、租约与竞争恢复，明确未提交、提交未知、已提交待验证和验证失败。冻结目标、意图、版本、草稿、依赖及输出清单；多文件成功不回滚，按失败节点和依赖重试。只读/预览不得隐式保存；关闭视图不删除任务，本地进程退出不得声称仍运行。",
@@ -2874,16 +2584,7 @@
         "id": "OFFICE-FIX-08",
         "priority": "P1",
         "title": "撤销、部分采纳与历史恢复安全",
-        "featureIds": [
-          "V-06",
-          "V-07",
-          "V-08",
-          "A-07",
-          "A-08",
-          "A-09",
-          "A-10",
-          "C-03"
-        ],
+        "featureIds": ["V-06", "V-07", "V-08", "A-07", "A-08", "A-09", "A-10", "C-03"],
         "status": "未验收",
         "findingState": "有局部逆操作；结构链和跨文件补偿未验收",
         "repair": "按逻辑操作组持久化逆操作/前后版本/结构锚点，保护后续人工改动。接受或拒绝过期提案不扩大范围；可独立分组部分采纳，共享依赖不能拆坏。跨文件撤销显示逐项补偿，不能宣称天然跨文件原子回滚；恢复历史产生新版本，历史只读。",
@@ -2920,16 +2621,7 @@
         "id": "OFFICE-FIX-10",
         "priority": "P2",
         "title": "补齐PDF阅读、OCR与可编辑转换",
-        "featureIds": [
-          "D-01",
-          "D-02",
-          "D-03",
-          "D-04",
-          "D-05",
-          "D-06",
-          "E-02",
-          "E-03"
-        ],
+        "featureIds": ["D-01", "D-02", "D-03", "D-04", "D-05", "D-06", "E-02", "E-03"],
         "status": "未验收",
         "findingState": "Office转PDF及选项已有；OCR/可编辑转换仍缺",
         "repair": "保留第43/46/47批转换与选项成果，补搜索/复制顺序、缩放/旋转/裁剪坐标、页级文本与扫描识别、OCR置信与失败来源、可编辑DOCX/XLSX衍生稿、逐页重试。D-06是R1必交，不能移到R2；不把图片嵌入Word称作可编辑转换。",
@@ -3086,16 +2778,8 @@
     "concurrentWork": "更新文档期间发现xlsx-format.ts未提交的计算/错误传播扩展；本次未修改、不计验收通过，后续按最新内容复核。"
   },
   "statusDefinitions": {
-    "implementationStatus": [
-      "待逐项复核",
-      "未实现",
-      "部分实现",
-      "实现待验"
-    ],
-    "status": [
-      "未验收",
-      "验收通过"
-    ],
+    "implementationStatus": ["待逐项复核", "未实现", "部分实现", "实现待验"],
+    "status": ["未验收", "验收通过"],
     "rule": "原始106核心范围不变；验收通过须全条件与证据；工作包、顶层功能和专项用例分别统计。"
   },
   "implementationStateCounts": {

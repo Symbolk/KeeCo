@@ -105,6 +105,7 @@ export interface InspectView {
     slideId: string;
     partName: string;
     orderKey: number;
+    hidden: boolean;
     notes?: string | undefined;
     elements: Array<{
       elementId: string;
@@ -311,6 +312,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
       slideId: slide.slideId,
       partName: slide.partName,
       orderKey: slide.orderKey,
+      hidden: slide.hidden,
       notes: inspectNotes(opened.parts, slide.partName),
       elements: slide.elements.map((element) => {
         const cells = inspectCells(opened.parts, element);

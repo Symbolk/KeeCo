@@ -513,6 +513,15 @@
 - 实现期自catch：验收用例首版把被中止的在途导出任务不计入任务数（期望 3，实际 4）——在途任务确已启动；修正期望并加中途锚点（abort 后恰 2）。
 - 边界：OFFICE-FIX-02 整项仍未验收——取消逐项状态 UI 呈现未做；『发布中/提交后响应丢失』竞态未直接模拟（由 unknown 态+回执重放机制覆盖）；FLOW-AT-06 与 REL 取消/重试矩阵真实浏览器轮、真实双账号授权轮未做。106 核心项继续未整项验收——核心交付未完成。证据见 batch50/evidence.json。
 
+## 第五十一批：OFFICE-FIX-03（P0）正确解析与输出 PPT 隐藏页——kernel p:sld/@show 真值、inspect 逐页 hidden 与 PDF 可见页语义
+
+- 定位：阶段整改程序第三项（P0 三项收尾），OFFICE-FIX-03，关联 P-09/D-05/E-03。阶段审查复现：含 show="0" 的有效 PPTX 解析后 hidden 仍为 false、PDF 含该页且报 hiddenSlides:0——模型把 OOXML 真值丢掉了，formats.ts 的可见页筛选从未生效。
+- 内核真值（packages/office-kernel/src/model.ts projectSlide）：hidden 从硬编码 false 改为 ['0','false'].includes(attr(root,'show') ?? '')——p:sld/@show（『Show Slide in Slide Show』）缺省即可见，0/false 标记隐藏，与代码库布尔约定（flipH/flipV）一致；注释钉死语义，作者隐藏的页保持隐藏，不发明不猜测。
+- inspect 视图（packages/office-kernel/src/document.ts）：slides 数组新增必填 hidden: slide.hidden（InspectView 类型同步）——可见页计数与回执语义统一到同一真值；服务端 inspect 经 worker 序列化自动携带，加性字段客户端不受影响。formats.ts renderPdf 未改：其可见页筛选（filter !hidden）、可见序号 pageRange 映射、hiddenSlides 计数、全隐藏 packageInvalid、越界 operationInvalid 报真实可见总数在模型修正后全部生效，本批以真实含 show="0" 的包逐一验证。
+- 验证：office-pptx-hidden-slides 8/8——解析：首/中/末隐藏与缺省可见四形 + show="false" 拼法；inspect 逐页 hidden + partName 对位；PDF：中隐藏 3 页恰为可见页（pages.slideId 对位、pdfjs numPages 3、原件字节不变）、首隐藏 + pageRange 2–3 映射原第 3/4 页（pdfOptions.total=3）、全隐藏 packageInvalid『Presentation has no visible slides.』无假产物、越界 operationInvalid 报『3 visible slides』真实总数；服务端（worker 路径）：附件导入→inspect hidden 对位→export pdf 回执 pageCount 3/hiddenSlides 1/pages=可见页、附件可读 %PDF 魔数、文档版本/摘要不变（导出只读）；全隐藏经服务拒绝（document_invalid）且零发布。tests/office-kernel/ 12 文件 103/103；tests/office/ 全量 25 文件 322/322（含 office-pptx-pdf 既有 hiddenSlides:0 契约保持）；api-office-http 19/19；8 个 context/collaboration 套件 + export-batch 合并 128/128；document-host/host-token/run-evidence/working-context 随批 54/54；integration/office 维持记录在案 10/12。静态：eslint 触及 3 文件 0 error、prettier 全过、tsc office-kernel 与 office 两包均 0 错、dist 重建。
+- 实现期自catch：测试首跑 2 红——kernel OfficeError 断言字段应为 code 非 kernelCode；服务端 export 回执 pdf 元数据在顶层非 metadata.pdf——均为测试形状修正，产品无缺陷。
+- 边界：OFFICE-FIX-03 整项仍未验收——隔离浏览器人工轮（AT-06/07、FLOW-AT-13—16 真实放映/外部查看器目验；pdfjs 解析为自动化代理非人工目验）未做；includeHidden 显式选项未提供（默认不含隐藏页、不默认泄露，如需待裁决）；放映（render 单页预览）对隐藏页仍可渲染（编辑视图按设计可见，非放映输出路径）；客户端隐藏页 UI 标识未做。106 核心项继续未整项验收——核心交付未完成。证据见 batch51/evidence.json。
+
 ## 2026-10-15审查后的当前续接入口
 
 第47批已提交；整项核心仍0/106验收通过。下一步不按第48批顺序惯性推进，先执行[总表第11节](../plans/2026-10-13-document-office-delivery-checklist.md#11-worktree审查整改与完整交付门禁2026-10-15)的OFFICE-FIX-01—15：P0三项缺失基线/取消部分成果/隐藏页，P1五项回归/台账/隔离验收/AI持久恢复/撤销，P2七项完整产品补齐。详细复现见[阶段审查](2026-10-15-document-office-worktree-status-review.md)。前面各批内容保留为历史事实；已有通过仅对应其子断言，三处新增反例与两条旧红项必须修复验收。逐次输出实现分类、106项验收、整改包与专项证据，禁止以批次数称完成。
@@ -522,3 +531,5 @@
 批49 更新（2026-10-15）：OFFICE-FIX-01（P0）服务端封闭已落地并提交（transact/compose 强制完整基线 + 陈旧提案 confirm 显式重定基门，含实现中发现的命令重放静默覆盖第二洞；领域+HTTP 真实入口负例与并发双提案用例全绿，见第四十九批节）。该整改包仍为『未验收（整改已落）』——UI 层冲突呈现与真实人工/AI 并发矩阵留待整项关账。下一批按入口顺序执行 OFFICE-FIX-02（P0 取消后准确保留并恢复部分成果，service.ts 批任务取消文案把已发布项报成全部未发布），随后 03 与 P1 五项。
 
 批50 更新（2026-10-15）：OFFICE-FIX-02（P0）服务端片已落地并提交——取消文案不再称零发布，逐项状态账（published 携回执/failed/cancelled/unknown）与归档态分离，已完成项回执持久可下载，同键重试经回执重放不重算不重发布，重启恢复有隔离证据（见第五十批节）。该整改包仍为『未验收（整改已落）』——取消逐项状态 UI 呈现、发布竞态直注与 FLOW-AT-06/REL 矩阵真实轮留待整项关账。下一批按入口顺序执行 OFFICE-FIX-03（P0 正确解析与输出 PPT 隐藏页：office-kernel/src/model.ts:355 hidden 硬编码 false + packages/office/src/formats.ts:357 可见页筛选），随后 P1 五项。
+
+批51 更新（2026-10-15）：OFFICE-FIX-03（P0）内核+服务片已落地并提交——hidden 按 p:sld/@show 真值解析、inspect 逐页 hidden、PDF 可见页筛选/可见序号范围/hiddenSlides 回执/全隐藏与越界明确错误全部建立在真实属性上，含 show="0" 真实包全链隔离证据（见第五十一批节）。P0 三项（01/02/03）服务端整改至此全部落地。该整改包仍为『未验收（整改已落）』——隔离浏览器人工轮、includeHidden 显式选项（如需）与客户端隐藏页 UI 标识留待整项关账。下一批进入 P1：OFFICE-FIX-04（P1 修复PDF引用回归：OfficePdfEditor 2 红——onReference 签名漂移，期望单 objectContaining 参数 vs 实际 4 位置参数+completeTarget 补全对象；核验消费方/快照/draftSequence 契约，不得删测试或放宽匹配；顺带核查成果卡导出幂等请求标记），随后 05—08。

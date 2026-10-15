@@ -1497,12 +1497,14 @@
         "src/client/shared/agent/OfficePptEditor.tsx"
       ],
       "audit": "2026-10-15状态复核；局部实现不代表整项验收",
-      "gap": "放映基础已有；kernel hidden固定false导致隐藏页语义不正确，须修解析并验证放映/退出/可见页与PDF一致性。",
+      "gap": "放映基础已有；批51（OFFICE-FIX-03）kernel 已按 p:sld/@show 真值解析（0/false），inspect 逐页 hidden、PDF 可见页/范围/计数语义生效并有真实含隐藏页包的全链隔离证据（batch51/evidence.json）；放映/退出真实轮与客户端隐藏页 UI 待验",
       "plannedChange": "翻页、退出、页码；进入不修改内容；退出恢复页与对象选区",
       "validation": "AT-06；FLOW-AT-13/14；从第2页启动、前后翻页、Esc回原编辑状态",
-      "notes": "",
-      "evidence": [],
-      "implementationStatus": "待逐项复核",
+      "notes": "2026-10-15 批51：OFFICE-FIX-03 内核+服务片隔离全绿（hidden-slides 8/8）；真实放映轮未做，整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch51/evidence.json"
+      ],
+      "implementationStatus": "部分整改（隐藏页真值解析）；放映真实轮与 UI 待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-03", "OFFICE-FIX-12"]
     },
@@ -1644,16 +1646,17 @@
         "src/client/shared/agent/OfficeDocumentEditor.pdfexport.test.tsx"
       ],
       "audit": "2026-10-15状态复核；局部实现不代表整项验收",
-      "gap": "第43批三格式真实PDF导出、第46批范围/方向/边距引擎服务、第47批客户端选项与回执已实现子集；隐藏页解析仍错误；隔离浏览器、外部打开及完整范围/保真验收未完成。",
+      "gap": "第43批三格式真实PDF导出、第46批范围/方向/边距引擎服务、第47批客户端选项与回执已实现子集；批51（OFFICE-FIX-03）隐藏页解析修正——含 show=\"0\" 真实包的 PDF 排除隐藏页、可见序号映射与 hiddenSlides 回执有隔离证据；隔离浏览器、外部打开人工轮及完整范围/保真验收未完成",
       "plannedChange": "通过真实渲染转换生成独立PDF；不要求原生PDF编辑引擎；选范围和页面设置",
       "validation": "AT-07；FLOW-AT-15/16；DOCX/XLSX/PPTX均能生成有效PDF，页数内容与预览一致",
-      "notes": "批47（2026-10-15）：客户端选项半边——下载 PDF 改开「导出 PDF 选项」对话框（格式分域：docx 页码+方向+四边距、xlsx 工作表多选+方向+边距、pptx 仅可见张区间；空=无选项全量导出兼容）；pdfExportRequest 客户端预校验镜像服务端形状规则（错误禁用导出，服务端权威）；回执 pdfOptionsSummary 人类确认（页/张共 N、工作表 id→名称、横/纵向、pt→mm 折算）；exportFailure/retryExport 携带 options 重放。测试 pdfexport 5+编辑器会话 9 套 181/181；OfficePdfEditor 2 红经 HEAD 复跑确认既有；eslint/prettier/tsc 净。已确认无原生PDF编辑命令；既有导出转换链路需G0盘点，不能据此推断全部PDF生成缺失。批46（2026-10-15）：选范围和页面设置引擎+服务半边——pdf-options.ts（PdfExportOptions{pageRange,sheetIds,orientation,margins}/mmToPt/canonicalPdfOptions）；arguments.ts export options 结构校验；docx-pdf options 覆写（orientation 规范化 sectPr 纸张、margins mm→pt 替换、pageRange 排版后选取保留原始 pageIndex 供装饰、超范围 operationInvalid）；xlsx-pdf sheetIds 按 id 保工作簿顺序（未知 id 拒、空后 packageInvalid）+orientation/margins 重算网格；pptx pageRange 索引可见张；service 格式适用性派发前裁决+exportLayoutFailure 内核 4xx 族映射为请求方错误+publicationId 追加规范选项段（无选项保持 legacy id）。捕获并修复真实缺陷：worker-host postMessage 漏发 pdfOptions 致服务链路静默无选项渲染。测试 office-pdf-export-options 12/api-office-http 19（+1）/office 目录 306/集成四套 37；静态全净。批43（2026-10-15）：Excel/PPT→PDF——xlsx-pdf.ts 网格排版渲染器（inspect 视图逐表 A4：存储列宽行高、窗口外 sheetFormatPr 默认值+geometryWindowed、行列号槽、合并跨跨度单次绘制、隐藏行省略、客户端同义数字格式含内建 numFmtId 3/4 千位分组两侧补齐、列带跨页（续）、>200 页诚实失败、substitutedFonts）；PptxEngine.renderPdf 幻灯片栅格化 720×405pt/页（rasterized:true/hiddenSlides/无伪装文本层/docProps dc:title→/Title 新建 deck 诚实不发明）；worker/service 门放宽至三格式且 invalid_request vs unsupported_feature 分工保持；客户端按钮按格式点亮。测试 xlsx-pdf 4/pptx-pdf 3/service 46/office 目录 282/集成四套 34/客户端 OfficeStructuredEditors 85（OfficePdfEditor 2 红为基线核对共享 WIP 既有项）。未做：批47 客户端选项 UI；AT-07/FLOW-AT-15/16 人工轮与真实宿主打开导出 PDF 核对；Excel 非打印引擎复刻、PPT 栅格非矢量（已如实标记）；kernel slide hidden 解析硬编码 false（model.ts:355 既有缺陷）——hiddenSlides 恒 0；整项未验收",
+      "notes": "批47（2026-10-15）：客户端选项半边——下载 PDF 改开「导出 PDF 选项」对话框（格式分域：docx 页码+方向+四边距、xlsx 工作表多选+方向+边距、pptx 仅可见张区间；空=无选项全量导出兼容）；pdfExportRequest 客户端预校验镜像服务端形状规则（错误禁用导出，服务端权威）；回执 pdfOptionsSummary 人类确认（页/张共 N、工作表 id→名称、横/纵向、pt→mm 折算）；exportFailure/retryExport 携带 options 重放。测试 pdfexport 5+编辑器会话 9 套 181/181；OfficePdfEditor 2 红经 HEAD 复跑确认既有；eslint/prettier/tsc 净。已确认无原生PDF编辑命令；既有导出转换链路需G0盘点，不能据此推断全部PDF生成缺失。批46（2026-10-15）：选范围和页面设置引擎+服务半边——pdf-options.ts（PdfExportOptions{pageRange,sheetIds,orientation,margins}/mmToPt/canonicalPdfOptions）；arguments.ts export options 结构校验；docx-pdf options 覆写（orientation 规范化 sectPr 纸张、margins mm→pt 替换、pageRange 排版后选取保留原始 pageIndex 供装饰、超范围 operationInvalid）；xlsx-pdf sheetIds 按 id 保工作簿顺序（未知 id 拒、空后 packageInvalid）+orientation/margins 重算网格；pptx pageRange 索引可见张；service 格式适用性派发前裁决+exportLayoutFailure 内核 4xx 族映射为请求方错误+publicationId 追加规范选项段（无选项保持 legacy id）。捕获并修复真实缺陷：worker-host postMessage 漏发 pdfOptions 致服务链路静默无选项渲染。测试 office-pdf-export-options 12/api-office-http 19（+1）/office 目录 306/集成四套 37；静态全净。批43（2026-10-15）：Excel/PPT→PDF——xlsx-pdf.ts 网格排版渲染器（inspect 视图逐表 A4：存储列宽行高、窗口外 sheetFormatPr 默认值+geometryWindowed、行列号槽、合并跨跨度单次绘制、隐藏行省略、客户端同义数字格式含内建 numFmtId 3/4 千位分组两侧补齐、列带跨页（续）、>200 页诚实失败、substitutedFonts）；PptxEngine.renderPdf 幻灯片栅格化 720×405pt/页（rasterized:true/hiddenSlides/无伪装文本层/docProps dc:title→/Title 新建 deck 诚实不发明）；worker/service 门放宽至三格式且 invalid_request vs unsupported_feature 分工保持；客户端按钮按格式点亮。测试 xlsx-pdf 4/pptx-pdf 3/service 46/office 目录 282/集成四套 34/客户端 OfficeStructuredEditors 85（OfficePdfEditor 2 红为基线核对共享 WIP 既有项）。未做：批47 客户端选项 UI；AT-07/FLOW-AT-15/16 人工轮与真实宿主打开导出 PDF 核对；Excel 非打印引擎复刻、PPT 栅格非矢量（已如实标记）；kernel slide hidden 解析硬编码 false（model.ts:355 既有缺陷）——hiddenSlides 恒 0；整项未验收；2026-10-15 批51：隐藏页输出修正有全链隔离证据（附件导入→worker→服务→PDF 下载，pages.slideId 对位）；AT-07/FLOW-AT-15/16 人工轮未做，整项未验收",
       "evidence": [
         "docs/reviews/evidence/2026-10-14-document-office-development/batch43/evidence.json",
         "docs/reviews/evidence/2026-10-14-document-office-development/batch46/evidence.json",
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch47/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch47/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch51/evidence.json"
       ],
-      "implementationStatus": "部分实现",
+      "implementationStatus": "部分整改（隐藏页输出片）；人工轮待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-03", "OFFICE-FIX-10"],
       "priorStatusDescription": "未验收（三格式引擎导出与导出选项引擎+服务+客户端半边均已过：Word 批26 在 W-08、Excel/PPT 批43、选范围和页面设置 批46+47；剩 AT-07/FLOW-AT-15/16 人工轮与真实宿主核对）"
@@ -2212,12 +2215,14 @@
         "src/client/shared/agent/OfficeDocumentHistory.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "缺输出页/表/区域/备注、预览与纸张契约",
+      "gap": "PPT 页范围按可见序号映射已有隔离证据（批51）；缺 Word 页/Excel 表/区域/备注、预览与纸张契约其余面",
       "plannedChange": "Word页、Excel表/区域/缩放、PPT页/备注、PDF页范围；输出前预览",
       "validation": "AT-01/02/10；选第2页只输出第2页；纸张/边距/横向与输出一致",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-14；全部未验收",
-      "evidence": [],
-      "implementationStatus": "待逐项复核",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-14；全部未验收；2026-10-15 批51：PPT 可见序号范围映射 slideId 对位验证（batch51/evidence.json）；整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch51/evidence.json"
+      ],
+      "implementationStatus": "部分整改（PPT 范围映射片）；其余格式范围面待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-03", "OFFICE-FIX-10", "OFFICE-FIX-15"]
     },

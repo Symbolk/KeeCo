@@ -36,7 +36,7 @@
 - “React聊天demo”于北京时间 2026-10-15 01:05:09 提交，唯一输入为 advance，持久化 authority_ceiling.executionOptions.approvalMode 为 `on_demand`。
 - 运行 `01a13b5f-fedd-7679-947e-4bc37484ea6d` 的 input.approvalMode 和 sessionContext.executionOptions.approvalMode 均为 `on_demand`，与输入及审批模式一致。查询时运行已为 succeeded；所查审批均已由用户批准，没有待审批项。
 - 生产版本的输入区 onPermissionChange 只执行本地 setExecutionOptions，没有向运行中任务提交权限变更。底部“完全访问”表示输入区当前选择，而非本次运行实际权限。可以确认服务端实际收到并执行的是 on_demand；服务器记录不能证明用户在浏览器中点击切换的具体时间。
-- 此次生产排查仅只读；以下修复尚未部署生产，也没有自动批准或重启该生产任务。
+- 当时的生产排查仅只读，没有自动批准或重启该生产任务。后续按用户要求于 2026-10-15 08:42 发布以下修复，详见[生产发布记录](2026-10-15-question-permission-production-release.md)。
 
 ## 当前任务权限即时切换
 
@@ -48,3 +48,8 @@
 - 前端等待后端确认再改变选中值，处理中禁止重复提交；请求失败重新读取实际权限，切换会话后不将旧请求结果写入新会话。
 - 前端 Composer、确认弹窗、Adapter 共 94 项测试通过，类型检查通过。后端四套测试共 81 项通过，覆盖内存及独立 PostgreSQL，包含放行、恢复严格模式、并发更新、重试、重建 store、执行次数及原生排队检查。
 - 测试数据库临时 schema 在测试结束清理；未写入日常数据库或生产会话。
+
+## 最终发布验收
+
+- 干净发布检出后端 134 项、前端 228 项测试通过；测试和生产镜像均完成独立 TEST 数据库下的控件与真实认证 HTTP 权限切换验收。
+- 已通过 `test` → `master` 流程部署生产提交 `28b572ee`，公网健康及构建资源摘要复核通过。详情与证据见[生产发布记录](2026-10-15-question-permission-production-release.md)。

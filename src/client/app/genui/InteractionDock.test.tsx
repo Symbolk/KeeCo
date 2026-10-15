@@ -83,7 +83,7 @@ describe('InteractionDock', () => {
       />
     );
     const card = screen.getByRole('article', { name: '需要确认：编辑文档' });
-    expect(within(card).getByText('帮我批准')).toBeTruthy();
+    expect(within(card).getByText('本次任务 · 帮我批准')).toBeTruthy();
     expect(within(card).getByText('· 季度报告.docx', { exact: false })).toBeTruthy();
     expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
     expect(within(card).getByText('另有 2 处修改')).toBeTruthy();
@@ -126,7 +126,7 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: '新的' }));
+    fireEvent.click(screen.getByRole('radio', { name: '新的' }));
     expect(onAnswer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '回答' }));
     expect(onAnswer).toHaveBeenLastCalledWith([
@@ -144,7 +144,7 @@ describe('InteractionDock', () => {
     );
     expect(screen.getByText('影响行程安排')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('回答'), { target: { value: '上午九点' } });
-    fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter', ctrlKey: true });
     expect(onAnswer).toHaveBeenLastCalledWith([
       { item: expect.objectContaining({ itemId: 'q:2' }), answer: '上午九点' }
     ]);
@@ -160,7 +160,8 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    const other = screen.getByLabelText('其他回答');
+    const other = screen.getByRole('textbox', { name: '其他回答' });
+    expect(other.getAttribute('placeholder')).toBe('可以输入其他答案…');
     fireEvent.change(other, { target: { value: '两个都用' } });
     fireEvent.click(screen.getByRole('button', { name: '回答' }));
     expect(onAnswer).toHaveBeenCalledWith([
@@ -199,15 +200,15 @@ describe('InteractionDock', () => {
         onDecideApproval={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: '团队' }));
+    fireEvent.click(screen.getByRole('radio', { name: '团队' }));
     expect(onAnswer).not.toHaveBeenCalled();
     expect(
       (screen.getByRole('button', { name: '提交全部回答' }) as HTMLButtonElement).disabled
     ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '下一项' }));
-    fireEvent.click(screen.getByRole('button', { name: '没有' }));
+    fireEvent.click(screen.getByRole('radio', { name: '没有' }));
     fireEvent.click(screen.getByRole('button', { name: '上一项' }));
-    expect(screen.getByRole('button', { name: '团队' }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByRole('radio', { name: '团队' }) as HTMLInputElement).checked).toBe(true);
     expect(onAnswer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '提交全部回答' }));
     fireEvent.click(screen.getByRole('button', { name: '下一项' }));
@@ -219,7 +220,7 @@ describe('InteractionDock', () => {
     ]);
     reject(new Error('提交失败'));
     expect((await screen.findByRole('alert')).textContent).toBe('提交失败');
-    expect((screen.getByLabelText('其他回答') as HTMLInputElement).value).toBe('没有');
+    expect((screen.getByRole('radio', { name: '没有' }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('pages through everything that waits, one item at a time', () => {
@@ -273,4 +274,27 @@ describe('InteractionDock', () => {
     expect(screen.getByRole('article', { name: '需要确认：编辑文档' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '切换待处理事项' })).toBeNull();
   });
+});
+
+it('keeps multiline Enter as a newline and locks a successful answer until projection arrives', async () => {
+  const onAnswer = vi.fn().mockResolvedValue(undefined);
+  render(
+    <InteractionDock
+      questions={[question({ question: '补充需求？' })]}
+      approvals={[]}
+      onAnswer={onAnswer}
+      onDecideApproval={vi.fn()}
+    />
+  );
+  expect(screen.queryByRole('button', { name: '详细回答' })).toBeNull();
+  const input = screen.getByRole('textbox', { name: '回答' });
+  expect(input.tagName).toBe('TEXTAREA');
+  fireEvent.change(input, { target: { value: '第一行\n第二行' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onAnswer).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  await screen.findByText('已提交，正在继续…');
+  fireEvent.click(screen.getByRole('button', { name: '回答' }));
+  expect(onAnswer).toHaveBeenCalledTimes(1);
+  expect(onAnswer.mock.calls[0][0][0].answer).toBe('第一行\n第二行');
 });

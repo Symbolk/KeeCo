@@ -51,6 +51,10 @@ import type {
 import {
   createCallApproval,
   decideCallApproval,
+  checkApprovalModeChange,
+  reconcileCallApproval,
+  type ApprovalModeChange,
+  type ApprovalModeChangeResult,
   type ApprovalDecisionInput,
   type ApprovalDecisionResult
 } from '../domain/approval.js';
@@ -590,6 +594,29 @@ export class InMemoryRunStore implements RunStore {
             call.input.round === filter.round)
       )
       .map(clone);
+  }
+
+  async changeApprovalMode(input: ApprovalModeChange): Promise<ApprovalModeChangeResult> {
+    return this.transaction(async () => {
+      const run = this.runs.get(input.runId) ?? null;
+      const result = checkApprovalModeChange(run, input);
+      if (result.outcome === 'rejected') return result;
+      if (!(await this.revalidateSessionRun(input.runId)).ok)
+        return { outcome: 'rejected', reason: 'stale' };
+      if (result.outcome === 'duplicate') return result;
+      run!.approvalPolicy = { mode: result.mode, revision: result.revision,
+        updatedAt: input.now.toISOString(), updatedBy: input.principal.subject.id };
+      run!.driverVersion += 1;
+      run!.updatedAt = input.now;
+      for (const call of this.calls.values()) {
+        if (call.runId !== run!.id || !reconcileCallApproval(run!, call, input.now)) continue;
+        call.deadlineAt = graphDeadlineAfterApproval(run!, call, input.now, [...this.calls.values()]);
+        call.updatedAt = input.now;
+        this.emit(run!.id, 'call.approval_decided', { callId: call.id, ...call.approval }, input.now);
+      }
+      this.emit(run!.id, 'run.approval_mode_changed', { ...run!.approvalPolicy }, input.now);
+      return result;
+    });
   }
 
   async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {

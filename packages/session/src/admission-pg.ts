@@ -800,6 +800,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             kind: input.kind,
             disposition,
             targetRunId: input.targetRunId ?? null,
+            ...(source ? { origin: 'question-answer', questionId: source.questionId } : {}),
             // US10: bounded display excerpt so the semantic timeline (and any
             // ACL-filtered tail consumer) can render the human's own words
             // without re-reading session_inputs.content. The row stays the

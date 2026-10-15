@@ -432,3 +432,63 @@ describe('SurfaceRenderer draft persistence (G5)', () => {
     });
   });
 });
+
+it('validates required fields, keeps multiline drafts and submits a deliberate selection', async () => {
+  get.mockRejectedValue(new Error('offline'));
+  act.mockResolvedValue({ outcome: 'accepted' });
+  render(
+    <SurfaceRenderer
+      surface={surface({
+        components: [
+          {
+            component: 'form',
+            fields: [
+              {
+                key: 'details',
+                label: '具体要求',
+                input: 'textarea',
+                required: true,
+                help: '可分行填写'
+              },
+              {
+                key: 'audience',
+                label: '面向人群',
+                input: 'select',
+                options: ['自己', '团队'],
+                required: true
+              }
+            ]
+          }
+        ],
+        actions: [
+          {
+            actionKey: 'session.input',
+            label: '提交表单',
+            actionToken: 'form-token',
+            expiresAt: '2099-01-01T00:00:00Z'
+          }
+        ]
+      })}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '提交表单' }));
+  expect(act).not.toHaveBeenCalled();
+  expect(screen.getByText('请填写具体要求')).toBeTruthy();
+  expect(screen.getByText('请填写面向人群')).toBeTruthy();
+  const input = screen.getByRole('textbox', { name: '具体要求' });
+  fireEvent.change(input, { target: { value: '预算\n时间' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '面向人群' }));
+  fireEvent.click(
+    (await screen.findAllByText('自己')).find((element) =>
+      element.classList.contains('ant-select-item-option-content')
+    )!
+  );
+  fireEvent.click(screen.getByRole('button', { name: '提交表单' }));
+  await waitFor(() =>
+    expect(act).toHaveBeenCalledWith(
+      'sf_1',
+      expect.objectContaining({ params: { details: '预算\n时间', audience: '自己' } })
+    )
+  );
+  expect((input as HTMLTextAreaElement).disabled).toBe(true);
+});

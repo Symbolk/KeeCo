@@ -129,6 +129,13 @@ export interface RunRecord {
   executionKind?: ExecutionKind | null;
   authority: string;
   status: RunStatus;
+  /** Audited live override; accepted input and its idempotency digest stay immutable. */
+  approvalPolicy?: {
+    mode: ToolApprovalMode;
+    revision: number;
+    updatedAt: string;
+    updatedBy: string;
+  } | null;
   input: {
     context?: RunContextReference;
     sessionContext?: import('../context.js').RunSessionContext;

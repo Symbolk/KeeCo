@@ -1,0 +1,754 @@
+[
+  {
+    "file": "src/client/admin/pages/ManagementAccessEmptyPage.tsx",
+    "line": 12,
+    "label": "返回桌面",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/center/BrandingPage.tsx",
+    "line": 416,
+    "label": "{t('brandingPage.saveApply')}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/center/LoginHostsPage.tsx",
+    "line": 156,
+    "label": "{t('loginHostsPage.create')}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/center/TenantsPage.tsx",
+    "line": 560,
+    "label": "{screens.sm ? '新建租户' : null}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/center/TenantsPage.tsx",
+    "line": 1203,
+    "label": "进入租户场景",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/forbidden/ForbiddenPage.tsx",
+    "line": 25,
+    "label": "返回主入口",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/AgentCenterPage.tsx",
+    "line": 299,
+    "label": "新建智能体",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/ModelCatalogCreatePage.tsx",
+    "line": 408,
+    "label": "下一步",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/ModelCatalogCreatePage.tsx",
+    "line": 412,
+    "label": "创建",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/ModelsPage.tsx",
+    "line": 1024,
+    "label": "{screens.sm ? '添加模型' : null}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/PluginLifecycleSurface.tsx",
+    "line": 145,
+    "label": "添加插件",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/PluginLifecycleSurface.tsx",
+    "line": 205,
+    "label": "安装到当前租户",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/PluginLifecycleSurface.tsx",
+    "line": 417,
+    "label": "启用",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/ProvidersPage.tsx",
+    "line": 573,
+    "label": "新增供应商",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/ProvidersPage.tsx",
+    "line": 1136,
+    "label": "检测",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/ProvidersPage.tsx",
+    "line": 1227,
+    "label": "{result ? '重新读取' : '读取模型'}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/SkillDrawer.tsx",
+    "line": 139,
+    "label": "编辑内容",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/SkillsPage.tsx",
+    "line": 76,
+    "label": "新建技能",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/TagsPage.tsx",
+    "line": 431,
+    "label": "{screens.sm ? '新增标签' : null}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/UserManagementPage.tsx",
+    "line": 360,
+    "label": "{screens.sm ? '邀请成员' : null}",
+    "solid": false,
+    "historicalLabel": false,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/AgentImportStudioPage.tsx",
+    "line": 136,
+    "label": "开始导入",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/OciStudioPage.tsx",
+    "line": 885,
+    "label": "重新加载",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/OciStudioPage.tsx",
+    "line": 916,
+    "label": "发布",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/OciStudioPage.tsx",
+    "line": 1087,
+    "label": "创建授权并进入安装配置",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/WorkflowListPage.tsx",
+    "line": 346,
+    "label": "新建工作流",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/AgentGrantCreatePanel.tsx",
+    "line": 118,
+    "label": "创建授权",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/LifecycleInspector.tsx",
+    "line": 52,
+    "label": "生成可发布版本",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/LifecycleInspector.tsx",
+    "line": 125,
+    "label": "运行验证",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/LifecycleInspector.tsx",
+    "line": 238,
+    "label": "发布版本",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx",
+    "line": 637,
+    "label": "新建配置文件",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx",
+    "line": 909,
+    "label": "完成编辑",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/ReleaseDrawer.tsx",
+    "line": 166,
+    "label": "生成可发布版本",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/ReleaseDrawer.tsx",
+    "line": 246,
+    "label": "确认发布",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/SandboxRuntimeWorkspacePanel.tsx",
+    "line": 264,
+    "label": "重试",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/SandboxRuntimeWorkspacePanel.tsx",
+    "line": 286,
+    "label": "启动工作区",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/WorkflowPendingActions.tsx",
+    "line": 249,
+    "label": "提交回答",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/WorkflowPendingActions.tsx",
+    "line": 268,
+    "label": "发送事件并继续",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/components/WorkflowPendingActions.tsx",
+    "line": 327,
+    "label": "通过",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/agents/workflowImport.tsx",
+    "line": 243,
+    "label": "校验并导入",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/teams/OrgSyncDrawer.tsx",
+    "line": 399,
+    "label": "{t('settings.enterprise.orgApply')}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx",
+    "line": 219,
+    "label": "从全局模型池挑选",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx",
+    "line": 267,
+    "label": "移除",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx",
+    "line": 306,
+    "label": "加入",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/agentCenterAccess.tsx",
+    "line": 49,
+    "label": "{t('pages.agentCenterAccess.recheck')}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/components/EntryPreparation.tsx",
+    "line": 54,
+    "label": "继续这件事",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/components/EntryPreparation.tsx",
+    "line": 63,
+    "label": "重新识别",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/onboarding/ModelConnectionForm.tsx",
+    "line": 185,
+    "label": "开始使用",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/onboarding/PersonalWelcomeFlow.tsx",
+    "line": 69,
+    "label": "开始使用 KeeCo",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/onboarding/PersonalWelcomeFlow.tsx",
+    "line": 79,
+    "label": "登录并继续",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/AutomationPage.tsx",
+    "line": 262,
+    "label": "创建",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/CollaborationPluginModal.tsx",
+    "line": 86,
+    "label": "完成",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/CoreModulePage.tsx",
+    "line": 237,
+    "label": "{config.primaryAction.label}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/ExperienceSkillDraft.tsx",
+    "line": 237,
+    "label": "{pending ? '重试同一份内容' : '生成草稿'}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/GenuiCatalogPage.tsx",
+    "line": 36,
+    "label": "在会话中使用",
+    "solid": false,
+    "historicalLabel": false,
+    "historicalFile": false
+  },
+  {
+    "file": "src/client/app/pages/MaasPage.tsx",
+    "line": 1098,
+    "label": "新建个人供应商",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/MaasPage.tsx",
+    "line": 1146,
+    "label": "新建模型",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/MarketAgentDetailPage.tsx",
+    "line": 68,
+    "label": "使用智能体",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/MarketPluginDetailPage.tsx",
+    "line": 425,
+    "label": "绑定并握手",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/MarketSkillDetailPage.tsx",
+    "line": 255,
+    "label": "在会话中使用",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/MarketWorkflowDetailPage.tsx",
+    "line": 47,
+    "label": "打开编排",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/PlatformAgentRuntime.tsx",
+    "line": 166,
+    "label": "运行智能体",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/PluginCombinationModal.tsx",
+    "line": 208,
+    "label": "完成",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/ProfileAPIKeysSection.tsx",
+    "line": 187,
+    "label": "新建 API Key",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/SkillsHubPage.tsx",
+    "line": 334,
+    "label": "{config.primaryAction.label}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/SkillsHubPage.tsx",
+    "line": 863,
+    "label": "获取 v {effectiveVersion ?? '—'}",
+    "solid": false,
+    "historicalLabel": false,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/SkillsHubPage.tsx",
+    "line": 928,
+    "label": "确认安装",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/SkillsHubPage.tsx",
+    "line": 1096,
+    "label": "使用",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/knowledge/KnowledgeBaseDetail.tsx",
+    "line": 350,
+    "label": "检索",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/pages/knowledge/KnowledgeChunksDrawer.tsx",
+    "line": 114,
+    "label": "新增切片",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/session/ReplyFeedback.tsx",
+    "line": 172,
+    "label": "提交",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/app/shells/UserTaskDefaultsSettings.tsx",
+    "line": 720,
+    "label": "登录 KeeCo",
+    "solid": false,
+    "historicalLabel": false,
+    "historicalFile": false
+  },
+  {
+    "file": "src/client/app/workspace/ProjectFileEditor.tsx",
+    "line": 260,
+    "label": "<Save size={16} />",
+    "solid": false,
+    "historicalLabel": false,
+    "historicalFile": false
+  },
+  {
+    "file": "src/client/shared/agent/OfficeDocumentEditor.tsx",
+    "line": 240,
+    "label": "采纳",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/agent/OfficePreview.tsx",
+    "line": 1159,
+    "label": "采纳",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/auth/AuthProcessingPage.tsx",
+    "line": 233,
+    "label": "验证并关联已有账号",
+    "solid": false,
+    "historicalLabel": false,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/auth/AuthProcessingPage.tsx",
+    "line": 264,
+    "label": "{backLabel}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/auth/LoginPage.tsx",
+    "line": 545,
+    "label": "{submitting ? t('auth.signingIn') : t('auth.signIn')}",
+    "solid": true,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/auth/LoginTransitionPage.tsx",
+    "line": 314,
+    "label": "{t('auth.changePasswordOk')}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/auth/LoginTransitionPage.tsx",
+    "line": 333,
+    "label": "{t('auth.transitionBackToLogin')}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/AgentWorkflowAuthoring.tsx",
+    "line": 3320,
+    "label": "恢复本地修改",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/AgentWorkflowAuthoring.tsx",
+    "line": 3518,
+    "label": "恢复本地修改",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/AgentWorkflowAuthoring.tsx",
+    "line": 3542,
+    "label": "一键串联",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/ConnectorConfigRow.tsx",
+    "line": 247,
+    "label": "连接账号",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/PublishAgentModal.tsx",
+    "line": 99,
+    "label": "确认发布",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/PublishAgentModal.tsx",
+    "line": 121,
+    "label": "用于会话",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowPendingActions.tsx",
+    "line": 280,
+    "label": "提交回答",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowPendingActions.tsx",
+    "line": 292,
+    "label": "发送事件并继续",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowPendingActions.tsx",
+    "line": 304,
+    "label": "发送事件并继续",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowPendingActions.tsx",
+    "line": 367,
+    "label": "通过",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowPickerDrawer.tsx",
+    "line": 141,
+    "label": "新建工作流",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowPickerDrawer.tsx",
+    "line": 170,
+    "label": "新建工作流",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowReleaseDrawer.tsx",
+    "line": 236,
+    "label": "校验并发布",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/authoring/agentWorkflow/components/WorkflowReleaseRun.tsx",
+    "line": 281,
+    "label": "{intent ? '重试本次启动' : '在会话中运行'}",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  },
+  {
+    "file": "src/client/shared/systemAppearance/SystemAppearancePreview.tsx",
+    "line": 28,
+    "label": "预览弹窗",
+    "solid": false,
+    "historicalLabel": true,
+    "historicalFile": true
+  }
+]

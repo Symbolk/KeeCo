@@ -1511,7 +1511,14 @@ export class PgSessionStore
   ): Promise<SessionItemView[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const result = await this.pool.query<ItemRow>(
-      `SELECT * FROM session_items
+      `SELECT session_items.*,
+         CASE WHEN kind='user_message' AND EXISTS (
+           SELECT 1 FROM session_questions q
+           WHERE q.session_id=session_items.session_id AND q.tenant_id=session_items.tenant_id
+             AND q.follow_up_input_id=COALESCE(session_items.payload->>'inputId',
+               CASE WHEN session_items.id LIKE 'input:%' THEN substring(session_items.id FROM 7) END)
+         ) THEN payload || '{"origin":"question-answer"}'::jsonb ELSE payload END AS payload
+       FROM session_items
        WHERE session_id = $1 AND tenant_id = $2 AND through_seq > $3 AND through_seq < $5
          AND ${RECOVERY_ITEM_SQL}
          AND ($7::text[] IS NULL OR id = ANY($7::text[]))

@@ -278,6 +278,13 @@ describe('question continuation preserves the original capability ceiling', () =
     );
   });
 
+  it('inherits the current permission override when continuing an answered question', async () => {
+    const h = await fixture();
+    h.source().approvalPolicy = { mode: 'full_access', revision: 1, updatedAt: new Date().toISOString(), updatedBy: 'owner' };
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.resolved[0]?.submission).toMatchObject({ approvalMode: 'full_access' });
+  });
+
   it('seals child options and explicitly routes clarification through the parent', async () => {
     const h = await fixture();
     const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
@@ -431,4 +438,22 @@ describe('question continuation preserves the original capability ceiling', () =
       });
     }
   );
+});
+
+it('marks the durable internal answer input without changing its executable content', async () => {
+  const h = await fixture();
+  const result = await h.answer();
+  expect(result.outcome).toBe('answered');
+  const events = await h.store.listEvents(scope, 'session', { afterSeq: 0, limit: 100 });
+  const answer = events.events.find(
+    (entry) =>
+      entry.type === 'input.accepted' &&
+      (entry.payload as { origin?: string }).origin === 'question-answer'
+  );
+  expect(answer?.actor).toEqual({ type: 'service', id: 'delegation' });
+  expect(answer?.payload).toMatchObject({
+    questionId: expect.any(String),
+    excerpt: expect.stringContaining('回应：')
+  });
+  expect(h.submitted).toHaveLength(1);
 });

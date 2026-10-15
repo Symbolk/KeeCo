@@ -1,5 +1,7 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { TextInput } from '@keeco/components/basic/TextFields';
+import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
+import { surfaceFormErrors } from '@keeco/contracts';
+import './InteractionCards.css';
 import IntentSuggestion from './IntentSuggestion';
 import BaiduSearchCard from '@keeco/components/advanced/genui/BaiduSearchCard';
 import { Select as AntSelect } from '@keeco/components/basic';
@@ -133,6 +135,7 @@ function SurfaceContents({
   // Form drafts are UI state — sent only with an admitted action, preserved
   // verbatim across a 409 conflict, and restored read-only after a refresh.
   const [draftParams, setDraftParams] = useState<Record<string, unknown>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [applying, setApplying] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
   const [noticeRole, setNoticeRole] = useState<'status' | 'alert'>('alert');
@@ -195,6 +198,26 @@ function SurfaceContents({
   const apply = useCallback(
     async (actionKey: string, actionToken: string, params?: Record<string, unknown>) => {
       if (sendLock.current) return;
+      const submittedParams = params ?? {
+        ...Object.fromEntries(
+          view.components.flatMap((component) =>
+            component.component === 'form'
+              ? component.fields.map((field) => [
+                  field.key,
+                  field.initialValue ?? (field.input === 'multiselect' ? [] : '')
+                ])
+              : []
+          )
+        ),
+        ...draftParams
+      };
+      const errors = surfaceFormErrors(view.components, submittedParams);
+      setFieldErrors(errors);
+      if (Object.keys(errors).length) {
+        setNotice('请完成标出的内容后再提交。');
+        setNoticeRole('alert');
+        return;
+      }
       sendLock.current = true;
       setNotice(undefined);
       setNoticeRole('alert');
@@ -204,20 +227,7 @@ function SurfaceContents({
           actionToken,
           actionKey,
           baseDataRevision: view.dataRevision,
-          params: params ?? {
-            ...Object.fromEntries(
-              view.components.flatMap((component) =>
-                component.component === 'form'
-                  ? component.fields.map((field) => [
-                      field.key,
-                      field.initialValue ??
-                        (field.input === 'select' ? (field.options?.[0] ?? '') : '')
-                    ])
-                  : []
-              )
-            ),
-            ...draftParams
-          }
+          params: submittedParams
         });
         if (activeSurface.current !== surface.surfaceId) return;
         if (result.outcome === 'accepted' || result.outcome === 'duplicate') {
@@ -360,47 +370,96 @@ function SurfaceContents({
           case 'form':
             return (
               <div key={index} className="sess-surface-form">
-                {component.fields.map((field) => (
-                  <label key={field.key} className="sess-surface-field">
-                    <span>{field.label}</span>
-                    {field.input === 'select' && field.options ? (
-                      <AntSelect
-                        aria-label={field.label}
-                        value={String(
-                          draftParams[field.key] ?? field.initialValue ?? field.options[0] ?? ''
-                        )}
-                        onChange={(selectedValue) =>
-                          setDraftParams((current) => ({
-                            ...current,
-                            [field.key]: selectedValue
-                          }))
-                        }
-                        options={[
-                          ...(field.options ?? []).map((option) => ({
-                            value: String(option),
-                            label: <>{option}</>
-                          }))
-                        ]}
-                      />
-                    ) : (
-                      <TextInput
-                        type={field.input === 'number' ? 'number' : 'text'}
-                        value={String(draftParams[field.key] ?? field.initialValue ?? '')}
-                        onChange={(event) =>
-                          setDraftParams((current) => ({
-                            ...current,
-                            [field.key]:
-                              field.input === 'number'
-                                ? event.target.value === ''
-                                  ? ''
-                                  : Number(event.target.value)
+                {component.fields.map((field) => {
+                  const value = draftParams[field.key] ?? field.initialValue;
+                  const disabled =
+                    Boolean(applying) ||
+                    (view.actions.length > 0 &&
+                      view.actions.every(
+                        (action) =>
+                          ['accepted', 'rejected', 'pending'].includes(action.state ?? '') ||
+                          expired(action.expiresAt)
+                      ));
+                  const change = (value: unknown) => {
+                    setDraftParams((current) => ({ ...current, [field.key]: value }));
+                    setFieldErrors((current) => ({ ...current, [field.key]: '' }));
+                  };
+                  const Input = field.input === 'textarea' ? MultilineInput : TextInput;
+                  const fieldId = `surface-${view.surfaceId}-${index}-${field.key}`;
+                  return (
+                    <div key={field.key} className="sess-surface-field">
+                      <label htmlFor={fieldId}>
+                        {field.label}
+                        {field.required ? (
+                          <span className="sess-surface-required">必填</span>
+                        ) : null}
+                      </label>
+                      {field.input === 'select' || field.input === 'multiselect' ? (
+                        <AntSelect
+                          id={fieldId}
+                          aria-label={field.label}
+                          aria-required={field.required}
+                          aria-invalid={!!fieldErrors[field.key]}
+                          aria-describedby={
+                            field.help || fieldErrors[field.key] ? `${fieldId}-help` : undefined
+                          }
+                          mode={field.input === 'multiselect' ? 'multiple' : undefined}
+                          placeholder={field.placeholder ?? '请选择'}
+                          disabled={disabled}
+                          value={
+                            field.input === 'multiselect'
+                              ? Array.isArray(value)
+                                ? (value as string[])
+                                : []
+                              : typeof value === 'string' && value
+                                ? value
+                                : undefined
+                          }
+                          onChange={change}
+                          options={(field.options ?? []).map((option) => ({
+                            value: option,
+                            label: option
+                          }))}
+                        />
+                      ) : (
+                        <Input
+                          id={fieldId}
+                          aria-label={field.label}
+                          aria-required={field.required}
+                          aria-invalid={!!fieldErrors[field.key]}
+                          aria-describedby={
+                            field.help || fieldErrors[field.key] ? `${fieldId}-help` : undefined
+                          }
+                          {...(field.input === 'textarea'
+                            ? { autoSize: { minRows: 3, maxRows: 8 } }
+                            : { type: field.input === 'number' ? 'number' : 'text' })}
+                          placeholder={field.placeholder}
+                          disabled={disabled}
+                          value={String(value ?? '')}
+                          onChange={(event) =>
+                            change(
+                              field.input === 'number' && event.target.value !== ''
+                                ? Number(event.target.value)
                                 : event.target.value
-                          }))
-                        }
-                      />
-                    )}
-                  </label>
-                ))}
+                            )
+                          }
+                        />
+                      )}
+                      {fieldErrors[field.key] || field.help ? (
+                        <span
+                          id={`${fieldId}-help`}
+                          className={
+                            fieldErrors[field.key]
+                              ? 'sess-surface-field-error'
+                              : 'sess-surface-field-hint'
+                          }
+                        >
+                          {fieldErrors[field.key] || field.help}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             );
           case 'version_compare':
@@ -419,6 +478,24 @@ function SurfaceContents({
             );
         }
       })}
+      {notice ? (
+        <p
+          className={noticeRole === 'status' ? 'sess-surface-status' : 'sess-notice'}
+          role={noticeRole}
+        >
+          {notice}
+        </p>
+      ) : (view.rendererKey === 'companion.prompt' ||
+          view.rendererKey === 'genui:user.prompt@1.0.0') &&
+        view.actions.every((action) => action.state === 'accepted') ? (
+        <p className="sess-surface-status" role="status">
+          已回应
+        </p>
+      ) : (view.rendererKey === 'companion.prompt' ||
+          view.rendererKey === 'genui:user.prompt@1.0.0') &&
+        view.actions.every((action) => expired(action.expiresAt)) ? (
+        <p className="sess-surface-status">这张卡片已结束，直接在下面聊也可以。</p>
+      ) : null}
       {view.actions.length > 0 &&
       !view.components.some((component) => component.component === 'a2ui') ? (
         <div className="sess-surface-actions" role="group" aria-label="界面动作">
@@ -431,6 +508,7 @@ function SurfaceContents({
                 key={action.actionToken}
                 htmlType="button"
                 className="sess-surface-action"
+                color="primary"
                 disabled={Boolean(applying) || settled || (stale && !pending)}
                 title={
                   pending
@@ -458,24 +536,6 @@ function SurfaceContents({
             );
           })}
         </div>
-      ) : null}
-      {notice ? (
-        <p
-          className={noticeRole === 'status' ? 'sess-surface-status' : 'sess-notice'}
-          role={noticeRole}
-        >
-          {notice}
-        </p>
-      ) : (view.rendererKey === 'companion.prompt' ||
-          view.rendererKey === 'genui:user.prompt@1.0.0') &&
-        view.actions.every((action) => action.state === 'accepted') ? (
-        <p className="sess-surface-status" role="status">
-          已回应
-        </p>
-      ) : (view.rendererKey === 'companion.prompt' ||
-          view.rendererKey === 'genui:user.prompt@1.0.0') &&
-        view.actions.every((action) => expired(action.expiresAt)) ? (
-        <p className="sess-surface-status">这张卡片已结束，直接在下面聊也可以。</p>
       ) : null}
     </section>
   );

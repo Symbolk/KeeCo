@@ -3,6 +3,7 @@ import { canonicalJson as canonicalActionParams } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import {
   sessionSurfaceSchema,
+  surfaceFormErrors,
   surfaceActionRequestSchema,
   type SessionSurface,
   type SurfaceActionRequest,
@@ -408,6 +409,8 @@ export class GenuiSurfaces {
       return { outcome: 'rejected' };
     const handler = this.handlers.get(request.actionKey);
     if (!handler) return { outcome: 'rejected' };
+    if (!intent && Object.keys(surfaceFormErrors(surface.components, request.params)).length)
+      return { outcome: 'rejected' };
     const claimed = await this.surfaces.claimAction({
       tenantId: scope.tenantId,
       sessionId: surface.sessionId,

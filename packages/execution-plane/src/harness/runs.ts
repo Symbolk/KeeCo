@@ -1339,6 +1339,8 @@ export class BridgeApprovalService implements ApprovalService {
     readonly toolName: string;
     readonly callId: Parameters<ApprovalService['request']>[0]['callId'];
     readonly reason?: string;
+    readonly policyRevision?: number;
+    readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     readonly arguments?: unknown;
     readonly signal: AbortSignal;
@@ -1364,6 +1366,7 @@ export class BridgeApprovalService implements ApprovalService {
       argumentsDigest,
       argumentsJson,
       reason: input.reason ?? null,
+      ...(input.policyRevision !== undefined ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect } : {}),
       writerFence: hold.ownership.writerFence,
       expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
     });

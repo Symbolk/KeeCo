@@ -1,3 +1,4 @@
+import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { loginEventWriter } from './login-events.js';
 import { createSkillEvaluationComposition } from '@keeco/execution-plane';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
@@ -5748,7 +5749,7 @@ async function buildAppCore(
             skills: await describeSessionSkills(pool, tenantId, run.binding?.skills ?? []),
             calls,
             nativeCalls: await apiRunLedger!.loadCorrelations(runId),
-            approvalMode: run.input.approvalMode ?? 'on_demand',
+            approvalMode: effectiveApprovalMode(run) ?? 'on_demand',
             ...(apiToolApprovals
               ? { nativeApprovals: await apiToolApprovals.listApprovals(runId) }
               : {}),

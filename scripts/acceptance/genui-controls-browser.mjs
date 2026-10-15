@@ -212,7 +212,34 @@ try {
       { component: 'text', text: '报告与表单' },
       {
         component: 'form',
-        fields: [{ key: 'title', label: '报告标题', input: 'text', initialValue: '本周进展' }]
+        fields: [
+          {
+            key: 'title',
+            label: '报告标题',
+            input: 'text',
+            required: true,
+            placeholder: '填写报告标题'
+          },
+          {
+            key: 'details',
+            label: '补充说明',
+            input: 'textarea',
+            help: '支持多行，填写背景和具体要求'
+          },
+          {
+            key: 'audience',
+            label: '阅读对象',
+            input: 'select',
+            options: ['自己', '团队'],
+            required: true
+          },
+          {
+            key: 'sections',
+            label: '包含内容',
+            input: 'multiselect',
+            options: ['进展', '风险', '计划']
+          }
+        ]
       }
     ]
   ]) {

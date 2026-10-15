@@ -8,6 +8,8 @@ import {
   runSubmitSchema,
   toolApprovalDecisionSchema
 } from '@keeco/contracts';
+import { runApprovalModeChangeSchema } from '@keeco/contracts';
+import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import type {
   AgentRunService,
   EventsPage,
@@ -207,6 +209,34 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           run.input.principal.subject.id === principal.subject.id))
     );
   };
+
+  app.get('/api/v1/runs/:runId/approval-mode', async (request, reply) => {
+    const { runId } = request.params as { runId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
+      return reply.code(404).send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+    return { mode: effectiveApprovalMode(run) ?? 'on_demand', revision: run.approvalPolicy?.revision ?? 0 };
+  });
+
+  app.post('/api/v1/runs/:runId/approval-mode', async (request, reply) => {
+    const { runId } = request.params as { runId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
+      return reply.code(404).send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+    const parsed = runApprovalModeChangeSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' } });
+    if (!store.changeApprovalMode) return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: '当前执行器暂不支持切换权限' } });
+    const result = await store.changeApprovalMode({ ...parsed.data, runId, principal, now: new Date() });
+    if (result.outcome === 'rejected') return reply.code(result.reason === 'not-found' ? 404 : 409).send({
+      error: { code: 'APPROVAL_MODE_CONFLICT', message: '任务或权限状态已变化，请刷新后重试' }
+    });
+    kickExecution();
+    const current = await store.getRun(runId);
+    if (current) await refreshApprovalActivity(current);
+    return { mode: result.mode, revision: result.revision };
+  });
 
   app.post('/api/v1/runs', async (request, reply) => {
     const parsed = runSubmitSchema.safeParse(request.body);

@@ -32,19 +32,51 @@ for (const pg of [false, true]) {
       const questions = await h.store.listQuestions(scope, h.sessionId);
       expect(questions.every((q) => q.followUpInputId === inputs[0]!.id)).toBe(true);
       expect(h.submitted).toHaveLength(1);
+      const events = await h.store.listEvents(scope, h.sessionId, { afterSeq: 0, limit: 100 });
+      expect(events.events.find((event) => event.type === 'input.accepted')?.payload).toMatchObject(
+        {
+          origin: 'question-answer',
+          questionId: expect.any(String)
+        }
+      );
+      // Old projections have no origin marker. Derive it from the authoritative
+      // question receipt, never by matching a human message's wording.
+      await h.store.foldItemEvent(scope, h.sessionId, {
+        itemId: `input:${inputs[0]!.id}`,
+        kind: 'user_message',
+        parentItemId: null,
+        audience: 'members',
+        throughSeq: 90,
+        payload: { inputId: inputs[0]!.id, excerpt: '回答' },
+        now: h.now()
+      });
+      await h.store.foldItemEvent(scope, h.sessionId, {
+        itemId: 'input:human',
+        kind: 'user_message',
+        parentItemId: null,
+        audience: 'members',
+        throughSeq: 91,
+        payload: { inputId: 'human', excerpt: '回答' },
+        now: h.now()
+      });
+      const items = await h.store.listItems(scope, h.sessionId);
+      expect(items.find((item) => item.itemId === `input:${inputs[0]!.id}`)?.payload).toMatchObject(
+        { origin: 'question-answer' }
+      );
+      expect(items.find((item) => item.itemId === 'input:human')?.payload).not.toHaveProperty(
+        'origin'
+      );
     });
 
     it('recovers a batch committed before process loss into one continuation', async () => {
       const h = await fixture(pg);
-      await h
-        .questions()
-        .ask(scope, owner, h.sessionId, {
-          questionId: 'q2',
-          question: '听众是谁？',
-          options: ['团队'],
-          askedByRun: h.sourceRunId,
-          blocking: 'run'
-        });
+      await h.questions().ask(scope, owner, h.sessionId, {
+        questionId: 'q2',
+        question: '听众是谁？',
+        options: ['团队'],
+        askedByRun: h.sourceRunId,
+        blocking: 'run'
+      });
       await h.setStatus(h.sourceRunId, 'succeeded');
       await h.store.answerQuestions(
         scope,

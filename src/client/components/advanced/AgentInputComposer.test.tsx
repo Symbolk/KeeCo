@@ -58,6 +58,22 @@ function ComposerHarness({
 describe('AgentInputComposer', () => {
   afterEach(cleanup);
 
+  it('describes full access as applying immediately to the active task', () => {
+    render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        permission="full_access"
+        execution={{ busy: true, stop: { onAction: vi.fn() } }}
+      />
+    );
+    const trigger = screen.getByRole('button', { name: '选择执行权限' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问权限/ }));
+    expect(screen.getByText(/完全访问会立即应用于当前任务/)).toBeTruthy();
+  });
+
   it('restores a pasted leading agent mention with spaces as a real selection before sending', async () => {
     const submitted = vi.fn();
     const name = 'Agent 行业发展报告';

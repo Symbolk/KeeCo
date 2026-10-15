@@ -1757,6 +1757,7 @@ export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure;
 export type PreToolDecision =
   | {
       kind: 'allow';
+      approvalRevision?: number;
     }
   | {
       kind: 'deny';
@@ -1768,6 +1769,8 @@ export type PreToolDecision =
     }
   | {
       kind: 'ask';
+      /** Host policy version, never supplied by model arguments. */
+      approvalRevision?: number;
       reason?: string;
       displayReason?: {
         readonly en: string;
@@ -2009,6 +2012,7 @@ export class ToolRuntime extends Service {
   private readonly deferredContexts = new WeakMap<ToolRunContext, UserMessage[]>();
   /** Executions whose tool body declared the current turn complete. */
   private readonly concludingExecutions = new WeakSet<ToolRunContext>();
+  private readonly approvalRevisions = new WeakMap<ToolRunContext, number>();
   /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
   private readonly cancellationStates = new WeakMap<
     ToolRunContext,
@@ -2553,16 +2557,19 @@ export class ToolRuntime extends Service {
       let gate = await this.ctx.waterfall(carrier, 'tools/pre-execute', exec, () =>
         Promise.resolve({ kind: 'allow' } as PreToolDecision)
       );
+      const explicitAsk = gate.kind === 'ask';
       // Host approval is outside the extensible waterfall: a plugin returning
       // allow without next() must not bypass the run's approval policy.
       const approval = this.ctx.get('approval') ? this.ctx.approval : undefined;
       if (gate.kind === 'allow' || gate.kind === 'ask') {
         const required = await approval?.check?.(exec, this.dispatchFacts(exec));
+        if ((required?.kind === 'allow' || required?.kind === 'ask') && required.approvalRevision !== undefined)
+          this.approvalRevisions.set(exec, required.approvalRevision);
         if (required && (gate.kind === 'allow' || required.kind !== 'allow')) gate = required;
       }
       const askResolution =
         gate.kind === 'ask'
-          ? await this.serviceAsk(exec, gate)
+          ? await this.serviceAsk(exec, gate, !explicitAsk)
           : { decision: gate as PreToolDecision, approvalCancelled: false };
       const { decision } = askResolution;
       if (this.callerCancelled(exec) && askResolution.approvalCancelled)
@@ -2675,6 +2682,17 @@ export class ToolRuntime extends Service {
    */
   private async dispatchScheduledExecution(exec: ToolRunContext): Promise<ScheduledToolDispatch> {
     try {
+      // Queued executions may have been prepared before a permission change.
+      // Recheck before entering the dispatch ledger; already-started bodies continue.
+      if (this.approvalRevisions.has(exec)) {
+        let current = await this.ctx.approval.check?.(exec, this.dispatchFacts(exec));
+        if (current?.kind === 'ask' && current.approvalRevision !== this.approvalRevisions.get(exec))
+          current = (await this.serviceAsk(exec, current, true)).decision;
+        if (current?.kind === 'deny')
+          return { kind: 'post-result', result: toolErrorResult(new Error(current.reason)) };
+        if (current?.kind === 'cancel' || this.callerCancelled(exec))
+          return { kind: 'post-result', result: toolAbortedBeforeDispatchResult() };
+      }
       const mutableExec = exec as ToolDispatchExecution;
       const carrier = scopeTarget(this, exec.agent);
       const result = await this.ctx.waterfall(carrier, 'tools/execute', mutableExec, () =>
@@ -2808,7 +2826,8 @@ export class ToolRuntime extends Service {
    */
   private async serviceAsk(
     exec: ToolRunContext,
-    ask: Extract<PreToolDecision, { kind: 'ask' }>
+    ask: Extract<PreToolDecision, { kind: 'ask' }>,
+    policyOnly = false
   ): Promise<{ decision: PreToolDecision; approvalCancelled: boolean }> {
     const approval = this.ctx.get('approval') ? this.ctx.approval : undefined;
     if (approval === undefined)
@@ -2834,6 +2853,7 @@ export class ToolRuntime extends Service {
       ...(ask.reason !== undefined ? { reason: ask.reason } : {}),
       ...(ask.displayReason !== undefined ? { displayReason: ask.displayReason } : {}),
       arguments: exec.arguments,
+      ...(policyOnly && ask.approvalRevision !== undefined ? { policyRevision: ask.approvalRevision, policySideEffect: this.dispatchFacts(exec)?.sideEffect ?? 'external-unknown' } : {}),
       signal: exec.signal
     });
     switch (outcome) {
@@ -2843,6 +2863,10 @@ export class ToolRuntime extends Service {
         const current = await approval.check?.(exec, this.dispatchFacts(exec));
         if (current?.kind === 'deny' || current?.kind === 'cancel')
           return { decision: current, approvalCancelled: current.kind === 'cancel' };
+        if (policyOnly && current?.kind === 'ask' && current.approvalRevision !== ask.approvalRevision)
+          return this.serviceAsk(exec, current, true);
+        if ((current?.kind === 'allow' || current?.kind === 'ask') && current.approvalRevision !== undefined)
+          this.approvalRevisions.set(exec, current.approvalRevision);
         return { decision: { kind: 'allow' }, approvalCancelled: false };
       }
       case 'rejected':
@@ -3054,6 +3078,8 @@ export interface ApprovalService {
     readonly toolName: string;
     readonly callId: ToolCallId;
     readonly reason?: string;
+    readonly policyRevision?: number;
+    readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     /**
      * The call's losslessly-serializable parsed arguments (P11/V94): an

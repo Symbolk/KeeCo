@@ -23,10 +23,10 @@
   max-width: 100%;
   min-height: 24px;
   font-size: 14px;
+  line-height: 1.5;
   text-align: left;
   color: #898b8e;
   cursor: pointer;
-  padding-right: 20px;
 }
 .sess-zcode-summary > svg {
   flex-shrink: 0;
@@ -49,9 +49,9 @@
   font-size: 12px;
 }
 .sess-zcode-chevron {
-  position: absolute;
-  right: 0;
-  top: 5px;
+  position: static;
+  align-self: center;
+  flex: none;
   opacity: 0;
   transition:
     transform 200ms ease-out,

@@ -1,3 +1,4 @@
+import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
 import { createGenuiActionHandlers } from '@keeco/genui';
@@ -623,7 +624,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             ),
             calls,
             nativeCalls: await workerRunLedger!.loadCorrelations(runId),
-            approvalMode: run.input.approvalMode ?? 'on_demand',
+            approvalMode: effectiveApprovalMode(run) ?? 'on_demand',
             ...(workerToolApprovals
               ? { nativeApprovals: await workerToolApprovals.listApprovals(runId) }
               : {}),

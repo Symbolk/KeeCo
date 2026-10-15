@@ -398,6 +398,15 @@ try {
       .questions[0];
     assert.equal(savedQuestion.status, 'answered');
     assert.equal(savedQuestion.answer, 'TypeScript');
+    const answerEvent = (
+      await pool.query(
+        "SELECT payload FROM session_events WHERE session_id=$1 AND type='input.accepted' AND payload->>'inputId'=$2",
+        [asked.sessionId, answered.followUpInputId]
+      )
+    ).rows[0];
+    assert.equal(answerEvent.payload.origin, 'question-answer');
+    assert.equal(answerEvent.payload.questionId, question.questionId);
+    report.checks.answerContinuationHasDistinctOrigin = true;
     report.checks.durableQuestionContinuation = true;
     for (const decision of ['approved', 'rejected']) {
       const started = await submit(

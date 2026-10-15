@@ -35,6 +35,17 @@ import type {
 
 const BASE = '/api/v1';
 
+export interface RunApprovalModeView {
+  mode: NonNullable<SessionExecutionOptions['approvalMode']>;
+  revision: number;
+}
+export function getRunApprovalMode(runId: string): Promise<RunApprovalModeView> {
+  return apiGet(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`);
+}
+export function changeRunApprovalMode(runId: string, mode: RunApprovalModeView['mode'], expectedRevision: number): Promise<RunApprovalModeView> {
+  return apiCommand(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`, { mode, expectedRevision });
+}
+
 const replyFeedbackPath = (sessionId: string, itemId: string) =>
   `${BASE}/sessions/${encodeURIComponent(sessionId)}/items/${encodeURIComponent(itemId)}/feedback`;
 export function getReplyFeedback(

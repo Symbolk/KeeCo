@@ -1,0 +1,13 @@
+{
+  "origin": "https://platform.tlaic.ac.cn",
+  "release": "independent-execution-098cafe2e82a",
+  "ready": true,
+  "externalVerifiedAssets": [
+    "dist/client/assets/advanced-BfaVp1bF.css",
+    "dist/client/assets/advanced-D5RFKhWN.js",
+    "dist/client/assets/auth-Dz6WLnt9.css",
+    "dist/client/assets/auth-T-TDH_jV.js",
+    "dist/client/assets/session-D6E075J9.css"
+  ],
+  "verifiedAt": "2026-10-14T12:47:31.921Z"
+}

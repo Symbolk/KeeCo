@@ -1,3 +1,4 @@
+import { getRunApprovalMode, changeRunApprovalMode, type RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
@@ -894,6 +895,63 @@ export default function SessionComposerAdapter({
     sendMode
   ]);
 
+  const livePermissionRun = session.state.liveRun as { runId?: string; id?: string } | null;
+  const permissionRunId = livePermissionRun?.runId ?? livePermissionRun?.id;
+  const permissionRunRef = useRef(permissionRunId);
+  permissionRunRef.current = permissionRunId;
+  const permissionLock = useRef(false);
+  const permissionReadVersion = useRef(0);
+  const [permissionPending, setPermissionPending] = useState(false);
+  const [runPermission, setRunPermission] = useState<(RunApprovalModeView & { runId: string }) | null>(null);
+  useEffect(() => {
+    let stale = false;
+    const readVersion = ++permissionReadVersion.current;
+    setRunPermission(null);
+    if (!permissionRunId) return;
+    void getRunApprovalMode(permissionRunId).then((value) => {
+      if (stale || readVersion !== permissionReadVersion.current) return;
+      setRunPermission({ ...value, runId: permissionRunId });
+      setExecutionOptions((current) => ({ ...current, approvalMode: value.mode }));
+    }).catch(() => {
+      if (!stale && readVersion === permissionReadVersion.current) setNotice('当前任务权限读取失败，切换时将重新核验。');
+    });
+    return () => { stale = true; };
+  }, [permissionRunId]);
+  const changePermission = async (mode: RunApprovalModeView['mode']) => {
+    if (permissionLock.current) return;
+    if (!permissionRunId) {
+      setExecutionOptions((current) => ({ ...current, approvalMode: mode }));
+      return;
+    }
+    const runId = permissionRunId;
+    permissionReadVersion.current += 1;
+    permissionLock.current = true;
+    setPermissionPending(true);
+    try {
+      const current = runPermission?.runId === runId ? runPermission : await getRunApprovalMode(runId);
+      const updated = await changeRunApprovalMode(runId, mode, current.revision);
+      if (permissionRunRef.current !== runId) return;
+      setRunPermission({ ...updated, runId });
+      setExecutionOptions((prior) => ({ ...prior, approvalMode: updated.mode }));
+      setNotice(updated.mode === 'full_access' ? '当前任务已切换为完全访问，普通工具调用将继续执行。' : '当前任务权限已更新。');
+      void Promise.resolve(session.refresh?.()).catch(() => undefined);
+    } catch {
+      if (permissionRunRef.current !== runId) return;
+      setNotice('权限切换未确认，请重试；当前任务继续使用服务端已保存的权限。');
+      // An ambiguous response may have committed. Read authority before retrying.
+      try {
+        const current = await getRunApprovalMode(runId);
+        if (permissionRunRef.current === runId) {
+          setRunPermission({ ...current, runId });
+          setExecutionOptions((prior) => ({ ...prior, approvalMode: current.mode }));
+        }
+      } catch { if (permissionRunRef.current === runId) setRunPermission(null); }
+    } finally {
+      permissionLock.current = false;
+      setPermissionPending(false);
+    }
+  };
+
   const busy = session.state.liveRun != null;
   const hasQueuedInput = session.state.inputs.some((input) => input.status === 'queued');
   useEffect(() => {
@@ -1184,9 +1242,8 @@ export default function SessionComposerAdapter({
           modelId={modelId}
           onModelChange={setModelId}
           permission={executionOptions.approvalMode}
-          onPermissionChange={(approvalMode) =>
-            setExecutionOptions((current) => ({ ...current, approvalMode }))
-          }
+          permissionPending={permissionPending}
+          onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
           thinking={executionOptions.thinkingEffort}
           onThinkingChange={(thinkingEffort) =>
             setExecutionOptions((current) => ({ ...current, thinkingEffort }))

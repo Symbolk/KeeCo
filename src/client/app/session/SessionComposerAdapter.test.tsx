@@ -100,6 +100,12 @@ vi.mock('@keeco/shared/hooks', () => ({
   }),
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
+const permissionApi = vi.hoisted(() => ({ get: vi.fn(), change: vi.fn() }));
+vi.mock('./sessionApi', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./sessionApi')>(),
+  getRunApprovalMode: permissionApi.get,
+  changeRunApprovalMode: permissionApi.change
+}));
 vi.mock('./projectApi', () => ({
   listProjects: async () => ({
     available: true,
@@ -133,8 +139,12 @@ vi.mock('@keeco/components/advanced', () => ({
     onFilesSelected,
     agents,
     selectedParticipants = [],
-    onSelectedParticipantsChange
+    onSelectedParticipantsChange,
+    permission, permissionPending, onPermissionChange
   }: {
+    permission?: string;
+    permissionPending?: boolean;
+    onPermissionChange?: (mode: 'full_access') => void;
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
@@ -163,6 +173,8 @@ vi.mock('@keeco/components/advanced', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
+      <output data-testid="permission-mode">{permission}</output>
+      <button disabled={permissionPending} onClick={() => onPermissionChange?.('full_access')}>full-access</button>
       {pluginControl?.panel}
       <button onClick={pluginControl?.onOpen}>edit-plugins</button>
       <output data-testid="plugin-count">{pluginControl?.count}</output>
@@ -249,6 +261,8 @@ vi.mock('@keeco/components/advanced', () => ({
   )
 }));
 beforeEach(() => {
+  permissionApi.get.mockReset().mockResolvedValue({ mode: 'on_demand', revision: 0 });
+  permissionApi.change.mockReset().mockResolvedValue({ mode: 'full_access', revision: 1 });
   get.mockReset().mockResolvedValue({ items: [], recommendations: [] });
 });
 afterEach(() => {
@@ -1143,6 +1157,43 @@ describe('unified session composer', () => {
       thinkingEffort: 'high',
       modelParameters: { 'reasoning.effort': 'low' }
     });
+  });
+
+  it('persists active-run permissions before updating the selector and does not submit a new message', async () => {
+    let resolve!: (value: unknown) => void;
+    permissionApi.change.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    await waitFor(() => expect(permissionApi.get).toHaveBeenCalledWith('run-live-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
+    await waitFor(() => expect(permissionApi.change).toHaveBeenCalledWith('run-live-1', 'full_access', 0));
+    expect(screen.getByTestId('permission-mode').textContent).toBe('on_demand');
+    expect((screen.getByRole('button', { name: 'full-access' }) as HTMLButtonElement).disabled).toBe(true);
+    resolve({ mode: 'full_access', revision: 1 });
+    await waitFor(() => expect(screen.getByTestId('permission-mode').textContent).toBe('full_access'));
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('does not let a delayed initial read overwrite an acknowledged permission change', async () => {
+    let finishRead!: (value: unknown) => void;
+    permissionApi.get.mockReturnValueOnce(new Promise(done => { finishRead = done; }));
+    renderComposer(hookWith(okSubmit(), { liveRun: { id: 'run-live-1' } }));
+    await waitFor(() => expect(permissionApi.get).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
+    await waitFor(() => expect(screen.getByTestId('permission-mode').textContent).toBe('full_access'));
+    await act(async () => { finishRead({ mode: 'on_demand', revision: 0 }); });
+    expect(screen.getByTestId('permission-mode').textContent).toBe('full_access');
+  });
+
+  it('recovers authoritative permission after an ambiguous response instead of pretending the switch succeeded', async () => {
+    permissionApi.change.mockRejectedValueOnce(new Error('offline'));
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    await waitFor(() => expect(permissionApi.get).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
+    await waitFor(() => expect(permissionApi.get).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('permission-mode').textContent).toBe('on_demand');
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('restores capability drafts after a reload without inventing state', async () => {

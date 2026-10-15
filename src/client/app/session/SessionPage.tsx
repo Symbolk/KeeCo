@@ -30,7 +30,7 @@ import { Dropdown, Input, Modal } from '@keeco/components/basic';
 import {
   Archive,
   Files,
-  GitBranch,
+  Split,
   Bookmark,
   MoreHorizontal,
   PanelLeft,
@@ -1003,7 +1003,7 @@ function SessionPageContent() {
               items: [
                 { key: 'artifacts', label: '浏览文件', icon: <Files size={15} /> },
                 { key: 'goals', label: '目标与续行', icon: <Target size={15} /> },
-                { key: 'fork', label: '建立分支', icon: <GitBranch size={15} /> },
+                { key: 'fork', label: '建立分支', icon: <Split size={15} /> },
                 { key: 'participants', label: '参与与权限', icon: <Users size={15} /> },
                 ...(state.role === 'owner'
                   ? [

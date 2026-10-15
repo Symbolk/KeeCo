@@ -1,5 +1,5 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Bookmark, Files, FileDiff, GitBranch, Target, Users } from 'lucide-react';
+import { Bookmark, Files, FileDiff, Split, Target, Users } from 'lucide-react';
 import { sessionToolNames, type SessionTool } from './useSessionTabs';
 import './SessionTabs.css';
 
@@ -9,7 +9,7 @@ const toolIcons = {
   highlights: Bookmark,
   goals: Target,
   participants: Users,
-  fork: GitBranch
+  fork: Split
 };
 export { WorkspaceNewTabButton as SessionNewTabButton } from '../workspace/WorkspaceNewTabButton';
 

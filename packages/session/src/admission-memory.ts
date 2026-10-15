@@ -642,6 +642,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           kind: input.kind,
           disposition,
           targetRunId: input.targetRunId ?? null,
+          ...(answerSource
+            ? { origin: 'question-answer', questionId: answerSource.questionId }
+            : {}),
           // US10: bounded display excerpt (same rule as the PG admission).
           ...(isCompanionGreetingActor(input.actor)
             ? { origin: 'companion-greeting' }

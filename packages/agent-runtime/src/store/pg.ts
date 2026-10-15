@@ -56,6 +56,11 @@ import type {
 import {
   createCallApproval,
   decideCallApproval,
+  checkApprovalModeChange,
+  reconcileCallApproval,
+  MODE_CHANGE_APPROVER,
+  type ApprovalModeChange,
+  type ApprovalModeChangeResult,
   type ApprovalDecisionInput,
   type ApprovalDecisionResult
 } from '../domain/approval.js';
@@ -81,6 +86,7 @@ interface RunRow extends QueryResultRow {
   execution_kind: string | null;
   status: RunRecord['status'];
   input: RunRecord['input'];
+  approval_policy: RunRecord['approvalPolicy'];
   output: string | null;
   failure: { code: RunFailureCode; message: string } | null;
   budget: RunRecord['budget'];
@@ -220,6 +226,7 @@ const toRun = (row: RunRow): RunRecord => ({
   authority: row.authority,
   status: row.status,
   input: row.input,
+  approvalPolicy: row.approval_policy ?? null,
   output: row.output,
   failure: row.failure,
   budget: row.budget,
@@ -1320,6 +1327,44 @@ export class PgRunStore implements RunStore {
         encoding: 'text'
       }
     };
+  }
+
+  async changeApprovalMode(input: ApprovalModeChange): Promise<ApprovalModeChangeResult> {
+    return this.transaction(async (client) => {
+      const row = await this.loadRunForUpdate(client, input.runId);
+      const run = row ? toRun(row) : null;
+      const result = checkApprovalModeChange(run, input);
+      if (result.outcome === 'rejected') return result;
+      if (!(await revalidateSessionRun(client, input.runId)).ok)
+        return { outcome: 'rejected', reason: 'stale' };
+      if (result.outcome === 'duplicate') return result;
+      run!.approvalPolicy = { mode: result.mode, revision: result.revision,
+        updatedAt: input.now.toISOString(), updatedBy: input.principal.subject.id };
+      await client.query(
+        'UPDATE agent_runs SET approval_policy=$2::jsonb, driver_version=driver_version+1, updated_at=$3 WHERE id=$1',
+        [input.runId, JSON.stringify(run!.approvalPolicy), input.now]
+      );
+      const calls = (await client.query<CallRow>('SELECT * FROM agent_calls WHERE run_id=$1', [input.runId])).rows.map(toCall);
+      for (const call of calls) {
+        if (!reconcileCallApproval(run!, call, input.now)) continue;
+        await client.query('UPDATE agent_calls SET approval=$2::jsonb, updated_at=$3, deadline_at=$4 WHERE id=$1',
+          [call.id, JSON.stringify(call.approval), input.now, graphDeadlineAfterApproval(run!, call, input.now, calls)]);
+        await this.emit(client, run!.id, 'call.approval_decided', { callId: call.id, ...call.approval }, input.now);
+      }
+      // Explicit/plugin asks have no policy revision and cannot be waived here.
+      await client.query(`UPDATE agent_run_tool_approvals SET status='approved', decided_at=$2, decided_by=$3
+        WHERE run_id=$1 AND policy_revision IS NOT NULL AND status='pending' AND expires_at > $2
+          AND ($4='full_access' OR ($4='on_demand' AND policy_side_effect='none'))`,
+        [input.runId, input.now, MODE_CHANGE_APPROVER + input.principal.subject.id, result.mode]);
+      await client.query(`UPDATE agent_run_tool_approvals SET status='pending', decided_at=NULL, decided_by=NULL, policy_revision=$2
+        WHERE run_id=$1 AND policy_revision IS NOT NULL AND status='approved'
+          AND decided_by LIKE 'policy:mode-change:%' AND expires_at > $3
+          AND ($4='always_ask' OR ($4='on_demand' AND COALESCE(policy_side_effect,'external-unknown') <> 'none'))
+          AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=$1 AND c.call_id='tool:' || agent_run_tool_approvals.call_id)`,
+        [input.runId, result.revision, input.now, result.mode]);
+      await this.emit(client, run!.id, 'run.approval_mode_changed', { ...run!.approvalPolicy }, input.now);
+      return result;
+    });
   }
 
   async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {

@@ -1,0 +1,34 @@
+{
+  "buttons": [
+    {
+      "background": "rgba(0, 0, 0, 0)",
+      "borderWidth": "0px",
+      "height": 44,
+      "right": 357,
+      "text": ""
+    },
+    {
+      "background": "rgba(0, 0, 0, 0)",
+      "borderWidth": "1px",
+      "height": 40,
+      "right": 347,
+      "text": "忘记密码？"
+    },
+    {
+      "background": "rgb(124, 58, 237)",
+      "borderWidth": "1px",
+      "height": 40,
+      "right": 347,
+      "text": "登录"
+    },
+    {
+      "background": "rgba(51, 65, 85, 0.02)",
+      "borderWidth": "1px",
+      "height": 44,
+      "right": 347,
+      "text": "飞书"
+    }
+  ],
+  "overflow": false,
+  "width": 375
+}

@@ -48,6 +48,8 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   onOpen: (item: T) => void;
   onRefresh?: () => void | Promise<unknown>;
   onDownload?: (item: T) => void | Promise<unknown>;
+  /** Batch download over a multi-selection (E-06); receives non-folder items. */
+  onDownloadBatch?: (items: T[]) => void | Promise<unknown>;
   onOperation?: (operation: FileSystemOperation<T>) => Promise<unknown>;
   onCreateFile?: () => void;
   newFileTypes?: { extension: string; label: string }[];
@@ -72,6 +74,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   onOpen,
   onRefresh,
   onDownload,
+  onDownloadBatch,
   onOperation,
   onCreateFile,
   newFileTypes = defaultNewFileTypes,
@@ -165,6 +168,13 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       setNotice(reason instanceof Error ? reason.message : '下载失败，请重试');
     }
   }
+  async function downloadBatch(targets: T[]) {
+    try {
+      await onDownloadBatch?.(targets.filter((item) => !item.folder));
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : '批量下载失败，请重试');
+    }
+  }
   async function refresh() {
     try {
       await onRefresh?.();
@@ -256,10 +266,19 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             ? [
                 {
                   key: 'download',
-                  label: '下载',
+                  label:
+                    targets.length > 1 && onDownloadBatch ? `批量下载 (${targets.length})` : '下载',
                   icon: <Download size={15} />,
-                  disabled: targets.length !== 1 || targets[0]?.folder,
-                  onClick: () => targets[0] && void download(targets[0])
+                  // Single needs a file; a batch needs the batch handler and no
+                  // folder in the selection (folders never travel in archives).
+                  disabled:
+                    targets.length === 1
+                      ? Boolean(targets[0]?.folder)
+                      : targets.length === 0 || !onDownloadBatch || targets.some((t) => t.folder),
+                  onClick: () => {
+                    if (targets.length === 1 && targets[0]) void download(targets[0]);
+                    else if (targets.length > 1 && onDownloadBatch) void downloadBatch(targets);
+                  }
                 }
               ]
             : []),
@@ -299,7 +318,10 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     };
   }
   return (
-    <div className={`file-system-explorer${compact ? ' is-compact' : ''}`} data-tools-layout={toolsLayout}>
+    <div
+      className={`file-system-explorer${compact ? ' is-compact' : ''}`}
+      data-tools-layout={toolsLayout}
+    >
       <WindowToolbar disabled={compact} className="file-system-toolbar">
         {(!compact || path.length > 0) && (
           <nav className="file-system-path" aria-label="文件夹路径">

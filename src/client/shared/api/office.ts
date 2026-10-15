@@ -421,6 +421,8 @@ export interface OfficeDocument {
     pdfBytes?: Uint8Array;
     certificate?: { f1: string; f2: string; f3: string };
     allocatedIds?: Record<string, string>;
+    /** Batch export manifest (exportbatch only): one honest row per file. */
+    batch?: OfficeExportBatch;
   };
   attachmentId?: string;
   name?: string;
@@ -437,6 +439,30 @@ export interface OfficeExportPdfResult {
   substitutedFonts: string[];
   availableFonts?: string[];
   unsupported?: string[];
+}
+
+/** One per-file outcome inside an exportbatch manifest (E-06). A failed file
+ *  never fails the batch: it is listed with its sanitized reason so the user
+ *  can act on exactly the files that did not come down. */
+export interface OfficeExportBatchItem {
+  documentId: string;
+  targetVersion?: number;
+  targetFormat?: 'pdf';
+  status: 'ok' | 'failed';
+  version?: number;
+  digest?: string;
+  file?: string;
+  attachmentId?: string;
+  sizeBytes?: number;
+  code?: string;
+  message?: string;
+}
+export interface OfficeExportBatch {
+  kind: 'office-export-batch';
+  requested: number;
+  exported: number;
+  failed: number;
+  items: OfficeExportBatchItem[];
 }
 
 export interface OfficeProposalSummary {
@@ -505,6 +531,7 @@ export type OfficeOperation =
   | 'reject'
   | 'undo'
   | 'export'
+  | 'exportbatch'
   | 'listproposals'
   | 'listoperations'
   | 'getoperation'

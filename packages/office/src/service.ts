@@ -32,7 +32,8 @@ import {
   OfficeArgumentError,
   OfficeServiceError,
   mapDomainError,
-  sanitizeDiagnosticMessage
+  sanitizeDiagnosticMessage,
+  type OfficeErrorCode
 } from './errors.js';
 import type { ReviewScope } from './review-scope.js';
 import { scopedOfficeMetadata } from './scoped-view.js';
@@ -51,6 +52,7 @@ import {
 import {
   parseInvocation,
   requestDigest,
+  type ExportBatchItem,
   type ParsedInvocation,
   type Operation,
   type OfficeArguments
@@ -397,6 +399,10 @@ export interface AttachmentsPort {
 
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 const MAX_CONTROL_BYTES = 1_000_000;
+/** E-06 batch archive budget: 20 files × 20 MB is the hard ceiling, but the
+ *  zip is assembled in memory so the honest budget is lower and per-file
+ *  overruns are reported as manifest failures, never silent drops. */
+const MAX_BATCH_TOTAL_BYTES = 100 * 1024 * 1024;
 const MAX_ASSET_BYTES_TOTAL = 20 * 1024 * 1024;
 const MAX_PART_BYTES = 64 * 1024 * 1024;
 const MAX_MERGE_PART_BYTES = 128 * 1024 * 1024;
@@ -490,6 +496,20 @@ function exportFailure(
     message,
     details
   );
+}
+
+/** E-06: batch archives may contain files with colliding export names; the
+ *  first keeps its name, later ones get an incrementing ` (2)`, ` (3)`… suffix
+ *  before the extension so every zip entry is addressable in the manifest. */
+function dedupeFileName(name: string, used: ReadonlySet<string>): string {
+  if (!used.has(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  for (let index = 2; ; index++) {
+    const candidate = `${stem} (${index})${extension}`;
+    if (!used.has(candidate)) return candidate;
+  }
 }
 
 /** Transaction boundary handed to runOperation (Document authority). */
@@ -674,6 +694,11 @@ export class OfficeService {
       // Capabilities is a pure format/engine query: no document, no store.
       if (operation === 'capabilities') {
         return capabilitiesView();
+      }
+      // Batch export (E-06) composes per-item exports inside this one window;
+      // it owns no document, so it never enters the per-document machinery.
+      if (operation === 'exportbatch') {
+        return await this.runExportBatch(context, invocation, key, signal);
       }
       let requestDigestValue = requestDigest(operation, invocation.args);
       if (reviews.length > 0) {
@@ -931,6 +956,201 @@ export class OfficeService {
     if (invocation.operation === 'inspect' && invocation.fields.has('sourceSearch'))
       throw reviewScope();
     return [...list];
+  }
+
+  /** E-06 batch export: 1–20 pinned per-file requests → one zip attachment
+   *  with a manifest that lists every failure honestly. Per-item exports
+   *  reuse the single-document export path under stable content-derived item
+   *  keys, so a retry replays each item and the batch publication id (a
+   *  digest of the deterministic, timestamp-free manifest) stays identical.
+   *  The whole batch shares this invocation's abort window: an aborted batch
+   *  publishes nothing — remaining files are recorded as cancelled entries
+   *  only in the manifest that is thrown away with the batch. */
+  private async runExportBatch(
+    context: OfficeInvocationContext,
+    invocation: ParsedInvocation,
+    key: string,
+    signal: AbortSignal
+  ): Promise<unknown> {
+    const items = invocation.args.items ?? [];
+    interface ItemOutcome {
+      item: ExportBatchItem;
+      ok?: {
+        attachmentId: string;
+        sizeBytes: number;
+        version: number;
+        digest: string;
+      };
+      failure?: { code: OfficeErrorCode; message: string };
+    }
+    const cancelledFailure = (): { code: OfficeErrorCode; message: string } => ({
+      code: 'compute_unavailable',
+      message:
+        'office: batch export cancelled before this file completed; nothing was published for it'
+    });
+    const outcomes: ItemOutcome[] = [];
+    for (const item of items) {
+      if (signal.aborted) {
+        outcomes.push({ item, failure: cancelledFailure() });
+        continue;
+      }
+      const itemKey = `${key}:${item.documentId}:${item.targetVersion ?? 0}:${item.targetFormat ?? 'native'}`;
+      const args: Record<string, unknown> = { documentId: item.documentId };
+      if (item.targetVersion !== undefined) args['targetVersion'] = item.targetVersion;
+      if (item.targetFormat !== undefined) args['targetFormat'] = item.targetFormat;
+      try {
+        const receipt = (await this.invokeWithContext(
+          { ...context, signal },
+          'export',
+          JSON.stringify(args),
+          itemKey
+        )) as {
+          attachmentId: string;
+          sizeBytes: number;
+          version: number;
+          digest: string;
+        };
+        outcomes.push({
+          item,
+          ok: {
+            attachmentId: receipt.attachmentId,
+            sizeBytes: receipt.sizeBytes,
+            version: receipt.version,
+            digest: receipt.digest
+          }
+        });
+      } catch (error) {
+        if (signal.aborted) {
+          outcomes.push({ item, failure: cancelledFailure() });
+          continue;
+        }
+        // Nested dispatch already classified the failure; duck-type (src/dist
+        // safety) and keep only the sanitized message for the manifest.
+        const code =
+          typeof error === 'object' &&
+          error !== null &&
+          (error as { name?: unknown }).name === 'OfficeServiceError' &&
+          typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: OfficeErrorCode }).code
+            : 'unavailable';
+        const raw = error instanceof Error ? error.message : String(error);
+        outcomes.push({
+          item,
+          failure: { code, message: sanitizeDiagnosticMessage(raw).slice(0, 500) }
+        });
+      }
+    }
+    // Cancel honesty (E-05 semantics for the batch shape): an aborted batch
+    // never publishes its archive, even though per-item exports that already
+    // completed remain valid content-addressed publications for later reuse.
+    if (signal.aborted)
+      throw new OfficeServiceError(
+        'compute_unavailable',
+        'office: batch export cancelled before completion; nothing was published',
+        { operation: 'exportbatch', diagnosis: 'cancelled', retryable: true }
+      );
+    const usedNames = new Set<string>();
+    const files = new Map<string, Uint8Array>();
+    // Duplicate items (same document, same pin) replay the same nested export
+    // and land on the same content-addressed attachment: the zip stores that
+    // content once and every manifest entry points at the shared entry.
+    const nameByAttachment = new Map<string, string>();
+    const manifestItems: Array<Record<string, unknown>> = [];
+    let totalBytes = 0;
+    for (const outcome of outcomes) {
+      const base: Record<string, unknown> = { documentId: outcome.item.documentId };
+      if (outcome.item.targetVersion !== undefined)
+        base['targetVersion'] = outcome.item.targetVersion;
+      if (outcome.item.targetFormat !== undefined) base['targetFormat'] = outcome.item.targetFormat;
+      if (!outcome.ok) {
+        manifestItems.push({
+          ...base,
+          status: 'failed',
+          code: outcome.failure!.code,
+          message: outcome.failure!.message
+        });
+        continue;
+      }
+      const known = nameByAttachment.get(outcome.ok.attachmentId);
+      if (known !== undefined) {
+        manifestItems.push({
+          ...base,
+          status: 'ok',
+          version: outcome.ok.version,
+          digest: outcome.ok.digest,
+          file: known,
+          attachmentId: outcome.ok.attachmentId,
+          sizeBytes: outcome.ok.sizeBytes
+        });
+        continue;
+      }
+      if (totalBytes + outcome.ok.sizeBytes > MAX_BATCH_TOTAL_BYTES) {
+        manifestItems.push({
+          ...base,
+          status: 'failed',
+          code: 'invalid_request',
+          message: 'office: batch archive size budget exceeded for this file'
+        });
+        continue;
+      }
+      let file: { name: string; content: Uint8Array };
+      try {
+        file = await this.options.attachments.read(context.actor, outcome.ok.attachmentId);
+      } catch (error) {
+        const raw = error instanceof Error ? error.message : String(error);
+        manifestItems.push({
+          ...base,
+          status: 'failed',
+          code: 'unavailable',
+          message: sanitizeDiagnosticMessage(
+            `office: exported file could not be read back: ${raw}`
+          ).slice(0, 500)
+        });
+        continue;
+      }
+      const name = dedupeFileName(file.name, usedNames);
+      usedNames.add(name);
+      nameByAttachment.set(outcome.ok.attachmentId, name);
+      files.set(name, file.content);
+      totalBytes += file.content.length;
+      manifestItems.push({
+        ...base,
+        status: 'ok',
+        version: outcome.ok.version,
+        digest: outcome.ok.digest,
+        file: name,
+        attachmentId: outcome.ok.attachmentId,
+        sizeBytes: file.content.length
+      });
+    }
+    const exportedCount = manifestItems.filter((entry) => entry['status'] === 'ok').length;
+    const manifest = {
+      kind: 'office-export-batch',
+      requested: items.length,
+      exported: exportedCount,
+      failed: items.length - exportedCount,
+      items: manifestItems
+    };
+    const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8');
+    const parts: Record<string, Uint8Array> = {};
+    for (const [name, content] of files) parts[name] = content;
+    parts['manifest.json'] = new Uint8Array(manifestBytes);
+    const archive = zipFromParts(parts);
+    const publicationId = `office-export-batch-${documentDigest(manifestBytes).slice(0, 40)}`;
+    const attachment = await this.options.attachments.publish(
+      context.actor,
+      publicationId,
+      `批量导出-${exportedCount}-${items.length}.zip`,
+      archive
+    );
+    return {
+      attachmentId: attachment.id,
+      name: attachment.name,
+      mediaType: 'application/zip',
+      sizeBytes: archive.length,
+      contentDigest: RESPONSE_PREFIX + documentDigest(Buffer.from(archive)),
+      batch: manifest
+    };
   }
 
   private async runOperation(

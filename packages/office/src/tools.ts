@@ -35,6 +35,8 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   create:
     'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem. For DOCX, optional plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} saves the complete initial body atomically. Otherwise write the body with compose or transact after creation.',
   export: 'Publish the exact current document as a downloadable platform attachment.',
+  exportbatch:
+    'Export 1–20 documents into one zip attachment. items: [{documentId, targetVersion?, targetFormat?}]. Every per-file outcome is listed in the returned batch manifest; a failed file never fails the whole batch.',
   generatepage:
     'Generate EXACTLY ONE page into the current document using the latest saved outline.',
   inspect: 'Read an existing working document by its observed documentId.',

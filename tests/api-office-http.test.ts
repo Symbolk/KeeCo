@@ -458,6 +458,78 @@ describe('office HTTP plugin-tool invoker', () => {
     );
   });
 
+  it('serves a batch export as one zip with its manifest at the envelope root (E-06)', async () => {
+    const app = await officeApp();
+    const first = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-e06-http-a' },
+      payload: { input: { title: '批量 HTTP 甲', format: 'docx', theme: 'report' } }
+    });
+    const second = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-e06-http-b' },
+      payload: { input: { title: '批量 HTTP 乙' } }
+    });
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+
+    const batched = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/exportbatch`,
+      headers: { ...AUTHED, 'idempotency-key': 'exportbatch-e06-http' },
+      payload: {
+        input: {
+          items: [
+            { documentId: (first.json() as { documentId: string }).documentId, targetVersion: 1 },
+            {
+              documentId: (second.json() as { documentId: string }).documentId,
+              targetFormat: 'pdf'
+            },
+            { documentId: 'missing-over-http' }
+          ]
+        }
+      }
+    });
+    expect(batched.statusCode).toBe(200);
+    const receipt = batched.json() as {
+      attachmentId: string;
+      name: string;
+      result: {
+        mediaType: string;
+        sizeBytes: number;
+        batch: {
+          requested: number;
+          exported: number;
+          failed: number;
+          items: Array<Record<string, unknown>>;
+        };
+      };
+    };
+    // The HTTP envelope hoists the download controls to the root (the editor
+    // contract) and nests the full batch manifest under result.
+    expect(receipt.attachmentId).toMatch(/^office-export-batch-[0-9a-f]{40}$/);
+    expect(receipt.name).toBe('批量导出-2-3.zip');
+    expect(receipt.result.mediaType).toBe('application/zip');
+    expect(receipt.result.sizeBytes).toBeGreaterThan(0);
+    expect(receipt.result.batch.requested).toBe(3);
+    expect(receipt.result.batch.exported).toBe(2);
+    expect(receipt.result.batch.failed).toBe(1);
+    expect(receipt.result.batch.items.find((item) => item['status'] === 'failed')!['code']).toBe(
+      'not_found'
+    );
+
+    const download = await app.inject({
+      method: 'GET',
+      url: `/api/self/v1/agent-attachments/download?attachmentId=${receipt.attachmentId}`,
+      headers: AUTHED
+    });
+    expect(download.statusCode).toBe(200);
+    expect(download.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    expect(download.headers['content-type']).toContain('application/zip');
+  });
+
   it('publishes render preview bytes and serves them on the agent-attachments download', async () => {
     const app = await officeApp();
     const created = await app.inject({

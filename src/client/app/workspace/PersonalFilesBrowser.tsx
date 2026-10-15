@@ -13,7 +13,7 @@ import { apiQuery, apiRequest } from '@keeco/shared/api';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from './FileOpenContext';
-import { downloadFileEntry } from './FileDownloadButton';
+import { downloadFileEntries, downloadFileEntry } from './FileDownloadButton';
 import {
   FileEntryArtwork,
   readFileDirectory,
@@ -295,6 +295,28 @@ export function PersonalFilesBrowser({
           </ControlButton>
         }
         onDownload={(item) => downloadFileEntry(item.entry)}
+        onDownloadBatch={async (selection) => {
+          const files = selection
+            .map((item) => item.entry)
+            .filter((entry) => entry.kind !== 'folder');
+          if (!files.length) return;
+          if (files.length === 1) {
+            await downloadFileEntry(files[0]!);
+            return;
+          }
+          try {
+            const report = await downloadFileEntries(files);
+            if (report.failed.length) {
+              const total = report.exported + report.attachments + report.failed.length;
+              setError(
+                `批量下载完成：${total - report.failed.length}/${total} 个文件成功。` +
+                  report.failed.map((file) => `${file.name}：${file.message}`).join('；')
+              );
+            } else setError('');
+          } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '批量下载失败，请重试');
+          }
+        }}
         layout={layout}
         onLayoutChange={(value) => {
           const next = new URLSearchParams(params);
@@ -358,7 +380,9 @@ function formatRecentTime(iso: string) {
     value.getFullYear() === now.getFullYear() &&
     value.getMonth() === now.getMonth() &&
     value.getDate() === now.getDate();
-  if (sameDay) return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
-  if (value.getFullYear() === now.getFullYear()) return `${value.getMonth() + 1}月${value.getDate()}日`;
+  if (sameDay)
+    return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
+  if (value.getFullYear() === now.getFullYear())
+    return `${value.getMonth() + 1}月${value.getDate()}日`;
   return `${value.getFullYear()}/${value.getMonth() + 1}/${value.getDate()}`;
 }

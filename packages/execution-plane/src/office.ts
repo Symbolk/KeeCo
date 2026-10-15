@@ -160,6 +160,8 @@ function mediaTypeOfName(name: string): string {
   if (extension === 'svg') return 'image/svg+xml';
   if (extension === 'png') return 'image/png';
   if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
+  // E-06 batch export archives are zips, not opaque binaries.
+  if (extension === 'zip') return 'application/zip';
   for (const format of Object.values(FORMATS)) {
     if (format.extension.replace(/^\./, '') === extension) return format.mediaType;
   }

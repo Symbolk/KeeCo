@@ -15,6 +15,7 @@ export const OPERATIONS = [
   'confirm',
   'create',
   'export',
+  'exportbatch',
   'generatepage',
   'inspect',
   'listproposals',
@@ -66,6 +67,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   snapshot: 'documentId baseVersion baseDigest commands draftSequence',
   compose: 'documentId baseVersion baseDigest plan',
   export: 'documentId baseVersion baseDigest targetVersion targetFormat',
+  exportbatch: 'items',
   undo: 'documentId baseVersion baseDigest operationId targetVersion',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
@@ -82,6 +84,17 @@ const THEME_COMMANDS = new Set([
   'setMasterBackground'
 ]);
 
+/** One pinned file request inside a batch export (E-06). */
+export interface ExportBatchItem {
+  documentId: string;
+  /** Anti-stale pin: must equal the document's current version at dispatch.
+   *  A stale pin fails this item honestly (version_conflict manifest entry);
+   *  omitted exports the current revision. */
+  targetVersion?: number;
+  /** 'pdf' lays the file out honestly; omitted keeps the native format. */
+  targetFormat?: 'pdf';
+}
+
 export interface OfficeArguments {
   requestKey?: string;
   operationId?: string;
@@ -93,6 +106,8 @@ export interface OfficeArguments {
   targetVersion?: number;
   /** Export destination; 'pdf' lays out a Word document honestly (FLOW-AT-10). */
   targetFormat?: string;
+  /** Batch export list (E-06): 1–20 pinned per-file requests, no authority fields. */
+  items?: ExportBatchItem[];
   documentId?: string;
   attachmentId?: string;
   format?: string;
@@ -176,6 +191,7 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     'pageIndex',
     'targetVersion',
     'targetFormat',
+    'items',
     'documentId',
     'attachmentId',
     'format',
@@ -321,6 +337,42 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     // The only supported destination today; anything else is a hard request
     // error rather than silently exporting the native format.
     if (args.targetFormat !== 'pdf') throw invalidRequest();
+  }
+  if (operation === 'exportbatch') {
+    // E-06: 1–20 pinned per-file requests. Only document controls travel in
+    // each item — authority always comes from the invocation context.
+    const rawItems = parsed['items'];
+    if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 20)
+      throw new OfficeArgumentError(
+        'office: exportbatch requires arguments.items as a JSON array of 1–20 file requests ({documentId, targetVersion?, targetFormat?}).'
+      );
+    const items: ExportBatchItem[] = rawItems.map((entry) => {
+      if (!isPlainObject(entry)) throw invalidRequest();
+      for (const field of Object.keys(entry)) {
+        if (!['documentId', 'targetVersion', 'targetFormat'].includes(field))
+          throw new OfficeArgumentError(
+            `office: exportbatch items accept only documentId, targetVersion and targetFormat. Remove ${field}.`
+          );
+      }
+      const documentId = entry['documentId'];
+      if (typeof documentId !== 'string' || documentId.trim() === '') throw invalidRequest();
+      const targetVersion = entry['targetVersion'];
+      if (
+        targetVersion !== undefined &&
+        (typeof targetVersion !== 'number' ||
+          !Number.isSafeInteger(targetVersion) ||
+          targetVersion < 1)
+      )
+        throw invalidRequest();
+      const targetFormat = entry['targetFormat'];
+      if (targetFormat !== undefined && targetFormat !== 'pdf') throw invalidRequest();
+      return {
+        documentId,
+        ...(targetVersion !== undefined ? { targetVersion } : {}),
+        ...(targetFormat !== undefined ? { targetFormat: 'pdf' as const } : {})
+      };
+    });
+    args.items = items;
   }
 
   if (operation === 'inspect') {

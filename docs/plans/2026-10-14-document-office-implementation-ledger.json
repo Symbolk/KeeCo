@@ -1949,15 +1949,22 @@
       "status": "未验收",
       "existingCode": [
         "packages/office/src/service.ts",
-        "packages/office/src/formats.ts",
-        "src/client/shared/agent/OfficeDocumentHistory.tsx"
+        "packages/office/src/arguments.ts",
+        "packages/office/src/tools.ts",
+        "packages/execution-plane/src/office.ts",
+        "src/client/app/workspace/FileDownloadButton.tsx",
+        "src/client/app/workspace/FileSystemExplorer.tsx",
+        "src/client/app/workspace/PersonalFilesBrowser.tsx",
+        "src/client/shared/api/office.ts"
       ],
-      "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "缺固定版本清单的批量压缩包与失败列表",
+      "audit": "批45（2026-10-15）服务端+HTTP+客户端全链实现与隔离验证；人工轮未做",
+      "gap": "批45 已补：1–20 固定清单批量 zip+诚实 manifest+客户端部分失败报告。余：AT-01/02/10 浏览器人工轮；100MB 预算分支未实测",
       "plannedChange": "逐文件版本清单；压缩包清单包含失败项；不跨权限收集附件",
       "validation": "AT-01/02/10；压缩包可解压；版本和授权一致；部分失败可见",
-      "notes": "",
-      "evidence": []
+      "notes": "批45（2026-10-15）：exportbatch 操作（ExportBatchItem 三字段白名单、防过期 pin 沿用单文档契约）+ runExportBatch（嵌套 export itemKey 重放、单项失败进 manifest、双重取消门零发布、100MB 预算行内失败、同名/同附件去重、确定性 manifest 内容寻址 publicationId）+ mediaTypeOfName .zip + 客户端 downloadFileEntries/onDownloadBatch/部分失败汇总（downloadFileEntry 补幂等键）。测试：office-export-batch 7、api-office-http 18、tests/office/ 294、集成四套 36、客户端 107。未做：预算分支大文档实测、AT-01/02/10 人工轮、collaborationArtifactWorkspace.tsx:120 同形 keyless export 既有缺陷未触碰",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch45/evidence.json"
+      ]
     },
     {
       "id": "Q-01",

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { invalidRequest, OfficeArgumentError } from './errors.js';
 import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
+import type { PdfExportOptions } from './pdf-options.js';
 
 /**
  * Office tool arguments (P14-5b), ported from runtime/service.go Arguments.
@@ -66,7 +67,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   propose: 'documentId baseVersion baseDigest commands snapshotId',
   snapshot: 'documentId baseVersion baseDigest commands draftSequence',
   compose: 'documentId baseVersion baseDigest plan',
-  export: 'documentId baseVersion baseDigest targetVersion targetFormat',
+  export: 'documentId baseVersion baseDigest targetVersion targetFormat options',
   exportbatch: 'items',
   undo: 'documentId baseVersion baseDigest operationId targetVersion',
   startgeneration: 'documentId outline',
@@ -108,6 +109,9 @@ export interface OfficeArguments {
   targetFormat?: string;
   /** Batch export list (E-06): 1–20 pinned per-file requests, no authority fields. */
   items?: ExportBatchItem[];
+  /** PDF export settings (D-05): page/sheet selection and page setup overrides.
+   *  Structurally validated here; format applicability at the service. */
+  options?: PdfExportOptions;
   documentId?: string;
   attachmentId?: string;
   format?: string;
@@ -192,6 +196,7 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     'targetVersion',
     'targetFormat',
     'items',
+    'options',
     'documentId',
     'attachmentId',
     'format',
@@ -337,6 +342,87 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
     // The only supported destination today; anything else is a hard request
     // error rather than silently exporting the native format.
     if (args.targetFormat !== 'pdf') throw invalidRequest();
+  }
+  if (operation === 'export' && Object.prototype.hasOwnProperty.call(parsed, 'options')) {
+    // D-05: structural shape only — format applicability (sheetIds vs page
+    // range vs slide geometry) is the service's call, where the document's
+    // format is known.
+    const raw = parsed['options'];
+    if (!isPlainObject(raw)) throw invalidRequest();
+    for (const field of Object.keys(raw)) {
+      if (!['pageRange', 'sheetIds', 'orientation', 'margins'].includes(field))
+        throw new OfficeArgumentError(
+          `office: export options accept only pageRange, sheetIds, orientation and margins. Remove ${field}.`
+        );
+    }
+    const options: PdfExportOptions = {};
+    const range = raw['pageRange'];
+    if (range !== undefined) {
+      if (
+        !isPlainObject(range) ||
+        Object.keys(range).length !== 2 ||
+        typeof range['from'] !== 'number' ||
+        typeof range['to'] !== 'number' ||
+        !Number.isSafeInteger(range['from']) ||
+        !Number.isSafeInteger(range['to']) ||
+        range['from'] < 1 ||
+        range['from'] > range['to'] ||
+        range['to'] > 2000
+      )
+        throw new OfficeArgumentError(
+          'office: options.pageRange must be {from, to}: 1-based inclusive page numbers with from ≤ to ≤ 2000.'
+        );
+      options.pageRange = { from: range['from'], to: range['to'] };
+    }
+    const sheetIds = raw['sheetIds'];
+    if (sheetIds !== undefined) {
+      if (!Array.isArray(sheetIds) || sheetIds.length < 1 || sheetIds.length > 30)
+        throw new OfficeArgumentError(
+          'office: options.sheetIds must be a JSON array of 1–30 sheet ids.'
+        );
+      const seen = new Set<string>();
+      for (const id of sheetIds) {
+        if (typeof id !== 'string' || id.trim() === '' || id.length > 128) throw invalidRequest();
+        if (seen.has(id))
+          throw new OfficeArgumentError(
+            `office: options.sheetIds lists ${id} more than once; each sheet is exported once.`
+          );
+        seen.add(id);
+      }
+      options.sheetIds = [...sheetIds];
+    }
+    const orientation = raw['orientation'];
+    if (orientation !== undefined) {
+      if (orientation !== 'portrait' && orientation !== 'landscape') throw invalidRequest();
+      options.orientation = orientation;
+    }
+    const margins = raw['margins'];
+    if (margins !== undefined) {
+      if (!isPlainObject(margins) || Object.keys(margins).length !== 4)
+        throw new OfficeArgumentError(
+          'office: options.margins must be exactly {top, right, bottom, left} in millimeters.'
+        );
+      const values: number[] = [];
+      for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+        const value = margins[side];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 5 || value > 50)
+          throw new OfficeArgumentError(
+            'office: options.margins values are millimeters between 5 and 50 on every side.'
+          );
+        values.push(value);
+      }
+      options.margins = {
+        top: values[0]!,
+        right: values[1]!,
+        bottom: values[2]!,
+        left: values[3]!
+      };
+    }
+    if (Object.keys(options).length === 0)
+      throw new OfficeArgumentError(
+        'office: export options were given but empty; omit options entirely or set pageRange, sheetIds, orientation or margins.'
+      );
+    args.options = options;
   }
   if (operation === 'exportbatch') {
     // E-06: 1–20 pinned per-file requests. Only document controls travel in

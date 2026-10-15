@@ -50,6 +50,13 @@ export {
 } from './tools.js';
 export { ComputeHost, type ComputeHostOptions, type ComputeJob } from './worker-host.js';
 export {
+  canonicalPdfOptions,
+  mmToPt,
+  type PdfExportOptions,
+  type PdfPageRange,
+  type PdfMarginsMm
+} from './pdf-options.js';
+export {
   OfficeHost,
   createOfficePlugin,
   createDocumentOfficePlugin,

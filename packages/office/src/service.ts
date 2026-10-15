@@ -32,9 +32,11 @@ import {
   OfficeArgumentError,
   OfficeServiceError,
   mapDomainError,
+  mapKernelCode,
   sanitizeDiagnosticMessage,
   type OfficeErrorCode
 } from './errors.js';
+import { canonicalPdfOptions } from './pdf-options.js';
 import type { ReviewScope } from './review-scope.js';
 import { scopedOfficeMetadata } from './scoped-view.js';
 import { readOfficeReference } from './reference-read.js';
@@ -496,6 +498,43 @@ function exportFailure(
     message,
     details
   );
+}
+
+/** D-05: a kernel verdict naming a user mistake (page range beyond the
+ *  document, unknown sheet id) is a request error, not an export outage —
+ *  map it through the standard kernel table with the export diagnosis
+ *  attached, instead of letting it masquerade as compute_unavailable. */
+function exportLayoutFailure(error: unknown, aborted: boolean): OfficeServiceError {
+  if (
+    !aborted &&
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'KernelComputeError' &&
+    typeof (error as { kernelCode?: unknown }).kernelCode === 'string'
+  ) {
+    const mapped = mapKernelCode(
+      (error as { kernelCode: string }).kernelCode,
+      (error as Error).message
+    );
+    if (
+      ['invalid_request', 'unsupported_feature', 'document_invalid', 'target_missing'].includes(
+        mapped.code
+      )
+    ) {
+      const prior =
+        mapped.details && typeof mapped.details === 'object'
+          ? (mapped.details as Record<string, unknown>)
+          : {};
+      return new OfficeServiceError(mapped.code, mapped.message, {
+        ...prior,
+        operation: 'export',
+        stage: 'layout',
+        diagnosis: 'unsupported',
+        retryable: false
+      });
+    }
+  }
+  return exportFailure(error, 'layout', aborted);
 }
 
 /** E-06: batch archives may contain files with colliding export names; the
@@ -1644,16 +1683,33 @@ export class OfficeService {
           { targetFormat }
         );
       if (targetFormat === 'pdf') {
+        // D-05 选范围和页面设置: options are format-scoped before dispatch —
+        // presentations export slide ranges only (slide geometry is the
+        // deck's own), spreadsheets select sheets, word selects pages.
+        const options = args.options;
+        if (options) {
+          if (format === 'pptx' && (options.sheetIds || options.orientation || options.margins))
+            throw invalidRequest(
+              'office: presentation PDF export supports pageRange only; slides carry their own geometry'
+            );
+          if (format === 'docx' && options.sheetIds)
+            throw invalidRequest('office: word PDF export has no sheets; use pageRange');
+          if (format === 'xlsx' && options.pageRange)
+            throw invalidRequest(
+              'office: spreadsheet PDF export selects sheets with sheetIds, not page ranges'
+            );
+        }
         // Honest layout export (FLOW-AT-10): the source docx is untouched and
         // degradation (substituted fonts, skipped media) rides the receipt.
         let exported: Awaited<ReturnType<typeof computeForFormat>>;
         try {
           exported = await computeForFormat({
             operation: 'export-pdf',
-            content: document.content
+            content: document.content,
+            ...(options ? { pdfOptions: JSON.stringify(options) } : {})
           });
         } catch (error) {
-          throw exportFailure(error, 'layout', assertActiveCancelled(assertActive));
+          throw exportLayoutFailure(error, assertActiveCancelled(assertActive));
         }
         if (exported.document.length === 0 || exported.document.length > MAX_DOCUMENT_BYTES)
           throw invalidRequest();
@@ -1663,7 +1719,11 @@ export class OfficeService {
             : format === 'pptx' && stateOrNull(document)?.title !== ''
               ? stateOrNull(document)!.title
               : FORMATS[format].title;
-        const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}\u0000pdf`)).slice(0, 40)}`;
+        // Content-addressed per options variant: the same settings replay to
+        // the same artifact, a different orientation or range is a different
+        // one. Option-free exports keep the legacy digest segment.
+        const optionSegment = options ? `\u0000${canonicalPdfOptions(options)}` : '';
+        const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}\u0000pdf${optionSegment}`)).slice(0, 40)}`;
         // Cancel honesty (E-05): an invocation that aborted during layout must
         // never publish — a temp artifact is not a completed export.
         try {

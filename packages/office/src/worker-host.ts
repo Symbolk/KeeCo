@@ -53,6 +53,9 @@ export interface ComputeJob {
   sheetTarget?: string;
   sheetCatalogOnly?: boolean;
   pdfTarget?: string;
+  /** D-05 PDF export options (page range / sheets / orientation / margins),
+   *  JSON-encoded like the other structured job controls. */
+  pdfOptions?: string;
   commands?: string;
   plan?: string;
   title?: string;
@@ -163,7 +166,7 @@ async function run(job) {
   if (job.operation === 'export-pdf') {
     if (!(word || sheet || format === 'pptx'))
       throw new Error('PDF export requires a Word, Excel or PowerPoint document');
-    const result = await engine.renderPdf(content);
+    const result = await engine.renderPdf(content, job.pdfOptions ? JSON.parse(job.pdfOptions) : undefined);
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'render') {
@@ -447,6 +450,7 @@ export class ComputeHost {
       sheetTarget: job.sheetTarget,
       sheetCatalogOnly: job.sheetCatalogOnly,
       pdfTarget: job.pdfTarget,
+      pdfOptions: job.pdfOptions,
       commands: job.commands,
       plan: job.plan,
       title: job.title,

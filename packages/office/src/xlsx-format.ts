@@ -4171,7 +4171,10 @@ export class XlsxFormatEngine {
    *  rewritten; degradation (substituted fonts) rides metadata like the
    *  Word path. Values render through the same built-in number-format
    *  semantics as the editor preview. */
-  async renderPdf(content: Uint8Array): Promise<XlsxResult> {
+  async renderPdf(
+    content: Uint8Array,
+    options?: import('./pdf-options.js').PdfExportOptions
+  ): Promise<XlsxResult> {
     const exported = this.export(content);
     const inspected = this.inspect(content);
     // The inspect view keys sheets by sheetId; the renderer wants the same
@@ -4189,7 +4192,7 @@ export class XlsxFormatEngine {
       mergedCells: sheet['mergedCells'] as string[] | undefined,
       hiddenRows: sheet['hiddenRows'] as number[] | undefined
     }));
-    const pdf = await renderXlsxPdf(sheets, String(exported.metadata['title'] ?? ''));
+    const pdf = await renderXlsxPdf(sheets, String(exported.metadata['title'] ?? ''), options);
     return {
       document: pdf.bytes,
       metadata: { kind: 'xlsx', title: exported.metadata['title'], pdf: pdf.metadata }

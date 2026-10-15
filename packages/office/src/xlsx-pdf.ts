@@ -1,5 +1,6 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import { OfficeError } from '@keeco/office-kernel';
+import { mmToPt, type PdfExportOptions } from './pdf-options.js';
 
 /**
  * Excel → PDF conversion over the engine's own inspect view (D-05).
@@ -89,6 +90,12 @@ export interface XlsxPdfMetadata {
   }>;
   substitutedFonts: string[];
   unsupported: string[];
+  /** D-05: the export options as applied. Absent when none were given. */
+  pdfOptions?: {
+    sheetIds?: string[];
+    orientation?: 'portrait' | 'landscape';
+    marginsPt?: { top: number; right: number; bottom: number; left: number };
+  };
 }
 
 function cellPosition(value: string): { row: number; column: number } | null {
@@ -227,9 +234,25 @@ interface GridPage {
 
 export async function renderXlsxPdf(
   sheets: XlsxPdfSheet[],
-  title: string
+  title: string,
+  options?: PdfExportOptions
 ): Promise<{ bytes: Uint8Array; metadata: XlsxPdfMetadata }> {
   if (sheets.length === 0) throw new OfficeError('packageInvalid', 'Workbook has no sheets.');
+  // D-05: sheet selection keeps workbook order (never the caller's), and an
+  // unknown id is a user error, not a render failure.
+  let selected = sheets;
+  if (options?.sheetIds) {
+    const byId = new Map(sheets.map((sheet) => [sheet.id, sheet]));
+    const known = options.sheetIds.filter((id) => {
+      if (byId.has(id)) return true;
+      throw new OfficeError(
+        'operationInvalid',
+        `office: sheet ${id} does not exist in this workbook`
+      );
+    });
+    selected = known.map((id) => byId.get(id)!);
+    if (selected.length === 0) throw new OfficeError('packageInvalid', 'Workbook has no sheets.');
+  }
   const { PDFDocument, GlobalFonts, createCanvas } = await import('@napi-rs/canvas');
   const measure = createCanvas(1, 1).getContext('2d');
 
@@ -243,12 +266,27 @@ export async function renderXlsxPdf(
     return `${cell.format?.bold ? 'bold ' : ''}${size}px ${stack}`;
   };
 
-  const gridWidth = PAGE_WIDTH_PT - MARGIN_PT * 2 - GUTTER_WIDTH_PT;
-  const gridHeight = PAGE_HEIGHT_PT - MARGIN_PT * 2 - HEADER_HEIGHT_PT - SHEET_TITLE_BAND_PT;
+  // D-05: page setup — orientation normalizes A4, margins replace the default.
+  const pageWidthPt =
+    options?.orientation === 'landscape'
+      ? Math.max(PAGE_WIDTH_PT, PAGE_HEIGHT_PT)
+      : Math.min(PAGE_WIDTH_PT, PAGE_HEIGHT_PT);
+  const pageHeightPt =
+    options?.orientation === 'landscape'
+      ? Math.min(PAGE_WIDTH_PT, PAGE_HEIGHT_PT)
+      : Math.max(PAGE_WIDTH_PT, PAGE_HEIGHT_PT);
+  const marginTopPt = options?.margins ? mmToPt(options.margins.top) : MARGIN_PT;
+  const marginRightPt = options?.margins ? mmToPt(options.margins.right) : MARGIN_PT;
+  const marginBottomPt = options?.margins ? mmToPt(options.margins.bottom) : MARGIN_PT;
+  const marginLeftPt = options?.margins ? mmToPt(options.margins.left) : MARGIN_PT;
+
+  const gridWidth = pageWidthPt - marginLeftPt - marginRightPt - GUTTER_WIDTH_PT;
+  const gridHeight =
+    pageHeightPt - marginTopPt - marginBottomPt - HEADER_HEIGHT_PT - SHEET_TITLE_BAND_PT;
   const pages: GridPage[] = [];
   const sheetSummaries: XlsxPdfMetadata['sheets'] = [];
 
-  for (const prepared of sheets.map(prepareSheet)) {
+  for (const prepared of selected.map(prepareSheet)) {
     const widths = prepared.source.columnWidths ?? {};
     const heights = prepared.source.rowHeights ?? {};
     // Geometry entries only cover the inspection window; anything beyond
@@ -365,11 +403,11 @@ export async function renderXlsxPdf(
 
   const pdf = new PDFDocument(title !== '' ? { title } : undefined);
   for (const page of pages) {
-    const ctx = pdf.beginPage(PAGE_WIDTH_PT, PAGE_HEIGHT_PT) as SKRSContext2D;
+    const ctx = pdf.beginPage(pageWidthPt, pageHeightPt) as SKRSContext2D;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, PAGE_WIDTH_PT, PAGE_HEIGHT_PT);
-    const originX = MARGIN_PT;
-    const originY = MARGIN_PT;
+    ctx.fillRect(0, 0, pageWidthPt, pageHeightPt);
+    const originX = marginLeftPt;
+    const originY = marginTopPt;
     const gridWidthPt = page.columns.reduce((sum, column) => sum + column.widthPt, 0);
 
     // Sheet name band above the grid (every page names its sheet).
@@ -490,11 +528,29 @@ export async function renderXlsxPdf(
     bytes: new Uint8Array(pdf.close()),
     metadata: {
       pageCount: pages.length,
-      widthPt: PAGE_WIDTH_PT,
-      heightPt: PAGE_HEIGHT_PT,
+      widthPt: pageWidthPt,
+      heightPt: pageHeightPt,
       sheets: sheetSummaries,
       substitutedFonts: [...substituted].sort(),
-      unsupported: []
+      unsupported: [],
+      ...(options
+        ? {
+            pdfOptions: {
+              ...(options.sheetIds ? { sheetIds: options.sheetIds } : {}),
+              ...(options.orientation ? { orientation: options.orientation } : {}),
+              ...(options.margins
+                ? {
+                    marginsPt: {
+                      top: mmToPt(options.margins.top),
+                      right: mmToPt(options.margins.right),
+                      bottom: mmToPt(options.margins.bottom),
+                      left: mmToPt(options.margins.left)
+                    }
+                  }
+                : {})
+            }
+          }
+        : {})
     }
   };
 }

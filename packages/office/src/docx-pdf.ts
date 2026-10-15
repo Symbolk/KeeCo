@@ -1,6 +1,7 @@
 import type { Image, SKRSContext2D } from '@napi-rs/canvas';
 import { OfficeError } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
+import { mmToPt, type PdfExportOptions } from './pdf-options.js';
 
 /**
  * Word → PDF conversion over the engine's own inspect view (FLOW-AT-10).
@@ -134,6 +135,13 @@ export interface DocxPdfMetadata {
    * client can offer an honest picker instead of silent fallback). */
   availableFonts: string[];
   unsupported: string[];
+  /** D-05: the export options as applied. Absent when none were given — the
+   *  section's own geometry and every page went in. */
+  pdfOptions?: {
+    orientation?: 'portrait' | 'landscape';
+    marginsPt?: { top: number; right: number; bottom: number; left: number };
+    pageRange?: { from: number; to: number; total: number };
+  };
 }
 
 /** Curated families offered as replacement candidates — CJK first because
@@ -202,10 +210,13 @@ function tokenize(text: string): string[] {
 
 export async function renderDocxPdf(
   content: Uint8Array,
-  view: LayoutView
+  view: LayoutView,
+  options?: PdfExportOptions
 ): Promise<{ bytes: Uint8Array; metadata: DocxPdfMetadata }> {
   const { PDFDocument, GlobalFonts, createCanvas, loadImage } = await import('@napi-rs/canvas');
-  const layout = view.pageLayout ?? {
+  // D-05: explicit export options override the section's declared geometry —
+  // the paper keeps its size, orientation normalizes it, margins replace it.
+  const declared = view.pageLayout ?? {
     orientation: 'portrait' as const,
     widthPt: 595.3,
     heightPt: 841.9,
@@ -214,6 +225,22 @@ export async function renderDocxPdf(
     marginLeftPt: 90,
     marginRightPt: 90
   };
+  const layout = { ...declared };
+  if (options?.orientation === 'portrait') {
+    layout.widthPt = Math.min(declared.widthPt, declared.heightPt);
+    layout.heightPt = Math.max(declared.widthPt, declared.heightPt);
+    layout.orientation = 'portrait';
+  } else if (options?.orientation === 'landscape') {
+    layout.widthPt = Math.max(declared.widthPt, declared.heightPt);
+    layout.heightPt = Math.min(declared.widthPt, declared.heightPt);
+    layout.orientation = 'landscape';
+  }
+  if (options?.margins) {
+    layout.marginTopPt = mmToPt(options.margins.top);
+    layout.marginRightPt = mmToPt(options.margins.right);
+    layout.marginBottomPt = mmToPt(options.margins.bottom);
+    layout.marginLeftPt = mmToPt(options.margins.left);
+  }
   const blocks = view.blocks ?? [];
   const measure = createCanvas(1, 1).getContext('2d');
 
@@ -672,12 +699,26 @@ export async function renderDocxPdf(
   }
   startPage();
 
+  // D-05: a page range selects from the laid-out pages. Decorations keep
+  // their ORIGINAL page index — an export starting at page 2 renders page
+  // 2's default header, never page 1's first-page header.
+  const total = pages.length;
+  const range = options?.pageRange;
+  if (range && range.from > total)
+    throw new OfficeError(
+      'operationInvalid',
+      `office: page range ${range.from}–${range.to} exceeds the document's ${total} pages`
+    );
+  const selected: Array<{ index: number; prims: Prim[] }> = [];
+  for (let index = (range?.from ?? 1) - 1; index < Math.min(range?.to ?? total, total); index += 1)
+    selected.push({ index, prims: pages[index]! });
+
   const pdf = new PDFDocument(view.title ? { title: view.title } : undefined);
-  for (const [pageIndex, prims] of pages.entries()) {
+  for (const { index, prims } of selected) {
     const ctx = pdf.beginPage(layout.widthPt, layout.heightPt) as SKRSContext2D;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, layout.widthPt, layout.heightPt);
-    for (const prim of decorationPrims(pageIndex).concat(prims)) {
+    for (const prim of decorationPrims(index).concat(prims)) {
       if (prim.kind === 'text') {
         let cursor = prim.x;
         for (const unit of prim.units) {
@@ -712,13 +753,31 @@ export async function renderDocxPdf(
   return {
     bytes: new Uint8Array(pdf.close()),
     metadata: {
-      pageCount: pages.length,
+      pageCount: selected.length,
       widthPt: layout.widthPt,
       heightPt: layout.heightPt,
       orientation: layout.orientation,
       substitutedFonts: [...substituted].sort(),
       availableFonts,
-      unsupported
+      unsupported,
+      ...(options
+        ? {
+            pdfOptions: {
+              ...(options.orientation ? { orientation: options.orientation } : {}),
+              ...(options.margins
+                ? {
+                    marginsPt: {
+                      top: mmToPt(options.margins.top),
+                      right: mmToPt(options.margins.right),
+                      bottom: mmToPt(options.margins.bottom),
+                      left: mmToPt(options.margins.left)
+                    }
+                  }
+                : {}),
+              ...(range ? { pageRange: { from: range.from, to: range.to, total } } : {})
+            }
+          }
+        : {})
     }
   };
 }

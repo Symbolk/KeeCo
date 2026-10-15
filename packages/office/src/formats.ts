@@ -349,7 +349,10 @@ class PptxEngine implements FormatEngine {
    *  slide. Hidden slides are excluded like a print run; text in the PDF is
    *  raster (not selectable) and F3 coverage gaps ride the metadata instead
    *  of being dropped silently. */
-  async renderPdf(content: Uint8Array): Promise<EngineResult> {
+  async renderPdf(
+    content: Uint8Array,
+    options?: import('./pdf-options.js').PdfExportOptions
+  ): Promise<EngineResult> {
     const opened = openDocument(content, DIRECT_HOST);
     const visible = opened.model.slides.filter((slide) => !slide.hidden);
     if (visible.length === 0)
@@ -359,12 +362,23 @@ class PptxEngine implements FormatEngine {
         'unsupportedFeature',
         `Presentation exceeds the PDF page budget (${visible.length} > ${MAX_PDF_PAGES}).`
       );
+    // D-05: a slide range indexes VISIBLE positions (hidden slides never
+    // count, matching the print run); the bounds are the renderer's to judge.
+    const range = options?.pageRange;
+    if (range && range.from > visible.length)
+      throw new OfficeError(
+        'operationInvalid',
+        `office: slide range ${range.from}–${range.to} exceeds the presentation's ${visible.length} visible slides`
+      );
+    const slides = range
+      ? visible.slice(range.from - 1, Math.min(range.to, visible.length))
+      : visible;
     const { PDFDocument, loadImage } = await import('@napi-rs/canvas');
     const title = deckTitle(content);
     const pdf = new PDFDocument(title !== '' ? { title } : undefined);
     const missing: string[] = [];
     const pageSizes: Array<{ slideId: string; widthPt: number; heightPt: number }> = [];
-    for (const slide of visible) {
+    for (const slide of slides) {
       const list = displayList(opened.model, slide.slideId, opened.parts);
       missing.push(...list.coverage.missing);
       // Slide coordinates are 96 dpi pixels; PDF pages are 72 dpi points.
@@ -387,7 +401,12 @@ class PptxEngine implements FormatEngine {
           rasterized: true,
           pages: pageSizes,
           substitutedFonts: [],
-          unsupported: [...new Set(missing)]
+          unsupported: [...new Set(missing)],
+          ...(range
+            ? {
+                pdfOptions: { pageRange: { from: range.from, to: range.to, total: visible.length } }
+              }
+            : {})
         }
       }
     };

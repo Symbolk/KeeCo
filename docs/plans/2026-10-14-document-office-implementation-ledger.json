@@ -1398,12 +1398,13 @@
       "id": "D-05",
       "stage": "R1",
       "name": "生成PDF交付",
-      "status": "未验收（三格式引擎导出已过：Word 批26 在 W-08、Excel/PPT 批43）",
+      "status": "未验收（三格式引擎导出与导出选项引擎+服务半边已过：Word 批26 在 W-08、Excel/PPT 批43、选范围和页面设置 批46；批47 客户端选项 UI 半边未做）",
       "existingCode": [
         "packages/office/src/pdf-format.ts",
         "src/client/shared/agent/OfficePdfEditor.tsx",
         "src/client/shared/agent/OfficeSourceEditor.tsx",
         "packages/office/src/xlsx-pdf.ts",
+        "packages/office/src/pdf-options.ts",
         "packages/office/src/formats.ts",
         "packages/office/src/service.ts",
         "packages/office/src/worker-host.ts"
@@ -1412,9 +1413,10 @@
       "gap": "未发现完整Office→PDF渲染转换服务",
       "plannedChange": "通过真实渲染转换生成独立PDF；不要求原生PDF编辑引擎；选范围和页面设置",
       "validation": "AT-07；FLOW-AT-15/16；DOCX/XLSX/PPTX均能生成有效PDF，页数内容与预览一致",
-      "notes": "已确认无原生PDF编辑命令；既有导出转换链路需G0盘点，不能据此推断全部PDF生成缺失。批43（2026-10-15）：Excel/PPT→PDF——xlsx-pdf.ts 网格排版渲染器（inspect 视图逐表 A4：存储列宽行高、窗口外 sheetFormatPr 默认值+geometryWindowed、行列号槽、合并跨跨度单次绘制、隐藏行省略、客户端同义数字格式含内建 numFmtId 3/4 千位分组两侧补齐、列带跨页（续）、>200 页诚实失败、substitutedFonts）；PptxEngine.renderPdf 幻灯片栅格化 720×405pt/页（rasterized:true/hiddenSlides/无伪装文本层/docProps dc:title→/Title 新建 deck 诚实不发明）；worker/service 门放宽至三格式且 invalid_request vs unsupported_feature 分工保持；客户端按钮按格式点亮。测试 xlsx-pdf 4/pptx-pdf 3/service 46/office 目录 282/集成四套 34/客户端 OfficeStructuredEditors 85（OfficePdfEditor 2 红为基线核对共享 WIP 既有项）。未做：选范围和页面设置；AT-07/FLOW-AT-15/16 人工轮与真实宿主打开导出 PDF 核对；Excel 非打印引擎复刻、PPT 栅格非矢量（已如实标记）；整项未验收",
+      "notes": "已确认无原生PDF编辑命令；既有导出转换链路需G0盘点，不能据此推断全部PDF生成缺失。批46（2026-10-15）：选范围和页面设置引擎+服务半边——pdf-options.ts（PdfExportOptions{pageRange,sheetIds,orientation,margins}/mmToPt/canonicalPdfOptions）；arguments.ts export options 结构校验；docx-pdf options 覆写（orientation 规范化 sectPr 纸张、margins mm→pt 替换、pageRange 排版后选取保留原始 pageIndex 供装饰、超范围 operationInvalid）；xlsx-pdf sheetIds 按 id 保工作簿顺序（未知 id 拒、空后 packageInvalid）+orientation/margins 重算网格；pptx pageRange 索引可见张；service 格式适用性派发前裁决+exportLayoutFailure 内核 4xx 族映射为请求方错误+publicationId 追加规范选项段（无选项保持 legacy id）。捕获并修复真实缺陷：worker-host postMessage 漏发 pdfOptions 致服务链路静默无选项渲染。测试 office-pdf-export-options 12/api-office-http 19（+1）/office 目录 306/集成四套 37；静态全净。批43（2026-10-15）：Excel/PPT→PDF——xlsx-pdf.ts 网格排版渲染器（inspect 视图逐表 A4：存储列宽行高、窗口外 sheetFormatPr 默认值+geometryWindowed、行列号槽、合并跨跨度单次绘制、隐藏行省略、客户端同义数字格式含内建 numFmtId 3/4 千位分组两侧补齐、列带跨页（续）、>200 页诚实失败、substitutedFonts）；PptxEngine.renderPdf 幻灯片栅格化 720×405pt/页（rasterized:true/hiddenSlides/无伪装文本层/docProps dc:title→/Title 新建 deck 诚实不发明）；worker/service 门放宽至三格式且 invalid_request vs unsupported_feature 分工保持；客户端按钮按格式点亮。测试 xlsx-pdf 4/pptx-pdf 3/service 46/office 目录 282/集成四套 34/客户端 OfficeStructuredEditors 85（OfficePdfEditor 2 红为基线核对共享 WIP 既有项）。未做：批47 客户端选项 UI；AT-07/FLOW-AT-15/16 人工轮与真实宿主打开导出 PDF 核对；Excel 非打印引擎复刻、PPT 栅格非矢量（已如实标记）；kernel slide hidden 解析硬编码 false（model.ts:355 既有缺陷）——hiddenSlides 恒 0；整项未验收",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch43/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch43/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch46/evidence.json"
       ]
     },
     {

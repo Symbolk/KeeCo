@@ -4614,11 +4614,15 @@ export class DocxFormatEngine {
 
   /** Honest Word → PDF layout (FLOW-AT-10): the source document is never
    *  rewritten; degradation (substituted fonts, skipped media) rides metadata. */
-  async renderPdf(content: Uint8Array): Promise<DocxResult> {
+  async renderPdf(
+    content: Uint8Array,
+    options?: import('./pdf-options.js').PdfExportOptions
+  ): Promise<DocxResult> {
     const inspected = this.inspect(content);
     const pdf = await renderDocxPdf(
       content,
-      inspected.metadata as unknown as import('./docx-pdf.js').LayoutView
+      inspected.metadata as unknown as import('./docx-pdf.js').LayoutView,
+      options
     );
     return {
       document: pdf.bytes,

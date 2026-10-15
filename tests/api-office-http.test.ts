@@ -458,6 +458,59 @@ describe('office HTTP plugin-tool invoker', () => {
     );
   });
 
+  it('exports PDF with D-05 options, and an out-of-range range is a 4xx (D-05)', async () => {
+    const app = await officeApp();
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-d05-http' },
+      payload: { input: { title: 'HTTP 选项导出', format: 'docx', theme: 'report' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const documentId = (created.json() as { documentId: string }).documentId;
+    const exported = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-d05-http-land' },
+      payload: {
+        input: {
+          documentId,
+          targetVersion: 1,
+          targetFormat: 'pdf',
+          options: { orientation: 'landscape', pageRange: { from: 1, to: 1 } }
+        }
+      }
+    });
+    expect(exported.statusCode).toBe(200);
+    // The receipt echoes the options as applied so the client can show them;
+    // the legacy envelope carries service extras under `result`.
+    const receipt = exported.json() as {
+      attachmentId: string;
+      result: { pdf: Record<string, unknown> };
+    };
+    expect(receipt.attachmentId).toMatch(/^office-export-[0-9a-f]{40}$/);
+    expect(receipt.result.pdf['pdfOptions']).toEqual({
+      orientation: 'landscape',
+      pageRange: { from: 1, to: 1, total: 1 }
+    });
+    // A range beyond the document is the requester's mistake, not an outage.
+    const refused = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-d05-http-refuse' },
+      payload: {
+        input: {
+          documentId,
+          targetVersion: 1,
+          targetFormat: 'pdf',
+          options: { pageRange: { from: 9, to: 9 } }
+        }
+      }
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().code).toBe('invalid_request');
+  });
+
   it('serves a batch export as one zip with its manifest at the envelope root (E-06)', async () => {
     const app = await officeApp();
     const first = await app.inject({

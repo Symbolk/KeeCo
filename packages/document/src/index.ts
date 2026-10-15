@@ -1,9 +1,10 @@
 export * from './types.js';
 export * from './store.js';
+export * from './operations.js';
 export * from './host-token.js';
 export * from './version-reader.js';
 export { InMemoryDocumentStore } from './memory.js';
-export { PgDocumentStore } from './pg.js';
+export { PgDocumentStore, documentTransactionLockKey } from './pg.js';
 export {
   LegacyDocumentImportError,
   importLegacyDocumentHistory,

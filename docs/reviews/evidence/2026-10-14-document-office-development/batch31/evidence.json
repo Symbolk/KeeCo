@@ -1,0 +1,42 @@
+{
+  "batch": 31,
+  "date": "2026-10-15",
+  "scope": "真实 WPS Office（macOS, com.kingsoft.wpsoffice.mac）打开核对：引擎生成四份夹具（decorations 页眉页脚矩阵 4 页 / table 列宽+合并+替换 / rich 字体+多级列表+超链接+图片 / replace 表情图词替换）逐一在真实 WPS 中打开并截图分析。发现并修复真实缺陷：insertHyperlink 只写功能 hyperlink 元素与外链关系，不给 run 加 rStyle Hyperlink、也不在 styles.xml 声明 Hyperlink 字符样式——功能链接在真实 Office 应用（WPS 实测）渲染为普通黑字，仅依赖查看器默认样式的渲染器看不出来。修复后 WPS 实测超链接呈蓝色下划线。另撤回本批早期误读：『WPS 把默认页脚渗到第 1 页』为误判，干净截图证实第 1 页页脚空白，与 ECMA-376/[MS-OE376] §2.10.6 titlePg+空 firstFooter 语义及本引擎一致，WPS 无装饰分歧。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "wps": "WPS Office for Mac（bundle com.kingsoft.wpsoffice.mac, pid 174）",
+    "capture": "截图方法三轮演进：① wps-one.sh（open 激活→System Events 校验 frontmost→按窗口 bounds screencapture -R）② wps-shot.sh（仅捕获不重开文件，配合横向滚动复位）③ scripts/bin/winlist.swift（CGWindowList 列 WPS 窗口 CGWindowID）+ screencapture -l<id> 按窗口 id 捕获——对遮挡免疫。③为最终方法：-R 屏幕区域捕获两次撞上用户前台窗口叠放（Stage Manager），捕获到无关内容后已立即删除未用；-l 直捕 WPS 窗口本体无此风险。分析用图 sips -Z 1800 降采样",
+    "fixtures": "wps-fixtures-generate.mjs 从 packages/office/dist 生成；prettier 重排后重建 dist 复再生，字节大小不变（9375/6293/11147/4359/1879），证明重排无语义变化"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-docx-format.test.ts；全 tests/office/ 目录；集成四套 tests/api-office-http + collaboration-office-target + first-party-office-catalog + office-execution",
+    "result": "office-docx-format 76（断言更新后仍 76：超链接测试现要求 <w:rStyle w:val=\"Hyperlink\"/> 首位于 rPr、styles.xml 含 w:type=\"character\" w:styleId=\"Hyperlink\" + color 0563C1 + u single、跨 run 两段均带样式、removeHyperlink 后无 rStyle 残留）；全 tests/office/ 目录 18 文件 248 passed；集成四套 34 passed",
+    "newCases": [
+      "既有超链接三例断言升级（本批为产品修复批，非新增覆盖）：insertHyperlink 单 run/跨 run 断言 rStyle+样式定义、removeHyperlink 断言样式剥离"
+    ]
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- app/App.test shared/agent/useOfficeSession shared/agent/OfficeWpsExperience shared/agent/OfficeStylePickers shared/agent/OfficeDocumentHistory shared/agent/OfficeDocumentEditor.ppt app/pages/FilesPage",
+    "result": "93 passed（7 文件，本批无客户端改动，回归确认）"
+  },
+  "static": "npx tsc -b packages/office 通过；eslint（docx-format.ts + office-docx-format.test.ts --max-warnings=0）通过；prettier 首查 docx-format.ts 一处重排——--write 后重建 dist、office-docx-format 76 复跑绿、复查干净",
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（5 处：builtInStyle 增 Hyperlink 字符样式分支 color 0563C1+u single；新 linkedRunProps()——rStyle 置 rPr 首子元素，处理空 rPr/自闭合 rPr/已有 rStyle 替换；applyInsertHyperlink 覆盖 run 打 rStyle、跨 run 拆分三段中段带样式（stylePatch 空字节为安全 no-op，applyBytePatches 排序去重叠故顺序无关）；applyRemoveHyperlink 剥离段内 rStyle；apply() 有 insertHyperlink 命令时 ensureDocxStyles 注入 Hyperlink）",
+    "tests/office/office-docx-format.test.ts（3 处断言升级如上）",
+    "docs/reviews/evidence/2026-10-14-document-office-development/batch31/（四夹具+banner+8 张 WPS 截图+生成与捕获脚本）"
+  ],
+  "defectsFoundAndFixed": [
+    "真实缺陷（WPS 实测发现）：insertHyperlink 生成的链接在真实 Office 应用中渲染为普通文本。根因：功能 hyperlink 元素与 r:id 外链关系齐全，但 run 无 rStyle、styles.xml 无 Hyperlink 字符样式定义——OOXML 语义上链接的视觉样式来自该字符样式，渲染器无默认补偿则显示为黑字。修复见 changedFiles；修复前后 WPS 截图对照 wps-rich-pre-hyperlink-plain.png / wps-rich-post-hyperlink-blue.png（同一文档仅样式差异），修复后超链接蓝色下划线，banner 图片/楷体/18pt 粗斜体/嵌套 decimal 列表同期确认",
+    "撤回误读：本批早期 PageUp 过滚截图误判『WPS 默认页脚渗到第 1 页』——干净捕获（wps-decorations-page1-first-header-blank-footer.png）证实页 1 页脚空白。ECMA-376/[MS-OE376] §2.10.6：titlePg 时首页用 firstHeader/firstFooter 引用部件，空部件=空首页页脚；本引擎行为正确，WPS 亦一致，无产品问题",
+    "核对方法学修正（记录供后续批次）：① WPS 对已打开文档保留内存副本——同名再生文件 open 只是激活旧窗口，须换文件名打开新字节（rich-v2.docx）；② -R 屏幕区域捕获有遮挡竞态，两次捕获到用户前台窗口无关内容，本地即删未使用、未进入证据；终法 winlist.swift 取 CGWindowID + screencapture -l 直捕窗口本体；③ 捕获时用户在用机（多 App 切换+Stage Manager 收纳），所有向 WPS 注入按键的动作限定在 frontmost 校验之后且仅滚动复位/Cmd+W 关闭本人文档窗口",
+    "观察记录（非本批所致、未修复，沿 batch30）：旧 P14-5b PG 套件 tests/integration/office.test.ts 10/12 红（legacy office-<hash40> vs UUID 身份），留待统一验证裁决"
+  ],
+  "acceptance": {
+    "claim": "W-06 超链接：真实 WPS 打开核对完成并驱动一个真实缺陷的发现-修复-复验闭环（修复前黑字、修复后蓝下划线，引擎 76 绿）；W-03 装饰矩阵四页页眉页脚在真实 WPS 逐页对上（含首页空页脚与撤回记录）；W-04 表格网格/列宽/合并/表内替换真实渲染对上；W-05（rich 富内容：字体/粗斜/嵌套列表/图片）真实渲染对上；W-07 replaceAllText 表情图词替换（🇨🇳→CN）真实渲染干净无 mojibake 无残flag；W-08 分页（decorations 4 页指示 1/4、pageBreakBefore 生效）真实布局对上",
+    "notClaimed": [
+      "W-03..W-08 各整项仍未验收：本批只补『真实应用打开核对』一面，live 浏览器轮自 batch13 起仍被阻塞（等待账号凭据裁决）；W-06 的 removeHyperlink 真实 WPS 手工核对未做（引擎断言已覆盖）",
+      "字体替代选择（export fontSubstitutes 后续人工选择）、表格跨页整行拆行未做",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

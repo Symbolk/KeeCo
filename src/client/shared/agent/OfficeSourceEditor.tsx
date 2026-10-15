@@ -100,6 +100,13 @@ export function OfficeSourceEditor({
   const [offsets, setOffsets] = useState([0]);
   const offset = offsets[offsets.length - 1] ?? 0;
   const [windowView, setWindowView] = useState<SourceWindow>();
+  const legacyWindow = session.recoverySourceWindow?.result?.inspect?.startCharacter;
+  const draftKey =
+    windowView &&
+    (windowView.start > 0 || windowView.next < windowView.total) &&
+    !(session.staged?.['source-window']?.length && legacyWindow === windowView.start)
+      ? `source-window:${windowView.start}`
+      : 'source-window';
   const [draft, setDraft] = useState('');
   const [preview, setPreview] = useState(false);
   const latestDraft = useRef('');
@@ -160,9 +167,19 @@ export function OfficeSourceEditor({
         const next = sourceWindow(view, offset);
         session.rememberSourceWindow?.(view);
         if (session.sourceRebasePending) {
-          const value = session.values['source-window'] ?? latestDraft.current;
+          const value = session.values[draftKey] ?? latestDraft.current;
           const patch = sourceWindowPatch(next.text, value, next.start);
-          if (!session.rebaseSource(next.version, next.digest, patch ? [patch] : [], value))
+          if (
+            !(draftKey === 'source-window'
+              ? session.rebaseSource(next.version, next.digest, patch ? [patch] : [], value)
+              : session.rebaseSource(
+                  next.version,
+                  next.digest,
+                  patch ? [patch] : [],
+                  value,
+                  draftKey
+                ))
+          )
             throw new Error('原文版本已变化，请重新载入后继续。');
           setWindowView(next);
           setDraft(value);
@@ -196,9 +213,9 @@ export function OfficeSourceEditor({
   // Draft undo/redo updates the shared file model independently of editor input.
   useEffect(() => {
     if (!windowView) return;
-    latestDraft.current = session.values['source-window'] ?? sourceEditorText(windowView.text);
+    latestDraft.current = session.values[draftKey] ?? sourceEditorText(windowView.text);
     setDraft(latestDraft.current);
-  }, [session.values['source-window'], windowView]);
+  }, [session.values[draftKey], windowView, draftKey]);
 
   useEffect(() => {
     const selection = focusRequest?.selection;
@@ -287,7 +304,7 @@ export function OfficeSourceEditor({
       const patch = sourceWindowPatch(windowView.text, value, windowView.start);
       latestDraft.current = value;
       setDraft(value);
-      session.stage('source-window', patch ? [patch] : [], value);
+      session.stage(draftKey, patch ? [patch] : [], value);
       setError('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '无法定位这处修改。');

@@ -1,0 +1,72 @@
+{
+  "synthetic": true,
+  "realModel": false,
+  "fileEvidence": [
+    {
+      "name": "draft.docx",
+      "sizeBytes": 4248,
+      "sha256": "371e1fca8905fff817b3ec1b4d097a01027a6727a51aa15f9e29431cbdea0d52",
+      "documentId": "01a136ec-0345-71df-8a4b-f08b591723e2",
+      "version": 2,
+      "snapshotId": "01a136ec-0531-7098-bc1a-c1a2fc1ee425",
+      "savedDigest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+      "immutableDraftVerified": true,
+      "roundTripVerified": false
+    },
+    {
+      "name": "sample.docx",
+      "sizeBytes": 4266,
+      "sha256": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+      "documentId": "01a136ec-0345-71df-8a4b-f08b591723e2",
+      "version": 2,
+      "roundTripVerified": true
+    },
+    {
+      "name": "draft.xlsx",
+      "sizeBytes": 3632,
+      "sha256": "47a8278c6f7656777005a65bcc1fff607f054a900aa501badd5c04c92b711a69",
+      "documentId": "01a136ec-07ee-743a-b281-10818e75d9d2",
+      "version": 2,
+      "snapshotId": "01a136ec-09d3-7101-b8c8-8e377237a877",
+      "savedDigest": "490efca5450f4a853ca0c7b08ed014677085612b16abeff5431866b302488d86",
+      "immutableDraftVerified": true,
+      "roundTripVerified": false
+    },
+    {
+      "name": "sample.xlsx",
+      "sizeBytes": 3651,
+      "sha256": "490efca5450f4a853ca0c7b08ed014677085612b16abeff5431866b302488d86",
+      "documentId": "01a136ec-07ee-743a-b281-10818e75d9d2",
+      "version": 2,
+      "roundTripVerified": true
+    },
+    {
+      "name": "draft.pptx",
+      "sizeBytes": 10884,
+      "sha256": "6334942ceae1f146158163f0cbe22653e3d80f48fca9c7c2d5c10940cd20eb34",
+      "documentId": "01a136ec-0c65-718f-9c0a-0933fa4526a7",
+      "version": 2,
+      "snapshotId": "01a136ec-0e68-7142-9d6d-6d7578a6223a",
+      "savedDigest": "5d19ad03a95f7c949a70fd8b875c1c5479d5cdb4d199e055c7063a73d44292b1",
+      "immutableDraftVerified": true,
+      "roundTripVerified": false
+    },
+    {
+      "name": "sample.pptx",
+      "sizeBytes": 10908,
+      "sha256": "5d19ad03a95f7c949a70fd8b875c1c5479d5cdb4d199e055c7063a73d44292b1",
+      "documentId": "01a136ec-0c65-718f-9c0a-0933fa4526a7",
+      "version": 2,
+      "roundTripVerified": true
+    },
+    {
+      "name": "sample.pdf",
+      "sizeBytes": 860,
+      "sha256": "3aac70eea30923dab1cf28701c2750cb611fa7dc48c9ba3600e26246701be96f",
+      "documentId": "01a136ec-1135-738d-8eb6-a9c5d32ecbb2",
+      "version": 1,
+      "originalBytesVerified": true,
+      "pageCount": 2
+    }
+  ]
+}

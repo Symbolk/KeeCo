@@ -1,0 +1,36 @@
+{
+  "batch": 51,
+  "date": "2026-10-15",
+  "scope": "OFFICE-FIX-03（P0）正确解析与输出 PPT 隐藏页——kernel 按 OOXML 真实 p:sld/@show 解析（删除 hidden 硬编码 false，接受 0/false 两拼法与既有布尔约定一致）；inspect 视图逐页携带 hidden；formats.ts 既有可见页筛选/可见序号范围/hiddenSlides 计数自此建立在真值之上；全隐藏明确报错无假产物；越界范围报真实可见总数；导出只读不改原件",
+  "environment": "worktree .worktree/doc-office-dev @ doc-office-dev；Node 24.18.0；office-kernel 与 office dist 已随源码编辑重建",
+  "changes": {
+    "server": [
+      "packages/office-kernel/src/model.ts projectSlide：hidden 从硬编码 false 改为 ['0','false'].includes(attr(root,'show') ?? '')——OOXML『Show Slide in Slide Show』属性缺省即可见，作者隐藏的页保持隐藏；注释钉死语义",
+      "packages/office-kernel/src/document.ts inspectDocument：slides 视图新增 hidden: slide.hidden（InspectView 类型同步加必填字段）——可见页计数与回执语义统一到同一真值；服务端 inspect 经 worker 序列化自动携带，客户端类型为加性字段不受影响",
+      "formats.ts renderPdf 未改：其可见页筛选（filter !hidden）、可见序号 pageRange 映射、hiddenSlides 计数、全隐藏 packageInvalid、越界 operationInvalid 报真实可见总数在模型修正后全部生效——本批以真实含 show=\"0\" 的包逐一验证"
+    ],
+    "client": [
+      "无客户端改动：hidden 为 inspect 响应加性字段；客户端隐藏页标识/灰显呈现留待 UI 批次"
+    ]
+  },
+  "verification": {
+    "newSuite": "office-pptx-hidden-slides 8/8——解析：首/中/末隐藏与缺省可见四形 + show=\"false\" 拼法；inspect 视图逐页 hidden + partName 对位；PDF：中隐藏 3 页恰为可见页（pages.slideId 对位）+ pdfjs numPages 3 + 原件字节不变；首隐藏 + pageRange 2–3 映射到原第 3/4 页（slideId 对位、pdfOptions.total=3）；全隐藏 packageInvalid『Presentation has no visible slides.』无产物；越界 operationInvalid 报『3 visible slides』真实总数；服务端（worker 路径）：附件导入→inspect hidden 对位→export pdf 回执 pageCount 3/hiddenSlides 1/pages=可见页、附件可读 %PDF 魔数、文档版本/摘要不变；全隐藏经服务拒绝（document_invalid）且零发布",
+    "relatedSuites": "tests/office-kernel/ 12 文件 103/103；tests/office/ 全量 25 文件 322/322（含 office-pptx-pdf 既有 hiddenSlides:0 契约保持）；api-office-http 19/19；8 个 context/collaboration 套件 + export-batch 109+8（合并 128/128 两批跑）；document-host/host-token/run-evidence/working-context 随批 54/54",
+    "preExistingRed": "tests/integration/office.test.ts 10/12（批30 起记录的 legacy office-<hash40> 期望 vs UUID，本批未触碰身份路径）；skills/api-plugin-tools 迁移门红与三处 PG 红沿分支既有状态",
+    "static": "eslint 触及 3 文件 0 error；prettier --check 全过；npx tsc -p packages/office-kernel/tsconfig.json 与 packages/office/tsconfig.json 均 0 错（两包 dist 已重建）"
+  },
+  "defectsFoundAndFixed": [
+    "P0 缺陷本身（阶段审查复现）：含 show=\"0\" 的有效 PPTX 解析仍 hidden:false、PDF 含该页且报 hiddenSlides:0——模型真值修正后导出/放映/计数语义全部建立在真实属性上",
+    "测试侧 2 处首跑红：kernel OfficeError 断言字段应为 code 非 kernelCode；服务端 export 回执 pdf 元数据在顶层非 metadata.pdf——均为测试形状修正，产品无缺陷"
+  ],
+  "acceptance": {
+    "claimed": "OFFICE-FIX-03 服务端与内核片：真实含 show=\"0\" 包（首/中/末/全隐藏/缺省可见/false 拼法）经解析→worker→服务→PDF 下载全链验证——页数、可见序号范围映射（slideId 对位）、hiddenSlides 回执、全隐藏/越界明确错误无假产物、导出只读原件摘要不变；inspect 逐页 hidden 使可见页计数与回执语义统一",
+    "notClaimed": [
+      "隔离浏览器人工轮（AT-06/07、FLOW-AT-13—16 真实放映/外部查看器人工核对）未做——pdfjs 解析为外部打开的自动化代理，非人工目验",
+      "包含隐藏页的显式选项未提供（当前 PDF 选项仅 pageRange，按整改要求默认不含隐藏页、不默认泄露——如需 includeHidden 选项待裁决后另行交付）",
+      "放映（render 单页预览）对隐藏页仍可渲染——编辑视图按设计可见隐藏页（供编辑），非放映输出路径；如审查要求放映拒绝隐藏页需后续批次",
+      "P-09/D-05/E-03 关联项整项验收未做（本批只交付 OFFICE-FIX-03 内核+服务片）；客户端隐藏页 UI 标识未做",
+      "106 项核心 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

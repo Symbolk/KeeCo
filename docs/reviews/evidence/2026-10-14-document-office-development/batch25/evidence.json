@@ -1,0 +1,55 @@
+{
+  "batch": 25,
+  "date": "2026-10-14",
+  "scope": "W-08 第二片 页眉页脚页码：新命令 setPageDecorations {header?, footer?}（spec = {text≤200, align∈left/center/right, pageNumbers:boolean} 或 null=清除；两键全缺省 operationInvalid）。引擎三态：null → 删 sectPr 引用字节（孤儿 part 保留不动数据）；既有默认引用 → 原位 replace 该 headerN/footerN part（身份稳定，不新增部件）；新引用 → 懒物化（下一个空闲序号 part + rIdOfficeHeader/Footer{N} 关系 + Content_Types Override；sectPr 缺失时先物化 pgSz/pgMar 骨架；relationshipPrefix 注入 xmlns:r 后必须重解析——字节偏移全体位移，取 fresh sectPr.openEnd 插入 <w:headerReference|footerReference r:id w:type=\"default\"/>，CT_SectPr 仅要求引用先于 pgSz）。part 内容：文本 run（xml:space=preserve）+ 可选 <w:fldSimple w:instr=\" PAGE \"> 缓存 run + jc 对齐。inspect 增 decorations {header, footer}（text 排除 fldSimple 缓存 run、pageNumbers=任一 PAGE fldSimple、align 缺省 left）。服务层零改动：transact/undo 既有机制承载（reverseOoxml 对新增/删除 part 与 rels 合并本就命令无关）。前端：OfficeInspectResult.decorations 类型；页眉/页脚家什条——编辑态首页页眉/末页页脚出现 页眉文本/页脚文本 输入、对齐下拉、显示页码 checkbox、应用页眉页脚（一次 setPageDecorations 事务同时携带 header+footer，空文本且无页码即 null 清除）；committed 态每页重复渲染只读条（text+' N'），阅读态不出现任何编辑入口",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "liveEnv": "隔离验收环境 4331/5179 仍在运行但本轮未做 live 浏览器轮（账号口令处置待用户裁决，见 batch13 incidents）",
+    "distNote": "沿 batch23 方法论：服务级测试前 npx tsc -p packages/office/tsconfig.json 重建 dist（本轮符号落 dist/docx-format.js，grep applyPageDecoration ×4 复核）；prettier 后重建并复跑"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-docx-format.test.ts tests/office/office-service.test.ts（dist 重建后）；另跑全 tests/office/ 目录（prettier 与最终源态后复跑）",
+    "result": "office-docx-format 68（65+3）+ office-service 41（40+1）= 两套 109 passed；全 tests/office/ 目录 17 文件 229 passed（batch24 后 225 + 新增 4）",
+    "newCases": [
+      "引擎创建与结构（describe 'Word page decorations (W-08)'）：setPageDecorations {header:{text,align:center}, footer:{pageNumbers:true}} → inspect decorations 等值；包内 header1/footer1 part 存在；Content_Types Override PartName 齐备；rels 含 /header\" 关系；headerReference/footerReference 均先于 <w:pgSz 且 w:type=\"default\"（header/footer 相互顺序放宽——顺序插入天然 footer 先行，CT_SectPr 不约束）；header part 文本与 <w:jc w:val=\"center\"/>；footer part <w:fldSimple w:instr=\" PAGE \">",
+      "引擎三态迁移：再设 header → 原位 replace header1（无 header2 产生）；header:null → headerReference 字节消失、footerReference 幸存、孤儿 header1 part 保留（不删用户数据）",
+      "引擎校验拒绝：{} 空 spec、201 字 text、string footer、header/footer 全缺 → operationInvalid",
+      "服务全链路（office-service）：create docx → transact setPageDecorations {header:{text:'公司文件',align:'center'}, footer:{pageNumbers:true}} → 回读 decorations 等值 → undo（operationId）→ 新版本 reverted.version = decorated.version+1（undo 写新修订，版本号不回退）且 decorations {header:null, footer:null}"
+    ]
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- shared/agent/OfficeStructuredEditors.test.tsx（prettier 后复跑）",
+    "result": "71 passed（69+2）",
+    "newCases": [
+      "一次事务应用：编辑态填 页眉文本=公司文件、页眉对齐=居中、勾选 显示页码 → 应用页眉页脚 → transact 单命令 {type:'setPageDecorations', header:{text:'公司文件',align:'center',pageNumbers:false}, footer:{text:'',align:'center',pageNumbers:true}}（页眉/页脚家什条各有一个同名应用入口，取第一个——两入口触发同一事务）",
+      "committed 每页重复 + 阅读态只读：p2 pageBreakBefore:true 分出两页 → .office-word-decoration.is-committed.is-header/.is-footer 各 2 条；header 文本 公司文件、style.textAlign=center；footer 文本 ' N'；阅读态无 页眉设置/页脚设置 group、无 页脚文本 输入"
+    ],
+    "regression": "OfficeWpsExperience 8 + App 3 + FilesPage 5 + OfficeDocumentEditor.ppt 1 + OfficeStylePickers + OfficeDocumentHistory + useOfficeSession 合计 93 passed（与 batch24 同集复跑）"
+  },
+  "static": "npx tsc -p src/client --noEmit、npx tsc -p packages/office/tsconfig.json --noEmit 与 emit 重建均通过；eslint（docx-format.ts、office-docx-format.test.ts、office-service.test.ts、office.ts、OfficeStructuredEditors.tsx/.test.tsx --max-warnings=0）通过；prettier 已应用（docx-format.ts 与 OfficeStructuredEditors.tsx 重排，其余本已合规）并复跑引擎+服务 109、组件 71 与全 office 目录 229 确认",
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（HEADER/FOOTER_REL_TYPE 与 PAGE_DECORATION_CONTENT_TYPES 常量；PageDecorationSpec/PageDecorationCommand 入 WordCommand 联合；pageDecorationPart 构造 w:hdr/w:ftr；decorationPartOf 经 rels 解析默认引用 part；applyPageDecoration 三态——null 删引用字节/既有原位 replace/新引用懒物化（part+关系+Override+sectPr 骨架+relationshipPrefix 重解析后 fresh openEnd 插入）；applyPageDecorations 引擎 apply 前置处理 + 主循环 skip；校验分支（键表/至少一字段/text≤200/align 枚举/pageNumbers boolean/双缺省拒绝）；inspect decorations；capabilities 命令表 + setPageDecorations）",
+    "tests/office/office-docx-format.test.ts（+3 用例，describe 'Word page decorations (W-08)'）",
+    "tests/office/office-service.test.ts（+1 用例：transact→回读→undo→版本+1 且清除）",
+    "src/client/shared/api/office.ts（OfficeInspectResult.decorations 类型——header/footer 各 {text, align, pageNumbers}|null）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（decorations 读取；页眉/页脚五状态与同步 effect；applyDecorations——spec() 空文本且无页码归 null、locked||dirty 早退、单事务同时携带两键；decorationStrip(kind, interactive)——编辑态 group（页眉文本/页脚文本 TextInput、页眉对齐/页脚对齐 AntSelect、显示页码 checkbox、应用页眉页脚）、committed 态每页只读条 text+' N'；article 改 (pageBlocks, pageIndex, allPages)，页眉条挂首页、页脚条挂末页）",
+    "src/client/shared/agent/OfficeSuite.css（office-word-decoration 家什条、显示页码 label、committed 态页眉 border-bottom/页脚 border-top+margin-top）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（+2 用例）"
+  ],
+  "defectsFoundAndFixed": [
+    "ZIP end of central directory not found：误用 new OoxmlPackage(部件字节)——part ≠ 整包；改为保留整包实例并统一 archive.replaceParts({多 part}) 落盘",
+    "XML attribute value must be quoted：relationshipPrefix 在根 start tag 注入 xmlns:r 后全体字节偏移位移，沿用补丁前缓存的 section.openEnd 落点切进标签中段；改为对补丁后 part 重解析、取 fresh sectPr.openEnd",
+    "inspect decorations 恒 null：attr(node,'type') 默认 ns=''，w:type/w:instr 是 WORD 命名空间属性——补 attr(node,'type',WORD)/attr(node,'instr',WORD)",
+    "用例断言过严（footerAt>headerAt 失败）：顺序插入天然 footer 先于 header，CT_SectPr 只要求两者先于 pgSz——放宽为均 < sizeAt",
+    "服务 undo 版本断言（期望 1 得 3）：undo 写新修订而非版本回退——改为 reverted.version = decorated.version+1",
+    "eslint prefer-const：archive 修正后不再重赋值，let→const",
+    "组件用例按钮多匹配：页眉/页脚家什条各有一个 应用页眉页脚（同名同事务）——getByRole 改 getAllByRole[0]"
+  ],
+  "acceptance": {
+    "claim": "W-08 页眉页脚页码分片代码与三层证据齐（引擎 68/office 目录 229、服务 41、组件 71、回归 93、静态全绿）：setPageDecorations 端到端（三态部件迁移、PAGE 域、对齐、清除保数据、服务事务+undo 新修订、每页 committed 家什条、一次事务携带 header+footer、阅读态只读）",
+    "notClaimed": [
+      "W-08 整项未验收：首页不同/奇偶不同（titlePg/first 与 even 引用类型）未做——当前仅 default 引用；PDF 输出与分页后渲染影响核对（FLOW-AT-10）未做；字体替代未做；真实 Word 打开核对未做；live 浏览器轮未做（沿 batch13 裁决等待）",
+      "106 R0+R1 核心项仍未整项验收——核心交付未完成"
+    ]
+  }
+}

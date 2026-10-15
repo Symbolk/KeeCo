@@ -64,15 +64,17 @@ export default function SessionLayout() {
   }, [desktopWindow?.foreground]);
   const activeId = location.pathname.startsWith('/session/')
     ? location.pathname.split('/')[2]
-    : null;
+    : location.pathname === '/office'
+      ? new URLSearchParams(location.search).get('sessionId')
+      : null;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, reportActiveSession] = useState<{
     id: string;
     projectId?: string | null;
   } | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(() => !mobile);
+  const [historyOpen, setHistoryOpen] = useState(() => !mobile && location.pathname !== '/office');
   useEffect(() => {
-    setHistoryOpen(!mobile);
+    if (mobile) setHistoryOpen(false);
   }, [mobile]);
   useEffect(() => {
     if (mobile) setHistoryOpen(false);

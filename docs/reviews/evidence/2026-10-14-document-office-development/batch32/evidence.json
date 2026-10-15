@@ -1,0 +1,40 @@
+{
+  "batch": 32,
+  "date": "2026-10-15",
+  "scope": "字体替代选择（W-08 缺口『字体替代仅报告未提供替代选择』的产品闭环）：导出 PDF 回执的 substitutedFonts 不再只是报告——引擎在渲染元数据中新增 availableFonts（固定候选清单经 GlobalFonts.has 主机实证、剔除自身缺字的家族），客户端在导出后展示替代面板，用户为每个缺失字体从主机可用候选中选择，面板将携带该字体的 run 映射为标量 setRunStyle 命令（引擎同款 Intl.Segmenter grapheme 语义），暂存→保存→自动重新导出并下载新 PDF。链条：引擎 → 服务回执（pdf.extras 自动携带）→ 会话 exportNotice → 编辑器面板 → setRunStyle 写回 → 重导出。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "docx-pdf.ts 变更后 npx tsc -b packages/office 重建；服务级测试经 worker 加载 dist"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-docx-pdf.test.ts tests/office/office-service.test.ts；全 tests/office/ 目录；集成四套",
+    "result": "office-docx-pdf 7（缺字测试内扩展 availableFonts 断言：数组、无重复、逐项 GlobalFonts.has 真、不含被替代字体）；office-service 45（导出回执断言扩展 availableFonts 数组且不含造的缺字体）；全 tests/office/ 目录 18 文件 248 passed；集成四套 34 passed",
+    "newCases": ["既有缺字测试两处断言扩展（引擎+服务），无新增用例数"]
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- shared/agent/officeFontSubstitution shared/agent/OfficeDocumentEditor.fonts shared/agent/useOfficeSession shared/agent/OfficeStructuredEditors + 回归 7 文件",
+    "result": "officeFontSubstitution 4（grapheme 偏移含旗子 emoji、块级回退、run 命中不重复块命令、保护/截断/非段落/未选择全跳过）；OfficeDocumentEditor.fonts 2（导出后面板出现→选择黑体→暂存单条 setRunStyle start0/count6→保存→带 targetFormat 重导出→二次回执无缺字面板消失、附件下载两次；『知道了』 dismissing 不触 transact）；useOfficeSession +1（exportNotice 暴露回执 pdf 四键、clearExportNotice 清除）；回归集 94（93+1）、OfficeStructuredEditors 78、合计 178 passed（10 文件）"
+  },
+  "static": "tsc（packages/office + src/client）通过；eslint（9 个改动/新增文件 --max-warnings=0）通过；prettier 三文件重排 --write 后复查干净、受影响 4 文件复跑 131 绿",
+  "changedFiles": [
+    "packages/office/src/docx-pdf.ts（SUBSTITUTE_FONT_CANDIDATES 25 家 CJK 优先固定候选；DocxPdfMetadata.availableFonts；renderDocxPdf 填充——仅 GlobalFonts.has 实证且不在 substituted 的候选）",
+    "src/client/shared/api/office.ts（OfficeDocument.pdf?: OfficeExportPdfResult 顶层回执字段）",
+    "src/client/shared/agent/useOfficeSession.ts（exportNotice 状态：export 回执到达即携带 name/pdf；discard 刷新清除；暴露 exportNotice/clearExportNotice）",
+    "src/client/shared/agent/officeFontSubstitution.ts（新：fontSubstitutionCommands 纯函数——run 级标量映射、块级回退、editable=false/truncated/非段落跳过；graphemes 用 Intl.Segmenter granularity grapheme 与引擎同语义）",
+    "src/client/shared/agent/OfficeDocumentEditor.tsx（导出字体替代面板：缺失字体逐个 AntSelect（候选=availableFonts）+ 应用替代字体并重新导出（stage run:export-font-substitution → save → export targetFormat pdf）+ 知道了；exportPdfNotice 收窄；locked/只读禁用）",
+    "src/client/shared/agent/OfficeEditor.css（office-font-substitution 样式）",
+    "测试：office-docx-pdf/office-service 断言扩展、officeFontSubstitution.test.ts（新 4）、OfficeDocumentEditor.fonts.test.tsx（新 2）、useOfficeSession.test.tsx（+1）"
+  ],
+  "defectsFoundAndFixed": [
+    "开发期真实缺陷（新代码内、测试先行当场抓获）：首版 fontSubstitutionCommands 的标量长度用 [...text] 码点展开——旗子 emoji 🇨🇳 计 2 而引擎 Intl.Segmenter grapheme 计 1，选区会在旗子/ZWJ 序列后整体漂移。grapheme 专用测试用例首跑即红；修复为与引擎同款 Intl.Segmenter('und',{granularity:'grapheme'})（无 Segmenter 运行时回退码点计数并注明）。这正是引擎标量语义（batch19/21 grapheme 边界）必须在客户端映射函数里复刻的原因",
+    "主机实证（availableFonts-host-check.txt）：本机 宋体 模板字体本身按该家族名缺失（skia 不映射别名）→ 如实入 substitutedFonts 且被候选剔除；候选 9 项全部 GlobalFonts.has 实证。候选清单从清单里被剔除的字体绝不会出现在可选项——所见即渲染器可加载",
+    "观察记录（非本批所致、未修复，沿 batch30/31）：旧 P14-5b PG 套件 tests/integration/office.test.ts 10/12 红，留待统一验证裁决"
+  ],
+  "acceptance": {
+    "claim": "W-08 缺口之一『字体替代选择』交付：导出回执 substitutedFonts+availableFonts（主机实证）→ 客户端替代面板 → setRunStyle 写回 → 自动重导出全链路（组件级测试覆盖）；引擎/服务/客户端三层测试齐",
+    "notClaimed": [
+      "W-08 整项仍未验收：表格跨页整行拆行未做；PDF 副本未逐页断言文本分布；live 浏览器轮自 batch13 仍阻塞（面板真实浏览器交互未验）；真实 WPS 人工核对替代面板未做",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

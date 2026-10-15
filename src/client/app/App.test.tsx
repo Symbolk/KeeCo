@@ -7,6 +7,10 @@ import { useAppSitePreferences } from './sitePreferences';
 
 // This suite isolates appearance preferences; onboarding has its own identity/router tests.
 vi.mock('./onboarding/ModelSetupGuide', () => ({ default: () => null }));
+vi.mock('../shared/auth', async (original) => ({
+  ...(await original<typeof import('../shared/auth')>()),
+  useAuth: () => ({ user: null, status: 'guest' })
+}));
 
 vi.mock('@keeco/shared/auth/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/core')>();

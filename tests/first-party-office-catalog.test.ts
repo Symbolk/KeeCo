@@ -10,8 +10,9 @@ import { OPERATIONS } from '@keeco/office';
 import { InMemoryPluginPlatformStore, PluginPlatformService } from '@keeco/plugin-platform';
 import { FirstPartyOfficeCatalog } from '../apps/api/src/first-party-office-catalog.js';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
-import { cordisAgentItems } from '../apps/api/src/cordis-plugin-views.js';
+import { cordisAgentItems, cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
 import {
+  OFFICE_COMPONENT_KEY,
   OFFICE_PACKAGE_DIGEST,
   OFFICE_PACKAGE_KEY,
   OFFICE_PACKAGE_NAMESPACE,
@@ -67,13 +68,29 @@ describe('first-party Office catalog', () => {
     });
     const documents = bundledPluginCatalog([
       { id: 'keeco-office', name: '@keeco/office', active: true }
-    ]);
+    ]).map((document) => ({
+      ...document,
+      native: {
+        installationId: installation.id,
+        packageId: pkg.id,
+        controlVersion: installation.controlVersion,
+        desiredState: 'enabled',
+        entryId: OFFICE_COMPONENT_KEY
+      }
+    }));
     expect(cordisAgentItems(documents, [view!])).toEqual([
-      { ...view, cordisIdentity: 'cordis:bundled:office', selectable: true }
+      { ...view, cordisIdentity: `cordis:bundled:office:${installation.id}`, selectable: true }
     ]);
     expect(cordisAgentItems(documents, [])).toEqual([
       expect.objectContaining({ selectable: false, operations: [], installationHandle: '' })
     ]);
+    expect(cordisSessionItems(documents, [view!])[0]?.workbench).toEqual({
+      kind: 'office',
+      href: '/office'
+    });
+    expect(cordisSessionItems(documents, [])[0]?.workbench).toBeUndefined();
+    const bundled = bundledPluginCatalog([{ id: 'keeco-office', name: '@keeco/office', active: true, session: { entryId: 'keeco-office', name: '@keeco/office', capabilities: ['session.office'], inject: [], provide: ['office'], configurable: false } }]);
+    expect(cordisSessionItems(bundled, [])[0]?.workbench).toEqual({ kind: 'office', href: '/office' });
     const source = await catalog.resolvePackageProviderSource(audience, {
       installationHandle: view!.installationHandle,
       componentKey: view!.componentKey,

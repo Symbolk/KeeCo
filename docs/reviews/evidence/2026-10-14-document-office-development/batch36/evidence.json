@@ -1,0 +1,40 @@
+{
+  "batch": 36,
+  "date": "2026-10-15",
+  "scope": "X-04 第二片：客户端样式面板点亮整项验收 + 显示层数字格式渲染。本批零后端改动——批35 引擎 capabilities 携带 setCellStyle/setRangeStyle 后，既有面板链路按命令开关自动点亮，组件测试覆盖端到端暂存→保存；显示层新增 formatSheetValue（存储值与显示分离：'0%'/'0.00%'/'0'/'0.00'/'#,##0'/'#,##0.00'/'yyyy-mm-dd'（Excel 1900 序列，含 60 假闰日修正）、非数值与未建模格式回退原值，编辑框/活动格/公式栏始终展示底值），工具栏数字格式下拉以 format.numberFormat ?? 内置 id 映射回显。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "本批仅客户端改动（src/client 三文件），后端 dist 不涉及"
+  },
+  "backendTests": {
+    "command": "无（本批零后端改动；引擎/服务行为以批35 证据为准——office-xlsx-format 30、office-xlsx-service 3、tests/office 全目录 256、集成四套 34）",
+    "result": "不适用；officeSheetEditing 导入面核验全部位于 src/client（OfficeReferenceSource/OfficeSuiteUpgrade.test/OfficeSheetTools/OfficeStructuredEditors）",
+    "newCases": []
+  },
+  "componentTests": {
+    "command": "npm run test -w @keeco/client -- shared/agent/OfficeStructuredEditors；OfficeSuiteUpgrade + OfficeWpsExperience（覆盖 officeSheetEditing 导入面与 OfficeSheetTools）；十文件回归电池",
+    "result": "OfficeStructuredEditors 81 passed（新 3：①面板点亮——capabilities mock 携带两命令后 单元格加粗/斜体 出现，aria-pressed 反映已提交格式（B1 committed bold 聚焦后 true、未聚焦 A1 false），单击斜体暂存 setCellStyle，保存发送 {type:'setCellStyle',sheetId:'s3',cell:'B1',style:{italic:true}}；②区域暂存——地址栏提交 A1:A2 选中（td data-in-range 命中 A1/A2），加粗一次暂存 setRangeStyle，保存发送单条 {type:'setRangeStyle',sheetId:'s1',range:'A1:A2',style:{bold:true}}；③显示格式——0.25+'0%' 显示 25%、0.25+'0.00%' 显示 25.00%、44927+'yyyy-mm-dd' 显示 2023-01-01、1234.5+numberFormatId 2 显示 1234.50、文本格带格式码不发明渲染仍显示 备注，聚焦 B1 后格子与 单元格值或公式 栏均回底值 0.25，公式栏改 0.5 保存走 setTableCell number:0.5 底值通道；既有 78 用例含 'edits calculated formulas while keeping unmounted cell styling disabled'（默认空 capabilities 面板保持隐藏）全部通过）；OfficeSuiteUpgrade + OfficeWpsExperience 16 passed；十文件电池 10 文件 181 passed（178+3）",
+    "newCases": [
+      "lights the cell style panel from engine capabilities and stages a single-cell style",
+      "stages range styling for a multi-cell selection and sends one setRangeStyle",
+      "displays stored values through their number format while editing keeps the raw value"
+    ]
+  },
+  "static": "npx tsc -p src/client/tsconfig.json --noEmit 干净；eslint 三文件 --max-warnings=0 通过；prettier --write 后复查三文件干净、复跑 81 绿",
+  "changedFiles": [
+    "src/client/shared/agent/officeSheetEditing.ts（+SHEET_NUMBER_FORMAT_CODES 内置 id→码映射、+formatSheetValue 显示层渲染——注释明示存储值永不被触碰、未建模格式回退原值）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（样式暂存命令形状修正——cell-format:/range-format: 暂存改为引擎契约的 style 包裹（读侧 rangeStyles/cellFormat 同步改读 .style）；工具栏数字格式回显 format.numberFormat ?? SHEET_NUMBER_FORMAT_CODES[format.numberFormatId]；网格展示分支非活动/非草稿格经 formatSheetValue 按格式渲染、待重算提示保持）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（fetchOfficeCapabilities 具名导入 + styledSheetCapabilities 共享夹具 + 新 3 用例）"
+  ],
+  "defectsFoundAndFixed": [
+    "真实产品缺陷 1 项（本批组件测试首跑捕获）：既有样式暂存链路（面板点亮前从未被验证）把补丁字段平铺在命令顶层（{...change, type:'setCellStyle', sheetId, cell}），而引擎契约（批35 XlsxStylePatch）与读侧 rangeStyles 均要求 style 包裹——面板点亮即会发出引擎必然拒绝的命令。修正 cellFormat 读暂存 .style 与 setFormat 两分支写 style 包裹后首跑转绿",
+    "过程记录：首跑另有测试自身两处问题（Edit 误吞既有用例开头行致解析错误、fetchOfficeCapabilities 未具名导入 ReferenceError），均修后进入真实断言轮"
+  ],
+  "acceptance": {
+    "claim": "X-04 第二片交付：样式面板按 capabilities 点亮整项验收（单格 aria-pressed 回显/单击暂存 setCellStyle、区域选中暂存 setRangeStyle、命令形状与引擎契约一致），显示层数字格式渲染（存储值不变，0.25↔25%、日期序列↔yyyy-mm-dd，编辑回底值）组件级验证通过",
+    "notClaimed": [
+      "X-04 整项仍未验收：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入样式不丢人工核对、边框/对齐/填充宽度的人工目验未做",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

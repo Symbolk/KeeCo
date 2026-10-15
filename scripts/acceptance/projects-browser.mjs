@@ -25,7 +25,7 @@ const workbench = git || office || process.argv.includes('--workbench');
 if (verifyOfficeOnly && !office) throw Error('--verify-office requires --office');
 if (verifyOnly && !git) throw Error('--verify-git requires --git');
 if (git && managed) throw Error('--git requires the personal project fixture');
-const port = 4321;
+const port = Number(process.env.KEECO_ACCEPTANCE_PORT) || 4321;
 const schema = 'projects_browser_' + randomBytes(8).toString('hex');
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-projects-browser-'));
 let pool, app, closing, repositoryDirectory;
@@ -60,6 +60,17 @@ for (const signal of ['SIGINT', 'SIGTERM'])
 try {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw Error('Dedicated test database required');
+  const testEndpoint = new URL(loaded.database.connectionString);
+  const daily = await loadConfig('config/local.yaml');
+  const dailyEndpoint = daily.database && new URL(daily.database.connectionString);
+  if (
+    !['127.0.0.1', 'localhost'].includes(testEndpoint.hostname) ||
+    testEndpoint.port !== '55432' ||
+    (dailyEndpoint &&
+      testEndpoint.hostname === dailyEndpoint.hostname &&
+      testEndpoint.port === dailyEndpoint.port)
+  )
+    throw Error('Acceptance requires the separate local PostgreSQL TEST server on port 55432');
   const database = { ...loaded.database, schema };
   pool = createPool(database, () => {});
   await migrate(pool, resolve('migrations'), schema);
@@ -179,6 +190,8 @@ try {
       pool,
       actor,
       directory: config.artifacts.directory,
+      sessionId,
+      workspaceId: config.runtime.workspaceId,
       email,
       password
     });

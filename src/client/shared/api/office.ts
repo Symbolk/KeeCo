@@ -127,12 +127,35 @@ export interface DocxBlock {
   table?: string;
   row?: number;
   column?: number;
+  /** Merged cells: gridSpan across columns / vMerge rows (restart cell only);
+   * continuation rows carry `continuation` and stay at their own coordinates. */
+  columnSpan?: number;
+  rowSpan?: number;
+  continuation?: boolean;
+  /** Table block extras: grid column widths and per-row trHeight in twips
+   * (dxa); null row height = auto. rowCantSplit is only present when at
+   * least one row declares <w:cantSplit/> (PDF export keeps those rows
+   * whole across pages). */
+  columnWidths?: number[];
+  rowHeights?: Array<number | null>;
+  rowCantSplit?: boolean[];
   rows?: number;
   columns?: number;
   truncated?: boolean;
   editable?: boolean;
   pageBreakBefore?: boolean;
   runs?: { text: string; format?: NonNullable<DocxBlock['format']> }[];
+  /** Hyperlink ranges with scalar offsets into the committed text (same
+   * semantics as setRunStyle ranges); the engine only allows http(s)/mailto
+   * targets. A paragraph with links is not plain-text editable. */
+  links?: Array<{ start: number; count: number; url: string }>;
+  /** Inline pictures carried by the paragraph: drawing extent in EMU and the
+   * media part name. Image paragraphs are never plain-text editable; the
+   * bytes stay in the package (not fetchable as a client resource). */
+  images?: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }>;
+  /** Resolved list membership: marker is the display string Word would show
+   * ("•", "1."), number only for decimal sequences. */
+  list?: { kind: 'bullet' | 'decimal'; marker: string; number?: number; level: number };
   format?: {
     align?: 'left' | 'center' | 'right' | 'justify';
     bold?: boolean;
@@ -144,6 +167,7 @@ export interface DocxBlock {
     fontEa?: string;
     lineSpacingPercent?: number;
     firstLineChars?: number;
+    indentLeftChars?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
   };
@@ -157,6 +181,9 @@ export interface XlsxSheet {
     cell: string;
     value: string;
     rawValue?: string;
+    /** Stored cell kind: numbers feed numeric statistics; errors count as
+     * present but never as numbers. Absent on stale views. */
+    kind?: 'number' | 'text' | 'boolean' | 'error' | 'date';
     formula?: string;
     calculation?: '' | 'calculated' | 'deferred';
     format?: XlsxCellFormat;
@@ -171,6 +198,21 @@ export interface XlsxSheet {
   frozenColumns?: number;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<string, number>;
+  /** Rows hidden by an active value filter (or by the source file); the cell
+   * data of a hidden row stays readable — hiding never rewrites values. */
+  hiddenRows?: number[];
+  /** The active value filter read from the sheet's autoFilter; `column` is the
+   * absolute 1-based key column. Null when no filter is applied. */
+  filter?: { range: string; column: number; values: string[] } | null;
+  /** Native charts anchored on this sheet, reported only when present: cached
+   * category and series values refresh from the source cells on every write. */
+  charts?: Array<{
+    anchor: string;
+    chartType: 'bar' | 'line' | 'pie';
+    title: string;
+    categories: { range: string; values: string[] } | null;
+    series: Array<{ name: string; range: string; values: string[] }>;
+  }>;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 export interface XlsxCellFormat {
@@ -190,6 +232,21 @@ export interface XlsxCellFormat {
 }
 export interface OfficeInspectResult {
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  /** Header/footer carried by the section: literal text plus whether Word's
+   * PAGE field renders; null means no reference of that variant exists.
+   * differentFirstPage (<w:titlePg/>) makes page 1 use the first pair;
+   * evenAndOddHeaders (settings.xml) makes even-numbered pages use the even
+   * pair. */
+  decorations?: {
+    header: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    footer: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    firstHeader: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    firstFooter: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    evenHeader: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    evenFooter: { text: string; align: 'left' | 'center' | 'right'; pageNumbers: boolean } | null;
+    differentFirstPage: boolean;
+    evenAndOddHeaders: boolean;
+  };
   pageLayout?: {
     pageSize: string;
     orientation: 'portrait' | 'landscape';
@@ -278,7 +335,30 @@ export interface PdfRegion {
   yMaxPt: number;
 }
 
+export interface OfficeOperationRecord {
+  id: string;
+  documentId: string;
+  kind: string;
+  source: 'human' | 'model' | 'host';
+  baseVersion: number;
+  baseDigest: string;
+  resultVersion: number;
+  resultDigest: string;
+  createdAt: string;
+  revertsOperationId?: string;
+  reversionDepth?: number;
+  revertedByOperationId?: string;
+  proposalId?: string;
+  proposalSource?: 'human' | 'model';
+}
 export interface OfficeDocument {
+  operationId?: string;
+  operation?: OfficeOperationRecord;
+  snapshotId?: string;
+  snapshot?: boolean;
+  savedDigest?: string;
+  draftSequence?: number;
+  expiresAt?: string;
   generation?: import('../agent/officeGeneration').OfficeGeneration;
   nextPageIndex?: number;
   documentId: string;
@@ -286,6 +366,22 @@ export interface OfficeDocument {
   digest: string;
   format?: DocumentFormat;
   result?: {
+    operations?: OfficeOperationRecord[];
+    referenceKind?: 'draft' | 'saved';
+    historical?: boolean;
+    currentVersion?: number;
+    referenceCoverage?: {
+      offset: number;
+      complete: boolean;
+      nextOffset?: number;
+      window?: {
+        sheetId: string;
+        rowStart: number;
+        columnStart: number;
+        rowCount: number;
+        columnCount: number;
+      };
+    };
     inspect?: OfficeInspectResult;
     svg?: string;
     themePreview?: { theme?: string; commands?: OfficeCommand[]; sourceVersion: number };
@@ -325,14 +421,80 @@ export interface OfficeDocument {
     pdfBytes?: Uint8Array;
     certificate?: { f1: string; f2: string; f3: string };
     allocatedIds?: Record<string, string>;
+    /** Batch export manifest (exportbatch only): one honest row per file. */
+    batch?: OfficeExportBatch;
   };
   attachmentId?: string;
   name?: string;
   proposalId?: string;
   proposalDigest?: string;
+  /** PDF export receipt extras: honest degradation report from the renderer —
+   * fonts missing on this host (substituted), usable replacement candidates
+   * (availableFonts, host-verified), and media it skipped (unsupported). */
+  pdf?: OfficeExportPdfResult;
+}
+
+export interface OfficeExportPdfResult {
+  pageCount: number;
+  substitutedFonts: string[];
+  availableFonts?: string[];
+  unsupported?: string[];
+  /** D-05: the export options as applied by the renderer. Absent when the
+   *  export carried none — the section's own geometry and every page went in. */
+  pdfOptions?: OfficePdfExportEcho;
+}
+
+/** D-05 选范围和页面设置: per-format export options. Word selects laid-out
+ *  pages, spreadsheets select sheets by id (workbook order preserved),
+ *  presentations select visible slide positions; orientation and margins
+ *  belong to Word/Excel only — slide geometry is the deck's own. */
+export interface OfficePdfExportOptions {
+  pageRange?: { from: number; to: number };
+  sheetIds?: string[];
+  orientation?: 'portrait' | 'landscape';
+  margins?: { top: number; right: number; bottom: number; left: number };
+}
+
+/** The receipt's echo of the options as applied: margins in points, the page
+ *  range with the renderer's own honest total. */
+export interface OfficePdfExportEcho {
+  pageRange?: { from: number; to: number; total: number };
+  sheetIds?: string[];
+  orientation?: 'portrait' | 'landscape';
+  marginsPt?: { top: number; right: number; bottom: number; left: number };
+}
+
+/** One per-file outcome inside an exportbatch manifest (E-06). A failed file
+ *  never fails the batch: it is listed with its sanitized reason so the user
+ *  can act on exactly the files that did not come down. */
+export interface OfficeExportBatchItem {
+  documentId: string;
+  targetVersion?: number;
+  targetFormat?: 'pdf';
+  status: 'ok' | 'failed';
+  version?: number;
+  digest?: string;
+  file?: string;
+  attachmentId?: string;
+  sizeBytes?: number;
+  code?: string;
+  message?: string;
+}
+export interface OfficeExportBatch {
+  kind: 'office-export-batch';
+  requested: number;
+  exported: number;
+  failed: number;
+  items: OfficeExportBatchItem[];
 }
 
 export interface OfficeProposalSummary {
+  draftSnapshot?: {
+    snapshotId: string;
+    draftSequence: number;
+    digest: string;
+    savedDigest: string;
+  };
   proposalId: string;
   baseVersion: number;
   proposalDigest: string;
@@ -379,6 +541,8 @@ export type OfficeOperation =
   | 'create'
   | 'open'
   | 'inspect'
+  | 'readreference'
+  | 'snapshot'
   | 'render'
   | 'transact'
   | 'compose'
@@ -390,7 +554,11 @@ export type OfficeOperation =
   | 'reject'
   | 'undo'
   | 'export'
-  | 'listproposals';
+  | 'exportbatch'
+  | 'listproposals'
+  | 'listoperations'
+  | 'getoperation'
+  | 'restoreversion';
 
 const OFFICE_PLUGIN_INSTALLATION = 'deployment:keeco.office.office';
 

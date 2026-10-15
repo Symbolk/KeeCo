@@ -1,0 +1,23 @@
+{
+  "domain": {
+    "files": 6,
+    "tests": 95,
+    "passed": true
+  },
+  "client": {
+    "files": 4,
+    "tests": 69,
+    "passed": true
+  },
+  "serverBuild": true,
+  "clientBuild": true,
+  "changedLint": true,
+  "http": {
+    "result": "passed",
+    "cleaned": true,
+    "schema": "projects_browser_020114a20a7514a7"
+  },
+  "syntheticFiles": 15,
+  "sha256Verified": true,
+  "fullToolsTypecheck": "前一批全仓库既有失败，未宣称通过"
+}

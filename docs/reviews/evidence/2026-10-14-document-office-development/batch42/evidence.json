@@ -1,0 +1,47 @@
+{
+  "batch": 42,
+  "date": "2026-10-15",
+  "scope": "真实 WPS 人工核对轮（无产品代码改动）：X-10 筛选态 + X-11 图表的引擎导出 xlsx 在真实 WPS Office（com.kingsoft.wpsoffice.mac）中打开并窗口截图核对。夹具由 XlsxFormatEngine 现场生成并先经引擎自检回读（写出的字节即 WPS 打开的字节）：filter-state.xlsx（A1:B5 五行两列，filterRange 列 1 保留 甲 → hiddenRows [3,5]）；charts.xlsx（A1:C4 表头+三类目，数量 3/5/2、金额 30/-50/文本缺，三张图 bar E2 库存对比 双系列、line E20 数量趋势、pie N2 无标题单系列，同表合并进单一 drawing）。WPS 打开沿批31 方法学：换名开新窗口（WPS 保留内存副本）、winlist/AppleScript 取窗口矩形、screencapture -x -R 窗口直捕、sips -Z 1500 降采样、关键区域再裁剪放大；按键注入仅在 frontmost 校验后且仅限关闭本批所开文档窗口（Cmd+W），遗留 rich-v2.docx 窗口非本批所开未动。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "wps": "com.kingsoft.wpsoffice.mac（真实安装的 WPS Office，macOS）",
+    "fixtures": "wps-fixtures-generate.mjs（node 直跑，导入 packages/office/dist/xlsx-format.js）生成两个 xlsx 并回读断言 hiddenRows===[3,5]、charts 三张齐全"
+  },
+  "verification": [
+    {
+      "fixture": "filter-state.xlsx",
+      "screenshot": "wps-screenshots/filter-open.png（窗口 100 60 1400 850，front=wpsoffice 校验后捕获；放大裁剪 /tmp/b42-filter-crop.png 核对行号栏）",
+      "verdict": "通过",
+      "observations": [
+        "行号栏按序显示 1、2、4、6、7…——行 3（乙）与行 5（丙）均被隐藏，与引擎 hiddenRows [3,5] 一致（首轮远距分析误读行 5 可见，放大裁剪复核后定案为隐藏）",
+        "A1/B1 表头带筛选下拉图标（autoFilter 判据被真实 WPS 识别为筛选态）",
+        "可见数据：名字/数量 表头、甲 1（行2）、甲 3（行4）；隐藏行数据不显示、无残影",
+        "无图表元素、无格式错乱"
+      ]
+    },
+    {
+      "fixture": "charts.xlsx",
+      "screenshot": "wps-screenshots/charts-open.png（窗口 100 60 1400 850；柱形图区域放大裁剪 /tmp/b42-bar-crop.png 核对丙槽位）",
+      "verdict": "通过",
+      "observations": [
+        "三张图同视口全部真实渲染：柱形图 E2 标题 库存对比（双系列 数量=蓝/金额=橙）、折线图 数量趋势、饼图（无标题，三扇区）——同表三图共存于单一 drawing，WPS 全部挂载",
+        "柱形图乙的橙色金额柱向零轴下方延伸（负值 -50 正确下悬）",
+        "丙槽位只有蓝色数量柱、完全没有橙色柱（金额为文本『缺』→ 缓存空隙语义在真实 WPS 保留，未被画成零高柱、未报错）",
+        "折线图三点 3→5→2 形状正确；饼图三扇区对应 甲/乙/丙 数量占比",
+        "网格数据完整：品类/数量/金额 表头、30、-50、缺 原样显示，图表未遮挡 A1:C4"
+      ]
+    }
+  ],
+  "defectsFoundAndFixed": [
+    "无产品缺陷。核对方法学修正 1 项：首轮全窗口远距分析把行 5 误读为可见，按放大裁剪复核流程定案为隐藏——远距截图结论必须经放大复核才可记档"
+  ],
+  "acceptance": {
+    "claim": "X-10/X-11 的『真实 WPS 人工核对导出回读』缺口补齐：引擎 filterRange 隐藏行与 autoFilter 判据、insertChart 三型图表（含负值下悬、文本格缓存空隙不成零、同表三图单一 drawing）在真实 WPS 中打开即正确呈现，与引擎 inspect 视图逐项一致",
+    "notClaimed": [
+      "X-10/X-11 整项仍未验收：AT-05/FLOW-AT-11/12 浏览器人工轮（验收账号凭据自批13 起等待用户决定）未做；跨列自定义键列筛选、图表编辑/删除命令与样式变体未做",
+      "X-04 真实 WPS 样式目验、其余 106 项中涉及 WPS 导出核对的条目仍待各自轮次",
+      "本轮仅 WPS（macOS）单一宿主；Excel/Numbers 未核对",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

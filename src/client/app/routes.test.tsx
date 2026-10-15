@@ -74,8 +74,8 @@ describe('application routes', () => {
     expect(matches?.some((match) => match.route.path === '/settings')).toBe(true);
   });
 
-  it('does not expose a standalone Office workspace', () => {
-    expect(matchRoutes(router.routes, '/office')).toBeNull();
+  it('exposes the Office plugin workbench through the existing application route tree', () => {
+    expect(matchRoutes(router.routes, '/office')?.at(-1)?.route.path).toBe('/office');
   });
 
   it.each([

@@ -1,0 +1,42 @@
+{
+  "batch": 40,
+  "date": "2026-10-15",
+  "scope": "X-11 第一片 引擎侧：insertChart 原生图表。命令形状 {type:'insertChart', sheetId, anchor, chartType:'bar'|'line'|'pie', title?, categories?, series:[{range,name?}]}（categories/series 范围解析到图表所在工作表；范围 ≤256 格、系列 1..8、pie 恰 1 系列、标题 ≤120、系列名 ≤255，非法即 operationInvalid）；写出真实 OOXML 部件：xl/charts/chartN.xml（chartSpace：c:rich 标题或 autoTitleDeleted、barChart[col/grouping clustered+catAx/valAx 极简轴对]|lineChart[marker val=1+轴]|pieChart[varyColors+firstSliceAng 无轴]、每系列 idx/order/字面 c:tx 系列名/c:cat strRef 绝对同表引用+strCache/c:val numRef+numCache、plotVisOnly、dispBlanksAs gap）、xl/drawings/drawingN.xml（twoCellAnchor editAs=oneCell、from=anchor 0 基、graphicFrame cNvPr 图表 N/a:graphicData uri=chart、c:chart r:id）、xl/drawings/_rels（chart 关系）、worksheet 侧（drawing 关系创建或追加、<drawing r:id/> 经 WORKSHEET_CHILD_ORDER 插入、xmlns:r 缺失时注入）、[Content_Types] 两个 Override。缓存语义：数字缓存仅收 type n 有限值，文本类（s/str/inlineStr/b）进标签缓存，空值/错误格留空隙绝不成零（稀疏 pt+ptCount）；每批后 refreshChartCaches 按 c:f 引用从工作表数据重写 numCache/strCache（引用不可解析则原样保留；缓存已合字节幂等；无图表部件返回原文）。守卫：外源 drawing（oneCellAnchor/pic/sp/多帧锚）operationUnsupported 拒绝合并；外源图表（非 bar/line/pie 单图或引用不可解析）经 workbookSafety packageConstraint 保持整簿只读——原『任何 xl/charts/ 即拒』放宽为『超出引擎建模的图表才拒』，自有图表簿可继续编辑（删除图表工作表仍按既有 _rels 守卫拒绝、排序按既有 sortConstraint 拒绝）。读取侧：inspect 仅当工作表有图表时报告 charts 视图（anchor/chartType/title/categories/series 各含范围与缓存值，每表 ≤32），无图表工作簿形状零变化。服务层：capabilities commands +insertChart，工具注记补图表说明，transact 端到端（setRangeValues+insertChart → charts 视图；后批 setTableCell → 缓存随版本刷新；重开耐久）。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "引擎改动，npx tsc -p packages/office/tsconfig.json 重建 dist 后跑服务测试"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/；集成 npx vitest run tests/api-office-http.test.ts tests/collaboration-office-target.test.ts tests/first-party-office-catalog.test.ts tests/office-execution.test.ts",
+    "result": "tests/office/ 全目录 18 文件 274 passed（267+7）；集成四套 34 passed（与批39 持平）",
+    "newCases": [
+      "office-xlsx-format：inserts a bar chart with explicit refs and cached values, and reads it back（charts 视图逐字段；chart/drawing/两侧 rels/Content_Types 部件字节断言；工作表恒单 drawing 元素；无图表簿无 charts 字段）",
+      "office-xlsx-format：refreshes cached chart values when source cells change and stays idle otherwise（setTableCell number 10 → 缓存 ['10','1','2']；改写为文本 → 空隙 '' 不成零；无变化批字节幂等）",
+      "office-xlsx-format：writes line and pie variants and refuses pie with multiple series（line marker+默认系列名+autoTitleDeleted=1；pie firstSliceAng 无轴；pie 双系列 operationInvalid）",
+      "office-xlsx-format：merges a second chart into the same drawing with its own relationship（同批两图：两 twoCellAnchor、帧 id 2/3 名称图表 1/2、drawing rels rId1/rId2、Content_Types 双 Override、工作表仍单 drawing）",
+      "office-xlsx-format：leaves blank and error cells as gaps in the caches, never as zeros（缺行与 t=e #DIV/0! 格：numCache 仅 idx0、strCache 仅 idx0/idx2、无 <c:v>0</c:v>、错误串不入缓存）",
+      "office-xlsx-format：refuses foreign drawings and validates chart commands（oneCellAnchor+pic 图纸拒绝 cannot extend；9 组非法命令全数 chart command is invalid：未知键/坏锚点/scatter/超长标题/categories 257 格/空系列/9 系列/系列多余键/超长系列名）",
+      "office-xlsx-service：inserts a native chart through transact, refreshes its caches on later writes, and reopens durably（capabilities 含 insertChart；建表+插图 → 版本2 charts 全量；setTableCell → 版本3 缓存刷新；重开 digest 一致；onCommit 两次）"
+    ]
+  },
+  "static": "npx tsc -p packages/office/tsconfig.json --noEmit 干净；四文件 eslint 零告警；prettier --write 重排两文件后 51 用例复跑全绿、eslint 干净",
+  "changedFiles": [
+    "packages/office/src/xlsx-format.ts（+CHART/DRAWING 常量与 CellEdit insertChart 成员及校验；图表助手块：chartSheetRef/absoluteChartRef/parseChartRef/chartPoints/缓存与部件 markup/drawingAnchorMarkup/nextPackagePart/appendPackageRelationship/appendContentTypeOverride/sheetDrawingPart/assertMergeableDrawing/ensureWorksheetRelationshipNamespace/sheetCharts/chartViewOf/cacheValues/refreshChartCaches；apply insertChart 包级分支；inspect 条件 charts 视图；capabilities +insertChart；workbookSafety 图表域放宽）",
+    "packages/office/src/service.ts（工具注记补 insertChart 说明：三型/锚点/同表范围/pie 单系列/缓存随写刷新空隙语义/charts 视图）",
+    "tests/office/office-xlsx-format.test.ts（+describe XLSX charts 六用例）",
+    "tests/office/office-xlsx-service.test.ts（+图表 transact 端到端用例；WorkbookReceipt 补 charts 可选字段）"
+  ],
+  "defectsFoundAndFixed": [
+    "实现缺陷 2 项（首跑测试暴露）：(1) charts 视图在 plotArea 直下找 c:ser，实际系列在 barChart/lineChart/pieChart 容器内——读回 series 恒空；改为先定位 plot 容器再取 ser/cat。(2) workbookSafety 把任何 xl/charts/ 部件判为 packageConstraint，自有图表簿插入图表后无法再编辑（setTableCell 报 protected or structured content）；放宽为 chartsWithinEngineScope（单 bar/line/pie 图且全部 c:f 引用可解析到真实工作表才放行），外源图表仍整簿只读",
+    "过程记录：初版 mergeableDrawingAnchorCount 循环各路径同返回值（死逻辑），重写为 assertMergeableDrawing 真实断言并顺带返回最大帧 id；测试初稿误用 value:'10' 期望数字缓存（引擎契约 value=文本/number=数字），改用 number:10 并把『改写为文本→空隙』转为显式断言"
+  ],
+  "acceptance": {
+    "claim": "X-11 引擎片交付：insertChart 三型图表（真实 OOXML 部件、绝对同表引用、字面缓存）、缓存随每批写刷新（空隙语义、幂等、外源保留）、同表多图合并、外源图纸/图表拒绝与只读边界、charts 条件读回视图、服务 transact 端到端；7 新用例+office 目录 274 绿+集成 34 绿验证",
+    "notClaimed": [
+      "X-11 整项仍未验收：客户端选区统计（计数/数值计数/求和/平均的可见语义状态栏）、插图 UI、图表渲染未做（批41）",
+      "真实 WPS/Excel 打开导出再导入图表人工核对未做（AT-05/FLOW-AT-11/12 人工轮）",
+      "图表样式（颜色/图例/数据标签）、非簇状柱/堆积等变体、图表编辑/删除命令未做",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

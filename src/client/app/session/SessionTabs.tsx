@@ -2,6 +2,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bookmark, Files, FileDiff, Split, Target, Users } from 'lucide-react';
 import { sessionToolNames, type SessionTool } from './useSessionTabs';
 import './SessionTabs.css';
+import { OfficeStartTab } from '../workspace/OfficeStartTab';
 
 const toolIcons = {
   artifacts: Files,
@@ -16,10 +17,12 @@ export { WorkspaceNewTabButton as SessionNewTabButton } from '../workspace/Works
 export function SessionTabStart({
   hasSession,
   personalCompanion,
+  office = false,
   onOpen
 }: {
   hasSession: boolean;
   personalCompanion?: boolean;
+  office?: boolean;
   onOpen: (tool: SessionTool) => void;
 }) {
   const tools: SessionTool[] = hasSession
@@ -50,6 +53,7 @@ export function SessionTabStart({
           );
         })}
       </div>
+      {office && <OfficeStartTab />}
     </div>
   );
 }

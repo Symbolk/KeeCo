@@ -1,4 +1,4 @@
-vi.mock('@keeco/components/advanced/CodeEditor', () => ({default: () => null}));
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({ default: () => null }));
 import {
   act,
   cleanup,
@@ -17,6 +17,7 @@ import type { UseSessionViewResult } from './useSessionView';
 
 const mocks = vi.hoisted(() => ({
   view: {} as UseSessionViewResult,
+  useView: vi.fn(),
   creations: [] as SessionCreationView[],
   optimizations: [] as SessionOptimizationView[],
   decideCreation: vi.fn(),
@@ -40,7 +41,12 @@ vi.mock('./useSessionOptimizations', () => ({
     decide: vi.fn()
   })
 }));
-vi.mock('./useSessionView', () => ({ useSessionView: () => mocks.view }));
+vi.mock('./useSessionView', () => ({
+  useSessionView: (...args: unknown[]) => {
+    mocks.useView(...args);
+    return mocks.view;
+  }
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
@@ -534,4 +540,28 @@ it('keeps optimizer configuration in the shared panel across collapse and reopen
   ];
   view.rerender(authoringPage());
   expect(await screen.findByRole('region', { name: '产物与变更' })).toBeTruthy();
+});
+
+it('keeps Office files and the composer in one workspace and binds its session from the URL', async () => {
+  render(
+    <MemoryRouter initialEntries={['/office?sessionId=session-one']}>
+      <Routes>
+        <Route path="/office" element={<SessionPage workspace="office" />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByText('可以输入')).toBeTruthy();
+  await screen.findByRole('tab', { name: '新标签页' });
+  expect(mocks.useView).toHaveBeenCalledWith(
+    'session-one',
+    expect.objectContaining({ scope: 'office' })
+  );
+  const before = screen.getByRole('tab', { name: '新标签页' });
+  const options = mocks.useView.mock.lastCall![1] as { onCreated: (id: string) => void };
+  await act(async () => options.onCreated('session-created'));
+  expect(mocks.useView).toHaveBeenLastCalledWith(
+    'session-created',
+    expect.objectContaining({ scope: 'office' })
+  );
+  expect(screen.getByRole('tab', { name: '新标签页' })).toBe(before);
 });

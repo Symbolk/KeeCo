@@ -1,0 +1,57 @@
+{
+  "batch": 20,
+  "date": "2026-10-14",
+  "scope": "W-06 第二片：Word 图片——insertImage 按附件授权导入端到端（校验→ensureImageParts 惰性分配 word/media/imageN.ext + rIdOfficeImageN 关系 + Content_Types Default→validateImage 全量解码取尺寸→applyInsertImage 新段落 wp:inline drawing 标记，默认 96dpi 或显式 pt 尺寸、超栏宽等比封顶→inspect images 暴露 EMU 尺寸与媒体部件名）；服务资产管线复用既有 collectAssetIds/commandAssets（附件授权校验在 compute worker）；worker-host apply 分派修正使 docx 引擎真正收到 host+assets；前端 DocxBlock.images 类型、工具栏 FilePicker+插入图片按钮（先上传附件再即时事务）、文件名按引擎规则本地收敛、阅读态/编辑态 EMU→pt 占位框",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "liveEnv": "隔离验收环境 4331/5179 仍在运行但本轮未做 live 浏览器轮（账号口令处置待用户裁决，见 batch13 incidents）"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-docx-format.test.ts（另跑全 tests/office/ 目录，prettier 后复跑）",
+    "result": "office-docx-format 58 passed（既有 52 + 新增 6，新增 describe 'Word images (W-06)'）；全 tests/office/ 目录 17 文件 216 passed",
+    "newCases": [
+      "默认尺寸 PNG 2×3 插入 p10 后：新段 p12（text 空、editable=false、无 runs）、images [{name,19050,28575,word/media/image1.png}]；media 字节逐字节等于授权附件；rels Id=rIdOfficeImage1 Type=…/image Target=media/image1.png；Content_Types Default png；根 xmlns:r 恰一次；<wp:extent>/<wp:docPr id=1>/<a:blip r:embed> 逐一断言；新引擎实例 inspect 复析（imageMediaMap 独立验证）",
+      "显式尺寸 600×400pt JPEG 100×50 + 追加默认 PNG：超栏宽等比封顶 cx=(11906-3600)*635=5274310、cy=round(400*12700*栏宽/7620000)；docPr id 1/2 递增；rIdOfficeImage1/2；Content_Types 同时补 jpeg 与 png；两个 media 部件各自字节相等（媒体序号按扩展名作用域，沿 pptx nextPart 参考语义）",
+      "拒绝：afterBlockId p999 targetMissing；无 assets Map / 空 Map 均 permissionDenied（字节只能来自本次调用授权）；bytes('not an image') unsupportedFeature（validateImage 全量解码拒绝）",
+      "校验拒绝 12 例（未知键/空 assetId/201 标量 assetId/控制字符 assetId/坏锚点/空 name/引号 name/单宽不配对/单高不配对/零宽/超 1584pt/非数值）均 'Word image insertion is invalid.'",
+      "deleteParagraph 删图片段：块序恢复 p10/p11/t1；media 部件与 rel 保留（纯 document.xml 补丁，Word 自清未用 rel 语义与超链接移除一致）；文档无 w:drawing 残留",
+      "同一事务 insertHyperlink+insertImage：根 xmlns:r 恰一次同时服务 r:id 与 r:embed；rels 同时有 rIdOfficeLink1 与 rIdOfficeImage1；p10 links 与 p12 images 并存"
+    ]
+  },
+  "componentTests": {
+    "structuredEditors": {
+      "command": "npm run test -w @keeco/client -- shared/agent/OfficeStructuredEditors.test.tsx（prettier 后复跑）",
+      "result": "61 passed（既有 57 + 新增 4）",
+      "newCases": [
+        "阅读态与编辑态占位框：images 块渲染 .office-word-image（data-image-name、EMU→pt style 宽高、title 含名称与 pt 尺寸），阅读态位于 data-reading 段内、编辑态位于 list-line 内",
+        "插入图片：聚焦段落后 FilePicker accept=image/png,image/jpeg 收到 PNG 文件→uploadAgentAttachment→即时 transact insertImage {assetId,name（引号按引擎规则换为″）,afterBlockId:p1}，按钮可用",
+        "本地拒绝：image/gif→within(工具栏) 提示『仅支持 PNG 或 JPEG 图片』，未上传也未发任何 transact",
+        "上传失败：uploadAgentAttachment reject→提示『图片上传或插入失败，请重试』，无 transact，picker 复位可重试"
+      ]
+    },
+    "regression": "OfficeWpsExperience 8 + App 3 + FilesPage 5 + OfficeDocumentEditor.ppt 1 + OfficeStylePickers + OfficeDocumentHistory + useOfficeSession 46 合计 93 passed（prettier 后复跑）"
+  },
+  "static": "npx tsc -p packages/office/tsconfig.json --noEmit 与 npx tsc -p src/client/tsconfig.json --noEmit 通过；eslint（6 个 TS 变更文件 --max-warnings=0，no-control-regex 促使控制字符过滤改为 codePointAt 写法）通过；prettier 已应用（7 文件）并复跑全部套件确认",
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（InsertImageCommand 并入 WordCommand，键白名单+assetId 1..200 标量禁控制字符+name ≤120 禁引号+widthPt/heightPt 必须成对 0<x≤1584；IMAGE_REL_TYPE/IMAGE_CONTENT_TYPES；ensureImageParts——assets Map 取字节、validateImage 解码、媒体名/关系 id 跳过已用、rels 单次 append、Content_Types Default 惰性补、replaceParts 写 media+rels+types；contentWidthEmu 由 sectPr pgSz-pgMar 求 EMU 栏宽下限 1270000；applyInsertImage——afterBlockId 缺省落 body 末 sectPr 前、96dpi(px*9525) 或 pt(*12700)、超栏宽 cx 封顶 cy 等比、docPr id 取现存最大+1、w14:paraId 分配器、wp:inline 自声明 wp/a/pic 命名空间而 r 前缀用根解析、insertAt 锚定；imageMediaMap rels→媒体部件名、inlineImagesOf 解析 extent/docPr/blip embed；paragraphView 增 imageMedia 参数与 images 字段；apply 签名 (content, commands, _host, assets) 并 ensureImageParts 于 ensureDocxNumbering 前、relationshipPrefix 条件含 images.entries、imageIndex 顺序分派；capabilities 补 insertImage）",
+    "packages/office/src/worker-host.ts（apply 分派：非 source 格式统一 engine.apply(content, commands, host, new Map(Object.entries(assets)))——此前 docx 分支从不接收 assets，insertImage 首个消费者暴露该缺口）",
+    "tests/office/office-docx-format.test.ts（+6 用例：describe 'Word images (W-06)'，pngBytes/jpegBytes 夹具沿 office-images.test.ts 模式）",
+    "src/client/shared/api/office.ts（DocxBlock.images: Array<{name,widthEmu,heightEmu,media}>——图片段非纯文本可编辑，字节留存包内不可作为客户端资源取回）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（wordImagePlaceholders 模块级渲染函数：EMU/12700=pt 尺寸+data-image-name+title；uploadingImage/imageNotice/imageInput 状态；insertImage——PNG/JPEG 门禁、文件名 120 标量截断引号换″控制字符换空格、uploadAgentAttachment→即时 transact、失败 catch 提示、finally 复位 picker；格式工具栏组内 FilePicker(hidden accept)+插入图片 ImagePlus 按钮（脏稿/上传中/表块选中禁用）+role=status 提示；阅读态 <p data-reading> 内与编辑态 list-line 内均渲染占位框）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（+4 用例；agentAttachments mock 工厂补 uploadAgentAttachment）",
+    "src/client/shared/agent/OfficeSuite.css（.office-word-image 占位框基线样式）"
+  ],
+  "defectsFoundAndFixed": [
+    "wp:inline 上 xmlns:r 死声明：首版在 drawing 内联声明 xmlns:r，而 r:embed 用的是根解析前缀（relationshipPrefix 保证根已有声明）——根前缀非 r 时该内联声明是无关死标记且计数翻倍；移除内联声明（wp/a/pic 保留内联），测试先行暴露（xmlns:r 计数 2）",
+    "worker-host docx apply 从不接收 assets：既有三元 source||word?engine.apply(content,commands):… 把 docx 也送进无 assets 分支——服务资产管线（collectAssetIds→commandAssets→worker assets）在 docx 侧断路，insertImage 首个消费者暴露；改为 source 走两参、其余统一 host+assets Map",
+    "媒体序号按扩展名作用域（image1.jpeg 与 image1.png 并存）：首版测试按全局序号预期失败；核对 pptx 参考实现 nextPart 确认按扩展名分配是有意语义（部件路径不冲突、rels 各自唯一），修正测试预期并在断言处注明参考"
+  ],
+  "acceptance": {
+    "claim": "W-06 图片分片代码与三层证据齐（后端 58/office 目录 216、组件 61、回归 93、静态全绿）；服务侧资产授权管线零改动复用（collectAssetIds/commandAssets/validate-image 既有）",
+    "notClaimed": [
+      "W-06 整项未验收：图片与链接在保存/导出/复制后资源有效性核对未做（FLOW-AT-09/10）；真实 Word 打开图片显示核对未做",
+      "live 浏览器轮未做（沿 batch13 裁决等待）",
+      "106 R0+R1 核心项仍未整项验收——核心交付未完成"
+    ]
+  }
+}

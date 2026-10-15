@@ -8,9 +8,10 @@ import {
   type DocumentAttachment,
   type DocumentAttachments
 } from '@keeco/document';
-import { ComputeHost, OfficeService, createOfficePlugin } from '@keeco/office';
+import { ComputeHost, OfficeService, createOfficePlugin, type ComputeJob } from '@keeco/office';
 import { Context } from '@keeco/cordis';
 import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
+import { KernelComputeError } from '../packages/office/src/errors.js';
 import {
   registerAgentAttachmentRoutes,
   type AgentAttachmentRouteOptions
@@ -67,7 +68,8 @@ async function officeApp(
     revision: Parameters<typeof createOfficePluginToolInvoker>[1];
     failure: () => void;
   },
-  extractAttachmentText?: NonNullable<AgentAttachmentRouteOptions['extractAttachmentText']>
+  extractAttachmentText?: NonNullable<AgentAttachmentRouteOptions['extractAttachmentText']>,
+  computeOverride?: (job: ComputeJob, signal?: AbortSignal) => ReturnType<ComputeHost['run']>
 ): Promise<FastifyInstance> {
   const computeHost = new ComputeHost();
   const service =
@@ -76,7 +78,7 @@ async function officeApp(
       : new OfficeService({
           store: new InMemoryDocumentStore(),
           attachments: officeAttachmentsFromDocumentHost(attachments),
-          compute: (job, signal) => computeHost.run(job, signal),
+          compute: computeOverride ?? ((job, signal) => computeHost.run(job, signal)),
           installationAuthorizer: firstPartyOfficeAuthorizer({
             installations: [OFFICE_HTTP_INSTALLATION]
           })
@@ -110,6 +112,60 @@ const AUTHED = { 'x-test-principal': 'yes' } as const;
 const OFFICE = `/api/self/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
 
 describe('office HTTP plugin-tool invoker', () => {
+  it('preserves draft snapshot identity at the HTTP root and emits no saved-revision projection', async () => {
+    const revision = vi.fn(async () => {});
+    const app = await officeApp(memoryDocumentAttachments(), { revision });
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'snapshot-word-create' },
+      payload: { input: { title: 'HTTP snapshot', format: 'docx' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const word = created.json() as {
+      documentId: string;
+      version: number;
+      digest: string;
+      result: { inspect: { blocks: { blockId: string }[] } };
+    };
+    revision.mockClear();
+    const snapshot = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/snapshot`,
+      headers: { ...AUTHED, 'idempotency-key': 'snapshot-word' },
+      payload: {
+        input: {
+          documentId: word.documentId,
+          baseVersion: word.version,
+          baseDigest: word.digest,
+          draftSequence: 5,
+          commands: [
+            {
+              type: 'setTextBody',
+              blockId: word.result.inspect.blocks[0]!.blockId,
+              text: 'Draft HTTP'
+            }
+          ]
+        }
+      }
+    });
+    expect(snapshot.statusCode).toBe(200);
+    expect(snapshot.json()).toMatchObject({
+      snapshotId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/),
+      snapshot: true,
+      savedDigest: word.digest,
+      draftSequence: 5,
+      version: word.version
+    });
+    expect(revision).not.toHaveBeenCalled();
+    const current = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/inspect`,
+      headers: AUTHED,
+      payload: { input: { documentId: word.documentId } }
+    });
+    expect(current.json()).toMatchObject({ version: word.version, digest: word.digest });
+  });
   it('preserves a committed Document response when derived resource projection fails', async () => {
     const revision = vi.fn(async () => {
       throw new Error('catalog temporarily unavailable');
@@ -200,7 +256,9 @@ describe('office HTTP plugin-tool invoker', () => {
       digest: string;
       format: string;
     };
-    expect(createdBody.documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(createdBody.documentId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
     expect(createdBody.version).toBe(1);
     expect(createdBody.format).toBe('pptx');
 
@@ -230,7 +288,13 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: { input: { title: 'HTTP notes', format: 'markdown' } }
     });
     expect(created.statusCode).toBe(200);
-    const source = created.json() as { documentId: string; format: string; name: string };
+    const source = created.json() as {
+      documentId: string;
+      format: string;
+      name: string;
+      version: number;
+      digest: string;
+    };
     expect(source).toMatchObject({ format: 'markdown', name: 'HTTP notes.md' });
     const edited = await app.inject({
       method: 'POST',
@@ -239,6 +303,8 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: {
         input: {
           documentId: source.documentId,
+          baseVersion: source.version,
+          baseDigest: source.digest,
           commands: [
             {
               type: 'patchSourceRange',
@@ -277,6 +343,8 @@ describe('office HTTP plugin-tool invoker', () => {
     expect(created.statusCode).toBe(200);
     const word = created.json() as {
       documentId: string;
+      version: number;
+      digest: string;
       result: { inspect: { blocks: Array<{ blockId: string; text: string }> } };
     };
     expect(word.result.inspect.blocks[0]?.text).toBe('HTTP Word');
@@ -288,6 +356,8 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: {
         input: {
           documentId: word.documentId,
+          baseVersion: word.version,
+          baseDigest: word.digest,
           commands: [{ type: 'setTextBody', blockId, text: 'Edited HTTP Word' }]
         }
       }
@@ -346,6 +416,183 @@ describe('office HTTP plugin-tool invoker', () => {
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ code: 'invalid_request' });
+  });
+
+  it('carries a sanitized cause on a 5xx export failure and heals on retry (E-05)', async () => {
+    const host = new ComputeHost();
+    cleanup.push(async () => {
+      await host.dispose();
+    });
+    let failing = true;
+    const compute = (job: ComputeJob, signal?: AbortSignal): ReturnType<ComputeHost['run']> => {
+      if (failing && job.operation === 'export-pdf') {
+        throw new KernelComputeError(
+          'ENOSPC',
+          "ENOSPC: no space left on device, write '/var/folders/9x/T/office-export-pdf' EIO 28"
+        );
+      }
+      return host.run(job, signal);
+    };
+    const app = await officeApp(memoryDocumentAttachments(), undefined, undefined, compute);
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-e05-http' },
+      payload: { input: { title: 'E-05 HTTP', format: 'docx', theme: 'report' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const documentId = (created.json() as { documentId: string }).documentId;
+
+    const failed = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-e05-http-fail' },
+      payload: { input: { documentId, targetVersion: 1, targetFormat: 'pdf' } }
+    });
+    expect(failed.statusCode).toBe(503);
+    // 5xx carries the sanitized class-level cause additively; no machine path.
+    expect(failed.json()).toEqual({
+      code: 'compute_unavailable',
+      message: 'office: export failed: no space left on the target storage'
+    });
+    expect(JSON.stringify(failed.json())).not.toMatch(/\/var\/folders/);
+
+    failing = false;
+    const healed = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-e05-http-heal' },
+      payload: { input: { documentId, targetVersion: 1, targetFormat: 'pdf' } }
+    });
+    expect(healed.statusCode).toBe(200);
+    expect((healed.json() as { attachmentId: string }).attachmentId).toMatch(
+      /^office-export-[0-9a-f]{40}$/
+    );
+  });
+
+  it('exports PDF with D-05 options, and an out-of-range range is a 4xx (D-05)', async () => {
+    const app = await officeApp();
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-d05-http' },
+      payload: { input: { title: 'HTTP 选项导出', format: 'docx', theme: 'report' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const documentId = (created.json() as { documentId: string }).documentId;
+    const exported = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-d05-http-land' },
+      payload: {
+        input: {
+          documentId,
+          targetVersion: 1,
+          targetFormat: 'pdf',
+          options: { orientation: 'landscape', pageRange: { from: 1, to: 1 } }
+        }
+      }
+    });
+    expect(exported.statusCode).toBe(200);
+    // The receipt echoes the options as applied so the client can show them;
+    // the legacy envelope carries service extras under `result`.
+    const receipt = exported.json() as {
+      attachmentId: string;
+      result: { pdf: Record<string, unknown> };
+    };
+    expect(receipt.attachmentId).toMatch(/^office-export-[0-9a-f]{40}$/);
+    expect(receipt.result.pdf['pdfOptions']).toEqual({
+      orientation: 'landscape',
+      pageRange: { from: 1, to: 1, total: 1 }
+    });
+    // A range beyond the document is the requester's mistake, not an outage.
+    const refused = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-d05-http-refuse' },
+      payload: {
+        input: {
+          documentId,
+          targetVersion: 1,
+          targetFormat: 'pdf',
+          options: { pageRange: { from: 9, to: 9 } }
+        }
+      }
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().code).toBe('invalid_request');
+  });
+
+  it('serves a batch export as one zip with its manifest at the envelope root (E-06)', async () => {
+    const app = await officeApp();
+    const first = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-e06-http-a' },
+      payload: { input: { title: '批量 HTTP 甲', format: 'docx', theme: 'report' } }
+    });
+    const second = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-e06-http-b' },
+      payload: { input: { title: '批量 HTTP 乙' } }
+    });
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+
+    const batched = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/exportbatch`,
+      headers: { ...AUTHED, 'idempotency-key': 'exportbatch-e06-http' },
+      payload: {
+        input: {
+          items: [
+            { documentId: (first.json() as { documentId: string }).documentId, targetVersion: 1 },
+            {
+              documentId: (second.json() as { documentId: string }).documentId,
+              targetFormat: 'pdf'
+            },
+            { documentId: 'missing-over-http' }
+          ]
+        }
+      }
+    });
+    expect(batched.statusCode).toBe(200);
+    const receipt = batched.json() as {
+      attachmentId: string;
+      name: string;
+      result: {
+        mediaType: string;
+        sizeBytes: number;
+        batch: {
+          requested: number;
+          exported: number;
+          failed: number;
+          items: Array<Record<string, unknown>>;
+        };
+      };
+    };
+    // The HTTP envelope hoists the download controls to the root (the editor
+    // contract) and nests the full batch manifest under result.
+    expect(receipt.attachmentId).toMatch(/^office-export-batch-[0-9a-f]{40}$/);
+    expect(receipt.name).toBe('批量导出-2-3.zip');
+    expect(receipt.result.mediaType).toBe('application/zip');
+    expect(receipt.result.sizeBytes).toBeGreaterThan(0);
+    expect(receipt.result.batch.requested).toBe(3);
+    expect(receipt.result.batch.exported).toBe(2);
+    expect(receipt.result.batch.failed).toBe(1);
+    expect(receipt.result.batch.items.find((item) => item['status'] === 'failed')!['code']).toBe(
+      'not_found'
+    );
+
+    const download = await app.inject({
+      method: 'GET',
+      url: `/api/self/v1/agent-attachments/download?attachmentId=${receipt.attachmentId}`,
+      headers: AUTHED
+    });
+    expect(download.statusCode).toBe(200);
+    expect(download.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    expect(download.headers['content-type']).toContain('application/zip');
   });
 
   it('publishes render preview bytes and serves them on the agent-attachments download', async () => {

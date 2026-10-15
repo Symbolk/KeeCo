@@ -1,0 +1,55 @@
+{
+  "schema": "projects_browser_06890f59f7072ccf",
+  "modelConfigured": false,
+  "documents": [
+    {
+      "documentId": "01a137cb-6af7-751b-af27-febd8a097dfc",
+      "name": "基础功能浏览器验收.docx",
+      "format": "docx",
+      "version": "2",
+      "digest": "3c88fce609f8ac472f00457fd853cbaf98449e9eeb559ecc76950454c67033c7",
+      "savedContentVerified": true
+    },
+    {
+      "documentId": "01a137cc-8929-75fd-be8a-11483d4dc02a",
+      "name": "基础功能浏览器验收.xlsx",
+      "format": "xlsx",
+      "version": "2",
+      "digest": "22a4c9fea179c03c749a5d2d7b134c43003afc25febbabf544b2e8989c127b4b",
+      "savedContentVerified": true
+    },
+    {
+      "documentId": "01a137cd-8d90-7760-9a04-8f52b3ea0d3f",
+      "name": "manual-browser.pptx",
+      "format": "pptx",
+      "version": "2",
+      "digest": "03a1dcc53f46b02b73a210f71d75cd25d83eefb67a724f6de1542313eeb261fd",
+      "savedContentVerified": true
+    },
+    {
+      "documentId": "01a137ce-a462-764e-ae61-7aa53d7c3fba",
+      "name": "manual-browser.md",
+      "format": "markdown",
+      "version": "4",
+      "digest": "d8ee39aa9e3f3b297d4a9c425f9d6fde89f6ce00b8fc9d69a14502709b9668e9",
+      "savedContentVerified": true
+    },
+    {
+      "documentId": "01a137d2-618e-7753-9276-3e53f97a737d",
+      "name": "manual-browser.txt",
+      "format": "text",
+      "version": "2",
+      "digest": "ae13169dad7e93dd2d1ed47e2bb29bc34d6a93f639b793b4df79ba8ac8371a04",
+      "savedContentVerified": true
+    }
+  ],
+  "xlsxBlankVerified": true,
+  "xlsxBlankFollowupRequired": false,
+  "blankWorkbook": {
+    "schema": "projects_browser_8581102616bbf357",
+    "documentId": "01a137d7-6698-75a3-b72c-e161fc8c08c6",
+    "cellCount": 0,
+    "browserA1Value": "",
+    "screenshot": "manual-xlsx-blank.png"
+  }
+}

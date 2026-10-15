@@ -53,6 +53,7 @@ const MarketWorkflowDetailPage = lazy(() => import('./pages/MarketWorkflowDetail
 const MarketAgentDetailPage = lazy(() => import('./pages/MarketAgentDetailPage'));
 const MarketSkillDetailPage = lazy(() => import('./pages/MarketSkillDetailPage'));
 const MarketPluginDetailPage = lazy(() => import('./pages/MarketPluginDetailPage'));
+const OfficePage = lazy(() => import('./pages/OfficePage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
@@ -128,6 +129,11 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
   { path: '/knowledge', element: <KnowledgeHubPage /> },
   { path: '/files', element: <FilesPage /> },
+  {
+    path: '/office',
+    element: <SessionLayout />,
+    children: [{ index: true, element: <OfficePage /> }]
+  },
   { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
   {
     path: '/memory/personal',

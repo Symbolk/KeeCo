@@ -12,6 +12,7 @@ import {
   type CollaborationArtifact
 } from './collaborationArtifactView';
 import { invokeOffice } from '@keeco/shared/api/office';
+import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 
 export function CollaborationArtifactWorkspace({
@@ -117,9 +118,15 @@ export function CollaborationArtifactWorkspace({
     const item = artifact.source;
     if (item.officeDocumentId && item.officeDocumentVersion) {
       try {
-        const exported = await invokeOffice('export', {
-          documentId: item.officeDocumentId
-        });
+        // Export is a receipt-bearing mutation: without an Idempotency-Key the
+        // server cannot settle a lost response through getoperation, so a retry
+        // re-exports from scratch. The key makes the unknown-commit recovery
+        // path (and repeated clicks) resolve to the same receipt.
+        const exported = await invokeOffice(
+          'export',
+          { documentId: item.officeDocumentId },
+          createClientCorrelationToken()
+        );
         if (
           !exported.attachmentId ||
           exported.documentId !== item.officeDocumentId ||

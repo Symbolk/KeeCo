@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { sanitizeDiagnosticMessage } from '@keeco/office';
 
 /**
  * Plugin tool invocation surface (P14 batch 3), ported from the legacy Go
@@ -62,8 +63,19 @@ export interface PluginToolRouteOptions {
 
 const MAX_PLUGIN_TOOL_REQUEST_BYTES = 1 << 20;
 
-function writePluginToolFailure(reply: FastifyReply, status: number, code: string): void {
-  void reply.code(status).send({ code });
+function writePluginToolFailure(
+  reply: FastifyReply,
+  status: number,
+  code: string,
+  message?: string
+): void {
+  // 5xx bodies carry the (path-scrubbed) cause message additively so callers
+  // can diagnose infrastructure failures (E-05); 4xx keeps the exact legacy
+  // `{code}` shape — caller errors are fully described by the code.
+  void reply.code(status).send({
+    code,
+    ...(status >= 500 && message ? { message } : {})
+  });
 }
 
 /** Legacy pluginToolPathValue (post-decode, see deviation note). */
@@ -176,7 +188,13 @@ export function registerPluginToolRoutes(
           error.status <= 599 &&
           error.code !== ''
         ) {
-          writePluginToolFailure(reply, error.status, error.code);
+          const cause = error.cause;
+          writePluginToolFailure(
+            reply,
+            error.status,
+            error.code,
+            cause instanceof Error ? sanitizeDiagnosticMessage(cause.message) : undefined
+          );
           return;
         }
         writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');

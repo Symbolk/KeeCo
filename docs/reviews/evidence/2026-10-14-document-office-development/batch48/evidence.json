@@ -1,0 +1,38 @@
+{
+  "batch": 48,
+  "date": "2026-10-15",
+  "scope": "X-06 基础公式计算·引擎片——把 calculatedSheetValues 从「算术+SUM」扩到最低函数集（SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/ROUND/ABS/INT/SQRT/POWER/MOD）+ Excel 幂运算语义 + 类型化错误值模型（#DIV/0!/#NUM!/#VALUE!/#REF! 等）+ OOXML t=\"e\" 错误缓存写入与愈合一致",
+  "environment": "worktree .worktree/doc-office-dev @ doc-office-dev；Node 24.18.0；packages/office dist 已重建（ComputeHost 经 dist 加载）",
+  "changes": {
+    "server": [
+      "packages/office/src/xlsx-format.ts：①模块级 FormulaError/FormulaValue 类型与 ERROR_CODES 正则（^#(DIV/0!|VALUE!|REF!|NAME\\?|NUM!|NULL!|N/A)$）；②calculatedSheetValues 重写——evaluateCell（存储 t=\"e\" → 类型化错误；文本进标量算术 → #VALUE!；公式单元格存储 'n'/'e' 均重算，存储 'e' 是本引擎自身的缓存；活跃集环/深度≥16 保持 DEFERRED）；powerValue（0^0 与非有限 → #NUM!；0^负 → #DIV/0!）；scanRange（文本/布尔跳过计数但 present++；存储/计算错误 → failure 传播；>5000 格 DEFERRED）；aggregate/scalarFunction 骨架（实参不匹配 DEFERRED；聚合处给范围 → #VALUE!）；FUNCTIONS 表 12 函数（ROUND 远零半舍入、INT 向 −∞、MOD 取除数符号、MOD(x,0)=#DIV/0!）；文法 power := signed ('^' signed)*、signed := ('+'|'-') signed | primary（一元符号先于 ^ 结合：-2^2=4；^ 左结合：2^3^2=64）；值规范化 String(Number(x.toPrecision(15)))；③inspect 单元格 kind 链：计算值命中 ERROR_CODES → kind 'error'；④refreshFormulaCaches：失败时开标签改写 t=\"e\" 并写 <v>#CODE</v>；愈合（数值恢复）时删除陈旧 t=\"e\"——其他读取者不再看到错标的错误单元格",
+      "tests/office/office-xlsx-format.test.ts：2 处既有期望按语义升级更新——B2 文本进标量算术 / E2 除零从 DEFERRED 值变为 { value:'#VALUE!'/'#DIV/0!', kind:'error', calculation:'calculated' }；F4 SUM(D1) 现按传播语义返回存储错误码本身（该夹具 D1 存 #VALUE!）；F8 嵌套 AVERAGE 计算值 '3.33333333333333'",
+      "tests/office/office-xlsx-formula-functions.test.ts（新增）：5 用例——最低函数集 18 式（含 AVERAGE 15 位有效数字、COUNT 忽略文本/布尔、COUNTA 全计、ROUND 负位数与远零半舍、INT 负向取整、MOD 符号与零除、空域 AVERAGE=#DIV/0!/MIN=0、聚合与标量嵌套组合）；幂语义 8 式（-2^2=4、2^-2=0.25、2^3^2=64、-A1^2=4、0^0=#NUM!、0^-1=#DIV/0!、(-8)^0.5=#NUM!）；错误传播 10 式（存储错误穿范围与标量、COUNT 忽略范围错误 vs COUNTA 计入、计算失败穿公式链 G5→G6/G7、文本标量 #VALUE! vs SUM 范围跳过并列）；诚实边界（VLOOKUP/跨表 Data!A1/A1:A5001/未知函数/自引用/双格环/尾逗空参/空参均 DEFERRED；标量位给范围 = #VALUE!）；错误缓存往返（失败 XML 含 <c r=\"F1\" t=\"e\"><f>SUM(D1)</f><v>#DIV/0!</v></c>；愈合 D1=10 后 value '10'、kind 'number'、XML 含 <f>SUM(D1)</f><v>10</v> 且无 r=\"F1\"…t=\"e\"）"
+    ],
+    "client": [
+      "无客户端改动：kind 'error' 为既有客户端已支持状态（OfficeStructuredEditors.tsx:2449 errorCount 计数、其测试 1169 行已有 error 单元格夹具），计算错误经同一既有路径呈现"
+    ]
+  },
+  "verification": {
+    "newSuite": "tests/office/office-xlsx-formula-functions.test.ts 5/5",
+    "relatedSuites": "tests/office/ 全量 24 文件 311/311（含更新后的 office-xlsx-format 46/46）；tests/api-office-http.test.ts 19/19；周边六套 collaboration-office-target + first-party-office-catalog + office-execution + office-combined-context + office-current-run-context + office-history-facts 80/80",
+    "preExistingRed": "tests/integration/office.test.ts 10/12 红——与批30–34 记录一致的旧 P14-5b PG 套件既有红（测试 106/321 行仍期望 legacy office-<hash40>/office-export-<hash40> documentId，身份分配器已回 UUID；分支共享 WIP 所致）。本批仅动公式引擎、未触碰身份路径，失败数与签名完全吻合，归因成立，留待统一验证裁决",
+    "static": "eslint 触及 3 文件 0 error；prettier --write 1 文件后 --check 全过；npx tsc -p packages/office/tsconfig.json 0 错；packages/office dist 已重建"
+  },
+  "defectsFoundAndFixed": [
+    "实现期自catch 3 项：①幂文法初版一元与幂互递归致 -2^2=-4，按 Excel 语义重组为 signed 先结合（=4）；②refreshFormulaCaches 写入 t=\"e\" 后重 inspect 把存储-'e' 公式格误判 DEFERRED——evaluateCell 守卫放宽为 'n'/'e' 均重算；③COUNTA(A1:A3,D1) 漏计存储错误格（scanRange 错误分支未 present++）——两分支补 present+=1。另修复愈合路径陈旧 t=\"e\" 残留（统一开标签改写，数值恢复时删除 t 属性）",
+    "测试侧 1 项：office-xlsx-format 2 期望更新系有意语义升级（文本进算术/除零从猜测值变类型化错误），非产品缺陷"
+  ],
+  "acceptance": {
+    "claimed": "X-06 引擎片代码与隔离测试全部通过并有证据：12 函数最低集 + Excel 幂优先级 + 类型化错误模型（存储/计算错误传播、COUNT/COUNTA 对错误的区别对待）+ 错误缓存写/愈合 OOXML 往返一致 + 诚实边界保持（未知函数/跨表/环/超限范围仍 DEFERRED 不猜值）",
+    "notClaimed": [
+      "X-06 契约中的 IF 函数、比较运算符、跨工作表引用仍未实现（后续批次）",
+      "循环引用仍为整体 DEFERRED 而非 Excel 迭代/标记策略",
+      "客户端 fx 公式栏编辑体验未动（本批无客户端改动）",
+      "真实 Excel/WPS 打开核对计算值与错误码显示未做",
+      "AT-05/FLOW-AT-11/12 整项流程验收未做（X-06 整项未验收）",
+      "旧 P14-5b PG 套件 10/12 既有红未处置（非本批引入）",
+      "106 项核心 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

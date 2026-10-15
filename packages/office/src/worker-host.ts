@@ -31,8 +31,10 @@ export interface ComputeJob {
   operation:
     | 'inspect'
     | 'apply'
+    | 'inverse'
     | 'compose'
     | 'export'
+    | 'export-pdf'
     | 'create'
     | 'render'
     | 'render-pages'
@@ -40,6 +42,8 @@ export interface ComputeJob {
     | 'validate-image'
     | '__spin';
   content?: Uint8Array;
+  inverseBefore?: Uint8Array;
+  inverseAfter?: Uint8Array;
   format?: OfficeFormat;
   sourceOffset?: number;
   sourceSearch?: string;
@@ -47,7 +51,11 @@ export interface ComputeJob {
   wordTarget?: string;
   sheetSearch?: string;
   sheetTarget?: string;
+  sheetCatalogOnly?: boolean;
   pdfTarget?: string;
+  /** D-05 PDF export options (page range / sheets / orientation / margins),
+   *  JSON-encoded like the other structured job controls. */
+  pdfOptions?: string;
   commands?: string;
   plan?: string;
   title?: string;
@@ -127,13 +135,21 @@ async function run(job) {
     return { document: created.document, metadata: created.metadata };
   }
   const content = job.content;
+  if (job.operation === 'inverse') {
+    if (!['docx','xlsx','pptx'].includes(format)) throw new Error('Inverse requires an OOXML package');
+    const prepare = value => sheet ? engine.withoutFormulaCaches(value) : value;
+    let reversed = formats.reverseOoxml(prepare(job.inverseBefore),prepare(job.inverseAfter),prepare(content));
+    if(sheet) reversed=engine.recalculate(reversed);
+    const result=await (sheet || word ? engine.inspect(reversed) : engine.inspect(reversed,baseHost));
+    return {document:reversed,metadata:result.metadata};
+  }
   if (job.operation === 'inspect') {
     const result = await (format === 'pdf'
       ? engine.inspect(content, job.pdfTarget ? JSON.parse(job.pdfTarget) : undefined)
       : sheet && job.sheetSearch
       ? engine.search(content, job.sheetSearch, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
       : sheet
-      ? engine.inspect(content, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
+      ? engine.inspect(content, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined, job.sheetCatalogOnly === true)
       : word && job.wordSearch
       ? engine.search(content, job.wordSearch, job.wordTarget ?? '')
       : source && job.sourceSearch
@@ -145,6 +161,12 @@ async function run(job) {
   }
   if (job.operation === 'export') {
     const result = await engine.export(content, baseHost);
+    return { document: result.document, metadata: result.metadata };
+  }
+  if (job.operation === 'export-pdf') {
+    if (!(word || sheet || format === 'pptx'))
+      throw new Error('PDF export requires a Word, Excel or PowerPoint document');
+    const result = await engine.renderPdf(content, job.pdfOptions ? JSON.parse(job.pdfOptions) : undefined);
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'render') {
@@ -159,7 +181,7 @@ async function run(job) {
   );
   const host = withAssets(baseHost, assets);
   if (job.operation === 'apply') {
-    const result = await (source || word
+    const result = await (source
       ? engine.apply(content, JSON.parse(job.commands ?? '[]'))
       : engine.apply(content, JSON.parse(job.commands ?? '[]'), host, new Map(Object.entries(assets))));
     return { document: result.document, metadata: result.metadata };
@@ -417,6 +439,8 @@ export class ComputeHost {
       id,
       operation: job.operation,
       content: job.content ? Buffer.from(job.content) : undefined,
+      inverseBefore: job.inverseBefore ? Buffer.from(job.inverseBefore) : undefined,
+      inverseAfter: job.inverseAfter ? Buffer.from(job.inverseAfter) : undefined,
       format: job.format,
       sourceOffset: job.sourceOffset,
       sourceSearch: job.sourceSearch,
@@ -424,7 +448,9 @@ export class ComputeHost {
       wordTarget: job.wordTarget,
       sheetSearch: job.sheetSearch,
       sheetTarget: job.sheetTarget,
+      sheetCatalogOnly: job.sheetCatalogOnly,
       pdfTarget: job.pdfTarget,
+      pdfOptions: job.pdfOptions,
       commands: job.commands,
       plan: job.plan,
       title: job.title,

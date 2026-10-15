@@ -151,14 +151,14 @@
 .file-system-explorer.is-compact {
   position: relative;
 }
-.file-system-explorer.is-compact .file-system-toolbar {
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-toolbar {
   padding: 0;
   border: 0;
 }
-.file-system-explorer.is-compact .file-system-path {
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-path {
   padding: 8px 12px;
 }
-.file-system-explorer.is-compact .file-system-tools {
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-tools {
   position: absolute;
   bottom: 12px;
   right: 12px;
@@ -170,15 +170,15 @@
   opacity: 0;
   transition: opacity 120ms;
 }
-.file-system-explorer.is-compact .file-system-tools > * {
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-tools > * {
   pointer-events: none;
 }
-.file-system-explorer.is-compact .file-system-tools:is(:hover, :focus-within),
-.file-system-explorer.is-compact .file-system-tools:has([aria-expanded='true']) {
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-tools:is(:hover, :focus-within),
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-tools:has([aria-expanded='true']) {
   opacity: 1;
 }
-.file-system-explorer.is-compact .file-system-tools:is(:hover, :focus-within) > *,
-.file-system-explorer.is-compact .file-system-tools:has([aria-expanded='true']) > * {
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-tools:is(:hover, :focus-within) > *,
+.file-system-explorer.is-compact[data-tools-layout='overlay'] .file-system-tools:has([aria-expanded='true']) > * {
   pointer-events: auto;
 }
 @media (hover: none) {

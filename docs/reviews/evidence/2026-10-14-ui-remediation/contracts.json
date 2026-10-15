@@ -1,0 +1,327 @@
+[
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/ops/service-monitor",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "generatedAt": "2026-10-13T16:22:56.188Z",
+      "metrics": [],
+      "services": [
+        {
+          "id": "api",
+          "status": "healthy",
+          "detail": "Gateway process is serving requests"
+        },
+        {
+          "id": "database",
+          "status": "healthy",
+          "detail": "PostgreSQL responding"
+        }
+      ]
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/observability/summary",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "totalAlerts": 0,
+      "critical": 0,
+      "warning": 0,
+      "notificationChannels": []
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/ops/instances-runtime",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "generatedAt": "2026-10-13T16:22:56.435Z",
+      "metrics": [],
+      "runtimeTabs": [
+        {
+          "id": "runs",
+          "label": "Runs",
+          "count": 0
+        },
+        {
+          "id": "workers",
+          "label": "Workers",
+          "count": 1
+        }
+      ],
+      "instances": [],
+      "events": [],
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/ops/capacity-scheduling",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "generatedAt": "2026-10-13T16:22:56.458Z",
+      "metrics": [],
+      "capacity": {
+        "totalSlots": 0,
+        "usedSlots": 0,
+        "queuedItems": 0
+      },
+      "profiles": [],
+      "nodePools": [],
+      "heatmap": [],
+      "queue": [],
+      "simulation": {
+        "enabled": false,
+        "description": "Capacity scheduling composes with the independent worker plane (P17)."
+      },
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/ops/observability-alerts",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "generatedAt": "2026-10-13T16:22:56.482Z",
+      "metrics": [],
+      "summary": {
+        "totalAlerts": 0,
+        "critical": 0,
+        "warning": 0,
+        "notificationChannels": []
+      },
+      "alerts": [],
+      "alertActions": [],
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/ops/runtime-events",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "generatedAt": "2026-10-13T16:22:56.533Z",
+      "metrics": [],
+      "events": [],
+      "correlation": [],
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/sandboxes",
+    "status": 200,
+    "body": {
+      "scope": "platform",
+      "generatedAt": "2026-10-13T16:22:56.553Z",
+      "sandboxes": [],
+      "nextCursor": null
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/audit",
+    "status": 200,
+    "body": {
+      "data": []
+    }
+  },
+  {
+    "scope": "platform",
+    "path": "/api/center/v1/usage/statistics",
+    "status": 200,
+    "body": {
+      "currentPeriod": {},
+      "previousPeriod": {},
+      "trend": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/ops/service-monitor",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.679Z",
+      "metrics": [],
+      "services": [
+        {
+          "id": "api",
+          "status": "healthy"
+        },
+        {
+          "id": "database",
+          "status": "healthy"
+        }
+      ]
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/observability/summary",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.697Z",
+      "totalAlerts": 0,
+      "critical": 0,
+      "warning": 0,
+      "notificationChannels": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/ops/instances-runtime",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.715Z",
+      "metrics": [],
+      "runtimeTabs": [],
+      "instances": [],
+      "events": [],
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/ops/capacity-scheduling",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.732Z",
+      "metrics": [],
+      "capacity": {
+        "totalSlots": 0,
+        "usedSlots": 0,
+        "queuedItems": 0
+      },
+      "profiles": [],
+      "nodePools": [],
+      "heatmap": [],
+      "queue": [],
+      "simulation": {
+        "enabled": false
+      },
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/ops/observability-alerts",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.751Z",
+      "metrics": [],
+      "summary": {
+        "totalAlerts": 0,
+        "critical": 0,
+        "warning": 0,
+        "notificationChannels": []
+      },
+      "alerts": [],
+      "alertActions": [],
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/ops/runtime-events",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.769Z",
+      "metrics": [],
+      "events": [],
+      "correlation": [],
+      "auditTrail": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/sandboxes",
+    "status": 200,
+    "body": {
+      "scope": "tenant",
+      "generatedAt": "2026-10-13T16:22:56.788Z",
+      "sandboxes": [],
+      "nextCursor": null
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/audit",
+    "status": 200,
+    "body": {
+      "data": []
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/usage/statistics",
+    "status": 200,
+    "body": {
+      "tenantId": "01a13602-08b7-7669-9e83-921e2afa0de8",
+      "scope": "tenant",
+      "from": "2026-09-13T16:22:56.828Z",
+      "to": "2026-10-13T16:22:56.828Z",
+      "totals": {
+        "requestCount": 0,
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "totalTokens": 0,
+        "cachedTokens": 0,
+        "implicitCacheHitTokens": 0,
+        "explicitCacheReadTokens": 0,
+        "explicitCacheCreateTokens": 0,
+        "cost": 0,
+        "costCents": 0,
+        "costByCurrency": []
+      },
+      "meta": {
+        "generatedAt": "2026-10-13T16:22:56.830Z",
+        "dataFreshnessSeconds": 0,
+        "sourceLagSeconds": 0,
+        "isRecalculating": false,
+        "hasMissingEvents": false,
+        "pendingDeliveryEvents": 0,
+        "failedDeliveryEvents": 0,
+        "healthStatus": "healthy"
+      }
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/quota",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "billing_policy_unavailable"
+      }
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/settings/default-initial-password",
+    "status": 200,
+    "body": {
+      "configured": false
+    }
+  },
+  {
+    "scope": "tenant",
+    "path": "/api/v1/billing/exchange-rates",
+    "status": 200,
+    "body": {
+      "data": []
+    }
+  }
+]

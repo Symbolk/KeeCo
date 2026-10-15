@@ -6,7 +6,8 @@ import { filePreviewPresentation } from './FilePreviewContent';
 import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import type { FileEntry } from './FileEntries';
 const read = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api', () => ({ apiQuery: read, apiRequest: vi.fn() }));
+const write = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api', async importOriginal => ({ ...(await importOriginal<typeof import('@keeco/shared/api')>()), apiQuery: read, apiRequest: write }));
 const entry: FileEntry = {
   id: 'server-document',
   kind: 'document',
@@ -61,4 +62,65 @@ it('uses one identity for a document across Files and conversation while keeping
       mediaType: 'text/html'
     })
   ).toMatchObject({ office: true, kind: 'html' });
+});
+
+it('creates a manual Word file and opens the returned authoritative entry without a model', async () => {
+  const created = {
+    ...entry,
+    id: 'server-new-document',
+    name: '新建Word 文档.docx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  };
+  read.mockImplementation((url: string) =>
+    Promise.resolve(
+      url.endsWith('/entry')
+        ? created
+        : { directoriesReady: true, ancestors: [], hasMore: false, data: [] }
+    )
+  );
+  write.mockResolvedValue({ id: created.id, kind: 'document', name: created.name });
+  const open = vi.fn(() => true);
+  render(
+    <MemoryRouter>
+      <FileOpenProvider openFile={open}>
+        <PersonalFilesBrowser compact />
+      </FileOpenProvider>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '新建文件' }));
+  expect(screen.getByRole('textbox', { name: '名称' }).getAttribute('value')).toBe(created.name);
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /创\s*建/ }));
+  await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(created));
+  expect(write).toHaveBeenCalledExactlyOnceWith('/api/v1/files/operations', {
+    body: { action: 'create-file', name: created.name, parentId: null }
+  });
+});
+
+it('cancels manual creation without writing a file', async () => {
+  read.mockResolvedValue({ directoriesReady: true, ancestors: [], hasMore: false, data: [] });
+  render(
+    <MemoryRouter>
+      <PersonalFilesBrowser compact />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '新建文件' }));
+  fireEvent.click(screen.getByRole('button', { name: /取\s*消/ }));
+  expect(write).not.toHaveBeenCalled();
+});
+
+it('keeps an unsupported filename in the dialog without creating an orphan', async () => {
+  read.mockResolvedValue({ directoriesReady: true, ancestors: [], hasMore: false, data: [] });
+  render(
+    <MemoryRouter>
+      <PersonalFilesBrowser compact />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '新建文件' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '名称' }), {
+    target: { value: 'wrong.pdf' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: /创\s*建/ }));
+  expect((await screen.findByRole('alert')).textContent).toContain('请输入有效名称');
+  expect(write).not.toHaveBeenCalled();
 });

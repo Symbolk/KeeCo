@@ -167,7 +167,7 @@ export function createAgentRunSessionExecutionPort(options: {
   session?: {
     store: SessionStore & SessionProjectionStore;
     admission: SessionAdmissionStore;
-    documents?: Pick<DocumentStore, 'readDocument'> | null;
+    documents?: Pick<DocumentStore, 'readDocument' | 'readDraftSnapshot'> | null;
     attachments?: DocumentAttachments | null;
     resources?: import('@keeco/session').SessionResources;
     understandAttachment?: (
@@ -944,7 +944,7 @@ export function createAgentRunSessionExecutionPort(options: {
           sections.push({
             role: 'input',
             text:
-              '用户选中了以下文档范围。先用 session.office inspect 读取原文，只能修改选中范围；使用 propose 生成待人工确认的修改，不能直接保存或自我确认。普通回复使用文件名和内容位置，不输出内部编号。\n' +
+              '用户引用了以下文档范围，每个引用的 intent 独立生效。先用 session.office inspect 读取原文。analysis 只分析，不得创建提案或写入；direct 可用 transact 修改并保存该范围；preview（包括缺少 intent 的旧引用）用 propose 生成待人工确认的修改。禁止扩大范围、把一个引用的授权用于其他引用、或自行 confirm。普通回复使用文件名和内容位置，不输出内部编号。\n' +
               JSON.stringify({ documentReferences }),
             inputId: accepted!.id,
             sourceItemId: null,

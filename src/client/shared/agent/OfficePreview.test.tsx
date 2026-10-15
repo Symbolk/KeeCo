@@ -197,7 +197,7 @@ it('starts an AI edit from the selected document context menu without a second p
   expect(screen.queryByRole('textbox', { name: '让智能体修改选中内容' })).toBeNull();
   expect(screen.queryByRole('button', { name: /引用.*对话/ })).toBeNull();
   fireEvent.contextMenu(screen.getByLabelText('文档预览'));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '使用 AI 修改' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '直接修改并保存' }));
   await waitFor(() =>
     expect(screen.getByTestId('office-reference').textContent).toBe('第 1 页：封面')
   );
@@ -1073,6 +1073,8 @@ it('locates proposal changes on the PPT object and confirms from a progressive r
       'confirm',
       {
         documentId: 'deck',
+        baseVersion: 2,
+        baseDigest: 'sha256:deck',
         proposalId: 'proposal-1',
         proposalDigest: 'sha256:proposal'
       },
@@ -2150,4 +2152,48 @@ it('mounts background file sessions even when a non-document tab is selected aft
     expect(invokeOffice).toHaveBeenCalledWith('inspect', { documentId: 'background' })
   );
   expect(screen.queryByRole('complementary', { name: '文档工作区' })).toBeNull();
+});
+
+it('saves source drafts before an embedded editor can consume the save shortcut', async () => {
+  let saved = false;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') saved = true;
+    const text = saved ? '新正文' : '原文';
+    return {
+      documentId: 'keyboard-source-save',
+      name: '键盘保存.md',
+      format: 'markdown',
+      version: saved ? 2 : 1,
+      digest: (saved ? 'b' : 'a').repeat(64),
+      result: {
+        operations: [],
+        inspect: {
+          kind: 'markdown',
+          text,
+          encoding: 'utf-8',
+          characterCount: text.length,
+          startCharacter: 0,
+          nextCharacter: text.length,
+          lineCount: 1,
+          partial: false
+        }
+      }
+    };
+  });
+  render(
+    <OfficePreviewSurface documentId="keyboard-source-save" name="键盘保存.md" onClose={() => {}} />
+  );
+  const input = await screen.findByRole('textbox', { name: '编辑文档原文' });
+  const consume = vi.fn((event: Event) => event.stopPropagation());
+  input.addEventListener('keydown', consume);
+  fireEvent.change(input, { target: { value: '新正文' } });
+  fireEvent.keyDown(input, { key: 's', metaKey: true });
+  await waitFor(() => expect(saved).toBe(true));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '保存' }).getAttribute('disabled')).not.toBeNull()
+  );
+  expect(consume).not.toHaveBeenCalled();
+  expect(
+    vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')
+  ).toHaveLength(1);
 });

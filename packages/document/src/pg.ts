@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import {
   DocumentError,
   validActor,
   validDocumentDigest,
+  validDocumentDraftSnapshot,
   validDocumentRevision,
   validId,
   validReceipt,
   validateCommitRequest,
   type DocumentActor,
+  type DocumentDraftSnapshot,
   type DocumentCommitRequest,
   type DocumentCommitResult,
   type DocumentFormat,
@@ -19,6 +22,37 @@ import {
   type ProposalStatus
 } from './types.js';
 import type { DocumentStore, DocumentTransaction } from './store.js';
+import {
+  newDocumentOperation,
+  type DocumentOperation,
+  type DocumentOperationDetails
+} from './operations.js';
+
+async function operationRows(
+  q: Querier,
+  actor: DocumentActor,
+  documentId: string,
+  clause: string,
+  values: unknown[]
+): Promise<DocumentOperation[]> {
+  const result = await q.query(
+    `SELECT operation_id,base_version,base_digest,result_version,result_digest,details,created_at FROM document_operations WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 ${clause}`,
+    [actor.tenantId, actor.userId, documentId, ...values]
+  );
+  return result.rows.map(
+    (row) =>
+      ({
+        ...row.details,
+        id: row.operation_id,
+        documentId,
+        baseVersion: Number(row.base_version),
+        baseDigest: row.base_digest,
+        resultVersion: Number(row.result_version),
+        resultDigest: row.result_digest,
+        createdAt: new Date(row.created_at)
+      }) as DocumentOperation
+  );
+}
 
 /**
  * PostgreSQL document store (P14 batch 1), ported from the legacy Go
@@ -34,6 +68,51 @@ interface RevisionRow extends QueryResultRow {
   content_digest: string;
   format: string;
   source_name: string;
+}
+
+interface DraftSnapshotRow extends QueryResultRow {
+  snapshot_id: string;
+  base_version: string;
+  base_digest: string;
+  draft_sequence: string;
+  content: Buffer;
+  content_digest: string;
+  format: string;
+  source_name: string;
+  created_at: Date;
+  expires_at: Date;
+}
+
+async function readDraftSnapshotRow(
+  q: Querier,
+  actor: DocumentActor,
+  documentId: string,
+  id: string
+): Promise<DocumentDraftSnapshot> {
+  const result = await q.query<DraftSnapshotRow>(
+    `SELECT snapshot_id,base_version,base_digest,draft_sequence,content,content_digest,format,source_name,created_at,expires_at
+    FROM document_draft_snapshots WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND snapshot_id=$4 AND expires_at > now()`,
+    [actor.tenantId, actor.userId, documentId, id]
+  );
+  const row = result.rows[0];
+  if (!row)
+    throw new DocumentError('document_not_found', 'document: draft snapshot not found or expired');
+  const snapshot: DocumentDraftSnapshot = {
+    id: row.snapshot_id,
+    documentId,
+    baseVersion: Number(row.base_version),
+    baseDigest: row.base_digest,
+    draftSequence: Number(row.draft_sequence),
+    content: row.content,
+    digest: row.content_digest,
+    format: row.format as DocumentFormat,
+    sourceName: row.source_name,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at
+  };
+  if (!validDocumentDraftSnapshot(snapshot))
+    throw new DocumentError('document_invalid', 'document: invalid draft snapshot');
+  return snapshot;
 }
 
 interface ProposalRow extends QueryResultRow {
@@ -81,12 +160,13 @@ const toReceipt = (key: string, row: ReceiptRow): DocumentReceipt => ({
 });
 
 /** Legacy advisory lock key: first 8 bytes of sha256(tenant\0owner\0document), big-endian. */
-function lockKey(actor: DocumentActor, documentId: string): bigint {
+export function documentTransactionLockKey(actor: DocumentActor, documentId: string): bigint {
   const sum = createHash('sha256')
     .update(`${actor.tenantId} ${actor.userId} ${documentId}`, 'utf8')
     .digest();
   return sum.readBigInt64BE(0);
 }
+const lockKey = documentTransactionLockKey;
 
 function databaseMutationError(error: unknown): never {
   const pgError = error as { code?: string };
@@ -162,6 +242,76 @@ async function listProposalRows(
 }
 
 class PgDocumentTransaction implements DocumentTransaction {
+  async operation(id: string): Promise<DocumentOperation> {
+    const row = (
+      await operationRows(this.q, this.actor, this.documentId, 'AND operation_id=$4', [id])
+    )[0];
+    if (!row) throw new DocumentError('document_not_found', 'document: operation not found');
+    return row;
+  }
+  async operationByVersion(version: number) {
+    return (
+      await operationRows(this.q, this.actor, this.documentId, 'AND result_version=$4', [version])
+    )[0];
+  }
+  async revertingOperation(id: string) {
+    return (
+      await operationRows(this.q, this.actor, this.documentId, 'AND reverts_operation_id=$4', [id])
+    )[0];
+  }
+  operations(beforeVersion?: number) {
+    return operationRows(
+      this.q,
+      this.actor,
+      this.documentId,
+      'AND ($4::bigint IS NULL OR result_version<$4) ORDER BY result_version DESC LIMIT 50',
+      [beforeVersion ?? null]
+    );
+  }
+  draftSnapshot(id: string): Promise<DocumentDraftSnapshot> {
+    return readDraftSnapshotRow(this.q, this.actor, this.documentId, id);
+  }
+
+  async saveDraftSnapshot(snapshot: DocumentDraftSnapshot): Promise<void> {
+    if (
+      !validDocumentDraftSnapshot(snapshot) ||
+      snapshot.documentId !== this.documentId ||
+      snapshot.baseVersion !== this.currentRevision.version ||
+      snapshot.baseDigest !== this.currentRevision.digest ||
+      (this.currentRevision.format !== '' && snapshot.format !== this.currentRevision.format) ||
+      snapshot.sourceName !== this.currentRevision.sourceName
+    )
+      throw new DocumentError('document_version_conflict', 'document: snapshot baseline conflict');
+    await this.q.query(
+      'DELETE FROM document_draft_snapshots WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND expires_at<=now()',
+      [this.actor.tenantId, this.actor.userId, this.documentId]
+    );
+    const count = await this.q.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM document_draft_snapshots WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3',
+      [this.actor.tenantId, this.actor.userId, this.documentId]
+    );
+    if (Number(count.rows[0]?.count ?? 0) >= 8)
+      throw new DocumentError('document_invalid', 'document: draft snapshot capacity reached');
+    await this.q.query(
+      `INSERT INTO document_draft_snapshots(tenant_id,owner_user_id,document_id,snapshot_id,base_version,base_digest,draft_sequence,content,content_digest,format,source_name,created_at,expires_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [
+        this.actor.tenantId,
+        this.actor.userId,
+        this.documentId,
+        snapshot.id,
+        snapshot.baseVersion,
+        snapshot.baseDigest,
+        snapshot.draftSequence,
+        snapshot.content,
+        snapshot.digest,
+        snapshot.format,
+        snapshot.sourceName,
+        snapshot.createdAt,
+        snapshot.expiresAt
+      ]
+    );
+  }
   constructor(
     protected readonly q: Querier,
     protected readonly actor: DocumentActor,
@@ -170,14 +320,17 @@ class PgDocumentTransaction implements DocumentTransaction {
   ) {}
 
   current(): DocumentRevision {
-    return this.currentRevision;
+    return { ...this.currentRevision, content: Buffer.from(this.currentRevision.content) };
   }
 
   revision(version: number): Promise<DocumentRevision> {
     return readRevision(this.q, this.actor, this.documentId, version);
   }
 
-  async commit(document: DocumentRevision): Promise<void> {
+  async commit(
+    document: DocumentRevision,
+    details: DocumentOperationDetails = { kind: 'host_commit', source: 'host' }
+  ): Promise<void> {
     const format = document.format === '' ? this.currentRevision.format : document.format;
     const sourceName =
       document.sourceName === '' ? this.currentRevision.sourceName : document.sourceName;
@@ -191,6 +344,15 @@ class PgDocumentTransaction implements DocumentTransaction {
         next.sourceName !== this.currentRevision.sourceName)
     )
       throw new DocumentError('document_version_conflict', 'document: version conflict');
+    const operation = newDocumentOperation(this.currentRevision, next, details);
+    if (details.revertsOperationId) {
+      await this.operation(details.revertsOperationId);
+      if (await this.revertingOperation(details.revertsOperationId))
+        throw new DocumentError(
+          'document_version_conflict',
+          'document: operation already reverted'
+        );
+    }
     await this.q.query(
       `INSERT INTO document_revisions
          (tenant_id, owner_user_id, document_id, version, content, content_digest, format, source_name)
@@ -204,6 +366,22 @@ class PgDocumentTransaction implements DocumentTransaction {
         next.digest,
         next.format,
         next.sourceName
+      ]
+    );
+    await this.q.query(
+      'INSERT INTO document_operations(tenant_id,owner_user_id,document_id,operation_id,base_version,base_digest,result_version,result_digest,details,reverts_operation_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [
+        this.actor.tenantId,
+        this.actor.userId,
+        this.documentId,
+        operation.id,
+        operation.baseVersion,
+        operation.baseDigest,
+        operation.resultVersion,
+        operation.resultDigest,
+        JSON.stringify(details),
+        details.revertsOperationId ?? null,
+        operation.createdAt
       ]
     );
     this.currentRevision = next;
@@ -256,6 +434,9 @@ class PgDocumentTransaction implements DocumentTransaction {
 }
 
 class PgObserveTransaction extends PgDocumentTransaction {
+  override saveDraftSnapshot(): Promise<void> {
+    return Promise.reject(new DocumentError('document_invalid', 'document: read-only transaction'));
+  }
   override commit(): Promise<void> {
     return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
   }
@@ -290,11 +471,82 @@ const ZERO_REVISION = (documentId: string): DocumentRevision => ({
 });
 
 export class PgDocumentStore implements DocumentStore {
+  async readOperation(
+    actor: DocumentActor,
+    documentId: string,
+    id: string
+  ): Promise<DocumentOperation> {
+    if (!validActor(actor) || !validId(documentId) || !validId(id))
+      throw new DocumentError('document_invalid', 'document: invalid operation request');
+    const row = (await operationRows(this.pool, actor, documentId, 'AND operation_id=$4', [id]))[0];
+    if (!row) throw new DocumentError('document_not_found', 'document: operation not found');
+    return row;
+  }
+  listOperations(actor: DocumentActor, documentId: string, beforeVersion?: number) {
+    if (
+      !validActor(actor) ||
+      !validId(documentId) ||
+      (beforeVersion !== undefined && (!Number.isSafeInteger(beforeVersion) || beforeVersion < 1))
+    )
+      throw new DocumentError('document_invalid', 'document: invalid operation request');
+    return operationRows(
+      this.pool,
+      actor,
+      documentId,
+      'AND ($4::bigint IS NULL OR result_version<$4) ORDER BY result_version DESC LIMIT 50',
+      [beforeVersion ?? null]
+    );
+  }
+  async readDraftSnapshot(
+    actor: DocumentActor,
+    documentId: string,
+    id: string
+  ): Promise<DocumentDraftSnapshot> {
+    if (!validActor(actor) || !validId(documentId) || !validId(id))
+      throw new DocumentError('document_invalid', 'document: invalid draft snapshot request');
+    return readDraftSnapshotRow(this.pool, actor, documentId, id);
+  }
   constructor(private readonly pool: Pool) {}
+
+  async resolveDocumentIdentity(
+    actor: DocumentActor,
+    alias: string,
+    legacyDocumentId: string
+  ): Promise<string> {
+    if (!validActor(actor) || !alias || alias.length > 512 || !validId(legacyDocumentId))
+      throw new DocumentError('document_invalid', 'document: invalid identity alias');
+    const digest = createHash('sha256').update(alias, 'utf8').digest('hex');
+    return this.withinTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [
+        lockKey(actor, `identity:${digest}`)
+      ]);
+      const bound = await client.query<{ document_id: string }>(
+        `SELECT document_id FROM document_identity_bindings
+         WHERE tenant_id=$1 AND owner_user_id=$2 AND alias_digest=$3`,
+        [actor.tenantId, actor.userId, digest]
+      );
+      if (bound.rows[0]) return bound.rows[0].document_id;
+      const legacy = await client.query(
+        `SELECT 1 FROM document_revisions
+         WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 LIMIT 1`,
+        [actor.tenantId, actor.userId, legacyDocumentId]
+      );
+      const id = legacy.rowCount ? legacyDocumentId : newEntityId();
+      await client.query(
+        `INSERT INTO document_identity_bindings(tenant_id,owner_user_id,alias_digest,document_id)
+         VALUES($1,$2,$3,$4)`,
+        [actor.tenantId, actor.userId, digest, id]
+      );
+      return id;
+    });
+  }
 
   /** Legacy CheckReady: read-only schema probe; missing migrations must fail. */
   async checkReady(): Promise<void> {
     await this.pool.query(`SELECT
+      EXISTS(SELECT operation_id,base_version,base_digest,result_version,result_digest,details,created_at FROM document_operations WHERE false),
+      EXISTS(SELECT snapshot_id,base_version,base_digest,draft_sequence,content,content_digest,expires_at FROM document_draft_snapshots WHERE false),
+      EXISTS(SELECT tenant_id, owner_user_id, alias_digest, document_id FROM document_identity_bindings WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, version, content, content_digest, format, source_name FROM document_revisions WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, proposal_id, base_version, proposal_digest, content, metadata, status FROM document_proposals WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, request_key, request_digest, response FROM document_receipts WHERE false)`);
@@ -599,10 +851,16 @@ export class PgDocumentStore implements DocumentStore {
       if (tx.current().version !== request.expectedVersion)
         throw new DocumentError('document_version_conflict', 'document: version conflict');
       if (request.revision !== null) {
-        await tx.commit(request.revision).catch((error: unknown) => {
-          if (error instanceof DocumentError) throw error;
-          databaseMutationError(error);
-        });
+        await tx
+          .commit(request.revision, {
+            kind: 'host_commit',
+            source: 'host',
+            receiptKey: request.receipt.key
+          })
+          .catch((error: unknown) => {
+            if (error instanceof DocumentError) throw error;
+            databaseMutationError(error);
+          });
       }
       for (const proposal of request.proposals) {
         try {

@@ -10,6 +10,7 @@ import type { ReviewScope } from '../../packages/office/src/review-scope.js';
 import { ComputeHost } from '../../packages/office/src/worker-host.js';
 import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 import { PNG } from 'pngjs';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
@@ -96,9 +97,11 @@ async function createdDeck(): Promise<{
 }
 
 describe('16 operations over the Document authority', () => {
-  test('create derives an owner-scoped id, version 1 and capability markers', async () => {
+  test('create allocates an owner-scoped UUIDv7, version 1 and capability markers', async () => {
     const { service, documentId, version, digest } = await createdDeck();
-    expect(documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(documentId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
     expect(version).toBe(1);
     expect(digest).toBeTypeOf('string');
     const caps = (await service.invoke(actor, 'capabilities', '{}', '')) as {
@@ -345,7 +348,7 @@ describe('16 operations over the Document authority', () => {
     ).rejects.toMatchObject({ code: 'version_conflict' });
   });
 
-  test('undo restores previous content as a new version without deleting history', async () => {
+  test('explicit whole-document restoration creates a new version without deleting history', async () => {
     const context = await createdDeck();
     const slideId = await firstSlideId(context);
     const saved = (await context.service.invoke(
@@ -358,11 +361,16 @@ describe('16 operations over the Document authority', () => {
         commands: JSON.stringify([{ type: 'setNotes', slideId, text: '撤销我' }])
       }),
       'tx-undo'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     const undone = (await context.service.invoke(
       actor,
-      'undo',
-      JSON.stringify({ documentId: context.documentId, targetVersion: context.version }),
+      'restoreversion',
+      JSON.stringify({
+        documentId: context.documentId,
+        targetVersion: context.version,
+        baseVersion: saved.version,
+        baseDigest: saved.digest
+      }),
       'undo-1'
     )) as { version: number; restoredVersion: number };
     expect(undone.version).toBe(saved.version + 1);
@@ -640,10 +648,12 @@ describe('Word operations over the Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [{ type: 'setTextBody', blockId: id, text: 'Edited Word' }]
       }),
       'word-edit'
-    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    )) as { version: number; digest: string; metadata: { blocks: Array<{ text: string }> } };
     expect(saved.version).toBe(2);
     expect(saved.metadata.blocks[0]?.text).toBe('Edited Word');
     const searched = (await service.invoke(
@@ -662,6 +672,8 @@ describe('Word operations over the Document authority', () => {
       'compose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
         plan: {
           kind: 'docx',
           title: 'Final',
@@ -688,6 +700,457 @@ describe('Word operations over the Document authority', () => {
     )) as { attachmentId: string; mediaType: string };
     expect(exported.mediaType).toContain('wordprocessingml.document');
     expect(attachments.published.get(exported.attachmentId)).toBeDefined();
+  });
+
+  test('export targetFormat pdf publishes a laid-out PDF copy and leaves the source revision untouched', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '合同定稿', theme: 'blank' }),
+      'pdf-create'
+    )) as { documentId: string; version: number; digest: string };
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        plan: {
+          kind: 'docx',
+          title: '合同定稿',
+          replaceExisting: true,
+          blocks: [{ type: 'paragraph', text: '第一部分 条款正文。' }]
+        }
+      }),
+      'pdf-compose'
+    )) as { version: number; digest: string };
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'pdf-export'
+    )) as {
+      attachmentId: string;
+      name: string;
+      mediaType: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; substitutedFonts: string[]; unsupported: string[] };
+    };
+    expect(exported.mediaType).toBe('application/pdf');
+    expect(exported.name.endsWith('.pdf')).toBe(true);
+    expect(exported.pdf.pageCount).toBe(1);
+    expect(Array.isArray(exported.pdf.substitutedFonts)).toBe(true);
+    expect(exported.pdf.unsupported).toEqual([]);
+    // The published copy is a real PDF with the laid-out content.
+    const bytes = attachments.published.get(exported.attachmentId)!;
+    expect(bytes[0]).toBe(0x25); // %PDF
+    // FLOW-AT-10: the export is read-only — the docx revision and its font
+    // declarations are exactly what they were before the export.
+    expect(exported.version).toBe(composed.version);
+    expect(exported.digest).toBe(composed.digest);
+    const reopened = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as { version: number; digest: string; metadata: { kind: string } };
+    expect(reopened.version).toBe(composed.version);
+    expect(reopened.digest).toBe(composed.digest);
+    expect(reopened.metadata.kind).toBe('docx');
+    // Repeated exports of the same revision converge on one publication id.
+    const again = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'pdf-export-again'
+    )) as { attachmentId: string };
+    expect(again.attachmentId).toBe(exported.attachmentId);
+    // D-05: PowerPoint decks lay out to PDF through the same publication path
+    // (one rasterized page per visible slide); the source stays untouched.
+    const deck = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'pptx', title: 'Deck', theme: 'business' }),
+      'pdf-deck-create'
+    )) as { documentId: string; version: number; digest: string };
+    const deckExported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: deck.documentId, targetFormat: 'pdf' }),
+      'pdf-deck-export'
+    )) as {
+      attachmentId: string;
+      name: string;
+      mediaType: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; rasterized: boolean; unsupported: string[] };
+    };
+    expect(deckExported.mediaType).toBe('application/pdf');
+    expect(deckExported.name).toBe('Deck.pdf');
+    expect(attachments.published.get(deckExported.attachmentId)![0]).toBe(0x25);
+    expect(deckExported.pdf.pageCount).toBeGreaterThanOrEqual(1);
+    expect(deckExported.pdf.rasterized).toBe(true);
+    expect(deckExported.pdf.unsupported).toEqual([]);
+    expect(deckExported.version).toBe(deck.version);
+    expect(deckExported.digest).toBe(deck.digest);
+    // D-05: workbooks export their visible grid the same way — the receipt
+    // carries a per-sheet summary of what was laid out.
+    const book = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: 'Budget' }),
+      'pdf-book-create'
+    )) as { documentId: string };
+    const bookView = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: book.documentId }),
+      ''
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { sheets: Array<{ sheetId: string; name: string }> };
+    };
+    const firstSheet = bookView.metadata.sheets[0]!;
+    const bookEdited = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: book.documentId,
+        baseVersion: bookView.version,
+        baseDigest: bookView.digest,
+        commands: [
+          { type: 'setTableCell', sheetId: firstSheet.sheetId, cell: 'A1', value: '预算' },
+          { type: 'setTableCell', sheetId: firstSheet.sheetId, cell: 'B2', number: 42 }
+        ]
+      }),
+      'pdf-book-edit'
+    )) as { version: number; digest: string };
+    const bookExported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: book.documentId, targetFormat: 'pdf' }),
+      'pdf-book-export'
+    )) as {
+      attachmentId: string;
+      name: string;
+      mediaType: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; sheets: Array<{ name: string; rows: number }> };
+    };
+    expect(bookExported.mediaType).toBe('application/pdf');
+    expect(bookExported.name.endsWith('.pdf')).toBe(true);
+    expect(attachments.published.get(bookExported.attachmentId)![0]).toBe(0x25);
+    expect(bookExported.pdf.pageCount).toBeGreaterThanOrEqual(1);
+    expect(bookExported.pdf.sheets[0]!.name).toBe(firstSheet.name);
+    expect(bookExported.pdf.sheets[0]!.rows).toBeGreaterThanOrEqual(2);
+    expect(bookExported.version).toBe(bookEdited.version);
+    expect(bookExported.digest).toBe(bookEdited.digest);
+    // Only the three layout formats export to PDF; a text document fails
+    // honestly instead of inventing a layout, and non-PDF targets stay
+    // request errors.
+    const note = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'text', title: 'Note' }),
+      'pdf-note-create'
+    )) as { documentId: string };
+    await expect(
+      service.invoke(
+        actor,
+        'export',
+        JSON.stringify({ documentId: note.documentId, targetFormat: 'pdf' }),
+        'pdf-note-export'
+      )
+    ).rejects.toMatchObject({ code: 'unsupported_feature' });
+    await expect(
+      service.invoke(
+        actor,
+        'export',
+        JSON.stringify({ documentId: created.documentId, targetFormat: 'xlsx' }),
+        'pdf-xlsx-export'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+  });
+
+  // FLOW-AT-10 后半句: the exported PDF itself is copied and reopened.
+  test('exported PDF copy reopens read-only with pagination while the source keeps fonts and content', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '缺字分页重开', theme: 'blank' }),
+      'cr-create'
+    )) as { documentId: string; version: number; digest: string };
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        plan: {
+          kind: 'docx',
+          title: '缺字分页重开',
+          replaceExisting: true,
+          blocks: [
+            { type: 'paragraph', text: '缺字页第一段正文。' },
+            { type: 'paragraph', text: '分页后第二段正文。' }
+          ]
+        }
+      }),
+      'cr-compose'
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const first = composed.metadata.blocks.find((block) => block.text === '缺字页第一段正文。')!;
+    const second = composed.metadata.blocks.find((block) => block.text === '分页后第二段正文。')!;
+    expect(first.blockId).toMatch(/^p[1-9]\d{0,9}$/);
+    expect(second.blockId).toMatch(/^p[1-9]\d{0,9}$/);
+    await attachments.publish(actor, 'cr-img', 'logo.png', tinyPng());
+    const saved = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: composed.version,
+        baseDigest: composed.digest,
+        commands: [
+          { type: 'setRunStyle', blockId: first.blockId, fontEa: 'KeeCo缺字替代体' },
+          {
+            type: 'insertImage',
+            assetId: 'cr-img',
+            name: 'Logo',
+            afterBlockId: first.blockId,
+            widthPt: 60,
+            heightPt: 40
+          },
+          { type: 'setParagraphStyle', blockId: second.blockId, pageBreakBefore: true }
+        ]
+      }),
+      'cr-save'
+    )) as { version: number; digest: string };
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'cr-pdf'
+    )) as {
+      attachmentId: string;
+      version: number;
+      digest: string;
+      pdf: { pageCount: number; substitutedFonts: string[]; availableFonts: string[] };
+    };
+    // 缺字与分页在导出结果上可见: the made-up font lands in substitutedFonts
+    // deterministically and the break yields two laid-out pages.
+    expect(exported.pdf.pageCount).toBe(2);
+    expect(exported.pdf.substitutedFonts).toContain('KeeCo缺字替代体');
+    // The receipt also names host-verified replacement candidates (batch 32:
+    // the client offers them as the substitution picker) — none substituted.
+    expect(Array.isArray(exported.pdf.availableFonts)).toBe(true);
+    expect(exported.pdf.availableFonts).not.toContain('KeeCo缺字替代体');
+    // 复制后再重开: duplicate the published PDF and open the copy read-only.
+    const pdfBytes = attachments.published.get(exported.attachmentId)!;
+    await attachments.publish(actor, 'cr-pdf-copy', '缺字分页重开-副本.pdf', pdfBytes);
+    const opened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'cr-pdf-copy' }),
+      'cr-open'
+    )) as { documentId: string; metadata: Record<string, unknown> };
+    const meta = opened.metadata as {
+      kind: string;
+      pageCount: number;
+      editable: boolean;
+      text: string;
+    };
+    expect(meta.kind).toBe('pdf');
+    expect(meta.pageCount).toBe(2);
+    expect(meta.editable).toBe(false);
+    // Skia ToUnicode may map same-form CJK to Kangxi radical codepoints, so
+    // fold both sides with NFKC before comparing (batch 26 lesson).
+    const text = meta.text.normalize('NFKC');
+    expect(text).toContain('缺字页第一段正文'.normalize('NFKC'));
+    expect(text).toContain('分页后第二段正文'.normalize('NFKC'));
+    // Reopening the same copy converges on one document identity.
+    const reopened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'cr-pdf-copy' }),
+      'cr-open-again'
+    )) as { documentId: string };
+    expect(reopened.documentId).toBe(opened.documentId);
+    // 源字体声明和未选内容保留: the export is read-only — the Word source
+    // still carries its declared font, page break and image byte-for-byte.
+    expect(exported.version).toBe(saved.version);
+    expect(exported.digest).toBe(saved.digest);
+    expect(composed.version).toBeGreaterThan(0);
+    const word = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId }),
+      'cr-word'
+    )) as { attachmentId: string };
+    const pkg = new OoxmlPackage(attachments.published.get(word.attachmentId)!);
+    const xml = new TextDecoder().decode(pkg.part('word/document.xml'));
+    expect(xml).toContain('KeeCo缺字替代体');
+    expect(xml).toContain('pageBreakBefore');
+    expect(pkg.has('word/media/image1.png')).toBe(true);
+  });
+
+  // W-08 收尾证据片: per-page text distribution of the reopened PDF copy.
+  // The copy must carry every page's own slice — the forced break, the
+  // batch-33 line-by-line table split and the live PAGE field digits — not
+  // merely "the text appears somewhere in the file".
+  test('reopened PDF copy keeps per-page text distribution across breaks, split tables and page numbers', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '逐页分布', theme: 'blank' }),
+      'ppd-create'
+    )) as { documentId: string; version: number; digest: string };
+    // A4 with 288pt top/bottom margins leaves 265.9pt of content: the Title
+    // (44.4pt) plus one paragraph close page 1; twelve one-line rows plus a
+    // paragraph (21.65 + 211.8 = 233.45pt) leave 32.45pt on page 2 — exactly
+    // two of the tall row's seven 38-char lines — so the row splits 拆头 /
+    // 拆尾 across the boundary and the closing row lands on page 3.
+    const fillers = [
+      '子行',
+      '丑行',
+      '寅行',
+      '卯行',
+      '辰行',
+      '巳行',
+      '午行',
+      '未行',
+      '申行',
+      '酉行',
+      '戌行',
+      '亥行'
+    ];
+    const tallCell = `拆头甲乙丙丁${'容'.repeat(250)}拆尾戌亥子丑`;
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        plan: {
+          kind: 'docx',
+          title: '逐页分布',
+          replaceExisting: true,
+          blocks: [
+            { type: 'paragraph', text: '逐页分布', style: 'Title' },
+            { type: 'paragraph', text: '第一页正文甲。' },
+            { type: 'paragraph', text: '第二页表格前段。' },
+            { type: 'table', rows: [...fillers.map((label) => [label]), [tallCell], ['收尾行']] }
+          ]
+        }
+      }),
+      'ppd-compose'
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const secondPage = composed.metadata.blocks.find((block) => block.text === '第二页表格前段。')!;
+    expect(secondPage.blockId).toMatch(/^p[1-9]\d{0,9}$/);
+    await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: composed.version,
+        baseDigest: composed.digest,
+        commands: [
+          {
+            type: 'setPageLayout',
+            pageLayout: { pageSize: 'A4', marginTopPt: 288, marginBottomPt: 288 }
+          },
+          { type: 'setParagraphStyle', blockId: secondPage.blockId, pageBreakBefore: true },
+          {
+            type: 'setPageDecorations',
+            header: { text: '逐页页眉', align: 'center' },
+            footer: { text: '', align: 'left', pageNumbers: true }
+          }
+        ]
+      }),
+      'ppd-layout'
+    );
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetFormat: 'pdf' }),
+      'ppd-pdf'
+    )) as { attachmentId: string; pdf: { pageCount: number } };
+    expect(exported.pdf.pageCount).toBe(3);
+    // 复制后再重开: the published PDF is duplicated and the copy reopened.
+    await attachments.publish(
+      actor,
+      'ppd-copy',
+      '逐页分布-副本.pdf',
+      attachments.published.get(exported.attachmentId)!
+    );
+    const opened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'ppd-copy' }),
+      'ppd-open'
+    )) as { documentId: string; metadata: Record<string, unknown> };
+    expect((opened.metadata as { kind: string; pageCount: number }).kind).toBe('pdf');
+    expect((opened.metadata as { pageCount: number }).pageCount).toBe(3);
+    const pageOf = async (page: number): Promise<string> => {
+      const inspected = (await service.invoke(
+        actor,
+        'inspect',
+        JSON.stringify({ documentId: opened.documentId, target: { page } }),
+        `ppd-page-${page}`
+      )) as { metadata: { pages: Array<{ page: number; text: string }> } };
+      const selected = inspected.metadata.pages.find((item) => item.page === page)!;
+      // Skia ToUnicode may fold same-form CJK to Kangxi radicals (batch 26).
+      return selected.text.normalize('NFKC');
+    };
+    const first = await pageOf(1);
+    const second = await pageOf(2);
+    const third = await pageOf(3);
+    // Page 1: its own paragraph plus the repeated header and the live digit 1.
+    expect(first).toContain('逐页页眉'.normalize('NFKC'));
+    expect(first).toContain('第一页正文甲'.normalize('NFKC'));
+    expect(first).toContain('1');
+    expect(first).not.toContain('第二页表格前段'.normalize('NFKC'));
+    expect(first).not.toContain('亥行'.normalize('NFKC'));
+    expect(first).not.toContain('拆头'.normalize('NFKC'));
+    expect(first).not.toContain('2');
+    expect(first).not.toContain('3');
+    // Page 2: the break target, all twelve fillers and the tall row's head
+    // lines — never its tail or the closing row.
+    expect(second).toContain('第二页表格前段'.normalize('NFKC'));
+    expect(second).toContain('亥行'.normalize('NFKC'));
+    expect(second).toContain('拆头甲乙丙丁'.normalize('NFKC'));
+    expect(second).toContain('2');
+    expect(second).not.toContain('第一页正文甲'.normalize('NFKC'));
+    expect(second).not.toContain('拆尾'.normalize('NFKC'));
+    expect(second).not.toContain('收尾行'.normalize('NFKC'));
+    expect(second).not.toContain('1');
+    expect(second).not.toContain('3');
+    // Page 3: the continued tail plus the closing row — never the head lines.
+    expect(third).toContain('拆尾戌亥子丑'.normalize('NFKC'));
+    expect(third).toContain('收尾行'.normalize('NFKC'));
+    expect(third).toContain('3');
+    expect(third).not.toContain('拆头'.normalize('NFKC'));
+    expect(third).not.toContain('亥行'.normalize('NFKC'));
+    expect(third).not.toContain('第二页表格前段'.normalize('NFKC'));
+    expect(third).not.toContain('1');
+    expect(third).not.toContain('2');
   });
 
   test('imports a Word attachment and enforces paragraph-scoped proposals', async () => {
@@ -809,6 +1272,439 @@ describe('Word operations over the Document authority', () => {
       format: { align: 'center' }
     });
   });
+
+  // W-07: a whole-document replace is one ledger operation, so one undo must
+  // restore every hit in the group while a later edit to an untouched
+  // paragraph survives, and undoing the revert restores the replacement.
+  test('replaceAllText is a single undoable group across paragraphs', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Replace Group', theme: 'blank' }),
+      'rg-create'
+    )) as { documentId: string; version: number; digest: string };
+    const built = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        plan: {
+          kind: 'docx',
+          title: 'Replace Group',
+          replaceExisting: true,
+          blocks: [
+            { type: 'paragraph', text: '旧词 开头' },
+            { type: 'paragraph', text: '中间含有 旧词 的长段' },
+            { type: 'paragraph', text: '结尾 旧词' },
+            { type: 'paragraph', text: '无关段落' }
+          ]
+        }
+      }),
+      'rg-compose'
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const untouched = built.metadata.blocks.find((block) => block.text === '无关段落')!;
+    const replaced = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: built.version,
+        baseDigest: built.digest,
+        commands: [
+          { type: 'replaceAllText', find: '旧词', replacement: '新词', expectedMatches: 3 }
+        ]
+      }),
+      'rg-replace'
+    )) as {
+      version: number;
+      digest: string;
+      operationId: string;
+      metadata: { blocks: Array<{ text: string }> };
+    };
+    expect(replaced.metadata.blocks.map((block) => block.text)).toEqual([
+      'Replace Group',
+      '新词 开头',
+      '中间含有 新词 的长段',
+      '结尾 新词',
+      '无关段落'
+    ]);
+    const later = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: replaced.version,
+        baseDigest: replaced.digest,
+        commands: [{ type: 'setTextBody', blockId: untouched.blockId, text: '无关段落 改后' }]
+      }),
+      'rg-later'
+    )) as { version: number; digest: string; operationId: string };
+    const reverted = (await service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: later.version,
+        baseDigest: later.digest,
+        operationId: replaced.operationId
+      }),
+      'rg-undo'
+    )) as {
+      version: number;
+      digest: string;
+      operationId: string;
+      metadata: { blocks: Array<{ text: string }> };
+    };
+    expect(reverted.metadata.blocks.map((block) => block.text)).toEqual([
+      'Replace Group',
+      '旧词 开头',
+      '中间含有 旧词 的长段',
+      '结尾 旧词',
+      '无关段落 改后'
+    ]);
+    // Undoing the revert (redo) lands back on the replaced-with-later state.
+    const redone = (await service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: reverted.version,
+        baseDigest: reverted.digest,
+        operationId: reverted.operationId
+      }),
+      'rg-redo'
+    )) as { digest: string };
+    expect(redone.digest).toBe(later.digest);
+  });
+
+  // W-06 / FLOW-AT-10: links and images must stay alive in the exported copy —
+  // a fresh document opened from the exported bytes re-resolves the same
+  // relationships, media part and EMU size, and the media bytes are unchanged.
+  test('export keeps links and images alive through a copy-and-reopen cycle', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Resource Cycle', theme: 'blank' }),
+      'rc-create'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    const first = created.metadata.blocks[0]!;
+    const logo = tinyPng();
+    await attachments.publish(actor, 'rc-img', 'logo.png', logo);
+    const saved = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'insertHyperlink',
+            blockId: first.blockId,
+            start: 0,
+            count: 8,
+            url: 'https://example.com/docs'
+          },
+          {
+            type: 'insertImage',
+            assetId: 'rc-img',
+            name: 'Logo',
+            afterBlockId: first.blockId,
+            widthPt: 60,
+            heightPt: 40
+          }
+        ]
+      }),
+      'rc-save'
+    )) as {
+      version: number;
+      metadata: {
+        blocks: Array<{
+          text: string;
+          links?: Array<{ start: number; count: number; url: string }>;
+          images?: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }>;
+        }>;
+      };
+    };
+    const linkBlock = saved.metadata.blocks.find((block) => (block.links ?? []).length > 0)!;
+    const imageBlock = saved.metadata.blocks.find((block) => (block.images ?? []).length > 0)!;
+    expect(linkBlock.links![0]).toMatchObject({
+      start: 0,
+      count: 8,
+      url: 'https://example.com/docs'
+    });
+    expect(imageBlock.images![0]).toMatchObject({
+      name: 'Logo',
+      widthEmu: 762_000,
+      heightEmu: 508_000,
+      media: 'word/media/image1.png'
+    });
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId, targetVersion: saved.version }),
+      'rc-export'
+    )) as { attachmentId: string };
+    const exportedBytes = attachments.published.get(exported.attachmentId)!;
+    const pkg = new OoxmlPackage(exportedBytes);
+    expect(Buffer.from(pkg.part('word/media/image1.png')).equals(Buffer.from(logo))).toBe(true);
+    const rels = new TextDecoder().decode(pkg.part('word/_rels/document.xml.rels'));
+    expect(rels).toContain('rIdOfficeImage1');
+    expect(rels).toContain('https://example.com/docs');
+    // The exported copy reopens as a fresh document with resources intact.
+    await attachments.publish(actor, 'rc-copy', 'copy.docx', exportedBytes);
+    const reopened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'rc-copy' }),
+      'rc-open'
+    )) as {
+      metadata: {
+        blocks: Array<{
+          links?: Array<{ start: number; count: number; url: string }>;
+          images?: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }>;
+        }>;
+      };
+    };
+    const reopenedLink = reopened.metadata.blocks.find((block) => (block.links ?? []).length > 0)!;
+    const reopenedImage = reopened.metadata.blocks.find(
+      (block) => (block.images ?? []).length > 0
+    )!;
+    expect(reopenedLink.links![0]).toMatchObject({
+      start: 0,
+      count: 8,
+      url: 'https://example.com/docs'
+    });
+    expect(reopenedImage.images![0]).toMatchObject({
+      name: 'Logo',
+      widthEmu: 762_000,
+      heightEmu: 508_000,
+      media: 'word/media/image1.png'
+    });
+  });
+
+  test('page decorations round-trip through the service and undo removes them', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Decorations', theme: 'blank' }),
+      'pd-create'
+    )) as { documentId: string; version: number; digest: string };
+    const decorated = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '公司文件', align: 'center' },
+            footer: { pageNumbers: true }
+          }
+        ]
+      }),
+      'pd-set'
+    )) as {
+      version: number;
+      digest: string;
+      operationId: string;
+      metadata: {
+        decorations: {
+          header: { text: string; align: string; pageNumbers: boolean } | null;
+          footer: { text: string; align: string; pageNumbers: boolean } | null;
+        };
+      };
+    };
+    expect(decorated.metadata.decorations).toEqual({
+      header: { text: '公司文件', align: 'center', pageNumbers: false },
+      footer: { text: '', align: 'left', pageNumbers: true },
+      firstHeader: null,
+      firstFooter: null,
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
+    });
+    const reverted = (await service.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: decorated.version,
+        baseDigest: decorated.digest,
+        operationId: decorated.operationId
+      }),
+      'pd-undo'
+    )) as {
+      version: number;
+      metadata: { decorations: { header: unknown; footer: unknown } };
+    };
+    // Undo writes a new revision that carries the pre-decoration content.
+    expect(reverted.version).toBe(decorated.version + 1);
+    expect(reverted.metadata.decorations).toEqual({
+      header: null,
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: false,
+      evenAndOddHeaders: false
+    });
+  });
+
+  test('different first page survives the service round-trip and a reopen', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '首页不同', theme: 'blank' }),
+      'fp-create'
+    )) as { documentId: string; version: number; digest: string };
+    const decorated = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '默认页眉' },
+            differentFirstPage: true,
+            firstHeader: { text: '首页页眉', align: 'center' }
+          }
+        ]
+      }),
+      'fp-set'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: {
+        decorations: {
+          firstHeader: { text: string; align: string; pageNumbers: boolean } | null;
+          differentFirstPage: boolean;
+        };
+      };
+    };
+    expect(decorated.metadata.decorations.differentFirstPage).toBe(true);
+    expect(decorated.metadata.decorations.firstHeader).toEqual({
+      text: '首页页眉',
+      align: 'center',
+      pageNumbers: false
+    });
+    // A fresh read of the same revision sees the same first-page state —
+    // the titlePg switch and the first reference are persisted, not cached.
+    const reopened = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: decorated.documentId, targetVersion: decorated.version }),
+      ''
+    )) as {
+      metadata: {
+        decorations: {
+          header: { text: string } | null;
+          firstHeader: { text: string; align: string } | null;
+          differentFirstPage: boolean;
+        };
+      };
+    };
+    expect(reopened.metadata.decorations).toEqual({
+      header: { text: '默认页眉', align: 'left', pageNumbers: false },
+      footer: null,
+      firstHeader: { text: '首页页眉', align: 'center', pageNumbers: false },
+      firstFooter: null,
+      evenHeader: null,
+      evenFooter: null,
+      differentFirstPage: true,
+      evenAndOddHeaders: false
+    });
+  });
+
+  test('even and odd headers survive the service round-trip and a reopen', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: '奇偶不同', theme: 'blank' }),
+      'eo-create'
+    )) as { documentId: string; version: number; digest: string };
+    const decorated = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setPageDecorations',
+            header: { text: '默认页眉' },
+            evenAndOddHeaders: true,
+            evenHeader: { text: '偶数页页眉', align: 'right' },
+            evenFooter: { pageNumbers: true }
+          }
+        ]
+      }),
+      'eo-set'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: {
+        decorations: {
+          evenHeader: { text: string; align: string; pageNumbers: boolean } | null;
+          evenAndOddHeaders: boolean;
+        };
+      };
+    };
+    expect(decorated.metadata.decorations.evenAndOddHeaders).toBe(true);
+    expect(decorated.metadata.decorations.evenHeader).toEqual({
+      text: '偶数页页眉',
+      align: 'right',
+      pageNumbers: false
+    });
+    // A fresh read of the same revision sees the same even/odd state — the
+    // settings.xml switch and the even references are persisted, not cached.
+    const reopened = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: decorated.documentId, targetVersion: decorated.version }),
+      ''
+    )) as {
+      metadata: {
+        decorations: Record<string, unknown>;
+      };
+    };
+    expect(reopened.metadata.decorations).toEqual({
+      header: { text: '默认页眉', align: 'left', pageNumbers: false },
+      footer: null,
+      firstHeader: null,
+      firstFooter: null,
+      evenHeader: { text: '偶数页页眉', align: 'right', pageNumbers: false },
+      evenFooter: { text: '', align: 'left', pageNumbers: true },
+      differentFirstPage: false,
+      evenAndOddHeaders: true
+    });
+  });
 });
 
 describe('sealed human review scopes', () => {
@@ -895,6 +1791,8 @@ describe('sealed human review scopes', () => {
         'transact',
         {
           documentId: context.documentId,
+          baseVersion: context.version,
+          baseDigest: context.digest,
           commands: [{ type: 'setNotes', slideId: context.slideIds[1], text: '越权' }]
         },
         'scope-out'
@@ -907,6 +1805,8 @@ describe('sealed human review scopes', () => {
       'transact',
       {
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId: context.slideIds[0], text: '范围内' }]
       },
       'scope-in'
@@ -1137,16 +2037,20 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'transact',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'insertSlide', clientRef: 'later', title: '后到的页' }]
       }),
       'merge-transact'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     expect(moved.version).toBe(context.version + 1);
     const confirmed = (await context.service.invoke(
       actor,
       'confirm',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: moved.version,
+        baseDigest: moved.digest,
         proposalId: proposed.proposalId,
         proposalDigest: proposed.proposalDigest
       }),
@@ -1204,6 +2108,8 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
     const slideId = await firstSlideId(context);
     const body = JSON.stringify({
       documentId: context.documentId,
+      baseVersion: context.version,
+      baseDigest: context.digest,
       commands: [{ type: 'setNotes', slideId, text: '只改一次' }]
     });
     const first = (await context.service.invoke(actor, 'transact', body, 'replay-1')) as {
@@ -1223,6 +2129,8 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: context.version,
+          baseDigest: context.digest,
           commands: [{ type: 'setNotes', slideId, text: '别的输入' }]
         }),
         'replay-1'
@@ -1282,10 +2190,12 @@ describe('input budgets and authorized image assets', () => {
       'transact',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'insertImage', slideId, clientRef: 'hero', assetId: 'img-good' }]
       }),
       'img-good'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     expect(saved.version).toBe(context.version + 1);
     // Corrupt IDAT CRC: the worker's full decode rejects before any commit.
     await expect(
@@ -1294,6 +2204,8 @@ describe('input budgets and authorized image assets', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
           commands: [{ type: 'insertImage', slideId, clientRef: 'hero2', assetId: 'img-bad' }]
         }),
         'img-bad'
@@ -1306,6 +2218,8 @@ describe('input budgets and authorized image assets', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
           commands: [{ type: 'insertImage', slideId, clientRef: 'hero3', assetId: 'img-missing' }]
         }),
         'img-missing'

@@ -19,18 +19,26 @@ export function OfficeWordTools({
   onFocusBlock,
   activeBlock,
   showLayout,
+  readOnly = false,
   children
 }: {
   session: OfficeSession;
   onFocusBlock: (id: string) => void;
   activeBlock?: string;
   showLayout?: boolean;
+  /** Reading mode keeps find/outline but offers no document-writing entry. */
+  readOnly?: boolean;
   children?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [panel, setPanel] = useState<'find' | 'outline' | undefined>();
   const [notice, setNotice] = useState('');
+  /** W-07: every write names its scope — whole document, or the paragraph
+   * currently active in the editor (the engine scopes replaceAllText by
+   * blockIds, and the button label repeats the scope it will write). */
+  const [scope, setScope] = useState<'document' | 'paragraph'>('document');
+  const [cursor, setCursor] = useState(0);
   const inspect = session.document?.result?.inspect;
   const blocks = inspect?.blocks ?? [];
   const layout = inspect?.pageLayout;
@@ -38,14 +46,41 @@ export function OfficeWordTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const textOf = (block: DocxBlock) => session.values[`block:${block.blockId}`] ?? block.text ?? '';
-  const matches = query
-    ? blocks.filter((block) => block.text !== undefined && textOf(block).includes(query))
+  const allOccurrences = query
+    ? blocks.flatMap((block) => {
+        if (block.text === undefined) return [];
+        const text = textOf(block);
+        const found: Array<{ blockId: string; start: number; end: number }> = [];
+        let from = 0;
+        while (from <= text.length - query.length) {
+          const start = text.indexOf(query, from);
+          if (start < 0) break;
+          found.push({ blockId: block.blockId, start, end: start + query.length });
+          from = start + query.length;
+        }
+        return found;
+      })
     : [];
-  const matchCount = matches.reduce((total, block) => {
-    const text = textOf(block);
-    return total + (text.length - text.split(query).join('').length) / query.length;
-  }, 0);
-  const unsafeMatch = matches.some((block) => block.editable === false || block.truncated);
+  const scopedOccurrences =
+    scope === 'paragraph' && activeBlock
+      ? allOccurrences.filter((occurrence) => occurrence.blockId === activeBlock)
+      : allOccurrences;
+  const occurrenceBlocks = new Map(
+    scopedOccurrences.map((occurrence) => [
+      occurrence.blockId,
+      blocks.find((block) => block.blockId === occurrence.blockId)
+    ])
+  );
+  const matchCount = scopedOccurrences.length;
+  const unsafeMatch = [...occurrenceBlocks.values()].some(
+    (block) => block?.editable === false || block?.truncated
+  );
+  const stepOccurrence = (delta: number) => {
+    if (!scopedOccurrences.length) return;
+    const next = (cursor + delta + scopedOccurrences.length) % scopedOccurrences.length;
+    setCursor(next);
+    onFocusBlock(scopedOccurrences[next]!.blockId);
+  };
   const replaceAll = async () => {
     const document = session.document;
     if (!document || !query || !matchCount || locked) return;
@@ -61,9 +96,21 @@ export function OfficeWordTools({
     const saved = await session.run('transact', {
       baseVersion: document.version,
       baseDigest: document.digest,
-      commands: [{ type: 'replaceAllText', find: query, replacement, expectedMatches: matchCount }]
+      commands: [
+        {
+          type: 'replaceAllText',
+          find: query,
+          replacement,
+          expectedMatches: matchCount,
+          ...(scope === 'paragraph' && activeBlock ? { blockIds: [activeBlock] } : {})
+        }
+      ]
     });
-    setNotice(saved ? `已保存替换 ${matchCount} 处` : '替换未保存，请核对文档状态后重试。');
+    setNotice(
+      saved
+        ? `已保存替换 ${matchCount} 处${scope === 'paragraph' ? '（选中段落）' : ''}`
+        : '替换未保存，请核对文档状态后重试。'
+    );
   };
   return (
     <>
@@ -91,7 +138,7 @@ export function OfficeWordTools({
           <Search size={14} />
           查找替换
         </TextButton>
-        <span className="office-word-layout-options" hidden={!showLayout}>
+        <span className="office-word-layout-options" hidden={!showLayout || readOnly}>
           <AntSelect
             aria-label="纸张大小"
             disabled={locked}
@@ -188,61 +235,109 @@ export function OfficeWordTools({
           </nav>
         ) : null}
         {panel === 'find' ? (
-          <div className="office-word-find" role="search" aria-label="查找替换文档文字">
+          <div
+            className="office-word-find"
+            role="search"
+            aria-label={readOnly ? '查找文档文字' : '查找替换文档文字'}
+          >
             <TextInput
               aria-label="查找内容"
               placeholder="查找文档文字"
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
+                setCursor(0);
                 setNotice('');
               }}
             />
-            <TextInput
-              aria-label="替换内容"
-              placeholder="替换为"
-              value={replacement}
-              onChange={(event) => setReplacement(event.target.value)}
-            />
+            {readOnly ? null : (
+              <TextInput
+                aria-label="替换内容"
+                placeholder="替换为"
+                value={replacement}
+                onChange={(event) => setReplacement(event.target.value)}
+              />
+            )}
+            {readOnly ? null : (
+              <AntSelect
+                aria-label="替换范围"
+                disabled={locked}
+                value={scope}
+                onChange={(selectedValue) => {
+                  setScope(selectedValue as 'document' | 'paragraph');
+                  setCursor(0);
+                }}
+                options={[
+                  { value: 'document', label: <>全文</> },
+                  { value: 'paragraph', disabled: !activeBlock, label: <>选中段落</> }
+                ]}
+              />
+            )}
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              disabled={!matches.length}
-              onClick={() => onFocusBlock(matches[0]!.blockId)}
+              aria-label="上一处匹配"
+              disabled={!scopedOccurrences.length}
+              onClick={() => stepOccurrence(-1)}
               type="text"
             >
-              定位结果 · {matches.length}
+              上一处
             </TextButton>
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              disabled={
-                locked || session.dirty || !matchCount || unsafeMatch || [...query].length > 256
-              }
-              onClick={() => void replaceAll()}
+              aria-label="下一处匹配"
+              disabled={!scopedOccurrences.length}
+              onClick={() => stepOccurrence(1)}
               type="text"
             >
-              <Replace size={14} />
-              全部替换 · {matchCount}
+              下一处
             </TextButton>
+            <span className="office-word-match-position" role="status">
+              {scopedOccurrences.length
+                ? `第 ${Math.min(cursor + 1, scopedOccurrences.length)} / ${scopedOccurrences.length} 处`
+                : query
+                  ? '无匹配'
+                  : ''}
+            </span>
+            {readOnly ? null : (
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={
+                  locked || session.dirty || !matchCount || unsafeMatch || [...query].length > 256
+                }
+                onClick={() => void replaceAll()}
+                type="text"
+              >
+                <Replace size={14} />
+                {scope === 'paragraph' ? '替换选中段落' : '全部替换（全文）'} · {matchCount}
+              </TextButton>
+            )}
             {session.dirty ? <span role="status">请先保存当前段落草稿</span> : null}
             {unsafeMatch ? <span role="status">包含不可安全替换或未完整读取的段落</span> : null}
             {notice ? <span role="status">{notice}</span> : null}
-            {matches.map((block) => (
-              <TextButton
-                autoInsertSpace={false}
-                key={block.blockId}
-                htmlType="button"
-                className="office-word-search-result"
-                onClick={() => onFocusBlock(block.blockId)}
-                type="text"
-              >
-                {textOf(block).slice(
-                  Math.max(0, textOf(block).indexOf(query) - 16),
-                  textOf(block).indexOf(query) + query.length + 60
-                )}
-              </TextButton>
-            ))}
+            {scopedOccurrences.map((occurrence, index) => {
+              const block = occurrenceBlocks.get(occurrence.blockId);
+              const text = block ? textOf(block) : '';
+              return (
+                <TextButton
+                  autoInsertSpace={false}
+                  key={`${occurrence.blockId}:${occurrence.start}`}
+                  htmlType="button"
+                  className="office-word-search-result"
+                  aria-label={`定位第 ${index + 1} 处`}
+                  aria-current={index === cursor ? 'true' : undefined}
+                  onClick={() => {
+                    setCursor(index);
+                    onFocusBlock(occurrence.blockId);
+                  }}
+                  type="text"
+                >
+                  {text.slice(Math.max(0, occurrence.start - 16), occurrence.end + 60)}
+                </TextButton>
+              );
+            })}
           </div>
         ) : null}
         {children}

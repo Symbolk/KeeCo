@@ -1,0 +1,49 @@
+{
+  "batch": 22,
+  "date": "2026-10-14",
+  "scope": "W-04 多级列表 ilvl 0–8 端到端：setParagraphList 增可选 level（整数 0–8，list=none 时禁止携带）；ensureDocxNumbering 新建序列定义全部九级（decimal lvlText %1.–%9.、bullet •/◦/▪ 循环、每级 w:ind left=(级+1)×720 hanging=360）；序列复用改为覆盖校验——既有序列须定义本事务引用的每个级别才复用，浅定义（仅 ilvl 0，如导入文档或批15 存量）原样保留、深层级写入另配全新九级序列；applyListViews 逐级解析 abstractNum 每级 numFmt/lvlText，计数按 numId:level 独立、回到浅层重置更深层计数（Word 多级语义），bullet 标记取该级别 lvlText（非占位且非 % 才用，否则 '•' 兜底）；前端 增加列表层级/减少列表层级 按钮（同 kind 提交 level±1，0–8 边界与非列表段禁用、脏稿禁用）与标记按级别缩进（data-list-level + 每级 1.5em margin-inline-start，阅读/编辑两态）",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "liveEnv": "隔离验收环境 4331/5179 仍在运行但本轮未做 live 浏览器轮（账号口令处置待用户裁决，见 batch13 incidents）"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-docx-format.test.ts（另跑全 tests/office/ 目录，prettier 后复跑）",
+    "result": "office-docx-format 62 passed（既有 58 + 新增 4）；全 tests/office/ 目录 17 文件 220 passed",
+    "newCases": [
+      "多级 decimal：p1 L0 + p2/p4 L1（跨 p3 空档）→ 逐级独立计数 p2='1.' p4='2.'、p1='1.' L0；document.xml 含 w:ilvl 0 与 1；numbering.xml 九级全定义（每级 %N. 与 (级+1)×720 缩进逐一断言）、abstractNum 恰一个",
+      "深层重置：L1→L0→L1 序列三段均 '1.'——回到浅层把更深层计数归零（Word 多级语义）",
+      "多级 bullet：L0–L3 标记 •/◦/▪/•（三级循环回绕）",
+      "浅序列复用边界：仅 ilvl 0 的既有 decimal 序列（abstractNumId 7/numId 4）——L0 写入复用 numId 4 且 abstractNum 数不变；L1 写入不改浅定义，另配新 abstractNum（全九级）+ 新 numId，p2 标记从 1 起算",
+      "校验拒绝（更新既有用例）：level 9 / level 1.5 / none 带 level 均 operationInvalid；批15 的『level 属未知键被拒』断言按新契约改为上述三项"
+    ]
+  },
+  "componentTests": {
+    "structuredEditors": {
+      "command": "npm run test -w @keeco/client -- shared/agent/OfficeStructuredEditors.test.tsx（prettier 后复跑）",
+      "result": "67 passed（既有 64 + 新增 3）",
+      "newCases": [
+        "层级切换：L1 段落两向可用，增加→transact {list:'decimal',level:2}，减少→{level:0}（同 kind、显式 level）",
+        "边界与非列表：L0 减少/ L8 增加/无列表两向均 disabled（focus 切段即时反映）",
+        "标记缩进：L2 标记 data-list-level=2 + marginInlineStart 3em、L0 无内联缩进，阅读态与编辑态一致"
+      ]
+    },
+    "regression": "OfficeWpsExperience 8 + App 3 + FilesPage 5 + OfficeDocumentEditor.ppt 1 + OfficeStylePickers + OfficeDocumentHistory + useOfficeSession 合计 93 passed（prettier 后复跑 docx-format 与组件两套确认）"
+  },
+  "static": "npx tsc -p packages/office/tsconfig.json --noEmit 与 npx tsc -p src/client --noEmit 通过；eslint（docx-format.ts、office-docx-format.test.ts、OfficeStructuredEditors.tsx/.test.tsx --max-warnings=0）通过；prettier 已应用（docx-format.ts 与组件测试两文件）并复跑全部套件确认",
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（ParagraphListCommand.level 0–8；校验白名单加 level、none 禁带、非整数/越界拒绝；BULLET_LEVEL_TEXT=['•','◦','▪']；listWants 求各 kind 引用的最深级别（-1=未写）；ensureDocxNumbering wants 改每 kind 最深级别、coveredLevels 收集各 abstractNum 已定义级别、复用条件=同 kind 且覆盖全部请求级别、新建序列九级全定义（%N. 或 bullet 循环符号、每级 (级+1)×720 hanging 360）；applyParagraphList 写入 command.level ?? 0；applyListViews 重写——abstractLevels 逐级 numFmt/lvlText、numAbstract 记录 num→abstract、kinds 仍按级别 0 判定、计数键 numId:level 且遇浅层删除更深层键、bullet 标记取该级 lvlText（含 % 占位或空则 '•' 兜底））",
+    "tests/office/office-docx-format.test.ts（+4 用例；批15 的 level 未知键拒绝断言改为 level 9 / 1.5 / none+level 三项）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（lucide 增 Indent/Outdent；shiftList ±1 同 kind 显式 level、0–8 外不发；listMarkerStyle 每级 1.5em margin-inline-start；两态标记 span 增 data-list-level 与缩进 style；工具栏编号列表后新增 减少列表层级/增加列表层级 按钮——无列表或越界 disabled、脏稿/锁定 disabled）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（+3 用例）"
+  ],
+  "defectsFoundAndFixed": [
+    "本轮引擎无真实缺陷暴露（后端与组件首跑全绿）；两处测试侧问题：批15 的『level 属未知键』断言与新契约冲突（按契约更新为越界/非整数/none 携带三项），组件缩进断言 querySelector 返回 Element 须显式 HTMLElement 才有 style（tsc 捕获后修正）"
+  ],
+  "acceptance": {
+    "claim": "W-04 多级列表分片代码与三层证据齐（后端 62/office 目录 220、组件 67、回归 93、静态全绿）：level 0–8 端到端（校验、九级序列定义、覆盖校验复用、逐级计数与深层重置、逐级标记符号、层级按钮与按级缩进渲染）",
+    "notClaimed": [
+      "W-04 整项未验收：真实 Word 打开多级渲染核对未做；live 浏览器轮未做（沿 batch13 裁决等待）；大纲随多级列表联动等 FLOW-AT-09/10 专项未做",
+      "106 R0+R1 核心项仍未整项验收——核心交付未完成"
+    ]
+  }
+}

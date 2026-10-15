@@ -3,6 +3,8 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { fileOperation, runFileOperation } from './file-operations.js';
+import { FileDocumentImporter } from './file-document-import.js';
+import { MAX_DOCUMENT_BYTES } from '@keeco/document';
 
 type Actor = { tenantId: string; userId: string };
 const id = z.string().trim().min(1).max(128);
@@ -23,6 +25,9 @@ const browse = z.object({
   query: z.string().max(200).default(''),
   type: z.enum(['all', 'document', 'attachment']).default('all'),
   offset: z.coerce.number().int().min(0).max(100000).default(0)
+});
+const recentBrowse = z.object({
+  limit: z.coerce.number().int().min(1).max(20).default(10)
 });
 const folder = z.object({ parentId: id.optional(), name });
 const placement = z.object({
@@ -68,7 +73,8 @@ const visibleSources = (trashReady: boolean) =>
 export class FileError extends Error {
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    readonly details?: Record<string, unknown>
   ) {
     super(message);
   }
@@ -76,6 +82,12 @@ export class FileError extends Error {
 
 export class PgFileCatalog {
   constructor(private readonly pool: Pick<Pool, 'query'>) {}
+
+  databasePool(): Pool {
+    const pool = this.pool as Pool;
+    if (!pool.connect) throw new FileError(503, '文件操作需要事务支持');
+    return pool;
+  }
 
   async operate(actor: Actor, input: z.infer<typeof fileOperation>) {
     const pool = this.pool as Pool;
@@ -164,6 +176,50 @@ export class PgFileCatalog {
         sizeBytes: Number(row.size_bytes),
         version: row.version === null ? null : Number(row.version),
         updatedAt: row.updated_at.toISOString()
+      }))
+    };
+  }
+
+  // Recency is the authoritative latest-revision (or attachment publish) time;
+  // no separate activity log is consulted, so the list never leaks more than
+  // the same account-scoped, trash-excluded sources the directory shows.
+  async recent(actor: Actor, input: z.infer<typeof recentBrowse>) {
+    const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
+      "SELECT to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
+    );
+    const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
+    const result = await this.pool.query<{
+      id: string;
+      name: string;
+      kind: 'attachment' | 'document';
+      media_type: string;
+      size_bytes: string;
+      version: string | null;
+      updated_at: Date;
+      parent_id: string | null;
+      folder_name: string | null;
+    }>(
+      `${sources}
+      SELECT s.id, COALESCE(p.name, s.name) AS name, s.kind, s.media_type, s.size_bytes,
+        s.version, s.updated_at, p.parent_id, d.name AS folder_name
+      FROM sources s
+      LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
+        AND p.source_kind=s.kind AND p.source_id=s.id
+      LEFT JOIN file_directories d ON d.tenant_id=$1 AND d.owner_user_id=$2 AND d.id=p.parent_id
+      ORDER BY s.updated_at DESC LIMIT $3`,
+      [actor.tenantId, actor.userId, input.limit]
+    );
+    return {
+      data: result.rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        mediaType: row.media_type,
+        sizeBytes: Number(row.size_bytes),
+        version: row.version === null ? null : Number(row.version),
+        updatedAt: row.updated_at.toISOString(),
+        parentId: row.parent_id,
+        folderName: row.folder_name
       }))
     };
   }
@@ -257,6 +313,10 @@ export function registerFileRoutes(
     resolveActor: (request: FastifyRequest) => Actor | Promise<Actor>;
   }
 ) {
+  const importer = options.catalog
+    ? new FileDocumentImporter(options.catalog.databasePool())
+    : null;
+  app.addHook('onClose', async () => importer?.dispose());
   const execute = async (
     request: FastifyRequest,
     action: (catalog: PgFileCatalog, actor: Actor) => Promise<unknown>
@@ -291,10 +351,20 @@ export function registerFileRoutes(
       if (status === 500) request.log.error({ err: error }, 'file operation failed');
       return reply
         .code(status)
-        .send({ error: { code: 'file_operation_failed', message, requestId: request.id } });
+        .send({
+          error: {
+            code: 'file_operation_failed',
+            message,
+            requestId: request.id,
+            ...(error instanceof FileError && error.details ? { details: error.details } : {})
+          }
+        });
     });
     routes.get('/api/v1/files', (request) =>
       execute(request, (catalog, actor) => catalog.list(actor, browse.parse(request.query)))
+    );
+    routes.get('/api/v1/files/recent', (request) =>
+      execute(request, (catalog, actor) => catalog.recent(actor, recentBrowse.parse(request.query)))
     );
     routes.get('/api/v1/files/entry', (request) =>
       execute(request, (catalog, actor) => catalog.get(actor, entry.parse(request.query)))
@@ -310,5 +380,45 @@ export function registerFileRoutes(
         catalog.operate(actor, fileOperation.parse(request.body))
       )
     );
+    routes.post('/api/v1/files/import', async (request, reply) => {
+      const actor = await options.resolveActor(request);
+      if (!importer) throw new FileError(503, '文件存储尚未配置');
+      const controller = new AbortController();
+      const cancel = () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      };
+      reply.raw.on('close', cancel);
+      try {
+        if (!Buffer.isBuffer(request.body)) throw new FileError(400, '请选择本地文件');
+        let form: FormData;
+        try {
+          form = await new Response(new Uint8Array(request.body), {
+            headers: { 'content-type': String(request.headers['content-type'] ?? '') }
+          }).formData();
+        } catch {
+          throw new FileError(400, '文件上传内容无效');
+        }
+        const file = form.get('file');
+        if (!(file instanceof File)) throw new FileError(400, '请选择本地文件');
+        if (!file.size || file.size > MAX_DOCUMENT_BYTES)
+          throw new FileError(400, '文件为空或超过 20 MiB 导入上限');
+        return await importer.importDocument(
+          actor,
+          {
+            name: file.name,
+            content: Buffer.from(await file.arrayBuffer()),
+            parentId: form.get('parentId') || null,
+            mode: form.get('mode') || 'check',
+            targetId: form.get('targetId') || undefined,
+            baseVersion: form.get('baseVersion') || undefined,
+            baseDigest: form.get('baseDigest') || undefined,
+            requestKey: request.headers['idempotency-key']
+          },
+          controller.signal
+        );
+      } finally {
+        reply.raw.off('close', cancel);
+      }
+    });
   });
 }

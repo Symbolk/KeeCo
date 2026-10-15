@@ -1,0 +1,27 @@
+{
+  "page": {
+    "status": 200,
+    "vite": true,
+    "workspaceEntry": true
+  },
+  "health": {
+    "status": 200,
+    "ready": true
+  },
+  "composer": {
+    "status": 200,
+    "referenceReader": true
+  },
+  "source": {
+    "status": 200,
+    "trustedRead": true
+  },
+  "process4310": {
+    "pid": 70764,
+    "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo"
+  },
+  "process5173": {
+    "pid": 65480,
+    "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client"
+  }
+}

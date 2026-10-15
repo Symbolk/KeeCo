@@ -53,6 +53,92 @@ export function wordSelectionFormat(
   return format;
 }
 
+const MIXABLE_FIELDS = [
+  'fontLatin',
+  'fontEa',
+  'fontSizePt',
+  'bold',
+  'italic',
+  'underline',
+  'textColor'
+] as const;
+
+/** Character-level formats inside a selection. A field is `true` in `mixed`
+ * when the selected characters do not agree on its value, so the toolbar can
+ * show an explicit mixed state instead of the first character's format. */
+export function wordSelectionMixed(
+  block: DocxBlock,
+  selection: WordTextRange,
+  changes: Array<TextFormat & Partial<WordTextRange>>
+): Record<string, boolean> {
+  const length = [...(block.text ?? '')].length;
+  const from = Math.min(selection.start, Math.max(0, length - 1));
+  const to = Math.min(selection.start + selection.count, length);
+  const mixed: Record<string, boolean> = {};
+  if (to - from < 2) return mixed;
+  const resolve = (position: number): TextFormat => {
+    const format: TextFormat = { ...block.format };
+    let offset = 0;
+    for (const run of block.runs ?? []) {
+      const end = offset + [...run.text].length;
+      if (position >= offset && position < end) Object.assign(format, run.format);
+      offset = end;
+    }
+    for (const change of changes) {
+      if (
+        change.start === undefined ||
+        change.count === undefined ||
+        (position >= change.start && position < change.start + change.count)
+      )
+        Object.assign(format, change);
+    }
+    return format;
+  };
+  const first = resolve(from);
+  for (let position = from + 1; position < to; position += 1) {
+    const format = resolve(position);
+    for (const field of MIXABLE_FIELDS) {
+      if (format[field] !== first[field]) mixed[field] = true;
+    }
+  }
+  return mixed;
+}
+
+/** How a staged run range survives a text edit between `previous` and `next`.
+ * Ranges entirely before or after the edited characters keep their meaning
+ * (shifted by the length change); a range touching the replaced characters
+ * would format the wrong text and is invalidated (`undefined`). */
+export function wordRunRangeAfterEdit(
+  previous: string,
+  next: string,
+  range: WordTextRange
+): WordTextRange | undefined {
+  if (previous === next) return range;
+  const previousScalars = [...previous];
+  const nextScalars = [...next];
+  const cap = Math.min(previousScalars.length, nextScalars.length);
+  let prefix = 0;
+  while (prefix < cap && previousScalars[prefix] === nextScalars[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < cap - prefix &&
+    previousScalars[previousScalars.length - 1 - suffix] ===
+      nextScalars[nextScalars.length - 1 - suffix]
+  )
+    suffix += 1;
+  const replacedEnd = previousScalars.length - suffix;
+  const end = range.start + range.count;
+  // Edit strictly after the range: the selected characters did not move.
+  if (end <= prefix) return range;
+  // Edit strictly before the range: shift with the surrounding text.
+  if (range.start >= replacedEnd)
+    return {
+      start: range.start + (nextScalars.length - previousScalars.length),
+      count: range.count
+    };
+  return undefined;
+}
+
 export function wordTextStyle(format: TextFormat): CSSProperties {
   return {
     fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
@@ -76,7 +162,8 @@ function textRange(element: HTMLElement): WordTextRange | undefined {
   return { start: [...prefix.toString()].length, count: [...range.toString()].length };
 }
 
-function restoreRange(element: HTMLElement, selected: WordTextRange) {
+/** Place the caret at a character offset inside the paragraph's text nodes. */
+export function restoreWordTextRange(element: HTMLElement, selected: WordTextRange) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
@@ -119,6 +206,7 @@ export function OfficeWordText({
   onRange,
   onNavigate,
   onSplit,
+  onMergeStart,
   runChanges = []
 }: {
   block: DocxBlock;
@@ -132,6 +220,9 @@ export function OfficeWordText({
   onRange: (range: WordTextRange) => void;
   onNavigate?: (direction: 'previous' | 'next') => boolean;
   onSplit?: (range: WordTextRange, text: string) => boolean;
+  /** Backspace at the paragraph start: merge into the previous paragraph or
+   * delete this one. Return true when the gesture is handled. */
+  onMergeStart?: () => boolean;
   runChanges?: Array<TextFormat & Partial<WordTextRange>>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -190,7 +281,7 @@ export function OfficeWordText({
       offset += characters.length;
     }
     element.replaceChildren(fragment);
-    if (selected) restoreRange(element, selected);
+    if (selected) restoreWordTextRange(element, selected);
   }, [signature, block.text]);
   const insertText = (text: string) => {
     const element = ref.current;
@@ -243,6 +334,13 @@ export function OfficeWordText({
               event.preventDefault();
               return;
             }
+          }
+        }
+        if (event.key === 'Backspace' && !event.nativeEvent.isComposing) {
+          const selected = ref.current && textRange(ref.current);
+          if (selected?.count === 0 && selected.start === 0 && onMergeStart?.()) {
+            event.preventDefault();
+            return;
           }
         }
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

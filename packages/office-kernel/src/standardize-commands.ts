@@ -18,13 +18,16 @@ const BATCH_LIMIT = 100;
  * replacement field becomes replaceText.text. A payload that is not one of
  * these aliases is left unchanged so validation still rejects it.
  */
-export function standardizeCommands(commands: readonly DocumentCommand[]): DocumentCommand[] {
+export function standardizeCommands(
+  commands: readonly DocumentCommand[],
+  canFillEmptyPlaceholder: (elementId: string) => boolean = () => false
+): DocumentCommand[] {
   const used = new Set<string>();
   const tails = new Map<string, string>();
   const next: DocumentCommand[] = [];
   for (const command of commands) {
     const retargeted = retargetAfter(command, tails);
-    const expanded = expand(retargeted, used);
+    const expanded = expand(retargeted, used, canFillEmptyPlaceholder);
     const origin = clientRefOf(retargeted);
     const tail = clientRefOf(expanded[expanded.length - 1]);
     if (origin && tail && origin !== tail) tails.set(origin, tail);
@@ -43,10 +46,15 @@ export function standardizeCommands(commands: readonly DocumentCommand[]): Docum
   return next;
 }
 
-function expand(command: DocumentCommand, used: Set<string>): DocumentCommand[] {
+function expand(
+  command: DocumentCommand,
+  used: Set<string>,
+  canFillEmptyPlaceholder: (elementId: string) => boolean
+): DocumentCommand[] {
   if (command.type === 'insertSlide') return splitInsertSlide(command, used);
   if (command.type === 'setTextBody') return [canonicalizeSetTextBody(command)];
-  if (command.type === 'replaceText') return [canonicalizeReplaceText(command)];
+  if (command.type === 'replaceText')
+    return [canonicalizeReplaceText(command, canFillEmptyPlaceholder)];
   return [command];
 }
 
@@ -109,7 +117,10 @@ function canonicalizeSetTextBody(command: SetTextBodyCommand): DocumentCommand {
   return cleaned;
 }
 
-function canonicalizeReplaceText(command: ReplaceTextCommand): DocumentCommand {
+function canonicalizeReplaceText(
+  command: ReplaceTextCommand,
+  canFillEmptyPlaceholder: (elementId: string) => boolean
+): DocumentCommand {
   const record = command as ReplaceTextCommand & { replacement?: unknown };
   if (!canonicalKeys(record, ['elementId', 'paragraphId', 'expectedText', 'text', 'replacement']))
     return command;
@@ -122,7 +133,8 @@ function canonicalizeReplaceText(command: ReplaceTextCommand): DocumentCommand {
     typeof body === 'string' &&
     body !== '' &&
     !record.paragraphId &&
-    record.elementId
+    record.elementId &&
+    canFillEmptyPlaceholder(record.elementId)
   ) {
     return {
       type: 'setTextBody',

@@ -1,0 +1,50 @@
+{
+  "D8": {
+    "before": {
+      "value": "177",
+      "formula": "B8-C8",
+      "text": null
+    },
+    "after": {
+      "value": "187",
+      "formula": "B8-C8",
+      "text": null
+    }
+  },
+  "B8": {
+    "before": {
+      "value": "860",
+      "formula": "SUM(B3:B7)",
+      "text": null
+    },
+    "after": {
+      "value": "870",
+      "formula": "SUM(B3:B7)",
+      "text": null
+    }
+  },
+  "D3": {
+    "before": {
+      "value": "30",
+      "formula": "B3-C3",
+      "text": null
+    },
+    "after": {
+      "value": "40",
+      "formula": "B3-C3",
+      "text": null
+    }
+  },
+  "B3": {
+    "before": {
+      "value": "210",
+      "formula": "",
+      "text": null
+    },
+    "after": {
+      "value": "220",
+      "formula": "",
+      "text": null
+    }
+  }
+}

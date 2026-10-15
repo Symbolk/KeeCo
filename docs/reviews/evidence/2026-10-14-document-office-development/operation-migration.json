@@ -1,0 +1,7 @@
+{
+  "migration": "0259_document_operations.sql",
+  "onlyPendingMigration": true,
+  "applied": true,
+  "initialOperationRows": 0,
+  "sharedTestWrites": false
+}

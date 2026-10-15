@@ -76,6 +76,58 @@ it('does not collide with restored new-tab keys', () => {
   act(() => result.current.newTab());
   expect(result.current.tabs.map((t) => t.key)).toEqual(['start:1', 'start:2']);
 });
+const snapshot: SessionTab = {
+  key: 'snapshot:report:v2',
+  kind: 'snapshot',
+  title: 'report.docx v2',
+  documentId: 'report',
+  version: 2,
+  digest: 'ab'.repeat(32),
+  name: 'report.docx',
+  format: 'docx'
+};
+it('restores read-only snapshot tabs and their compare pane without drafts across remounts', () => {
+  const first = renderHook(() => useWorkspaceTabs('account:office', true));
+  act(() => {
+    first.result.current.open(doc);
+    first.result.current.openBackground(snapshot);
+    first.result.current.openCompare(snapshot.key);
+  });
+  // The snapshot joins in the background: the editable document stays active.
+  expect(first.result.current.active).toBe(doc.key);
+  first.unmount();
+  const second = renderHook(() => useWorkspaceTabs('account:office', true));
+  expect(second.result.current.tabs).toEqual([doc, snapshot]);
+  expect(second.result.current.active).toBe(doc.key);
+  expect(second.result.current.compare).toBe(snapshot.key);
+  expect(localStorage.getItem(workspaceLayoutKey('account:office'))).not.toContain('preview');
+});
+it('drops a compare pane that no longer points at a restored tab and rejects forged snapshots', () => {
+  writeWorkspaceLayout('dangling', {
+    tabs: [doc],
+    active: doc.key,
+    full: false,
+    compare: 'snapshot:ghost:v9'
+  });
+  expect(readWorkspaceLayout('dangling')?.compare).toBeNull();
+  localStorage.setItem(
+    workspaceLayoutKey('forged'),
+    JSON.stringify({
+      version: 1,
+      tabs: [
+        // A snapshot without a verifiable digest is not a real revision pin.
+        { ...snapshot, digest: 'not-hex' },
+        { ...snapshot, key: 'snapshot:report:v3', version: 0 }
+      ],
+      active: null,
+      full: false,
+      compare: snapshot.key
+    })
+  );
+  const restored = readWorkspaceLayout('forged');
+  expect(restored?.tabs).toEqual([]);
+  expect(restored?.compare).toBeNull();
+});
 it('validates corrupt caches, deduplicates keys, and never persists previews or unknown properties', () => {
   localStorage.setItem(workspaceLayoutKey('broken'), '{');
   expect(readWorkspaceLayout('broken')).toBeUndefined();
@@ -92,7 +144,8 @@ it('validates corrupt caches, deduplicates keys, and never persists previews or 
     tabs: [doc],
     active: doc.key,
     full: false,
-    ratio: undefined
+    ratio: undefined,
+    compare: null
   });
   const entry = {
     id: 'a',

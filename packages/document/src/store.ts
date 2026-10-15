@@ -1,5 +1,6 @@
 import type {
   DocumentActor,
+  DocumentDraftSnapshot,
   DocumentCommitRequest,
   DocumentCommitResult,
   DocumentProposal,
@@ -14,17 +15,46 @@ import type {
  * kernel path) is included so the human Invoker endpoint can mount it later;
  * the external Host API uses the explicit read/commit methods.
  */
+import type { DocumentOperation, DocumentOperationDetails } from './operations.js';
 export interface DocumentTransaction {
+  operation?(id: string): Promise<DocumentOperation>;
+  operationByVersion?(version: number): Promise<DocumentOperation | undefined>;
+  revertingOperation?(id: string): Promise<DocumentOperation | undefined>;
+  operations?(beforeVersion?: number): Promise<DocumentOperation[]>;
+  draftSnapshot?(id: string): Promise<DocumentDraftSnapshot>;
+  saveDraftSnapshot?(snapshot: DocumentDraftSnapshot): Promise<void>;
   current(): DocumentRevision;
   revision(version: number): Promise<DocumentRevision>;
-  commit(document: DocumentRevision): Promise<void>;
+  commit(document: DocumentRevision, details?: DocumentOperationDetails): Promise<void>;
   proposal(id: string): Promise<DocumentProposal>;
   saveProposal(proposal: DocumentProposal): Promise<void>;
   proposals(): Promise<DocumentProposal[]>;
 }
 
 export interface DocumentStore {
+  readOperation?(
+    actor: DocumentActor,
+    documentId: string,
+    operationId: string
+  ): Promise<DocumentOperation>;
+  listOperations?(
+    actor: DocumentActor,
+    documentId: string,
+    beforeVersion?: number
+  ): Promise<DocumentOperation[]>;
+  readDraftSnapshot?(
+    actor: DocumentActor,
+    documentId: string,
+    snapshotId: string
+  ): Promise<DocumentDraftSnapshot>;
   checkReady(): Promise<void>;
+  /** Allocate a backend UUIDv7 once per owner-scoped import/request alias.
+   * Existing legacy documents are bound without rewriting any history or reference. */
+  resolveDocumentIdentity?(
+    actor: DocumentActor,
+    alias: string,
+    legacyDocumentId: string
+  ): Promise<string>;
   /**
    * Legacy Transact: key '' = read-only observe (no lock, commit forbidden);
    * otherwise serialized per (tenant, owner, document) with receipt replay —

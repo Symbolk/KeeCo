@@ -1,0 +1,211 @@
+{
+  "batch": 7,
+  "scope": "持久操作记录、操作撤销与只读回执查询",
+  "realModel": false,
+  "domain": {
+    "files": 45,
+    "passed": 450,
+    "failed": 0
+  },
+  "client": {
+    "files": 12,
+    "passed": 255,
+    "failed": 0
+  },
+  "build": {
+    "server": true,
+    "client": true,
+    "clientTypecheck": true
+  },
+  "lint": {
+    "server": true,
+    "client": true,
+    "diff": true
+  },
+  "browser": {
+    "schema": "projects_browser_70c8ce53c65d4a4e",
+    "isolated": true,
+    "realModel": false,
+    "documentId": "01a1378e-dac7-715a-af69-dbee3e0435d3",
+    "browserUndoVersion": 5,
+    "reloadedRedoVersion": 6,
+    "explicitRestoreVersion": 7,
+    "reloadPersistedOperation": true,
+    "revisions": [
+      {
+        "version": "1",
+        "content_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0"
+      },
+      {
+        "version": "2",
+        "content_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1"
+      },
+      {
+        "version": "3",
+        "content_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0"
+      },
+      {
+        "version": "4",
+        "content_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1"
+      },
+      {
+        "version": "5",
+        "content_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0"
+      },
+      {
+        "version": "6",
+        "content_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1"
+      },
+      {
+        "version": "7",
+        "content_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0"
+      }
+    ],
+    "operations": [
+      {
+        "operation_id": "01a1378e-db14-72d9-a39b-7c7e88187bbc",
+        "base_version": "0",
+        "result_version": "1",
+        "result_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0",
+        "details": {
+          "kind": "create",
+          "source": "human"
+        }
+      },
+      {
+        "operation_id": "01a1378e-dbcf-74e3-b4fe-a61343e1b332",
+        "base_version": "1",
+        "result_version": "2",
+        "result_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+        "details": {
+          "kind": "transact",
+          "source": "human"
+        }
+      },
+      {
+        "operation_id": "01a1378e-e011-750a-b4b9-1ae535607ef9",
+        "base_version": "2",
+        "result_version": "3",
+        "result_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0",
+        "details": {
+          "kind": "revert_operation",
+          "source": "human",
+          "revertsOperationId": "01a1378e-dbcf-74e3-b4fe-a61343e1b332",
+          "reversionDepth": 1
+        }
+      },
+      {
+        "operation_id": "01a1378e-e0c9-713d-a6cc-3aaaf19ce9f5",
+        "base_version": "3",
+        "result_version": "4",
+        "result_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+        "details": {
+          "kind": "revert_operation",
+          "source": "human",
+          "revertsOperationId": "01a1378e-e011-750a-b4b9-1ae535607ef9",
+          "reversionDepth": 2
+        }
+      },
+      {
+        "operation_id": "01a13791-7f64-7061-b13d-1ad8b2d3ffa6",
+        "base_version": "4",
+        "result_version": "5",
+        "result_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0",
+        "details": {
+          "kind": "revert_operation",
+          "source": "human",
+          "revertsOperationId": "01a1378e-e0c9-713d-a6cc-3aaaf19ce9f5",
+          "reversionDepth": 3
+        }
+      },
+      {
+        "operation_id": "01a13792-5892-75bb-9144-072f7cfc78e8",
+        "base_version": "5",
+        "result_version": "6",
+        "result_digest": "9df7bda8ea46162179b32ca2ca757db70f2fa7a942a4c7328ab21b4a4734c3e1",
+        "details": {
+          "kind": "revert_operation",
+          "source": "human",
+          "revertsOperationId": "01a13791-7f64-7061-b13d-1ad8b2d3ffa6",
+          "reversionDepth": 4
+        }
+      },
+      {
+        "operation_id": "01a13792-fdd0-77d2-a3da-eb3d8cfe5dc8",
+        "base_version": "6",
+        "result_version": "7",
+        "result_digest": "bf3f96e4b123496b852cb4ead1805fbe122c68d13cfd812ba15a8c081b8ed5c0",
+        "details": {
+          "kind": "restore_revision",
+          "source": "human"
+        }
+      }
+    ]
+  },
+  "runtime": {
+    "page": {
+      "status": 200,
+      "vite": true,
+      "entry": true
+    },
+    "health": {
+      "status": 200,
+      "ready": true
+    },
+    "source": {
+      "status": 200,
+      "readOnlyReceipt": true,
+      "persistentOperations": true
+    },
+    "process4310": {
+      "pid": 82053,
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo"
+    },
+    "process5173": {
+      "pid": 65480,
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client"
+    }
+  },
+  "cleanup": {
+    "schemas": [
+      "projects_browser_70c8ce53c65d4a4e",
+      "projects_browser_d6c5e8daac95b9e7"
+    ],
+    "remaining": [],
+    "attachmentDirectoryExists": false,
+    "listening": false,
+    "browserTabClosed": true,
+    "serverSessionsRemovedWithSchema": true,
+    "cookieName": "keeco_projects_browser_70c8ce53c65d4a4e",
+    "cleaned": true
+  },
+  "migration": {
+    "migration": "0259_document_operations.sql",
+    "onlyPendingMigration": true,
+    "applied": true,
+    "initialOperationRows": 0,
+    "sharedTestWrites": false
+  },
+  "http": {
+    "passed": true,
+    "formats": [
+      "docx",
+      "xlsx",
+      "pptx",
+      "pdf",
+      "html"
+    ],
+    "durableUndoRedo": [
+      "docx",
+      "xlsx",
+      "pptx"
+    ],
+    "readOnlyReceipt": true
+  },
+  "boundaries": [
+    "原生Office后续独立结构修改的局部逆操作待交付",
+    "持久任务/子项/attempt、租约、取消恢复与多文件依赖/补偿待交付",
+    "操作卡、作者accountId解析与完整格式矩阵待交付"
+  ],
+  "verifiedCoreFeatures": 0
+}

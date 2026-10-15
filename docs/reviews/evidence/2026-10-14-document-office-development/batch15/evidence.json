@@ -1,0 +1,56 @@
+{
+  "batch": 15,
+  "date": "2026-10-14",
+  "scope": "W-04 Word 段落列表与左缩进：setParagraphList 命令（none/bullet/decimal）端到端、word/numbering.xml 惰性物化（共享 numId 连续编号、跨非列表段续号、幂等复用）、applyListViews 解析 numFmt→block.list（marker/number/level）、缩进 indentLeftChars 读写、前端项目符号/编号按钮（即时事务、aria-pressed 状态）与列表标记只读渲染、左缩进选择器、标题样式保存后目录联动",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "liveEnv": "隔离验收环境 4331/5179 仍在运行但本轮未做 live 浏览器轮（账号口令处置待用户裁决，见 batch13 incidents）"
+  },
+  "componentTests": {
+    "structuredEditors": {
+      "command": "cd src/client && npx vitest run --environment jsdom shared/agent/OfficeStructuredEditors.test.tsx",
+      "result": "45 passed（既有 41 + 新增 4）",
+      "newCases": [
+        "列表切换即时事务：无列表段落点击项目符号→transact commands 恰为 [{type:setParagraphList, blockId:p1, list:bullet}]；编号按钮同理 decimal（objectContaining 断言，基线 baseVersion/baseDigest 由会话附加）",
+        "提交态标记只读渲染：decimal 列表段显示 aria-hidden 标记 span（data-list-kind=decimal、文本 1.、类 office-word-list-marker），非列表段无标记；进入编辑后正文 contenteditable 内容仍为纯文本（标记不可编辑、不入 setTextBody）",
+        "按钮状态反映提交列表：bullet 段项目符号按钮 aria-pressed=true、编号按钮 false；点击已按下按钮发送 list:none（移除）",
+        "目录联动：默认无标题时目录面板显示空态文案；段落样式改为 Heading1 并保存后，目录面板列出该段落、空态文案消失"
+      ]
+    },
+    "backendTests": {
+      "command": "npx vitest run tests/office/office-docx-format.test.ts",
+      "result": "28 passed（既有 23 + 新增 5，新增独立 describe 'Word paragraph lists (W-04)'）",
+      "newCases": [
+        "decimal 连续编号跨空档：p1/p2/p4 设 decimal 后 marker 1./2./3.（p3 不占号）；numbering.xml 含 numFmt decimal 与 <w:num w:numId=1>；[Content_Types].xml Override 与 document.xml.rels /numbering 关系均写入",
+        "bullet 标记与 none 移除：bullet 段标记 •；改 none 后 block.list 消失、document.xml 不再含 <w:numPr>；共享定义保留（Word 容忍未引用编号，重复保存复用）",
+        "幂等复用：第一次保存创建 1 个 abstractNum + 1 个 num；第二次保存新增段落入列不新增定义，且新段续接同一序列（p1=1.、p3=2.）",
+        "导出保真与校验拒绝：export 原字节返回且 inspect 仍见列表；list=upperRoman 与未知键 level 均在校验层抛出",
+        "左缩进字符单位读写：w:leftChars=150 解析为 indentLeftChars 1.5；setParagraphStyle indentLeftChars:2 写出 w:leftChars=200；越界值 11 拒绝"
+      ]
+    },
+    "regression": "OfficeWpsExperience 8 + App 3 + FilesPage 5 + OfficeDocumentEditor.ppt 1 + OfficeStylePickers + OfficeDocumentHistory + useOfficeSession 46 合计 93 passed",
+    "static": "npx tsc -p src/client/tsconfig.json --noEmit 与 npx tsc -p packages/office/tsconfig.json --noEmit 通过；eslint（4 个变更文件 --max-warnings=0）通过；prettier 已应用并复跑测试确认"
+  },
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（ParagraphListCommand 校验与联合类型；ensureDocxNumbering：解析既有 abstractNum/num，缺哪种补哪种，复用同 kind 既有 numId 保证幂等，Content-Types/rels 随需补写；applyParagraphList：numPr 存在→替换/删除，pPr 存在→按 PARAGRAPH_PROPERTY_ORDER 位序插入 numPr，pPr 缺失→建 pPr（含自闭合段落）；applyListViews：numFmt∈{bullet,decimal} 才标记，计数器按 numId 连续累加、删除原始 numbering 字段；paragraphView 提取 numPr；indentLeftChars 解析/写出/校验）",
+    "src/client/shared/api/office.ts（DocxBlock.list 类型与 format.indentLeftChars）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（项目符号/编号 TextButton：aria-pressed 按选中段 list.kind、即时 transact setParagraphList、locked/dirty 时禁用；toggleList 帮助函数；阅读与编辑两态的标记渲染（.office-word-list-line 包裹 + aria-hidden 标记 span）；更多格式内左缩进选择器；paragraphStyle paddingLeft）",
+    "src/client/shared/agent/OfficeSuite.css（.office-word-list-line 弹性基线布局、.office-word-list-marker 不可选中样式）",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（+4 用例）",
+    "tests/office/office-docx-format.test.ts（+1 describe 5 用例）"
+  ],
+  "designFacts": [
+    "Word 编号真语义：段落共用同一 numId 时连续编号且跨非列表段续号——applyListViews 计数器按 numId 全文档累加，空档不占号（测试 p1=1./p2=2./p4=3.）",
+    "numbering.xml 惰性物化：仅当事务中出现 setParagraphList 才确保部件存在；已存在且定义够用时零重写（exists && !append 直接返回原 content）；重复保存复用同 kind numId，不产生定义堆积",
+    "ListParagraph 样式不含真实编号（此前后端事实）；列表身份的唯一来源是 numPr→numId→abstractNum numFmt 链，客户端按钮与标记都以此解析结果为准",
+    "列表成员是提交态而非草稿覆盖：标记来自 resolved numbering，故按钮走即时 transact（与插入表格同一 API），且 locked/session.dirty 时禁用避免与未保存文本交错",
+    "numPr 插入遵循 PARAGRAPH_PROPERTY_ORDER（numPr 位序 4），排在 pStyle 之后、后续属性之前，符合 OOXML 惯例；未知 numFmt（如 upperLetter/lvlText 图片）不标记、原定义不动"
+  ],
+  "remaining": [
+    "live 浏览器轮（真实点击列表按钮→保存→Word 兼容性核对 numbering.xml）未做——隔离验收账号口令处置待用户裁决（batch13）",
+    "多级列表（ilvl>0 嵌套/升降级 Tab/Shift-Tab）不在本批：命令固定 ilvl=0，多级语义与 UI 留后续批次",
+    "既有文档导入的复杂编号（mixing 重启编号 w:lvlOverride、startOverride、多 abstractNum 同 kind 选择策略）只做保守解析：未知格式不标记，不重写既有定义",
+    "W-04 整项验收：三层证据（组件 45 + 后端 28 + 回归 93）齐，live 轮与真实 Word 打开验证未做，整项未验收"
+  ],
+  "incidents": []
+}

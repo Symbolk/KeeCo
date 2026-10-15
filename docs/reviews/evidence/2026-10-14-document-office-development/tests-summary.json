@@ -1,0 +1,47 @@
+{
+  "date": "2026-10-14",
+  "realModel": false,
+  "domain": {
+    "command": "node node_modules/vitest/vitest.mjs run tests/office tests/document-identity-isolated.test.ts tests/host-token.test.ts tests/api-office-http.test.ts tests/document-transaction-fixes.test.ts",
+    "files": 41,
+    "passed": 442
+  },
+  "client": {
+    "command": "cd src/client && node ../../node_modules/vitest/vitest.mjs run shared/agent/useOfficeSession.test.tsx app/session/SessionComposerAdapter.test.tsx shared/agent/officeAgentContext.test.ts --environment jsdom",
+    "files": 3,
+    "passed": 79
+  },
+  "partialHost": {
+    "command": "node node_modules/vitest/vitest.mjs run tests/document-host.test.ts -t \"partial confirmation binds\"",
+    "passed": 1,
+    "skipped": 15
+  },
+  "toolsTypecheck": {
+    "passed": false,
+    "affectedNewTestsHaveErrors": false,
+    "limitation": "Full tools typecheck retains other domain errors; not claimed passed"
+  },
+  "verifiedTopLevelCoreFeatures": 0,
+  "remainingCoreToFullyVerify": 106,
+  "serverBuild": {
+    "passed": true
+  },
+  "clientTypecheck": {
+    "passed": true
+  },
+  "clientBuild": {
+    "passed": true,
+    "warnings": [
+      "existing dependency eval",
+      "large chunks"
+    ]
+  },
+  "changedSourceLint": {
+    "passed": true
+  },
+  "packageIntegrity": {
+    "docx": true,
+    "xlsx": true,
+    "pptx": true
+  }
+}

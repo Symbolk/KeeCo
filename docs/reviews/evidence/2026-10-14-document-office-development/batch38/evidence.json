@@ -1,0 +1,44 @@
+{
+  "batch": 38,
+  "date": "2026-10-15",
+  "scope": "X-10 第二片（引擎侧）：值筛选 filterRange 挂载。命令 {type:'filterRange', sheetId, range, column?(范围内 1 基), values: string[] | null}——values 列出保留项（隐藏其余）、null 清除筛选恢复全部行；范围首行为表头恒不隐藏（与 autoFilter 语义一致）。核心语义『隐藏行与写入范围分开』：筛选不改写任何单元格字节——判据写入 autoFilter/filterColumn/filters 标记（colId 0 基自范围左列），不匹配行仅在 <row> 壳上增删 hidden=\"1\"（隐式 r 补显式、原属性序保持、自闭合行处理）；清除时剥掉判据保留 autoFilter 下拉并取消范围内全部隐藏。读取侧新增 hiddenRows 与 filter {range,column(绝对列),values} 视图（『筛选后引用显示实际范围』的数据基础——客户端下一片消费）。物化新 autoFilter 时同步写 _FilterDatabase defined name（沿 setAutoFilter 先例）。守卫：既有 autoFilter ref 与命令范围不一致 → operationInvalid；setAutoFilter enabled:false 在判据活跃时 → operationUnsupported（先清除，防隐藏行被遗弃）；sortRange 在筛选活跃或范围内有隐藏行时 → operationUnsupported（隐藏标记按位置而排序搬单元格，先清除）；header-only 范围设筛选 → invalid；values 空数组/重复/非字符串/超长、column 越界、清除携带 column、未知键 → invalid；20 000 格累计上限沿用。工具注记更新（排序+值筛选已挂载、隐藏行不写格、inspect 报 hiddenRows 与活跃筛选）。",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "distNote": "npx tsc -b packages/office 先行刷新 dist（服务测试经 dist 导入）；prettier --write 重排两文件后重建 dist 并复跑 44 绿"
+  },
+  "backendTests": {
+    "command": "npx vitest run tests/office/office-xlsx-format.test.ts tests/office/office-xlsx-service.test.ts；全目录 npx vitest run tests/office/；集成 npx vitest run tests/api-office-http.test.ts tests/collaboration-office-target.test.ts tests/first-party-office-catalog.test.ts tests/office-execution.test.ts",
+    "result": "office-xlsx-format 35（+4 筛选）+ office-xlsx-service 5（+1 transact 端到端）= 44 passed；tests/office/ 全目录 267（262+5）；集成四套 34 passed",
+    "newCases": [
+      "hides non-matching rows without rewriting cells and reports the active filter（隐藏 [2,4] 判据 甲；hiddenRows/filter 视图回读；<row r=\"2\" hidden=\"1\"> 且表头/命中行无 hidden；autoFilter 判据标记逐字断言；_FilterDatabase 物化；隐藏行单元格值仍可读——隐藏≠写入；同参重筛字节幂等）",
+      "re-filters by another key or column and clearing every row（换筛 乙 → [3,4]；数值列 column:2 values ['1'] → [2,4] filter.column=2 绝对列；清除 → hiddenRows [] filter null、autoFilter 保留 ref 空判据、无 hidden=\"1\"、行内容字节不动、_FilterDatabase 保留）",
+      "refuses range mismatches, silent criteria removal and sorting a filtered range（范围不一致 → does not match the existing auto filter；setAutoFilter 关闭于活跃判据 → Clear the active filter；sortRange 于筛选中 → clear the filter first；清除后两者恢复可用且 setAutoFilter 关闭真正移除元素）",
+      "validates filter commands and keeps clears without a filter byte-identical（header-only 设筛选/空 values/重复/混合类型/column 越界/清除带 column/未知键 → filter target is invalid；无 autoFilter 时清除字节幂等）",
+      "filters values through transact, hides rows only, and clears back to all rows（服务端到端：setRangeValues A1:B3 + filterRange column:1 values ['甲'] → 版本 2 hiddenRows [2] filter 回读、隐藏行值仍可读；清除 transact → 版本 3 hiddenRows [] filter null；durable 修订重开一致；onCommit 两次末次版本 3）"
+    ]
+  },
+  "componentTests": {
+    "command": "十一文件回归电池（本批零客户端改动——filterRange 尚无 UI 消费者，值筛选面板/隐藏行渲染/实际可见范围展示为下一片）",
+    "result": "11 文件 190 passed（与批37 持平，确认 capabilities 增项与读取侧新字段对既有链路零牵连）",
+    "newCases": []
+  },
+  "static": "npx tsc -b packages/office 干净；eslint 四文件 --max-warnings=0 通过（首跑 1 处测试侧未用变量已删）；prettier --write 重排 xlsx-format.ts/office-xlsx-format.test.ts 后 --check 四文件干净、重建 dist 复跑 44 绿",
+  "changedFiles": [
+    "packages/office/src/xlsx-format.ts（ParsedSheet +hiddenRows/filter 与 ActiveFilter；sheetData 行隐藏采集+autoFilter 判据解析；CellEdit +filterRange；parseCellEdits 校验分支；patchAutoFilter 关闭守卫活跃判据；filterCriteriaMarkup/patchRowHidden/patchFilterRange——行壳 hidden 属性手术不改任何单元格字节；apply 分发+sortRange 筛选互斥守卫；inspect 视图 hiddenRows/filter；capabilities +filterRange）",
+    "packages/office/src/service.ts（工具注记：值筛选已挂载——column 范围内 1 基、首行为表头、values 列保留项、null 清除恢复全部行；隐藏行不写格；inspect 报 hiddenRows 与活跃筛选）",
+    "tests/office/office-xlsx-format.test.ts（新 describe 'XLSX value filtering' 4 用例；既有 /not implemented/ 占位由 filterRange 改为 setConditionalFormat——filterRange 本批已实现）",
+    "tests/office/office-xlsx-service.test.ts（+1 transact 筛选/清除端到端用例）"
+  ],
+  "defectsFoundAndFixed": [
+    "本批引擎与服务首跑全绿，无真实产品缺陷（对照批37 两项引擎缺陷：本批纯增量标记路径未触碰搬移逻辑）",
+    "过程记录：eslint 捕获测试侧 1 处未用变量（守卫用例中残留的 filtered 赋值）已删；既有 /not implemented/ 占位测试原以 filterRange 为未实现示例，本批实现后改用 setConditionalFormat（X-14 条件格式方向）"
+  ],
+  "acceptance": {
+    "claim": "X-10 第二片（引擎侧）交付：filterRange 值筛选引擎命令（判据标记+行壳 hidden 手术+隐藏行与写入范围彻底分离+清除恢复全部行+与排序/setAutoFilter 互斥守卫+读取侧 hiddenRows/filter 视图）经引擎 4 用例+服务 transact 端到端验证；十一文件回归 190 绿确认零牵连",
+    "notClaimed": [
+      "X-10 客户端片未做：值筛选面板 UI（按选区列值勾选）、网格隐藏行渲染、筛选后实际可见范围展示——读取侧字段已就绪待消费",
+      "X-10 整项仍未验收：AT-05/FLOW-AT-11/12 人工轮、真实 WPS 打开导出再导入筛选状态人工核对未做",
+      "106 项 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

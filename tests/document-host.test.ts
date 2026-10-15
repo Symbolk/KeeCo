@@ -22,6 +22,7 @@ import {
 } from '@keeco/document';
 import { registerDocumentHostRoutes } from '../apps/api/src/document-host.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { newEntityId } from '@keeco/ids';
 
 /**
  * P14 batch 2 contract: the /host/v1 callback surface (legacy
@@ -135,6 +136,70 @@ async function seedDocument(
 }
 
 describe('host authorization envelope', () => {
+  it('partial confirmation binds a backend UUIDv7 continuation to the same receipt', async () => {
+    const { app, store, signer } = await hostApp();
+    const { digest } = await seedDocument(store, 'doc-1', 'v1');
+    const proposalId = newEntityId();
+    const continuationId = newEntityId();
+    const candidate = Buffer.from('v3');
+    const proposal = {
+      id: proposalId,
+      baseVersion: 1,
+      digest: documentDigest(candidate),
+      content: candidate,
+      metadata: {},
+      status: 'pending' as const
+    };
+    await store.transact(actor, 'doc-1', 'propose-seed', digest, async (tx) => {
+      await tx.saveProposal(proposal);
+      return {};
+    });
+    const token = claimsFor(
+      signer,
+      scope({
+        operation: 'confirm',
+        effect: 'write',
+        documentId: 'doc-1',
+        baseVersion: 1,
+        baseDigest: digest,
+        proposalId
+      })
+    );
+    const payload = {
+      expectedVersion: 1,
+      revision: {
+        version: 2,
+        content: b64('v2'),
+        digest: documentDigest(Buffer.from('v2')),
+        format: 'markdown',
+        sourceName: ''
+      },
+      proposals: [
+        { ...proposal, content: candidate.toString('base64'), status: 'partially_committed' },
+        { ...proposal, id: continuationId, baseVersion: 2, content: candidate.toString('base64') }
+      ],
+      receipt: { key: 'idem-1', digest, response: { continuationProposalId: continuationId } }
+    };
+    const mismatch = await app.inject({
+      method: 'POST',
+      url: '/host/v1/documents/doc-1/commit',
+      headers: { ...bearer(token), 'idempotency-key': 'idem-1' },
+      payload: {
+        ...payload,
+        receipt: { ...payload.receipt, response: { continuationProposalId: newEntityId() } }
+      }
+    });
+    expect(mismatch.statusCode).toBe(404);
+    expect((await store.readDocument(actor, 'doc-1', 0)).version).toBe(1);
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/host/v1/documents/doc-1/commit',
+      headers: { ...bearer(token), 'idempotency-key': 'idem-1' },
+      payload
+    });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect((await store.readProposal(actor, 'doc-1', continuationId)).status).toBe('pending');
+  });
   it.each(['revoked', 'unavailable'] as const)(
     'rechecks live authority before every Host operation when %s',
     async (state) => {

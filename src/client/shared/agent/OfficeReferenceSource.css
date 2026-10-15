@@ -1,0 +1,31 @@
+.office-reference-source {
+  display: grid;
+  gap: 12px;
+}
+.office-reference-source p,
+.office-reference-source pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.office-reference-source article {
+  padding-block: 8px;
+}
+.office-reference-source h3,
+.office-reference-source h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.office-reference-source table {
+  border-collapse: collapse;
+}
+.office-reference-source th,
+.office-reference-source td {
+  text-align: start;
+  vertical-align: top;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--tlaic-color-border, #ddd);
+}
+.office-reference-source nav {
+  display: flex;
+  gap: 12px;
+}

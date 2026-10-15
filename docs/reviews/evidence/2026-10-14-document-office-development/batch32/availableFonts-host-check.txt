@@ -1,0 +1,20 @@
+# Batch 32 host spot-check (dist, this Mac)
+# fixture: compose 字体核对 -> setRunStyle fontEa 'KeeCo缺字替代体' -> renderPdf
+substituted: [ 'KeeCo缺字替代体', '宋体' ]
+available: [
+  'Hiragino Sans GB',
+  'Songti SC',
+  'Arial',
+  'Helvetica',
+  'Times New Roman',
+  'Georgia',
+  'Verdana',
+  'Courier New',
+  'Tahoma'
+]
+# Notes:
+# - 宋体 (template default) is itself missing under that family name on this
+#   host, so it lands in substitutedFonts and is correctly EXCLUDED from the
+#   candidates — the list only names families the renderer verified.
+# - The list is exactly what GlobalFonts.has passed; picking any entry
+#   guarantees the re-export loads that family for real.

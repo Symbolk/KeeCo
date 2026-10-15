@@ -1,0 +1,39 @@
+{
+  "batch": 49,
+  "date": "2026-10-15",
+  "scope": "OFFICE-FIX-01（P0）封闭缺失版本基线的写入口——transact/compose 强制完整 baseVersion/baseDigest（与 undo/restoreversion 同一锁内契约）；陈旧提案的 confirm 采纳须显式当前基线（显式重定基同意），消除命令重放静默最后写入者获胜；验收负例矩阵（省略两字段/单字段/错摘要/旧版本）与并发采纳双提案用例",
+  "environment": "worktree .worktree/doc-office-dev @ doc-office-dev；Node 24.18.0；packages/office dist 已随源码编辑重建",
+  "changes": {
+    "server": [
+      "packages/office/src/service.ts：①基线强制从 undo/restoreversion 扩到 transact/compose——四操作缺任一字段即 invalid_request『office: content writes require the exact current baseVersion/baseDigest』，在 Document 锁内与既有 mismatch 检查（version_conflict）衔接；注释明确不读取最新版本自动补齐（自动补齐=把过期编辑者变成静默覆盖者）；create/open/export/snapshot/propose 按真实语义单列（不机械视所有 isMutation 为原文修改）。②runConfirmReject 陈旧提案门——proposal.baseVersion !== document.version 时 confirm 必须携带当前 baseVersion/baseDigest（重检视后的显式重定基同意），否则 version_conflict『office: proposal base moved; confirm requires the current baseVersion/baseDigest after re-inspecting』；新鲜提案免额外证明（提案自身钉基线）、snapshot/部分采纳路径既有精确基线检查保持；消除 mergeProposalCandidate 三向分叉时命令重放静默覆盖中间修改的路径",
+      "tests/office/office-commit-admission.test.ts：+2 验收用例——(a) OFFICE-FIX-01 负例矩阵：合法 v2 后省略两字段/仅 baseVersion/仅 baseDigest → invalid_request 且头版本/摘要/回执全不变（每拒绝键 readReceipt document_not_found）、compose 省略 → invalid_request、model 来源调用同样拒绝、错摘要（合法 64-hex 异值）→ version_conflict、正确基线恰好提交一次 v+1；(b) 并发采纳：同基两提案 P1(A1=111)/P2(A1=222)，confirm P1（新鲜）提交 v3；confirm P2 无当前基线 → version_conflict 且 P2 保持 pending（草稿保留）、头不动；P2 携带 v3 基线显式重定基 → v4 提交、状态 committed",
+      "tests/office/office-service.test.ts（14 处）/office-text-service.test.ts（3 处）/office-xlsx-service.test.ts（2 处）：调用点补真实当前基线（前一写返回的 version/digest），仅字段+最小类型接线，断言语义零改动；permission_denied 负例保持无基线（授权拒绝先于基线检查，仍命中既定错误）",
+      "tests/api-office-http.test.ts：2 处 HTTP transact 调用补 create 回执基线（source/markdown 与 word/docx 两用例）",
+      "tests/integration/office.test.ts：1 处 source transact 补基线，使该套件回到其记录在案的 10/12 既有红基线（本批零新增失败）"
+    ],
+    "client": [
+      "无客户端改动：useOfficeSession 既有代码已在 transact/compose/undo/restoreversion/confirm/reject 全部携带当前基线（:1037-1041），新契约与真实客户端零冲突"
+    ]
+  },
+  "verification": {
+    "newSuite": "office-commit-admission 10/10（原 8 + 新 2 验收用例）",
+    "relatedSuites": "tests/office/ 全量 24 文件 313/313（office-service 63/63 含基线化后全部用例）；api-office-http 19/19；document-host+host-token+run-evidence+working-context(pg) 32/32；combined/current-run/history-context/history-facts/working-context/collaboration-office-target/first-party-office-catalog/office-execution 139/139；draft-snapshot/operation-ledger/native-inverse/reference-read/worker/pdf-format/export-batch/export-failure/cordis-plugin 64/64（confirm 门加入后复跑）；session-document-collaboration 16/16；session-resources(pg) 7/7；document-host-membership(pg)+session-approval-policy(pg) 随批通过",
+    "preExistingRed": "①tests/integration/office.test.ts 10/12（批30 起记录的 legacy office-<hash40> 期望 vs UUID，本批补 1 处基线后零新增）；②skills.test.ts 与 api-plugin-tools.test.ts 各 1 红均失败于 beforeAll 的 migrate()——迁移 0154 要求显式切换被安全门拒绝，与办公室基线无关的共享 WIP 环境红；③session-office-fullflow.pg（陌生者 403 vs 404 访问面）、person-document-execution.pg（group 路由 404 Route not found）、collaboration-observations.pg（retired collaborations 表缺失）各 1 红，均在本批未触碰的路径，沿分支既有状态记录在案",
+    "static": "eslint 触及 7 文件 0 error；prettier --check 全过；npx tsc -p packages/office/tsconfig.json 0 错（dist 已重建）；验收脚本扫描：office-workbench/document-operations 全部既有调用已带基线，p19 两脚本仅信封/404 负例用 transact URL，均兼容"
+  },
+  "defectsFoundAndFixed": [
+    "P0 缺陷本身（阶段审查复现）：transact/compose 省略基线仍可写入——四操作强制基线封闭",
+    "实现中发现并同批封闭：mergeProposalCandidate 三向分叉回退命令重放会把陈旧提案静默重放到已移动文档上（最后写入者获胜的另一形态）——陈旧 confirm 现须显式当前基线；新鲜提案/snapshot/部分采纳路径不受影响",
+    "测试侧：19 处调用点补真实基线属契约升级适配（真实客户端本就携带），非产品缺陷"
+  ],
+  "acceptance": {
+    "claimed": "OFFICE-FIX-01 服务端封闭代码与隔离测试全部通过并有证据：省略/单字段/错摘要/旧版本全拒绝且文件版本指针回执不变、正确基线只提交一次、人工与 AI（model 来源）同契约、并发双提案采纳一方提交另一方保草稿报冲突、显式重定基后可恢复提交；覆盖领域服务与 HTTP 真实入口",
+    "notClaimed": [
+      "UI 层冲突显示（另一方保留草稿并显示冲突的界面呈现）未新增改动——客户端既有冲突处理路径未逐屏验证",
+      "V-05/V-11/A-05/A-09/C-05 关联项整项验收未做（本批只封闭服务端准入；资源冲突 UI、全链路人工轮、AI 并发矩阵其余面未动）",
+      "生成族 startgeneration/updateoutline/generatepage 仍按状态机并发契约单列（受约束计划、无任意调用方内容、双启动 conflict/顺序页守卫），未加基线门——如审查裁决要求同契约需后续批次扩展",
+      "skills/api-plugin-tools 两处迁移门红与 fullflow/person-document/observations 三处 PG 红为分支既有，未处置",
+      "106 项核心 R0+R1 全部仍未整项验收——核心交付未完成"
+    ]
+  }
+}

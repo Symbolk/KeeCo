@@ -1,0 +1,17 @@
+{
+  "date": "2026-10-14",
+  "entryHttpStatus": 200,
+  "ready": {
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-e494ba650415"
+  },
+  "workspace": "/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "viteSource": true,
+  "explicitReferenceSource": true,
+  "schemaMigration": "0257_document_identity_bindings.sql",
+  "sourceDigest": "b5814b012995e9c098319b687c5478d5cba219d949635c27107d615e1a0d6ae9",
+  "hostCwd": "p52705\nfcwd\nn/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "confirmedDraftSource": true,
+  "confirmedDraftSourceDigest": "9ecc5b148267747e723c6faa20a3b0db2486f6e81cfe1fc79f4e010473607639"
+}

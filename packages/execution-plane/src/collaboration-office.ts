@@ -10,9 +10,12 @@ import {
   OFFICE_REPLY_GUIDANCE,
   PPTX_INSERT_SLIDE_GUIDANCE,
   SOURCE_EDIT_GUIDANCE,
+  XLSX_EDIT_GUIDANCE,
   isMutation,
   parseInvocation,
   reviewScopeValid,
+  scopedOfficeMetadata,
+  reviewScopeIntentsCompatible,
   xlsxCellPosition,
   xlsxRangeBounds,
   xlsxScopeContainsCell,
@@ -186,113 +189,6 @@ function xlsxReadTarget(
   };
 }
 
-function scopedMetadata(
-  metadata: unknown,
-  scopes: readonly ReviewScope[]
-): Record<string, unknown> {
-  if (!isRecord(metadata))
-    throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-  const format = scopes[0]?.format;
-  if (format === 'docx') {
-    const blocks = metadata['blocks'];
-    if (!Array.isArray(blocks))
-      throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-    const ids = new Set(scopes.map((scope) => scope.blockId).filter(Boolean));
-    return {
-      kind: 'docx',
-      partial: true,
-      blocks: blocks.filter((block) => isRecord(block) && ids.has(block['blockId'] as string))
-    };
-  }
-  if (format === 'code' || format === 'markdown' || format === 'text') {
-    if (
-      scopes.length !== 1 ||
-      typeof metadata['text'] !== 'string' ||
-      !Number.isInteger(metadata['startCharacter'])
-    )
-      throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-    const scope = scopes[0]!;
-    const windowStart = metadata['startCharacter'] as number;
-    const start = Math.max(scope.startCharacter ?? 0, windowStart);
-    const end = Math.min(scope.endCharacter ?? 0, windowStart + [...metadata['text']].length);
-    return {
-      kind: format,
-      partial: true,
-      startCharacter: start,
-      endCharacter: Math.max(start, end),
-      text: [...metadata['text']]
-        .slice(start - windowStart, Math.max(start, end) - windowStart)
-        .join('')
-    };
-  }
-  if (format === 'pptx') {
-    const view = isRecord(metadata['inspect']) ? metadata['inspect'] : metadata;
-    if (!Array.isArray(view['slides']))
-      throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-    const slides = view['slides'].flatMap((rawSlide: unknown) => {
-      if (!isRecord(rawSlide) || typeof rawSlide['slideId'] !== 'string') return [];
-      const matching = scopes.filter((scope) => scope.slideId === rawSlide['slideId']);
-      if (!matching.length) return [];
-      if (!Array.isArray(rawSlide['elements']))
-        throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-      const wholeSlide = matching.some((scope) => !scope.elementId);
-      return [
-        {
-          slideId: rawSlide['slideId'],
-          elements: wholeSlide
-            ? rawSlide['elements']
-            : rawSlide['elements'].filter(
-                (element: unknown) =>
-                  isRecord(element) &&
-                  matching.some((scope) => scope.elementId === element['elementId'])
-              )
-        }
-      ];
-    });
-    return { protocolVersion: view['protocolVersion'], partial: true, slides };
-  }
-  if (format === 'xlsx') {
-    if (!Array.isArray(metadata['sheets']))
-      throw new OfficeServiceError('review_scope_denied', 'scoped worksheet view unavailable');
-    const sheets = metadata['sheets'].flatMap((rawSheet: unknown) => {
-      if (!isRecord(rawSheet) || typeof rawSheet['sheetId'] !== 'string') return [];
-      const matching = scopes.filter((scope) => scope.sheetId === rawSheet['sheetId']);
-      if (!matching.length) return [];
-      if (!Array.isArray(rawSheet['cells']))
-        throw new OfficeServiceError('review_scope_denied', 'scoped worksheet cells unavailable');
-      return [
-        {
-          sheetId: rawSheet['sheetId'],
-          name: rawSheet['name'],
-          cells: rawSheet['cells'].filter(
-            (cell: unknown) =>
-              isRecord(cell) &&
-              typeof cell['cell'] === 'string' &&
-              matching.some((scope) =>
-                xlsxScopeContainsCell(scope, rawSheet['sheetId'] as string, cell['cell'] as string)
-              )
-          )
-        }
-      ];
-    });
-    if (sheets.length === 0)
-      throw new OfficeServiceError('review_scope_denied', 'selected worksheet was not returned');
-    return { kind: 'xlsx', partial: true, sheets };
-  }
-  if (format === 'pdf') {
-    if (!Array.isArray(metadata['pages']) || metadata['partial'] !== true)
-      throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-    return {
-      kind: 'pdf',
-      partial: true,
-      pages: metadata['pages'],
-      target: metadata['target'],
-      textExtraction: metadata['textExtraction']
-    };
-  }
-  throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
-}
-
 function scopedResult(
   result: Record<string, unknown>,
   scopes: readonly ReviewScope[]
@@ -306,14 +202,18 @@ function scopedResult(
     'sourceName',
     'proposalId',
     'proposalDigest',
-    'status'
+    'status',
+    'snapshotId',
+    'snapshot',
+    'savedDigest',
+    'draftSequence'
   ]) {
     if (result[field] !== undefined) safe[field] = result[field];
   }
   if (result['metadata'] !== undefined)
-    safe['metadata'] = scopedMetadata(result['metadata'], scopes);
+    safe['metadata'] = scopedOfficeMetadata(result['metadata'], scopes);
   if (result['candidate'] !== undefined)
-    safe['candidate'] = scopedMetadata(result['candidate'], scopes);
+    safe['candidate'] = scopedOfficeMetadata(result['candidate'], scopes);
   return safe;
 }
 
@@ -425,9 +325,19 @@ export async function authorizeSessionOffice(
       throw new Error('office_review_scope_invalid');
     return references.map((reference) => {
       const parsed = sessionDocumentReferenceSchema.safeParse(reference);
-      if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
+      if (
+        !parsed.success ||
+        !reviewScopeValid(
+          documentReviewScope(parsed.data.selection, undefined, parsed.data.intent, parsed.data)
+        )
+      )
         throw new Error('office_review_scope_invalid');
-      return documentReviewScope(parsed.data.selection, parsed.data.annotations);
+      return documentReviewScope(
+        parsed.data.selection,
+        parsed.data.annotations,
+        parsed.data.intent ?? 'preview',
+        parsed.data
+      );
     });
   }
   return null;
@@ -454,10 +364,12 @@ const capability: ToolCapability = {
     ' ' +
     SOURCE_EDIT_GUIDANCE +
     ' ' +
+    XLSX_EDIT_GUIDANCE +
+    ' ' +
     'Call envelope: {"operation":"transact","arguments":{"documentId":"...","baseVersion":1,"baseDigest":"...","commands":[{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]}}. The operation field belongs only at the top level; never put operation inside arguments. ' +
     'For XLSX, inspect sheetStructureEditable before renaming with {"type":"renameSheet","sheetId":"s1","name":"Data"}. Rename a new sheet before adding formulas: existing formula dependencies prevent later renames. Numeric arithmetic and bounded same-sheet SUM ranges can be calculated; inspect calculation to distinguish calculated values from deferred formulas. Never claim a deferred formula has a verified result. ' +
     'For a standalone webpage or HTML Canvas artifact, create format code with an .html filename, then inspect and transact its source text. Keep CSS and JavaScript inline: the saved HTML preview runs in an isolated frame without external resources. A create receipt alone contains only the initial blank source; write the actual page before claiming completion. ' +
-    'Create, inspect, edit and export durable Office documents in this session. Use the documented operations directly; query capabilities only when required operation details are missing. Create with arguments {"title":"Document title","format":"pptx"} or format "docx" or "xlsx"; the title determines the filename. For a TypeScript source file use {"title":"example.ts","format":"code"}: code titles must be portable filenames with a supported source extension. Do not pass filename, name or slides to create. Inspect with {"documentId":"..."} to obtain version, digest, current text for source files and, for PPTX, slideId. XLSX inspect returns worksheet IDs and a bounded cell window; use target {"sheetId":"s1","cell":"A1"} for one cell. XLSX writes use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. XLSX styling and sorting are not available. A selected document reference limits inspect output to the selected content and the exact reviewed revision. A selected-range transact creates a pending proposal and does not save the document. Report it as a suggestion awaiting human review; never call confirm on the human\'s behalf. After human acceptance, a new selection is needed to inspect the new revision. To write, call transact with documentId, baseVersion, baseDigest and commands (a native JSON array of Office commands; avoid double-encoded strings). For code, Markdown and text, replaceSourceText accepts only type, find, replacement, expectedMatches, e.g. [{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]. To edit an exact inspected source range instead, patchSourceRange accepts only type, startCharacter, endCharacter, expectedText and replacement. A selected source range permits only patchSourceRange within that exact range; replaceSourceText is refused even when its text appears in the selection. Do not mix the two source command shapes; character positions are Unicode scalar indexes, not UTF-16 offsets. For a new DOCX with known content, create it in one call with arguments {"title":"Filename","format":"docx","plan":{"kind":"docx","title":"Document heading","blocks":[{"type":"paragraph","text":"Body paragraph"}]}}. The complete body is saved atomically in revision 1; no separate compose or transact is needed. The ordered blocks also support {"type":"table","rows":[["Header","Value"],["Item","Actual value"]]}. For a whole-body rewrite of an existing unscoped DOCX, use compose with documentId, baseVersion, baseDigest and plan {kind:"docx",title,replaceExisting:true,blocks:[...]}. replaceExisting belongs INSIDE plan, never alongside documentId. Compose table blocks accept only type and rows:string[][]; put column headers in the first row, never add headers or columns fields. Before editing an existing unscoped DOCX, inspect its current saved revision; use that returned block order and text rather than reconstructing the document from historical transaction receipts. For an entire paragraph correction, prefer setTextBody with blockId and the complete replacement text instead of repeating the old paragraph in replaceAllText. For targeted DOCX edits, insertParagraph accepts type, text, optional style and optional afterBlockId; do not pass clientRef. DOCX commands execute sequentially. To append a section, omit afterBlockId on every insertParagraph and batch paragraphs in reading order. Repeating the same afterBlockId reverses their order because each insert goes immediately after that anchor. Inspect before using new blockIds. To correct an existing paragraph, use setTextBody with blockId and text; deleteParagraph accepts blockId. DOCX insertTable accepts only type, rows (integer 1-20), columns (integer 1-10) and optional afterBlockId, e.g. [{"type":"insertTable","afterBlockId":"p3","rows":3,"columns":2}]. It creates empty cells; never pass cell data, columnCount or array-valued rows. Inspect the saved table to obtain its cell paragraph blockIds, then fill each cell with DOCX setTextBody commands containing type, blockId and text using a new baseVersion and baseDigest. To replace text in one DOCX paragraph, use replaceAllText with find, replacement, expectedMatches and optional blockIds array, e.g. [{"type":"replaceAllText","find":"old","replacement":"new","expectedMatches":1,"blockIds":["p4"]}]. Do not use expectedText or blockId with DOCX replaceAllText. For PPTX, replaceText accepts elementId, expectedText and text (not replacement); replaceAllText accepts find, replacement and expectedMatches. PPTX setTextBody accepts elementId and paragraphs:[{runs:[{text:"new text"}]}] and optional stylePolicy, not expectedText and not a top-level text field. An empty text box is written with setTextBody. PPTX insertTextBox requires slideId, clientRef, text and xEmu/yEmu/cxEmu/cyEmu; omitting slideId never creates a page. To create another PPTX page use insertSlide with clientRef, optional afterSlideId, title, layout and bullets. Bullets beyond that layout capacity are saved as consecutive slides in order. Inspect unscoped documents again to verify the saved revision. Never report a document as created or edited without succeeded tool calls and a matching saved Document revision.',
+    'Create, inspect, edit and export durable Office documents in this session. Use the documented operations directly; query capabilities only when required operation details are missing. Create with arguments {"title":"Document title","format":"pptx"} or format "docx" or "xlsx"; the title determines the filename. For a TypeScript source file use {"title":"example.ts","format":"code"}: code titles must be portable filenames with a supported source extension. Do not pass filename, name or slides to create. Inspect with {"documentId":"..."} to obtain version, digest, current text for source files and, for PPTX, slideId. XLSX inspect returns worksheet IDs and a bounded cell window; use target {"sheetId":"s1","cell":"A1"} for one cell. XLSX writes use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. A selected document reference limits inspect output to the selected content and the exact reviewed revision. Each selected reference has an independent intent: analysis is read-only, direct permits transact with an explicit saved baseline, and preview (including legacy references without intent) produces a pending proposal. Never widen one reference using another reference’s intent. Report proposals as suggestions awaiting human review; never call confirm on the human\'s behalf. After human acceptance, a new selection is needed to inspect the new revision. To write, call transact with documentId, baseVersion, baseDigest and commands (a native JSON array of Office commands; avoid double-encoded strings). For code, Markdown and text, replaceSourceText accepts only type, find, replacement, expectedMatches, e.g. [{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]. To edit an exact inspected source range instead, patchSourceRange accepts only type, startCharacter, endCharacter, expectedText and replacement. A selected source range permits only patchSourceRange within that exact range; replaceSourceText is refused even when its text appears in the selection. Do not mix the two source command shapes; character positions are Unicode scalar indexes, not UTF-16 offsets. For a new DOCX with known content, create it in one call with arguments {"title":"Filename","format":"docx","plan":{"kind":"docx","title":"Document heading","blocks":[{"type":"paragraph","text":"Body paragraph"}]}}. The complete body is saved atomically in revision 1; no separate compose or transact is needed. The ordered blocks also support {"type":"table","rows":[["Header","Value"],["Item","Actual value"]]}. For a whole-body rewrite of an existing unscoped DOCX, use compose with documentId, baseVersion, baseDigest and plan {kind:"docx",title,replaceExisting:true,blocks:[...]}. replaceExisting belongs INSIDE plan, never alongside documentId. Compose table blocks accept only type and rows:string[][]; put column headers in the first row, never add headers or columns fields. Before editing an existing unscoped DOCX, inspect its current saved revision; use that returned block order and text rather than reconstructing the document from historical transaction receipts. For an entire paragraph correction, prefer setTextBody with blockId and the complete replacement text instead of repeating the old paragraph in replaceAllText. For targeted DOCX edits, insertParagraph accepts type, text, optional style and optional afterBlockId; do not pass clientRef. DOCX commands execute sequentially. To append a section, omit afterBlockId on every insertParagraph and batch paragraphs in reading order. Repeating the same afterBlockId reverses their order because each insert goes immediately after that anchor. Inspect before using new blockIds. To correct an existing paragraph, use setTextBody with blockId and text; deleteParagraph accepts blockId. DOCX insertTable accepts only type, rows (integer 1-20), columns (integer 1-10) and optional afterBlockId, e.g. [{"type":"insertTable","afterBlockId":"p3","rows":3,"columns":2}]. It creates empty cells; never pass cell data, columnCount or array-valued rows. Inspect the saved table to obtain its cell paragraph blockIds, then fill each cell with DOCX setTextBody commands containing type, blockId and text using a new baseVersion and baseDigest. To replace text in one DOCX paragraph, use replaceAllText with find, replacement, expectedMatches and optional blockIds array, e.g. [{"type":"replaceAllText","find":"old","replacement":"new","expectedMatches":1,"blockIds":["p4"]}]. Do not use expectedText or blockId with DOCX replaceAllText. For PPTX, replaceText accepts elementId, expectedText and text (not replacement); replaceAllText accepts find, replacement and expectedMatches. PPTX setTextBody accepts elementId and paragraphs:[{runs:[{text:"new text"}]}] and optional stylePolicy, not expectedText and not a top-level text field. An empty text box is written with setTextBody. PPTX insertTextBox requires slideId, clientRef, text and xEmu/yEmu/cxEmu/cyEmu; omitting slideId never creates a page. To create another PPTX page use insertSlide with clientRef, optional afterSlideId, title, layout and bullets. Bullets beyond that layout capacity are saved as consecutive slides in order. Inspect unscoped documents again to verify the saved revision. Never report a document as created or edited without succeeded tool calls and a matching saved Document revision.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -467,7 +379,7 @@ const capability: ToolCapability = {
         additionalProperties: false,
         description:
           'Do not include operation here; it belongs alongside arguments at the top level. ' +
-          'Operation-specific controls only. create accepts title, format, optional theme and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. Do not pass filename, name or slides. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially, so repeated inserts after the same anchor reverse order. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
+          'Operation-specific controls only. create accepts title, format, optional theme and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. Do not pass filename, name or slides. inspect accepts documentId. export accepts targetFormat "pdf" to lay out a Word, Excel or PowerPoint document as PDF. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially, so repeated inserts after the same anchor reverse order. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
         properties: {
           documentId: { type: 'string' },
           attachmentId: { type: 'string' },
@@ -483,6 +395,7 @@ const capability: ToolCapability = {
           textSearch: { type: 'string' },
           baseVersion: { type: 'integer' },
           targetVersion: { type: 'integer' },
+          targetFormat: { type: 'string', enum: ['pdf'] },
           pageIndex: { type: 'integer' },
           offset: { type: 'integer' },
           contentOffset: { type: 'integer' },
@@ -576,26 +489,56 @@ export function createSessionOfficeTarget(
             !invocation.tool.operations.includes(requestedOperation))
         )
           throw new Error('office_operation_not_selected');
-        const operation =
-          reviews.length && requestedOperation === 'transact' ? 'propose' : requestedOperation;
         const args = command.input['arguments'];
+        if (!isRecord(args)) throw new Error('office_arguments_invalid');
+        const matching = reviews.filter((review) => review.documentId === args['documentId']);
+        // Persisted legacy references retain preview semantics. One direct
+        // scope does not grant writes to analysis/preview scopes: Office
+        // checks coverage for every command inside its document transaction.
+        const operation =
+          matching.length &&
+          requestedOperation === 'transact' &&
+          !matching.some((review) => review.intent === 'direct')
+            ? 'propose'
+            : requestedOperation;
         if (typeof operation !== 'string' || !isOfficeOperation(operation))
           throw new Error('office_operation_invalid');
-        if (!isRecord(args)) throw new Error('office_arguments_invalid');
         // Report malformed controls before checking their review coverage.
         // Missing IDs and oversized batches are argument errors, not denials.
         parseInvocation(operation, JSON.stringify(args));
-        const matching = reviews.filter((review) => review.documentId === args['documentId']);
+        if (['transact', 'propose'].includes(operation) && !reviewScopeIntentsCompatible(matching))
+          throw new OfficeServiceError(
+            'review_scope_denied',
+            'overlapping references have conflicting intents'
+          );
+        if (
+          operation === 'transact' &&
+          matching.length &&
+          (args['baseVersion'] === undefined || args['baseDigest'] === undefined)
+        )
+          throw new OfficeServiceError(
+            'review_scope_denied',
+            'direct edits require an explicit saved baseline'
+          );
         if (reviews.length > 0 && operation !== 'capabilities' && matching.length === 0)
           throw new OfficeServiceError(
             'review_scope_denied',
             'document is outside the selected scope'
           );
-        if (reviews.length && !['capabilities', 'inspect', 'propose'].includes(operation))
+        if (
+          reviews.length &&
+          !['capabilities', 'inspect', 'transact', 'propose'].includes(operation)
+        )
           throw new OfficeServiceError(
             'review_scope_denied',
-            'selected document edits require a human-reviewed proposal'
+            'operation is outside the sealed document intent'
           );
+        if (
+          matching.length &&
+          ['transact', 'propose'].includes(operation) &&
+          matching.every((review) => review.intent === 'analysis')
+        )
+          throw new OfficeServiceError('review_scope_denied', 'analysis references are read-only');
         const selected = matching.length > 0 && matching.every(narrowed);
         const hasScopedRead = selected && operation === 'inspect';
         if (selected && !['capabilities', 'inspect', 'transact', 'propose'].includes(operation))
@@ -619,6 +562,26 @@ export function createSessionOfficeTarget(
         )
           throw new OfficeServiceError('review_scope_denied', 'read is outside the selected scope');
         const invokeArgs = { ...args };
+        const snapshots = new Set(matching.map((scope) => scope.snapshotId ?? ''));
+        if (snapshots.size > 1)
+          throw new OfficeServiceError(
+            'review_scope_denied',
+            'references use different draft snapshots'
+          );
+        const snapshotId = matching[0]?.snapshotId;
+        if (args['snapshotId'] !== undefined && args['snapshotId'] !== snapshotId)
+          throw new OfficeServiceError(
+            'review_scope_denied',
+            'snapshot is outside the sealed reference'
+          );
+        if (snapshotId) {
+          if (!['inspect', 'propose'].includes(operation))
+            throw new OfficeServiceError(
+              'review_scope_denied',
+              'draft snapshots cannot be directly saved'
+            );
+          invokeArgs['snapshotId'] = snapshotId;
+        }
         if (hasScopedRead && ['code', 'markdown', 'text'].includes(matching[0]?.format ?? '')) {
           if (
             matching.length !== 1 ||
@@ -653,7 +616,8 @@ export function createSessionOfficeTarget(
           source: 'model',
           ...(reviews.length &&
           (isMutation(operation) ||
-            (operation === 'inspect' && (!selected || matching[0]?.format === 'pdf')))
+            (operation === 'inspect' &&
+              (!selected || matching[0]?.format === 'pdf' || Boolean(snapshotId))))
             ? { reviews }
             : {}),
           ...(runtime?.signal ? { signal: runtime.signal } : {})

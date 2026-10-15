@@ -388,6 +388,7 @@ export const menuGroups: DesktopMenuGroup[] = [
     name: '工作应用',
     applicationIds: [
       'files',
+      'office',
       'knowledge',
       'memory',
       'agents',

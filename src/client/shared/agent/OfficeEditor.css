@@ -1009,6 +1009,47 @@
   border-bottom: 1px solid var(--app-border-soft, #edf0f4);
   font-size: 12px;
 }
+.office-font-substitution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: color-mix(in srgb, #d97706 8%, var(--app-surface, #fff));
+  border-bottom: 1px solid var(--app-border-soft, #edf0f4);
+  font-size: 12px;
+}
+.office-font-substitution-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.office-font-substitution-head small {
+  color: var(--app-text-secondary, #5b6b7c);
+}
+.office-font-substitution ul {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-font-substitution li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.office-font-substitution-from {
+  font-weight: 600;
+}
+.office-font-substitution-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .office-word-block {
   position: relative;
 }
@@ -1201,6 +1242,36 @@
   border: 1px solid #dbe2ea;
   padding: 4px;
   vertical-align: top;
+}
+.office-word-table-block .office-word-table {
+  margin: 4px 0 12px;
+}
+.office-word-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 12px 0 0;
+}
+.office-word-table-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--app-text-secondary, #6b7789);
+}
+.office-word-table-size {
+  display: inline-flex;
+  align-items: center;
+}
+.office-word-table-size label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--app-text-secondary, #6b7789);
+}
+.office-word-table-size input {
+  width: 56px;
 }
 .office-document-editor .office-preview-stage:has(.office-grid-editor) {
   padding: 0;
@@ -1513,4 +1584,51 @@
   .office-theme-authoring-controls {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.office-sheet-charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 4px 0 8px;
+}
+.office-sheet-chart {
+  margin: 0;
+  border: 1px solid rgba(5, 5, 5, 0.08);
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-width: 280px;
+}
+.office-sheet-chart figcaption {
+  font-size: 12px;
+  color: #677587;
+  margin-bottom: 4px;
+}
+.office-sheet-chart > p {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #677587;
+}
+.office-chart-svg {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  display: block;
+}
+.office-chart-series {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+.office-chart-series span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
 }

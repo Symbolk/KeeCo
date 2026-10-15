@@ -1,0 +1,58 @@
+{
+  "batch": 16,
+  "date": "2026-10-14",
+  "scope": "W-05 前半：Word 表格行列结构编辑端到端——insertTableRow/deleteTableRow/insertTableColumn/deleteTableColumn 四命令（校验+应用）、不规则网格（gridSpan/vMerge 合并）保守拒改、末行/末列保留拒绝；前端表格结构工具栏（选中单元格出现、六操作即时事务、非空行/列两步删除确认、空目标直删）、单元格无障碍命名（表格 tN 第 r 行第 c 列）",
+  "environment": {
+    "worktree": ".worktree/doc-office-dev（分支 doc-office-dev）",
+    "liveEnv": "隔离验收环境 4331/5179 仍在运行但本轮未做 live 浏览器轮（账号口令处置待用户裁决，见 batch13 incidents）"
+  },
+  "componentTests": {
+    "structuredEditors": {
+      "command": "cd src/client && npx vitest run --environment jsdom shared/agent/OfficeStructuredEditors.test.tsx",
+      "result": "48 passed（既有 45 + 新增 3）",
+      "newCases": [
+        "表格工具栏结构命令：选中 t1 单元格出现 role=toolbar（aria-label 表格 t1 结构）；上方插入行→transact commands 恰为 [{insertTableRow, t1, atRow:0}]、右侧插入列→[{insertTableColumn, t1, atColumn:1}]（objectContaining 断言）；无选中或未进编辑不渲染工具栏",
+        "非空行两步删除：删除本行首击仅出现确认提示（role=status『删除本行将丢弃 1 个非空单元格』）且 invokeOffice 调用数不变；取消删除清提示仍零调用；再次首击+确认删除本行才发送 [{deleteTableRow, t1, row:0}]",
+        "空列立即删除：全空列点击删除本列直接发送 [{deleteTableColumn, t1, column:1}]，无确认提示"
+      ],
+      "note": "既有单元格测试的无障碍名从『编辑段落』更新为『编辑表格 t1 第 1 行第 1 列』（wordBlockLabel 生效）"
+    },
+    "backendTests": {
+      "command": "npx vitest run tests/office/office-docx-format.test.ts",
+      "result": "33 passed（既有 28 + 新增 5，新增独立 describe 'Word table structure edits (W-05)'）",
+      "newCases": [
+        "插入行保位保文：insertTable+setTextBody 建的 2×2 表在中位插行后 rows=3、columns=2；既有单元格 blockId 不变且文字（甲/乙）随行下移（乙 row 0→2）；新行两格 text 空、editable=true；缺省 atRow 追加到末尾（rows=4）",
+        "删行保底与寻址：删首行后 1×2、甲消失、乙升到 row 0；再删仅剩行抛 /retain a row/；未知表 t9 抛 targetMissing",
+        "插删列走网格：atColumn=1 插列后 2×3、甲仍在 column 0、新列两格空、document.xml gridCol 计数=3；删列回 2 列、再删至 1 列；删仅剩列抛 /retain a column/",
+        "不规则网格保守拒改：手写 gridSpan=2 行（1 tc 对 2 gridCol）文档，insertTableColumn 与 deleteTableColumn 均抛 /merged or irregular/（unsupportedFeature），原文档不被部分改写",
+        "校验先行：insertTableRow 混入未知键 row、atRow=-1、deleteTableRow 缺 row、deleteTableColumn 传段落 id p1 均 operationInvalid"
+      ]
+    },
+    "regression": "OfficeWpsExperience 8 + App 3 + FilesPage 5 + OfficeDocumentEditor.ppt 1 + OfficeStylePickers + OfficeDocumentHistory + useOfficeSession 46 合计 93 passed",
+    "static": "npx tsc -p src/client/tsconfig.json --noEmit 与 npx tsc -p packages/office/tsconfig.json --noEmit 通过；eslint（4 个 TS 变更文件 --max-warnings=0）通过；prettier 已应用并复跑两套测试确认"
+  },
+  "changedFiles": [
+    "packages/office/src/docx-format.ts（TableStructureCommand 四命令联合类型并入 WordCommand；textCommands 校验：按命令固定位置键白名单 atRow/row/atColumn/column、tableId /^t[1-9]\\d{0,9}$/、行界 1000 列界 100、删除命令必须带 row/column；tableGridOf 按 body 级 w:tbl 体序解析 tN（嵌套表不可寻址），无 tblGrid 抛 unsupportedFeature；applyTableStructure：插行按网格列宽写 tcW+新段落（paragraphIdAllocator 新 id），删行校验 rows>1 后整段删除；列操作前先做规则网格判定（任一行 tc 数≠gridCol 数→unsupportedFeature merged or irregular，宁可拒改不可改坏）；插列 gridCol+每行同位插空格一次 applyBytePatches（原始偏移多点补丁由 office-kernel 排序去重叠单次拼接）；删列校验 gridCols>1 后删 gridCol+各行对应 tc）",
+    "src/client/shared/agent/OfficeStructuredEditors.tsx（wordBlockLabel：cell 类型按 table/row/column 命名『表格 tN 第 r 行第 c 列』，其余沿用段落序号——段落序号不含 cell 块，此前单元格只能显示歧义的『段落』；runTableEdit 即时事务入口（locked/session.dirty 禁用、清 pendingTableDelete）；requestTableDelete 统计目标行/列非空单元格（含未保存草稿 cellDraftText），非空进 pendingTableDelete 两步确认、空目标直删；runTableDelete 发送 deleteTableRow/deleteTableColumn；表格渲染包 .office-word-table-block，选中该表单元格时渲染 role=toolbar『表格 tN 结构』：上方/下方插入行、左侧/右侧插入列、删除本行、删除本列 + pending 时确认 span（role=status 说明将丢弃 N 个非空单元格、确认删除/取消按钮））",
+    "src/client/shared/agent/OfficeStructuredEditors.test.tsx（tableView 夹具：p1 表格前 + 2×2 表（p2 甲/p3 空/p4 乙/p5 空）+ t1；lastTransact 取最后事务入参；新增 3 测试；单元格无障碍名断言更新）",
+    "src/client/shared/agent/OfficeEditor.css（.office-word-table-block 内表格边距；.office-word-table-actions 工具栏换行布局；.office-word-table-confirm 行内确认条）",
+    "tests/office/office-docx-format.test.ts（新增 describe 'Word table structure edits (W-05)' 5 测试；tableFixture 经公共 insertTable+setTextBody 路径建 2×2 带字表，blockId 从 metadata 读取不猜测）"
+  ],
+  "designFacts": [
+    "表格寻址：tableGridOf 只认 body 直接子级 w:tbl（体序 t1..tN）——嵌套表不可寻址是有意边界；缺 tblGrid 视为不支持（unsupportedFeature）而非编造网格",
+    "合并/不规则网格策略：任一行 tc 数≠gridCol 数即整体拒绝（gridSpan/vMerge 均会触发），错误码 unsupportedFeature、消息含 merged or irregular——合并拆分编辑属 W-05 后半（gridSpan/vMerge 语义），本批只保证不改坏",
+    "多点补丁：插列/删列在同一 applyBytePatches 调用里按原始偏移发多个补丁（gridCol+每行 tc），office-kernel xml.ts 排序、拒绝重叠、单次拼接——不存在中间不一致态",
+    "结构编辑是提交态操作：与 insertTable/setParagraphList 同一 transact API，不入草稿覆盖（session.dirty 时禁用），保存回读后 metadata 行列数即时反映",
+    "客户端删除保护：非空行/列两步手势（首击只报影响不发请求，确认才发），统计含未保存草稿文本；空目标跳过确认直接删——『取消合并风险提示不改数据』原则的行列版",
+    "单元格无障碍命名：段落序号标签天然不含 cell 块（wordParagraphLabel 过滤 type==='paragraph'），wordBlockLabel 为 cell 单独按表坐标命名，引用选择与阅读态复用同一标签"
+  ],
+  "remaining": [
+    "W-05 后半未做：单元格合并/拆分（gridSpan 横并、vMerge 纵并的读写与取消合并数据影响说明）、列宽/行高尺寸编辑",
+    "live 浏览器轮未做（账号口令处置待用户裁决，沿 batch13）；真实 Word 打开核对结构未做",
+    "嵌套表不可寻址（有意边界，未在 UI 提示）"
+  ],
+  "incidents": [
+    "组件测试首跑 2 败：screen.getByRole('status') 命中多个（编辑器保存状态 span 同为 role=status）——改为 within(tools) 限定工具栏内查询后全绿；属测试选择器问题，非产品缺陷",
+    "后端列保留测试首跑 1 败：我在 2 列表上直接删列断言拒绝，但 2→1 列是合法操作——先删至 1 列再断言拒绝，全绿；属测试预期错误，产品行为正确"
+  ]
+}

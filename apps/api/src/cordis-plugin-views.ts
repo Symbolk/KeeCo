@@ -62,7 +62,9 @@ export function withSessionExecutions(
                 JSON.stringify({
                   release: document.release?.releaseDigest,
                   // Form help is presentation metadata, not an executable binding.
-                  module: Object.fromEntries(Object.entries(document.sessionModule).filter(([key]) => key !== 'configSchema')),
+                  module: Object.fromEntries(
+                    Object.entries(document.sessionModule).filter(([key]) => key !== 'configSchema')
+                  ),
                   tools: tools.map(({ capability }) => ({
                     id: capability.id,
                     version: capability.version,
@@ -135,20 +137,26 @@ export function cordisSessionItems(
     const required = document.context.configuration === 'required';
     return {
       id: execution?.pluginKey ?? cordisIdentity(document),
+      ...(execution?.pluginKey === OFFICE_PACKAGE_KEY || (ready && document.product.sourceNamespace === 'bundled' && document.product.packageKey === 'office' && document.sessionModule?.capabilities.includes('session.office'))
+        ? { workbench: { kind: 'office' as const, href: '/office' as const } }
+        : {}),
       cordisIdentity: cordisIdentity(document),
       cordisDocument: cordisDisplayDocument(document),
       ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
       selection,
-      composition: document.sessionModule ? {
-        entryId: document.sessionModule.entryId,
-        name: document.sessionModule.name,
-        inject: document.sessionModule.inject,
-        provide: document.sessionModule.provide,
-        configurable: document.sessionModule.configurable,
-        ...(document.sessionModule.configSchema
-          ? { configSchema: document.sessionModule.configSchema } : {}),
-        config: document.sessionModule.config
-      } : undefined,
+      composition: document.sessionModule
+        ? {
+            entryId: document.sessionModule.entryId,
+            name: document.sessionModule.name,
+            inject: document.sessionModule.inject,
+            provide: document.sessionModule.provide,
+            configurable: document.sessionModule.configurable,
+            ...(document.sessionModule.configSchema
+              ? { configSchema: document.sessionModule.configSchema }
+              : {}),
+            config: document.sessionModule.config
+          }
+        : undefined,
       installationHandle: document.native?.installationId ?? execution?.installationHandle,
       ...(document.native
         ? {
@@ -266,7 +274,9 @@ export function cordisSealedItems<
 export function cordisInstalledPackage(document: CordisPluginDocument, tenantId: string) {
   const handle = cordisIdentity(document);
   return {
-    ...(onlinePluginConfigurationKey(document) ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) } : {}),
+    ...(onlinePluginConfigurationKey(document)
+      ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) }
+      : {}),
     installationHandle: document.native?.installationId ?? handle,
     operationHandle: '',
     managedBy: document.native ? 'cordis-native' : 'composition',

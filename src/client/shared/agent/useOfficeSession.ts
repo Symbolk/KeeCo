@@ -797,14 +797,15 @@ export function useOfficeSessionController(
         } catch {
           // The export itself succeeded — the attachment is published; only
           // the browser transfer failed. Offer an honest download retry, not
-          // a re-export (E-05: no temp outcome masquerades as either).
+          // a re-export (E-05: no temp outcome masquerades as either). This
+          // notice is the single failure surface: also setting the generic
+          // error would render a second, non-actionable alert beside it.
           setExportFailure({
             at: Date.now(),
             attachmentId: result.attachmentId,
             name: result.name || source.name,
             view: { message: '导出已生成，但下载未完成，可重试下载。', retryable: true }
           });
-          setError('导出已生成，但下载未完成。');
           return false;
         }
       } else {
@@ -1390,7 +1391,8 @@ export function useOfficeSessionController(
           setExportFailure(null);
           return true;
         } catch {
-          setError('导出已生成，但下载未完成，可重试下载。');
+          // The transfer-retry notice stays visible as the single actionable
+          // failure surface; the user can retry again from it.
           return false;
         }
       }

@@ -522,6 +522,17 @@
 - 实现期自catch：测试首跑 2 红——kernel OfficeError 断言字段应为 code 非 kernelCode；服务端 export 回执 pdf 元数据在顶层非 metadata.pdf——均为测试形状修正，产品无缺陷。
 - 边界：OFFICE-FIX-03 整项仍未验收——隔离浏览器人工轮（AT-06/07、FLOW-AT-13—16 真实放映/外部查看器目验；pdfjs 解析为自动化代理非人工目验）未做；includeHidden 显式选项未提供（默认不含隐藏页、不默认泄露，如需待裁决）；放映（render 单页预览）对隐藏页仍可渲染（编辑视图按设计可见，非放映输出路径）；客户端隐藏页 UI 标识未做。106 核心项继续未整项验收——核心交付未完成。证据见 batch51/evidence.json。
 
+## 第五十二批：OFFICE-FIX-04（P1）修复PDF引用回归并核验相关调用点——恰参数契约恢复、draftSequence 草稿钉、成果卡双告警与导出幂等键
+
+- 定位：阶段整改程序 P1 第一项，OFFICE-FIX-04，关联 D-04/A-02/Q-06。两个旧红例：OfficePdfEditor『cites a read-only PDF page』『frames a PDF source region』——期望恰 1/2 个参数，实际恒 4 位置参数（selection, undefined, undefined, 0）。
+- 根因：73d98a45（wip: sync document+office in-progress work）给 OfficeDocumentEditor 的 requestAgentEdit 包装器引入无条件 4 参展开 `emitAgentRequest(selection, annotations, intent, session.draftSequence)`——即使调用点只传 selection 且无任何草稿。消费方 OfficePreview.requestAgentEdit 全可选参数功能上兼容，但恰参数契约被破坏。
+- 修复（src/client/shared/agent/OfficeDocumentEditor.tsx）：包装器按调用点真实参数个数转发——无 staged 草稿（与 captureRequest 守卫同一条件）且未传 annotations/intent 恰 1 参；只传 annotations 恰 2 参；intent 路径保持 4 参（draftSequence 仅在有草稿时附加）。requestAgentEdits 同规则。注释钉死语义：无本地草稿时引用指向已保存版本；草稿钉只在 staged 命令存在时有意义。消费方核验：OfficePreview 唯一生产消费方签名全可选兼容；useOfficeSession captureRequest 的 reference.draftSequence 守卫只在 commands.length>0 时咨询——行为边界一致（引用后暂存新草稿仍触发重核对守卫，与旧行为相同）。
+- 新增回归用例：『pins an annotation citation to the live draft sequence while a note draft is staged』——staged 页内批注草稿（draftSequence=1）下已保存版本引用入口禁用、批注引用第 4 参恰为 1，同时断言 documentId/version/digest/page 真实值（快照序号维度自此有正向钉住）。
+- 顺带核查（整改要求）：①成果卡下载失败双告警缺陷——E-05 exportFailure 告警（重试/知道了）与遗留 setError 裸告警并存致 AgentMessageContent 成果卡用例『multiple role=alert』红；删除两处冗余 setError（run export 分支与 retryExport 传输重试分支），单一可行动失败面；用例断言更新为净化契约（恰 1 条告警含『导出已生成，但下载未完成』+ getAllByRole 长度 1，比旧断言更强）。②幂等请求标记全调用点核验——唯一缺键调用点 collaborationArtifactWorkspace downloadArtifact export 补 createClientCorrelationToken()；FileDownloadButton 单文件/exportbatch、useOfficeSession、OfficeSessionsProvider 均已带键；服务端 plugin-tools 对缺键 mutation 不 400（key='' 传 service、回执跳过），风险在未知提交恢复收敛而非入口拒绝，已如实记录。
+- 验证：OfficePdfEditor 12/12（2 红转绿+1 新用例，旧 11 条语义零改动）；AgentMessageContent 21/21（成果卡红转绿）；全量 client 519 文件 3964/3964（此前 3963 中 1 红）；client tsc 0 错；eslint 触及 5 文件 0 error；prettier 全过。
+- 实现期自catch：新用例批注夹具 selection 缺 name/label 必填字段（TS2769/2739）——补齐后绿；『交给 AI 修改』按钮名（可编辑页无 region 时不是『引用 PDF 页面』）首跑断言修正。
+- 边界：OFFICE-FIX-04 整项仍未验收——『验证引用进入指定对话』只有组件级 mock 证据，需 FIX-06 隔离浏览器轮补真实端到端；成果卡/文件列表导出真实调用/下载/回读与重复点击不重复发布的服务端级验证未做（本批只补客户端幂等键并核验调用点）。106 核心项继续未整项验收——核心交付未完成。证据见 batch52/evidence.json。
+
 ## 2026-10-15审查后的当前续接入口
 
 第47批已提交；整项核心仍0/106验收通过。下一步不按第48批顺序惯性推进，先执行[总表第11节](../plans/2026-10-13-document-office-delivery-checklist.md#11-worktree审查整改与完整交付门禁2026-10-15)的OFFICE-FIX-01—15：P0三项缺失基线/取消部分成果/隐藏页，P1五项回归/台账/隔离验收/AI持久恢复/撤销，P2七项完整产品补齐。详细复现见[阶段审查](2026-10-15-document-office-worktree-status-review.md)。前面各批内容保留为历史事实；已有通过仅对应其子断言，三处新增反例与两条旧红项必须修复验收。逐次输出实现分类、106项验收、整改包与专项证据，禁止以批次数称完成。
@@ -533,3 +544,5 @@
 批50 更新（2026-10-15）：OFFICE-FIX-02（P0）服务端片已落地并提交——取消文案不再称零发布，逐项状态账（published 携回执/failed/cancelled/unknown）与归档态分离，已完成项回执持久可下载，同键重试经回执重放不重算不重发布，重启恢复有隔离证据（见第五十批节）。该整改包仍为『未验收（整改已落）』——取消逐项状态 UI 呈现、发布竞态直注与 FLOW-AT-06/REL 矩阵真实轮留待整项关账。下一批按入口顺序执行 OFFICE-FIX-03（P0 正确解析与输出 PPT 隐藏页：office-kernel/src/model.ts:355 hidden 硬编码 false + packages/office/src/formats.ts:357 可见页筛选），随后 P1 五项。
 
 批51 更新（2026-10-15）：OFFICE-FIX-03（P0）内核+服务片已落地并提交——hidden 按 p:sld/@show 真值解析、inspect 逐页 hidden、PDF 可见页筛选/可见序号范围/hiddenSlides 回执/全隐藏与越界明确错误全部建立在真实属性上，含 show="0" 真实包全链隔离证据（见第五十一批节）。P0 三项（01/02/03）服务端整改至此全部落地。该整改包仍为『未验收（整改已落）』——隔离浏览器人工轮、includeHidden 显式选项（如需）与客户端隐藏页 UI 标识留待整项关账。下一批进入 P1：OFFICE-FIX-04（P1 修复PDF引用回归：OfficePdfEditor 2 红——onReference 签名漂移，期望单 objectContaining 参数 vs 实际 4 位置参数+completeTarget 补全对象；核验消费方/快照/draftSequence 契约，不得删测试或放宽匹配；顺带核查成果卡导出幂等请求标记），随后 05—08。
+
+批52 更新（2026-10-15）：OFFICE-FIX-04（P1）客户端整改片已落地并提交——两个旧红例转绿（恰参数契约恢复，未删测试未放宽匹配）、draftSequence 草稿钉新增正向回归用例、成果卡下载失败双告警修复、collaborationArtifactWorkspace export 幂等键补齐并全调用点核验；全量 client 3964/3964、静态净（见第五十二批节）。该整改包仍为『未验收（整改已落）』——引用进入指定对话的隔离浏览器端到端与成果卡导出真实下载回读留待与 FIX-06 合并关账。下一批按入口顺序执行 OFFICE-FIX-05（P1 以需求为单位同步台账和交付统计：同步总表/CSV/实施台账 JSON+MD/实施计划，111 项 ID 唯一 R0=52/R1=54/R2=5，106 核心逐项映射实现与未通过用例，清除过期现状、不得把历史批记录改写成新通过证据），随后 06—08。

@@ -1619,12 +1619,14 @@
         "src/client/shared/agent/OfficeSourceEditor.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有区域selection；需源坐标及衍生批注锚点",
+      "gap": "批52（OFFICE-FIX-04）引用回调恰参数契约修复并有快照序号钉回归用例（batch52/evidence.json）；隔离浏览器人工轮与区域缩放真实验证未做；有区域selection；需源坐标及衍生批注锚点",
       "plannedChange": "记录页码、坐标和源版本；阅读批注存KeeCo协作层；不声称已写进PDF",
       "validation": "AT-07；FLOW-AT-15/16；缩放后区域仍准确；版本变化锚点失效可辨认",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-15；全部未验收",
-      "evidence": [],
-      "implementationStatus": "待逐项复核",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-15；全部未验收；2026-10-15 批52：OFFICE-FIX-04 客户端整改片（2 红转绿+双告警修复+幂等键补齐），全量 client 3964/3964；整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch52/evidence.json"
+      ],
+      "implementationStatus": "组件级整改已落",
       "reviewPriority": "P1",
       "reviewFollowups": ["OFFICE-FIX-04", "OFFICE-FIX-10"]
     },
@@ -1785,12 +1787,14 @@
         "src/client/shared/agent/OfficeInlineProposalReview.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "有结构scope；需草稿快照、Unicode/单位与伪造负例",
+      "gap": "批52（OFFICE-FIX-04）OfficePdfEditor 2 红转绿：恰参数契约恢复+草稿钉语义钉住（batch52/evidence.json）；后端重验与伪造/过期负例全矩阵未做；有结构scope；需草稿快照、Unicode/单位与伪造负例",
       "plannedChange": "文档+版本+摘要+段落/格/页/对象定位；多文件逐项列出；后端重验",
       "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；相同文字不同位置不会混淆；伪造/过期范围拒绝",
-      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-19、FLOW-AT-20；全部未验收",
-      "evidence": [],
-      "implementationStatus": "待逐项复核",
+      "notes": "2026-10-14完整流程补充：总表第10节；必验FLOW-AT-19、FLOW-AT-20；全部未验收；2026-10-15 批52：OFFICE-FIX-04 客户端整改片（2 红转绿+双告警修复+幂等键补齐），全量 client 3964/3964；整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch52/evidence.json"
+      ],
+      "implementationStatus": "组件级整改已落",
       "reviewPriority": "P1",
       "reviewFollowups": ["OFFICE-FIX-04", "OFFICE-FIX-11", "OFFICE-FIX-13"]
     },
@@ -2422,17 +2426,18 @@
         "src/client/components/basic/Controls.css"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "隔离HTTP已运行清理；需全部新增故障/浏览器证据关联",
+      "gap": "批52（OFFICE-FIX-04）成果卡导出幂等标记补齐并全调用点核验（batch52/evidence.json，组件级）；隔离验收环境与真实浏览器证据是 FIX-06 范围；隔离HTTP已运行清理；需全部新增故障/浏览器证据关联",
       "plannedChange": "独立测试库临时schema、附件、cookie；每项证据关联需求编号；结束清理",
       "validation": "AT-11/12；S-01—30；查库确认临时schema消失，附件删除，日常共享库无测试实体",
-      "notes": "可靠执行细化 REL-10；AI-AT-31—42；仍未验收",
+      "notes": "可靠执行细化 REL-10；AI-AT-31—42；仍未验收；2026-10-15 批52：OFFICE-FIX-04 客户端整改片（2 红转绿+双告警修复+幂等键补齐），全量 client 3964/3964；整项未验收",
       "evidence": [
         "tests/office/office-commit-admission.test.ts",
         "tests/document-identity-isolated.test.ts",
         "scripts/acceptance/office-workbench.mjs",
-        "docs/reviews/2026-10-14-document-office-development.md"
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch52/evidence.json"
       ],
-      "implementationStatus": "待逐项复核",
+      "implementationStatus": "组件级整改已落",
       "reviewPriority": "P1",
       "reviewFollowups": ["OFFICE-FIX-04", "OFFICE-FIX-05", "OFFICE-FIX-06", "OFFICE-FIX-15"]
     },

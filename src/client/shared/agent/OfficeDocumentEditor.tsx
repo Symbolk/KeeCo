@@ -406,17 +406,41 @@ export function OfficeDocumentEditor({
   const { modal } = App.useApp();
   const confirmingRemoval = useRef(false);
   const session = useOfficeSession(source);
+  // A citation targets the saved version while no local draft exists: the
+  // consumer then receives exactly the arguments its call site provided
+  // (selection, optionally its annotations/intent). The draft pin
+  // (draftSequence) is only meaningful against staged commands — the same
+  // condition captureRequest guards on — so it is appended only then.
+  const hasStagedDraft = Object.values(session.staged).some((commands) => commands.length > 0);
   const requestAgentEdit = useCallback(
     (
       selection: OfficeSelection,
       annotations?: OfficeModificationAnnotation[],
       intent?: SessionDocumentReference['intent']
-    ) => emitAgentRequest?.(selection, annotations, intent, session.draftSequence),
-    [emitAgentRequest, session.draftSequence]
+    ) => {
+      if (intent !== undefined) {
+        emitAgentRequest?.(
+          selection,
+          annotations,
+          intent,
+          hasStagedDraft ? session.draftSequence : undefined
+        );
+      } else if (hasStagedDraft) {
+        emitAgentRequest?.(selection, annotations, undefined, session.draftSequence);
+      } else if (annotations !== undefined) {
+        emitAgentRequest?.(selection, annotations);
+      } else {
+        emitAgentRequest?.(selection);
+      }
+    },
+    [emitAgentRequest, session.draftSequence, hasStagedDraft]
   );
   const requestAgentEdits = useCallback(
-    (selections: OfficeSelection[]) => emitAgentRequests?.(selections, session.draftSequence),
-    [emitAgentRequests, session.draftSequence]
+    (selections: OfficeSelection[]) => {
+      if (hasStagedDraft) emitAgentRequests?.(selections, session.draftSequence);
+      else emitAgentRequests?.(selections);
+    },
+    [emitAgentRequests, session.draftSequence, hasStagedDraft]
   );
   const onRequestAgentEdit = emitAgentRequest ? requestAgentEdit : undefined;
   const onRequestAgentEdits = emitAgentRequests ? requestAgentEdits : undefined;

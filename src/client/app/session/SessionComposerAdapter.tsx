@@ -7,9 +7,6 @@ import type { SessionDocumentReference } from '@keeco/contracts';
 import { sameOfficeSelection } from '../../shared/api/office';
 import { useOfficePreview, OfficeConversationReview } from '../../shared/agent/OfficePreview';
 import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
-import { OfficeRequestPreparationError } from '../../shared/agent/officeRequestPreparation';
-import { OfficeReferenceSource } from '../../shared/agent/OfficeReferenceSource';
-import { useOfficeReferenceSessions } from '../../shared/agent/OfficeSessionsProvider';
 /**
  * 统一 Session — adapter for the existing AgentInputComposer.
  *
@@ -141,7 +138,11 @@ export default function SessionComposerAdapter({
     clearOfficeAgentRequest,
     snapshotOfficeReviewAnnotations,
     rollbackOfficeReviewAnnotations,
-    captureOfficeRequest
+    focusOfficeSelection,
+    officeSelection,
+    officeFile,
+    officePreviewOpen,
+    officeModificationAnnotations
   } = useOfficePreview();
   const documentSync = useDocumentCollaborationSync();
   const { user, status } = useAuth();
@@ -159,12 +160,6 @@ export default function SessionComposerAdapter({
   const valueRef = useRef(value);
   valueRef.current = value;
   const [creatorDeciding, setCreatorDeciding] = useState(false);
-  const [preparingScope, setPreparingScope] = useState<string>();
-  const [referenceSource, setReferenceSource] = useState<{
-    key: string;
-    reference: SessionDocumentReference;
-  }>();
-  const preparationLock = useRef(false);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
   // Capability selections load once per (user, scope) and persist as one
   // draft — refresh recovery for everything admission re-verifies anyway.
@@ -220,49 +215,38 @@ export default function SessionComposerAdapter({
     },
     [operationScope]
   );
-  const [documentReferenceDraft, setDocumentReferenceDraft] = useState(() => ({
-    key: operationScope,
-    values: loadSessionDocumentReferences(userId, scope)
-  }));
-  const explicitDocumentReferences =
-    documentReferenceDraft.key === operationScope ? documentReferenceDraft.values : [];
-  const referenceSources = useMemo(
+  const [explicitDocumentReferences, setDocumentReferences] = useState<SessionDocumentReference[]>(
+    () => loadSessionDocumentReferences(userId, scope)
+  );
+  const documentReferences = useMemo(
     () =>
-      explicitDocumentReferences.map((reference) => ({
-        documentId: reference.selection.documentId,
-        name: reference.selection.name
-      })),
-    [explicitDocumentReferences]
+      explicitDocumentReferences.length
+        ? explicitDocumentReferences
+        : officePreviewOpen && officeSelection
+          ? [
+              {
+                selection: officeSelection,
+                annotations: officeModificationAnnotations.filter(
+                  (annotation) =>
+                    annotation.status === 'open' &&
+                    sameOfficeSelection(annotation.selection, officeSelection)
+                )
+              }
+            ]
+          : [],
+    [explicitDocumentReferences, officePreviewOpen, officeSelection, officeModificationAnnotations]
   );
-  useOfficeReferenceSessions(referenceSources);
-  const setDocumentReferences = useCallback(
-    (
-      update:
-        | SessionDocumentReference[]
-        | ((prior: SessionDocumentReference[]) => SessionDocumentReference[])
-    ) => {
-      setDocumentReferenceDraft((prior) => ({
-        key: operationScope,
-        values:
-          typeof update === 'function'
-            ? update(prior.key === operationScope ? prior.values : [])
-            : update
-      }));
-    },
-    [operationScope]
-  );
-  // Viewing, focusing or editing a file does not authorize its contents as
-  // model input. Only a deliberate reference action joins this conversation.
-  const documentReferences = explicitDocumentReferences;
+  const documentDraftScope = useRef(operationScope);
   useEffect(() => {
-    if (documentReferenceDraft.key !== operationScope) {
+    if (documentDraftScope.current !== operationScope) {
+      documentDraftScope.current = operationScope;
       setDocumentReferences(loadSessionDocumentReferences(userId, scope));
     }
-  }, [operationScope, userId, scope, setDocumentReferences, documentReferenceDraft.key]);
+  }, [operationScope, userId, scope]);
   useEffect(() => {
-    if (documentReferenceDraft.key === operationScope)
+    if (documentDraftScope.current === operationScope)
       saveSessionDocumentReferences(userId, scope, explicitDocumentReferences);
-  }, [explicitDocumentReferences, userId, scope, operationScope, documentReferenceDraft.key]);
+  }, [explicitDocumentReferences, userId, scope, operationScope]);
   const lastOfficeRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!officeAgentRequest || lastOfficeRequest.current === officeAgentRequest.id) return;
@@ -288,7 +272,7 @@ export default function SessionComposerAdapter({
     }
     clearOfficeAgentRequest();
     composerInput.current?.focus();
-  }, [officeAgentRequest, clearOfficeAgentRequest, userId, scope, setDocumentReferences]);
+  }, [officeAgentRequest, clearOfficeAgentRequest, userId, scope]);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   // Skill and tool catalogs load once the user browses `+` or `/`, or a
   // restored selection needs checking — never on every page view.
@@ -446,7 +430,7 @@ export default function SessionComposerAdapter({
   const sessionPlugins = useSessionPlugins(
     selectedPlugins,
     setSelectedPlugins,
-    documentReferences.length ? '按每个文档引用的意图处理，不调用额外插件。' : undefined
+    documentReferences.length ? '文档选区修改只生成修改提案，不调用额外插件。' : undefined
   );
   const { current: currentPlugins, drift: toolDrift } = sessionPlugins;
 
@@ -726,7 +710,7 @@ export default function SessionComposerAdapter({
     const text =
       value.trim() ||
       (selectedSkills.length && submitRefs.length ? '请根据所选技能处理这些材料。' : '');
-    if (!text || session.submitting || creatorDeciding || preparationLock.current) return;
+    if (!text || session.submitting || creatorDeciding) return;
     if (attachments.some((item) => item.state !== 'ready')) {
       setNotice('请先处理未就绪的附件。');
       return;
@@ -736,6 +720,10 @@ export default function SessionComposerAdapter({
       (submitRefs.length || resourceReferences.length || documentReferences.length)
     ) {
       setNotice('带附件或文件引用的内容请排入下一轮。');
+      return;
+    }
+    if (officePreviewOpen && officeFile && !documentReferences.length) {
+      setNotice('请先保存当前修改，再选择文档中需要 AI 修改的内容。');
       return;
     }
     const submittedAgentId = isSessionCommand ? undefined : agentId;
@@ -806,44 +794,14 @@ export default function SessionComposerAdapter({
         Object.entries(executionOptions.modelParameters ?? {}).filter(([id]) => controls.has(id))
       )
     };
-    let submittedDocumentReferences = documentReferences;
     if (documentReferences.length) {
-      preparationLock.current = true;
-      setPreparingScope(operationScope);
+      snapshotOfficeReviewAnnotations(documentReferences);
       try {
-        if (!captureOfficeRequest) throw new Error('文档编辑会话未恢复，引用与要求已保留。');
-        const captured = captureOfficeRequest(documentReferences);
-        submittedDocumentReferences = await captured.prepare();
-        if (activeScope.current !== operationScope) return;
-        // If admission fails, retry against the actual prepared receipts.
-        // New references collected during preparation belong to the next draft.
-        setDocumentReferences((current) =>
-          current.map((entry) => {
-            const index = documentReferences.indexOf(entry);
-            return index < 0 ? entry : submittedDocumentReferences[index]!;
-          })
-        );
-        snapshotOfficeReviewAnnotations(submittedDocumentReferences);
         await documentSync.saveNow();
-        if (activeScope.current !== operationScope) return;
-      } catch (cause) {
-        rollbackOfficeReviewAnnotations(submittedDocumentReferences);
-        if (activeScope.current === operationScope) {
-          if (cause instanceof OfficeRequestPreparationError)
-            setDocumentReferences((current) =>
-              current.map((entry) => {
-                const index = documentReferences.indexOf(entry);
-                return index < 0 ? entry : cause.preparedReferences[index]!;
-              })
-            );
-          setNotice(
-            cause instanceof Error ? cause.message : '文档准备未完成，修改要求仍保留，请重试。'
-          );
-        }
+      } catch {
+        rollbackOfficeReviewAnnotations(documentReferences);
+        setNotice('文档修改记录未保存，修改要求仍保留，请重试。');
         return;
-      } finally {
-        preparationLock.current = false;
-        setPreparingScope(undefined);
       }
     }
     const result = await session.submit({
@@ -861,9 +819,7 @@ export default function SessionComposerAdapter({
       ...(sendMode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
       ...(sendMode === 'advance' && submittedAgentId ? { agentId: submittedAgentId } : {}),
       ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
-      ...(sendMode === 'advance' && submittedDocumentReferences.length
-        ? { documentReferences: submittedDocumentReferences }
-        : {}),
+      ...(sendMode === 'advance' && documentReferences.length ? { documentReferences } : {}),
       ...(sendMode === 'advance' && resourceReferences.length ? { resourceReferences } : {}),
       ...(sendMode === 'advance' && !submittedAgentId && modelId !== 'auto' ? { modelId } : {}),
       ...(sendMode === 'advance' && runtimeModeSelection
@@ -889,11 +845,9 @@ export default function SessionComposerAdapter({
         )
       );
       setDocumentReferences((current) =>
-        current.filter(
-          (entry) =>
-            !documentReferences.includes(entry) && !submittedDocumentReferences.includes(entry)
-        )
+        current.filter((entry) => !documentReferences.includes(entry))
       );
+      saveSessionDocumentReferences(userId, scope, []);
       if (result.disposition === 'queued')
         setNotice(
           session.state.session?.dispatchPaused
@@ -903,7 +857,7 @@ export default function SessionComposerAdapter({
       return;
     }
     if (!result.recoverySessionId && documentReferences.length) {
-      rollbackOfficeReviewAnnotations(submittedDocumentReferences);
+      rollbackOfficeReviewAnnotations(documentReferences);
       void documentSync.saveNow().catch(() => {});
     }
     if (result.error && !result.recoverySessionId) setNotice(result.error);
@@ -929,12 +883,12 @@ export default function SessionComposerAdapter({
     agentId,
     knowledgeBaseIds,
     resourceReferences,
+    officePreviewOpen,
+    officeFile,
     documentReferences,
     documentSync,
     snapshotOfficeReviewAnnotations,
     rollbackOfficeReviewAnnotations,
-    captureOfficeRequest,
-    setDocumentReferences,
     userId,
     scope,
     runtimeModeSelection,
@@ -1006,18 +960,8 @@ export default function SessionComposerAdapter({
 
   return (
     <div className="sess-composer-wrap">
-      {referenceSource?.key === operationScope ? (
-        <OfficeReferenceSource
-          key={JSON.stringify(referenceSource.reference)}
-          reference={referenceSource.reference}
-          onClose={() => setReferenceSource(undefined)}
-        />
-      ) : null}
       <OfficeConversationReview />
       <div className="sess-composer">
-        {preparingScope === operationScope ? (
-          <p role="status">正在固定引用范围和内容，整批请求尚未发送。</p>
-        ) : null}
         {showStart ? (
           <SessionStart
             disabled={!signedIn || Boolean(locked) || session.submitting}
@@ -1032,46 +976,20 @@ export default function SessionComposerAdapter({
         ) : null}
         {documentReferences.length ? (
           <section className="sess-document-references" aria-label="引用的文档范围">
-            <p>分别选择每个范围的处理方式；直接修改会保存，修改建议需采纳。</p>
+            <p>
+              选区修改将生成提案，采纳后才写入文档。
+              {explicitDocumentReferences.length ? '' : ' 当前对话使用所显示的文档范围。'}
+            </p>
             {documentReferences.map((reference, index) => (
               <div key={`${reference.selection.documentId}:${index}`}>
                 <ControlButton
                   htmlType="button"
                   className="sess-chip-button"
-                  onClick={() => setReferenceSource({ key: operationScope, reference })}
+                  onClick={() => focusOfficeSelection(reference.selection)}
                 >
                   {reference.selection.name} · {reference.selection.label}
                 </ControlButton>
-                {reference.snapshotId ? <small>草稿快照 · 尚未保存</small> : null}
-                <span role="group" aria-label={`${reference.selection.label}的处理方式`}>
-                  {(
-                    [
-                      ['analysis', '只分析'],
-                      ['direct', '直接修改'],
-                      ['preview', '修改建议']
-                    ] as const
-                  ).map(([intent, label]) => (
-                    <ControlButton
-                      key={intent}
-                      htmlType="button"
-                      aria-pressed={(reference.intent ?? 'preview') === intent}
-                      disabled={
-                        session.submitting ||
-                        (reference.selection.format === 'pdf' && intent !== 'analysis')
-                      }
-                      onClick={() =>
-                        setDocumentReferences((current) =>
-                          current.map((entry) =>
-                            entry === reference ? { ...entry, intent } : entry
-                          )
-                        )
-                      }
-                    >
-                      {label}
-                    </ControlButton>
-                  ))}
-                </span>
-                {
+                {explicitDocumentReferences.length ? (
                   <ControlButton
                     htmlType="button"
                     aria-label={`移除文档引用 ${reference.selection.label}`}
@@ -1084,7 +1002,7 @@ export default function SessionComposerAdapter({
                   >
                     ×
                   </ControlButton>
-                }
+                ) : null}
                 {reference.annotations.map((annotation) => (
                   <p key={annotation.id}>{annotation.text}</p>
                 ))}
@@ -1300,7 +1218,7 @@ export default function SessionComposerAdapter({
             ...command,
             placement: 'leading' as const
           }))}
-          submitPending={session.submitting || creatorDeciding || preparingScope === operationScope}
+          submitPending={session.submitting || creatorDeciding}
           submitDisabled={Boolean(locked)}
           models={models.data ?? []}
           modelsLoading={models.isLoading}

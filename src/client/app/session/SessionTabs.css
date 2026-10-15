@@ -136,63 +136,6 @@
 }
 
 /* Resizing temporarily suspends editor hit testing. */
-.sess-tabs[data-resizing='true'] :is(iframe, .sess-tab-panel *),
-.sess-tab-compare[data-resizing='true'] :is(iframe, .sess-tab-panel *) {
+.sess-tabs[data-resizing='true'] :is(iframe, .sess-tab-panel *) {
   pointer-events: none !important;
-}
-/* Primary pane plus optional compare column share the area below the strip. */
-.sess-tab-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.sess-tab-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.sess-tab-compare {
-  position: relative; /* anchors the absolutely-positioned split handle */
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--sess-border);
-  background: var(--tlaic-color-bg-container, #fff);
-}
-.sess-tab-compare:focus-visible {
-  outline: 2px solid var(--sess-accent);
-  outline-offset: -2px;
-}
-.sess-tab-compare-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--sess-border);
-  color: var(--sess-muted);
-}
-.sess-tab-compare-head strong {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--sess-text);
-}
-.sess-compare-badge {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 10px;
-  background: var(--sess-subtle);
-  color: var(--sess-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.sess-tab-compare-panel {
-  flex: 1;
 }

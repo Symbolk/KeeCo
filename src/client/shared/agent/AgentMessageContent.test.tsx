@@ -157,13 +157,7 @@ describe('AgentMessageContent', () => {
     const preview = screen.getByRole('region', { name: '文档预览：deck.pptx' });
     const link = within(preview).getByRole('button', { name: '下载 deck.pptx' });
     fireEvent.click(link);
-    // E-05: a failed browser transfer after a successful export surfaces ONE
-    // sanitized, actionable notice (retry the download — the source document
-    // is untouched), never the raw transport error or a second bare alert.
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain('导出已生成，但下载未完成')
-    );
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('文件下载失败'));
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-version', 'deck.pptx');
     vi.mocked(downloadOfficeAttachment).mockResolvedValueOnce(undefined);
     fireEvent.click(link);

@@ -72,13 +72,6 @@ export function officeHttpEnvelope(payload: unknown): Record<string, unknown> {
     ...(typeof version === 'number' ? { version } : {}),
     ...(typeof digest === 'string' ? { digest } : {}),
     ...(typeof format === 'string' ? { format } : {}),
-    ...(typeof rest['snapshotId'] === 'string' ? { snapshotId: rest['snapshotId'] } : {}),
-    ...(typeof rest['operationId'] === 'string' ? { operationId: rest['operationId'] } : {}),
-    ...(isPlainRecord(rest['operation']) ? { operation: rest['operation'] } : {}),
-    ...(rest['snapshot'] === true ? { snapshot: true } : {}),
-    ...(typeof rest['savedDigest'] === 'string' ? { savedDigest: rest['savedDigest'] } : {}),
-    ...(typeof rest['draftSequence'] === 'number' ? { draftSequence: rest['draftSequence'] } : {}),
-    ...(typeof rest['expiresAt'] === 'string' ? { expiresAt: rest['expiresAt'] } : {}),
     ...(typeof rest['attachmentId'] === 'string' ? { attachmentId: rest['attachmentId'] } : {}),
     ...(typeof rest['name'] === 'string'
       ? { name: rest['name'] }
@@ -151,10 +144,8 @@ export function createOfficePluginToolInvoker(
         );
         if (
           mutation &&
-          !['snapshot', 'propose', 'reject', 'export'].includes(invocation.toolName) &&
           onDocumentRevision &&
           isPlainRecord(payload) &&
-          payload['noChange'] !== true &&
           typeof payload['documentId'] === 'string' &&
           typeof payload['version'] === 'number' &&
           Number.isSafeInteger(payload['version']) &&

@@ -44,7 +44,7 @@ export class OoxmlPackage {
   }
 
   replaceParts(replacements: Record<string, Uint8Array>): Uint8Array {
-    const changed: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>;
+    const changed: Record<string, Uint8Array> = {};
     for (const [name, replacement] of Object.entries(replacements)) {
       if (replacement.length > MAX_DOCUMENT_BYTES)
         throw new OfficeError('packageRejected', 'Office part exceeds the document size limit.');

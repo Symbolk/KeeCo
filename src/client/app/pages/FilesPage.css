@@ -461,9 +461,3 @@ html[data-system-style='macos'] .files-detail {
 .files-unsupported {
   padding: 32px;
 }
-
-/* The Office entry hosts the same flex-based conversation/document workspace. */
-.files-page[aria-label='Office 工作台'] {
-  display: flex;
-  flex-direction: column;
-}

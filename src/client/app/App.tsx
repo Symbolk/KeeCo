@@ -1,6 +1,5 @@
 import { enUS, jaJP, koKR, zhCN, zhTW } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
-import { AccountOfficeSessions } from '../shared/agent/OfficeSessionsProvider';
 import { AuthChallengeProvider } from '@keeco/shared/auth/core';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
@@ -280,10 +279,8 @@ export default function AppRoot() {
             <div className={shellClassName} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <Suspense fallback={<BrandLoading />}>
-                  <AccountOfficeSessions>
-                    <Outlet />
-                    <ModelSetupGuide />
-                  </AccountOfficeSessions>
+                  <Outlet />
+                  <ModelSetupGuide />
                 </Suspense>
               </AuthChallengeProvider>
             </div>

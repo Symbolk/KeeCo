@@ -654,6 +654,10 @@ export function useSessionView(
             : {})
         });
         if (!sessionId) {
+          if (embeddedRef.current) {
+            embeddedRef.current.onCreated(result.sessionId);
+            return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
+          }
           seedSessionPreferences(
             userId,
             result.sessionId,
@@ -666,10 +670,6 @@ export function useSessionView(
             },
             input.skills ?? []
           );
-          if (embeddedRef.current) {
-            embeddedRef.current.onCreated(result.sessionId);
-            return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
-          }
           const query = new URLSearchParams(location.search);
           query.delete('project');
           navigate(`/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`, {

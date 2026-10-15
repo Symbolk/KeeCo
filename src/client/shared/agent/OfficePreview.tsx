@@ -1,7 +1,6 @@
 import { FileEditingTab } from './FileEditingState';
-import { OfficeSessionContext } from './officeSessionContext';
 import { SplitHandle } from '@keeco/components/basic';
-import type { DocumentCollaborationState, SessionDocumentReference } from '@keeco/contracts';
+import type { DocumentCollaborationState } from '@keeco/contracts';
 import { Button, Popover } from '@keeco/components/basic';
 import { Check, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
 import {
@@ -24,13 +23,11 @@ import { createClientCorrelationToken } from '../api/idempotency';
 import {
   OfficeDocumentEditor,
   officeProposalSummary,
-  officeProposalDraftCompatible,
   type OfficeProposalReviewActions,
   type OfficeProposalReviewState
 } from './OfficeDocumentEditor';
 import { OfficeProposalChanges, officeProposalChanges } from './OfficeProposalChanges';
 import './OfficePreview.css';
-import { captureOfficeRequest, type OfficeRequestPreparer } from './officeRequestPreparation';
 
 export interface PreviewFile {
   attachmentId?: string;
@@ -41,7 +38,7 @@ export interface OfficeAgentRequest {
   id: string;
   selection: OfficeSelection;
   annotations: OfficeModificationAnnotation[];
-  references: SessionDocumentReference[];
+  references: { selection: OfficeSelection; annotations: OfficeModificationAnnotation[] }[];
 }
 export interface OfficeFocusRequest {
   id: string;
@@ -66,10 +63,6 @@ interface SubmittedAnnotationSnapshot {
   updatedAt: string;
 }
 interface WorkspaceValue {
-  registerRequestPreparer: (documentId: string, preparer: OfficeRequestPreparer) => () => void;
-  captureRequest: (
-    references: readonly SessionDocumentReference[]
-  ) => ReturnType<typeof captureOfficeRequest>;
   openOfficePreview: (file: PreviewFile) => boolean | Promise<boolean>;
   docFile?: PreviewFile;
   resolvedDocumentId?: string;
@@ -86,11 +79,9 @@ interface WorkspaceValue {
   selection?: OfficeSelection;
   requestAgentEdit: (
     selection: OfficeSelection,
-    annotations?: OfficeModificationAnnotation[],
-    intent?: SessionDocumentReference['intent'],
-    draftSequence?: number
+    annotations?: OfficeModificationAnnotation[]
   ) => void;
-  requestAgentEdits: (selections: OfficeSelection[], draftSequence?: number) => void;
+  requestAgentEdits: (selections: OfficeSelection[]) => void;
   focusSelection: (selection: OfficeSelection) => void;
   focusRequest?: OfficeFocusRequest;
   collaborationId?: string;
@@ -305,32 +296,6 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   const closeGuard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
   const retaining = useRef(false);
   const documentGuards = useRef(new Map<string, () => boolean | Promise<boolean>>());
-  const requestPreparers = useRef(new Map<string, Set<OfficeRequestPreparer>>());
-  const sharedSessions = useContext(OfficeSessionContext);
-  const registerRequestPreparer = useCallback(
-    (documentId: string, preparer: OfficeRequestPreparer) => {
-      const entries = requestPreparers.current.get(documentId) ?? new Set<OfficeRequestPreparer>();
-      entries.add(preparer);
-      requestPreparers.current.set(documentId, entries);
-      return () => {
-        entries.delete(preparer);
-        if (!entries.size) requestPreparers.current.delete(documentId);
-      };
-    },
-    []
-  );
-  const captureRequest = useCallback(
-    (references: readonly SessionDocumentReference[]) =>
-      captureOfficeRequest(references, (id) => {
-        const shared = sharedSessions?.preparer(id);
-        if (shared) return shared;
-        const entries = requestPreparers.current.get(id);
-        if (entries && entries.size > 1)
-          throw new Error('同一文档存在多份编辑草稿，请先核对草稿再发送。');
-        return entries?.values().next().value;
-      }),
-    [sharedSessions]
-  );
   const retainDocuments = useCallback((enabled: boolean) => {
     retaining.current = enabled;
   }, []);
@@ -487,12 +452,7 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     [updateAnnotations]
   );
   const requestAgentEdit = useCallback(
-    (
-      target: OfficeSelection,
-      explicitAnnotations?: OfficeModificationAnnotation[],
-      intent?: SessionDocumentReference['intent'],
-      draftSequence?: number
-    ) => {
+    (target: OfficeSelection, explicitAnnotations?: OfficeModificationAnnotation[]) => {
       const matching = (explicitAnnotations ?? annotations).filter(
         (item) => item.status === 'open' && sameOfficeSelection(item.selection, target)
       );
@@ -500,28 +460,19 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
         id: createClientCorrelationToken(),
         selection: target,
         annotations: matching,
-        references: [
-          {
-            selection: target,
-            annotations: matching,
-            intent: intent ?? (matching.length ? 'preview' : 'analysis'),
-            draftSequence
-          }
-        ]
+        references: [{ selection: target, annotations: matching }]
       });
     },
     [annotations]
   );
   const requestAgentEdits = useCallback(
-    (targets: OfficeSelection[], draftSequence?: number) => {
+    (targets: OfficeSelection[]) => {
       if (!targets.length) return;
       const references = targets.map((selection) => ({
         selection,
         annotations: annotations.filter(
           (item) => item.status === 'open' && sameOfficeSelection(item.selection, selection)
-        ),
-        intent: 'analysis' as const,
-        draftSequence
+        )
       }));
       setAgentRequest({
         id: createClientCorrelationToken(),
@@ -714,8 +665,6 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo<WorkspaceValue>(
     () => ({
-      registerRequestPreparer,
-      captureRequest,
       openOfficePreview,
       docFile: file,
       resolvedDocumentId,
@@ -761,8 +710,6 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       focusOfficeProposalChange
     }),
     [
-      registerRequestPreparer,
-      captureRequest,
       openOfficePreview,
       file,
       resolvedDocumentId,
@@ -1045,7 +992,6 @@ export function useOfficePreview() {
     getOfficeCollaborationState: workspace?.getCollaborationState,
     restoreOfficeCollaborationState: workspace?.restoreCollaborationState,
     officeAgentRequest: workspace?.agentRequest,
-    captureOfficeRequest: workspace?.captureRequest,
     clearOfficeAgentRequest: workspace?.clearAgentRequest ?? noopOfficeClearAgentRequest,
     officeModificationAnnotations: workspace?.annotations ?? emptyOfficeAnnotations,
     setOfficeCollaborationId: workspace?.setCollaborationId ?? noopOfficeCollaborationId,
@@ -1126,7 +1072,7 @@ export function OfficeConversationReview() {
     !stale && proposal.candidate
       ? officeProposalChanges(review.before, proposal.candidate).length
       : 0;
-  const disabled = review.locked || !officeProposalDraftCompatible(proposal, review);
+  const disabled = review.dirty || review.locked;
   return (
     <section
       className={`office-conversation-review${stale ? ' is-stale' : ''}`}
@@ -1202,7 +1148,7 @@ export function OfficeConversationReview() {
       <span className="office-conversation-review-actions">
         <Button
           size="small"
-          disabled={review.locked}
+          disabled={disabled}
           loading={review.busy === 'reject'}
           danger={stale}
           onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
@@ -1253,7 +1199,6 @@ export function OfficePreviewSurface({
       {...props}
       hideVersionInfo={Boolean(workspace)}
       onDocumentReady={workspace?.setResolvedDocumentId}
-      registerRequestPreparer={workspace?.registerRequestPreparer}
       onSelection={workspace?.setSelection}
       onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}
       onRequestAgentEdits={agentEditing ? workspace?.requestAgentEdits : undefined}

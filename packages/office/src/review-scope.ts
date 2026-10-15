@@ -7,7 +7,6 @@ import {
   type DocumentRevision,
   type PdfRegion
 } from '@keeco/document';
-import { documentScopeIntentsCompatible } from '@keeco/contracts';
 
 /**
  * Human review scopes (P14-5b), ported from runtime/review_scope.go. A scope
@@ -16,11 +15,6 @@ import { documentScopeIntentsCompatible } from '@keeco/contracts';
  */
 
 export interface ReviewScope {
-  snapshotId?: string;
-  savedDigest?: string;
-  draftSequence?: number;
-  /** Sealed by the host per reference, never accepted from model arguments. */
-  intent?: 'analysis' | 'direct' | 'preview';
   /** Exact human note revisions that produced this proposal. */
   reviewAnnotations?: { id: string; updatedAt: string }[];
   documentId: string;
@@ -67,24 +61,9 @@ export function reviewScopeValid(scope: ReviewScope): boolean {
     annotationId: scope.annotationId ?? ''
   };
   return (
-    (scope.snapshotId === undefined ||
-      (/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
-        scope.snapshotId
-      ) &&
-        /^[a-f0-9]{64}$/.test(scope.savedDigest ?? '') &&
-        Number.isSafeInteger(scope.draftSequence) &&
-        (scope.draftSequence ?? -1) >= 0 &&
-        scope.intent !== 'direct')) &&
-    (scope.intent === undefined || ['analysis', 'direct', 'preview'].includes(scope.intent)) &&
     validGrant(grant) &&
     (scope.format !== 'xlsx' || !scope.cell || xlsxCellPosition(scope.cell) !== null)
   );
-}
-
-/** Ambiguous overlapping intents must be resolved by the human, not by
- * choosing the most permissive grant. Distinct files/ranges remain independent. */
-export function reviewScopeIntentsCompatible(scopes: readonly ReviewScope[]): boolean {
-  return documentScopeIntentsCompatible(scopes);
 }
 
 export function xlsxCellPosition(cell: string): { row: number; column: number } | null {
@@ -264,8 +243,6 @@ export function scopeAuthorizeCommand(
     default:
       return false;
   }
-  if (scope.intent === 'analysis') return false;
-  if (operation === 'transact' && scope.intent === 'preview') return false;
   // Normalize to the legacy Go zero-value ('') semantics: optional scope
   // fields arrive as undefined when unset.
   const scopeSlideId = scope.slideId ?? '';
@@ -347,11 +324,6 @@ export function scopesAuthorize(
 ): boolean {
   const matching = scopes.filter((scope) => scope.documentId === documentId);
   if (matching.length === 0) return false;
-  if (
-    (operation === 'transact' || operation === 'propose') &&
-    !reviewScopeIntentsCompatible(matching)
-  )
-    return false;
   switch (operation) {
     case 'capabilities':
       return true;
@@ -434,13 +406,12 @@ export function scopeCanListProposal(
 export function coveredScopes(
   scopes: readonly ReviewScope[],
   documentId: string,
-  commands: Array<ScopedCommand>,
-  operation = 'transact'
+  commands: Array<ScopedCommand>
 ): ReviewScope[] {
   const covered: ReviewScope[] = [];
   for (const scope of scopes) {
     if (scope.documentId !== documentId) continue;
-    if (commands.some((command) => scopeAuthorizeCommand(scope, operation, command)))
+    if (commands.some((command) => scopeAuthorizeCommand(scope, 'transact', command)))
       covered.push(scope);
   }
   return covered;

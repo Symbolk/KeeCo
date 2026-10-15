@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -178,7 +177,6 @@ export function SessionPluginComposer({
                     <div>
                       <strong>{item.name}</strong>
                       <p>{item.summary}</p>
-                      {item.availability === 'ready' && item.workbench?.kind === 'office' && item.workbench.href === '/office' && <Link to="/office" onClick={onClose}>打开 Office 工作台</Link>}
                       {item.cordisDocument?.product.documentation ? (
                         <details>
                           <summary>插件说明与配置逻辑</summary>

@@ -12,18 +12,12 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
-import { validateImage } from './images.js';
-import { renderDocxPdf } from './docx-pdf.js';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const DRAWING_WORDPROCESSING =
-  'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
-const DRAWING_MAIN = 'http://schemas.openxmlformats.org/drawingml/2006/main';
-const DRAWING_PICTURE = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const STYLES_REL = `${WORD_REL}/styles`;
 
@@ -60,45 +54,17 @@ function wordText(element: XmlElement): string {
   return value;
 }
 
-/** A run whose element children are only simple text containers: safe to
- * rebuild byte-identically when a range edit splits it. */
-function simpleWordRun(run: XmlElement): boolean {
-  for (const part of run.children) {
-    if (part.kind !== 'element') continue;
-    if (part.ns !== WORD || !['rPr', 't', 'tab', 'br'].includes(part.localName)) return false;
-    if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
-      return false;
-  }
-  return true;
-}
-
 function editableParagraph(paragraph: XmlElement): boolean {
   for (const node of paragraph.children) {
     if (node.kind !== 'element') continue;
     if (node.ns !== WORD) return false;
     if (['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) continue;
     if (node.localName !== 'r') return false;
-    if (!simpleWordRun(node)) return false;
-  }
-  return true;
-}
-
-/** Like editableParagraph, but tolerates hyperlink wrappers whose inner runs
- * are themselves simple: inserting and removing links works on paragraphs
- * that plain text editing refuses (a text edit would drop the link). */
-function linkEditableParagraph(paragraph: XmlElement): boolean {
-  for (const node of paragraph.children) {
-    if (node.kind !== 'element') continue;
-    if (node.ns !== WORD) return false;
-    if (['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) continue;
-    if (node.localName === 'r') {
-      if (!simpleWordRun(node)) return false;
-      continue;
-    }
-    if (node.localName !== 'hyperlink') return false;
     for (const part of node.children) {
       if (part.kind !== 'element') continue;
-      if (part.ns !== WORD || part.localName !== 'r' || !simpleWordRun(part)) return false;
+      if (part.ns !== WORD || !['rPr', 't', 'tab', 'br'].includes(part.localName)) return false;
+      if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
+        return false;
     }
   }
   return true;
@@ -200,9 +166,6 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const chars = Number(attribute(indent, 'firstLineChars'));
     if (Number.isFinite(chars) && attribute(indent, 'firstLineChars') !== '')
       format['firstLineChars'] = chars / 100;
-    const left = Number(attribute(indent, 'leftChars'));
-    if (Number.isFinite(left) && attribute(indent, 'leftChars') !== '')
-      format['indentLeftChars'] = left / 100;
   }
   const outline = child(properties, 'outlineLvl');
   if (outline) {
@@ -219,26 +182,6 @@ function stylePart(archive: OoxmlPackage): string | undefined {
     for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
       const type = attr(relation, 'Type') ?? '';
       if (!type.endsWith('/styles') || attr(relation, 'TargetMode') === 'External') continue;
-      const target = attr(relation, 'Target') ?? '';
-      if (target === '' || target.includes('\\')) continue;
-      const resolved = target.startsWith('/')
-        ? posix.normalize(target.slice(1))
-        : posix.normalize(posix.join('word', target));
-      if (resolved === '..' || resolved.startsWith('../')) continue;
-      part = resolved;
-      break;
-    }
-  }
-  return archive.has(part) ? part : undefined;
-}
-
-function numberingPart(archive: OoxmlPackage): string | undefined {
-  let part = 'word/numbering.xml';
-  if (archive.has('word/_rels/document.xml.rels')) {
-    const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
-    for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
-      const type = attr(relation, 'Type') ?? '';
-      if (!type.endsWith('/numbering') || attr(relation, 'TargetMode') === 'External') continue;
       const target = attr(relation, 'Target') ?? '';
       if (target === '' || target.includes('\\')) continue;
       const resolved = target.startsWith('/')
@@ -306,9 +249,7 @@ function styleViews(
 function paragraphView(
   paragraph: XmlElement,
   id: string,
-  type: 'paragraph' | 'cell',
-  linkUrls?: Map<XmlElement, string>,
-  imageMedia?: Map<string, string>
+  type: 'paragraph' | 'cell'
 ): Record<string, unknown> {
   const text = wordText(paragraph);
   const props = child(paragraph, 'pPr');
@@ -320,20 +261,6 @@ function paragraphView(
   const editable = editableParagraph(paragraph);
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
-  const numbering = props ? child(props, 'numPr') : undefined;
-  const numIdRef = numbering ? child(numbering, 'numId') : undefined;
-  const levelRef = numbering ? child(numbering, 'ilvl') : undefined;
-  const numId = numIdRef ? Number(attribute(numIdRef, 'val')) : NaN;
-  const level = levelRef ? Number(attribute(levelRef, 'val')) : 0;
-  // Scalar offsets, same semantics as setRunStyle ranges; a paragraph that
-  // carries links is not plain-text editable, so offsets always address the
-  // committed text.
-  const links = linkedRangesOf(paragraph).map((range) => ({
-    start: range.start,
-    count: range.count,
-    url: linkUrls ? (linkUrls.get(range.hyperlink) ?? '') : ''
-  }));
-  const images = inlineImagesOf(paragraph, imageMedia);
   return {
     blockId: id,
     type,
@@ -346,137 +273,8 @@ function paragraphView(
     ...(pageBreak
       ? { pageBreakBefore: !['0', 'false', 'off'].includes(attribute(pageBreak, 'val')) }
       : {}),
-    ...(Number.isInteger(numId) && numId > 0
-      ? {
-          numbering: {
-            numId,
-            level: Number.isInteger(level) && level >= 0 && level <= 8 ? level : 0
-          }
-        }
-      : {}),
-    ...(links.length > 0 ? { links } : {}),
-    ...(images.length > 0 ? { images } : {}),
     ...(editable ? { runs } : {})
   };
-}
-
-/** Maps relationship ids of Type=image to their media part targets. */
-function imageMediaMap(archive: OoxmlPackage): Map<string, string> {
-  const map = new Map<string, string>();
-  if (!archive.has('word/_rels/document.xml.rels')) return map;
-  const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships') return map;
-  for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
-    const id = attr(relation, 'Id');
-    if (id && attr(relation, 'Type') === IMAGE_REL_TYPE) {
-      const target = attr(relation, 'Target') ?? '';
-      map.set(id, posix.normalize(`word/${target}`));
-    }
-  }
-  return map;
-}
-
-/** Inline pictures carried by a paragraph: extent (EMU), the docPr name and
- * the media part behind r:embed. Such paragraphs are never plain-text
- * editable (the drawing run fails simpleWordRun), so this is reading data. */
-function inlineImagesOf(
-  paragraph: XmlElement,
-  imageMedia?: Map<string, string>
-): Array<{ name: string; widthEmu: number; heightEmu: number; media: string }> {
-  const images: Array<{ name: string; widthEmu: number; heightEmu: number; media: string }> = [];
-  walkElements(paragraph, (node) => {
-    if (node.ns !== DRAWING_WORDPROCESSING || node.localName !== 'inline') return;
-    const extent = directChildren(node, DRAWING_WORDPROCESSING, 'extent')[0];
-    const docPr = directChildren(node, DRAWING_WORDPROCESSING, 'docPr')[0];
-    if (!extent || !docPr) return;
-    const width = Number(attr(extent, 'cx'));
-    const height = Number(attr(extent, 'cy'));
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return;
-    let media = '';
-    walkElements(node, (inner) => {
-      if (media || inner.ns !== DRAWING_MAIN || inner.localName !== 'blip') return;
-      const embed = attr(inner, 'embed', WORD_REL);
-      if (embed && imageMedia) media = imageMedia.get(embed) ?? '';
-    });
-    images.push({
-      name: attr(docPr, 'name') ?? '',
-      widthEmu: width,
-      heightEmu: height,
-      media
-    });
-  });
-  return images;
-}
-
-/** Word numbers list paragraphs through numbering.xml: paragraphs sharing a
- * numId form one continuous sequence, even across non-list paragraphs. The
- * view resolves each numId to bullet/decimal via its abstract definition and
- * assigns the running number; unknown formats are left unmarked. Each level
- * numbers separately, and returning to a shallower level restarts the deeper
- * counters, matching Word's multilevel sequences. */
-function applyListViews(archive: OoxmlPackage, blocks: Array<Record<string, unknown>>): void {
-  const part = numberingPart(archive);
-  if (!part) return;
-  const root = parseXml(archive.part(part));
-  if (root.ns !== WORD || root.localName !== 'numbering') return;
-  const abstractLevels = new Map<number, Map<number, { format: string; text: string }>>();
-  for (const node of directChildren(root, WORD, 'abstractNum')) {
-    const abstractId = Number(attribute(node, 'abstractNumId'));
-    if (!Number.isInteger(abstractId)) continue;
-    const levels = new Map<number, { format: string; text: string }>();
-    for (const level of directChildren(node, WORD, 'lvl')) {
-      const ilvl = Number(attribute(level, 'ilvl'));
-      const format = level ? child(level, 'numFmt') : undefined;
-      const value = format ? attribute(format, 'val') : undefined;
-      const text = level ? child(level, 'lvlText') : undefined;
-      if (Number.isInteger(ilvl) && value)
-        levels.set(ilvl, { format: value, text: text ? (attribute(text, 'val') ?? '') : '' });
-    }
-    if (levels.size > 0) abstractLevels.set(abstractId, levels);
-  }
-  const kinds = new Map<number, 'bullet' | 'decimal'>();
-  const numAbstract = new Map<number, number>();
-  for (const node of directChildren(root, WORD, 'num')) {
-    const numId = Number(attribute(node, 'numId'));
-    const reference = child(node, 'abstractNumId');
-    const abstractId = reference ? Number(attribute(reference, 'val')) : NaN;
-    const levelZero = Number.isInteger(abstractId)
-      ? abstractLevels.get(abstractId)?.get(0)
-      : undefined;
-    if (
-      Number.isInteger(numId) &&
-      Number.isInteger(abstractId) &&
-      (levelZero?.format === 'bullet' || levelZero?.format === 'decimal')
-    ) {
-      kinds.set(numId, levelZero.format);
-      numAbstract.set(numId, abstractId);
-    }
-  }
-  if (kinds.size === 0) return;
-  const counters = new Map<string, number>();
-  for (const block of blocks) {
-    const numbering = block['numbering'] as { numId: number; level: number } | undefined;
-    if (!numbering) continue;
-    delete block['numbering'];
-    const kind = kinds.get(numbering.numId);
-    if (!kind) continue;
-    const count = (counters.get(`${numbering.numId}:${numbering.level}`) ?? 0) + 1;
-    counters.set(`${numbering.numId}:${numbering.level}`, count);
-    for (let deeper = numbering.level + 1; deeper <= 8; deeper += 1)
-      counters.delete(`${numbering.numId}:${deeper}`);
-    const definition = abstractLevels.get(numAbstract.get(numbering.numId) ?? NaN);
-    const levelText = definition?.get(numbering.level)?.text ?? '';
-    const marker =
-      kind === 'bullet'
-        ? levelText !== '' && !levelText.includes('%')
-          ? levelText
-          : '•'
-        : `${count}.`;
-    block['list'] =
-      kind === 'bullet'
-        ? { kind, marker, level: numbering.level }
-        : { kind, marker, number: count, level: numbering.level };
-  }
 }
 
 function pageLayout(body: XmlElement): Record<string, unknown> {
@@ -574,15 +372,6 @@ function starterStyles(): string {
 }
 
 function builtInStyle(name: string, prefix: string): string {
-  const element = (local: string): string => xmlName(prefix, local);
-  if (name === 'Hyperlink')
-    return (
-      `<${element('style')} w:type="character" w:styleId="Hyperlink">` +
-      `<${element('name')} w:val="Hyperlink"/><${element('uiPriority')} w:val="99"/>` +
-      `<${element('rPr')}><${element('color')} w:val="0563C1"/>` +
-      `<${element('u')} w:val="single"/></${element('rPr')}>` +
-      `</${element('style')}>`
-    );
   const sizes: Record<string, number> = {
     Normal: 21,
     Title: 56,
@@ -598,6 +387,7 @@ function builtInStyle(name: string, prefix: string): string {
   };
   const size = sizes[name];
   if (!size) throw new OfficeError('operationInvalid', `Word style ${name} is not defined.`);
+  const element = (local: string): string => xmlName(prefix, local);
   const heading = /^Heading[1-6]$/.test(name);
   const outline = heading
     ? `<${element('outlineLvl')} w:val="${Number(name.slice(-1)) - 1}"/>`
@@ -751,975 +541,9 @@ function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array 
   });
 }
 
-interface NumberingIds {
-  bullet: number;
-  decimal: number;
-}
-
-const NUMBERING_REL = `${WORD_REL}/numbering`;
-const NUMBERING_CONTENT_TYPE =
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml';
-
-/** Bullet glyphs cycle through Word's default multilevel set. */
-const BULLET_LEVEL_TEXT = ['•', '◦', '▪'];
-
-/** Deepest level referenced by this transaction's list commands of one kind;
- * -1 when the kind is not written at all. */
-function listWants(commands: WordCommand[], kind: 'bullet' | 'decimal'): number {
-  let max = -1;
-  for (const command of commands) {
-    if (command.type === 'setParagraphList' && command.list === kind)
-      max = Math.max(max, command.level ?? 0);
-  }
-  return max;
-}
-
-/** Ensures word/numbering.xml defines one shared decimal and one shared
- * bullet sequence (paragraphs sharing a numId number continuously, as in
- * Word) and returns the numIds to reference. Definitions cover all nine
- * levels (ilvl 0–8) with per-level indents so multilevel writes reference a
- * fully-defined sequence. An existing sequence of the wanted kind is reused
- * only when it defines every requested level — imported level-0-only
- * definitions stay untouched and a fresh full definition is allocated
- * instead; other formats are never modified. */
-function ensureDocxNumbering(
-  content: Uint8Array,
-  wants: { bullet: number; decimal: number }
-): { content: Uint8Array; ids: NumberingIds } {
-  if (wants.bullet < 0 && wants.decimal < 0) return { content, ids: { bullet: 0, decimal: 0 } };
+function packDocx(title: string, template: string): Uint8Array {
   const encoder = new TextEncoder();
-  const partName = numberingPart(new OoxmlPackage(content)) ?? 'word/numbering.xml';
-  const archive = new OoxmlPackage(content);
-  const exists = archive.has(partName);
-  let numberingPartBytes = exists
-    ? archive.part(partName)
-    : encoder.encode(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${WORD}"></w:numbering>`
-      );
-  const root = parseXml(numberingPartBytes);
-  if (root.ns !== WORD || root.localName !== 'numbering')
-    throw new OfficeError('packageInvalid', 'Word numbering part root is invalid.');
-  const abstractFormat = new Map<number, string>();
-  const coveredLevels = new Map<number, Set<number>>();
-  const usedAbstract = new Set<number>();
-  for (const node of directChildren(root, WORD, 'abstractNum')) {
-    const abstractId = Number(attribute(node, 'abstractNumId'));
-    const levels = directChildren(node, WORD, 'lvl');
-    const levelZero = levels.find((entry) => attribute(entry, 'ilvl') === '0');
-    const format = levelZero ? child(levelZero, 'numFmt') : undefined;
-    const value = format ? attribute(format, 'val') : undefined;
-    if (!Number.isInteger(abstractId)) continue;
-    usedAbstract.add(abstractId);
-    if (value === 'bullet' || value === 'decimal') {
-      abstractFormat.set(abstractId, value);
-      coveredLevels.set(
-        abstractId,
-        new Set(levels.map((entry) => Number(attribute(entry, 'ilvl'))).filter(Number.isInteger))
-      );
-    }
-  }
-  const abstractOfNum = new Map<number, number>();
-  const usedNum = new Set<number>();
-  for (const node of directChildren(root, WORD, 'num')) {
-    const numId = Number(attribute(node, 'numId'));
-    const reference = child(node, 'abstractNumId');
-    const abstractId = reference ? Number(attribute(reference, 'val')) : NaN;
-    if (!Number.isInteger(numId)) continue;
-    usedNum.add(numId);
-    if (Number.isInteger(abstractId)) abstractOfNum.set(numId, abstractId);
-  }
-  const ids: NumberingIds = { bullet: 0, decimal: 0 };
-  let append = '';
-  for (const kind of ['decimal', 'bullet'] as const) {
-    const maxLevel = wants[kind];
-    if (maxLevel < 0) continue;
-    const existing = [...abstractOfNum.entries()].find(([, abstractId]) => {
-      if (abstractFormat.get(abstractId) !== kind) return false;
-      const covered = coveredLevels.get(abstractId);
-      // Reuse only sequences that define every level this write references.
-      for (let level = 0; level <= maxLevel; level += 1) if (!covered?.has(level)) return false;
-      return true;
-    });
-    if (existing) {
-      ids[kind] = existing[0];
-      continue;
-    }
-    let abstractId = 1;
-    while (usedAbstract.has(abstractId)) abstractId += 1;
-    usedAbstract.add(abstractId);
-    let numId = 1;
-    while (usedNum.has(numId)) numId += 1;
-    usedNum.add(numId);
-    let levelsMarkup = '';
-    for (let level = 0; level <= 8; level += 1) {
-      levelsMarkup +=
-        `<w:lvl w:ilvl="${level}"><w:start w:val="1"/>` +
-        `<w:numFmt w:val="${kind}"/>` +
-        `<w:lvlText w:val="${
-          kind === 'decimal' ? `%${level + 1}.` : BULLET_LEVEL_TEXT[level % 3]!
-        }"/>` +
-        '<w:lvlJc w:val="left"/>' +
-        `<w:pPr><w:ind w:left="${(level + 1) * 720}" w:hanging="360"/></w:pPr>` +
-        '</w:lvl>';
-    }
-    append +=
-      `<w:abstractNum w:abstractNumId="${abstractId}">` +
-      levelsMarkup +
-      '</w:abstractNum>' +
-      `<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/></w:num>`;
-    ids[kind] = numId;
-  }
-  if (append) numberingPartBytes = appendXmlChild(numberingPartBytes, root, append);
-  if (exists && !append) return { content, ids };
-  let typesPart = archive.has('[Content_Types].xml')
-    ? archive.part('[Content_Types].xml')
-    : encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-          '<Default Extension="xml" ContentType="application/xml"/>' +
-          '</Types>'
-      );
-  const types = parseXml(typesPart);
-  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
-  if (
-    !directChildren(types, CONTENT_TYPES, 'Override').some(
-      (override) => attr(override, 'PartName') === `/${partName}`
-    )
-  )
-    typesPart = appendXmlChild(
-      typesPart,
-      types,
-      `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${NUMBERING_CONTENT_TYPE}"/>`
-    );
-  let relationsPart = archive.has('word/_rels/document.xml.rels')
-    ? archive.part('word/_rels/document.xml.rels')
-    : encoder.encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
-  const relations = parseXml(relationsPart);
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
-  const target = posix.relative('word', partName);
-  if (
-    !directChildren(relations, PACKAGE_REL, 'Relationship').some(
-      (relation) => attr(relation, 'Type') === NUMBERING_REL && attr(relation, 'Target') === target
-    )
-  )
-    relationsPart = appendXmlChild(
-      relationsPart,
-      relations,
-      `<${xmlName(relations.prefix, 'Relationship')} Id="rIdOfficeNumbering1" Type="${NUMBERING_REL}" Target="${target}"/>`
-    );
-  return {
-    content: archive.replaceParts({
-      [partName]: numberingPartBytes,
-      '[Content_Types].xml': typesPart,
-      'word/_rels/document.xml.rels': relationsPart
-    }),
-    ids
-  };
-}
-
-const HYPERLINK_REL_TYPE = `${WORD_REL}/hyperlink`;
-
-/** Adds one external hyperlink relationship per requested URL to the
- * document rels part, allocating fresh rIdOfficeLinkN ids that skip every
- * existing id. Returns the updated package plus the id for each URL, in
- * request order. URLs were scheme-checked before this point; escapeXmlText
- * keeps them attribute-safe (& in query strings becomes &amp;). */
-function ensureHyperlinkRels(
-  content: Uint8Array,
-  urls: string[]
-): { content: Uint8Array; ids: string[] } {
-  if (urls.length === 0) return { content, ids: [] };
-  const encoder = new TextEncoder();
-  const archive = new OoxmlPackage(content);
-  let relationsPart = archive.has('word/_rels/document.xml.rels')
-    ? archive.part('word/_rels/document.xml.rels')
-    : encoder.encode(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
-      );
-  const relations = parseXml(relationsPart);
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
-  const usedIds = new Set(
-    directChildren(relations, PACKAGE_REL, 'Relationship')
-      .map((relation) => attr(relation, 'Id'))
-      .filter((id): id is string => typeof id === 'string')
-  );
-  const ids: string[] = [];
-  let append = '';
-  for (const url of urls) {
-    let serial = 1;
-    let id = `rIdOfficeLink${serial}`;
-    while (usedIds.has(id)) {
-      serial += 1;
-      id = `rIdOfficeLink${serial}`;
-    }
-    usedIds.add(id);
-    ids.push(id);
-    append +=
-      `<${xmlName(relations.prefix, 'Relationship')} Id="${id}" Type="${HYPERLINK_REL_TYPE}" ` +
-      `Target="${escapeXmlText(url)}" TargetMode="External"/>`;
-  }
-  if (append) relationsPart = appendXmlChild(relationsPart, relations, append);
-  return {
-    content: archive.replaceParts({ 'word/_rels/document.xml.rels': relationsPart }),
-    ids
-  };
-}
-
-/** Maps each hyperlink element in the document part to its external target,
- * resolved through the document rels part. Walks the SAME parsed root the
- * block views use — the map is keyed by element identity. Hyperlinks without
- * a usable external relationship are not mapped and render as plain text. */
-function hyperlinkUrlMap(archive: OoxmlPackage, root: XmlElement): Map<XmlElement, string> {
-  const map = new Map<XmlElement, string>();
-  if (!archive.has('word/_rels/document.xml.rels')) return map;
-  const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships') return map;
-  const targets = new Map<string, string>();
-  for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
-    const id = attr(relation, 'Id');
-    if (
-      id &&
-      attr(relation, 'Type') === HYPERLINK_REL_TYPE &&
-      attr(relation, 'TargetMode') === 'External'
-    )
-      targets.set(id, attr(relation, 'Target') ?? '');
-  }
-  if (targets.size === 0) return map;
-  walkElements(root, (node) => {
-    if (node.ns === WORD && node.localName === 'hyperlink') {
-      const id = attr(node, 'id', WORD_REL);
-      const url = id ? targets.get(id) : undefined;
-      if (url !== undefined) map.set(node, url);
-    }
-  });
-  return map;
-}
-
-const IMAGE_REL_TYPE = `${WORD_REL}/image`;
-const HEADER_REL_TYPE = `${WORD_REL}/header`;
-const FOOTER_REL_TYPE = `${WORD_REL}/footer`;
-const PAGE_DECORATION_CONTENT_TYPES: Record<'header' | 'footer', string> = {
-  header: 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml',
-  footer: 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml'
-};
-const SETTINGS_REL_TYPE = `${WORD_REL}/settings`;
-const SETTINGS_CONTENT_TYPE =
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
-
-export interface PageDecorationSpec {
-  text?: string;
-  align?: 'left' | 'center' | 'right';
-  pageNumbers?: boolean;
-}
-
-export interface PageDecorationCommand {
-  type: 'setPageDecorations';
-  header?: PageDecorationSpec | null;
-  footer?: PageDecorationSpec | null;
-  /** First-page header/footer (w:type="first"); rendered on page 1 only
-   *  while differentFirstPage is on. */
-  firstHeader?: PageDecorationSpec | null;
-  firstFooter?: PageDecorationSpec | null;
-  /** Even-page header/footer (w:type="even"); rendered on even-numbered
-   *  pages only while evenAndOddHeaders is on. */
-  evenHeader?: PageDecorationSpec | null;
-  evenFooter?: PageDecorationSpec | null;
-  /** <w:titlePg/> in sectPr: page 1 uses the first references (blank when
-   *  absent) instead of the default ones. */
-  differentFirstPage?: boolean;
-  /** <w:evenAndOddHeaders/> in settings.xml: even-numbered pages use the
-   *  even references (blank when absent) instead of the default ones. */
-  evenAndOddHeaders?: boolean;
-}
-
-/** Builds the standalone header/footer part for one decoration spec. The
- * paragraph carries the literal text first and Word's simple PAGE field
- * after it; an all-empty spec yields an empty paragraph so a reference can
- * exist without content. */
-function pageDecorationPart(kind: 'header' | 'footer', spec: PageDecorationSpec): Uint8Array {
-  const root = kind === 'header' ? 'hdr' : 'ftr';
-  const runs: string[] = [];
-  if (spec.text !== undefined && spec.text !== '')
-    runs.push(`<w:r><w:t xml:space="preserve">${escapeXmlText(spec.text)}</w:t></w:r>`);
-  if (spec.pageNumbers)
-    runs.push('<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>');
-  const properties = spec.align !== undefined ? `<w:pPr><w:jc w:val="${spec.align}"/></w:pPr>` : '';
-  return new TextEncoder().encode(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-      `<w:${root} xmlns:w="${WORD}" xmlns:r="${WORD_REL}">` +
-      `<w:p>${properties}${runs.join('')}</w:p>` +
-      `</w:${root}>`
-  );
-}
-
-type DecorationVariant = 'default' | 'first' | 'even';
-
-/** Resolves the part a headerReference/footerReference of one variant
- *  (default | first | even) points at, through the document rels. Returns
- *  null when no such reference or no usable relationship exists. */
-function decorationPartOf(
-  archive: OoxmlPackage,
-  section: XmlElement,
-  kind: 'header' | 'footer',
-  variant: DecorationVariant = 'default'
-): { part: string; refElement: XmlElement } | null {
-  const reference = directChildren(
-    section,
-    WORD,
-    kind === 'header' ? 'headerReference' : 'footerReference'
-  ).find((node) => attr(node, 'type', WORD) === variant);
-  if (!reference) return null;
-  const relId = attr(reference, 'id', WORD_REL);
-  if (!relId || !archive.has('word/_rels/document.xml.rels')) return null;
-  const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships') return null;
-  const relation = directChildren(relations, PACKAGE_REL, 'Relationship').find(
-    (node) => attr(node, 'Id') === relId
-  );
-  const target = relation ? attr(relation, 'Target') : undefined;
-  if (!target) return null;
-  const part = target.startsWith('/') ? target.slice(1) : posix.join('word', target);
-  return archive.has(part) ? { part, refElement: reference } : null;
-}
-
-/** Parses document.xml and returns the body-level sectPr, creating the A4
- *  skeleton (pgSz + pgMar) when the document has none. Offsets in the
- *  returned section refer to the returned part. */
-function ensureSection(documentPart: Uint8Array): { part: Uint8Array; section: XmlElement } {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const existing = child(body, 'sectPr');
-  if (existing) return { part: documentPart, section: existing };
-  const sectionName = xmlName(body.prefix, 'sectPr');
-  const withSection = insertAt(
-    documentPart,
-    body,
-    undefined,
-    `<${sectionName}><w:pgSz w:w="11906" w:h="16838"/>` +
-      '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>'
-  );
-  const section = child(child(parseXml(withSection), 'body')!, 'sectPr');
-  if (!section) throw new OfficeError('packageInvalid', 'Word document has no section.');
-  return { part: withSection, section };
-}
-
-/** CT_SectPr places titlePg after cols/vAlign and before these elements, so a
- *  new titlePg inserts before the first of them (or at the section close). */
-const AFTER_TITLE_PG = [
-  'textDirection',
-  'bidi',
-  'rtlGutter',
-  'docGrid',
-  'printerSettings',
-  'sectPrChange'
-] as const;
-
-/** Toggles <w:titlePg/> in sectPr: with it, page 1 renders the first
- *  header/footer references instead of the default ones (blank when no first
- *  reference exists — Word semantics, content is never invented). */
-function applyDifferentFirstPage(content: Uint8Array, enabled: boolean): Uint8Array {
-  const archive = new OoxmlPackage(content);
-  const ensured = ensureSection(archive.part('word/document.xml'));
-  const { section } = ensured;
-  const encoder = new TextEncoder();
-  const existing = directChildren(section, WORD, 'titlePg')[0];
-  if (enabled === Boolean(existing)) return content;
-  if (!enabled) {
-    const stripped = applyBytePatches(ensured.part, [
-      { start: existing!.start, end: existing!.end, bytes: new Uint8Array(0) }
-    ]);
-    return archive.replace('word/document.xml', stripped);
-  }
-  const later = AFTER_TITLE_PG.map((name) => directChildren(section, WORD, name)[0])
-    .filter((node): node is XmlElement => node !== undefined)
-    .sort((left, right) => left.start - right.start)[0];
-  const position = later ? later.start : section.closeStart;
-  const withTitle = applyBytePatches(ensured.part, [
-    {
-      start: position,
-      end: position,
-      bytes: encoder.encode(`<${xmlName(section.prefix, 'titlePg')}/>`)
-    }
-  ]);
-  return archive.replace('word/document.xml', withTitle);
-}
-
-/** Resolves the settings part through the document rels (Word's own layout),
- *  falling back to the conventional part name when a minimal producer wrote
- *  the part without a relationship. Returns null when the package has none. */
-function settingsPartOf(archive: OoxmlPackage): string | null {
-  if (archive.has('word/_rels/document.xml.rels')) {
-    const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
-    if (relations.ns === PACKAGE_REL && relations.localName === 'Relationships') {
-      const relation = directChildren(relations, PACKAGE_REL, 'Relationship').find(
-        (node) => attr(node, 'Type') === SETTINGS_REL_TYPE
-      );
-      const target = relation ? attr(relation, 'Target') : undefined;
-      if (target) {
-        const part = target.startsWith('/') ? target.slice(1) : posix.join('word', target);
-        if (archive.has(part)) return part;
-      }
-    }
-  }
-  return archive.has('word/settings.xml') ? 'word/settings.xml' : null;
-}
-
-/** CT_Settings places evenAndOddHeaders after defaultTableStyle and before
- *  these elements, so a new toggle inserts before the first of them (or at
- *  the settings close). */
-const AFTER_EVEN_ODD = [
-  'bookFoldRevPrinting',
-  'bookFoldPrinting',
-  'bookFoldPrintingSheets',
-  'drawingGridHorizontalSpacing',
-  'drawingGridVerticalSpacing',
-  'displayHorizontalDrawingGridEvery',
-  'displayVerticalDrawingGridEvery',
-  'doNotUseMarginsForDrawingGridOrigin',
-  'drawingGridHorizontalOrigin',
-  'drawingGridVerticalOrigin',
-  'doNotShadeFormData',
-  'noPunctuationKerning',
-  'characterSpacingControl',
-  'printTwoOnOne',
-  'strictFirstAndLastChars',
-  'noLineBreaksAfter',
-  'noLineBreaksBefore',
-  'savePreviewPicture',
-  'doNotValidateAgainstSchema',
-  'saveInvalidXml',
-  'ignoreMixedContent',
-  'alwaysShowPlaceholderText',
-  'doNotDemarcateInvalidXml',
-  'saveXmlDataOnly',
-  'useXSLTWhenSaving',
-  'saveThroughXslt',
-  'showXMLTags',
-  'alwaysMergeEmptyNamespace',
-  'updateFields',
-  'hdrShapeDefaults',
-  'footnotePr',
-  'endnotePr',
-  'compat',
-  'rsids',
-  'themeFontLang',
-  'clrSchemeMapping',
-  'doNotIncludeSubdocsInStats',
-  'doNotAutoCompressPictures',
-  'forceUpgrade',
-  'captions',
-  'readModeInkLockDown',
-  'smartTagType',
-  'decimalSymbol',
-  'listSeparator'
-] as const;
-
-/** Toggles <w:evenAndOddHeaders/> in settings.xml — a document-level switch,
- *  unlike the section-level titlePg. With it, even-numbered pages render the
- *  even header/footer references instead of the default ones (blank when no
- *  even reference exists). Turning it off keeps every even part and
- *  reference. A package without settings.xml lazily gains the part plus its
- *  relationship and Content-Types override. */
-function applyEvenAndOddHeaders(content: Uint8Array, enabled: boolean): Uint8Array {
-  const encoder = new TextEncoder();
-  const archive = new OoxmlPackage(content);
-  const settingsPartName = settingsPartOf(archive);
-  if (!settingsPartName) {
-    if (!enabled) return content;
-    let relationsPart = archive.has('word/_rels/document.xml.rels')
-      ? archive.part('word/_rels/document.xml.rels')
-      : encoder.encode(
-          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
-        );
-    const relations = parseXml(relationsPart);
-    if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
-      throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
-    const usedIds = new Set(
-      directChildren(relations, PACKAGE_REL, 'Relationship')
-        .map((relation) => attr(relation, 'Id'))
-        .filter((id): id is string => typeof id === 'string')
-    );
-    let idSerial = 1;
-    let relId = `rIdOfficeSettings${idSerial}`;
-    while (usedIds.has(relId)) {
-      idSerial += 1;
-      relId = `rIdOfficeSettings${idSerial}`;
-    }
-    relationsPart = appendXmlChild(
-      relationsPart,
-      relations,
-      `<${xmlName(relations.prefix, 'Relationship')} Id="${relId}" ` +
-        `Type="${SETTINGS_REL_TYPE}" Target="settings.xml"/>`
-    );
-    let typesPart = archive.has('[Content_Types].xml')
-      ? archive.part('[Content_Types].xml')
-      : encoder.encode(
-          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-            '<Default Extension="xml" ContentType="application/xml"/>' +
-            '</Types>'
-        );
-    const types = parseXml(typesPart);
-    if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-      throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
-    if (
-      !directChildren(types, CONTENT_TYPES, 'Override').some(
-        (entry) => attr(entry, 'PartName') === '/word/settings.xml'
-      )
-    )
-      typesPart = appendXmlChild(
-        typesPart,
-        types,
-        `<${xmlName(types.prefix, 'Override')} PartName="/word/settings.xml" ` +
-          `ContentType="${SETTINGS_CONTENT_TYPE}"/>`
-      );
-    return archive.replaceParts({
-      'word/settings.xml': encoder.encode(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-          `<w:settings xmlns:w="${WORD}"><w:evenAndOddHeaders/></w:settings>`
-      ),
-      'word/_rels/document.xml.rels': relationsPart,
-      '[Content_Types].xml': typesPart
-    });
-  }
-  const settingsRoot = parseXml(archive.part(settingsPartName));
-  if (settingsRoot.ns !== WORD || settingsRoot.localName !== 'settings')
-    throw new OfficeError('packageInvalid', 'Word settings part is invalid.');
-  const existing = directChildren(settingsRoot, WORD, 'evenAndOddHeaders')[0];
-  if (enabled === Boolean(existing)) return content;
-  if (!enabled) {
-    const stripped = applyBytePatches(archive.part(settingsPartName), [
-      { start: existing!.start, end: existing!.end, bytes: new Uint8Array(0) }
-    ]);
-    return archive.replace(settingsPartName, stripped);
-  }
-  const later = AFTER_EVEN_ODD.map((name) => directChildren(settingsRoot, WORD, name)[0])
-    .filter((node): node is XmlElement => node !== undefined)
-    .sort((left, right) => left.start - right.start)[0];
-  const position = later ? later.start : settingsRoot.closeStart;
-  const withToggle = applyBytePatches(archive.part(settingsPartName), [
-    {
-      start: position,
-      end: position,
-      bytes: encoder.encode(`<${xmlName(settingsRoot.prefix, 'evenAndOddHeaders')}/>`)
-    }
-  ]);
-  return archive.replace(settingsPartName, withToggle);
-}
-
-/** One setPageDecorations application over the whole package: rewriting an
- * existing reference of the same variant replaces its part in place (stable
- * identity); null removes the reference and leaves the part as harmless
- * orphan; a new reference lazily allocates part + relationship +
- * Content-Types override and must be the first sectPr child (CT_SectPr
- * order). */
-function applyPageDecoration(
-  content: Uint8Array,
-  kind: 'header' | 'footer',
-  spec: PageDecorationSpec | null,
-  variant: DecorationVariant = 'default'
-): Uint8Array {
-  const encoder = new TextEncoder();
-  const archive = new OoxmlPackage(content);
-  let documentPart = archive.part('word/document.xml');
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const section = child(body, 'sectPr');
-  const existing = section ? decorationPartOf(archive, section, kind, variant) : null;
-  if (spec === null) {
-    if (!existing) return content;
-    documentPart = applyBytePatches(documentPart, [
-      { start: existing.refElement.start, end: existing.refElement.end, bytes: new Uint8Array(0) }
-    ]);
-    return archive.replace('word/document.xml', documentPart);
-  }
-  if (existing) return archive.replace(existing.part, pageDecorationPart(kind, spec));
-  if (!section) documentPart = ensureSection(documentPart).part;
-  const serials = archive
-    .names()
-    .map((name) =>
-      name.match(new RegExp(`^word/(?:${kind === 'header' ? 'header' : 'footer'})(\\d+)\\.xml$`))
-    )
-    .filter((match): match is RegExpMatchArray => match !== null)
-    .map((match) => Number(match[1]));
-  let serial = 1;
-  while (serials.includes(serial)) serial += 1;
-  const partName = `word/${kind === 'header' ? 'header' : 'footer'}${serial}.xml`;
-  let relationsPart = archive.has('word/_rels/document.xml.rels')
-    ? archive.part('word/_rels/document.xml.rels')
-    : encoder.encode(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
-      );
-  const relations = parseXml(relationsPart);
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
-  const usedIds = new Set(
-    directChildren(relations, PACKAGE_REL, 'Relationship')
-      .map((relation) => attr(relation, 'Id'))
-      .filter((id): id is string => typeof id === 'string')
-  );
-  let idSerial = 1;
-  let relId = `rIdOffice${kind === 'header' ? 'Header' : 'Footer'}${idSerial}`;
-  while (usedIds.has(relId)) {
-    idSerial += 1;
-    relId = `rIdOffice${kind === 'header' ? 'Header' : 'Footer'}${idSerial}`;
-  }
-  usedIds.add(relId);
-  relationsPart = appendXmlChild(
-    relationsPart,
-    relations,
-    `<${xmlName(relations.prefix, 'Relationship')} Id="${relId}" ` +
-      `Type="${kind === 'header' ? HEADER_REL_TYPE : FOOTER_REL_TYPE}" ` +
-      `Target="${posix.relative('word', partName)}"/>`
-  );
-  let typesPart = archive.has('[Content_Types].xml')
-    ? archive.part('[Content_Types].xml')
-    : encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-          '<Default Extension="xml" ContentType="application/xml"/>' +
-          '</Types>'
-      );
-  const types = parseXml(typesPart);
-  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
-  if (
-    !directChildren(types, CONTENT_TYPES, 'Override').some(
-      (entry) => attr(entry, 'PartName') === `/${partName}`
-    )
-  )
-    typesPart = appendXmlChild(
-      typesPart,
-      types,
-      `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ` +
-        `ContentType="${PAGE_DECORATION_CONTENT_TYPES[kind]}"/>`
-    );
-  const namespaced = relationshipPrefix(documentPart, parseXml(documentPart));
-  // The xmlns:r declaration shifts every offset after the root start tag, so
-  // the insertion point must come from a fresh parse of the patched part.
-  const shifted = child(child(parseXml(namespaced.part), 'body')!, 'sectPr');
-  if (!shifted) throw new OfficeError('packageInvalid', 'Word document has no section.');
-  const referenceName = xmlName(
-    shifted.prefix,
-    kind === 'header' ? 'headerReference' : 'footerReference'
-  );
-  const withReference = applyBytePatches(namespaced.part, [
-    {
-      start: shifted.openEnd,
-      end: shifted.openEnd,
-      bytes: encoder.encode(
-        `<${referenceName} ${namespaced.prefix}:id="${relId}" w:type="${variant}"/>`
-      )
-    }
-  ]);
-  return archive.replaceParts({
-    'word/document.xml': withReference,
-    'word/_rels/document.xml.rels': relationsPart,
-    '[Content_Types].xml': typesPart,
-    [partName]: pageDecorationPart(kind, spec)
-  });
-}
-
-function applyPageDecorations(
-  content: Uint8Array,
-  commands: Array<Extract<PageDecorationCommand, { type: 'setPageDecorations' }>>
-): Uint8Array {
-  let updated = content;
-  for (const command of commands) {
-    // Both toggles first: every later step re-parses the part, so a switch
-    // only needs to land before its readers.
-    if (command.differentFirstPage !== undefined)
-      updated = applyDifferentFirstPage(updated, command.differentFirstPage);
-    if (command.evenAndOddHeaders !== undefined)
-      updated = applyEvenAndOddHeaders(updated, command.evenAndOddHeaders);
-    for (const kind of ['header', 'footer'] as const) {
-      const spec = command[kind];
-      if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec);
-    }
-    for (const kind of ['header', 'footer'] as const) {
-      const spec = kind === 'header' ? command.firstHeader : command.firstFooter;
-      if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec, 'first');
-    }
-    for (const kind of ['header', 'footer'] as const) {
-      const spec = kind === 'header' ? command.evenHeader : command.evenFooter;
-      if (spec !== undefined) updated = applyPageDecoration(updated, kind, spec, 'even');
-    }
-  }
-  return updated;
-}
-
-type PageDecorationView = {
-  header: Record<string, unknown> | null;
-  footer: Record<string, unknown> | null;
-  firstHeader: Record<string, unknown> | null;
-  firstFooter: Record<string, unknown> | null;
-  evenHeader: Record<string, unknown> | null;
-  evenFooter: Record<string, unknown> | null;
-  differentFirstPage: boolean;
-  evenAndOddHeaders: boolean;
-};
-
-/** Reads the header/footer state back for inspect: literal text excludes
- * the run a PAGE field caches, pageNumbers is true when any simple PAGE
- * field exists, align falls back to 'left'. firstHeader/firstFooter expose
- * the w:type="first" references and differentFirstPage the <w:titlePg/>
- * switch that activates them on page 1; evenHeader/evenFooter expose the
- * w:type="even" references and evenAndOddHeaders the settings.xml switch
- * that activates them on even-numbered pages. */
-function pageDecorations(archive: OoxmlPackage, body: XmlElement): PageDecorationView {
-  const section = child(body, 'sectPr');
-  const view: Record<string, unknown> = {
-    header: null,
-    footer: null,
-    firstHeader: null,
-    firstFooter: null,
-    evenHeader: null,
-    evenFooter: null,
-    differentFirstPage: false,
-    evenAndOddHeaders: false
-  };
-  const settingsPartName = settingsPartOf(archive);
-  if (settingsPartName) {
-    const settingsRoot = parseXml(archive.part(settingsPartName));
-    if (settingsRoot.ns === WORD && settingsRoot.localName === 'settings')
-      view['evenAndOddHeaders'] =
-        directChildren(settingsRoot, WORD, 'evenAndOddHeaders').length > 0;
-  }
-  if (!section) return view as PageDecorationView;
-  view['differentFirstPage'] = directChildren(section, WORD, 'titlePg').length > 0;
-  const variantKeys: Record<DecorationVariant, string> = {
-    default: '',
-    first: 'first',
-    even: 'even'
-  };
-  for (const variant of ['default', 'first', 'even'] as const) {
-    for (const kind of ['header', 'footer'] as const) {
-      const resolved = decorationPartOf(archive, section, kind, variant);
-      if (!resolved) continue;
-      const root = parseXml(archive.part(resolved.part));
-      if (root.ns !== WORD || (root.localName !== 'hdr' && root.localName !== 'ftr')) continue;
-      const paragraph = directChildren(root, WORD, 'p')[0];
-      if (!paragraph) continue;
-      let text = '';
-      let pageNumbers = false;
-      for (const node of paragraph.children) {
-        if (node.kind !== 'element' || node.ns !== WORD) continue;
-        if (node.localName === 'r') text += wordText(node);
-        else if (
-          node.localName === 'fldSimple' &&
-          (attr(node, 'instr', WORD) ?? '').includes('PAGE')
-        )
-          pageNumbers = true;
-      }
-      const properties = child(paragraph, 'pPr');
-      const justification = properties ? child(properties, 'jc') : undefined;
-      const align = justification ? attribute(justification, 'val') : undefined;
-      const variantPrefix = variantKeys[variant];
-      view[
-        variantPrefix === '' ? kind : `${variantPrefix}${kind === 'header' ? 'Header' : 'Footer'}`
-      ] = {
-        text,
-        align: align === 'center' || align === 'right' ? align : 'left',
-        pageNumbers
-      };
-    }
-  }
-  return view as PageDecorationView;
-}
-
-const IMAGE_CONTENT_TYPES: Record<'png' | 'jpeg', string> = {
-  png: 'image/png',
-  jpeg: 'image/jpeg'
-};
-
-export interface WordImagePart {
-  relId: string;
-  media: string;
-  format: 'png' | 'jpeg';
-  bytes: Uint8Array;
-  widthPx: number;
-  heightPx: number;
-}
-
-/** Resolves one media part per insertImage command: bytes come only from the
- * invocation-authorized assets map (the service already re-validated them in
- * the compute worker; the decode here is what sizes the drawing), each image
- * gets a fresh word/media/imageN part, a fresh rIdOfficeImageN relationship
- * and — when missing — a Content-Types Default for its extension. */
-function ensureImageParts(
-  content: Uint8Array,
-  commands: InsertImageCommand[],
-  assets: Map<string, Uint8Array> | undefined
-): { content: Uint8Array; entries: WordImagePart[] } {
-  if (commands.length === 0) return { content, entries: [] };
-  const encoder = new TextEncoder();
-  const archive = new OoxmlPackage(content);
-  const entries: WordImagePart[] = [];
-  const replacements: Record<string, Uint8Array> = {};
-  let relationsPart = archive.has('word/_rels/document.xml.rels')
-    ? archive.part('word/_rels/document.xml.rels')
-    : encoder.encode(
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}"/>`
-      );
-  const relations = parseXml(relationsPart);
-  if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
-  const usedIds = new Set(
-    directChildren(relations, PACKAGE_REL, 'Relationship')
-      .map((relation) => attr(relation, 'Id'))
-      .filter((id): id is string => typeof id === 'string')
-  );
-  const existing = new Set(archive.names());
-  const extensions = new Set(
-    archive
-      .names()
-      .map((name) => name.split('.').pop()?.toLowerCase() ?? '')
-      .filter((extension) => extension === 'png' || extension === 'jpeg' || extension === 'jpg')
-  );
-  let relationsAppend = '';
-  for (const command of commands) {
-    const bytes = assets?.get(command.assetId);
-    if (!bytes)
-      throw new OfficeError(
-        'permissionDenied',
-        'Word image asset is not authorized for this invocation.'
-      );
-    let verdict: { format: 'png' | 'jpeg'; width: number; height: number };
-    try {
-      verdict = validateImage(bytes);
-    } catch (error) {
-      throw new OfficeError(
-        'unsupportedFeature',
-        `Word image asset is not a decodable PNG/JPEG: ${(error as Error).message}`
-      );
-    }
-    let serial = 1;
-    let media = `word/media/image${serial}.${verdict.format}`;
-    while (existing.has(media)) {
-      serial += 1;
-      media = `word/media/image${serial}.${verdict.format}`;
-    }
-    existing.add(media);
-    let idSerial = 1;
-    let relId = `rIdOfficeImage${idSerial}`;
-    while (usedIds.has(relId)) {
-      idSerial += 1;
-      relId = `rIdOfficeImage${idSerial}`;
-    }
-    usedIds.add(relId);
-    extensions.add(verdict.format);
-    replacements[media] = bytes;
-    relationsAppend += `<${xmlName(relations.prefix, 'Relationship')} Id="${relId}" Type="${IMAGE_REL_TYPE}" Target="${posix.relative('word', media)}"/>`;
-    entries.push({
-      relId,
-      media,
-      format: verdict.format,
-      bytes,
-      widthPx: verdict.width,
-      heightPx: verdict.height
-    });
-  }
-  if (relationsAppend) relationsPart = appendXmlChild(relationsPart, relations, relationsAppend);
-  let typesPart = archive.has('[Content_Types].xml')
-    ? archive.part('[Content_Types].xml')
-    : encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-          '<Default Extension="xml" ContentType="application/xml"/>' +
-          '</Types>'
-      );
-  const types = parseXml(typesPart);
-  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
-  let typesAppend = '';
-  for (const format of ['png', 'jpeg'] as const) {
-    if (!extensions.has(format)) continue;
-    if (
-      directChildren(types, CONTENT_TYPES, 'Default').some(
-        (entry) => (attr(entry, 'Extension') ?? '').toLowerCase() === format
-      )
-    )
-      continue;
-    typesAppend += `<${xmlName(types.prefix, 'Default')} Extension="${format}" ContentType="${IMAGE_CONTENT_TYPES[format]}"/>`;
-  }
-  if (typesAppend) typesPart = appendXmlChild(typesPart, types, typesAppend);
-  replacements['[Content_Types].xml'] = typesPart;
-  replacements['word/_rels/document.xml.rels'] = relationsPart;
-  return { content: archive.replaceParts(replacements), entries };
-}
-
-/** Sets or clears the numPr reference that makes a paragraph a list member.
- * numPr is a container element, so it is replaced or removed as a whole. */
-function applyParagraphList(
-  documentPart: Uint8Array,
-  command: ParagraphListCommand,
-  ids: NumberingIds
-): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
-  if (!editableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const props = child(paragraph, 'pPr');
-  const numPr = props ? child(props, 'numPr') : undefined;
-  const prefix = (numPr ?? props ?? paragraph).prefix;
-  const markup =
-    command.list === 'none'
-      ? ''
-      : `<${xmlName(prefix, 'numPr')}><${xmlName(prefix, 'ilvl')} w:val="${command.level ?? 0}"/>` +
-        `<${xmlName(prefix, 'numId')} w:val="${
-          command.list === 'decimal' ? ids.decimal : ids.bullet
-        }"/></${xmlName(prefix, 'numPr')}>`;
-  if (numPr) {
-    if (!markup)
-      return applyBytePatches(documentPart, [
-        { start: numPr.start, end: numPr.end, bytes: encode('') }
-      ]);
-    return applyBytePatches(documentPart, [
-      { start: numPr.start, end: numPr.end, bytes: encode(markup) }
-    ]);
-  }
-  if (!markup) return documentPart;
-  if (props) {
-    const rank = PARAGRAPH_PROPERTY_ORDER.indexOf('numPr');
-    const next = props.children
-      .filter((node): node is XmlElement => node.kind === 'element' && node.ns === WORD)
-      .find((node) => PARAGRAPH_PROPERTY_ORDER.indexOf(node.localName) > rank);
-    const offset = next ? next.start : props.closeStart;
-    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
-  }
-  const container = xmlName(paragraph.prefix, 'pPr');
-  if (documentPart[paragraph.openEnd - 2] === 47)
-    return applyBytePatches(documentPart, [
-      {
-        start: paragraph.openEnd - 2,
-        end: paragraph.openEnd,
-        bytes: encode(`><${container}>${markup}</${container}></${paragraph.rawName}>`)
-      }
-    ]);
-  return applyBytePatches(documentPart, [
-    {
-      start: paragraph.openEnd,
-      end: paragraph.openEnd,
-      bytes: encode(`<${container}>${markup}</${container}>`)
-    }
-  ]);
-}
-
-function packDocx(title: string, template: string, blank = false): Uint8Array {
-  const encoder = new TextEncoder();
-  const starting: Array<[string, string]> = blank
-    ? [['Normal', '']]
-    : starterParagraphs(title, template);
-  const paragraphs = starting
+  const paragraphs = starterParagraphs(title, template)
     .map(([style, text], index) => paragraphXml(text, style, index + 1))
     .join('');
   const document =
@@ -1812,54 +636,6 @@ interface InsertTableCommand {
   columns: number;
 }
 
-type TableStructureCommand =
-  | { type: 'insertTableRow'; tableId: string; atRow?: number }
-  | { type: 'deleteTableRow'; tableId: string; row: number }
-  | { type: 'insertTableColumn'; tableId: string; atColumn?: number }
-  | { type: 'deleteTableColumn'; tableId: string; column: number };
-
-type TableSizingCommand =
-  | { type: 'setColumnWidth'; tableId: string; column: number; widthDxa: number }
-  | { type: 'setRowHeight'; tableId: string; row: number; heightDxa: number };
-
-type TableMergeCommand =
-  | {
-      type: 'mergeTableCells';
-      tableId: string;
-      fromRow: number;
-      fromColumn: number;
-      toRow: number;
-      toColumn: number;
-    }
-  | { type: 'splitTableCell'; tableId: string; row: number; column: number };
-
-type HyperlinkCommand =
-  | {
-      type: 'insertHyperlink';
-      blockId: string;
-      start: number;
-      count: number;
-      url: string;
-    }
-  | { type: 'removeHyperlink'; blockId: string; start: number };
-
-interface InsertImageCommand {
-  type: 'insertImage';
-  assetId: string;
-  afterBlockId?: string;
-  name?: string;
-  widthPt?: number;
-  heightPt?: number;
-}
-
-interface ParagraphListCommand {
-  type: 'setParagraphList';
-  blockId: string;
-  list: 'none' | 'bullet' | 'decimal';
-  /** Word list level (ilvl) 0–8; defaults to 0 and is rejected with 'none'. */
-  level?: number;
-}
-
 interface PageLayoutCommand {
   type: 'setPageLayout';
   pageLayout: {
@@ -1891,8 +667,6 @@ interface ParagraphStyleCommand extends RunStyleFields {
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   firstLineChars?: number;
-  indentLeftChars?: number;
-  pageBreakBefore?: boolean;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1908,36 +682,12 @@ type WordCommand =
   | InsertParagraphCommand
   | DeleteParagraphCommand
   | InsertTableCommand
-  | TableStructureCommand
-  | TableSizingCommand
-  | TableMergeCommand
-  | HyperlinkCommand
-  | InsertImageCommand
   | PageLayoutCommand
-  | PageDecorationCommand
   | ParagraphStyleCommand
-  | RunStyleCommand
-  | ParagraphListCommand;
+  | RunStyleCommand;
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
-}
-
-/** Only http(s)/mailto targets are accepted, so no other scheme can be
- * smuggled into an exported document (javascript:, data:, file:, vbscript:
- * and unknown schemes are rejected before the rels part is written). http(s)
- * needs a non-empty host, mailto a non-empty address; the value also has to
- * survive a double-quoted XML attribute unchanged. */
-function validHyperlinkUrl(url: string): boolean {
-  if (/^https?:\/\//i.test(url)) {
-    if (!/^https?:\/\/[^/\s]/i.test(url)) return false;
-  } else if (!/^mailto:[^\s]/i.test(url)) return false;
-  const symbols = [...url];
-  if (symbols.length < 1 || symbols.length > 500) return false;
-  return symbols.every((symbol) => {
-    const code = symbol.codePointAt(0)!;
-    return code >= 0x20 && code !== 0x7f && !'"<>'.includes(symbol);
-  });
 }
 
 const RUN_STYLE_FIELDS = [
@@ -2057,153 +807,6 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as InsertTableCommand);
       continue;
     }
-    if (
-      command['type'] === 'insertTableRow' ||
-      command['type'] === 'deleteTableRow' ||
-      command['type'] === 'insertTableColumn' ||
-      command['type'] === 'deleteTableColumn'
-    ) {
-      const positional =
-        command['type'] === 'insertTableRow'
-          ? 'atRow'
-          : command['type'] === 'deleteTableRow'
-            ? 'row'
-            : command['type'] === 'insertTableColumn'
-              ? 'atColumn'
-              : 'column';
-      const bounds = positional === 'atRow' || positional === 'row' ? 1000 : 100;
-      if (
-        Object.keys(command).some((key) => !['type', 'tableId', positional].includes(key)) ||
-        !/^t[1-9]\d{0,9}$/.test(String(command['tableId'])) ||
-        (command[positional] !== undefined &&
-          (!Number.isInteger(command[positional]) ||
-            (command[positional] as number) < 0 ||
-            (command[positional] as number) > bounds)) ||
-        ((positional === 'row' || positional === 'column') && command[positional] === undefined)
-      )
-        throw new OfficeError('operationInvalid', 'Word table structure edit is invalid.');
-      parsed.push(command as unknown as TableStructureCommand);
-      continue;
-    }
-    if (command['type'] === 'setColumnWidth' || command['type'] === 'setRowHeight') {
-      const positional = command['type'] === 'setColumnWidth' ? 'column' : 'row';
-      const size = command['type'] === 'setColumnWidth' ? 'widthDxa' : 'heightDxa';
-      if (
-        Object.keys(command).some((key) => !['type', 'tableId', positional, size].includes(key)) ||
-        !/^t[1-9]\d{0,9}$/.test(String(command['tableId'])) ||
-        !Number.isInteger(command[positional]) ||
-        (command[positional] as number) < 0 ||
-        (command[positional] as number) > (positional === 'column' ? 100 : 1000) ||
-        !Number.isInteger(command[size]) ||
-        (command[size] as number) < 100 ||
-        (command[size] as number) > 31680
-      )
-        throw new OfficeError('operationInvalid', 'Word table sizing edit is invalid.');
-      parsed.push(command as unknown as TableSizingCommand);
-      continue;
-    }
-    if (command['type'] === 'mergeTableCells' || command['type'] === 'splitTableCell') {
-      const bounds =
-        command['type'] === 'mergeTableCells'
-          ? ['fromRow', 'fromColumn', 'toRow', 'toColumn']
-          : ['row', 'column'];
-      if (
-        Object.keys(command).some((key) => !['type', 'tableId', ...bounds].includes(key)) ||
-        !/^t[1-9]\d{0,9}$/.test(String(command['tableId'])) ||
-        bounds.some(
-          (key) =>
-            !Number.isInteger(command[key]) ||
-            (command[key] as number) < 0 ||
-            (command[key] as number) > (key.endsWith('Row') ? 1000 : 100)
-        ) ||
-        (command['type'] === 'mergeTableCells' &&
-          ((command['fromRow'] as number) > (command['toRow'] as number) ||
-            (command['fromColumn'] as number) > (command['toColumn'] as number)))
-      )
-        throw new OfficeError('operationInvalid', 'Word table merge edit is invalid.');
-      parsed.push(command as unknown as TableMergeCommand);
-      continue;
-    }
-    if (command['type'] === 'insertHyperlink') {
-      if (
-        Object.keys(command).some(
-          (key) => !['type', 'blockId', 'start', 'count', 'url'].includes(key)
-        ) ||
-        !validParagraphId(command['blockId']) ||
-        !Number.isInteger(command['start']) ||
-        !Number.isInteger(command['count']) ||
-        (command['start'] as number) < 0 ||
-        (command['count'] as number) < 1 ||
-        typeof command['url'] !== 'string' ||
-        !validHyperlinkUrl(command['url'])
-      )
-        throw new OfficeError('operationInvalid', 'Word hyperlink command is invalid.');
-      parsed.push(command as unknown as HyperlinkCommand);
-      continue;
-    }
-    if (command['type'] === 'removeHyperlink') {
-      if (
-        Object.keys(command).some((key) => !['type', 'blockId', 'start'].includes(key)) ||
-        !validParagraphId(command['blockId']) ||
-        !Number.isInteger(command['start']) ||
-        (command['start'] as number) < 0
-      )
-        throw new OfficeError('operationInvalid', 'Word hyperlink command is invalid.');
-      parsed.push(command as unknown as HyperlinkCommand);
-      continue;
-    }
-    if (command['type'] === 'insertImage') {
-      const assetId = command['assetId'];
-      const widthPt = command['widthPt'];
-      const heightPt = command['heightPt'];
-      if (
-        Object.keys(command).some(
-          (key) => !['type', 'assetId', 'afterBlockId', 'name', 'widthPt', 'heightPt'].includes(key)
-        ) ||
-        (command['afterBlockId'] !== undefined &&
-          command['afterBlockId'] !== '' &&
-          !validParagraphId(command['afterBlockId'])) ||
-        typeof assetId !== 'string' ||
-        assetId === '' ||
-        [...assetId].length > 200 ||
-        [...assetId].some((symbol) => symbol.codePointAt(0)! < 0x20 || symbol === '\u007f') ||
-        (command['name'] !== undefined &&
-          (typeof command['name'] !== 'string' ||
-            [...command['name']].length > 120 ||
-            command['name'] === '' ||
-            [...command['name']].some(
-              (symbol) => symbol.codePointAt(0)! < 0x20 || symbol === '\u007f'
-            ) ||
-            command['name'].includes('"'))) ||
-        (widthPt === undefined) !== (heightPt === undefined) ||
-        (widthPt !== undefined &&
-          (!Number.isFinite(widthPt) ||
-            (widthPt as number) <= 0 ||
-            (widthPt as number) > 1584 ||
-            !Number.isFinite(heightPt as number) ||
-            (heightPt as number) <= 0 ||
-            (heightPt as number) > 1584))
-      )
-        throw new OfficeError('operationInvalid', 'Word image insertion is invalid.');
-      parsed.push(command as unknown as InsertImageCommand);
-      continue;
-    }
-    if (command['type'] === 'setParagraphList') {
-      const level = command['level'];
-      if (
-        Object.keys(command).some((key) => !['type', 'blockId', 'list', 'level'].includes(key)) ||
-        !validParagraphId(command['blockId']) ||
-        !['none', 'bullet', 'decimal'].includes(command['list'] as string) ||
-        (level !== undefined &&
-          (!Number.isInteger(level) ||
-            (level as number) < 0 ||
-            (level as number) > 8 ||
-            command['list'] === 'none'))
-      )
-        throw new OfficeError('operationInvalid', 'Word paragraph list is invalid.');
-      parsed.push(command as unknown as ParagraphListCommand);
-      continue;
-    }
     if (command['type'] === 'setPageLayout') {
       const layout = command['pageLayout'];
       if (
@@ -2245,61 +848,6 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as PageLayoutCommand);
       continue;
     }
-    if (command['type'] === 'setPageDecorations') {
-      const validSpec = (spec: unknown): boolean => {
-        if (spec === null) return true;
-        if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return false;
-        const fields = spec as Record<string, unknown>;
-        return (
-          Object.keys(fields).every((key) => ['text', 'align', 'pageNumbers'].includes(key)) &&
-          ['text', 'align', 'pageNumbers'].some((key) => fields[key] !== undefined) &&
-          (fields['text'] === undefined ||
-            (typeof fields['text'] === 'string' &&
-              [...fields['text']].length <= 200 &&
-              validWordText(fields['text']))) &&
-          (fields['align'] === undefined ||
-            ['left', 'center', 'right'].includes(fields['align'] as string)) &&
-          (fields['pageNumbers'] === undefined || typeof fields['pageNumbers'] === 'boolean')
-        );
-      };
-      if (
-        Object.keys(command).some(
-          (key) =>
-            ![
-              'type',
-              'header',
-              'footer',
-              'firstHeader',
-              'firstFooter',
-              'evenHeader',
-              'evenFooter',
-              'differentFirstPage',
-              'evenAndOddHeaders'
-            ].includes(key)
-        ) ||
-        (command['header'] === undefined &&
-          command['footer'] === undefined &&
-          command['firstHeader'] === undefined &&
-          command['firstFooter'] === undefined &&
-          command['evenHeader'] === undefined &&
-          command['evenFooter'] === undefined &&
-          command['differentFirstPage'] === undefined &&
-          command['evenAndOddHeaders'] === undefined) ||
-        (command['header'] !== undefined && !validSpec(command['header'])) ||
-        (command['footer'] !== undefined && !validSpec(command['footer'])) ||
-        (command['firstHeader'] !== undefined && !validSpec(command['firstHeader'])) ||
-        (command['firstFooter'] !== undefined && !validSpec(command['firstFooter'])) ||
-        (command['evenHeader'] !== undefined && !validSpec(command['evenHeader'])) ||
-        (command['evenFooter'] !== undefined && !validSpec(command['evenFooter'])) ||
-        (command['differentFirstPage'] !== undefined &&
-          typeof command['differentFirstPage'] !== 'boolean') ||
-        (command['evenAndOddHeaders'] !== undefined &&
-          typeof command['evenAndOddHeaders'] !== 'boolean')
-      )
-        throw new OfficeError('operationInvalid', 'Word page decoration is invalid.');
-      parsed.push(command as unknown as PageDecorationCommand);
-      continue;
-    }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
       const paragraph = command['type'] === 'setParagraphStyle';
       const extra = paragraph
@@ -2309,9 +857,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
-            'firstLineChars',
-            'indentLeftChars',
-            'pageBreakBefore'
+            'firstLineChars'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -2354,12 +900,6 @@ function textCommands(raw: unknown): WordCommand[] {
             (!Number.isInteger(command['firstLineChars']) ||
               (command['firstLineChars'] as number) < 0 ||
               (command['firstLineChars'] as number) > 10)) ||
-          (command['indentLeftChars'] !== undefined &&
-            (!Number.isInteger(command['indentLeftChars']) ||
-              (command['indentLeftChars'] as number) < 0 ||
-              (command['indentLeftChars'] as number) > 10)) ||
-          (command['pageBreakBefore'] !== undefined &&
-            typeof command['pageBreakBefore'] !== 'boolean') ||
           ![
             'style',
             'align',
@@ -2367,8 +907,6 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceBeforePt',
             'spaceAfterPt',
             'firstLineChars',
-            'indentLeftChars',
-            'pageBreakBefore',
             'fontSizePt',
             'bold',
             'italic',
@@ -2649,485 +1187,6 @@ function applyStructure(
   }).join('');
   const table = `<${name('tbl')}><${name('tblPr')}><${name('tblW')} w:w="0" w:type="auto"/><${name('tblBorders')}>${borders}</${name('tblBorders')}></${name('tblPr')}><${name('tblGrid')}>${grid}</${name('tblGrid')}>${rows}</${name('tbl')}>`;
   return insertAt(documentPart, body, anchor, table);
-}
-
-interface TableGrid {
-  table: XmlElement;
-  grid: XmlElement;
-  gridCols: XmlElement[];
-  rows: XmlElement[];
-}
-
-/** Horizontal span of a cell (gridSpan), 1 when unmerged. */
-function columnSpanOf(cell: XmlElement): number {
-  const tcPr = child(cell, 'tcPr');
-  const gridSpan = tcPr ? child(tcPr, 'gridSpan') : undefined;
-  const value = gridSpan ? Number(attribute(gridSpan, 'val')) : NaN;
-  return Number.isInteger(value) && value > 1 ? value : 1;
-}
-
-/** Vertical-merge state of a cell: undefined = no merge, 'restart' anchors a
- * region, 'continue' (also the attribute-less form) extends the one above. */
-function vMergeStateOf(cell: XmlElement): 'restart' | 'continue' | undefined {
-  const vMerge = child(cell, 'tcPr') ? child(child(cell, 'tcPr')!, 'vMerge') : undefined;
-  if (!vMerge) return undefined;
-  return attribute(vMerge, 'val') === 'restart' ? 'restart' : 'continue';
-}
-
-/** Structural and width edits need every row to match the grid exactly:
- * merged cells (gridSpan/vMerge) and short or long rows are refused whole —
- * a plain inserted row would corrupt a vMerge chain, so none may pass. */
-function regularCellsOf(gridCols: XmlElement[], rows: XmlElement[]): XmlElement[][] {
-  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
-  const merged = cellsOf.some((cells) =>
-    cells.some((cell) => columnSpanOf(cell) > 1 || vMergeStateOf(cell) !== undefined)
-  );
-  if (merged || cellsOf.some((cells) => cells.length !== gridCols.length))
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Word table has merged or irregular cells; row/column edits need a regular grid.'
-    );
-  return cellsOf;
-}
-
-/** Resolves a body-level table by its inspect blockId (t1, t2, … in body
- * order) with its grid parts. Nested tables are not addressable. */
-function tableGridOf(body: XmlElement, tableId: string): TableGrid {
-  const index = /^t([1-9]\d{0,9})$/.test(tableId) ? Number(tableId.slice(1)) - 1 : -1;
-  const table = directChildren(body, WORD, 'tbl')[index];
-  if (!table) throw new OfficeError('targetMissing', `Word table ${tableId} is missing.`);
-  const grid = child(table, 'tblGrid');
-  if (!grid) throw new OfficeError('unsupportedFeature', 'Word table has no column grid.');
-  return {
-    table,
-    grid,
-    gridCols: directChildren(grid, WORD, 'gridCol'),
-    rows: directChildren(table, WORD, 'tr')
-  };
-}
-
-/** W-05: row and column edits on regular (unmerged) grids. Tables whose rows
- * do not match the grid — merged cells via gridSpan/vMerge — are refused
- * rather than corrupted; merge/split support is tracked separately. */
-function applyTableStructure(documentPart: Uint8Array, command: TableStructureCommand): Uint8Array {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const { table, grid, gridCols, rows } = tableGridOf(body, command.tableId);
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const prefix = table.prefix;
-  const name = (local: string): string => xmlName(prefix, local);
-  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
-  const regularWidths = widths.filter((width) => Number.isFinite(width) && width > 0);
-  const fallbackWidth = regularWidths.length
-    ? Math.round(regularWidths.reduce((sum, width) => sum + width, 0) / regularWidths.length)
-    : Math.floor(8306 / Math.max(1, gridCols.length));
-  const cellsOf = regularCellsOf(gridCols, rows);
-  if (command.type === 'insertTableRow') {
-    const at = command.atRow === undefined ? rows.length : command.atRow;
-    if (!Number.isInteger(at) || at < 0 || at > rows.length)
-      throw new OfficeError('operationInvalid', 'Word table row position is invalid.');
-    const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
-    const cells = gridCols
-      .map(
-        (_, column) =>
-          `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${
-            widths[column] && Number.isFinite(widths[column]) ? widths[column] : fallbackWidth
-          }" w:type="dxa"/></${name('tcPr')}>` +
-          `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`
-      )
-      .join('');
-    const markup = `<${name('tr')}>${cells}</${name('tr')}>`;
-    const offset = at < rows.length ? rows[at]!.start : (rows[rows.length - 1] ?? grid).end;
-    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
-  }
-  if (command.type === 'deleteTableRow') {
-    const row = rows[command.row];
-    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
-    if (rows.length <= 1)
-      throw new OfficeError('operationInvalid', 'Word table must retain a row.');
-    return applyBytePatches(documentPart, [
-      { start: row.start, end: row.end, bytes: new Uint8Array() }
-    ]);
-  }
-  if (command.type === 'insertTableColumn') {
-    const at = command.atColumn === undefined ? gridCols.length : command.atColumn;
-    if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
-      throw new OfficeError('operationInvalid', 'Word table column position is invalid.');
-    const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
-    const cellMarkup =
-      `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${fallbackWidth}" w:type="dxa"/></${name('tcPr')}>` +
-      `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`;
-    const gridOffset = at < gridCols.length ? gridCols[at]!.start : grid.closeStart;
-    return applyBytePatches(documentPart, [
-      {
-        start: gridOffset,
-        end: gridOffset,
-        bytes: encode(`<${name('gridCol')} w:w="${fallbackWidth}"/>`)
-      },
-      ...rows.map((row, rowIndex) => {
-        const cells = cellsOf[rowIndex]!;
-        const offset = at < cells.length ? cells[at]!.start : row.closeStart;
-        return { start: offset, end: offset, bytes: encode(cellMarkup) };
-      })
-    ]);
-  }
-  const column = gridCols[command.column];
-  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
-  if (gridCols.length <= 1)
-    throw new OfficeError('operationInvalid', 'Word table must retain a column.');
-  return applyBytePatches(documentPart, [
-    { start: column.start, end: column.end, bytes: new Uint8Array() },
-    ...rows.map((row, rowIndex) => {
-      const cell = cellsOf[rowIndex]![command.column]!;
-      return { start: cell.start, end: cell.end, bytes: new Uint8Array() };
-    })
-  ]);
-}
-
-/** W-05: column widths and row heights in twips (dxa). Widths touch the
- * grid and every row's cell widths, so they need a regular grid like the
- * structural edits; row heights only add a trPr and stay safe on merged
- * tables. Heights are written as hRule=atLeast — content can still grow a
- * row, matching what a manual editor expects from "at least this tall". */
-function applyTableSizing(documentPart: Uint8Array, command: TableSizingCommand): Uint8Array {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const { table, gridCols, rows } = tableGridOf(body, command.tableId);
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const prefix = table.prefix;
-  const name = (local: string): string => xmlName(prefix, local);
-  type Patch = { start: number; end: number; bytes: Uint8Array };
-  /** Replace `element` when it already exists, else nest `markup` inside a
-   * (possibly created) container that must sit first in its parent. */
-  const patchInto = (
-    parent: XmlElement,
-    container: XmlElement | undefined,
-    element: XmlElement | undefined,
-    containerName: string,
-    markup: string
-  ): Patch => {
-    if (element) return { start: element.start, end: element.end, bytes: encode(markup) };
-    if (container && container.children.length)
-      return { start: container.openEnd, end: container.openEnd, bytes: encode(markup) };
-    if (container)
-      return {
-        start: container.start,
-        end: container.end,
-        bytes: encode(`<${name(containerName)}>${markup}</${name(containerName)}>`)
-      };
-    return {
-      start: parent.openEnd,
-      end: parent.openEnd,
-      bytes: encode(`<${name(containerName)}>${markup}</${name(containerName)}>`)
-    };
-  };
-  if (command.type === 'setRowHeight') {
-    const row = rows[command.row];
-    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
-    const trPr = child(row, 'trPr');
-    const markup = `<${name('trHeight')} w:val="${command.heightDxa}" w:hRule="atLeast"/>`;
-    return applyBytePatches(documentPart, [
-      patchInto(row, trPr, trPr ? child(trPr, 'trHeight') : undefined, 'trPr', markup)
-    ]);
-  }
-  const cellsOf = regularCellsOf(gridCols, rows);
-  const column = gridCols[command.column];
-  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
-  const patches: Patch[] = [
-    {
-      start: column.start,
-      end: column.end,
-      bytes: encode(`<${name('gridCol')} w:w="${command.widthDxa}"/>`)
-    }
-  ];
-  for (const [rowIndex] of rows.entries()) {
-    const cell = cellsOf[rowIndex]![command.column]!;
-    const tcPr = child(cell, 'tcPr');
-    const markup = `<${name('tcW')} w:w="${command.widthDxa}" w:type="dxa"/>`;
-    patches.push(patchInto(cell, tcPr, tcPr ? child(tcPr, 'tcW') : undefined, 'tcPr', markup));
-  }
-  return applyBytePatches(documentPart, patches);
-}
-
-/** Each tc of a row with its starting grid column and span. */
-function rowCellsOf(row: XmlElement): Array<{ tc: XmlElement; startColumn: number; span: number }> {
-  const cells: Array<{ tc: XmlElement; startColumn: number; span: number }> = [];
-  let column = 0;
-  for (const tc of directChildren(row, WORD, 'tc')) {
-    cells.push({ tc, startColumn: column, span: columnSpanOf(tc) });
-    column += columnSpanOf(tc);
-  }
-  return cells;
-}
-
-/** All tcPr child elements this product writes, in schema order. */
-const TC_PR_ORDER = ['cnfStyle', 'tcW', 'gridSpan', 'vMerge'] as const;
-type TcPrName = (typeof TC_PR_ORDER)[number];
-type BytePatch = { start: number; end: number; bytes: Uint8Array };
-
-/** Patch several w:tcPr children of one cell in a single batch: replace,
- * order-aware insert, or remove (markup null). Schema order puts cnfStyle,
- * tcW, gridSpan and vMerge before everything else, so a new element inserts
- * after the last of its predecessors that exists. Inserts landing on the
- * same offset merge into one patch in schema order — building each element
- * separately could emit two w:tcPr wrappers for one cell. */
-function tcPrPatches(
-  tc: XmlElement,
-  changes: Array<{ localName: TcPrName; markup: string | null }>,
-  prefix: string
-): BytePatch[] {
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const name = (local: string): string => xmlName(prefix, local);
-  const tcPr = child(tc, 'tcPr');
-  const order = (local: string): number => TC_PR_ORDER.indexOf(local as TcPrName);
-  const patches: BytePatch[] = [];
-  const inserts = new Map<number, Array<{ localName: TcPrName; markup: string }>>();
-  for (const change of changes) {
-    const element = tcPr ? child(tcPr, change.localName) : undefined;
-    if (change.markup === null) {
-      if (element)
-        patches.push({ start: element.start, end: element.end, bytes: new Uint8Array() });
-      continue;
-    }
-    if (element) {
-      patches.push({ start: element.start, end: element.end, bytes: encode(change.markup) });
-      continue;
-    }
-    if (!tcPr) {
-      inserts.set(-1, [
-        ...(inserts.get(-1) ?? []),
-        { localName: change.localName, markup: change.markup }
-      ]);
-      continue;
-    }
-    if (!tcPr.children.length) {
-      inserts.set(-2, [
-        ...(inserts.get(-2) ?? []),
-        { localName: change.localName, markup: change.markup }
-      ]);
-      continue;
-    }
-    let offset = tcPr.openEnd;
-    for (const candidate of TC_PR_ORDER.slice(0, order(change.localName))) {
-      const present = child(tcPr, candidate);
-      if (present) offset = present.end;
-    }
-    inserts.set(offset, [
-      ...(inserts.get(offset) ?? []),
-      { localName: change.localName, markup: change.markup }
-    ]);
-  }
-  const build = (group: Array<{ localName: TcPrName; markup: string }>): string =>
-    group.map((item) => item.markup).join('');
-  for (const [key, group] of inserts) {
-    group.sort((left, right) => order(left.localName) - order(right.localName));
-    const markup = build(group);
-    if (key === -1)
-      patches.push({
-        start: tc.openEnd,
-        end: tc.openEnd,
-        bytes: encode(`<${name('tcPr')}>${markup}</${name('tcPr')}>`)
-      });
-    else if (key === -2) {
-      const empty = tcPr!;
-      patches.push({
-        start: empty.start,
-        end: empty.end,
-        bytes: encode(`<${name('tcPr')}>${markup}</${name('tcPr')}>`)
-      });
-    } else patches.push({ start: key, end: key, bytes: encode(markup) });
-  }
-  return patches;
-}
-
-/** W-05: merge a rectangular cell region into one cell. Horizontal parts
- * move the absorbed cells' paragraphs (byte-identical, ids stable) into the
- * surviving cell of that row; vertical parts add vMerge restart/continue so
- * Word keeps showing each row's content inside the merged region. Regions
- * must tile cell boundaries exactly and may not cross an existing vertical
- * merge or absorb a nested table. */
-function applyTableCellMerge(
-  documentPart: Uint8Array,
-  command: Extract<TableMergeCommand, { type: 'mergeTableCells' }>
-): Uint8Array {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const { table, gridCols, rows } = tableGridOf(body, command.tableId);
-  const prefix = table.prefix;
-  const name = (local: string): string => xmlName(prefix, local);
-  const width = command.toColumn - command.fromColumn + 1;
-  const height = command.toRow - command.fromRow + 1;
-  if (width * height < 2)
-    throw new OfficeError('operationInvalid', 'Word table merge needs at least two cells.');
-  if (command.toRow >= rows.length || command.toColumn >= gridCols.length)
-    throw new OfficeError('operationInvalid', 'Word table merge range is outside the table.');
-  const regionByRow: XmlElement[][] = [];
-  for (let row = command.fromRow; row <= command.toRow; row += 1) {
-    const cells = rowCellsOf(rows[row]!);
-    const inside = cells.filter(
-      (item) =>
-        item.startColumn < command.toColumn + 1 && item.startColumn + item.span > command.fromColumn
-    );
-    const last = inside[inside.length - 1];
-    if (
-      !inside.length ||
-      inside[0]!.startColumn !== command.fromColumn ||
-      !last ||
-      last.startColumn + last.span !== command.toColumn + 1 ||
-      inside.some(
-        (item) =>
-          item.startColumn < command.fromColumn ||
-          item.startColumn + item.span > command.toColumn + 1
-      )
-    )
-      throw new OfficeError(
-        'unsupportedFeature',
-        'Word table merge must align with cell boundaries.'
-      );
-    if (inside.some((item) => vMergeStateOf(item.tc) !== undefined))
-      throw new OfficeError(
-        'unsupportedFeature',
-        'Word table merge cannot cross an existing vertical merge.'
-      );
-    if (inside.some((item) => directChildren(item.tc, WORD, 'tbl').length))
-      throw new OfficeError('unsupportedFeature', 'Word table merge cannot absorb a nested table.');
-    regionByRow.push(inside.map((item) => item.tc));
-  }
-  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
-  const finite = widths.filter((value) => Number.isFinite(value) && value > 0);
-  const fallback = finite.length
-    ? Math.round(finite.reduce((sum, value) => sum + value, 0) / finite.length)
-    : Math.floor(8306 / Math.max(1, gridCols.length));
-  const widthAt = (column: number): number =>
-    Number.isFinite(widths[column]) && (widths[column] ?? 0) > 0 ? widths[column]! : fallback;
-  const total = Array.from({ length: width }, (_, offset) =>
-    widthAt(command.fromColumn + offset)
-  ).reduce((sum, value) => sum + value, 0);
-  const patches: BytePatch[] = [];
-  for (const [index, rowTcs] of regionByRow.entries()) {
-    const [keep, ...absorbed] = rowTcs;
-    if (!keep) continue;
-    const moved = absorbed.flatMap((tc) => directChildren(tc, WORD, 'p'));
-    if (moved.length)
-      patches.push({
-        start: keep.closeStart,
-        end: keep.closeStart,
-        bytes: moved.reduce<Uint8Array>(
-          (acc, paragraph) =>
-            new Uint8Array([...acc, ...documentPart.subarray(paragraph.start, paragraph.end)]),
-          new Uint8Array()
-        )
-      });
-    for (const tc of absorbed)
-      patches.push({ start: tc.start, end: tc.end, bytes: new Uint8Array() });
-    patches.push(
-      ...tcPrPatches(
-        keep,
-        [
-          { localName: 'tcW', markup: `<${name('tcW')} w:w="${total}" w:type="dxa"/>` },
-          ...(width > 1
-            ? [
-                {
-                  localName: 'gridSpan' as const,
-                  markup: `<${name('gridSpan')} w:val="${width}"/>`
-                }
-              ]
-            : []),
-          ...(height > 1
-            ? [
-                {
-                  localName: 'vMerge' as const,
-                  markup: `<${name('vMerge')}${index === 0 ? ' w:val="restart"' : ''}/>`
-                }
-              ]
-            : [])
-        ],
-        prefix
-      )
-    );
-  }
-  return applyBytePatches(documentPart, patches);
-}
-
-/** W-05: split a merged cell back into grid cells. All paragraphs stay in
- * the first cell of each row (Word's split behaviour); the freed cells get
- * fresh empty paragraphs. Splitting a vertical merge must target its top
- * (restart) cell and releases the whole chain. */
-function applyTableCellSplit(
-  documentPart: Uint8Array,
-  command: Extract<TableMergeCommand, { type: 'splitTableCell' }>
-): Uint8Array {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const { table, gridCols, rows } = tableGridOf(body, command.tableId);
-  if (command.row >= rows.length || command.column >= gridCols.length)
-    throw new OfficeError('operationInvalid', 'Word table split position is outside the table.');
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const prefix = table.prefix;
-  const name = (local: string): string => xmlName(prefix, local);
-  const anchor = rowCellsOf(rows[command.row]!).find((item) => item.startColumn === command.column);
-  if (!anchor)
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Word table split must align with cell boundaries.'
-    );
-  const mergeState = vMergeStateOf(anchor.tc);
-  if (mergeState === 'continue')
-    throw new OfficeError(
-      'operationInvalid',
-      'Word table split must target the top cell of a merged region.'
-    );
-  if (anchor.span === 1 && mergeState !== 'restart')
-    throw new OfficeError('operationInvalid', 'Word table cell is not merged.');
-  const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
-  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
-  const finite = widths.filter((value) => Number.isFinite(value) && value > 0);
-  const fallback = finite.length
-    ? Math.round(finite.reduce((sum, value) => sum + value, 0) / finite.length)
-    : Math.floor(8306 / Math.max(1, gridCols.length));
-  const widthAt = (column: number): number =>
-    Number.isFinite(widths[column]) && (widths[column] ?? 0) > 0 ? widths[column]! : fallback;
-  /** One tc back to single width: drop gridSpan, narrow tcW, append empty
-   * siblings with fresh paragraph ids. */
-  const splitSpanOf = (tc: XmlElement, startColumn: number, span: number): BytePatch[] => {
-    if (span <= 1) return [];
-    const siblings = Array.from({ length: span - 1 }, (_, offset) => {
-      const column = startColumn + offset + 1;
-      return (
-        `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${widthAt(column)}" w:type="dxa"/></${name('tcPr')}>` +
-        `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`
-      );
-    }).join('');
-    return [
-      ...tcPrPatches(
-        tc,
-        [
-          { localName: 'gridSpan', markup: null },
-          {
-            localName: 'tcW',
-            markup: `<${name('tcW')} w:w="${widthAt(startColumn)}" w:type="dxa"/>`
-          }
-        ],
-        prefix
-      ),
-      { start: tc.end, end: tc.end, bytes: encode(siblings) }
-    ];
-  };
-  const patches: BytePatch[] = [...splitSpanOf(anchor.tc, command.column, anchor.span)];
-  if (mergeState === 'restart') {
-    patches.push(...tcPrPatches(anchor.tc, [{ localName: 'vMerge', markup: null }], prefix));
-    for (let row = command.row + 1; row < rows.length; row += 1) {
-      const below = rowCellsOf(rows[row]!).find((item) => item.startColumn === command.column);
-      if (!below || vMergeStateOf(below.tc) !== 'continue') break;
-      patches.push(...tcPrPatches(below.tc, [{ localName: 'vMerge', markup: null }], prefix));
-      patches.push(...splitSpanOf(below.tc, command.column, below.span));
-    }
-  }
-  return applyBytePatches(documentPart, patches);
 }
 
 function pageAttributePatches(
@@ -3426,18 +1485,10 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
   if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
-  const indent: Record<string, string> = {};
   if (command.firstLineChars !== undefined)
-    indent['firstLineChars'] = String(command.firstLineChars * 100);
-  if (command.indentLeftChars !== undefined)
-    indent['leftChars'] = String(command.indentLeftChars * 100);
-  if (Object.keys(indent).length > 0) properties.push({ localName: 'ind', values: indent });
-  // ST_OnOff values, not attribute removal: flipping an existing w:val="0"
-  // back on rewrites the attribute instead of leaving a stale off marker.
-  if (command.pageBreakBefore !== undefined)
     properties.push({
-      localName: 'pageBreakBefore',
-      values: { val: command.pageBreakBefore ? '1' : '0' }
+      localName: 'ind',
+      values: { firstLineChars: String(command.firstLineChars * 100) }
     });
   if (command.align !== undefined)
     properties.push({
@@ -3602,317 +1653,6 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
   if (patches.length === 0)
     throw new OfficeError('operationInvalid', 'Word run range has no editable text.');
   return applyBytePatches(documentPart, patches);
-}
-
-/** Scalar ranges of the runs that already sit inside w:hyperlink wrappers,
- * in paragraph order (same scalar semantics as setRunStyle ranges). */
-function linkedRangesOf(
-  paragraph: XmlElement
-): Array<{ start: number; count: number; hyperlink: XmlElement }> {
-  const ranges: Array<{ start: number; count: number; hyperlink: XmlElement }> = [];
-  let cursor = 0;
-  for (const node of paragraph.children) {
-    if (node.kind !== 'element' || node.ns !== WORD) continue;
-    if (node.localName === 'hyperlink') {
-      const count = [...wordText(node)].length;
-      if (count > 0) ranges.push({ start: cursor, count, hyperlink: node });
-      cursor += count;
-    } else if (node.localName === 'r') {
-      cursor += [...wordText(node)].length;
-    }
-  }
-  return ranges;
-}
-
-/** The prefix bound to the relationships namespace on the document root,
- * adding an xmlns:r declaration when the root declares no binding for it
- * (engine-created documents ship without one). */
-function relationshipPrefix(
-  documentPart: Uint8Array,
-  root: XmlElement
-): { part: Uint8Array; prefix: string } {
-  const declared = root.attrs.find(
-    (item) => item.rawName.startsWith('xmlns:') && item.value === WORD_REL
-  );
-  if (declared) return { part: documentPart, prefix: declared.rawName.slice('xmlns:'.length) };
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  // openEnd sits just past '>'; the declaration belongs before it.
-  const patched = applyBytePatches(documentPart, [
-    { start: root.openEnd - 1, end: root.openEnd - 1, bytes: encode(` xmlns:r="${WORD_REL}"`) }
-  ]);
-  return { part: patched, prefix: 'r' };
-}
-
-/** Run properties markup for linked text: the Hyperlink character style rides
- * first inside rPr (schema order), replacing any earlier rStyle — the same
- * single-character-style semantics Word applies when formatting a link. A bare
- * wrapper without the style renders as plain text in Word and WPS. */
-function linkedRunProps(propsText: string, prefix: string): string {
-  const element = (local: string): string => xmlName(prefix, local);
-  const style = `<${element('rStyle')} w:val="Hyperlink"/>`;
-  if (propsText === '' || /<[^>]*\brPr\b[^>]*\/>/.test(propsText))
-    return `<${element('rPr')}>${style}</${element('rPr')}>`;
-  const existing = /<[^>]*\brStyle\b[^>]*>/.exec(propsText);
-  if (existing) return propsText.replace(existing[0], style);
-  return propsText.replace(/<[^>]*\brPr\b[^>]*>/, (open) => `${open}${style}`);
-}
-
-/** Wraps the covered runs of one paragraph in a single w:hyperlink element.
- * Partially covered runs are split (byte-identical fragments, rPr preserved);
- * the wrap tags ride inside the split replacement or as zero-length inserts
- * around fully covered runs, so one applyBytePatches call lands the whole
- * link. Covered runs take the Hyperlink character style so real Office apps
- * paint them as links. Ranges may not overlap an existing link or split a
- * grapheme. */
-function applyInsertHyperlink(
-  documentPart: Uint8Array,
-  command: Extract<HyperlinkCommand, { type: 'insertHyperlink' }>,
-  rId: string,
-  rPrefix: string
-): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
-  if (!linkEditableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
-  const value = wordText(paragraph);
-  const scalars = [...value];
-  const start = command.start;
-  const end = start + command.count;
-  if (end > scalars.length)
-    throw new OfficeError('operationInvalid', 'Word hyperlink range exceeds its paragraph.');
-  const codeUnitStart = scalars.slice(0, start).join('').length;
-  const codeUnitEnd = scalars.slice(0, end).join('').length;
-  const boundaries = new Set<number>([0, value.length]);
-  for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
-    boundaries.add(segment.index);
-  if (!boundaries.has(codeUnitStart) || !boundaries.has(codeUnitEnd))
-    throw new OfficeError('unsupportedFeature', 'Word hyperlink range splits a grapheme.');
-  for (const range of linkedRangesOf(paragraph)) {
-    if (range.start < end && start < range.start + range.count)
-      throw new OfficeError(
-        'unsupportedFeature',
-        'Word hyperlink range overlaps an existing link.'
-      );
-  }
-  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
-  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-  const name = xmlName(paragraph.prefix, 'hyperlink');
-  const history = paragraph.prefix ? ` ${paragraph.prefix}:history="1"` : '';
-  const open = `<${name} ${rPrefix}:id="${rId}"${history}>`;
-  const close = `</${name}>`;
-  // Covered content pieces in order. `before`/`after` hold the byte-identical
-  // fragments of a partially covered run that stay outside the link (empty
-  // for fully covered runs); `inside` is the covered fragment markup. Fully
-  // covered runs additionally carry `stylePatch`, which swaps their rPr for
-  // the Hyperlink-styled variant without touching other run bytes.
-  const pieces: Array<{
-    absStart: number;
-    absEnd: number;
-    before: string;
-    inside: string;
-    after: string;
-    split: boolean;
-    stylePatch: { start: number; end: number; bytes: Uint8Array };
-  }> = [];
-  let cursor = 0;
-  // Walk every child in order, not just direct runs: existing hyperlinks
-  // consume scalars too (their runs are not direct children), and the range
-  // may not touch them — the overlap check above already guaranteed that, so
-  // here they only advance the cursor.
-  for (const node of paragraph.children) {
-    if (node.kind !== 'element' || node.ns !== WORD) continue;
-    if (node.localName === 'hyperlink') {
-      cursor += [...wordText(node)].length;
-      continue;
-    }
-    if (node.localName !== 'r') continue;
-    const run = node;
-    const runScalars = [...wordText(run)];
-    const from = Math.max(0, start - cursor);
-    const to = Math.min(runScalars.length, end - cursor);
-    cursor += runScalars.length;
-    if (from >= to) continue;
-    if (from === 0 && to === runScalars.length) {
-      const props = child(run, 'rPr');
-      const styled = linkedRunProps(
-        props ? decode(documentPart.subarray(props.start, props.end)) : '',
-        run.prefix
-      );
-      pieces.push({
-        absStart: run.start,
-        absEnd: run.end,
-        before: '',
-        inside: '',
-        after: '',
-        split: false,
-        // Covered runs always carry text, so the run tag is never
-        // self-closing: patching the rPr (or inserting one after the open
-        // tag) stays inside the run.
-        stylePatch: props
-          ? { start: props.start, end: props.end, bytes: encode(styled) }
-          : { start: run.openEnd, end: run.openEnd, bytes: encode(styled) }
-      });
-      continue;
-    }
-    if (!rangeRunCanSplit(run))
-      throw new OfficeError(
-        'unsupportedFeature',
-        'Word run has content that cannot be split safely.'
-      );
-    const originalProps = child(run, 'rPr');
-    const propsText = originalProps
-      ? decode(documentPart.subarray(originalProps.start, originalProps.end))
-      : '';
-    const openTag = decode(documentPart.subarray(run.start, run.openEnd));
-    const closeTag = decode(documentPart.subarray(run.closeStart, run.end));
-    const fragment = (text: string, props: string): string =>
-      text === '' ? '' : `${openTag}${props}${textParts(text, run.prefix)}${closeTag}`;
-    pieces.push({
-      absStart: run.start,
-      absEnd: run.end,
-      before: fragment(runScalars.slice(0, from).join(''), propsText),
-      inside: fragment(runScalars.slice(from, to).join(''), linkedRunProps(propsText, run.prefix)),
-      after: fragment(runScalars.slice(to).join(''), propsText),
-      split: true,
-      stylePatch: { start: run.start, end: run.start, bytes: encode('') }
-    });
-  }
-  if (pieces.length === 0)
-    throw new OfficeError('operationInvalid', 'Word hyperlink range has no editable text.');
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  for (const [index, piece] of pieces.entries()) {
-    const first = index === 0;
-    const last = index === pieces.length - 1;
-    if (!piece.split) {
-      if (first) patches.push({ start: piece.absStart, end: piece.absStart, bytes: encode(open) });
-      if (piece.stylePatch.bytes.length > 0) patches.push(piece.stylePatch);
-      if (last) patches.push({ start: piece.absEnd, end: piece.absEnd, bytes: encode(close) });
-      continue;
-    }
-    // Wrap tags ride inside the split replacement: before + open + inside +
-    // close + after, all in one patch.
-    patches.push({
-      start: piece.absStart,
-      end: piece.absEnd,
-      bytes: encode(
-        `${piece.before}${first ? open : ''}${piece.inside}${last ? close : ''}${piece.after}`
-      )
-    });
-  }
-  return applyBytePatches(documentPart, patches);
-}
-
-/** Unwraps the hyperlink whose scalar range contains `start`; the runs stay
- * byte-identical apart from dropping the Hyperlink character style insertion
- * added, so removing a link restores plain text both structurally and
- * visually. The external relationship is left in place — Word drops unused
- * rels itself on the next save, and keeping it makes the edit a pure
- * document.xml patch. */
-function applyRemoveHyperlink(
-  documentPart: Uint8Array,
-  command: Extract<HyperlinkCommand, { type: 'removeHyperlink' }>
-): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
-  if (!linkEditableParagraph(paragraph))
-    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
-  const range = linkedRangesOf(paragraph).find(
-    (item) => command.start >= item.start && command.start < item.start + item.count
-  );
-  if (!range) throw new OfficeError('operationInvalid', 'Word offset is not inside a link.');
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
-    { start: range.hyperlink.start, end: range.hyperlink.openEnd, bytes: encode('') },
-    { start: range.hyperlink.closeStart, end: range.hyperlink.end, bytes: encode('') }
-  ];
-  for (const run of directChildren(range.hyperlink, WORD, 'r')) {
-    const props = child(run, 'rPr');
-    const style = props ? child(props, 'rStyle') : undefined;
-    if (!style || attribute(style, 'val') !== 'Hyperlink') continue;
-    patches.push({ start: style.start, end: style.end, bytes: encode('') });
-  }
-  return applyBytePatches(documentPart, patches);
-}
-
-/** Content width in EMU from the body sectPr (page minus margins); falls back
- * to A4 defaults when the section is absent. Images never overflow the text
- * column: a wider image scales down with its aspect ratio kept. */
-function contentWidthEmu(body: XmlElement): number {
-  const section = child(body, 'sectPr');
-  const size = section ? child(section, 'pgSz') : undefined;
-  const margin = section ? child(section, 'pgMar') : undefined;
-  const widthTwips = size ? Number(attribute(size, 'w')) : 11906;
-  const left = margin ? Number(attribute(margin, 'left')) : 1800;
-  const right = margin ? Number(attribute(margin, 'right')) : 1800;
-  if (!Number.isFinite(widthTwips) || widthTwips <= 0) return 8306 * 635;
-  const safeSides = [left, right].every((side) => Number.isFinite(side) && side >= 0)
-    ? left + right
-    : 3600;
-  return Math.max(1_270_000, Math.round((widthTwips - safeSides) * 635));
-}
-
-/** One inline picture in its own fresh paragraph, mirroring insertParagraph
- * anchoring (afterBlockId, or append at the body end). The wp/a/pic
- * namespaces are declared on wp:inline itself so imported roots without them
- * stay untouched; the embed prefix is the root r prefix resolved by the
- * caller, so the drawing never declares the relationships namespace itself. */
-function applyInsertImage(
-  documentPart: Uint8Array,
-  command: InsertImageCommand,
-  part: WordImagePart,
-  rPrefix: string
-): Uint8Array {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const ids = paragraphIDs(root, body, documentPart);
-  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
-  const afterBlockId = command.afterBlockId ?? '';
-  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
-  if (afterBlockId && !anchor)
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
-  // Defaults render at 96 dpi (1 px = 9525 EMU); explicit points win. Both
-  // keep the aspect ratio when the content width forces a scale-down.
-  let cx =
-    command.widthPt !== undefined && command.heightPt !== undefined
-      ? Math.round(command.widthPt * 12_700)
-      : part.widthPx * 9525;
-  let cy =
-    command.heightPt !== undefined && command.widthPt !== undefined
-      ? Math.round(command.heightPt * 12_700)
-      : part.heightPx * 9525;
-  const maxWidth = contentWidthEmu(body);
-  if (cx > maxWidth) {
-    cy = Math.max(1, Math.round((cy * maxWidth) / cx));
-    cx = maxWidth;
-  }
-  cx = Math.max(1, cx);
-  cy = Math.max(1, cy);
-  let docPrId = 1;
-  walkElements(root, (node) => {
-    if (node.ns === DRAWING_WORDPROCESSING && node.localName === 'docPr') {
-      const value = Number(attr(node, 'id'));
-      if (Number.isInteger(value)) docPrId = Math.max(docPrId, value + 1);
-    }
-  });
-  const name = (command.name ?? `Picture ${docPrId}`).slice(0, 120).replaceAll('\t', ' ');
-  const nameValue = escapeXmlText(name).replaceAll('"', '&quot;');
-  const allocate = paragraphIdAllocator(ids);
-  const paragraphTag = xmlName(body.prefix, 'p');
-  const runTag = xmlName(body.prefix, 'r');
-  const drawingTag = xmlName(body.prefix, 'drawing');
-  const markup =
-    `<${paragraphTag} w14:paraId="${allocate().toString(16).padStart(8, '0').toUpperCase()}">` +
-    `<${runTag}><${drawingTag}>` +
-    `<wp:inline xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" xmlns:pic="${DRAWING_PICTURE}" distT="0" distB="0" distL="0" distR="0">` +
-    `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    `<wp:docPr id="${docPrId}" name="${nameValue}"/>` +
-    `<a:graphic><a:graphicData uri="${DRAWING_PICTURE}">` +
-    `<pic:pic><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${nameValue}"/><pic:cNvPicPr/></pic:nvPicPr>` +
-    `<pic:blipFill><a:blip ${rPrefix}:embed="${part.relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
-    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
-    `</pic:pic></a:graphicData></a:graphic></wp:inline>` +
-    `</${drawingTag}></${runTag}></${paragraphTag}>`;
-  return insertAt(documentPart, body, anchor, markup);
 }
 
 function applyParagraphFormatting(
@@ -4261,21 +2001,8 @@ export class DocxFormatEngine {
         'insertParagraph',
         'deleteParagraph',
         'insertTable',
-        'insertTableRow',
-        'deleteTableRow',
-        'insertTableColumn',
-        'deleteTableColumn',
-        'setColumnWidth',
-        'setRowHeight',
-        'mergeTableCells',
-        'splitTableCell',
-        'insertHyperlink',
-        'removeHyperlink',
-        'insertImage',
         'setPageLayout',
-        'setPageDecorations',
         'setParagraphStyle',
-        'setParagraphList',
         'setRunStyle'
       ],
       commandSchemas: {
@@ -4435,48 +2162,10 @@ export class DocxFormatEngine {
     };
   }
 
-  apply(
-    content: Uint8Array,
-    rawCommands: unknown,
-    _host?: unknown,
-    assets?: Map<string, Uint8Array>
-  ): DocxResult {
+  apply(content: Uint8Array, rawCommands: unknown): DocxResult {
     const commands = textCommands(rawCommands);
-    const hyperlinks = ensureHyperlinkRels(
-      content,
-      commands
-        .filter(
-          (command): command is Extract<HyperlinkCommand, { type: 'insertHyperlink' }> =>
-            command.type === 'insertHyperlink'
-        )
-        .map((command) => command.url)
-    );
-    const images = ensureImageParts(
-      hyperlinks.content,
-      commands.filter((command): command is InsertImageCommand => command.type === 'insertImage'),
-      assets
-    );
-    const numbering = ensureDocxNumbering(images.content, {
-      bullet: listWants(commands, 'bullet'),
-      decimal: listWants(commands, 'decimal')
-    });
-    const decorated = applyPageDecorations(
-      numbering.content,
-      commands.filter(
-        (command): command is Extract<PageDecorationCommand, { type: 'setPageDecorations' }> =>
-          command.type === 'setPageDecorations'
-      )
-    );
-    const archive = new OoxmlPackage(decorated);
+    const archive = new OoxmlPackage(content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
-    let rPrefix = 'r';
-    if (hyperlinks.ids.length > 0 || images.entries.length > 0) {
-      const namespaced = relationshipPrefix(documentPart, parseXml(documentPart));
-      documentPart = namespaced.part;
-      rPrefix = namespaced.prefix;
-    }
-    let linkIndex = 0;
-    let imageIndex = 0;
     for (const command of commands) {
       if (command.type === 'replaceAllText') {
         documentPart = bulkReplace(documentPart, command);
@@ -4486,13 +2175,8 @@ export class DocxFormatEngine {
         documentPart = applyPageLayout(documentPart, command);
         continue;
       }
-      if (command.type === 'setPageDecorations') continue;
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
-        continue;
-      }
-      if (command.type === 'setParagraphList') {
-        documentPart = applyParagraphList(documentPart, command, numbering.ids);
         continue;
       }
       if (command.type === 'setRunStyle') {
@@ -4508,51 +2192,6 @@ export class DocxFormatEngine {
         command.type === 'insertTable'
       ) {
         documentPart = applyStructure(documentPart, command);
-        continue;
-      }
-      if (
-        command.type === 'insertTableRow' ||
-        command.type === 'deleteTableRow' ||
-        command.type === 'insertTableColumn' ||
-        command.type === 'deleteTableColumn'
-      ) {
-        documentPart = applyTableStructure(documentPart, command);
-        continue;
-      }
-      if (command.type === 'setColumnWidth' || command.type === 'setRowHeight') {
-        documentPart = applyTableSizing(documentPart, command);
-        continue;
-      }
-      if (command.type === 'mergeTableCells') {
-        documentPart = applyTableCellMerge(documentPart, command);
-        continue;
-      }
-      if (command.type === 'splitTableCell') {
-        documentPart = applyTableCellSplit(documentPart, command);
-        continue;
-      }
-      if (command.type === 'insertHyperlink') {
-        documentPart = applyInsertHyperlink(
-          documentPart,
-          command,
-          hyperlinks.ids[linkIndex]!,
-          rPrefix
-        );
-        linkIndex += 1;
-        continue;
-      }
-      if (command.type === 'removeHyperlink') {
-        documentPart = applyRemoveHyperlink(documentPart, command);
-        continue;
-      }
-      if (command.type === 'insertImage') {
-        documentPart = applyInsertImage(
-          documentPart,
-          command,
-          images.entries[imageIndex]!,
-          rPrefix
-        );
-        imageIndex += 1;
         continue;
       }
       const root = parseXml(documentPart);
@@ -4584,15 +2223,11 @@ export class DocxFormatEngine {
       )
       .map((command) => command.style)
       .filter((style): style is string => style !== undefined);
-    // Linked runs reference the Hyperlink character style; without a style
-    // definition real Office apps render the URL as plain text (batch 31
-    // WPS verification finding).
-    if (commands.some((command) => command.type === 'insertHyperlink')) styles.push('Hyperlink');
     const styled = ensureDocxStyles(updated, styles);
     return this.inspect(styled);
   }
 
-  create(title: string, template: string, blank = false): DocxResult {
+  create(title: string, template: string): DocxResult {
     if (!['', 'blank', 'report', 'minutes'].includes(template))
       throw new OfficeError('operationInvalid', 'Unknown Word template.');
     const name = [...title.trim()].slice(0, 120).join('') || '未命名文档';
@@ -4603,31 +2238,13 @@ export class DocxFormatEngine {
       })
     )
       throw new OfficeError('operationInvalid', 'Word title contains invalid XML text.');
-    const document = packDocx(name, template, blank);
+    const document = packDocx(name, template);
     return this.inspect(document);
   }
 
   export(content: Uint8Array): DocxResult {
     const inspected = this.inspect(content);
     return { document: content, metadata: { kind: 'docx', title: inspected.metadata['title'] } };
-  }
-
-  /** Honest Word → PDF layout (FLOW-AT-10): the source document is never
-   *  rewritten; degradation (substituted fonts, skipped media) rides metadata. */
-  async renderPdf(
-    content: Uint8Array,
-    options?: import('./pdf-options.js').PdfExportOptions
-  ): Promise<DocxResult> {
-    const inspected = this.inspect(content);
-    const pdf = await renderDocxPdf(
-      content,
-      inspected.metadata as unknown as import('./docx-pdf.js').LayoutView,
-      options
-    );
-    return {
-      document: pdf.bytes,
-      metadata: { kind: 'docx', title: inspected.metadata['title'], pdf: pdf.metadata }
-    };
   }
 
   render(content: Uint8Array): Record<string, unknown> {
@@ -4643,8 +2260,6 @@ export class DocxFormatEngine {
     const body = child(root, 'body');
     if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
     const ids = paragraphIDs(root, body, documentPart);
-    const linkUrls = hyperlinkUrlMap(archive, root);
-    const imageMedia = imageMediaMap(archive);
     const blocks: Array<Record<string, unknown>> = [];
     let tables = 0;
     let paragraphs = 0;
@@ -4652,95 +2267,31 @@ export class DocxFormatEngine {
     for (const node of body.children) {
       if (node.kind !== 'element' || node.ns !== WORD) continue;
       if (node.localName === 'p') {
-        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph', linkUrls, imageMedia));
+        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph'));
         paragraphs += 1;
         characters += [...wordText(node)].length;
       } else if (node.localName === 'tbl') {
         tables += 1;
-        // True grid coordinates: a gridSpan cell occupies several grid
-        // columns and shifts everything after it, so cell indexes are not
-        // grid columns. vMerge continuations stay at their own coordinates
-        // but carry a marker; the restart cell carries the region's rowSpan.
-        const gridCols = directChildren(child(node, 'tblGrid') ?? node, WORD, 'gridCol');
-        const rowElements = directChildren(node, WORD, 'tr');
-        const spansByRow = rowElements.map((row) =>
-          directChildren(row, WORD, 'tc').map((cell) => columnSpanOf(cell))
-        );
-        const startColumns = spansByRow.map((spans) => {
-          const starts: number[] = [];
-          let column = 0;
-          for (const span of spans) {
-            starts.push(column);
-            column += span;
-          }
-          return starts;
-        });
-        const cellIndexAt = (rowIndex: number, gridColumn: number): number =>
-          startColumns[rowIndex]?.indexOf(gridColumn) ?? -1;
-        const mergeStates = rowElements.map((row) =>
-          directChildren(row, WORD, 'tc').map((cell) => vMergeStateOf(cell))
-        );
-        const rowSpanFrom = (rowIndex: number, gridColumn: number): number => {
-          let span = 1;
-          while (rowIndex + span < rowElements.length) {
-            const below = cellIndexAt(rowIndex + span, gridColumn);
-            const state = below >= 0 ? mergeStates[rowIndex + span]![below] : undefined;
-            if (state !== 'continue') break;
-            span += 1;
-          }
-          return span;
-        };
-        let columns = gridCols.length;
-        for (const [rowIndex, row] of rowElements.entries()) {
+        let rows = 0;
+        let columns = 0;
+        for (const row of directChildren(node, WORD, 'tr')) {
+          rows += 1;
           const cells = directChildren(row, WORD, 'tc');
-          const starts = startColumns[rowIndex]!;
-          columns = Math.max(
-            columns,
-            starts.length ? starts[starts.length - 1]! + spansByRow[rowIndex]!.at(-1)! : 0
-          );
-          for (const [cellIndex, cell] of cells.entries()) {
-            const gridColumn = starts[cellIndex]!;
-            const columnSpan = spansByRow[rowIndex]![cellIndex]!;
-            const mergeState = mergeStates[rowIndex]![cellIndex];
-            const rowSpan = mergeState === 'restart' ? rowSpanFrom(rowIndex, gridColumn) : 1;
+          columns = Math.max(columns, cells.length);
+          for (const [column, cell] of cells.entries()) {
             for (const paragraph of paragraphsUnder(cell)) {
               blocks.push({
-                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell', linkUrls, imageMedia),
+                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell'),
                 table: `t${tables}`,
-                row: rowIndex,
-                column: gridColumn,
-                ...(columnSpan > 1 ? { columnSpan } : {}),
-                ...(rowSpan > 1 ? { rowSpan } : {}),
-                ...(mergeState === 'continue' ? { continuation: true } : {})
+                row: rows - 1,
+                column
               });
               paragraphs += 1;
               characters += [...wordText(paragraph)].length;
             }
           }
         }
-        const widths = gridCols.map((col) => Number(attribute(col, 'w')));
-        const cantSplit = rowElements.map((row) => {
-          const trPr = child(row, 'trPr');
-          return trPr !== undefined && child(trPr, 'cantSplit') !== undefined;
-        });
-        blocks.push({
-          blockId: `t${tables}`,
-          type: 'table',
-          rows: rowElements.length,
-          columns,
-          ...(widths.every((width) => Number.isFinite(width) && width > 0)
-            ? { columnWidths: widths }
-            : {}),
-          rowHeights: rowElements.map((row) => {
-            const trPr = child(row, 'trPr');
-            const height = trPr ? child(trPr, 'trHeight') : undefined;
-            const value = height ? Number(attribute(height, 'val')) : NaN;
-            return Number.isFinite(value) && value > 0 ? value : null;
-          }),
-          // Only carried when at least one row declares it, so plain tables
-          // keep their exact historical view shape.
-          ...(cantSplit.some(Boolean) ? { rowCantSplit: cantSplit } : {})
-        });
+        blocks.push({ blockId: `t${tables}`, type: 'table', rows, columns });
       }
     }
     let title = '';
@@ -4749,7 +2300,6 @@ export class DocxFormatEngine {
       const name = directChildren(core, DC, 'title')[0];
       if (name) title = nodeText(name).trim();
     }
-    applyListViews(archive, blocks);
     return {
       document: content,
       metadata: {
@@ -4758,7 +2308,6 @@ export class DocxFormatEngine {
         blocks,
         styles: styleViews(archive, blocks),
         pageLayout: pageLayout(body),
-        decorations: pageDecorations(archive, body),
         statistics: { paragraphs, tables, characters }
       }
     };

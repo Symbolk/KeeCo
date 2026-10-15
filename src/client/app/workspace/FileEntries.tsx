@@ -18,18 +18,11 @@ export type FileList = {
   hasMore: boolean;
   data: FileEntry[];
 };
-export type RecentFileEntry = FileEntry & {
-  parentId: string | null;
-  folderName: string | null;
-};
 export function readFileDirectory(parentId: string, offset: number, signal: AbortSignal) {
   return apiQuery<FileList>('/api/v1/files', {
     query: { parentId: parentId || undefined, offset },
     signal
   });
-}
-export function readRecentFiles(signal: AbortSignal) {
-  return apiQuery<{ data: RecentFileEntry[] }>('/api/v1/files/recent', { signal });
 }
 export function FileEntryArtwork({ entry }: { entry: FileEntry }) {
   if (entry.kind === 'folder')

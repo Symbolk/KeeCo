@@ -11,7 +11,6 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
-import { renderXlsxPdf, type XlsxPdfCell, type XlsxPdfSheet } from './xlsx-pdf.js';
 
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -19,11 +18,6 @@ const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationship
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const WORKSHEET_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
-const CHART_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
-const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
-const DRAWING_MAIN_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
-const CHART_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
-const DRAWING_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.drawing+xml';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const CORE_PROPERTIES = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
 const MAX_SHEETS = 30;
@@ -58,17 +52,6 @@ interface ParsedSheet {
   mergedCells: string[];
   frozenRows: number;
   frozenColumns: number;
-  hiddenRows: number[];
-  filter: ActiveFilter | null;
-}
-
-/** A value filter read back from an autoFilter element: the absolute key
- * column plus the raw criterion values. Only the first criteria column is
- * reported — this mount never writes more than one. */
-interface ActiveFilter {
-  range: string;
-  column: number;
-  values: string[];
 }
 
 export interface XlsxInspectTarget {
@@ -97,60 +80,14 @@ type CellEdit =
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
   | {
-      type: 'sortRange';
-      sheetId: string;
-      range: string;
-      sortColumn: number;
-      descending?: boolean;
-      header?: boolean;
-    }
-  | {
-      type: 'filterRange';
-      sheetId: string;
-      range: string;
-      column?: number;
-      values: string[] | null;
-    }
-  | {
       type: 'setRangeValues';
       sheetId: string;
       range: string;
       values: Array<Array<string | number | boolean | null>>;
       parseFormulas?: boolean;
     }
-  | { type: 'setCellStyle'; sheetId: string; cell: string; style: XlsxStylePatch }
-  | { type: 'setRangeStyle'; sheetId: string; range: string; style: XlsxStylePatch }
-  | {
-      type: 'insertChart';
-      sheetId: string;
-      anchor: string;
-      chartType: 'bar' | 'line' | 'pie';
-      title?: string;
-      categories?: string;
-      series: Array<{ range: string; name?: string }>;
-    }
   | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
-
-/** Cell style patch carried by setCellStyle / setRangeStyle. `null` clears a
- * property back to the unstyled default; an omitted property keeps the
- * cell's current value. The writable fields are exactly the ones styleViews
- * exposes per cell, so a round trip never invents unreadable state. */
-export interface XlsxStylePatch {
-  bold?: boolean | null;
-  italic?: boolean | null;
-  underline?: boolean | null;
-  strike?: boolean | null;
-  fontSizePt?: number | null;
-  fontName?: string | null;
-  textColor?: string | null;
-  fillColor?: string | null;
-  align?: string | null;
-  vertical?: string | null;
-  wrapText?: boolean | null;
-  border?: string | null;
-  numberFormat?: string | null;
-}
 
 function parseCellEdits(raw: unknown): CellEdit[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100)
@@ -170,11 +107,6 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'unmergeCells',
         'setAutoFilter',
         'setRangeValues',
-        'sortRange',
-        'filterRange',
-        'insertChart',
-        'setCellStyle',
-        'setRangeStyle',
         'freezePanes',
         'addSheet',
         'renameSheet',
@@ -275,136 +207,6 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         );
       return command as CellEdit;
     }
-    if (command['type'] === 'sortRange') {
-      const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
-      if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'range', 'sortColumn', 'descending', 'header'].includes(key)
-        ) ||
-        !bounds ||
-        boundedInteger(command['sortColumn'], 1, bounds.right - bounds.left + 1) === null ||
-        (command['descending'] !== undefined && typeof command['descending'] !== 'boolean') ||
-        (command['header'] !== undefined && typeof command['header'] !== 'boolean')
-      )
-        throw new OfficeError('operationInvalid', 'Spreadsheet sort target is invalid.');
-      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
-      if (rangeCells > 20_000)
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet batch range exceeds the cell limit.'
-        );
-      return command as CellEdit;
-    }
-    if (command['type'] === 'filterRange') {
-      const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
-      const values = command['values'];
-      const validValues =
-        Array.isArray(values) &&
-        values.length >= 1 &&
-        values.length <= 1_000 &&
-        values.every(
-          (item) => typeof item === 'string' && [...item].length <= 32_767 && validCellText(item)
-        ) &&
-        new Set(values).size === values.length;
-      if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'range', 'column', 'values'].includes(key)
-        ) ||
-        !bounds ||
-        (values === null && command['column'] !== undefined) ||
-        (values !== null &&
-          (boundedInteger(command['column'], 1, bounds.right - bounds.left + 1) === null ||
-            !validValues ||
-            bounds.bottom <= bounds.top))
-      )
-        throw new OfficeError('operationInvalid', 'Spreadsheet filter target is invalid.');
-      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
-      if (rangeCells > 20_000)
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet batch range exceeds the cell limit.'
-        );
-      return command as CellEdit;
-    }
-    if (command['type'] === 'insertChart') {
-      const validChartRange = (value: unknown): value is string => {
-        if (typeof value !== 'string') return false;
-        const bounds = rangeBounds(value);
-        return Boolean(
-          bounds && (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1) <= 256
-        );
-      };
-      const series = command['series'];
-      const validSeries =
-        Array.isArray(series) &&
-        series.length >= 1 &&
-        series.length <= 8 &&
-        (command['chartType'] !== 'pie' || series.length === 1) &&
-        series.every(
-          (item: unknown) =>
-            typeof item === 'object' &&
-            item !== null &&
-            !Array.isArray(item) &&
-            Object.keys(item).every((key) => ['range', 'name'].includes(key)) &&
-            validChartRange((item as Record<string, unknown>)['range']) &&
-            ((item as Record<string, unknown>)['name'] === undefined ||
-              (typeof (item as Record<string, unknown>)['name'] === 'string' &&
-                [...String((item as Record<string, unknown>)['name'])].length <= 255 &&
-                validCellText(String((item as Record<string, unknown>)['name']))))
-        );
-      if (
-        Object.keys(command).some(
-          (key) =>
-            !['type', 'sheetId', 'anchor', 'chartType', 'title', 'categories', 'series'].includes(
-              key
-            )
-        ) ||
-        typeof command['anchor'] !== 'string' ||
-        !cellPosition(command['anchor']) ||
-        !['bar', 'line', 'pie'].includes(String(command['chartType'])) ||
-        (command['title'] !== undefined &&
-          (typeof command['title'] !== 'string' ||
-            [...command['title']].length > 120 ||
-            !validCellText(command['title']))) ||
-        (command['categories'] !== undefined && !validChartRange(command['categories'])) ||
-        !validSeries
-      )
-        throw new OfficeError('operationInvalid', 'Spreadsheet chart command is invalid.');
-      return command as CellEdit;
-    }
-    if (command['type'] === 'setCellStyle' || command['type'] === 'setRangeStyle') {
-      const target =
-        command['type'] === 'setCellStyle'
-          ? typeof command['cell'] === 'string'
-            ? cellPosition(command['cell'])
-            : null
-          : typeof command['range'] === 'string'
-            ? rangeBounds(command['range'])
-            : null;
-      if (
-        Object.keys(command).some(
-          (key) =>
-            ![
-              'type',
-              'sheetId',
-              'style',
-              ...(command['type'] === 'setCellStyle' ? ['cell'] : ['range'])
-            ].includes(key)
-        ) ||
-        !target ||
-        !validStylePatch(command['style'])
-      )
-        throw new OfficeError('operationInvalid', 'Spreadsheet style target or patch is invalid.');
-      if (target && 'left' in target)
-        rangeCells += (target.right - target.left + 1) * (target.bottom - target.top + 1);
-      else rangeCells += 1;
-      if (rangeCells > 20_000)
-        throw new OfficeError(
-          'operationInvalid',
-          'Spreadsheet batch range exceeds the cell limit.'
-        );
-      return command as CellEdit;
-    }
     if (command['type'] === 'setColumnWidth') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'column', 'width'].includes(key)) ||
@@ -477,94 +279,6 @@ function validCellText(value: string): boolean {
       code !== 0xffff
     );
   });
-}
-
-const STYLE_PATCH_FIELDS = [
-  'bold',
-  'italic',
-  'underline',
-  'strike',
-  'fontSizePt',
-  'fontName',
-  'textColor',
-  'fillColor',
-  'align',
-  'vertical',
-  'wrapText',
-  'border',
-  'numberFormat'
-] as const;
-
-function validStylePatch(raw: unknown): raw is XlsxStylePatch {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
-  const patch = raw as Record<string, unknown>;
-  const keys = Object.keys(patch);
-  if (
-    keys.length < 1 ||
-    keys.some((key) => !(STYLE_PATCH_FIELDS as readonly string[]).includes(key))
-  )
-    return false;
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) continue;
-    switch (key) {
-      case 'bold':
-      case 'italic':
-      case 'underline':
-      case 'strike':
-      case 'wrapText':
-        if (typeof value !== 'boolean') return false;
-        break;
-      case 'fontSizePt':
-        if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 409)
-          return false;
-        break;
-      case 'fontName':
-        if (
-          typeof value !== 'string' ||
-          value === '' ||
-          [...value].length > 31 ||
-          !validCellText(value)
-        )
-          return false;
-        break;
-      case 'textColor':
-      case 'fillColor':
-        if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) return false;
-        break;
-      case 'align':
-        if (
-          ![
-            'general',
-            'left',
-            'center',
-            'right',
-            'fill',
-            'justify',
-            'centerContinuous',
-            'distributed'
-          ].includes(String(value))
-        )
-          return false;
-        break;
-      case 'vertical':
-        if (!['top', 'center', 'bottom', 'justify', 'distributed'].includes(String(value)))
-          return false;
-        break;
-      case 'border':
-        if (value !== 'thin') return false;
-        break;
-      case 'numberFormat':
-        if (
-          typeof value !== 'string' ||
-          value === '' ||
-          [...value].length > 127 ||
-          !validCellText(value)
-        )
-          return false;
-        break;
-    }
-  }
-  return true;
 }
 
 function child(parent: XmlElement, local: string): XmlElement | undefined {
@@ -823,14 +537,11 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   let formula = false;
   let sortConstraint = false;
   let implicitRow = 0;
-  const hiddenRows: number[] = [];
   for (const row of data ? directChildren(data, SHEET, 'row') : []) {
     const rowNumber = attr(row, 'r') === undefined ? implicitRow + 1 : Number(attr(row, 'r'));
     if (!Number.isInteger(rowNumber) || rowNumber <= implicitRow || rowNumber > 1_048_576)
       throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
     implicitRow = rowNumber;
-    const hidden = attr(row, 'hidden');
-    if (hidden === '1' || hidden === 'true') hiddenRows.push(rowNumber);
     rowCount = Math.max(rowCount, rowNumber);
     let implicitColumn = 0;
     let rowColumns = 0;
@@ -904,23 +615,6 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   );
   const pane = view ? child(view, 'pane') : undefined;
   const frozen = pane && attr(pane, 'state') === 'frozen';
-  let filter: ActiveFilter | null = null;
-  const filterElement = child(root, 'autoFilter');
-  if (filterElement) {
-    const ref = attr(filterElement, 'ref') ?? '';
-    const refBounds = rangeBounds(ref);
-    const columnElement = directChildren(filterElement, SHEET, 'filterColumn').find(
-      (element) => child(element, 'filters') !== undefined
-    );
-    if (refBounds && columnElement) {
-      const columnId = Number(attr(columnElement, 'colId'));
-      const values = directChildren(child(columnElement, 'filters')!, SHEET, 'filter').map(
-        (element) => attr(element, 'val') ?? ''
-      );
-      if (Number.isInteger(columnId) && columnId >= 0)
-        filter = { range: ref, column: refBounds.left + columnId, values };
-    }
-  }
   return {
     cells,
     rowCount,
@@ -931,226 +625,49 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     sortConstraint,
     mergedCells,
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
-    frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
-    hiddenRows,
-    filter
+    frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0
   };
 }
 
 // This intentionally covers only deterministic numeric expressions. An unsupported
 // formula must remain deferred instead of displaying an unverified OOXML cache.
-// A computed failure is different in kind: a formula the engine fully evaluates
-// and that genuinely fails (division by zero, domain errors, referenced error
-// cells) surfaces as a typed Excel error value instead of deferring.
-const ERROR_CODES = /^#(DIV\/0!|VALUE!|REF!|NAME\?|NUM!|NULL!|N\/A)$/;
-interface FormulaError {
-  error: string;
-}
-type FormulaValue = number | FormulaError;
-
-const isFormulaError = (value: FormulaValue | undefined): value is FormulaError =>
-  typeof value === 'object';
-
 function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): Map<string, string> {
   const cells = new Map(sheet.cells.map((cell) => [cell.cell, cell]));
   const calculated = new Map<string, string>();
   const active = new Set<string>();
   let remainingReferences = 100_000;
 
-  const error = (code: string): FormulaError => ({ error: code });
-
-  function evaluateCell(address: string): FormulaValue | undefined {
+  function evaluateCell(address: string): number | undefined {
     if (--remainingReferences < 0) return undefined;
     const cell = cells.get(address);
     if (!cell) return 0;
     if (!cell.formula) {
-      if (cell.type === 'e')
-        return ERROR_CODES.test(cell.rawValue) ? error(cell.rawValue) : error('#VALUE!');
-      if (cell.type === 'b') {
-        const boolean = Number(cell.rawValue);
-        return Number.isFinite(boolean) ? boolean : 0;
-      }
-      if (cell.type !== 'n') {
-        // Scalar arithmetic over a text cell is a typed #VALUE!; aggregator
-        // ranges skip text instead. Dates and other kinds stay deferred.
-        return ['s', 'str', 'inlineStr'].includes(cell.type) ? error('#VALUE!') : undefined;
-      }
+      if (cell.type !== 'n') return undefined;
       if (cell.rawValue === '') return 0;
       const number = Number(cell.rawValue);
       return Number.isFinite(number) ? number : undefined;
     }
-    // A stored error type on a formula cell is this engine's own typed cache
-    // (refreshFormulaCaches writes t="e"); re-evaluate the formula itself.
-    // Other non-numeric results (text-producing formulas) stay deferred.
-    if (cell.type !== 'n' && cell.type !== 'e') return undefined;
+    if (cell.type !== 'n') return undefined;
     if (active.has(address) || active.size >= 16) return undefined;
     const cached = calculated.get(address);
-    if (cached !== undefined) return ERROR_CODES.test(cached) ? error(cached) : Number(cached);
+    if (cached !== undefined) return Number(cached);
     if (cell.formula.length > 256) return undefined;
     active.add(address);
     const result = evaluateExpression(cell.formula);
     active.delete(address);
-    if (result === undefined) return undefined;
-    const normalized = isFormulaError(result)
-      ? result.error
-      : String(Number(result.toPrecision(15)));
+    if (result === undefined || !Number.isFinite(result)) return undefined;
+    const normalized = String(Number(result.toPrecision(15)));
     calculated.set(address, normalized);
-    return isFormulaError(result) ? result : Number(normalized);
+    return Number(normalized);
   }
 
-  /** Excel power semantics: unary sign binds to its operand before '^', the
-   *  chain is left-associative, and domain failures are typed errors. */
-  function powerValue(base: number, exponent: number): FormulaValue {
-    if (base === 0 && exponent === 0) return error('#NUM!');
-    if (base === 0 && exponent < 0) return error('#DIV/0!');
-    const result = Math.pow(base, exponent);
-    return Number.isFinite(result) ? result : error('#NUM!');
-  }
-
-  interface RangeScan {
-    numeric: number[];
-    present: number;
-    failure?: FormulaError;
-  }
-
-  /** Aggregator ranges walk stored cells: text and booleans are skipped (Excel
-   *  range semantics), stored and computed errors are reported, and an
-   *  unsupported formula dependency defers the whole expression. */
-  function scanRange(raw: string): RangeScan | undefined {
-    const range = rangeBounds(raw);
-    if (!range) return undefined;
-    const scan: RangeScan = { numeric: [], present: 0 };
-    for (let row = range.top; row <= range.bottom; row++) {
-      for (let column = range.left; column <= range.right; column++) {
-        const address = cellName(row, column);
-        const cell = cells.get(address);
-        if (cell && !cell.formula) {
-          if (cell.type === 'e') {
-            // Error cells are present for COUNTA even when their failure
-            // propagates to SUM-family aggregators.
-            scan.present += 1;
-            scan.failure = ERROR_CODES.test(cell.rawValue)
-              ? error(cell.rawValue)
-              : error('#VALUE!');
-            return scan;
-          }
-          if (['s', 'str', 'inlineStr', 'b'].includes(cell.type)) {
-            if (--remainingReferences < 0) return undefined;
-            scan.present += 1;
-            continue;
-          }
-        }
-        const value = evaluateCell(address);
-        if (value === undefined) return undefined;
-        if (isFormulaError(value)) {
-          scan.present += 1;
-          scan.failure = value;
-          return scan;
-        }
-        scan.numeric.push(value);
-        scan.present += 1;
-      }
-    }
-    return scan;
-  }
-
-  type Argument =
-    | { kind: 'reference'; text: string; single: string | null }
-    | { kind: 'value'; value: FormulaValue };
-
-  function aggregate(
-    args: Argument[],
-    reduce: (scan: { numeric: number[]; present: number }) => FormulaValue,
-    propagateRangeErrors: boolean
-  ): FormulaValue | undefined {
-    const numeric: number[] = [];
-    let present = 0;
-    let failure: FormulaError | undefined;
-    for (const argument of args) {
-      if (argument.kind === 'reference') {
-        const scan = scanRange(argument.text);
-        if (!scan) return undefined;
-        numeric.push(...scan.numeric);
-        present += scan.present;
-        if (scan.failure && !failure) failure = scan.failure;
-      } else {
-        if (isFormulaError(argument.value)) return argument.value;
-        present += 1;
-        numeric.push(argument.value);
-      }
-    }
-    if (propagateRangeErrors && failure) return failure;
-    return reduce({ numeric, present });
-  }
-
-  /** Scalar functions take single-cell or computed arguments only; a range
-   *  where a scalar is required is a typed #VALUE!, never a silent fold. */
-  function scalarFunction(
-    args: Argument[],
-    arity: number,
-    apply: (values: number[]) => FormulaValue
-  ): FormulaValue | undefined {
-    if (args.length !== arity) return undefined;
-    const values: number[] = [];
-    for (const argument of args) {
-      if (argument.kind === 'reference') {
-        if (!argument.single) return error('#VALUE!');
-        const value = evaluateCell(argument.single);
-        if (value === undefined) return undefined;
-        if (isFormulaError(value)) return value;
-        values.push(value);
-      } else {
-        if (isFormulaError(argument.value)) return argument.value;
-        values.push(argument.value);
-      }
-    }
-    return apply(values);
-  }
-
-  const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0);
-
-  const FUNCTIONS: Record<string, (args: Argument[]) => FormulaValue | undefined> = {
-    SUM: (args) => aggregate(args, ({ numeric }) => sum(numeric), true),
-    AVERAGE: (args) =>
-      aggregate(
-        args,
-        ({ numeric }) => (numeric.length === 0 ? error('#DIV/0!') : sum(numeric) / numeric.length),
-        true
-      ),
-    MIN: (args) =>
-      aggregate(args, ({ numeric }) => (numeric.length === 0 ? 0 : Math.min(...numeric)), true),
-    MAX: (args) =>
-      aggregate(args, ({ numeric }) => (numeric.length === 0 ? 0 : Math.max(...numeric)), true),
-    COUNT: (args) => aggregate(args, ({ numeric }) => numeric.length, false),
-    COUNTA: (args) => aggregate(args, ({ present }) => present, false),
-    ROUND: (args) =>
-      scalarFunction(args, 2, ([value, digits]) => {
-        const places = Math.trunc(digits!);
-        const factor = 10 ** places;
-        if (!Number.isFinite(factor)) return error('#NUM!');
-        const rounded = (Math.sign(value!) * Math.round(Math.abs(value!) * factor)) / factor;
-        return Number.isFinite(rounded) ? rounded : error('#NUM!');
-      }),
-    ABS: (args) => scalarFunction(args, 1, ([value]) => Math.abs(value!)),
-    INT: (args) => scalarFunction(args, 1, ([value]) => Math.floor(value!)),
-    SQRT: (args) =>
-      scalarFunction(args, 1, ([value]) => (value! < 0 ? error('#NUM!') : Math.sqrt(value!))),
-    POWER: (args) => scalarFunction(args, 2, ([base, exponent]) => powerValue(base!, exponent!)),
-    MOD: (args) =>
-      scalarFunction(args, 2, ([value, divisor]) => {
-        if (divisor! === 0) return error('#DIV/0!');
-        const result = value! - divisor! * Math.floor(value! / divisor!);
-        return Number.isFinite(result) ? result : error('#NUM!');
-      })
-  };
-
-  function evaluateExpression(formula: string): FormulaValue | undefined {
+  function evaluateExpression(formula: string): number | undefined {
     let position = 0;
     let references = 0;
     const skipSpace = () => {
       while (/\s/.test(formula[position] ?? '') && position < formula.length) position++;
     };
-    function primary(depth: number): FormulaValue | undefined {
+    function primary(depth: number): number | undefined {
       if (depth > 16) return undefined;
       skipSpace();
       if (formula[position] === '(') {
@@ -1161,40 +678,48 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
         return result;
       }
       const rest = formula.slice(position);
-      const call = /^([A-Za-z][A-Za-z0-9.]*)\s*\(/.exec(rest);
-      if (call) {
-        const fn = FUNCTIONS[call[1]!.toUpperCase()];
-        // Unknown functions stay deferred — the engine never guesses a value.
-        if (!fn) return undefined;
-        position += call[0].length;
-        const args: Argument[] = [];
+      const sum = /^SUM\s*\(/i.exec(rest);
+      if (sum) {
+        position += sum[0].length;
+        let total = 0;
         let argumentsRead = 0;
         while (argumentsRead++ < 255) {
           skipSpace();
-          // A plain reference argument keeps Excel's range semantics in
-          // aggregators (text and booleans are skipped); everything else is a
-          // full expression with arithmetic semantics.
+          // References passed to SUM ignore text/booleans; expressions retain
+          // their normal arithmetic semantics. Unsupported formulas/errors do
+          // not become zero, and the original formula remains deferred.
           const reference =
             /^(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?:\s*:\s*(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}))?\s*(?=[,)])/.exec(
               formula.slice(position)
             );
+          let value: number | undefined;
           if (reference) {
+            const range = rangeBounds(
+              `${reference[1]}${reference[2] ? `:${reference[2]}` : ''}`.replaceAll('$', '')
+            );
+            if (!range) return undefined;
             position += reference[0].length;
-            args.push({
-              kind: 'reference',
-              text: `${reference[1]}${reference[2] ? `:${reference[2]}` : ''}`.replaceAll('$', ''),
-              single: reference[2]
-                ? null
-                : `${reference[1]!.toUpperCase().replaceAll('$', '')}${reference[2] ?? ''}`
-            });
-          } else {
-            const value = expression(depth + 1);
-            if (value === undefined) return undefined;
-            args.push({ kind: 'value', value });
-          }
+            value = 0;
+            for (let row = range.top; row <= range.bottom; row++) {
+              for (let column = range.left; column <= range.right; column++) {
+                const address = cellName(row, column);
+                const cell = cells.get(address);
+                if (cell && !cell.formula && ['s', 'str', 'inlineStr', 'b'].includes(cell.type)) {
+                  if (--remainingReferences < 0) return undefined;
+                  continue;
+                }
+                const number = evaluateCell(address);
+                if (number === undefined) return undefined;
+                value += number;
+              }
+            }
+          } else value = expression(depth + 1);
+          if (value === undefined || !Number.isFinite(value)) return undefined;
+          total += value;
+          if (!Number.isFinite(total)) return undefined;
           skipSpace();
           const separator = formula[position++];
-          if (separator === ')') return fn(args);
+          if (separator === ')') return total;
           if (separator !== ',') return undefined;
         }
         return undefined;
@@ -1212,50 +737,31 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
       if (!cellPosition(address)) return undefined;
       return evaluateCell(address);
     }
-    function power(depth: number): FormulaValue | undefined {
-      let value = signed(depth);
-      while (value !== undefined) {
-        skipSpace();
-        if (formula[position] !== '^') break;
-        position++;
-        const right = signed(depth);
-        if (right === undefined) return undefined;
-        if (isFormulaError(value)) return value;
-        if (isFormulaError(right)) return right;
-        value = powerValue(value, right);
-      }
-      return value;
-    }
-    function signed(depth: number): FormulaValue | undefined {
+    function unary(depth: number): number | undefined {
       skipSpace();
       const operator = formula[position];
       if (operator === '+' || operator === '-') {
         position++;
-        const value = signed(depth + 1);
-        if (value === undefined || depth > 16) return undefined;
-        if (isFormulaError(value)) return value;
-        return operator === '-' ? -value : value;
+        const value = unary(depth + 1);
+        return value === undefined || depth > 16 ? undefined : operator === '-' ? -value : value;
       }
       return primary(depth);
     }
-    function term(depth: number): FormulaValue | undefined {
-      let value = power(depth);
+    function term(depth: number): number | undefined {
+      let value = unary(depth);
       while (value !== undefined) {
         skipSpace();
         const operator = formula[position];
         if (operator !== '*' && operator !== '/') break;
         position++;
-        const right = power(depth);
-        if (right === undefined) return undefined;
-        if (isFormulaError(value)) return value;
-        if (isFormulaError(right)) return right;
-        if (operator === '/' && right === 0) return error('#DIV/0!');
+        const right = unary(depth);
+        if (right === undefined || (operator === '/' && right === 0)) return undefined;
         value = operator === '*' ? value * right : value / right;
-        if (!Number.isFinite(value)) return error('#NUM!');
+        if (!Number.isFinite(value)) return undefined;
       }
       return value;
     }
-    function expression(depth: number): FormulaValue | undefined {
+    function expression(depth: number): number | undefined {
       let value = term(depth);
       while (value !== undefined) {
         skipSpace();
@@ -1264,10 +770,8 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
         position++;
         const right = term(depth);
         if (right === undefined) return undefined;
-        if (isFormulaError(value)) return value;
-        if (isFormulaError(right)) return right;
         value = operator === '+' ? value + right : value - right;
-        if (!Number.isFinite(value)) return error('#NUM!');
+        if (!Number.isFinite(value)) return undefined;
       }
       return value;
     }
@@ -1311,34 +815,6 @@ function expansionSafe(sheet: ParsedSheet, window: ReturnType<typeof windowFor>)
   );
 }
 
-/** Chart parts this mount models — one bar/line/pie plot whose every series
- * and name reference resolves to a real sheet — stay editable, because cell
- * edits refresh their caches. Foreign charts keep the workbook read-only. */
-function chartsWithinEngineScope(archive: OoxmlPackage, sheetNames: ReadonlySet<string>): boolean {
-  for (const name of archive.names()) {
-    if (!name.startsWith('xl/charts/')) continue;
-    const root = parseXml(archive.part(name));
-    if (root.ns !== CHART_NS || root.localName !== 'chartSpace') return false;
-    const chart = childIn(root, CHART_NS, 'chart');
-    const plotArea = chart ? childIn(chart, CHART_NS, 'plotArea') : undefined;
-    if (!plotArea) return false;
-    const plots =
-      directChildren(plotArea, CHART_NS, 'barChart').length +
-      directChildren(plotArea, CHART_NS, 'lineChart').length +
-      directChildren(plotArea, CHART_NS, 'pieChart').length;
-    if (plots !== 1) return false;
-    for (const container of [
-      ...walkCollect(root, CHART_NS, 'numRef'),
-      ...walkCollect(root, CHART_NS, 'strRef')
-    ]) {
-      const reference = text(childIn(container, CHART_NS, 'f') ?? container);
-      const parsed = parseChartRef(reference);
-      if (!parsed?.bounds || !sheetNames.has(parsed.sheet)) return false;
-    }
-  }
-  return true;
-}
-
 function workbookSafety(archive: OoxmlPackage): {
   protected: boolean;
   namedReferences: boolean;
@@ -1354,14 +830,14 @@ function workbookSafety(archive: OoxmlPackage): {
     )
   );
   const parts = archive.names();
-  const sheetNames = new Set(workbookSheets(archive).map((sheet) => sheet.name));
   return {
     protected: child(root, 'workbookProtection') !== undefined,
     namedReferences,
-    packageConstraint:
-      parts.some((name) =>
-        ['xl/pivot', 'xl/tables/', 'xl/externalLinks/'].some((prefix) => name.startsWith(prefix))
-      ) || !chartsWithinEngineScope(archive, sheetNames),
+    packageConstraint: parts.some((name) =>
+      ['xl/charts/', 'xl/pivot', 'xl/tables/', 'xl/externalLinks/'].some((prefix) =>
+        name.startsWith(prefix)
+      )
+    ),
     commentConstraint: parts.some((name) =>
       ['xl/comments', 'xl/threadedComments'].some((prefix) => name.startsWith(prefix))
     )
@@ -1426,14 +902,7 @@ function columnRanges(root: XmlElement): { container?: XmlElement; ranges: Colum
 function dimensionView(
   source: Uint8Array,
   window: ReturnType<typeof windowFor>
-): {
-  columnWidths: Record<string, number>;
-  rowHeights: Record<number, number>;
-  /** The sheet's own defaults, reported so geometry beyond the inspection
-   * window still lays out at the file's real sizes (PDF grid export). */
-  defaultColumnWidth: number;
-  defaultRowHeight: number;
-} {
+): { columnWidths: Record<string, number>; rowHeights: Record<number, number> } {
   const root = parseXml(source);
   const defaults = child(root, 'sheetFormatPr');
   const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
@@ -1470,12 +939,7 @@ function dimensionView(
   }
   for (let row = window.rowStart; row < window.rowStart + window.rowCount; row += 1)
     rowHeights[row] = heights.get(row) ?? defaultRow;
-  return {
-    columnWidths,
-    rowHeights,
-    defaultColumnWidth: defaultColumn,
-    defaultRowHeight: defaultRow
-  };
+  return { columnWidths, rowHeights };
 }
 
 function patchColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
@@ -1845,11 +1309,6 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
   const existing = filters[0];
   if (!enabled) {
     if (!existing) return source;
-    if (existing.children.length > 0)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Clear the active filter before removing the auto filter.'
-      );
     return applyBytePatches(source, [
       { start: existing.start, end: existing.end, bytes: new Uint8Array() }
     ]);
@@ -1866,1016 +1325,6 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
     ]);
   return insertWorksheetChild(source, root, 'autoFilter', markup);
-}
-
-interface SheetFilterPatch {
-  sheet: Uint8Array;
-  created: boolean;
-}
-
-// A value filter never rewrites a single cell byte: the criteria live in the
-// autoFilter element and non-matching rows only gain (or lose) the hidden flag
-// on their <row> shell, so hiding stays separate from the write range and
-// clearing the filter restores every row. The first row of the range is the
-// header — like a spreadsheet autofilter it never hides.
-function filterCriteriaMarkup(
-  prefix: string,
-  ref: string,
-  column: number,
-  values: string[]
-): string {
-  const tag = (local: string): string => (prefix ? `${prefix}:${local}` : local);
-  return (
-    `<${tag('autoFilter')} ref="${xmlAttribute(ref)}">` +
-    `<${tag('filterColumn')} colId="${column - 1}">` +
-    `<${tag('filters')}>` +
-    values.map((value) => `<${tag('filter')} val="${xmlAttribute(value)}"/>`).join('') +
-    `</${tag('filters')}></${tag('filterColumn')}></${tag('autoFilter')}>`
-  );
-}
-
-function patchRowHidden(
-  source: Uint8Array,
-  bounds: RangeBounds,
-  hidden: (row: number) => boolean
-): Uint8Array {
-  const root = parseXml(source);
-  const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  let implicitRow = 0;
-  for (const row of directChildren(data, SHEET, 'row')) {
-    const number = attr(row, 'r') === undefined ? implicitRow + 1 : Number(attr(row, 'r'));
-    implicitRow = number;
-    if (number <= bounds.top || number > bounds.bottom) continue;
-    const wasHidden = ['1', 'true'].includes(attr(row, 'hidden') ?? '');
-    if (wasHidden === hidden(number)) continue;
-    // Rebuild the open tag from parsed attributes so an implicit r becomes
-    // explicit; hidden is dropped and re-added at the end of the tag.
-    const open = openMarkup(row, { r: String(number) }).replace(/ hidden="[^"]*"/, '');
-    const markup = hidden(number)
-      ? open.endsWith('/>')
-        ? `${open.slice(0, -2)} hidden="1"/>`
-        : `${open.slice(0, -1)} hidden="1">`
-      : open;
-    patches.push({ start: row.start, end: row.openEnd, bytes: encode(markup) });
-  }
-  if (patches.length === 0) return source;
-  return applyBytePatches(source, patches);
-}
-
-function patchFilterRange(
-  source: Uint8Array,
-  bounds: RangeBounds,
-  column: number,
-  values: string[] | null,
-  keyByRow: Map<number, SheetCell>
-): SheetFilterPatch {
-  const root = parseXml(source);
-  const filters = directChildren(root, SHEET, 'autoFilter');
-  if (filters.length > 1)
-    throw new OfficeError('packageInvalid', 'Worksheet has multiple auto filters.');
-  const existing = filters[0];
-  const ref = `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`;
-  if (existing && attr(existing, 'ref') !== ref)
-    throw new OfficeError(
-      'operationInvalid',
-      'Filter range does not match the existing auto filter range.'
-    );
-  if (values === null) {
-    if (!existing) return { sheet: source, created: false };
-    let sheet = source;
-    if (existing.children.length > 0)
-      sheet = applyBytePatches(source, [
-        {
-          start: existing.start,
-          end: existing.end,
-          bytes: new TextEncoder().encode(childMarkup(existing.prefix, 'autoFilter', { ref }))
-        }
-      ]);
-    // Clearing restores every row of the range to visible.
-    return { sheet: patchRowHidden(sheet, bounds, () => false), created: false };
-  }
-  const allowed = new Set(values);
-  const prefix = existing?.prefix ?? root.prefix;
-  const markup = filterCriteriaMarkup(prefix, ref, column, values);
-  const sheet = existing
-    ? applyBytePatches(source, [
-        { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
-      ])
-    : insertWorksheetChild(source, root, 'autoFilter', markup);
-  return {
-    sheet: patchRowHidden(sheet, bounds, (row) => {
-      const key = keyByRow.get(row);
-      return !key || !allowed.has(key.value);
-    }),
-    created: !existing
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Cell styles (setCellStyle / setRangeStyle)
-// ---------------------------------------------------------------------------
-
-/** Exact-code built-in number formats (ECMA-376 §18.8.30). Any other code is
- * written as a custom numFmt with an id >= 164, exactly like Excel. */
-const BUILTIN_NUMBER_FORMATS: ReadonlyMap<string, number> = new Map(
-  Object.entries({
-    General: 0,
-    '@': 49,
-    '0': 1,
-    '0.00': 2,
-    '#,##0': 3,
-    '#,##0.00': 4,
-    '0%': 9,
-    '0.00%': 10,
-    '0.00E+00': 11,
-    '# ?/?': 12,
-    '# ??/??': 13,
-    'm/d/yyyy': 14,
-    'd-mmm-yy': 15,
-    'd-mmm': 16,
-    'mmm-yy': 17,
-    'h:mm AM/PM': 18,
-    'h:mm:ss AM/PM': 19,
-    'h:mm': 20,
-    'h:mm:ss': 21,
-    'm/d/yyyy h:mm': 22,
-    'mm:ss': 45,
-    '[h]:mm:ss': 46,
-    'mmss.0': 47,
-    '##0.0E+0': 48
-  })
-);
-const CUSTOM_NUMBER_FORMAT_BASE = 164;
-
-interface StyleTable {
-  source: Uint8Array;
-  root: XmlElement;
-  fontsContainer: XmlElement;
-  fillsContainer: XmlElement;
-  bordersContainer: XmlElement;
-  cellXfsContainer: XmlElement;
-  numFmtsContainer?: XmlElement;
-  fonts: XmlElement[];
-  fills: XmlElement[];
-  borders: XmlElement[];
-  cellXfs: XmlElement[];
-  numFmts: Map<number, string>;
-}
-
-function styleTableOf(archive: OoxmlPackage): StyleTable {
-  if (!archive.has('xl/styles.xml'))
-    throw new OfficeError('operationUnsupported', 'Workbook has no style table to edit.');
-  const source = archive.part('xl/styles.xml');
-  const root = parseXml(source);
-  if (root.ns !== SHEET || root.localName !== 'styleSheet')
-    throw new OfficeError('packageInvalid', 'Workbook styles root is invalid.');
-  const fontsContainer = child(root, 'fonts');
-  const fillsContainer = child(root, 'fills');
-  const bordersContainer = child(root, 'borders');
-  const cellXfsContainer = child(root, 'cellXfs');
-  if (!fontsContainer || !fillsContainer || !bordersContainer || !cellXfsContainer)
-    throw new OfficeError('operationUnsupported', 'Workbook style table is incomplete.');
-  return reparseStyleTable(
-    source,
-    root,
-    fontsContainer,
-    fillsContainer,
-    bordersContainer,
-    cellXfsContainer
-  );
-}
-
-function reparseStyleTable(
-  source: Uint8Array,
-  root: XmlElement,
-  fontsContainer: XmlElement,
-  fillsContainer: XmlElement,
-  bordersContainer: XmlElement,
-  cellXfsContainer: XmlElement
-): StyleTable {
-  const numFmtsContainer = child(root, 'numFmts');
-  const numFmts = new Map<number, string>();
-  if (numFmtsContainer)
-    for (const item of directChildren(numFmtsContainer, SHEET, 'numFmt')) {
-      const id = Number(attr(item, 'numFmtId'));
-      const code = attr(item, 'formatCode');
-      if (Number.isInteger(id) && id >= 0 && code !== undefined) numFmts.set(id, code);
-    }
-  return {
-    source,
-    root,
-    fontsContainer,
-    fillsContainer,
-    bordersContainer,
-    cellXfsContainer,
-    ...(numFmtsContainer ? { numFmtsContainer } : {}),
-    fonts: directChildren(fontsContainer, SHEET, 'font'),
-    fills: directChildren(fillsContainer, SHEET, 'fill'),
-    borders: directChildren(bordersContainer, SHEET, 'border'),
-    cellXfs: directChildren(cellXfsContainer, SHEET, 'xf'),
-    numFmts
-  };
-}
-
-/** Refresh the parsed containers after styles.xml bytes changed. */
-function refreshStyleTable(table: StyleTable): void {
-  const root = parseXml(table.source);
-  const fontsContainer = child(root, 'fonts');
-  const fillsContainer = child(root, 'fills');
-  const bordersContainer = child(root, 'borders');
-  const cellXfsContainer = child(root, 'cellXfs');
-  if (!fontsContainer || !fillsContainer || !bordersContainer || !cellXfsContainer)
-    throw new OfficeError('packageInvalid', 'Workbook style table is invalid after edit.');
-  const fresh = reparseStyleTable(
-    table.source,
-    root,
-    fontsContainer,
-    fillsContainer,
-    bordersContainer,
-    cellXfsContainer
-  );
-  Object.assign(table, fresh);
-}
-
-interface CanonicalFont {
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  strike?: boolean;
-  sizePt?: number;
-  name?: string;
-  color?: string;
-}
-
-interface ResolvedStyle {
-  /** -1 marks a custom code that still needs a numFmt entry. */
-  numFmtId: number;
-  numFmtCode?: string;
-  font: CanonicalFont;
-  fill?: string;
-  borderThin: boolean;
-  horizontal?: string;
-  vertical?: string;
-  wrapText?: boolean;
-  xfId: string;
-  /** Carried when the patch leaves a component untouched and the current
-   * entry cannot be represented canonically (gradient fill, partial border,
-   * font with scheme/vertAlign) — the id is preserved byte-for-byte. */
-  fontKeepId?: number;
-  fillKeepId?: number;
-  borderKeepId?: number;
-}
-
-const FONT_CHILD_LOCALS = new Set(['b', 'i', 'u', 'strike', 'sz', 'color', 'name']);
-const FONT_PATCH_FIELDS = [
-  'bold',
-  'italic',
-  'underline',
-  'strike',
-  'fontSizePt',
-  'fontName',
-  'textColor'
-] as const;
-
-/** Undefined when the font carries children outside the writable set
- * (vertAlign, scheme, charset…) — such fonts are never canonicalized. */
-function canonicalFont(element: XmlElement | undefined): CanonicalFont | undefined {
-  if (!element) return {};
-  for (const node of element.children) {
-    if (node.kind !== 'element' || node.ns !== SHEET || !FONT_CHILD_LOCALS.has(node.localName))
-      return undefined;
-  }
-  const canonical: CanonicalFont = {};
-  const bold = flag(child(element, 'b'));
-  if (bold !== undefined) canonical.bold = bold;
-  const italic = flag(child(element, 'i'));
-  if (italic !== undefined) canonical.italic = italic;
-  const underline = flag(child(element, 'u'));
-  if (underline !== undefined) canonical.underline = underline;
-  const strike = flag(child(element, 'strike'));
-  if (strike !== undefined) canonical.strike = strike;
-  const size = child(element, 'sz');
-  const sizeValue = size ? Number(attr(size, 'val')) : NaN;
-  if (Number.isFinite(sizeValue) && sizeValue > 0) canonical.sizePt = sizeValue;
-  const name = child(element, 'name');
-  const nameValue = name ? attr(name, 'val') : undefined;
-  if (nameValue) canonical.name = nameValue;
-  const textColor = color(child(element, 'color'));
-  if (textColor) canonical.color = textColor;
-  return canonical;
-}
-
-function canonicalFillOf(element: XmlElement | undefined): string | undefined {
-  const pattern = element ? child(element, 'patternFill') : undefined;
-  if (!pattern || attr(pattern, 'patternType') !== 'solid') return undefined;
-  return color(child(pattern, 'fgColor'));
-}
-
-function thinBorderOf(element: XmlElement | undefined): boolean {
-  if (!element) return false;
-  return (['left', 'right', 'top', 'bottom'] as const).every((edge) => {
-    const side = child(element, edge);
-    return side !== undefined && attr(side, 'style') === 'thin';
-  });
-}
-
-function desiredStyleOf(
-  xf: XmlElement | undefined,
-  table: StyleTable,
-  patch: XlsxStylePatch
-): ResolvedStyle {
-  const numFmtId = xf ? Number(attr(xf, 'numFmtId') ?? 0) : 0;
-  const fontId = xf ? Number(attr(xf, 'fontId') ?? 0) : 0;
-  const fillId = xf ? Number(attr(xf, 'fillId') ?? 0) : 0;
-  const borderId = xf ? Number(attr(xf, 'borderId') ?? 0) : 0;
-  const alignment = xf ? child(xf, 'alignment') : undefined;
-  const currentFont = canonicalFont(table.fonts[fontId]);
-  const fontPatched = FONT_PATCH_FIELDS.some((key) => patch[key] !== undefined);
-  const font: CanonicalFont = { ...(currentFont ?? {}) };
-  if (patch.bold !== undefined)
-    if (patch.bold === null) delete font.bold;
-    else font.bold = patch.bold;
-  if (patch.italic !== undefined)
-    if (patch.italic === null) delete font.italic;
-    else font.italic = patch.italic;
-  if (patch.underline !== undefined)
-    if (patch.underline === null) delete font.underline;
-    else font.underline = patch.underline;
-  if (patch.strike !== undefined)
-    if (patch.strike === null) delete font.strike;
-    else font.strike = patch.strike;
-  if (patch.fontSizePt !== undefined)
-    if (patch.fontSizePt === null) delete font.sizePt;
-    else font.sizePt = patch.fontSizePt;
-  if (patch.fontName !== undefined)
-    if (patch.fontName === null) delete font.name;
-    else font.name = patch.fontName;
-  if (patch.textColor !== undefined)
-    if (patch.textColor === null) delete font.color;
-    else font.color = patch.textColor;
-  const desired: ResolvedStyle = {
-    numFmtId,
-    font,
-    borderThin: thinBorderOf(table.borders[borderId]),
-    xfId: (xf ? attr(xf, 'xfId') : undefined) ?? '0',
-    ...(fontPatched || currentFont !== undefined ? {} : { fontKeepId: fontId })
-  };
-  const horizontal = alignment ? attr(alignment, 'horizontal') : undefined;
-  const vertical = alignment ? attr(alignment, 'vertical') : undefined;
-  const wrap = alignment ? attr(alignment, 'wrapText') : undefined;
-  if (horizontal) desired.horizontal = horizontal;
-  if (vertical) desired.vertical = vertical;
-  if (wrap !== undefined) desired.wrapText = !['0', 'false'].includes(wrap);
-  if (patch.align !== undefined)
-    if (patch.align === null) delete desired.horizontal;
-    else desired.horizontal = patch.align;
-  if (patch.vertical !== undefined)
-    if (patch.vertical === null) delete desired.vertical;
-    else desired.vertical = patch.vertical;
-  if (patch.wrapText !== undefined)
-    if (patch.wrapText === null) delete desired.wrapText;
-    else desired.wrapText = patch.wrapText;
-  const currentFill = canonicalFillOf(table.fills[fillId]);
-  if (patch.fillColor !== undefined) {
-    if (patch.fillColor !== null) desired.fill = patch.fillColor.toUpperCase();
-  } else if (currentFill) desired.fill = currentFill;
-  else if (fillId > 0) desired.fillKeepId = fillId;
-  if (patch.border !== undefined) desired.borderThin = patch.border === 'thin';
-  else if (borderId > 0 && !desired.borderThin) desired.borderKeepId = borderId;
-  if (patch.numberFormat !== undefined) {
-    if (patch.numberFormat === null) desired.numFmtId = 0;
-    else {
-      const builtin = BUILTIN_NUMBER_FORMATS.get(patch.numberFormat);
-      if (builtin !== undefined) desired.numFmtId = builtin;
-      else {
-        desired.numFmtId = -1;
-        desired.numFmtCode = patch.numberFormat;
-      }
-    }
-  } else {
-    const carried = table.numFmts.get(numFmtId);
-    if (carried !== undefined) desired.numFmtCode = carried;
-  }
-  return desired;
-}
-
-function sameFont(left: CanonicalFont, right: CanonicalFont): boolean {
-  return (
-    left.bold === right.bold &&
-    left.italic === right.italic &&
-    left.underline === right.underline &&
-    left.strike === right.strike &&
-    left.sizePt === right.sizePt &&
-    left.name === right.name &&
-    left.color === right.color
-  );
-}
-
-function fontMarkup(font: CanonicalFont, prefix: string): string {
-  const name = (local: string): string => (prefix ? `${prefix}:${local}` : local);
-  const parts: string[] = [];
-  if (font.bold) parts.push(`<${name('b')}/>`);
-  if (font.italic) parts.push(`<${name('i')}/>`);
-  if (font.strike) parts.push(`<${name('strike')}/>`);
-  if (font.underline) parts.push(`<${name('u')} val="single"/>`);
-  if (font.sizePt !== undefined) parts.push(`<${name('sz')} val="${font.sizePt}"/>`);
-  if (font.color) parts.push(`<${name('color')} rgb="FF${font.color.slice(1)}"/>`);
-  if (font.name) parts.push(`<${name('name')} val="${xmlAttribute(font.name)}"/>`);
-  return `<${name('font')}>${parts.join('')}</${name('font')}>`;
-}
-
-const CONTAINER_CHILD_LOCALS: Record<string, string> = {
-  numFmts: 'numFmt',
-  fonts: 'font',
-  fills: 'fill',
-  borders: 'border',
-  cellXfs: 'xf'
-};
-
-/** Append one child to a styles.xml container and bump its count attribute.
- * Re-parses the table afterwards so later appends see fresh offsets. */
-function appendContainerChild(table: StyleTable, container: XmlElement, markup: string): void {
-  const encoder = new TextEncoder();
-  const childLocal = CONTAINER_CHILD_LOCALS[container.localName]!;
-  const count = directChildren(container, SHEET, childLocal).length + 1;
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  if (container.end === container.openEnd) {
-    // Self-closing container: expand it in one replacement.
-    const open = new TextDecoder().decode(
-      table.source.subarray(container.start, container.openEnd)
-    );
-    const replacement = `${open
-      .replace(/ count="\d+"/, ` count="${count}"`)
-      .replace(/\/>$/, '>')}${markup}</${container.rawName}>`;
-    patches.push({
-      start: container.start,
-      end: container.end,
-      bytes: encoder.encode(replacement)
-    });
-  } else {
-    const open = new TextDecoder().decode(
-      table.source.subarray(container.start, container.openEnd)
-    );
-    const nextOpen = / count="\d+"/.test(open)
-      ? open.replace(/ count="\d+"/, ` count="${count}"`)
-      : `${open.replace(/\/?>$/, '')} count="${count}">`;
-    if (nextOpen !== open)
-      patches.push({
-        start: container.start,
-        end: container.openEnd,
-        bytes: encoder.encode(nextOpen)
-      });
-    patches.push({
-      start: container.closeStart,
-      end: container.closeStart,
-      bytes: encoder.encode(markup)
-    });
-  }
-  table.source = applyBytePatches(table.source, patches);
-  refreshStyleTable(table);
-}
-
-/** Qualify a local name with the container's namespace prefix, so appended
- * markup stays in the spreadsheetml namespace whatever prefix the file uses. */
-function qualify(prefix: string, local: string): string {
-  return prefix ? `${prefix}:${local}` : local;
-}
-
-/** Append a numFmt entry, creating the numFmts container (the first
- * styleSheet child per the CT_Stylesheet sequence) when absent. */
-function appendNumberFormat(table: StyleTable, code: string): number {
-  let next = CUSTOM_NUMBER_FORMAT_BASE;
-  for (const id of table.numFmts.keys()) if (id >= next) next = id + 1;
-  const prefix = (table.numFmtsContainer ?? table.root).prefix;
-  const name = (local: string): string => qualify(prefix, local);
-  const markup = `<${name('numFmt')} numFmtId="${next}" formatCode="${xmlAttribute(code)}"/>`;
-  if (table.numFmtsContainer) appendContainerChild(table, table.numFmtsContainer, markup);
-  else
-    table.source = applyBytePatches(table.source, [
-      {
-        start: table.root.openEnd,
-        end: table.root.openEnd,
-        bytes: new TextEncoder().encode(
-          `<${name('numFmts')} count="1">${markup}</${name('numFmts')}>`
-        )
-      }
-    ]);
-  refreshStyleTable(table);
-  return next;
-}
-
-/** Resolve a desired style to a cellXfs index, appending font/fill/border/
- * numFmt/xf entries only when no existing entry already matches. */
-function resolveStyle(table: StyleTable, desired: ResolvedStyle): number {
-  let numFmtId = desired.numFmtId;
-  if (numFmtId === -1) {
-    const code = desired.numFmtCode!;
-    let existing: number | undefined;
-    for (const [id, known] of table.numFmts) if (known === code) existing = id;
-    numFmtId = existing ?? appendNumberFormat(table, code);
-  }
-  let fontId = desired.fontKeepId;
-  if (fontId === undefined) {
-    fontId = table.fonts.findIndex((element) => {
-      const canonical = canonicalFont(element);
-      return canonical !== undefined && sameFont(canonical, desired.font);
-    });
-    if (fontId < 0) {
-      fontId = table.fonts.length;
-      appendContainerChild(
-        table,
-        table.fontsContainer,
-        fontMarkup(desired.font, table.fontsContainer.prefix)
-      );
-    }
-  }
-  let fillId = desired.fillKeepId;
-  if (fillId === undefined) {
-    fillId = 0;
-    if (desired.fill) {
-      fillId = table.fills.findIndex((element) => canonicalFillOf(element) === desired.fill);
-      if (fillId < 0) {
-        fillId = table.fills.length;
-        const name = (local: string): string => qualify(table.fillsContainer.prefix, local);
-        appendContainerChild(
-          table,
-          table.fillsContainer,
-          `<${name('fill')}><${name('patternFill')} patternType="solid">` +
-            `<${name('fgColor')} rgb="FF${desired.fill.slice(1)}"/></${name('patternFill')}></${name('fill')}>`
-        );
-      }
-    }
-  }
-  let borderId = desired.borderKeepId;
-  if (borderId === undefined) {
-    borderId = 0;
-    if (desired.borderThin) {
-      borderId = table.borders.findIndex((element) => thinBorderOf(element));
-      if (borderId < 0) {
-        borderId = table.borders.length;
-        const name = (local: string): string => qualify(table.bordersContainer.prefix, local);
-        const side =
-          `<${name('left')} style="thin"><${name('color')} auto="1"/></${name('left')}>` +
-          `<${name('right')} style="thin"><${name('color')} auto="1"/></${name('right')}>` +
-          `<${name('top')} style="thin"><${name('color')} auto="1"/></${name('top')}>` +
-          `<${name('bottom')} style="thin"><${name('color')} auto="1"/></${name('bottom')}>`;
-        appendContainerChild(
-          table,
-          table.bordersContainer,
-          `<${name('border')}>${side}<${name('diagonal')}/></${name('border')}>`
-        );
-      }
-    }
-  }
-  const xfName = (local: string): string => qualify(table.cellXfsContainer.prefix, local);
-  const alignment =
-    desired.horizontal !== undefined ||
-    desired.vertical !== undefined ||
-    desired.wrapText !== undefined
-      ? `<${xfName('alignment')}${desired.horizontal ? ` horizontal="${desired.horizontal}"` : ''}${
-          desired.vertical ? ` vertical="${desired.vertical}"` : ''
-        }${desired.wrapText !== undefined ? ` wrapText="${desired.wrapText ? 1 : 0}"` : ''}/>`
-      : '';
-  const existingXf = table.cellXfs.findIndex((element) =>
-    xfMatches(element, {
-      numFmtId,
-      fontId,
-      fillId,
-      borderId,
-      xfId: Number(desired.xfId),
-      ...(desired.horizontal !== undefined ? { horizontal: desired.horizontal } : {}),
-      ...(desired.vertical !== undefined ? { vertical: desired.vertical } : {}),
-      ...(desired.wrapText !== undefined ? { wrapText: desired.wrapText } : {})
-    })
-  );
-  if (existingXf >= 0) return existingXf;
-  const markup =
-    `<${xfName('xf')} numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}"` +
-    ` xfId="${desired.xfId}"${numFmtId !== 0 ? ' applyNumberFormat="1"' : ''}` +
-    `${fontId !== 0 ? ' applyFont="1"' : ''}${fillId !== 0 ? ' applyFill="1"' : ''}` +
-    `${borderId !== 0 ? ' applyBorder="1"' : ''}${alignment ? ' applyAlignment="1"' : ''}` +
-    `>${alignment}</${xfName('xf')}>`;
-  appendContainerChild(table, table.cellXfsContainer, markup);
-  return table.cellXfs.length - 1;
-}
-
-const XF_MATCH_ATTRS = new Set([
-  'numFmtId',
-  'fontId',
-  'fillId',
-  'borderId',
-  'xfId',
-  'applyNumberFormat',
-  'applyFont',
-  'applyFill',
-  'applyBorder',
-  'applyAlignment'
-]);
-
-function xfMatches(
-  element: XmlElement,
-  target: {
-    numFmtId: number;
-    fontId: number;
-    fillId: number;
-    borderId: number;
-    xfId: number;
-    horizontal?: string;
-    vertical?: string;
-    wrapText?: boolean;
-  }
-): boolean {
-  if (element.attrs.some((item) => !XF_MATCH_ATTRS.has(item.localName))) return false;
-  if (
-    Number(attr(element, 'numFmtId') ?? 0) !== target.numFmtId ||
-    Number(attr(element, 'fontId') ?? 0) !== target.fontId ||
-    Number(attr(element, 'fillId') ?? 0) !== target.fillId ||
-    Number(attr(element, 'borderId') ?? 0) !== target.borderId ||
-    Number(attr(element, 'xfId') ?? 0) !== target.xfId
-  )
-    return false;
-  if (
-    element.children.some(
-      (node) => node.kind === 'element' && (node.ns !== SHEET || node.localName !== 'alignment')
-    )
-  )
-    return false;
-  const alignment = child(element, 'alignment');
-  if (
-    alignment?.attrs.some(
-      (item) => !['horizontal', 'vertical', 'wrapText'].includes(item.localName)
-    )
-  )
-    return false;
-  const horizontal = alignment ? attr(alignment, 'horizontal') : undefined;
-  const vertical = alignment ? attr(alignment, 'vertical') : undefined;
-  const wrap = alignment ? attr(alignment, 'wrapText') : undefined;
-  return (
-    (horizontal ?? undefined) === target.horizontal &&
-    (vertical ?? undefined) === target.vertical &&
-    (wrap !== undefined ? !['0', 'false'].includes(wrap) : undefined) === target.wrapText
-  );
-}
-
-/** Rewrite the style index of every cell in the range, creating styled empty
- * cells where the range covers gaps (Excel styles the whole selection). */
-function patchRangeStyle(
-  source: Uint8Array,
-  bounds: RangeBounds,
-  styleOf: (current: number) => number
-): Uint8Array {
-  const root = parseXml(source);
-  const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
-  if (
-    data.children.some((node) =>
-      node.kind === 'element'
-        ? node.ns !== SHEET || node.localName !== 'row'
-        : node.kind !== 'text' || node.text.trim() !== ''
-    )
-  )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
-  const decoder = new TextDecoder();
-  const defaultStyle = styleOf(0);
-  const restyleTag = (raw: string, next: number): string => {
-    const tagEnd = raw.indexOf('>');
-    const tag = raw.slice(0, tagEnd + 1);
-    const body = raw.slice(tagEnd + 1);
-    const styled =
-      next === 0
-        ? tag.replace(/ s="\d+"/, '')
-        : / s="\d+"/.test(tag)
-          ? tag.replace(/ s="\d+"/, ` s="${next}"`)
-          : tag.endsWith('/>')
-            ? `${tag.slice(0, -2)} s="${next}"/>`
-            : `${tag.slice(0, -1)} s="${next}">`;
-    return styled + body;
-  };
-  const cellEditable = (cell: XmlElement): boolean =>
-    !cell.attrs.some((item) => !['r', 's', 't'].includes(item.localName)) &&
-    !cell.children.some((node) =>
-      node.kind === 'element'
-        ? node.ns !== SHEET || !['f', 'v', 'is'].includes(node.localName)
-        : node.kind === 'other' || (node.kind === 'text' && node.text.trim() !== '')
-    ) &&
-    !child(cell, 'f')?.attrs.length;
-  const rowMarkup = (rowNumber: number, existing?: XmlElement): string => {
-    const prefix = existing?.prefix ?? data.prefix;
-    const cells = existing ? directChildren(existing, SHEET, 'c') : [];
-    if (
-      existing &&
-      existing.children.some((node) =>
-        node.kind === 'element'
-          ? node.ns !== SHEET || node.localName !== 'c'
-          : node.kind !== 'text' || node.text.trim() !== ''
-      )
-    )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
-    const result: string[] = [];
-    let previousColumn = 0;
-    let nextTarget = bounds.left;
-    const fillTarget = (column: number): void => {
-      if (defaultStyle !== 0)
-        result.push(
-          `<${prefix ? `${prefix}:c` : 'c'} r="${cellName(rowNumber, column)}" s="${defaultStyle}"/>`
-        );
-    };
-    for (const cell of cells) {
-      const reference = attr(cell, 'r');
-      const position = reference
-        ? cellPosition(reference)
-        : { row: rowNumber, column: previousColumn + 1 };
-      if (!position || position.row !== rowNumber || position.column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
-      previousColumn = position.column;
-      while (nextTarget < position.column && nextTarget <= bounds.right) {
-        fillTarget(nextTarget);
-        nextTarget += 1;
-      }
-      if (position.column < bounds.left || position.column > bounds.right) {
-        if (reference) result.push(decoder.decode(source.subarray(cell.start, cell.end)));
-        else {
-          const open = openMarkup(cell, { r: cellName(rowNumber, position.column) });
-          result.push(
-            cell.end === cell.openEnd
-              ? open
-              : open + decoder.decode(source.subarray(cell.openEnd, cell.end))
-          );
-        }
-        continue;
-      }
-      if (!cellEditable(cell))
-        throw new OfficeError('operationUnsupported', 'Range cell has unsupported metadata.');
-      const current = attr(cell, 's') === undefined ? 0 : Number(attr(cell, 's'));
-      const next = styleOf(current);
-      result.push(
-        next === current
-          ? decoder.decode(source.subarray(cell.start, cell.end))
-          : restyleTag(decoder.decode(source.subarray(cell.start, cell.end)), next)
-      );
-      nextTarget = position.column + 1;
-    }
-    while (nextTarget <= bounds.right) {
-      fillTarget(nextTarget);
-      nextTarget += 1;
-    }
-    if (!existing && result.length === 0) return '';
-    const name = existing?.rawName ?? (prefix ? `${prefix}:row` : 'row');
-    const open = existing
-      ? openMarkup(existing, { r: String(rowNumber) }).replace(/\/>$/, '>')
-      : `<${name} r="${rowNumber}">`;
-    return `${open}${result.join('')}</${name}>`;
-  };
-  const output: string[] = [];
-  let previousRow = 0;
-  let nextTarget = bounds.top;
-  for (const row of directChildren(data, SHEET, 'row')) {
-    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
-    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
-    previousRow = number;
-    while (nextTarget < number && nextTarget <= bounds.bottom) {
-      output.push(rowMarkup(nextTarget));
-      nextTarget += 1;
-    }
-    if (number < bounds.top || number > bounds.bottom) {
-      output.push(decoder.decode(source.subarray(row.start, row.end)));
-      continue;
-    }
-    output.push(rowMarkup(number, row));
-    nextTarget = number + 1;
-  }
-  while (nextTarget <= bounds.bottom) {
-    output.push(rowMarkup(nextTarget));
-    nextTarget += 1;
-  }
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  if (data.end === data.openEnd)
-    return applyBytePatches(source, [
-      {
-        start: data.start,
-        end: data.end,
-        bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
-      }
-    ]);
-  return applyBytePatches(source, [
-    { start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) }
-  ]);
-}
-
-// Sort keys follow the spreadsheet convention: numbers, then text, then
-// booleans, then errors; blanks always land last regardless of direction.
-interface SortKey {
-  rank: number;
-  number: number;
-  text: string;
-}
-
-function sortKeyOf(cell: SheetCell | undefined): SortKey {
-  if (!cell || (cell.value === '' && cell.formula === '')) return { rank: 4, number: 0, text: '' };
-  if (cell.type === 'b') return { rank: 2, number: cell.rawValue === '1' ? 1 : 0, text: '' };
-  if (cell.type === 'e') return { rank: 3, number: 0, text: cell.value };
-  if (cell.type !== 's' && cell.type !== 'inlineStr') {
-    const numeric = Number(cell.value);
-    if (cell.value !== '' && Number.isFinite(numeric))
-      return { rank: 0, number: numeric, text: '' };
-  }
-  return { rank: 1, number: 0, text: cell.value };
-}
-
-function compareSortKeys(left: SortKey, right: SortKey, descending: boolean): number {
-  if (left.rank !== right.rank) {
-    if (left.rank === 4) return 1;
-    if (right.rank === 4) return -1;
-    return descending ? right.rank - left.rank : left.rank - right.rank;
-  }
-  let delta: number;
-  if (left.rank === 0 || left.rank === 2) delta = left.number - right.number;
-  else delta = left.text < right.text ? -1 : left.text > right.text ? 1 : 0;
-  return descending ? -delta : delta;
-}
-
-// Sorting moves whole rows of the contiguous region so row relationships
-// stay intact: every region cell (value, formula text and cell style alike)
-// keeps its bytes and only the row part of its reference is rewritten.
-// Formula text is deliberately left verbatim — like a spreadsheet sort, a
-// relative reference is reinterpreted from the row's new position, and the
-// recalculation pass after apply refreshes caches against that arrangement.
-function patchSortRange(
-  source: Uint8Array,
-  bounds: RangeBounds,
-  regionLeft: number,
-  regionRight: number,
-  sortColumn: number,
-  descending: boolean,
-  firstRow: number,
-  keyByRow: Map<number, SheetCell>
-): Uint8Array {
-  const root = parseXml(source);
-  const data = child(root, 'sheetData');
-  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
-  if (
-    data.children.some((node) =>
-      node.kind === 'element'
-        ? node.ns !== SHEET || node.localName !== 'row'
-        : node.kind !== 'text' || node.text.trim() !== ''
-    )
-  )
-    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
-  const decoder = new TextDecoder();
-  const cellSortable = (cell: XmlElement): boolean =>
-    !cell.attrs.some((item) => !['r', 's', 't'].includes(item.localName)) &&
-    !cell.children.some((node) =>
-      node.kind === 'element'
-        ? node.ns !== SHEET || !['f', 'v', 'is'].includes(node.localName)
-        : node.kind === 'other' || (node.kind === 'text' && node.text.trim() !== '')
-    ) &&
-    !child(cell, 'f')?.attrs.length;
-  interface SortableCell {
-    column: number;
-    element: XmlElement;
-  }
-  interface SortableRow {
-    number: number;
-    open: string;
-    openExpanded: string;
-    outside: Array<{ column: number; raw: string }>;
-    region: SortableCell[];
-  }
-  const rows = new Map<number, SortableRow>();
-  let previousRow = 0;
-  for (const row of directChildren(data, SHEET, 'row')) {
-    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
-    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
-      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
-    previousRow = number;
-    if (number < bounds.top || number > bounds.bottom) continue;
-    if (
-      row.children.some((node) =>
-        node.kind === 'element'
-          ? node.ns !== SHEET || node.localName !== 'c'
-          : node.kind !== 'text' || node.text.trim() !== ''
-      )
-    )
-      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
-    const outside: Array<{ column: number; raw: string }> = [];
-    const region: SortableCell[] = [];
-    let previousColumn = 0;
-    for (const cell of directChildren(row, SHEET, 'c')) {
-      const reference = attr(cell, 'r');
-      const position = reference
-        ? cellPosition(reference)
-        : { row: number, column: previousColumn + 1 };
-      if (!position || position.row !== number || position.column <= previousColumn)
-        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
-      previousColumn = position.column;
-      if (!cellSortable(cell))
-        throw new OfficeError('operationUnsupported', 'Sort cell has unsupported metadata.');
-      if (position.column < regionLeft || position.column > regionRight)
-        outside.push({
-          column: position.column,
-          raw: decoder.decode(source.subarray(cell.start, cell.end))
-        });
-      else region.push({ column: position.column, element: cell });
-    }
-    rows.set(number, {
-      number,
-      open: openMarkup(row, { r: String(number) }),
-      openExpanded: openMarkup(row, { r: String(number) }).replace(/\/>$/, '>'),
-      outside,
-      region
-    });
-  }
-  const order = Array.from(
-    { length: bounds.bottom - firstRow + 1 },
-    (_, index) => firstRow + index
-  );
-  const ranking = order
-    .map((number, index) => ({ number, index, key: sortKeyOf(keyByRow.get(number)) }))
-    .sort((left, right) => {
-      const delta = compareSortKeys(left.key, right.key, descending);
-      return delta !== 0 ? delta : left.index - right.index;
-    });
-  const rewriteCell = (cell: SortableCell, rowNumber: number): string => {
-    const target = cellName(rowNumber, cell.column);
-    if (attr(cell.element, 'r') !== undefined)
-      return decoder
-        .decode(source.subarray(cell.element.start, cell.element.end))
-        .replace(/ r="[^"]*"/, ` r="${target}"`);
-    const raw = decoder.decode(source.subarray(cell.element.start, cell.element.end));
-    const tagEnd = raw.indexOf('>');
-    const tag = raw.slice(0, tagEnd + 1);
-    const body = raw.slice(tagEnd + 1);
-    return tag.endsWith('/>')
-      ? `${tag.slice(0, -2)} r="${target}"/>${body}`
-      : `${tag.slice(0, -1)} r="${target}">${body}`;
-  };
-  const rowName = data.prefix ? `${data.prefix}:row` : 'row';
-  const output: string[] = [];
-  // Positions inside the span that have no row element yet still receive
-  // travelling cells; they need a fresh shell emitted in document order.
-  const pending: Array<{ number: number; markup: string }> = [];
-  for (let number = firstRow; number <= bounds.bottom; number += 1) {
-    if (rows.has(number)) continue;
-    const incoming = rows.get(ranking[number - firstRow]!.number);
-    const regionMarkup = (incoming?.region ?? []).map((cell) => rewriteCell(cell, number));
-    if (regionMarkup.length === 0) continue;
-    pending.push({
-      number,
-      markup: `<${rowName} r="${number}">${regionMarkup.join('')}</${rowName}>`
-    });
-  }
-  let pendingIndex = 0;
-  const flushPending = (before: number): void => {
-    while (pendingIndex < pending.length && pending[pendingIndex]!.number < before) {
-      output.push(pending[pendingIndex]!.markup);
-      pendingIndex += 1;
-    }
-  };
-  let previousOutputRow = 0;
-  for (const row of directChildren(data, SHEET, 'row')) {
-    const number = attr(row, 'r') === undefined ? previousOutputRow + 1 : Number(attr(row, 'r'));
-    previousOutputRow = number;
-    flushPending(number);
-    if (number < firstRow || number > bounds.bottom) {
-      output.push(decoder.decode(source.subarray(row.start, row.end)));
-      continue;
-    }
-    const incoming = rows.get(ranking[number - firstRow]!.number);
-    const position = rows.get(number);
-    const regionMarkup = (incoming?.region ?? []).map((cell) => rewriteCell(cell, number));
-    const before = (position?.outside ?? [])
-      .filter((cell) => cell.column < regionLeft)
-      .map((cell) => cell.raw);
-    const after = (position?.outside ?? [])
-      .filter((cell) => cell.column > regionRight)
-      .map((cell) => cell.raw);
-    // A row shell keeps the attributes (height, style) of the position it
-    // occupies; only the region cells travelling through the sort move.
-    if (before.length === 0 && regionMarkup.length === 0 && after.length === 0) {
-      if (position)
-        output.push(position.open.endsWith('/>') ? position.open : `${position.open}</${rowName}>`);
-      continue;
-    }
-    const open = position ? position.openExpanded : `<${rowName} r="${number}">`;
-    output.push(`${open}${before.join('')}${regionMarkup.join('')}${after.join('')}</${rowName}>`);
-  }
-  flushPending(Number.MAX_SAFE_INTEGER);
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  if (data.end === data.openEnd)
-    return applyBytePatches(source, [
-      {
-        start: data.start,
-        end: data.end,
-        bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
-      }
-    ]);
-  return applyBytePatches(source, [
-    { start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) }
-  ]);
 }
 
 const WORKBOOK_CHILD_ORDER = [
@@ -2998,510 +1447,6 @@ function appendWorkbookSheet(
   return applyBytePatches(source, [
     { start: group.closeStart, end: group.closeStart, bytes: bytes.encode(markup) }
   ]);
-}
-
-// --- Charts (X-11): a chart is a real DrawingML part pair (chart + drawing)
-// anchored on its worksheet, with cached source values that refresh whenever
-// the referenced cells change. All refs are same-sheet A1 ranges.
-
-function childIn(parent: XmlElement, ns: string, local: string): XmlElement | undefined {
-  return directChildren(parent, ns, local)[0];
-}
-
-/** Column letters without the row, e.g. 27 → "AA". */
-function columnLettersOf(column: number): string {
-  return cellName(1, column).replace(/1$/, '');
-}
-
-/** Sheet name in formula-ref form: bare when simple, single-quoted otherwise. */
-function chartSheetRef(name: string): string {
-  return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${name.replaceAll("'", "''")}'`;
-}
-
-function absoluteChartRef(bounds: RangeBounds): string {
-  return `$${columnLettersOf(bounds.left)}$${bounds.top}:$${columnLettersOf(bounds.right)}$${bounds.bottom}`;
-}
-
-function parseChartRef(reference: string): { sheet: string; bounds: RangeBounds | null } | null {
-  const match = /^(?:'((?:[^']|'')+)'|([^'!:]+))!(.+)$/.exec(reference);
-  if (!match) return null;
-  const sheet = match[1] !== undefined ? match[1]!.replaceAll("''", "'") : match[2]!;
-  return { sheet, bounds: rangeBounds(match[3]!.replaceAll('$', '')) };
-}
-
-/** Cached points of a range: numeric cells (type n, finite value) feed number
- * caches; text-like cells feed label caches; blanks, errors, and mixed text
- * never enter a number cache — a blank slot, not a zero. */
-function chartPoints(
-  parsed: ParsedSheet,
-  bounds: RangeBounds
-): {
-  numbers: Array<{ index: number; value: string }>;
-  labels: Array<{ index: number; value: string }>;
-} {
-  const cells = new Map(parsed.cells.map((cell) => [cell.cell, cell]));
-  const numbers: Array<{ index: number; value: string }> = [];
-  const labels: Array<{ index: number; value: string }> = [];
-  let index = 0;
-  for (let row = bounds.top; row <= bounds.bottom; row += 1) {
-    for (let column = bounds.left; column <= bounds.right; column += 1, index += 1) {
-      const cell = cells.get(cellName(row, column));
-      if (!cell) continue;
-      if (cell.type === 'n' && cell.rawValue !== '' && Number.isFinite(Number(cell.rawValue)))
-        numbers.push({ index, value: cell.rawValue });
-      if (['s', 'str', 'inlineStr', 'b'].includes(cell.type) && cell.value !== '')
-        labels.push({ index, value: cell.value });
-    }
-  }
-  return { numbers, labels };
-}
-
-function chartPointMarkup(points: Array<{ index: number; value: string }>): string {
-  return points
-    .map((point) => `<c:pt idx="${point.index}"><c:v>${escapeXmlText(point.value)}</c:v></c:pt>`)
-    .join('');
-}
-
-function numCacheMarkup(points: Array<{ index: number; value: string }>, count: number): string {
-  return (
-    '<c:numCache><c:formatCode>General</c:formatCode>' +
-    `<c:ptCount val="${count}"/>${chartPointMarkup(points)}</c:numCache>`
-  );
-}
-
-function strCacheMarkup(points: Array<{ index: number; value: string }>, count: number): string {
-  return `<c:strCache><c:ptCount val="${count}"/>${chartPointMarkup(points)}</c:strCache>`;
-}
-
-function chartCellCount(bounds: RangeBounds): number {
-  return (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
-}
-
-/** The chart part body: literal series names, explicit refs, and caches that
- * mirror the referenced cells at write time (refreshed after every batch). */
-function chartPartMarkup(
-  command: Extract<CellEdit, { type: 'insertChart' }>,
-  sheetName: string,
-  parsed: ParsedSheet
-): string {
-  const seriesMarkup = command.series
-    .map((series, index) => {
-      const bounds = rangeBounds(series.range)!;
-      const { numbers } = chartPoints(parsed, bounds);
-      const ref = `${chartSheetRef(sheetName)}!${absoluteChartRef(bounds)}`;
-      const categories =
-        command.categories !== undefined
-          ? `<c:cat>${(() => {
-              const categoryBounds = rangeBounds(command.categories!)!;
-              const { labels } = chartPoints(parsed, categoryBounds);
-              return (
-                `<c:strRef><c:f>${escapeXmlText(
-                  `${chartSheetRef(sheetName)}!${absoluteChartRef(categoryBounds)}`
-                )}</c:f>` + `${strCacheMarkup(labels, chartCellCount(categoryBounds))}</c:strRef>`
-              );
-            })()}</c:cat>`
-          : '';
-      const name = series.name ?? `系列 ${index + 1}`;
-      return (
-        `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
-        `<c:tx><c:v>${escapeXmlText(name)}</c:v></c:tx>${categories}` +
-        `<c:val><c:numRef><c:f>${escapeXmlText(ref)}</c:f>` +
-        `${numCacheMarkup(numbers, chartCellCount(bounds))}</c:numRef></c:val></c:ser>`
-      );
-    })
-    .join('');
-  const title =
-    command.title !== undefined
-      ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN"/><a:t>${escapeXmlText(command.title)}</a:t></a:r></a:p></c:rich></c:tx></c:title><c:autoTitleDeleted val="0"/>`
-      : '<c:autoTitleDeleted val="1"/>';
-  const plot =
-    command.chartType === 'bar'
-      ? '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>' +
-        `${seriesMarkup}<c:axId val="111111111"/><c:axId val="222222222"/></c:barChart>` +
-        '<c:catAx><c:axId val="111111111"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222222222"/></c:catAx>' +
-        '<c:valAx><c:axId val="222222222"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111111111"/></c:valAx>'
-      : command.chartType === 'line'
-        ? '<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>' +
-          `${seriesMarkup}<c:marker val="1"/><c:axId val="111111111"/><c:axId val="222222222"/></c:lineChart>` +
-          '<c:catAx><c:axId val="111111111"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222222222"/></c:catAx>' +
-          '<c:valAx><c:axId val="222222222"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111111111"/></c:valAx>'
-        : '<c:pieChart><c:varyColors val="1"/>' +
-          `${seriesMarkup}<c:firstSliceAng val="0"/></c:pieChart>`;
-  return (
-    `<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${DRAWING_MAIN_NS}"><c:chart>${title}` +
-    `<c:plotArea><c:layout/>${plot}</c:plotArea>` +
-    '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>'
-  );
-}
-
-/** A oneCell-edited frame spanning 8 columns × 16 rows below the anchor. */
-function drawingAnchorMarkup(
-  frameId: number,
-  chartIndex: number,
-  chartRelId: string,
-  anchor: { row: number; column: number }
-): string {
-  return (
-    '<xdr:twoCellAnchor editAs="oneCell">' +
-    `<xdr:from><xdr:col>${anchor.column - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${anchor.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
-    `<xdr:to><xdr:col>${anchor.column + 6}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${anchor.row + 15}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
-    '<xdr:graphicFrame macro="">' +
-    `<xdr:nvGraphicFramePr><xdr:cNvPr id="${frameId}" name="图表 ${chartIndex}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
-    '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +
-    `<a:graphic><a:graphicData uri="${CHART_NS}"><c:chart xmlns:c="${CHART_NS}" xmlns:r="${REL}" r:id="${chartRelId}"/></a:graphicData></a:graphic>` +
-    '</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>'
-  );
-}
-
-function drawingPartMarkup(anchor: string): string {
-  const position = cellPosition(anchor)!;
-  return (
-    `<xdr:wsDr xmlns:xdr="${DRAWING_NS}" xmlns:a="${DRAWING_MAIN_NS}">` +
-    `${drawingAnchorMarkup(2, 1, 'rId1', position)}</xdr:wsDr>`
-  );
-}
-
-/** The first free part name for a prefix like "xl/charts/chart" → chart3.xml. */
-function nextPackagePart(archive: OoxmlPackage, directory: string, stem: string): string {
-  for (let index = 1; index <= 1_000; index += 1) {
-    const part = posix.join(directory, `${stem}${index}.xml`);
-    if (!archive.has(part)) return part;
-  }
-  throw new OfficeError('operationUnsupported', 'Workbook chart parts exceed the safe range.');
-}
-
-function appendPackageRelationship(
-  source: Uint8Array,
-  type: string,
-  target: string
-): { document: Uint8Array; relationId: string } {
-  const root = parseXml(source);
-  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Office relationships root is invalid.');
-  const used = new Set(
-    directChildren(root, PACKAGE_REL, 'Relationship').map((item) => attr(item, 'Id') ?? '')
-  );
-  let relationId = '';
-  for (let index = 1; index <= 10_000; index += 1) {
-    const candidate = `rId${index}`;
-    if (!used.has(candidate)) {
-      relationId = candidate;
-      break;
-    }
-  }
-  if (!relationId)
-    throw new OfficeError('operationUnsupported', 'Workbook relationship IDs are exhausted.');
-  const prefix = root.prefix ? `${root.prefix}:` : '';
-  const markup = `<${prefix}Relationship Id="${relationId}" Type="${type}" Target="${xmlAttribute(target)}"/>`;
-  const bytes = new TextEncoder();
-  const document =
-    root.end === root.openEnd
-      ? applyBytePatches(source, [
-          {
-            start: root.start,
-            end: root.end,
-            bytes: bytes.encode(`${openMarkup(root, {}).slice(0, -2)}>${markup}</${root.rawName}>`)
-          }
-        ])
-      : applyBytePatches(source, [
-          { start: root.closeStart, end: root.closeStart, bytes: bytes.encode(markup) }
-        ]);
-  return { document, relationId };
-}
-
-function appendContentTypeOverride(
-  source: Uint8Array,
-  part: string,
-  contentType: string
-): Uint8Array {
-  const root = parseXml(source);
-  if (root.ns !== CONTENT_TYPES || root.localName !== 'Types')
-    throw new OfficeError('packageInvalid', 'Workbook content types root is invalid.');
-  if (
-    directChildren(root, CONTENT_TYPES, 'Override').some(
-      (item) => attr(item, 'PartName') === `/${part}`
-    )
-  )
-    return source;
-  const prefix = root.prefix ? `${root.prefix}:` : '';
-  const markup = `<${prefix}Override PartName="/${part}" ContentType="${contentType}"/>`;
-  const bytes = new TextEncoder();
-  if (root.end === root.openEnd)
-    return applyBytePatches(source, [
-      {
-        start: root.start,
-        end: root.end,
-        bytes: bytes.encode(`${openMarkup(root, {}).slice(0, -2)}>${markup}</${root.rawName}>`)
-      }
-    ]);
-  return applyBytePatches(source, [
-    { start: root.closeStart, end: root.closeStart, bytes: bytes.encode(markup) }
-  ]);
-}
-
-/** The drawing part a worksheet references, if any. */
-function sheetDrawingPart(archive: OoxmlPackage, sheetPart: string): string | null {
-  const relsPart = posix.join('xl/worksheets/_rels', `${posix.basename(sheetPart)}.rels`);
-  if (!archive.has(relsPart)) return null;
-  const root = parseXml(archive.part(relsPart));
-  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Worksheet relationships root is invalid.');
-  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
-    if (!(attr(relationship, 'Type') ?? '').endsWith('/drawing')) continue;
-    const target = attr(relationship, 'Target') ?? '';
-    const part = target.startsWith('/')
-      ? posix.normalize(target).slice(1)
-      : posix.normalize(posix.join('xl/worksheets', target));
-    if (!part.startsWith('xl/drawings/') || !archive.has(part))
-      throw new OfficeError('packageInvalid', 'Worksheet drawing relationship is invalid.');
-    return part;
-  }
-  return null;
-}
-
-/** Only drawings whose every anchor is a two-cell chart frame can be extended;
- * a foreign drawing (pictures, shapes, other anchor kinds) stays untouched and
- * the chart command refuses. Returns the anchor count plus the highest frame
- * id for numbering the appended anchor. */
-function assertMergeableDrawing(
-  archive: OoxmlPackage,
-  drawingPart: string
-): { anchors: number; maxFrameId: number } {
-  const root = parseXml(archive.part(drawingPart));
-  if (root.ns !== DRAWING_NS || root.localName !== 'wsDr')
-    throw new OfficeError('packageInvalid', 'Worksheet drawing root is invalid.');
-  let anchors = 0;
-  let maxFrameId = 1;
-  for (const node of root.children) {
-    if (node.kind !== 'element') continue;
-    const anchor = node as XmlElement;
-    const mergeable =
-      anchor.ns === DRAWING_NS &&
-      anchor.localName === 'twoCellAnchor' &&
-      directChildren(anchor, DRAWING_NS, 'graphicFrame').length === 1 &&
-      walkCollect(anchor, CHART_NS, 'chart').length === 1 &&
-      !['sp', 'pic', 'grpSp', 'cxnSp'].some(
-        (kind) => walkCollect(anchor, DRAWING_NS, kind).length > 0
-      );
-    if (!mergeable)
-      throw new OfficeError(
-        'operationUnsupported',
-        'Worksheet drawing carries content the chart command cannot extend.'
-      );
-    for (const frameId of walkCollect(anchor, DRAWING_NS, 'cNvPr').map((item) =>
-      Number(attr(item, 'id') ?? 0)
-    ))
-      if (Number.isInteger(frameId)) maxFrameId = Math.max(maxFrameId, frameId);
-    anchors += 1;
-  }
-  return { anchors, maxFrameId };
-}
-
-/** Worksheet roots carry no relationship namespace by default; the drawing
- * child needs it, so inject xmlns:r when absent (idempotent). */
-function ensureWorksheetRelationshipNamespace(source: Uint8Array, root: XmlElement): Uint8Array {
-  if (root.attrs.some((item) => item.rawName.startsWith('xmlns:') && item.value === REL))
-    return source;
-  return applyBytePatches(source, [
-    {
-      start: root.openEnd - 1,
-      end: root.openEnd - 1,
-      bytes: new TextEncoder().encode(` xmlns:r="${REL}"`)
-    }
-  ]);
-}
-
-function walkCollect(root: XmlElement, ns: string, local: string): XmlElement[] {
-  const found: XmlElement[] = [];
-  walkElements(root, (element) => {
-    if (element.ns === ns && element.localName === local) found.push(element);
-  });
-  return found;
-}
-
-/** Read-side chart view of one worksheet (empty when it carries no charts). */
-function sheetCharts(archive: OoxmlPackage, entry: SheetEntry): Array<Record<string, unknown>> {
-  const drawingPart = sheetDrawingPart(archive, entry.part);
-  if (!drawingPart) return [];
-  const drawingRelsPart = posix.join('xl/drawings/_rels', `${posix.basename(drawingPart)}.rels`);
-  if (!archive.has(drawingRelsPart)) return [];
-  const relsRoot = parseXml(archive.part(drawingRelsPart));
-  if (relsRoot.ns !== PACKAGE_REL || relsRoot.localName !== 'Relationships')
-    throw new OfficeError('packageInvalid', 'Drawing relationships root is invalid.');
-  const chartTargets = new Map<string, string>();
-  for (const relationship of directChildren(relsRoot, PACKAGE_REL, 'Relationship')) {
-    if (!(attr(relationship, 'Type') ?? '').endsWith('/chart')) continue;
-    const target = attr(relationship, 'Target') ?? '';
-    const part = target.startsWith('/')
-      ? posix.normalize(target).slice(1)
-      : posix.normalize(posix.join('xl/drawings', target));
-    if (part.startsWith('xl/charts/') && archive.has(part))
-      chartTargets.set(attr(relationship, 'Id') ?? '', part);
-  }
-  const drawingRoot = parseXml(archive.part(drawingPart));
-  const charts: Array<Record<string, unknown>> = [];
-  for (const anchor of directChildren(drawingRoot, DRAWING_NS, 'twoCellAnchor')) {
-    if (charts.length >= 32) break;
-    const from = childIn(anchor, DRAWING_NS, 'from');
-    const fromCol = from ? childIn(from, DRAWING_NS, 'col') : undefined;
-    const fromRow = from ? childIn(from, DRAWING_NS, 'row') : undefined;
-    if (!fromCol || !fromRow) continue;
-    const chartRefs = walkCollect(anchor, CHART_NS, 'chart');
-    if (chartRefs.length !== 1) continue;
-    const chartPart = chartTargets.get(attr(chartRefs[0]!, 'id', REL) ?? '');
-    if (!chartPart) continue;
-    const view = chartViewOf(archive, chartPart, {
-      row: Number(text(fromRow!)) + 1,
-      column: Number(text(fromCol!)) + 1
-    });
-    if (view) charts.push(view);
-  }
-  return charts;
-}
-
-function cacheValues(ref: XmlElement, cacheLocal: 'numCache' | 'strCache'): string[] {
-  const cache = childIn(ref, CHART_NS, cacheLocal);
-  if (!cache) return [];
-  const count = Number(attr(childIn(cache, CHART_NS, 'ptCount') ?? cache, 'val') ?? 0);
-  if (!Number.isInteger(count) || count < 0 || count > 256) return [];
-  const points = directChildren(cache, CHART_NS, 'pt').map((point) => ({
-    index: Number(attr(point, 'idx') ?? -1),
-    value: text(childIn(point, CHART_NS, 'v') ?? point)
-  }));
-  const values = new Array<string>(count).fill('');
-  for (const point of points)
-    if (point.index >= 0 && point.index < count) values[point.index] = point.value;
-  return values;
-}
-
-function chartViewOf(
-  archive: OoxmlPackage,
-  chartPart: string,
-  anchor: { row: number; column: number }
-): Record<string, unknown> | null {
-  const root = parseXml(archive.part(chartPart));
-  if (root.ns !== CHART_NS || root.localName !== 'chartSpace') return null;
-  const chart = childIn(root, CHART_NS, 'chart');
-  const plotArea = chart ? childIn(chart, CHART_NS, 'plotArea') : undefined;
-  if (!plotArea) return null;
-  const plot =
-    directChildren(plotArea, CHART_NS, 'barChart')[0] ??
-    directChildren(plotArea, CHART_NS, 'lineChart')[0] ??
-    directChildren(plotArea, CHART_NS, 'pieChart')[0];
-  if (!plot) return null;
-  const kind =
-    plot.localName === 'barChart' ? 'bar' : plot.localName === 'lineChart' ? 'line' : 'pie';
-  const titleElement = chart ? childIn(chart, CHART_NS, 'title') : undefined;
-  const titleRuns = titleElement ? walkCollect(titleElement, DRAWING_MAIN_NS, 't') : [];
-  const series = directChildren(plot, CHART_NS, 'ser').map((ser) => {
-    const tx = childIn(ser, CHART_NS, 'tx');
-    const literal = tx ? childIn(tx, CHART_NS, 'v') : undefined;
-    const nameRef = tx ? childIn(tx, CHART_NS, 'strRef') : undefined;
-    const name =
-      literal !== undefined
-        ? text(literal)
-        : nameRef
-          ? (cacheValues(nameRef, 'strCache')[0] ?? '')
-          : '';
-    const values = childIn(ser, CHART_NS, 'val');
-    const numRef = values ? childIn(values, CHART_NS, 'numRef') : undefined;
-    const reference = numRef ? text(childIn(numRef, CHART_NS, 'f') ?? numRef) : '';
-    const parsed = parseChartRef(reference);
-    return {
-      name,
-      range: parsed?.bounds
-        ? `${cellName(parsed.bounds.top, parsed.bounds.left)}:${cellName(parsed.bounds.bottom, parsed.bounds.right)}`
-        : reference,
-      values: numRef ? cacheValues(numRef, 'numCache') : []
-    };
-  });
-  const firstCat = series.length
-    ? directChildren(plot, CHART_NS, 'ser')
-        .map((ser) => childIn(ser, CHART_NS, 'cat'))
-        .find((cat) => cat !== undefined)
-    : undefined;
-  let categories: Record<string, unknown> | null = null;
-  if (firstCat) {
-    const strRef = childIn(firstCat, CHART_NS, 'strRef') ?? childIn(firstCat, CHART_NS, 'numRef');
-    if (strRef) {
-      const reference = text(childIn(strRef, CHART_NS, 'f') ?? strRef);
-      const parsed = parseChartRef(reference);
-      categories = {
-        range: parsed?.bounds
-          ? `${cellName(parsed.bounds.top, parsed.bounds.left)}:${cellName(parsed.bounds.bottom, parsed.bounds.right)}`
-          : reference,
-        values: cacheValues(strRef, childIn(firstCat, CHART_NS, 'strRef') ? 'strCache' : 'numCache')
-      };
-    }
-  }
-  return {
-    anchor: cellName(anchor.row, anchor.column),
-    chartType: kind,
-    title: titleRuns.map((run) => text(run)).join(''),
-    categories,
-    series
-  };
-}
-
-/** Refresh every chart's cached values from the current sheet data. Chartless
- * workbooks return byte-identical content; unresolved refs keep their cache. */
-function refreshChartCaches(content: Uint8Array): Uint8Array {
-  const archive = new OoxmlPackage(content);
-  const chartParts = archive
-    .names()
-    .filter((name) => /^xl\/charts\/chart[1-9][0-9]*\.xml$/.test(name));
-  if (chartParts.length === 0) return content;
-  const catalog = workbookSheets(archive);
-  const strings = sharedStrings(archive);
-  const sheetsByName = new Map(
-    catalog.map((sheet) => [sheet.name, sheetData(archive, sheet, strings)] as const)
-  );
-  const replacements: Record<string, Uint8Array> = {};
-  for (const part of chartParts) {
-    const source = archive.part(part);
-    const refreshed = refreshChartPartCaches(source, sheetsByName);
-    if (refreshed !== source) replacements[part] = refreshed;
-  }
-  return Object.keys(replacements).length ? archive.replaceParts(replacements) : content;
-}
-
-function refreshChartPartCaches(
-  source: Uint8Array,
-  sheetsByName: ReadonlyMap<string, ParsedSheet>
-): Uint8Array {
-  const root = parseXml(source);
-  if (root.ns !== CHART_NS || root.localName !== 'chartSpace') return source;
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
-  for (const container of walkCollect(root, CHART_NS, 'numRef')) {
-    const reference = text(childIn(container, CHART_NS, 'f') ?? container);
-    const parsed = parseChartRef(reference);
-    const sheet = parsed?.sheet !== undefined ? sheetsByName.get(parsed.sheet) : undefined;
-    if (!parsed?.bounds || !sheet) continue;
-    const cache = childIn(container, CHART_NS, 'numCache');
-    if (!cache) continue;
-    const { numbers } = chartPoints(sheet, parsed.bounds);
-    patches.push({
-      start: cache.start,
-      end: cache.end,
-      bytes: encode(numCacheMarkup(numbers, chartCellCount(parsed.bounds)))
-    });
-  }
-  for (const container of walkCollect(root, CHART_NS, 'strRef')) {
-    const reference = text(childIn(container, CHART_NS, 'f') ?? container);
-    const parsed = parseChartRef(reference);
-    const sheet = parsed?.sheet !== undefined ? sheetsByName.get(parsed.sheet) : undefined;
-    if (!parsed?.bounds || !sheet) continue;
-    const cache = childIn(container, CHART_NS, 'strCache');
-    if (!cache) continue;
-    const { labels } = chartPoints(sheet, parsed.bounds);
-    patches.push({
-      start: cache.start,
-      end: cache.end,
-      bytes: encode(strCacheMarkup(labels, chartCellCount(parsed.bounds)))
-    });
-  }
-  return patches.length ? applyBytePatches(source, patches) : source;
 }
 
 function appendWorksheetRelationship(
@@ -4155,42 +2100,6 @@ function refreshFormulaCaches(source: Uint8Array, calculated: Map<string, string
       );
     const cache = child(element, 'v');
     const value = calculated.get((attr(element, 'r') ?? '').toUpperCase());
-    const failure = value !== undefined && ERROR_CODES.test(value);
-    const storedType = attr(element, 't');
-    // A computed failure is stored as an OOXML error cell: t="e" plus the
-    // code, so reopening in Excel or our reader shows the same honest value.
-    // A healed cell drops a stale t="e" so the numeric cache is not misread
-    // as an error by other readers.
-    if (failure || storedType === 'e') {
-      const attributes = new Map(element.attrs.map((item) => [item.rawName, item.value]));
-      if (failure) attributes.set('t', 'e');
-      else attributes.delete('t');
-      const rendered = [...attributes]
-        .map(([name, item]) => ` ${name}="${xmlAttribute(item)}"`)
-        .join('');
-      patches.push({
-        start: element.start,
-        end: element.openEnd,
-        bytes: new TextEncoder().encode(`<${element.rawName}${rendered}>`)
-      });
-    }
-    if (failure) {
-      if (cache)
-        patches.push({
-          start: cache.start,
-          end: cache.end,
-          bytes: new TextEncoder().encode(`<${cache.rawName}>${value}</${cache.rawName}>`)
-        });
-      else {
-        const prefix = element.rawName.includes(':') ? `${element.rawName.split(':')[0]}:` : '';
-        patches.push({
-          start: element.closeStart,
-          end: element.closeStart,
-          bytes: new TextEncoder().encode(`<${prefix}v>${value}</${prefix}v>`)
-        });
-      }
-      return;
-    }
     if (cache)
       patches.push({
         start: cache.start,
@@ -4223,11 +2132,6 @@ export class XlsxFormatEngine {
         'setTableCell',
         'setCellFormula',
         'setRangeValues',
-        'sortRange',
-        'filterRange',
-        'insertChart',
-        'setCellStyle',
-        'setRangeStyle',
         'setColumnWidth',
         'setRowHeight',
         'mergeCells',
@@ -4241,7 +2145,7 @@ export class XlsxFormatEngine {
     };
   }
 
-  inspect(content: Uint8Array, rawTarget?: unknown, catalogOnly = false): XlsxResult {
+  inspect(content: Uint8Array, rawTarget?: unknown): XlsxResult {
     const target = parseTarget(rawTarget);
     const archive = new OoxmlPackage(content);
     const catalog = workbookSheets(archive);
@@ -4280,7 +2184,7 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      if (!catalogOnly && (!target || entry.id === target.sheetId)) {
+      if (!target || entry.id === target.sheetId) {
         if (!target && !expansionSafe(parsed, window)) {
           view.editable = false;
           view.readOnlyCode = 'sparse_range_exceeded';
@@ -4298,37 +2202,18 @@ export class XlsxFormatEngine {
               )
             : parsed.cells;
           const calculated = calculatedSheetValues(parsed, visibleCells);
-          view['cells'] = visibleCells.map((cell) => {
-            const calculatedValue = calculated.get(cell.cell);
-            const computedError =
-              calculatedValue !== undefined && ERROR_CODES.test(calculatedValue);
-            return {
-              cell: cell.cell,
-              value: calculatedValue ?? cell.value,
-              rawValue: cell.rawValue,
-              // The stored kind backs selection statistics: numbers feed numeric
-              // counts and sums; errors count as present but never as numbers.
-              kind:
-                cell.type === 'n'
-                  ? computedError
-                    ? 'error'
-                    : 'number'
-                  : cell.type === 'b'
-                    ? 'boolean'
-                    : cell.type === 'e'
-                      ? 'error'
-                      : cell.type === 'd'
-                        ? 'date'
-                        : 'text',
-              formula: cell.formula,
-              calculation: cell.formula
-                ? calculated.has(cell.cell)
-                  ? 'calculated'
-                  : 'deferred'
-                : '',
-              format: styles[cell.style] ?? {}
-            };
-          });
+          view['cells'] = visibleCells.map((cell) => ({
+            cell: cell.cell,
+            value: calculated.get(cell.cell) ?? cell.value,
+            rawValue: cell.rawValue,
+            formula: cell.formula,
+            calculation: cell.formula
+              ? calculated.has(cell.cell)
+                ? 'calculated'
+                : 'deferred'
+              : '',
+            format: styles[cell.style] ?? {}
+          }));
           view['window'] = target
             ? window
             : {
@@ -4341,10 +2226,6 @@ export class XlsxFormatEngine {
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
-          view['hiddenRows'] = parsed.hiddenRows;
-          view['filter'] = parsed.filter;
-          const charts = sheetCharts(archive, entry);
-          if (charts.length > 0) view['charts'] = charts;
           view['truncated'] =
             target !== null &&
             (window.rowStart > 1 ||
@@ -4396,38 +2277,6 @@ export class XlsxFormatEngine {
       if (found) title = found;
     }
     return { document: content, metadata: { kind: 'xlsx', title } };
-  }
-
-  /** Honest Excel → PDF grid layout (D-05): the source workbook is never
-   *  rewritten; degradation (substituted fonts) rides metadata like the
-   *  Word path. Values render through the same built-in number-format
-   *  semantics as the editor preview. */
-  async renderPdf(
-    content: Uint8Array,
-    options?: import('./pdf-options.js').PdfExportOptions
-  ): Promise<XlsxResult> {
-    const exported = this.export(content);
-    const inspected = this.inspect(content);
-    // The inspect view keys sheets by sheetId; the renderer wants the same
-    // sheets as plain id/name/geometry records.
-    const sheets = (
-      inspected.metadata['sheets'] as Array<Record<string, unknown>>
-    ).map<XlsxPdfSheet>((sheet) => ({
-      id: String(sheet['sheetId'] ?? ''),
-      name: String(sheet['name'] ?? ''),
-      cells: sheet['cells'] as XlsxPdfCell[] | undefined,
-      columnWidths: sheet['columnWidths'] as Record<string, number> | undefined,
-      rowHeights: sheet['rowHeights'] as Record<number, number> | undefined,
-      defaultColumnWidthChars: sheet['defaultColumnWidth'] as number | undefined,
-      defaultRowHeightPt: sheet['defaultRowHeight'] as number | undefined,
-      mergedCells: sheet['mergedCells'] as string[] | undefined,
-      hiddenRows: sheet['hiddenRows'] as number[] | undefined
-    }));
-    const pdf = await renderXlsxPdf(sheets, String(exported.metadata['title'] ?? ''), options);
-    return {
-      document: pdf.bytes,
-      metadata: { kind: 'xlsx', title: exported.metadata['title'], pdf: pdf.metadata }
-    };
   }
 
   search(content: Uint8Array, query: string, rawTarget?: unknown): XlsxResult {
@@ -4505,7 +2354,7 @@ export class XlsxFormatEngine {
     return this.inspect(content).metadata;
   }
 
-  create(title: string, _theme = '', blank = false): XlsxResult {
+  create(title: string): XlsxResult {
     const name = [...title.trim()].slice(0, 120).join('') || '未命名工作簿';
     if (!validCellText(name))
       throw new OfficeError('operationInvalid', 'Spreadsheet title contains invalid XML text.');
@@ -4539,9 +2388,7 @@ export class XlsxFormatEngine {
       'xl/worksheets/sheet1.xml':
         `<worksheet xmlns="${SHEET}">` +
         '<sheetFormatPr defaultColWidth="8.54" defaultRowHeight="16.8" customHeight="1"/>' +
-        (blank
-          ? '<sheetData/>'
-          : `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${escapeXmlText(name)}</t></is></c></row></sheetData>`) +
+        `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${escapeXmlText(name)}</t></is></c></row></sheetData>` +
         '</worksheet>',
       'xl/styles.xml':
         `<styleSheet xmlns="${SHEET}">` +
@@ -4696,257 +2543,6 @@ export class XlsxFormatEngine {
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         continue;
-      } else if (command.type === 'insertChart') {
-        // A chart is a real chart part plus a drawing anchor on the chart's
-        // own worksheet; every referenced range resolves against that sheet
-        // and the caches mirror its current values.
-        const position = cellPosition(command.anchor)!;
-        const chartPart = nextPackagePart(archive, 'xl/charts', 'chart');
-        const worksheetRelsPart = posix.join(
-          'xl/worksheets/_rels',
-          `${posix.basename(entry.part)}.rels`
-        );
-        const existingDrawing = sheetDrawingPart(archive, entry.part);
-        const worksheetSource = archive.part(entry.part);
-        const worksheetRoot = parseXml(worksheetSource);
-        const worksheetDrawingElements = directChildren(worksheetRoot, SHEET, 'drawing');
-        if (worksheetDrawingElements.length > 1)
-          throw new OfficeError('packageInvalid', 'Worksheet has multiple drawing references.');
-        if ((existingDrawing !== null) !== (worksheetDrawingElements.length === 1))
-          throw new OfficeError('packageInvalid', 'Worksheet drawing wiring is inconsistent.');
-        const replacements: Record<string, Uint8Array> = {
-          [chartPart]: new TextEncoder().encode(chartPartMarkup(command, entry.name, parsed))
-        };
-        let drawingTargetPart: string;
-        if (existingDrawing !== null) {
-          drawingTargetPart = existingDrawing;
-          const { anchors, maxFrameId } = assertMergeableDrawing(archive, existingDrawing);
-          const drawingRelsPart = posix.join(
-            'xl/drawings/_rels',
-            `${posix.basename(existingDrawing)}.rels`
-          );
-          if (!archive.has(drawingRelsPart))
-            throw new OfficeError('packageInvalid', 'Drawing relationships part is missing.');
-          const relationship = appendPackageRelationship(
-            archive.part(drawingRelsPart),
-            `${REL}/chart`,
-            `../charts/${posix.basename(chartPart)}`
-          );
-          replacements[drawingRelsPart] = relationship.document;
-          const drawingRoot = parseXml(archive.part(existingDrawing));
-          if (drawingRoot.end === drawingRoot.openEnd)
-            throw new OfficeError('packageInvalid', 'Drawing part is empty.');
-          replacements[existingDrawing] = applyBytePatches(archive.part(existingDrawing), [
-            {
-              start: drawingRoot.closeStart,
-              end: drawingRoot.closeStart,
-              bytes: new TextEncoder().encode(
-                drawingAnchorMarkup(maxFrameId + 1, anchors + 1, relationship.relationId, position)
-              )
-            }
-          ]);
-        } else {
-          drawingTargetPart = nextPackagePart(archive, 'xl/drawings', 'drawing');
-          const encoder = new TextEncoder();
-          const drawingName = posix.basename(drawingTargetPart);
-          replacements[drawingTargetPart] = encoder.encode(drawingPartMarkup(command.anchor));
-          replacements[posix.join('xl/drawings/_rels', `${drawingName}.rels`)] = encoder.encode(
-            `<Relationships xmlns="${PACKAGE_REL}">` +
-              `<Relationship Id="rId1" Type="${REL}/chart" Target="../charts/${posix.basename(chartPart)}"/>` +
-              '</Relationships>'
-          );
-          const worksheetRelationship = archive.has(worksheetRelsPart)
-            ? appendPackageRelationship(
-                archive.part(worksheetRelsPart),
-                `${REL}/drawing`,
-                `../drawings/${drawingName}`
-              )
-            : {
-                document: new TextEncoder().encode(
-                  `<Relationships xmlns="${PACKAGE_REL}">` +
-                    `<Relationship Id="rId1" Type="${REL}/drawing" Target="../drawings/${drawingName}"/>` +
-                    '</Relationships>'
-                ),
-                relationId: 'rId1'
-              };
-          replacements[worksheetRelsPart] = worksheetRelationship.document;
-          const withNamespace = ensureWorksheetRelationshipNamespace(
-            worksheetSource,
-            worksheetRoot
-          );
-          replacements[entry.part] = insertWorksheetChild(
-            withNamespace,
-            parseXml(withNamespace),
-            'drawing',
-            childMarkup('', 'drawing', { 'r:id': worksheetRelationship.relationId })
-          );
-        }
-        replacements['[Content_Types].xml'] = appendContentTypeOverride(
-          appendContentTypeOverride(
-            archive.part('[Content_Types].xml'),
-            chartPart,
-            CHART_CONTENT_TYPE
-          ),
-          drawingTargetPart,
-          DRAWING_CONTENT_TYPE
-        );
-        updated = archive.replaceParts(replacements);
-        continue;
-      } else if (command.type === 'setCellStyle' || command.type === 'setRangeStyle') {
-        let bounds: RangeBounds;
-        if (command.type === 'setCellStyle') {
-          const position = cellPosition(command.cell)!;
-          bounds = {
-            left: position.column,
-            top: position.row,
-            right: position.column,
-            bottom: position.row
-          };
-        } else bounds = rangeBounds(command.range)!;
-        if (
-          !expansionSafe(parsed, {
-            rowStart: bounds.top,
-            columnStart: bounds.left,
-            rowCount: bounds.bottom - bounds.top + 1,
-            columnCount: bounds.right - bounds.left + 1
-          })
-        )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
-        const table = styleTableOf(archive);
-        const cache = new Map<number, number>();
-        const styleOf = (current: number): number => {
-          const known = cache.get(current);
-          if (known !== undefined) return known;
-          const resolved = resolveStyle(
-            table,
-            desiredStyleOf(table.cellXfs[current], table, command.style)
-          );
-          cache.set(current, resolved);
-          return resolved;
-        };
-        const sheet = patchRangeStyle(archive.part(entry.part), bounds, styleOf);
-        updated = archive.replaceParts({ [entry.part]: sheet, 'xl/styles.xml': table.source });
-        continue;
-      } else if (command.type === 'sortRange') {
-        const bounds = rangeBounds(command.range)!;
-        const sortColumn = bounds.left + command.sortColumn - 1;
-        const firstRow = command.header === true ? bounds.top + 1 : bounds.top;
-        // The sort column selects the key; the contiguous region around the
-        // range decides what travels, so rows never shed related columns.
-        const occupied = new Set<number>();
-        const keyByRow = new Map<number, SheetCell>();
-        for (const cell of parsed.cells) {
-          if (cell.row < bounds.top || cell.row > bounds.bottom) continue;
-          occupied.add(cell.column);
-          if (cell.column === sortColumn) keyByRow.set(cell.row, cell);
-        }
-        let regionLeft = bounds.left;
-        let regionRight = bounds.right;
-        while (occupied.has(regionLeft - 1)) regionLeft -= 1;
-        while (occupied.has(regionRight + 1)) regionRight += 1;
-        if (
-          (regionRight - regionLeft + 1) * (bounds.bottom - bounds.top + 1) > 20_000 ||
-          !expansionSafe(parsed, {
-            rowStart: bounds.top,
-            columnStart: regionLeft,
-            rowCount: bounds.bottom - bounds.top + 1,
-            columnCount: regionRight - regionLeft + 1
-          })
-        )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
-        for (const merge of parsed.mergedCells) {
-          const current = rangeBounds(merge);
-          if (!current)
-            throw new OfficeError(
-              'operationUnsupported',
-              'Existing merge range exceeds the safe edit limit.'
-            );
-          if (
-            bounds.top <= current.bottom &&
-            bounds.bottom >= current.top &&
-            regionLeft <= current.right &&
-            regionRight >= current.left
-          )
-            throw new OfficeError(
-              'operationInvalid',
-              'Sort range overlaps an existing merged cell.'
-            );
-        }
-        // Position-anchored features (hyperlinks, validations…) cannot move
-        // with their cells; sorting would strand them on the wrong data.
-        if (parsed.sortConstraint)
-          throw new OfficeError(
-            'operationUnsupported',
-            'Worksheet has position-anchored content that cannot follow a sort.'
-          );
-        // Hidden flags are positional while a sort moves cells, so a filtered
-        // (or externally hidden) region must be cleared before sorting it.
-        if (
-          parsed.filter ||
-          parsed.hiddenRows.some((row) => row >= bounds.top && row <= bounds.bottom)
-        )
-          throw new OfficeError(
-            'operationUnsupported',
-            'Sorting a filtered range is not supported; clear the filter first.'
-          );
-        if (firstRow >= bounds.bottom) continue;
-        recalculate = true;
-        replacement = patchSortRange(
-          archive.part(entry.part),
-          bounds,
-          regionLeft,
-          regionRight,
-          sortColumn,
-          command.descending === true,
-          firstRow,
-          keyByRow
-        );
-      } else if (command.type === 'filterRange') {
-        const bounds = rangeBounds(command.range)!;
-        if (
-          !expansionSafe(parsed, {
-            rowStart: bounds.top,
-            columnStart: bounds.left,
-            rowCount: bounds.bottom - bounds.top + 1,
-            columnCount: bounds.right - bounds.left + 1
-          })
-        )
-          throw new OfficeError(
-            'unsupportedFeature',
-            'Sparse worksheet exceeds the safe edit range.'
-          );
-        const filterColumn = bounds.left + (command.column ?? 1) - 1;
-        const keyByRow = new Map<number, SheetCell>();
-        for (const cell of parsed.cells) {
-          if (cell.row >= bounds.top && cell.row <= bounds.bottom && cell.column === filterColumn)
-            keyByRow.set(cell.row, cell);
-        }
-        const patch = patchFilterRange(
-          archive.part(entry.part),
-          bounds,
-          command.column ?? 1,
-          command.values,
-          keyByRow
-        );
-        if (!patch.created) {
-          updated = archive.replace(entry.part, patch.sheet);
-          continue;
-        }
-        const workbook = patchFilterName(
-          archive.part('xl/workbook.xml'),
-          catalog.findIndex((item) => item.id === entry.id),
-          entry.name,
-          bounds,
-          true
-        );
-        updated = archive.replaceParts({ [entry.part]: patch.sheet, 'xl/workbook.xml': workbook });
-        continue;
       } else if (command.type === 'setRangeValues') {
         recalculate = true;
         replacement = patchRangeValues(archive.part(entry.part), command, parsed);
@@ -5014,50 +2610,26 @@ export class XlsxFormatEngine {
       }
       updated = archive.replace(entry.part, replacement);
     }
-    if (recalculate) updated = this.recalculate(updated);
-    // Chart caches always follow the sheet data, whether or not this batch
-    // recalculated; chartless workbooks stay byte-identical.
-    updated = refreshChartCaches(updated);
+    if (recalculate) {
+      const archive = new OoxmlPackage(updated);
+      const strings = sharedStrings(archive);
+      const replacements: Record<string, Uint8Array> = {
+        'xl/workbook.xml': requestWorkbookRecalculation(archive.part('xl/workbook.xml'))
+      };
+      for (const sheet of workbookSheets(archive)) {
+        const source = archive.part(sheet.part);
+        const parsed = sheetData(archive, sheet, strings);
+        const formulaCells = parsed.cells.filter((cell) => cell.formula);
+        const calculated =
+          formulaCells.length <= 10_000
+            ? calculatedSheetValues(parsed, formulaCells)
+            : new Map<string, string>();
+        const refreshed = refreshFormulaCaches(source, calculated);
+        if (refreshed !== source) replacements[sheet.part] = refreshed;
+      }
+      updated = archive.replaceParts(replacements);
+    }
     return this.inspect(updated);
-  }
-
-  /** Derived caches are excluded from inverse conflict decisions, then
-   * recomputed from the merged inputs by the same bounded calculation path. */
-  withoutFormulaCaches(content: Uint8Array): Uint8Array {
-    const archive = new OoxmlPackage(content);
-    const replacements: Record<string, Uint8Array> = {};
-    for (const sheet of workbookSheets(archive)) {
-      const source = archive.part(sheet.part);
-      const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-      walkElements(parseXml(source), (element) => {
-        if (element.ns === SHEET && element.localName === 'c' && child(element, 'f')) {
-          const cache = child(element, 'v');
-          if (cache) patches.push({ start: cache.start, end: cache.end, bytes: new Uint8Array() });
-        }
-      });
-      if (patches.length) replacements[sheet.part] = applyBytePatches(source, patches);
-    }
-    return archive.replaceParts(replacements);
-  }
-
-  recalculate(content: Uint8Array): Uint8Array {
-    const archive = new OoxmlPackage(content);
-    const strings = sharedStrings(archive);
-    const replacements: Record<string, Uint8Array> = {
-      'xl/workbook.xml': requestWorkbookRecalculation(archive.part('xl/workbook.xml'))
-    };
-    for (const sheet of workbookSheets(archive)) {
-      const source = archive.part(sheet.part);
-      const parsed = sheetData(archive, sheet, strings);
-      const formulaCells = parsed.cells.filter((cell) => cell.formula);
-      const calculated =
-        formulaCells.length <= 10_000
-          ? calculatedSheetValues(parsed, formulaCells)
-          : new Map<string, string>();
-      const refreshed = refreshFormulaCaches(source, calculated);
-      if (refreshed !== source) replacements[sheet.part] = refreshed;
-    }
-    return archive.replaceParts(replacements);
   }
 
   compose(): never {

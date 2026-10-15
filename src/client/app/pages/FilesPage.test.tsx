@@ -195,7 +195,9 @@ describe('desktop-style file browser', () => {
       'attachment'
     );
     fireEvent.click(screen.getByRole('button', { name: '关闭文档' }));
-    await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files?folderId=folder&layout=list'));
+    expect(screen.getByLabelText('页面地址').textContent).toBe(
+      '/files?folderId=folder&layout=list'
+    );
     await waitFor(() => expect(screen.queryByLabelText('文档渲染器')).toBeNull());
   });
   it('returns to the root from breadcrumbs without duplicate navigation controls', async () => {

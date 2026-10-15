@@ -82,17 +82,9 @@ function synchronize(
         ? location.key
         : (previous?.contentKey ?? application.id);
   // Consume the opening request so restoring/reactivating this window keeps its size.
-  const storedLocation =
-    maximizeRequested || location.state?.desktopWindowMinimize
-      ? {
-          ...location,
-          state: {
-            ...location.state,
-            desktopWindowMaximized: undefined,
-            desktopWindowMinimize: undefined
-          }
-        }
-      : location;
+  const storedLocation = maximizeRequested
+    ? { ...location, state: { ...location.state, desktopWindowMaximized: undefined } }
+    : location;
   const next: ApplicationWindowState = previous
     ? {
         ...previous,
@@ -183,12 +175,7 @@ export default function DesktopWorkspace({
   if (lastLocation !== location) {
     setLastLocation(location);
     setWindows((current) =>
-      synchronize(closing ? current.filter((item) => item.id !== closing) : current, location).map(
-        (item) =>
-          item.id === location.state?.desktopWindowMinimize && item.id !== activeId
-            ? { ...item, minimized: true }
-            : item
-      )
+      synchronize(closing ? current.filter((item) => item.id !== closing) : current, location)
     );
     if (closing) setClosing(undefined);
   }
@@ -292,34 +279,28 @@ export default function DesktopWorkspace({
     );
   }, [location, user]);
 
-  function activate(item: ApplicationWindowState, maximize = false, minimizeId?: string) {
+  function activate(item: ApplicationWindowState, maximize = false) {
     navigate(
       { pathname: item.location.pathname, search: item.location.search, hash: item.location.hash },
       {
-        state:
-          maximize || minimizeId
-            ? {
-                ...item.location.state,
-                ...(maximize ? { desktopWindowMaximized: true } : {}),
-                ...(minimizeId ? { desktopWindowMinimize: minimizeId } : {})
-              }
-            : item.location.state
+        state: maximize
+          ? { ...item.location.state, desktopWindowMaximized: true }
+          : item.location.state
       }
     );
     setSwitcherOpen(false);
   }
   function showDesktop() {
+    setWindows((current) => current.map((item) => ({ ...item, minimized: true })));
     navigate('/desktop');
   }
   function minimize(item: ApplicationWindowState) {
-    if (item.id !== activeId) {
-      setWindows((current) =>
-        current.map((entry) => (entry.id === item.id ? { ...entry, minimized: true } : entry))
-      );
-      return;
-    }
+    setWindows((current) =>
+      current.map((entry) => (entry.id === item.id ? { ...entry, minimized: true } : entry))
+    );
+    if (item.id !== activeId) return;
     const next = [...windows].reverse().find((entry) => entry.id !== item.id && !entry.minimized);
-    if (next) activate(next, false, item.id);
+    if (next) activate(next);
     else navigate('/desktop');
   }
   function close(item: ApplicationWindowState) {
@@ -636,7 +617,6 @@ export default function DesktopWorkspace({
             .filter((application) =>
               [
                 'files',
-                'office',
                 'knowledge',
                 'automation',
                 'market',

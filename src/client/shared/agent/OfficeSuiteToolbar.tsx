@@ -1,6 +1,6 @@
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { CircleAlert, CloudCheck, CloudOff, CloudUpload, Redo2, Undo2, ZoomIn } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { OfficeSession } from './useOfficeSession';
 
 export function OfficeSuiteToolbar({
@@ -24,7 +24,7 @@ export function OfficeSuiteToolbar({
   compact?: boolean;
   children?: ReactNode;
 }) {
-  const { autoSave, setAutoSave } = session;
+  const [autoSave, setAutoSave] = useState(true);
   const locked = Boolean(
     session.busy ||
     session.conflict ||
@@ -81,37 +81,39 @@ export function OfficeSuiteToolbar({
       >
         <Redo2 size={15} />
       </TextButton>
-      <TextButton
-        autoInsertSpace={false}
-        htmlType="button"
-        className={`office-save-indicator${session.dirty || session.busy ? ' is-pending' : ''}${session.error ? ' is-error' : ''}`}
-        danger={Boolean(session.error)}
-        color={
-          session.error
-            ? 'danger'
-            : session.dirty || session.busy
-              ? 'primary'
-              : autoSave
-                ? 'green'
-                : 'default'
-        }
-        role="checkbox"
-        aria-label="自动保存"
-        aria-checked={autoSave}
-        title={`${saveStatus} · 自动保存${autoSave ? '已开启' : '已关闭'}，点击${autoSave ? '关闭' : '开启'}`}
-        onClick={() => setAutoSave((value) => !value)}
-        type="text"
-      >
-        {session.error ? (
-          <CircleAlert size={15} aria-hidden />
-        ) : !autoSave ? (
-          <CloudOff size={15} aria-hidden />
-        ) : session.dirty || session.busy ? (
-          <CloudUpload size={15} aria-hidden />
-        ) : (
-          <CloudCheck size={15} aria-hidden />
-        )}
-      </TextButton>
+      {!compact ? (
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          className={`office-save-indicator${session.dirty || session.busy ? ' is-pending' : ''}${session.error ? ' is-error' : ''}`}
+          danger={Boolean(session.error)}
+          color={
+            session.error
+              ? 'danger'
+              : session.dirty || session.busy
+                ? 'primary'
+                : autoSave
+                  ? 'green'
+                  : 'default'
+          }
+          role="checkbox"
+          aria-label="自动保存"
+          aria-checked={autoSave}
+          title={`${saveStatus} · 自动保存${autoSave ? '已开启' : '已关闭'}，点击${autoSave ? '关闭' : '开启'}`}
+          onClick={() => setAutoSave((value) => !value)}
+          type="text"
+        >
+          {session.error ? (
+            <CircleAlert size={15} aria-hidden />
+          ) : !autoSave ? (
+            <CloudOff size={15} aria-hidden />
+          ) : session.dirty || session.busy ? (
+            <CloudUpload size={15} aria-hidden />
+          ) : (
+            <CloudCheck size={15} aria-hidden />
+          )}
+        </TextButton>
+      ) : null}
       <span className="office-save-status" role="status" aria-live="polite">
         {saveStatus}
       </span>

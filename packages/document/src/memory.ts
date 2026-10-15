@@ -2,13 +2,11 @@ import {
   DocumentError,
   validActor,
   validDocumentDigest,
-  validDocumentDraftSnapshot,
   validDocumentRevision,
   validId,
   validReceipt,
   validateCommitRequest,
   type DocumentActor,
-  type DocumentDraftSnapshot,
   type DocumentCommitRequest,
   type DocumentCommitResult,
   type DocumentProposal,
@@ -18,13 +16,6 @@ import {
   type ProposalStatus
 } from './types.js';
 import type { DocumentStore, DocumentTransaction } from './store.js';
-import { newEntityId } from '@keeco/ids';
-import {
-  newDocumentOperation,
-  cloneDocumentOperation,
-  type DocumentOperation,
-  type DocumentOperationDetails
-} from './operations.js';
 
 /**
  * In-memory document store (P14 batch 1, transaction semantics fixed in
@@ -74,15 +65,6 @@ function cloneRevision(revision: DocumentRevision): DocumentRevision {
   return { ...revision, content: Buffer.from(revision.content) };
 }
 
-function cloneDraftSnapshot(snapshot: DocumentDraftSnapshot): DocumentDraftSnapshot {
-  return {
-    ...snapshot,
-    content: Buffer.from(snapshot.content),
-    createdAt: new Date(snapshot.createdAt),
-    expiresAt: new Date(snapshot.expiresAt)
-  };
-}
-
 function cloneProposal(proposal: DocumentProposal): DocumentProposal {
   return {
     ...proposal,
@@ -125,33 +107,6 @@ function assertJsonSerializable(reply: unknown): void {
  * own writes.
  */
 class MemoryWriteTransaction implements DocumentTransaction {
-  readonly stagedOperations = new Map<string, DocumentOperation>();
-  async operation(id: string): Promise<DocumentOperation> {
-    const row = this.stagedOperations.get(id);
-    return row
-      ? cloneDocumentOperation(row)
-      : this.store.readOperation(this.actor, this.documentId, id);
-  }
-  async operations(beforeVersion?: number): Promise<DocumentOperation[]> {
-    return [
-      ...(await this.store.listOperations(this.actor, this.documentId, beforeVersion)),
-      ...this.stagedOperations.values()
-    ]
-      .filter((row) => beforeVersion === undefined || row.resultVersion < beforeVersion)
-      .sort((a, b) => b.resultVersion - a.resultVersion)
-      .slice(0, 50)
-      .map(cloneDocumentOperation);
-  }
-  async operationByVersion(version: number) {
-    return (await this.operations(version + 1)).find((row) => row.resultVersion === version);
-  }
-  async revertingOperation(id: string) {
-    return (
-      (await this.operations()).find((row) => row.revertsOperationId === id) ??
-      this.store.findRevertingOperation(this.actor, this.documentId, id)
-    );
-  }
-  readonly stagedDraftSnapshots = new Map<string, DocumentDraftSnapshot>();
   /** Every staged revision by version - history stays readable inside the
    *  transaction, not just the latest staged value. */
   readonly stagedRevisions = new Map<number, DocumentRevision>();
@@ -173,47 +128,13 @@ class MemoryWriteTransaction implements DocumentTransaction {
     return cloneRevision(this.currentRevision);
   }
 
-  draftSnapshot(id: string): Promise<DocumentDraftSnapshot> {
-    const staged = this.stagedDraftSnapshots.get(id);
-    return staged
-      ? Promise.resolve(cloneDraftSnapshot(staged))
-      : this.store.readDraftSnapshot(this.actor, this.documentId, id);
-  }
-
-  async saveDraftSnapshot(snapshot: DocumentDraftSnapshot): Promise<void> {
-    if (
-      !validDocumentDraftSnapshot(snapshot) ||
-      snapshot.documentId !== this.documentId ||
-      snapshot.baseVersion !== this.currentRevision.version ||
-      snapshot.baseDigest !== this.currentRevision.digest ||
-      (this.currentRevision.format !== '' && snapshot.format !== this.currentRevision.format) ||
-      snapshot.sourceName !== this.currentRevision.sourceName
-    )
-      throw new DocumentError('document_version_conflict', 'document: snapshot baseline conflict');
-    if (
-      this.stagedDraftSnapshots.has(snapshot.id) ||
-      this.store.hasDraftSnapshot(this.actor, this.documentId, snapshot.id)
-    )
-      throw new DocumentError('document_version_conflict', 'document: duplicate draft snapshot');
-    if (
-      this.store.activeDraftSnapshotCount(this.actor, this.documentId) +
-        this.stagedDraftSnapshots.size >=
-      8
-    )
-      throw new DocumentError('document_invalid', 'document: draft snapshot capacity reached');
-    this.stagedDraftSnapshots.set(snapshot.id, cloneDraftSnapshot(snapshot));
-  }
-
   revision(version: number): Promise<DocumentRevision> {
     const staged = this.stagedRevisions.get(version);
     if (staged) return Promise.resolve(cloneRevision(staged));
     return this.store.readRevision(this.actor, this.documentId, version);
   }
 
-  async commit(
-    document: DocumentRevision,
-    details: DocumentOperationDetails = { kind: 'host_commit', source: 'host' }
-  ): Promise<void> {
+  async commit(document: DocumentRevision): Promise<void> {
     // Legacy Commit: inherit persistent identity fields when omitted.
     const format = document.format === '' ? this.currentRevision.format : document.format;
     const sourceName =
@@ -231,16 +152,6 @@ class MemoryWriteTransaction implements DocumentTransaction {
     // Stage a private copy: the caller keeps a mutable reference to the value
     // it passed in, so the staged boundary must snapshot it right now.
     const staged = cloneRevision(next);
-    if (details.revertsOperationId) {
-      await this.operation(details.revertsOperationId);
-      if (await this.revertingOperation(details.revertsOperationId))
-        throw new DocumentError(
-          'document_version_conflict',
-          'document: operation already reverted'
-        );
-    }
-    const operation = newDocumentOperation(this.currentRevision, staged, details);
-    this.stagedOperations.set(operation.id, operation);
     this.stagedRevisions.set(next.version, staged);
     this.currentRevision = cloneRevision(staged);
   }
@@ -308,25 +219,6 @@ class MemoryWriteTransaction implements DocumentTransaction {
  * persist anything through an inherited method.
  */
 class MemoryObserveTransaction implements DocumentTransaction {
-  operation(id: string) {
-    return this.store.readOperation(this.actor, this.documentId, id);
-  }
-  operations(beforeVersion?: number) {
-    return this.store.listOperations(this.actor, this.documentId, beforeVersion);
-  }
-  async operationByVersion(version: number) {
-    return (await this.operations(version + 1)).find((row) => row.resultVersion === version);
-  }
-  revertingOperation(id: string) {
-    return Promise.resolve(this.store.findRevertingOperation(this.actor, this.documentId, id));
-  }
-  draftSnapshot(id: string): Promise<DocumentDraftSnapshot> {
-    return this.store.readDraftSnapshot(this.actor, this.documentId, id);
-  }
-
-  saveDraftSnapshot(): Promise<void> {
-    return Promise.reject(new DocumentError('document_invalid', 'document: read-only transaction'));
-  }
   constructor(
     private readonly store: InMemoryDocumentStore,
     private readonly actor: DocumentActor,
@@ -360,102 +252,11 @@ class MemoryObserveTransaction implements DocumentTransaction {
 }
 
 export class InMemoryDocumentStore implements DocumentStore {
-  private readonly operationRows = new Map<string, Map<string, DocumentOperation>>();
-  async readOperation(
-    actor: DocumentActor,
-    documentId: string,
-    id: string
-  ): Promise<DocumentOperation> {
-    if (!validActor(actor) || !validId(documentId) || !validId(id))
-      throw new DocumentError('document_invalid', 'document: invalid operation request');
-    const row = this.operationRows.get(scopeKey(actor, documentId))?.get(id);
-    if (!row) throw new DocumentError('document_not_found', 'document: operation not found');
-    return cloneDocumentOperation(row);
-  }
-  async listOperations(
-    actor: DocumentActor,
-    documentId: string,
-    beforeVersion?: number
-  ): Promise<DocumentOperation[]> {
-    if (
-      !validActor(actor) ||
-      !validId(documentId) ||
-      (beforeVersion !== undefined && (!Number.isSafeInteger(beforeVersion) || beforeVersion < 1))
-    )
-      throw new DocumentError('document_invalid', 'document: invalid operation request');
-    return [...(this.operationRows.get(scopeKey(actor, documentId))?.values() ?? [])]
-      .filter((row) => beforeVersion === undefined || row.resultVersion < beforeVersion)
-      .sort((a, b) => b.resultVersion - a.resultVersion)
-      .slice(0, 50)
-      .map(cloneDocumentOperation);
-  }
-  findRevertingOperation(actor: DocumentActor, documentId: string, id: string) {
-    const row = [...(this.operationRows.get(scopeKey(actor, documentId))?.values() ?? [])].find(
-      (row) => row.revertsOperationId === id
-    );
-    return row ? cloneDocumentOperation(row) : undefined;
-  }
-  private publishOperation(actor: DocumentActor, documentId: string, operation: DocumentOperation) {
-    const key = scopeKey(actor, documentId);
-    const rows = this.operationRows.get(key) ?? new Map<string, DocumentOperation>();
-    rows.set(operation.id, cloneDocumentOperation(operation));
-    this.operationRows.set(key, rows);
-  }
-  private readonly draftSnapshots = new Map<string, Map<string, DocumentDraftSnapshot>>();
-
-  hasDraftSnapshot(actor: DocumentActor, documentId: string, id: string): boolean {
-    return this.draftSnapshots.get(scopeKey(actor, documentId))?.has(id) ?? false;
-  }
-
-  activeDraftSnapshotCount(actor: DocumentActor, documentId: string): number {
-    const snapshots = this.draftSnapshots.get(scopeKey(actor, documentId));
-    for (const [id, snapshot] of snapshots ?? [])
-      if (snapshot.expiresAt.getTime() <= Date.now()) snapshots!.delete(id);
-    return snapshots?.size ?? 0;
-  }
-
-  readDraftSnapshot(
-    actor: DocumentActor,
-    documentId: string,
-    id: string
-  ): Promise<DocumentDraftSnapshot> {
-    if (!validActor(actor) || !validId(documentId) || !validId(id))
-      return Promise.reject(
-        new DocumentError('document_invalid', 'document: invalid draft snapshot request')
-      );
-    const snapshot = this.draftSnapshots.get(scopeKey(actor, documentId))?.get(id);
-    if (!snapshot || snapshot.expiresAt.getTime() <= Date.now())
-      return Promise.reject(
-        new DocumentError('document_not_found', 'document: draft snapshot not found or expired')
-      );
-    if (!validDocumentDraftSnapshot(snapshot))
-      return Promise.reject(
-        new DocumentError('document_invalid', 'document: invalid draft snapshot')
-      );
-    return Promise.resolve(cloneDraftSnapshot(snapshot));
-  }
   private readonly revisions = new Map<string, Map<number, DocumentRevision>>();
   private readonly revisionTimes = new Map<string, Map<number, Date>>();
   private readonly proposals = new Map<string, Map<string, StoredProposal>>();
   private readonly receipts = new Map<string, Map<string, DocumentReceipt>>();
   private readonly locks = new Map<string, Promise<unknown>>();
-  private readonly identities = new Map<string, string>();
-
-  async resolveDocumentIdentity(
-    actor: DocumentActor,
-    alias: string,
-    legacyDocumentId: string
-  ): Promise<string> {
-    if (!validActor(actor) || !alias || alias.length > 512 || !validId(legacyDocumentId))
-      throw new DocumentError('document_invalid', 'document: invalid identity alias');
-    const key = scopeKey(actor, alias);
-    const existing = this.identities.get(key);
-    if (existing) return existing;
-    const legacy = this.revisions.get(scopeKey(actor, legacyDocumentId));
-    const id = legacy?.size ? legacyDocumentId : newEntityId();
-    this.identities.set(key, id);
-    return id;
-  }
 
   checkReady(): Promise<void> {
     return Promise.resolve();
@@ -617,15 +418,6 @@ export class InMemoryDocumentStore implements DocumentStore {
   /** Synchronous, infallible publication of staged writes: every conversion
    *  and conflict check has already happened by the time this runs. */
   private applyStaged(actor: DocumentActor, documentId: string, tx: MemoryWriteTransaction): void {
-    for (const operation of tx.stagedOperations.values())
-      this.publishOperation(actor, documentId, operation);
-    if (tx.stagedDraftSnapshots.size) {
-      const key = scopeKey(actor, documentId);
-      const snapshots = this.draftSnapshots.get(key) ?? new Map<string, DocumentDraftSnapshot>();
-      for (const [id, snapshot] of tx.stagedDraftSnapshots)
-        snapshots.set(id, cloneDraftSnapshot(snapshot));
-      this.draftSnapshots.set(key, snapshots);
-    }
     for (const [version, revision] of tx.stagedRevisions) {
       this.applyStagedRevision(actor, documentId, version, revision);
     }
@@ -840,20 +632,6 @@ export class InMemoryDocumentStore implements DocumentStore {
       const normalizedResponse = this.normalizeReply(request.receipt.response);
       const revisionWrite: RevisionWrite[] = [];
       const proposalWrites: ProposalWrite[] = [];
-      const operation = request.revision
-        ? newDocumentOperation(
-            current ?? {
-              id: documentId,
-              version: 0,
-              digest: '',
-              content: Buffer.alloc(0),
-              format: '',
-              sourceName: ''
-            },
-            request.revision,
-            { kind: 'host_commit', source: 'host', receiptKey: request.receipt.key }
-          )
-        : undefined;
       if (request.revision !== null)
         revisionWrite.push({ document: cloneRevision(request.revision) });
       for (const proposal of request.proposals) {
@@ -885,7 +663,6 @@ export class InMemoryDocumentStore implements DocumentStore {
       }
       for (const write of revisionWrite)
         this.applyStagedRevision(actor, documentId, write.document.version, write.document);
-      if (operation) this.publishOperation(actor, documentId, operation);
       for (const write of proposalWrites)
         this.applyStagedProposal(actor, documentId, write.proposal.id, write.proposal);
       this.receipts.set(

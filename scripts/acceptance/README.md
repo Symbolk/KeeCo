@@ -1,7 +1,6 @@
 # 验收数据隔离
 
 `node scripts/acceptance/on-demand-tools-real.mjs --execute`：真实 Claude Opus 4.7 的“你好”工具上下文 A/B，以及项目 CSV→JSON/Markdown→回读→完成的多阶段验收。默认不运行其他路由，`--complex-only` 只执行复杂任务；`--include-deepseek` 额外尝试已配置 DeepSeek。旧策略通过隔离进程的旧发现 schema 兼容分支重现，不替换模型回复。来源模型目录只读，业务使用独立 TEST schema、附件和 cookie；最多 32 次供应商调用，每次 8192 输出 tokens，结束自动清理。先构建当前工作区；调用可能计费，结果及限制见 [真实模型验收记录](../../docs/reviews/2026-10-14-tool-discovery-real-acceptance.md)。
-Document + Office升级续批：`node node_modules/vitest/vitest.mjs run tests/document-identity-isolated.test.ts tests/office/office-commit-admission.test.ts`覆盖后端UUIDv7并发分配/历史映射与取消/撤权/版本准入。身份PG分支仅在专用TEST库的随机schema执行并核验清理；提交门禁使用真实Office计算与内存Document，不接日常库。HTTP样本可用`KEECO_OFFICE_EVIDENCE_DIRECTORY=/absolute/evidence/files node scripts/acceptance/projects-browser.mjs --office --verify-office`保留本脚本的合成DOCX/XLSX/PPTX/PDF和摘要清单，业务schema/附件仍清理。不得用这些基础文件断言替代106项完整验收。
 
 个人供应商直通：`npx vitest run tests/personal-provider-native.test.ts tests/personal-provider-native-isolated.pg.test.ts`。先执行 `npm run build:server`；完整 API 测试使用独立 TEST 数据库临时 schema、独立附件目录和 cookie，本地模拟上游覆盖无需模型记录的 Messages、流式、count_tokens、用量与追踪，以及跨账号、Key 权限/撤销、供应商停用、RPM 和不可核验预算拒绝。结束检查 schema 和附件目录已清理，不调用真实供应商。实现与限制见 `docs/reviews/2026-10-14-personal-provider-native.md`。
 
@@ -34,8 +33,6 @@ Document + Office升级续批：`node node_modules/vitest/vitest.mjs run tests/d
 `production-protocol-diagnose.mjs` 只作最多五条精确路由的直接上游故障对照，不能计作完整网关通过。`production-protocol-replay.mjs PRIVATE_DIRECTORY REPORT_SUFFIX...` 在无外网容器中回放本轮合成响应，检查字节透传和最终计量。`node --test scripts/acceptance/production-protocol-wire.test.mjs` 验证验收解析器的稀疏工具索引、截断和失败流判定。
 
 ## 其他隔离入口
-
-- `python3 scripts/acceptance/office-ledger-audit.py`：Office 台账跨视图只读审计（批53起，OFFICE-FIX-05）。核对交付总表 CSV、实施台账 JSON/Markdown 与交付清单 Markdown 四视图——111 项 ID 唯一、R0=52/R1=54/R2=5、交付/实现双词表、核心行整改包映射、CSV↔JSON 逐项一致、JSON 汇总字段与实际分布一致、双 MD 携带同套统计；末尾分别输出实现分类总数、核心整项验收通过数与未验收核心 ID 全列（三者不可相互替代）。任何不一致非零退出；不改任何台账文件，每批收口前与台账改动后复查。
 
 - `node scripts/acceptance/feishu-team-link.mjs`：独立 TEST schema、附件目录、cookie 验证人工核实的飞书账号与历史企业成员关联；保留个人主体、历史用户、团队及角色，拒绝错误外部身份，覆盖预览、重复执行、重复登录、同邮箱不自动合并及退出企业后不自动加回。结束自动清理。
 - `node scripts/acceptance/model-protocol-plan.mjs PLAN_JSON`：将模型协议修复计划映射到独立 TEST schema 和模拟上游，经真实 Bearer 网关逐条验收新增协议；验证原默认路由和调用方输出参数保留、失效计划拒绝和不可用模型停用。使用独立附件目录和 cookie，结束自动清理；不调用真实模型。
@@ -212,6 +209,7 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 - `node scripts/acceptance/intent-router.mjs`：当前 API 构建下，使用独立 TEST 数据库临时 schema、附件目录、cookie 与模型配置，验证交心、桌面普通会话、项目会话的建议协议。模型为本地确定性工具协议服务；覆盖真实模型网关、Cordis 工具、GenUI、候选授权、无点击无目标副作用、编辑摘要、并发幂等、同名候选、项目外新对话、过期与权限撤销、交心旧执行绑定拒绝。该验收不代表真实模型的自然语言识别质量已评估。
 - 加 `--browser` 完成接口断言后，保留临时环境并打印随机端口和测试账号供浏览器点击验收；结束发送 SIGINT/SIGTERM，清理 schema、附件和服务。日常库与测试库端点必须不同。结果保存于 `.local/intent-router-acceptance.json`。
 - 旧交心工作场景脚本保留为历史验收资料；本次交心只负责相互理解，任务通过 `intent.suggest` 展示去向，由用户点击进入可编辑草稿，不自动执行。
+
 
 - `node scripts/acceptance/resource-remediation.mjs`：并发/清理/预算/归档/SQLite 整改验收。先构建当前工作区，PG 使用独立 TEST 库的唯一临时 schema；实际 API 使用独立附件目录、cookie 和本地模型/对象存储替身。覆盖 PG 双连接池原子预留、SQLite 强杀恢复及队列上限、真实 Cordis 清理失败回执、SSE 合并、实际 API 自动归档与模型预算拒绝；结束清理。S3 仅运行本地协议替身，明确跳过真实存储测试。JSON 结果写入 `docs/reviews/evidence/2026-10-13-resource-remediation/`，不调用真实模型。
 

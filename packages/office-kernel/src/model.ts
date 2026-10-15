@@ -352,11 +352,7 @@ export function projectSlide(
     orderKey,
     presentationSlideId,
     elements,
-    // OOXML truth (p:sld/@show, "Show Slide in Slide Show"): the attribute is
-    // absent by default (visible); "0"/"false" marks the slide hidden from the
-    // slide show and the print/PDF run. Never invented, never defaulted to a
-    // guess — a slide the author hid stays hidden.
-    hidden: ['0', 'false'].includes(attr(root, 'show') ?? ''),
+    hidden: false,
     // Slides without their own background inherit the master background.
     backgroundColor:
       solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground

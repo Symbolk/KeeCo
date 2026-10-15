@@ -84,33 +84,8 @@ test('an empty placeholder replaceText is stored as setTextBody', () => {
     /title/i.test(item.name)
   );
   expect(title).toBeTruthy();
-  expect(() =>
-    applyCommands(
-      opened,
-      [
-        {
-          type: 'replaceText',
-          elementId: title!.elementId,
-          expectedText: '',
-          text: '不得覆盖非空文字'
-        }
-      ],
-      testHost
-    )
-  ).toThrow(/non-empty/);
-  const cleared = applyCommands(
-    opened,
-    [
-      {
-        type: 'setTextBody',
-        elementId: title!.elementId,
-        paragraphs: [{ runs: [{ text: '' }] }]
-      }
-    ],
-    testHost
-  );
   const written = applyCommands(
-    openDocument(cleared.output, testHost),
+    opened,
     [
       {
         type: 'replaceText',

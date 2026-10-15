@@ -283,8 +283,6 @@ describe('source documents through the Office and Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
-        baseVersion: created.version,
-        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',
@@ -322,12 +320,7 @@ describe('source documents through the Office and Document authority', () => {
     const undone = (await service.invoke(
       actor,
       'undo',
-      JSON.stringify({
-        documentId: created.documentId,
-        baseVersion: edited.version,
-        baseDigest: edited.digest,
-        operationId: (edited as Response & { operationId: string }).operationId
-      }),
+      JSON.stringify({ documentId: created.documentId }),
       'undo-md'
     )) as Response;
     expect(undone.version).toBe(3);
@@ -430,8 +423,6 @@ describe('source documents through the Office and Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
-        baseVersion: created.version,
-        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',
@@ -551,8 +542,6 @@ describe('source documents through the Office and Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
-        baseVersion: created.version,
-        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',

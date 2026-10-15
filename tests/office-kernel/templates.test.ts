@@ -107,25 +107,23 @@ test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
   }
 );
 
-test('overfull layouts continue without dropping content; unknown themes fail atomically', () => {
+test('overfull and unknown layouts fail atomically; append remains backward compatible', () => {
   const opened = openDocument(createPresentation('原文'), testHost);
-  const continued = applyCommands(
-    opened,
-    [
-      {
-        type: 'insertSlide',
-        clientRef: 'bad',
-        theme: 'business',
-        layout: 'steps',
-        bullets: ['1', '2', '3', '4', '5']
-      }
-    ],
-    testHost
-  );
-  const pages = inspectDocument(openDocument(continued.output, testHost)).slides;
-  expect(pages).toHaveLength(3);
-  expect(pages[1]!.elements.map((item) => item.text).join('\n')).toContain('4');
-  expect(pages[2]!.elements.map((item) => item.text).join('\n')).toContain('5');
+  expect(() =>
+    applyCommands(
+      opened,
+      [
+        {
+          type: 'insertSlide',
+          clientRef: 'bad',
+          theme: 'business',
+          layout: 'steps',
+          bullets: ['1', '2', '3', '4', '5']
+        }
+      ],
+      testHost
+    )
+  ).toThrow(/dense/);
   expect(() =>
     composeDeck({
       title: 'x',

@@ -5,7 +5,6 @@ import {
   Brain,
   CalendarClock,
   Folder,
-  FileText,
   House,
   LayoutGrid,
   ListTodo,
@@ -38,7 +37,6 @@ export const applicationCatalog = {
     icon: Folder,
     href: '/files'
   },
-  office: { name: 'Office', description: '创建、编辑和阅读文档、表格与演示文稿', icon: FileText, href: '/office' },
   knowledge: {
     name: '知识库',
     description: '整理知识，支持检索与引用',

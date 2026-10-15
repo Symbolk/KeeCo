@@ -10,9 +10,15 @@
   color: var(--app-muted, #64748b);
 }
 .office-save-status {
-  font-size: 12px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   white-space: nowrap;
-  padding-inline: 6px;
+  border: 0;
 }
 .office-zoom-control {
   position: relative;
@@ -214,83 +220,6 @@
 .office-word-editor .office-word-block.is-selected .office-word-paragraph {
   outline: 0;
 }
-.office-word-list-line {
-  display: flex;
-  align-items: baseline;
-  gap: 0.25em;
-  min-height: 1.25em;
-}
-.office-word-list-line > .office-word-paragraph {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.office-word-list-marker {
-  flex: 0 0 auto;
-  min-width: 1.25em;
-  color: var(--app-text-secondary, #6b7789);
-  user-select: none;
-}
-p .office-word-list-marker {
-  margin-inline-end: 0.25em;
-}
-.office-word-decoration {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-}
-.office-word-decoration-pages {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--app-text-secondary, #6b7789);
-  white-space: nowrap;
-}
-.office-word-decoration.is-committed {
-  display: block;
-  margin: 0 0 8px;
-  padding-bottom: 2px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--app-text-secondary, #6b7789);
-  border-bottom: 1px solid var(--app-border-soft, #c6cdd8);
-  user-select: none;
-}
-.office-word-decoration.is-committed.is-footer {
-  margin: 8px 0 0;
-  padding-bottom: 0;
-  padding-top: 2px;
-  border-bottom: none;
-  border-top: 1px solid var(--app-border-soft, #c6cdd8);
-}
-.office-word-page-break {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 0;
-  user-select: none;
-}
-.office-word-page-break-rule {
-  flex: 1 1 auto;
-  border-top: 1px dashed var(--app-border-soft, #c6cdd8);
-}
-.office-word-page-break-label {
-  flex: 0 0 auto;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--app-text-secondary, #6b7789);
-}
-.office-word-image {
-  display: inline-block;
-  box-sizing: border-box;
-  border: 1px dashed var(--app-border-soft, #c6cdd8);
-  background: var(--app-bg-subtle, #f3f5f8);
-  border-radius: 2px;
-  vertical-align: middle;
-  max-width: 100%;
-}
 .office-word-navigation {
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
 }
@@ -321,14 +250,6 @@ p .office-word-list-marker {
 .office-word-find > span {
   width: 100%;
   color: var(--app-text-secondary, #6b7789);
-}
-.office-word-structure-notice {
-  margin: 0;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
-  color: var(--app-text-secondary, #6b7789);
-  font-size: 12px;
-  flex-shrink: 0;
 }
 .office-sheet-data-tools > label {
   display: flex;
@@ -676,12 +597,30 @@ p .office-word-list-marker {
   overflow-x: auto;
   scrollbar-width: thin;
 }
-/* Core editing controls must remain discoverable without hunting on the canvas. */
 .office-hover-actions {
-  opacity: 1;
+  opacity: 0;
+  transition: opacity 120ms;
 }
 .office-hover-actions > * {
+  pointer-events: none;
+}
+.office-hover-actions:hover,
+.office-hover-actions:focus-within,
+.office-hover-actions:has([aria-expanded='true'], details[open]) {
+  opacity: 1;
+}
+.office-hover-actions:hover > *,
+.office-hover-actions:focus-within > *,
+.office-hover-actions:has([aria-expanded='true'], details[open]) > * {
   pointer-events: auto;
+}
+@media (hover: none) {
+  .office-hover-actions {
+    opacity: 1;
+  }
+  .office-hover-actions > * {
+    pointer-events: auto;
+  }
 }
 .office-word-editor > .office-word-navigation.office-context-actions {
   inset: auto auto 12px 12px;

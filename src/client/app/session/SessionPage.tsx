@@ -93,20 +93,16 @@ import type { SessionLayoutContext } from './SessionLayout';
 
 type Panel = 'artifacts' | 'participants' | 'goals' | 'fork';
 
-export default function SessionPage({
-  workspace = 'session'
-}: {
-  workspace?: 'session' | 'office';
-}) {
+export default function SessionPage() {
   const { user } = useAuth();
   return (
     <OfficePreviewProvider key={`${user?.tenantId}:${user?.id}`}>
-      <SessionPageContent workspace={workspace} />
+      <SessionPageContent />
     </OfficePreviewProvider>
   );
 }
 
-function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) {
+function SessionPageContent() {
   const [lifecycleModal, lifecycleModalHolder] = Modal.useModal();
   const { user, status: authStatus } = useAuth();
   const queryClient = useQueryClient();
@@ -120,28 +116,12 @@ function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) 
   const creatorUseSequence = useRef(0);
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
-  const { sessionId: routeSessionId } = useParams<{ sessionId: string }>();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const sessionId =
-    workspace === 'office'
-      ? new URLSearchParams(location.search).get('sessionId') || undefined
-      : routeSessionId;
-  const session = useSessionView(
-    sessionId ?? null,
-    workspace === 'office'
-      ? {
-          scope: 'office',
-          onCreated: (id) => {
-            const query = new URLSearchParams(location.search);
-            query.set('sessionId', id);
-            navigate(`/office?${query}`, { replace: true });
-          }
-        }
-      : undefined
-  );
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const session = useSessionView(sessionId ?? null);
   const [bottomRequest, setBottomRequest] = useState(0);
   const layout = useOutletContext<SessionLayoutContext | undefined>();
+  const navigate = useNavigate();
+  const location = useLocation();
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
   const draftScope: SessionDraftScope = sessionId
@@ -161,11 +141,9 @@ function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) 
   const requestedDocumentId = documentQuery.get('documentId') || '';
   const requestedAttachmentId = documentQuery.get('attachmentId') || '';
   const documentScope =
-    workspace === 'office'
-      ? `${user?.tenantId}:${user?.id}:office`
-      : requestedDocumentId || requestedAttachmentId
-        ? `${user?.tenantId}:${user?.id}:document:${requestedDocumentId || requestedAttachmentId}`
-        : `${user?.tenantId}:${user?.id}:session:${sessionId || (projectId ? 'project:' + projectId : 'new')}`;
+    requestedDocumentId || requestedAttachmentId
+      ? `${user?.tenantId}:${user?.id}:document:${requestedDocumentId || requestedAttachmentId}`
+      : `${user?.tenantId}:${user?.id}:session:${sessionId || (projectId ? 'project:' + projectId : 'new')}`;
   const { setOfficeCollaborationId } = office;
 
   const [documentOpenError, setDocumentOpenError] = useState('');
@@ -193,22 +171,13 @@ function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) 
     agentSelection?.locationKey === location.key
       ? agentSelection.agent
       : (launchAgent ?? loadSessionDraftAgent(user?.id, draftScope));
-  const workspaceScope =
-    workspace === 'office'
-      ? documentScope
-      : sessionId
-        ? `${user?.tenantId}:${user?.id}:session:${sessionId}`
-        : documentScope;
+  const workspaceScope = sessionId
+    ? `${user?.tenantId}:${user?.id}:session:${sessionId}`
+    : documentScope;
   const tabs = useSessionTabs(
     workspaceScope + (session.state.connection === 'revoked' ? ':revoked' : ''),
     Boolean(user && session.state.connection !== 'revoked')
   );
-  const initializedOffice = useRef('');
-  useEffect(() => {
-    if (workspace !== 'office' || !user || initializedOffice.current === workspaceScope) return;
-    initializedOffice.current = workspaceScope;
-    if (!tabs.tabs.length) tabs.newTab();
-  }, [workspace, user, workspaceScope, tabs.tabs.length, tabs.newTab]);
   useEffect(() => {
     setOfficeCollaborationId(documentScope, { restorePreview: !tabs.restored });
   }, [setOfficeCollaborationId, documentScope, tabs.restored]);
@@ -223,14 +192,6 @@ function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) 
     if (!tabs.restored || session.state.connection === 'revoked') return;
     const selected = tabs.tabs.find((tab) => tab.key === tabs.active);
     if (selected?.kind === 'document') void office.openOfficePreview(selected.file);
-    // Upgrade tabs saved by the former standalone Office host, preserving the
-    // same file identity and account-owned editor/draft rather than reimporting.
-    else if (selected?.kind === 'file' && filePreviewPresentation(selected.entry).office)
-      void office.openOfficePreview({
-        name: selected.entry.name,
-        documentId: selected.entry.kind === 'document' ? selected.entry.id : undefined,
-        attachmentId: selected.entry.kind === 'attachment' ? selected.entry.id : undefined
-      });
   }, [
     documentScope,
     office.officeCollaborationKey,
@@ -329,8 +290,6 @@ function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) 
   }, [user?.id, user?.tenantId, requestedDocumentId, requestedAttachmentId, openFileEntry]);
   const selectTab = async (key: string) => {
     const tab = tabs.tabs.find((item) => item.key === key);
-    if (tab?.kind === 'file' && filePreviewPresentation(tab.entry).office)
-      return openFileEntry(tab.entry);
     if (tab?.kind === 'document' && (await office.openOfficePreview(tab.file)) === false)
       return false;
     tabs.select(key);
@@ -780,7 +739,6 @@ function SessionPageContent({ workspace }: { workspace: 'session' | 'office' }) 
     if (tab.kind === 'start')
       return (
         <SessionTabStart
-          office={Boolean(user)}
           hasSession={Boolean(sessionId)}
           personalCompanion={state.session?.personalCompanion}
           onOpen={openTool}

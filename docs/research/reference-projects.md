@@ -81,8 +81,3 @@
 比较需求与具体源码责任，引用可定位的实现。维护研究时补充检出版本、验证范围及差异；参考项目的界面、宣传能力、测试结果不能直接作为 KeeCo 已完成能力的证据。
 
 本轮设计：[个人优先与统一模型网关](../plans/2026-10-07-personal-first-model-gateway-design.md)。
-
-
-## 2026-10-16 PilotDeck更新：智能体与Office协作
-
-按用户要求，现有本地main从`6afe9c6d`快进到`689dc12cb06e023ced13a7cdb2aa814737453bb8`（38个提交，工作区干净）。重点补读技能产物生成、内置/LibreOffice预览、ContentReference与聊天输入、FileArtifactCollector；[源码核查及采用边界](2026-10-16-pilotdeck-agent-office-reference.md)。表格Univer预览明确只读，不能视为成熟编辑保存链路；参考职责分工，不恢复自研全套Office作为前置的旧路线。

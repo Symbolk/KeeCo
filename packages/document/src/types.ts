@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { isEntityId } from '@keeco/ids';
 
 /**
  * Document authority domain (P14 batch 1), ported from the legacy Go
@@ -136,47 +135,6 @@ export interface DocumentRevision {
   readonly format: DocumentFormat;
   /** Portable original basename when one is known. */
   readonly sourceName: string;
-}
-
-/** A verified draft is immutable input, never a saved content revision. */
-export interface DocumentDraftSnapshot {
-  readonly id: string;
-  readonly documentId: string;
-  readonly baseVersion: number;
-  readonly baseDigest: string;
-  readonly draftSequence: number;
-  readonly content: Buffer;
-  readonly digest: string;
-  readonly format: DocumentFormat;
-  readonly sourceName: string;
-  readonly createdAt: Date;
-  readonly expiresAt: Date;
-}
-
-export const DOCUMENT_DRAFT_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
-
-export function validDocumentDraftSnapshot(snapshot: DocumentDraftSnapshot): boolean {
-  return (
-    isEntityId(snapshot.id) &&
-    validId(snapshot.documentId) &&
-    Number.isSafeInteger(snapshot.baseVersion) &&
-    snapshot.baseVersion > 0 &&
-    validDocumentDigest(snapshot.baseDigest) &&
-    Number.isSafeInteger(snapshot.draftSequence) &&
-    snapshot.draftSequence >= 0 &&
-    validDocumentRevision({
-      id: snapshot.documentId,
-      version: snapshot.baseVersion,
-      content: snapshot.content,
-      digest: snapshot.digest,
-      format: snapshot.format,
-      sourceName: snapshot.sourceName
-    }) &&
-    Number.isFinite(snapshot.createdAt.getTime()) &&
-    Number.isFinite(snapshot.expiresAt.getTime()) &&
-    snapshot.expiresAt.getTime() > snapshot.createdAt.getTime() &&
-    snapshot.expiresAt.getTime() - snapshot.createdAt.getTime() <= DOCUMENT_DRAFT_SNAPSHOT_TTL_MS
-  );
 }
 
 export function validDocumentRevision(document: DocumentRevision): boolean {

@@ -12,7 +12,6 @@ export interface OfficeInlineProposal {
   after: OfficeInspectResult;
   changeCount: number;
   decisionDisabled: boolean;
-  rejectDisabled?: boolean;
   onConfirm: () => void;
   onConfirmChange?: (indexes: number[]) => void;
   onReject: () => void;
@@ -194,7 +193,7 @@ export function OfficeInlineProposalReview({
             ) : null}
             <ControlButton
               htmlType="button"
-              disabled={proposal.rejectDisabled ?? proposal.decisionDisabled}
+              disabled={proposal.decisionDisabled}
               onClick={() => {
                 setOpen(false);
                 proposal.onReject();

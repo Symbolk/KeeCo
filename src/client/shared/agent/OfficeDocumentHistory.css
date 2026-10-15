@@ -1,24 +1,4 @@
 @import '@keeco/components/advanced/styles/presets/shared/agent/OfficeDocumentHistory.css';
-.office-operation-history ol {
-  list-style: none;
-  padding: 0;
-  margin: 8px 0;
-}
-.office-operation-history li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-block: 6px;
-}
-.office-operation-history li > div {
-  flex: 1;
-  min-width: 180px;
-}
-.office-operation-history small {
-  display: block;
-  color: var(--ant-color-text-secondary);
-}
 .office-document-history {
   flex: 0 1 auto;
   min-height: 0;
@@ -58,9 +38,4 @@
 .office-document-history-content pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.office-history-compare-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }

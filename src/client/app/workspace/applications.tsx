@@ -28,7 +28,6 @@ export interface DesktopApplication {
 export const desktopApplications: DesktopApplication[] = (
   [
     'files',
-    'office',
     'knowledge',
     'memory',
     'agents',
@@ -115,7 +114,6 @@ export function applicationForLocation(
   else if (pathname === '/settings') id = 'settings';
   else if (pathname === '/notifications') id = 'notifications';
   else if (pathname.startsWith('/files')) id = 'files';
-  else if (pathname === '/office') id = 'office';
   else if (pathname.startsWith('/knowledge')) id = 'knowledge';
   else if (pathname.startsWith('/memory')) id = 'memory';
   else if (pathname.startsWith('/matter')) id = 'matters';

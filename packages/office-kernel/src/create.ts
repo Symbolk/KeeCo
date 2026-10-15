@@ -62,11 +62,7 @@ const LAYOUT = xml([
   `</p:sldLayout>`
 ]);
 
-export function createPresentation(
-  title = 'Untitled',
-  theme?: DeckTheme,
-  blank = false
-): Uint8Array {
+export function createPresentation(title = 'Untitled', theme?: DeckTheme): Uint8Array {
   const heading = title.trim() || 'Untitled';
   return zipFromParts({
     '[Content_Types].xml': xml([
@@ -103,11 +99,9 @@ export function createPresentation(
       `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>`,
       `</Relationships>`
     ]),
-    'ppt/slides/slide1.xml': blank
-      ? slideXml('', '')
-      : theme
-        ? themedSlideXml(heading, [], theme, 'cover')
-        : slideXml(heading, ''),
+    'ppt/slides/slide1.xml': theme
+      ? themedSlideXml(heading, [], theme, 'cover')
+      : slideXml(heading, ''),
     'ppt/slides/_rels/slide1.xml.rels': SLIDE_RELS,
     'ppt/slideMasters/slideMaster1.xml': MASTER,
     'ppt/slideMasters/_rels/slideMaster1.xml.rels': xml([

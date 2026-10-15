@@ -2,16 +2,11 @@ import {
   documentDigest,
   DocumentError,
   type DocumentActor,
-  type DocumentDraftSnapshot,
-  DOCUMENT_DRAFT_SNAPSHOT_TTL_MS,
   type DocumentProposal,
   type DocumentRevision,
   type DocumentStore,
   validDocumentSourceName
 } from '@keeco/document';
-import { newEntityId } from '@keeco/ids';
-import { sourceOperationInverse } from './operation-inverse.js';
-import { inversePreservesAnchors } from './ooxml-inverse.js';
 import { inflateRawSync } from 'node:zlib';
 import {
   FORMATS,
@@ -31,15 +26,9 @@ import {
   reviewScope,
   OfficeArgumentError,
   OfficeServiceError,
-  mapDomainError,
-  mapKernelCode,
-  sanitizeDiagnosticMessage,
-  type OfficeErrorCode
+  mapDomainError
 } from './errors.js';
-import { canonicalPdfOptions } from './pdf-options.js';
 import type { ReviewScope } from './review-scope.js';
-import { scopedOfficeMetadata } from './scoped-view.js';
-import { readOfficeReference } from './reference-read.js';
 import type { ComputeJob } from './worker-host.js';
 import {
   coveredScopes,
@@ -54,7 +43,6 @@ import {
 import {
   parseInvocation,
   requestDigest,
-  type ExportBatchItem,
   type ParsedInvocation,
   type Operation,
   type OfficeArguments
@@ -95,15 +83,7 @@ function cloneOf(revision: DocumentRevision): DocumentRevision {
 }
 
 export function isMutation(operation: Operation): boolean {
-  return ![
-    'capabilities',
-    'inspect',
-    'render',
-    'listproposals',
-    'readreference',
-    'listoperations',
-    'getoperation'
-  ].includes(operation);
+  return !['capabilities', 'inspect', 'render', 'listproposals'].includes(operation);
 }
 
 type MutableRevision = { -readonly [K in keyof DocumentRevision]: DocumentRevision[K] };
@@ -327,7 +307,7 @@ export interface OfficeInvocationContext {
   installationId: string;
   callId: string;
   turnId: string;
-  /** The human editor allocates drafts; models follow sealed intent and cannot self-confirm. */
+  /** 'human' invocations may directly save; 'model' invocations must propose. */
   source: 'human' | 'model';
   /** Sealed human review scopes from the host payload, never tool input. */
   reviews?: readonly ReviewScope[];
@@ -345,7 +325,7 @@ export interface InstallationAuthorizationRequest {
   readonly installationId: string;
   readonly operation: string;
   readonly actor: DocumentActor;
-  /** Models cannot mint input snapshots or confirm their own candidates. */
+  /** 'human' invocations may directly save; 'model' invocations must propose. */
   readonly source: 'human' | 'model';
 }
 
@@ -401,10 +381,6 @@ export interface AttachmentsPort {
 
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 const MAX_CONTROL_BYTES = 1_000_000;
-/** E-06 batch archive budget: 20 files × 20 MB is the hard ceiling, but the
- *  zip is assembled in memory so the honest budget is lower and per-file
- *  overruns are reported as manifest failures, never silent drops. */
-const MAX_BATCH_TOTAL_BYTES = 100 * 1024 * 1024;
 const MAX_ASSET_BYTES_TOTAL = 20 * 1024 * 1024;
 const MAX_PART_BYTES = 64 * 1024 * 1024;
 const MAX_MERGE_PART_BYTES = 128 * 1024 * 1024;
@@ -413,160 +389,11 @@ const MAX_REVIEW_SCOPES = 16;
 
 const RESPONSE_PREFIX = 'sha256:';
 
-/** E-05: an export failure is diagnosable, sanitized, and never masquerades
- *  as success. `stage` names where it died; the diagnosis names the cause
- *  class (disk full, network, cancelled, unsupported, internal) without the
- *  machine's directory layout. Retrying is always safe — export is read-only
- *  — so `retryable` only marks cases where retrying CANNOT help. */
-export type ExportFailureStage = 'layout' | 'publish';
-
-/** Runs the transaction's abort check and reports whether cancellation fired. */
-function assertActiveCancelled(assertActive: () => void): boolean {
-  try {
-    assertActive();
-    return false;
-  } catch {
-    return true;
-  }
-}
-
-function exportFailure(
-  error: unknown,
-  stage: ExportFailureStage,
-  aborted: boolean
-): OfficeServiceError {
-  if (aborted) {
-    return new OfficeServiceError(
-      'compute_unavailable',
-      'office: export cancelled before completion; nothing was published',
-      { operation: 'export', stage, diagnosis: 'cancelled', retryable: true }
-    );
-  }
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { name?: unknown }).name === 'OfficeServiceError' &&
-    typeof (error as { code?: unknown }).code === 'string'
-  ) {
-    // Duck-typed (src/dist instances mix in tests): a service-classified
-    // failure keeps its wire code and gains the export diagnosis.
-    const code = (error as { code: OfficeServiceError['code'] }).code;
-    const retryable = !['unsupported_feature', 'invalid_request', 'document_invalid'].includes(
-      code
-    );
-    const prior = (error as { details?: unknown }).details;
-    return new OfficeServiceError(code, sanitizeDiagnosticMessage((error as Error).message), {
-      ...(prior && typeof prior === 'object' ? prior : {}),
-      operation: 'export',
-      stage,
-      diagnosis: retryable ? 'internal' : 'unsupported',
-      retryable
-    });
-  }
-  const rawMessage = error instanceof Error ? error.message : String(error);
-  const kernelCode =
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { name?: unknown }).name === 'KernelComputeError' &&
-    typeof (error as { kernelCode?: unknown }).kernelCode === 'string'
-      ? (error as { kernelCode: string }).kernelCode
-      : typeof (error as { code?: unknown })?.['code'] === 'string'
-        ? String((error as { code: string })['code'])
-        : '';
-  const lower = `${kernelCode} ${rawMessage}`.toLowerCase();
-  const diskFull = /\b(enospc|edquot|no space left)\b/.test(lower);
-  const network =
-    /\b(econnrefused|econnreset|etimedout|eai_again|epipe|fetch failed|network)\b/.test(lower);
-  const diagnosis = diskFull ? 'disk_full' : network ? 'network' : 'internal';
-  const message = diskFull
-    ? 'office: export failed: no space left on the target storage'
-    : network
-      ? 'office: export failed: the attachment store is unreachable'
-      : `office: export failed during ${stage === 'layout' ? 'layout' : 'publish'}`;
-  const details: Record<string, unknown> = {
-    operation: 'export',
-    stage,
-    diagnosis,
-    retryable: true
-  };
-  if (kernelCode !== '') details['kernelCode'] = kernelCode;
-  // The sanitized raw message rides along for the agent path; it never
-  // contains a path (scrubbed above and again here for defense in depth).
-  if (rawMessage !== '') details['cause'] = sanitizeDiagnosticMessage(rawMessage).slice(0, 500);
-  return new OfficeServiceError(
-    stage === 'publish' && !diskFull ? 'unavailable' : 'compute_unavailable',
-    message,
-    details
-  );
-}
-
-/** D-05: a kernel verdict naming a user mistake (page range beyond the
- *  document, unknown sheet id) is a request error, not an export outage —
- *  map it through the standard kernel table with the export diagnosis
- *  attached, instead of letting it masquerade as compute_unavailable. */
-function exportLayoutFailure(error: unknown, aborted: boolean): OfficeServiceError {
-  if (
-    !aborted &&
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { name?: unknown }).name === 'KernelComputeError' &&
-    typeof (error as { kernelCode?: unknown }).kernelCode === 'string'
-  ) {
-    const mapped = mapKernelCode(
-      (error as { kernelCode: string }).kernelCode,
-      (error as Error).message
-    );
-    if (
-      ['invalid_request', 'unsupported_feature', 'document_invalid', 'target_missing'].includes(
-        mapped.code
-      )
-    ) {
-      const prior =
-        mapped.details && typeof mapped.details === 'object'
-          ? (mapped.details as Record<string, unknown>)
-          : {};
-      return new OfficeServiceError(mapped.code, mapped.message, {
-        ...prior,
-        operation: 'export',
-        stage: 'layout',
-        diagnosis: 'unsupported',
-        retryable: false
-      });
-    }
-  }
-  return exportFailure(error, 'layout', aborted);
-}
-
-/** E-06: batch archives may contain files with colliding export names; the
- *  first keeps its name, later ones get an incrementing ` (2)`, ` (3)`… suffix
- *  before the extension so every zip entry is addressable in the manifest. */
-function dedupeFileName(name: string, used: ReadonlySet<string>): string {
-  if (!used.has(name)) return name;
-  const dot = name.lastIndexOf('.');
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const extension = dot > 0 ? name.slice(dot) : '';
-  for (let index = 2; ; index++) {
-    const candidate = `${stem} (${index})${extension}`;
-    if (!used.has(candidate)) return candidate;
-  }
-}
-
 /** Transaction boundary handed to runOperation (Document authority). */
 interface OfficeTransaction {
-  operation(id: string): Promise<import('@keeco/document').DocumentOperation>;
-  operationByVersion(
-    version: number
-  ): Promise<import('@keeco/document').DocumentOperation | undefined>;
-  operations(beforeVersion?: number): Promise<import('@keeco/document').DocumentOperation[]>;
-  revertingOperation(id: string): Promise<import('@keeco/document').DocumentOperation | undefined>;
-  draftSnapshot(id: string): Promise<DocumentDraftSnapshot>;
-  saveDraftSnapshot(snapshot: DocumentDraftSnapshot): Promise<void>;
   current(): DocumentRevision;
   revision(version: number): Promise<DocumentRevision>;
-  commit(
-    document: DocumentRevision,
-    extra?: import('@keeco/document').DocumentOperationDetails
-  ): Promise<void>;
+  commit(document: DocumentRevision): Promise<void>;
   proposal(id: string): Promise<DocumentProposal>;
   saveProposal(proposal: DocumentProposal): Promise<void>;
   proposals(): Promise<DocumentProposal[]>;
@@ -664,33 +491,12 @@ export class OfficeService {
         `installation ${context.installationId} is not authorized for ${operation}`
       );
     const invocation = parseInvocation(operation, body) as ParsedInvocation;
-    if (
-      ['readreference', 'restoreversion', 'listoperations', 'getoperation'].includes(operation) &&
-      context.source !== 'human'
-    )
-      throw new OfficeServiceError(
-        'permission_denied',
-        'office: reference viewing is owned by the human host'
-      );
-    if (operation === 'snapshot' && (context.source !== 'human' || context.reviews?.length))
-      throw new OfficeServiceError(
-        'permission_denied',
-        'office: only the human editor may allocate a draft snapshot'
-      );
     const reviews = this.validatedReviews(context.reviews, invocation);
     if (reviews.length > 0) {
       // Legacy reviews.authorize(operation, args) — BEFORE any store access,
       // so cached receipts cannot bypass the sealed selection either.
       const scopeDocumentId = String(invocation.args['documentId'] ?? '');
-      const sealedSnapshotRead =
-        operation === 'inspect' &&
-        typeof invocation.args.snapshotId === 'string' &&
-        reviews.some(
-          (scope) =>
-            scope.documentId === scopeDocumentId && scope.snapshotId === invocation.args.snapshotId
-        );
       if (
-        !sealedSnapshotRead &&
         !scopesAuthorize(
           reviews,
           scopeDocumentId,
@@ -718,7 +524,8 @@ export class OfficeService {
       controller.abort(new Error('office: invocation aborted'));
     };
     if (context.signal) {
-      if (context.signal.aborted) onCallerAbort();
+      if (context.signal.aborted)
+        throw new OfficeServiceError('compute_unavailable', 'office: invocation aborted');
       context.signal.addEventListener('abort', onCallerAbort, { once: true });
     }
     const signal = controller.signal;
@@ -728,16 +535,9 @@ export class OfficeService {
       this.options.compute(job, signal) as ReturnType<OfficeServiceOptions['compute']>;
 
     try {
-      if (signal.aborted)
-        throw new OfficeServiceError('compute_unavailable', 'office: invocation aborted');
       // Capabilities is a pure format/engine query: no document, no store.
       if (operation === 'capabilities') {
         return capabilitiesView();
-      }
-      // Batch export (E-06) composes per-item exports inside this one window;
-      // it owns no document, so it never enters the per-document machinery.
-      if (operation === 'exportbatch') {
-        return await this.runExportBatch(context, invocation, key, signal);
       }
       let requestDigestValue = requestDigest(operation, invocation.args);
       if (reviews.length > 0) {
@@ -768,140 +568,27 @@ export class OfficeService {
               { format: requested }
             );
         }
-        const legacyId = `office-${documentDigest(Buffer.from(`${context.actor.tenantId}\u0000${context.actor.userId}\u0000${identity}`, 'utf8')).slice(0, 40)}`;
-        if (!this.options.store.resolveDocumentIdentity)
-          throw new OfficeServiceError(
-            'unavailable',
-            'office: Document identity allocator unavailable'
-          );
-        documentId = await this.options.store.resolveDocumentIdentity(
-          context.actor,
-          operation === 'open' ? identity : `request:${identity}`,
-          legacyId
-        );
+        documentId = `office-${documentDigest(Buffer.from(`${context.actor.tenantId}\u0000${context.actor.userId}\u0000${identity}`, 'utf8')).slice(0, 40)}`;
       }
-      const assertActive = (): void => {
-        if (signal.aborted)
-          throw new OfficeServiceError('compute_unavailable', 'office: invocation aborted');
-      };
-      const authorizeCommit = async (): Promise<void> => {
-        assertActive();
-        if (
-          !(await this.options.installationAuthorizer.authorize({
-            installationId: context.installationId,
-            operation,
-            actor: context.actor,
-            source: context.source
-          }))
-        )
-          throw new OfficeServiceError('permission_denied', 'office: authorization revoked');
-        assertActive();
-      };
       const result = await this.options.store.transact(
         context.actor,
         documentId,
         mutation ? key : '',
         requestDigestValue,
-        async (tx) => {
-          // A queued invocation may have stopped or lost permission while
-          // waiting for the Document lock. Compute is not the commit authority:
-          // even an engine that ignores AbortSignal must not publish its output.
-          assertActive();
-          if (mutation) await authorizeCommit();
-          const guarded: OfficeTransaction = {
-            operation: (id) => {
-              if (!tx.operation)
-                throw new OfficeServiceError('unavailable', 'office: operation ledger unavailable');
-              return tx.operation(id);
-            },
-            operationByVersion: (version) =>
-              tx.operationByVersion?.(version) ?? Promise.resolve(undefined),
-            operations: (beforeVersion) => {
-              if (!tx.operations)
-                throw new OfficeServiceError('unavailable', 'office: operation ledger unavailable');
-              return tx.operations(beforeVersion);
-            },
-            revertingOperation: (id) => {
-              if (!tx.revertingOperation)
-                throw new OfficeServiceError('unavailable', 'office: operation ledger unavailable');
-              return tx.revertingOperation(id);
-            },
-            draftSnapshot: (id) => {
-              if (!tx.draftSnapshot)
-                throw new OfficeServiceError('unavailable', 'office: draft snapshots unavailable');
-              return tx.draftSnapshot(id);
-            },
-            saveDraftSnapshot: async (snapshot) => {
-              await authorizeCommit();
-              if (!tx.saveDraftSnapshot)
-                throw new OfficeServiceError('unavailable', 'office: draft snapshots unavailable');
-              await tx.saveDraftSnapshot(snapshot);
-            },
-            current: () => tx.current(),
-            revision: (version) => tx.revision(version),
-            proposal: (id) => tx.proposal(id),
-            proposals: () => tx.proposals(),
-            commit: async (revision, extra) => {
-              await authorizeCommit();
-              await tx.commit(revision, {
-                kind:
-                  operation === 'undo' && invocation.args.operationId
-                    ? 'revert_operation'
-                    : operation === 'restoreversion' || operation === 'undo'
-                      ? 'restore_revision'
-                      : operation,
-                source: context.source,
-                receiptKey: key,
-                installationId: context.installationId,
-                callId: context.callId,
-                ...(context.turnId ? { turnId: context.turnId } : {}),
-                ...(invocation.fields.has('commands')
-                  ? { commands: commandsArray(invocation.args) }
-                  : {}),
-                ...extra
-              });
-            },
-            saveProposal: async (proposal) => {
-              await authorizeCommit();
-              await tx.saveProposal(proposal);
-            }
-          };
-          const reply = await this.runOperation(
-            guarded,
+        (tx) =>
+          this.runOperation(
+            tx as OfficeTransaction,
             context,
             reviews,
             operation as Operation,
             invocation,
             key,
             documentId,
-            guardedCompute,
-            assertActive
-          );
-          // Throws inside the store transaction, rolling back staged revisions,
-          // proposals and receipts if cancellation arrived during an async write.
-          assertActive();
-          if (
-            !['getoperation', 'listoperations'].includes(operation) &&
-            isPlainObject(reply) &&
-            typeof reply['version'] === 'number'
-          ) {
-            const committedOperation = await guarded.operationByVersion(reply['version']);
-            if (committedOperation && committedOperation.resultDigest === reply['digest']) {
-              reply['operationId'] = committedOperation.id;
-              reply['operation'] = {
-                ...committedOperation,
-                commands: undefined,
-                createdAt: committedOperation.createdAt.toISOString()
-              };
-            }
-          }
-          if (mutation) await authorizeCommit();
-          assertActive();
-          return reply;
-        }
+            guardedCompute
+          )
       );
       if (
-        ['confirm', 'transact', 'undo', 'restoreversion', 'compose'].includes(operation) &&
+        ['confirm', 'transact', 'undo', 'compose'].includes(operation) &&
         context.source !== 'model' &&
         this.options.onHumanVersionCommitted &&
         result &&
@@ -911,7 +598,6 @@ export class OfficeService {
         if (
           typeof committed['version'] === 'number' &&
           typeof committed['digest'] === 'string' &&
-          committed['noChange'] !== true &&
           (operation !== 'confirm' ||
             (typeof committed['proposalId'] === 'string' &&
               ['committed', 'partially_committed'].includes(String(committed['status']))))
@@ -931,35 +617,6 @@ export class OfficeService {
             })
             .catch(() => undefined); // Durable revision reconciliation repairs callback delivery.
         }
-      }
-      if (
-        invocation.args.snapshotId &&
-        isPlainObject(result) &&
-        (operation === 'inspect' || operation === 'propose')
-      ) {
-        const matching = reviews.filter((scope) => scope.documentId === documentId);
-        const narrowed =
-          matching.length > 0 &&
-          matching.every(
-            (scope) =>
-              scope.blockId ||
-              scope.slideId ||
-              scope.elementId ||
-              scope.sheetId ||
-              scope.endCharacter ||
-              scope.page
-          );
-        return {
-          ...result,
-          snapshotId: invocation.args.snapshotId,
-          snapshot: true,
-          ...(narrowed && operation === 'inspect' && result['metadata'] !== undefined
-            ? { metadata: scopedOfficeMetadata(result['metadata'], matching) }
-            : {}),
-          ...(narrowed && operation === 'propose' && result['candidate'] !== undefined
-            ? { candidate: scopedOfficeMetadata(result['candidate'], matching) }
-            : {})
-        };
       }
       return result;
     } finally {
@@ -997,247 +654,6 @@ export class OfficeService {
     return [...list];
   }
 
-  /** E-06 batch export: 1–20 pinned per-file requests → one zip attachment
-   *  with a manifest that lists every failure honestly. Per-item exports
-   *  reuse the single-document export path under stable content-derived item
-   *  keys, so a retry replays each item and the batch publication id (a
-   *  digest of the deterministic, timestamp-free manifest) stays identical.
-   *  Cancel honesty (OFFICE-FIX-02): an aborted batch never publishes its
-   *  ARCHIVE, but items that already exported stay valid content-addressed
-   *  publications with persisted receipts — the cancellation error carries
-   *  the per-item states (published receipts / not-started / unknown) so the
-   *  caller can offer the finished downloads, and a retry resolves each
-   *  unknown by replaying its receipt under the same item key. */
-  private async runExportBatch(
-    context: OfficeInvocationContext,
-    invocation: ParsedInvocation,
-    key: string,
-    signal: AbortSignal
-  ): Promise<unknown> {
-    const items = invocation.args.items ?? [];
-    type ItemOutcome =
-      | {
-          item: ExportBatchItem;
-          state: 'published';
-          receipt: { attachmentId: string; sizeBytes: number; version: number; digest: string };
-        }
-      | {
-          item: ExportBatchItem;
-          state: 'failed';
-          failure: { code: OfficeErrorCode; message: string };
-        }
-      // The abort was observed before this item started: nothing ran, nothing
-      // was published, and there is nothing to check on retry.
-      | { item: ExportBatchItem; state: 'cancelled' }
-      // The item was in flight when the abort hit and no receipt came back:
-      // whether its publication landed is not observable from here — the
-      // receipt (and only the receipt) settles it on retry.
-      | { item: ExportBatchItem; state: 'unknown' };
-    const outcomes: ItemOutcome[] = [];
-    for (const item of items) {
-      if (signal.aborted) {
-        outcomes.push({ item, state: 'cancelled' });
-        continue;
-      }
-      const itemKey = `${key}:${item.documentId}:${item.targetVersion ?? 0}:${item.targetFormat ?? 'native'}`;
-      const args: Record<string, unknown> = { documentId: item.documentId };
-      if (item.targetVersion !== undefined) args['targetVersion'] = item.targetVersion;
-      if (item.targetFormat !== undefined) args['targetFormat'] = item.targetFormat;
-      try {
-        const receipt = (await this.invokeWithContext(
-          { ...context, signal },
-          'export',
-          JSON.stringify(args),
-          itemKey
-        )) as {
-          attachmentId: string;
-          sizeBytes: number;
-          version: number;
-          digest: string;
-        };
-        outcomes.push({
-          item,
-          state: 'published',
-          receipt: {
-            attachmentId: receipt.attachmentId,
-            sizeBytes: receipt.sizeBytes,
-            version: receipt.version,
-            digest: receipt.digest
-          }
-        });
-      } catch (error) {
-        if (signal.aborted) {
-          outcomes.push({ item, state: 'unknown' });
-          continue;
-        }
-        // Nested dispatch already classified the failure; duck-type (src/dist
-        // safety) and keep only the sanitized message for the manifest.
-        const code =
-          typeof error === 'object' &&
-          error !== null &&
-          (error as { name?: unknown }).name === 'OfficeServiceError' &&
-          typeof (error as { code?: unknown }).code === 'string'
-            ? (error as { code: OfficeErrorCode }).code
-            : 'unavailable';
-        const raw = error instanceof Error ? error.message : String(error);
-        outcomes.push({
-          item,
-          state: 'failed',
-          failure: { code, message: sanitizeDiagnosticMessage(raw).slice(0, 500) }
-        });
-      }
-    }
-    // Cancel honesty (E-05 semantics for the batch shape): an aborted batch
-    // never publishes its archive. What it must not do is claim more than
-    // that — items that finished hold real downloadable receipts — so the
-    // error separates the archive state from the per-item states instead of
-    // erasing finished work as "nothing was published".
-    if (signal.aborted) {
-      const itemSummary = (outcome: ItemOutcome): Record<string, unknown> => {
-        const base: Record<string, unknown> = { documentId: outcome.item.documentId };
-        if (outcome.item.targetVersion !== undefined)
-          base['targetVersion'] = outcome.item.targetVersion;
-        if (outcome.item.targetFormat !== undefined)
-          base['targetFormat'] = outcome.item.targetFormat;
-        if (outcome.state === 'published') {
-          base['status'] = 'published';
-          base['attachmentId'] = outcome.receipt.attachmentId;
-          base['version'] = outcome.receipt.version;
-          base['digest'] = outcome.receipt.digest;
-          base['sizeBytes'] = outcome.receipt.sizeBytes;
-        } else if (outcome.state === 'failed') {
-          base['status'] = 'failed';
-          base['code'] = outcome.failure.code;
-          base['message'] = outcome.failure.message;
-        } else {
-          base['status'] = outcome.state;
-        }
-        return base;
-      };
-      const publishedCount = outcomes.filter((o) => o.state === 'published').length;
-      throw new OfficeServiceError(
-        'compute_unavailable',
-        publishedCount > 0
-          ? `office: batch export cancelled before completion; the archive was not published; ${publishedCount} of ${items.length} file(s) were already exported and remain available`
-          : 'office: batch export cancelled before completion; the archive was not published',
-        {
-          operation: 'exportbatch',
-          diagnosis: 'cancelled',
-          retryable: true,
-          archive: 'not_published',
-          requested: items.length,
-          published: publishedCount,
-          items: outcomes.map(itemSummary)
-        }
-      );
-    }
-    const usedNames = new Set<string>();
-    const files = new Map<string, Uint8Array>();
-    // Duplicate items (same document, same pin) replay the same nested export
-    // and land on the same content-addressed attachment: the zip stores that
-    // content once and every manifest entry points at the shared entry.
-    const nameByAttachment = new Map<string, string>();
-    const manifestItems: Array<Record<string, unknown>> = [];
-    let totalBytes = 0;
-    for (const outcome of outcomes) {
-      const base: Record<string, unknown> = { documentId: outcome.item.documentId };
-      if (outcome.item.targetVersion !== undefined)
-        base['targetVersion'] = outcome.item.targetVersion;
-      if (outcome.item.targetFormat !== undefined) base['targetFormat'] = outcome.item.targetFormat;
-      if (outcome.state === 'failed') {
-        manifestItems.push({
-          ...base,
-          status: 'failed',
-          code: outcome.failure.code,
-          message: outcome.failure.message
-        });
-        continue;
-      }
-      // Cancelled/unknown outcomes only exist on the aborted path, which threw
-      // above — this guard keeps the narrowing honest rather than trusting it.
-      if (outcome.state !== 'published') continue;
-      const known = nameByAttachment.get(outcome.receipt.attachmentId);
-      if (known !== undefined) {
-        manifestItems.push({
-          ...base,
-          status: 'ok',
-          version: outcome.receipt.version,
-          digest: outcome.receipt.digest,
-          file: known,
-          attachmentId: outcome.receipt.attachmentId,
-          sizeBytes: outcome.receipt.sizeBytes
-        });
-        continue;
-      }
-      if (totalBytes + outcome.receipt.sizeBytes > MAX_BATCH_TOTAL_BYTES) {
-        manifestItems.push({
-          ...base,
-          status: 'failed',
-          code: 'invalid_request',
-          message: 'office: batch archive size budget exceeded for this file'
-        });
-        continue;
-      }
-      let file: { name: string; content: Uint8Array };
-      try {
-        file = await this.options.attachments.read(context.actor, outcome.receipt.attachmentId);
-      } catch (error) {
-        const raw = error instanceof Error ? error.message : String(error);
-        manifestItems.push({
-          ...base,
-          status: 'failed',
-          code: 'unavailable',
-          message: sanitizeDiagnosticMessage(
-            `office: exported file could not be read back: ${raw}`
-          ).slice(0, 500)
-        });
-        continue;
-      }
-      const name = dedupeFileName(file.name, usedNames);
-      usedNames.add(name);
-      nameByAttachment.set(outcome.receipt.attachmentId, name);
-      files.set(name, file.content);
-      totalBytes += file.content.length;
-      manifestItems.push({
-        ...base,
-        status: 'ok',
-        version: outcome.receipt.version,
-        digest: outcome.receipt.digest,
-        file: name,
-        attachmentId: outcome.receipt.attachmentId,
-        sizeBytes: file.content.length
-      });
-    }
-    const exportedCount = manifestItems.filter((entry) => entry['status'] === 'ok').length;
-    const manifest = {
-      kind: 'office-export-batch',
-      requested: items.length,
-      exported: exportedCount,
-      failed: items.length - exportedCount,
-      items: manifestItems
-    };
-    const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8');
-    const parts: Record<string, Uint8Array> = {};
-    for (const [name, content] of files) parts[name] = content;
-    parts['manifest.json'] = new Uint8Array(manifestBytes);
-    const archive = zipFromParts(parts);
-    const publicationId = `office-export-batch-${documentDigest(manifestBytes).slice(0, 40)}`;
-    const attachment = await this.options.attachments.publish(
-      context.actor,
-      publicationId,
-      `批量导出-${exportedCount}-${items.length}.zip`,
-      archive
-    );
-    return {
-      attachmentId: attachment.id,
-      name: attachment.name,
-      mediaType: 'application/zip',
-      sizeBytes: archive.length,
-      contentDigest: RESPONSE_PREFIX + documentDigest(Buffer.from(archive)),
-      batch: manifest
-    };
-  }
-
   private async runOperation(
     tx: OfficeTransaction,
     context: OfficeInvocationContext,
@@ -1249,8 +665,7 @@ export class OfficeService {
     compute: (job: Parameters<OfficeServiceOptions['compute']>[0]) => Promise<{
       document: Uint8Array;
       metadata: unknown;
-    }>,
-    assertActive: () => void
+    }>
   ): Promise<unknown> {
     const args = parsed.args;
     const creating = operation === 'create' || operation === 'open';
@@ -1335,92 +750,12 @@ export class OfficeService {
       return response(document, format, metadata, {});
     }
     if (current.version === 0) throw notFound();
-    if (operation === 'listoperations') {
-      const rows = await tx.operations(
-        Math.min(args.beforeVersion ?? current.version + 1, current.version + 1)
-      );
-      return {
-        documentId: current.id,
-        version: current.version,
-        digest: current.digest,
-        operations: await Promise.all(
-          rows.map(async (row) => ({
-            ...row,
-            commands: undefined,
-            createdAt: row.createdAt.toISOString(),
-            revertedByOperationId: await tx
-              .revertingOperation(row.id)
-              .then((inverse) =>
-                inverse && inverse.resultVersion <= current.version ? inverse.id : undefined
-              )
-          }))
-        )
-      };
-    }
-    if (operation === 'getoperation') {
-      if (args.requestKey) {
-        if (args.operationId) throw invalidRequest();
-        return structuredClone(
-          (await this.options.store.readReceipt(context.actor, current.id, args.requestKey))
-            .response
-        );
-      }
-      if (!args.operationId) throw invalidRequest();
-      const row = await tx.operation(args.operationId);
-      return {
-        documentId: current.id,
-        version: current.version,
-        digest: current.digest,
-        operation: {
-          ...row,
-          createdAt: row.createdAt.toISOString(),
-          revertedByOperationId: (await tx.revertingOperation(row.id))?.id
-        }
-      };
-    }
-    if (operation === 'readreference') {
-      if (!args.reference) throw invalidRequest();
-      return readOfficeReference(tx, args.reference, args.offset ?? 0, compute);
-    }
     const document: MutableRevision = { ...current };
     const format = resolveFormat(
       document.content,
       document.format === '' ? '' : (document.format as OfficeFormat)
     );
     if (!format) throw invalidRequest();
-    let sourceSnapshot: DocumentDraftSnapshot | undefined;
-    if (args['snapshotId'] !== undefined && (operation === 'inspect' || operation === 'propose')) {
-      if (args['targetVersion'] !== undefined || (context.source === 'model' && !reviews.length))
-        throw reviewScope();
-      sourceSnapshot = await tx.draftSnapshot(String(args['snapshotId']));
-      if (sourceSnapshot.documentId !== documentId || sourceSnapshot.format !== format)
-        throw reviewScope();
-      const base = await tx.revision(sourceSnapshot.baseVersion);
-      if (base.digest !== sourceSnapshot.baseDigest)
-        throw reviewScope('office: snapshot baseline mismatch');
-      if (
-        operation === 'propose' &&
-        (document.version !== sourceSnapshot.baseVersion ||
-          document.digest !== sourceSnapshot.baseDigest)
-      )
-        throw conflict('office: saved document changed since the draft snapshot');
-      document.version = sourceSnapshot.baseVersion;
-      document.content = Buffer.from(sourceSnapshot.content);
-      document.digest = sourceSnapshot.digest;
-    }
-    if (
-      reviews.length &&
-      reviews
-        .filter((scope) => scope.documentId === documentId)
-        .some(
-          (scope) =>
-            scope.snapshotId !== sourceSnapshot?.id ||
-            (sourceSnapshot &&
-              (scope.savedDigest !== sourceSnapshot.baseDigest ||
-                scope.draftSequence !== sourceSnapshot.draftSequence))
-        )
-    )
-      throw reviewScope('office: snapshot is outside the sealed reference');
     const computeForFormat = (
       job: Parameters<OfficeServiceOptions['compute']>[0]
     ): ReturnType<OfficeServiceOptions['compute']> => compute({ ...job, format });
@@ -1433,69 +768,17 @@ export class OfficeService {
       if (!scopeMatchesRevision(primary, document))
         throw reviewScope('office: selected revision is stale');
     }
-    // Every explicit write baseline is checked under the Document lock, including
-    // local text/cell/object edits and undo. Narrow commands cannot bypass CAS.
-    // Caller-supplied content writes (manual edits and AI direct modification)
-    // admit only with an explicit baseline: both fields, verified against the
-    // locked revision below. Auto-filling a missing baseline from the current
-    // version would silently turn a stale editor into an overwriter. create,
-    // open, export, snapshot and propose keep their own semantics — they never
-    // overwrite the caller's saved revision, so no baseline is owed.
+    // Legacy base CAS: theme/replaceAll command batches compare the provided
+    // base against the current revision; other mutations never guess a rule.
     const providedBase = parsed.fields.has('baseVersion') || parsed.fields.has('baseDigest');
     if (
-      ['transact', 'compose', 'undo', 'restoreversion'].includes(operation) &&
-      (!parsed.fields.has('baseVersion') || !parsed.fields.has('baseDigest'))
-    )
-      throw invalidRequest(
-        'office: content writes require the exact current baseVersion/baseDigest'
-      );
-    if (
       providedBase &&
-      isMutation(operation) &&
+      (parsed.hasThemeCommand || parsed.hasReplaceAllCommand) &&
+      operation !== 'inspect' &&
       (Number(args['baseVersion'] ?? 0) !== document.version ||
         String(args['baseDigest'] ?? '') !== document.digest)
     ) {
-      if (reviews.length > 0) throw reviewScope('office: selected revision is stale');
       throw conflict(`base version/digest does not match document version ${document.version}`);
-    }
-
-    if (operation === 'snapshot') {
-      const assets = await this.commandAssets(context, args, compute);
-      const result = await computeForFormat({
-        operation: 'apply',
-        content: document.content,
-        commands: JSON.stringify(commandsArray(args)),
-        assets: toAssetRecord(assets)
-      });
-      if (result.document.length === 0 || result.document.length > MAX_DOCUMENT_BYTES)
-        throw invalidRequest();
-      const createdAt = this.now();
-      const snapshot: DocumentDraftSnapshot = {
-        id: newEntityId(),
-        documentId,
-        baseVersion: document.version,
-        baseDigest: document.digest,
-        draftSequence: Number(args['draftSequence']),
-        content: Buffer.from(result.document),
-        digest: documentDigest(Buffer.from(result.document)),
-        format,
-        sourceName: document.sourceName,
-        createdAt,
-        expiresAt: new Date(createdAt.getTime() + DOCUMENT_DRAFT_SNAPSHOT_TTL_MS)
-      };
-      await tx.saveDraftSnapshot(snapshot);
-      return response(
-        { ...document, content: snapshot.content, digest: snapshot.digest },
-        format,
-        result.metadata,
-        {
-          snapshotId: snapshot.id,
-          savedDigest: snapshot.baseDigest,
-          draftSequence: snapshot.draftSequence,
-          snapshot: true,
-          expiresAt: snapshot.expiresAt.toISOString()
-        }
-      );
     }
 
     if (operation === 'inspect') {
@@ -1716,8 +999,6 @@ export class OfficeService {
         };
         if (reviews.length === 0) entry['candidate'] = proposal.metadata;
         if (proposalScopes.length > 0) entry['reviewScopes'] = proposalScopes;
-        if (isPlainObject(candidate['draftSnapshot']))
-          entry['draftSnapshot'] = candidate['draftSnapshot'];
         view.push(entry);
       }
       return response(document, format, null, { proposals: view });
@@ -1726,98 +1007,10 @@ export class OfficeService {
       const targetVersion = args['targetVersion'];
       if (targetVersion !== undefined && Number(targetVersion) !== document.version)
         throw conflict();
-      const targetFormat = args['targetFormat'];
-      if (
-        targetFormat !== undefined &&
-        (targetFormat !== 'pdf' || !['docx', 'xlsx', 'pptx'].includes(format))
-      )
-        throw new OfficeServiceError(
-          'unsupported_feature',
-          'office: PDF export requires a Word, Excel or PowerPoint document',
-          { targetFormat }
-        );
-      if (targetFormat === 'pdf') {
-        // D-05 选范围和页面设置: options are format-scoped before dispatch —
-        // presentations export slide ranges only (slide geometry is the
-        // deck's own), spreadsheets select sheets, word selects pages.
-        const options = args.options;
-        if (options) {
-          if (format === 'pptx' && (options.sheetIds || options.orientation || options.margins))
-            throw invalidRequest(
-              'office: presentation PDF export supports pageRange only; slides carry their own geometry'
-            );
-          if (format === 'docx' && options.sheetIds)
-            throw invalidRequest('office: word PDF export has no sheets; use pageRange');
-          if (format === 'xlsx' && options.pageRange)
-            throw invalidRequest(
-              'office: spreadsheet PDF export selects sheets with sheetIds, not page ranges'
-            );
-        }
-        // Honest layout export (FLOW-AT-10): the source docx is untouched and
-        // degradation (substituted fonts, skipped media) rides the receipt.
-        let exported: Awaited<ReturnType<typeof computeForFormat>>;
-        try {
-          exported = await computeForFormat({
-            operation: 'export-pdf',
-            content: document.content,
-            ...(options ? { pdfOptions: JSON.stringify(options) } : {})
-          });
-        } catch (error) {
-          throw exportLayoutFailure(error, assertActiveCancelled(assertActive));
-        }
-        if (exported.document.length === 0 || exported.document.length > MAX_DOCUMENT_BYTES)
-          throw invalidRequest();
-        const baseName =
-          document.sourceName !== ''
-            ? document.sourceName.replace(/\.[^.]+$/, '')
-            : format === 'pptx' && stateOrNull(document)?.title !== ''
-              ? stateOrNull(document)!.title
-              : FORMATS[format].title;
-        // Content-addressed per options variant: the same settings replay to
-        // the same artifact, a different orientation or range is a different
-        // one. Option-free exports keep the legacy digest segment.
-        const optionSegment = options ? `\u0000${canonicalPdfOptions(options)}` : '';
-        const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}\u0000pdf${optionSegment}`)).slice(0, 40)}`;
-        // Cancel honesty (E-05): an invocation that aborted during layout must
-        // never publish — a temp artifact is not a completed export.
-        try {
-          assertActive();
-        } catch (error) {
-          throw exportFailure(error, 'publish', true);
-        }
-        let attachment: { id: string; name: string };
-        try {
-          attachment = await this.options.attachments.publish(
-            context.actor,
-            publicationId,
-            `${baseName}.pdf`,
-            exported.document
-          );
-        } catch (error) {
-          throw exportFailure(error, 'publish', assertActiveCancelled(assertActive));
-        }
-        const exportMeta = isPlainObject(exported.metadata) ? exported.metadata : {};
-        const pdf = isPlainObject(exportMeta['pdf'])
-          ? (exportMeta['pdf'] as Record<string, unknown>)
-          : {};
-        return response(document, format, null, {
-          attachmentId: attachment.id,
-          name: attachment.name,
-          mediaType: 'application/pdf',
-          sizeBytes: exported.document.length,
-          contentDigest: RESPONSE_PREFIX + documentDigest(Buffer.from(exported.document)),
-          pdf
-        });
-      }
-      let exported: Awaited<ReturnType<typeof computeForFormat>>;
-      try {
-        exported = await computeForFormat({
-          operation: 'export',
-          content: document.content
-        });
-      } catch (error) {
-        throw exportFailure(error, 'layout', assertActiveCancelled(assertActive));
-      }
+      const exported = await computeForFormat({
+        operation: 'export',
+        content: document.content
+      });
       if (exported.document.length > MAX_DOCUMENT_BYTES) throw invalidRequest();
       const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}`)).slice(0, 40)}`;
       const generation = format === 'pptx' ? stateOrNull(document) : null;
@@ -1827,25 +1020,14 @@ export class OfficeService {
           : generation && generation.title !== ''
             ? `${generation.title}${FORMATS[format].extension}`
             : `${FORMATS[format].title}${FORMATS[format].extension}`;
-      // Cancel honesty (E-05): an aborted invocation never publishes; and
-      // failure here propagates — the store transaction rolls the receipt
-      // back, so a retry re-exports instead of trusting a fake success.
-      try {
-        assertActive();
-      } catch (error) {
-        throw exportFailure(error, 'publish', true);
-      }
-      let attachment: { id: string; name: string };
-      try {
-        attachment = await this.options.attachments.publish(
-          context.actor,
-          publicationId,
-          name,
-          exported.document
-        );
-      } catch (error) {
-        throw exportFailure(error, 'publish', assertActiveCancelled(assertActive));
-      }
+      // Failure here propagates: the store transaction rolls the receipt back,
+      // so a retry re-exports instead of trusting a fake success.
+      const attachment = await this.options.attachments.publish(
+        context.actor,
+        publicationId,
+        name,
+        exported.document
+      );
       return response(document, format, null, {
         attachmentId: attachment.id,
         name: attachment.name,
@@ -1867,130 +1049,7 @@ export class OfficeService {
         computeForFormat
       );
     }
-    if (operation === 'undo' && args.operationId) {
-      if (args.targetVersion !== undefined) throw invalidRequest();
-      const original = await tx.operation(args.operationId);
-      if (original.baseVersion < 1)
-        throw new OfficeServiceError(
-          'unsupported_feature',
-          'office: file creation cannot be undone as content'
-        );
-      if (await tx.revertingOperation(original.id))
-        throw conflict('office: operation already reverted');
-      if (isSourceFormat(format)) {
-        const inverse = await sourceOperationInverse(
-          original,
-          document,
-          (version) => tx.revision(version),
-          (version) => tx.operationByVersion(version),
-          async (content, commands) =>
-            (
-              await computeForFormat({
-                operation: 'apply',
-                content,
-                commands: JSON.stringify(commands),
-                assets: {}
-              })
-            ).document
-        );
-        const reverted = await computeForFormat({
-          operation: 'apply',
-          content: document.content,
-          commands: JSON.stringify(inverse),
-          assets: {}
-        });
-        document.version++;
-        document.content = Buffer.from(reverted.document);
-        document.digest = documentDigest(document.content);
-        await tx.commit(document, {
-          kind: 'revert_operation',
-          source: context.source,
-          revertsOperationId: original.id,
-          reversionDepth: (original.reversionDepth ?? 0) + 1,
-          commands: inverse
-        });
-        return response(document, format, reverted.metadata, { revertsOperationId: original.id });
-      }
-      const previous = await tx.revision(original.baseVersion);
-      if (previous.digest !== original.baseDigest) throw conflict();
-      const post = await tx.revision(original.resultVersion);
-      if (post.digest !== original.resultDigest) throw conflict();
-      let preservesAnchors = original.preservesAnchors === true;
-      if (!preservesAnchors && inversePreservesAnchors(format, original.commands)) {
-        try {
-          const proof = await computeForFormat({
-            operation: 'apply',
-            content: previous.content,
-            commands: JSON.stringify(original.commands),
-            assets: {}
-          });
-          preservesAnchors = Buffer.from(proof.document).equals(post.content);
-        } catch {
-          /* Immutable bytes can still be reversed; no unproved anchor claim is recorded. */
-        }
-      }
-      let revertedContent = previous.content;
-      let metadata: unknown;
-      if (document.digest !== original.resultDigest) {
-        if (document.version - original.resultVersion > 50)
-          throw new OfficeServiceError(
-            'unsupported_feature',
-            'office: inverse history exceeds verification budget'
-          );
-        let prior = post;
-        for (let version = post.version + 1; version <= document.version; version++) {
-          const next = await tx.revision(version),
-            record = await tx.operationByVersion(version);
-          if (!record || record.baseDigest !== prior.digest || record.resultDigest !== next.digest)
-            throw conflict('office: intervening operation evidence is unavailable');
-          if (record.kind === 'revert_operation' && record.preservesAnchors === true) {
-            prior = next;
-            continue;
-          }
-          if (!inversePreservesAnchors(format, record.commands))
-            throw conflict(
-              'office: a later structural operation requires explicit conflict review'
-            );
-          const replay = await computeForFormat({
-            operation: 'apply',
-            content: prior.content,
-            commands: JSON.stringify(record.commands),
-            assets: {}
-          });
-          if (!Buffer.from(replay.document).equals(next.content))
-            throw conflict('office: intervening operation does not prove its targets');
-          prior = next;
-        }
-        const reversed = await computeForFormat({
-          operation: 'inverse',
-          content: document.content,
-          inverseBefore: previous.content,
-          inverseAfter: post.content
-        });
-        revertedContent = Buffer.from(reversed.document);
-        metadata = reversed.metadata;
-      } else
-        metadata = (await compute({ operation: 'inspect', format, content: previous.content }))
-          .metadata;
-      if (bytesEqual(revertedContent, document.content))
-        return response(document, format, metadata, { noChange: true, reversalApplied: false });
-      document.version++;
-      document.content = Buffer.from(revertedContent);
-      document.digest = documentDigest(document.content);
-      await tx.commit(document, {
-        kind: 'revert_operation',
-        source: context.source,
-        revertsOperationId: original.id,
-        reversionDepth: (original.reversionDepth ?? 0) + 1,
-        preservesAnchors
-      });
-      return response(document, format, metadata, { revertsOperationId: original.id });
-    }
-    if (operation === 'restoreversion' || operation === 'undo') {
-      if (context.source !== 'human' || args.targetVersion === undefined)
-        throw invalidRequest(
-          'office: undo requires operationId; whole-document restoration requires an explicit targetVersion'
-        );
+    if (operation === 'undo') {
       if (document.version < 2) throw conflict();
       let restore = document.version - 1;
       if (args['targetVersion'] !== undefined) restore = Number(args['targetVersion']);
@@ -2003,11 +1062,6 @@ export class OfficeService {
         format: restored,
         content: previous.content
       });
-      if (bytesEqual(document.content, previous.content))
-        return response(document, restored, inspected.metadata, {
-          noChange: true,
-          restoredVersion: previous.version
-        });
       document.version += 1;
       document.content = Buffer.from(previous.content);
       document.digest = previous.digest;
@@ -2046,8 +1100,6 @@ export class OfficeService {
         assets: toAssetRecord(assets)
       });
       if (result.document.length > MAX_DOCUMENT_BYTES) throw invalidRequest();
-      if (bytesEqual(result.document, document.content))
-        return response(document, format, result.metadata, { noChange: true });
       document.version += 1;
       document.content = Buffer.from(result.document);
       document.digest = documentDigest(document.content);
@@ -2064,8 +1116,7 @@ export class OfficeService {
       commands,
       document,
       format,
-      computeForFormat,
-      operation
+      computeForFormat
     );
     const result = await computeForFormat({
       operation: 'apply',
@@ -2083,32 +1134,12 @@ export class OfficeService {
           : undefined;
       const candidateMetadata: Record<string, unknown> = {
         ...(result.metadata as Record<string, unknown>),
-        origin: {
-          source: context.source,
-          installationId: context.installationId,
-          callId: context.callId,
-          ...(context.turnId ? { turnId: context.turnId } : {})
-        },
         commands: Array.isArray(resolved) ? resolved : requestedCommands,
         ...(Array.isArray(resolved) ? { requestedCommands } : {})
       };
       if (covered.length > 0) candidateMetadata['reviewScopes'] = covered;
-      if (sourceSnapshot)
-        candidateMetadata['draftSnapshot'] = {
-          snapshotId: sourceSnapshot.id,
-          draftSequence: sourceSnapshot.draftSequence,
-          digest: sourceSnapshot.digest,
-          savedDigest: sourceSnapshot.baseDigest
-        };
-      if (sourceSnapshot)
-        candidateMetadata['comparisonBase'] = (
-          await computeForFormat({
-            operation: 'inspect',
-            content: sourceSnapshot.content
-          })
-        ).metadata;
       const proposal: DocumentProposal = {
-        id: newEntityId(),
+        id: `proposal-${documentDigest(Buffer.from(`${document.id}\u0000${key}`)).slice(0, 40)}`,
         baseVersion: document.version,
         content: Buffer.from(result.document),
         metadata: candidateMetadata,
@@ -2125,8 +1156,6 @@ export class OfficeService {
         reviewScopes: covered
       });
     }
-    if (bytesEqual(result.document, document.content))
-      return response(document, format, result.metadata, { noChange: true });
     document.version += 1;
     document.content = Buffer.from(result.document);
     document.digest = documentDigest(document.content);
@@ -2175,51 +1204,7 @@ export class OfficeService {
     // Model invocations cannot self-approve (legacy human/model split).
     if (context.source === 'model')
       throw invalidRequest('model invocations cannot confirm proposals');
-    const metadata = (proposal.metadata ?? {}) as {
-      commands?: unknown;
-      reviewScopes?: unknown;
-      draftSnapshot?: unknown;
-      origin?: unknown;
-    };
-    let proposalSnapshot: DocumentDraftSnapshot | undefined;
-    if (isPlainObject(metadata.draftSnapshot)) {
-      const source = metadata.draftSnapshot;
-      if (
-        args['snapshotId'] !== source['snapshotId'] ||
-        args['draftSequence'] !== source['draftSequence'] ||
-        args['proposalDigest'] !== proposal.digest
-      )
-        throw conflict('office: draft snapshot confirmation proof changed');
-      proposalSnapshot = await tx.draftSnapshot(String(source['snapshotId']));
-      if (
-        proposalSnapshot.documentId !== document.id ||
-        proposalSnapshot.baseVersion !== proposal.baseVersion ||
-        proposalSnapshot.baseVersion !== document.version ||
-        proposalSnapshot.baseDigest !== document.digest ||
-        proposalSnapshot.digest !== source['digest'] ||
-        proposalSnapshot.baseDigest !== source['savedDigest'] ||
-        proposalSnapshot.draftSequence !== source['draftSequence']
-      )
-        throw conflict('office: draft snapshot baseline changed');
-    } else if (args['snapshotId'] !== undefined || args['draftSequence'] !== undefined)
-      throw invalidRequest();
-    // A stale proposal (document moved past its base) confirms only with an
-    // explicit current baseline: the confirmer has re-inspected the moved
-    // revision and accepts rebasing the candidate onto it. Without that
-    // attestation the merge below would silently replay the proposal's
-    // commands over intervening changes — last-writer-wins by another name.
-    // Fresh proposals (base still current) need no extra proof; snapshot and
-    // partial confirms already carry their own exact-baseline checks above.
-    if (
-      proposal.baseVersion !== document.version &&
-      (!parsed.fields.has('baseVersion') ||
-        !parsed.fields.has('baseDigest') ||
-        Number(args['baseVersion'] ?? 0) !== document.version ||
-        String(args['baseDigest'] ?? '') !== document.digest)
-    )
-      throw conflict(
-        'office: proposal base moved; confirm requires the current baseVersion/baseDigest after re-inspecting'
-      );
+    const metadata = (proposal.metadata ?? {}) as { commands?: unknown; reviewScopes?: unknown };
     const commands = Array.isArray(metadata.commands) ? metadata.commands : [];
     const sourcePartial = parsed.sourcePartialConfirm && isSourceFormat(format);
     if (parsed.sourcePartialConfirm && !sourcePartial) throw invalidRequest();
@@ -2236,7 +1221,6 @@ export class OfficeService {
       throw conflict();
     let merged: Uint8Array;
     let resultMetadata: unknown;
-    let committedCommands = commands;
     let remainingCommands: unknown[] = [];
     let continuationContent: Uint8Array | null = null;
     if (partial) {
@@ -2253,17 +1237,16 @@ export class OfficeService {
           throw conflict();
         const full = await compute({
           operation: 'apply',
-          content: proposalSnapshot?.content ?? document.content,
+          content: document.content,
           commands: JSON.stringify(commands),
           assets: {}
         });
         if (!bytesEqual(full.document, proposal.content)) throw conflict();
       }
       const appliedCommands = indexes.map((index) => commands[index]);
-      committedCommands = appliedCommands;
       const result = await compute({
         operation: 'apply',
-        content: proposalSnapshot?.content ?? document.content,
+        content: document.content,
         commands: JSON.stringify(appliedCommands),
         assets: {}
       });
@@ -2305,51 +1288,16 @@ export class OfficeService {
         });
         continuationContent = continuation.document;
       }
-    } else if (proposalSnapshot) {
-      const result = await compute({
-        operation: 'apply',
-        content: proposalSnapshot.content,
-        commands: JSON.stringify(commands),
-        assets: {}
-      });
-      if (!bytesEqual(result.document, proposal.content))
-        throw conflict('office: snapshot candidate verification failed');
-      merged = result.document;
-      resultMetadata = result.metadata;
     } else {
       const mergedResult = await this.mergeProposalCandidate(tx, proposal, document, compute);
       merged = mergedResult.content;
       resultMetadata = mergedResult.metadata;
     }
-    const noChange = bytesEqual(merged, document.content);
-    if (!noChange) {
-      let provedCommands: unknown[] | undefined;
-      if (committedCommands.length) {
-        try {
-          const proof = await compute({
-            operation: 'apply',
-            content: document.content,
-            commands: JSON.stringify(committedCommands),
-            assets: {}
-          });
-          if (bytesEqual(proof.document, merged)) provedCommands = committedCommands;
-        } catch {
-          /* Candidate bytes remain verified; unproved command evidence is not published. */
-        }
-      }
-      document.version += 1;
-      document.content = Buffer.from(merged);
-      document.digest = documentDigest(document.content);
-      document.format = format;
-      const origin = isPlainObject(metadata.origin) ? metadata.origin['source'] : undefined;
-      await tx.commit(document, {
-        kind: 'confirm',
-        source: context.source,
-        proposalId: proposal.id,
-        ...(origin === 'human' || origin === 'model' ? { proposalSource: origin } : {}),
-        ...(provedCommands ? { commands: provedCommands } : {})
-      });
-    }
+    document.version += 1;
+    document.content = Buffer.from(merged);
+    document.digest = documentDigest(document.content);
+    document.format = format;
+    await tx.commit(document);
     if (partial) {
       await tx.saveProposal({
         ...proposal,
@@ -2358,13 +1306,6 @@ export class OfficeService {
       if (remainingCommands.length > 0) {
         const continuationMetadata = {
           ...metadata,
-          ...(proposalSnapshot
-            ? {
-                draftSnapshot: undefined,
-                draftSnapshotCommitted: metadata.draftSnapshot,
-                comparisonBase: (await compute({ operation: 'inspect', content: merged })).metadata
-              }
-            : {}),
           commands: remainingCommands,
           ...(sourcePartial
             ? {
@@ -2374,7 +1315,7 @@ export class OfficeService {
         };
         const candidate = continuationContent ?? merged;
         const continuation: DocumentProposal = {
-          id: newEntityId(),
+          id: `proposal-${documentDigest(Buffer.from(`${document.id}\u0000${key}:continuation`)).slice(0, 40)}`,
           baseVersion: document.version,
           content: Buffer.from(candidate),
           metadata: continuationMetadata,
@@ -2386,7 +1327,6 @@ export class OfficeService {
           proposalId: proposal.id,
           status: 'partially_committed',
           continuationProposalId: continuation.id,
-          ...(noChange ? { noChange: true } : {}),
           ...(sourcePartial
             ? { acceptedPatchIndexes: args['acceptedPatchIndexes'] }
             : { acceptedCommandIndexes: args['acceptedCommandIndexes'] })
@@ -2394,7 +1334,6 @@ export class OfficeService {
       }
       return response(document, format, resultMetadata, {
         proposalId: proposal.id,
-        ...(noChange ? { noChange: true } : {}),
         status: 'committed'
       });
     }
@@ -2403,7 +1342,6 @@ export class OfficeService {
     // candidate content (asserted by behavioral tests on real bytes).
     return response(document, format, resultMetadata, {
       proposalId: proposal.id,
-      ...(noChange ? { noChange: true } : {}),
       status: 'committed'
     });
   }
@@ -2501,14 +1439,13 @@ export class OfficeService {
     compute: (job: Parameters<OfficeServiceOptions['compute']>[0]) => Promise<{
       document: Uint8Array;
       metadata: unknown;
-    }>,
-    operation: string
+    }>
   ): Promise<ReviewScope[]> {
     if (reviews.length === 0) return [];
     const matching = reviews.filter((scope) => scope.documentId === documentId);
     if (matching.length === 0) throw reviewScope();
     if (commands.length === 0 || commands.length > 100) throw invalidRequest();
-    const covered = coveredScopes(reviews, documentId, commands, operation);
+    const covered = coveredScopes(reviews, documentId, commands);
     if (covered.length === 0) throw reviewScope();
     if (format === 'docx') {
       const inspected = await compute({ operation: 'inspect', content: document.content });
@@ -2855,7 +1792,7 @@ function capabilitiesView(): Record<string, unknown> {
         ? { commands: ['patchSourceRange', 'replaceSourceText'] }
         : {})
     })),
-    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. PDF supports reading and preview but not creation or editing. XLSX cell/range styling (font, fill, alignment, wrap, thin border, number format) is mounted via setCellStyle/setRangeStyle. Sorting is mounted via sortRange (sortColumn is 1-based within range, header keeps the first row fixed, descending reverses); it always moves the whole contiguous region so row relationships stay intact. Value filtering is mounted via filterRange (column is 1-based within range, the first row is the header and stays visible, values lists the entries to keep, values null clears the filter and restores all rows); hidden rows never rewrite cells, and inspect reports hiddenRows plus the active filter. Native charts are mounted via insertChart (chartType bar/line/pie, anchor is the top-left cell, categories and each series range resolve on the chart sheet itself, pie takes exactly one series); caches refresh from the source values on every later write — blank, text, and error cells stay gaps, never zeros — and inspect reports charts with anchor, ranges, and cached values.'
+    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. PDF supports reading and preview but not creation or editing. XLSX styling and sorting are not mounted.'
   };
 }
 

@@ -17,15 +17,6 @@ export const PPTX_INSERT_SLIDE_GUIDANCE =
   'replaceText.expectedText must be the exact current non-empty text. ' +
   'Use capabilities to read the current command and template guides.';
 
-/** Keep both Agent entry points aligned with the native spreadsheet command contract. */
-export const XLSX_EDIT_GUIDANCE =
-  'XLSX edits use the same commands as the human editor. Read capabilities and inspect before writing. ' +
-  'Use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. ' +
-  'Style with {type:"setRangeStyle",sheetId,range:"A1:B3",style:{bold:true}} or setCellStyle with cell. ' +
-  'Sort with {type:"sortRange",sheetId,range:"A1:B4",sortColumn:2,header:true,descending:false}; sortColumn is the one-based column within the selected range. ' +
-  'Inspect calculation and command-specific safety diagnostics: unsupported formulas and unsafe structural edits must not be claimed as calculated or completed. ' +
-  'Use the returned version and digest for subsequent writes; inspect saved results to verify values and formatting.';
-
 export const SOURCE_EDIT_GUIDANCE =
   'For code, Markdown and text, a transact command batch may contain one to one hundred replaceSourceText commands, or one to one hundred patchSourceRange commands. All commands refer to the same inspected source revision and must not overlap. Prefer batched exact replacements for multiple edits; find must match the inspected text exactly, including whitespace. Do not guess source offsets: inspect with sourceSearch to obtain Unicode scalar indexes. Do not mix replacement and range commands. Use the version and digest from the latest successful receipt.';
 
@@ -44,15 +35,9 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   create:
     'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem. For DOCX, optional plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} saves the complete initial body atomically. Otherwise write the body with compose or transact after creation.',
   export: 'Publish the exact current document as a downloadable platform attachment.',
-  exportbatch:
-    'Export 1–20 documents into one zip attachment. items: [{documentId, targetVersion?, targetFormat?}]. Every per-file outcome is listed in the returned batch manifest; a failed file never fails the whole batch.',
   generatepage:
     'Generate EXACTLY ONE page into the current document using the latest saved outline.',
   inspect: 'Read an existing working document by its observed documentId.',
-  readreference:
-    'Host-only: read an exact immutable citation source and authorized range without changing the editing session.',
-  snapshot:
-    'Host-only: validate a human editor draft as immutable input without saving the document. Models cannot call this operation.',
   listproposals: 'List immutable proposals and candidate inspect views for human review.',
   open: 'Import an owner-authorized platform attachment into the document authority (import only).',
   propose:
@@ -61,25 +46,12 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   render: 'Render a high-fidelity-vector preview from the same OOXML tree.',
   startgeneration: 'Start a visible, resumable page-by-page Office generation workflow.',
   transact: 'Apply an atomic format-specific command batch to the current document.',
-  undo: 'Revert the specified persisted operationId as one group; conflicting later changes are rejected. targetVersion is a legacy human-only restoration compatibility field.',
-  restoreversion:
-    'Human-only explicit whole-document restoration of targetVersion, distinct from operation undo.',
-  listoperations:
-    'Human-only read of persisted document operation summaries, without performing any write.',
-  getoperation: 'Human-only read of a specified immutable operation and its reversal status.',
+  undo: 'Undo the latest document change without deleting history.',
   updateoutline: 'Edit the current generation outline without rewriting finished pages.'
 };
 
 export const OFFICE_TOOLS: OfficeTool[] = OPERATIONS.map((name) => ({
   name,
   description: DESCRIPTIONS[name],
-  mutation: ![
-    'capabilities',
-    'inspect',
-    'render',
-    'listproposals',
-    'readreference',
-    'listoperations',
-    'getoperation'
-  ].includes(name)
+  mutation: !['capabilities', 'inspect', 'render', 'listproposals'].includes(name)
 }));

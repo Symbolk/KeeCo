@@ -23,19 +23,13 @@ import { prepareWorkContextChange } from '../../shared/auth/workContextNavigatio
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
-import {
-  loadSessionCapabilities,
-  loadSessionDocumentReferences,
-  saveSessionDocumentReferences
-} from './sessionDraft';
+import { loadSessionCapabilities } from './sessionDraft';
 import {
   OfficePreviewProvider,
   OfficePreviewDock,
   useOfficePreview
 } from '../../shared/agent/OfficePreview';
 import type { OfficeSelection } from '../../shared/api/office';
-import type { OfficeRequestPreparer } from '../../shared/agent/officeRequestPreparation';
-import type { OfficePreparedBaseline } from '../../shared/agent/officeRequestPreparation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,29 +49,17 @@ const documentSelection: OfficeSelection = {
   label: '第一段',
   blockId: 'p1'
 };
-const prepareReference = vi.hoisted(() => vi.fn<() => Promise<OfficePreparedBaseline>>());
 vi.mock('../../shared/agent/OfficeDocumentEditor', () => ({
-  officeProposalDraftCompatible: () => true,
   officeProposalSummary: () => '修改第一段',
   OfficeDocumentEditor: ({
-    registerRequestPreparer,
     onSelection,
     onRequestAgentEdit,
     onClose
   }: {
-    registerRequestPreparer?: (documentId: string, preparer: OfficeRequestPreparer) => () => void;
     onSelection?: (selection: OfficeSelection) => void;
     onRequestAgentEdit?: (selection: OfficeSelection) => void;
     onClose: () => void;
   }) => {
-    useEffect(
-      () =>
-        registerRequestPreparer?.('doc', () => ({
-          draftSequence: 0,
-          prepare: () => prepareReference()
-        })),
-      [registerRequestPreparer]
-    );
     useEffect(() => {
       onSelection?.(documentSelection);
     }, [onSelection]);
@@ -281,9 +263,6 @@ vi.mock('@keeco/components/advanced', () => ({
 beforeEach(() => {
   permissionApi.get.mockReset().mockResolvedValue({ mode: 'on_demand', revision: 0 });
   permissionApi.change.mockReset().mockResolvedValue({ mode: 'full_access', revision: 1 });
-  prepareReference
-    .mockReset()
-    .mockResolvedValue({ documentId: 'doc', version: 2, digest: 'a'.repeat(64) });
   get.mockReset().mockResolvedValue({ items: [], recommendations: [] });
 });
 afterEach(() => {
@@ -428,37 +407,6 @@ function renderWithProps(
 }
 
 const okSubmit = () => vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
-it('keeps document intent and references isolated when the conversation scope changes', async () => {
-  saveSessionDocumentReferences('user', 'session:first', [
-    {
-      selection: documentSelection,
-      annotations: [],
-      intent: 'direct'
-    }
-  ]);
-  saveSessionDocumentReferences('user', 'session:second', [
-    {
-      selection: {
-        ...documentSelection,
-        documentId: 'other',
-        name: '另一份.docx',
-        label: '第二段'
-      },
-      annotations: [],
-      intent: 'analysis'
-    }
-  ]);
-  const view = renderWithProps(hookWith(okSubmit()), { scope: 'session:first' });
-  expect(screen.getByRole('button', { name: '直接修改' }).getAttribute('aria-pressed')).toBe(
-    'true'
-  );
-  view.rerenderWith({ scope: 'session:second' });
-  await screen.findByRole('button', { name: '另一份.docx · 第二段' });
-  expect(screen.queryByRole('button', { name: '报告.docx · 第一段' })).toBeNull();
-  expect(screen.getByRole('button', { name: '只分析' }).getAttribute('aria-pressed')).toBe('true');
-  expect(loadSessionDocumentReferences('user', 'session:first')[0]?.intent).toBe('direct');
-  expect(loadSessionDocumentReferences('user', 'session:second')[0]?.intent).toBe('analysis');
-});
 it('requests bottom-follow only after a successful send, including queued messages', async () => {
   const submit = vi
     .fn()
@@ -1412,113 +1360,40 @@ it('submits the actual selected document baseline and preserves it on refused ad
   fireEvent.click(screen.getByText('打开协作文档'));
   fireEvent.click(await screen.findByText('引用第一段'));
   await screen.findByLabelText('引用的文档范围');
-  expect(screen.getByRole('button', { name: '只分析' }).getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '直接修改' }));
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '缩短第一段' } });
   fireEvent.click(screen.getByText('send'));
   await screen.findByText('文档版本已更新');
   expect(submit.mock.calls[0]?.[0]).toMatchObject({
     text: '缩短第一段',
     plugins: [],
-    documentReferences: [{ selection: documentSelection, annotations: [], intent: 'direct' }]
+    documentReferences: [{ selection: documentSelection, annotations: [] }]
   });
   expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('缩短第一段');
   expect(screen.getByLabelText('引用的文档范围')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '直接修改' }).getAttribute('aria-pressed')).toBe(
-    'true'
-  );
-  fireEvent.click(screen.getByRole('button', { name: '修改建议' }));
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-  expect(submit.mock.calls[1]?.[0].documentReferences[0].intent).toBe('preview');
   await waitFor(() =>
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
   );
 });
-it('waits for preparation, sends the frozen request, and retains later text and reference intent', async () => {
-  let finish!: (value: OfficePreparedBaseline) => void;
-  prepareReference.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      })
-  );
+it('keeps subsequent document requests scoped, and ordinary conversation resumes after closing it', async () => {
   const submit = vi.fn().mockResolvedValue({ ok: true });
   renderDocumentComposer(hookWith(submit));
   fireEvent.click(screen.getByText('打开协作文档'));
-  fireEvent.click(await screen.findByText('引用第一段'));
-  fireEvent.click(screen.getByRole('button', { name: '直接修改' }));
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '冻结的直接要求' } });
-  fireEvent.click(screen.getByText('send'));
-  await screen.findByText('正在固定引用范围和内容，整批请求尚未发送。');
-  expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('send'));
-  expect(prepareReference).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '后来输入的新要求' } });
-  fireEvent.click(screen.getByRole('button', { name: '修改建议' }));
-  await act(async () => finish({ documentId: 'doc', version: 3, digest: 'b'.repeat(64) }));
-  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit.mock.calls[0]?.[0]).toMatchObject({
-    text: '冻结的直接要求',
-    documentReferences: [
-      { intent: 'direct', draftSequence: 0, selection: { version: 3, digest: 'b'.repeat(64) } }
-    ]
-  });
-  expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('后来输入的新要求');
-  expect(screen.getByRole('button', { name: '修改建议' }).getAttribute('aria-pressed')).toBe(
-    'true'
-  );
-  await waitFor(() =>
-    expect(loadSessionDocumentReferences('user', 'new')[0]?.intent).toBe('preview')
-  );
-});
-
-it('does not dispatch after a preparation failure and retains the request for retry', async () => {
-  prepareReference.mockRejectedValueOnce(new Error('保存未知，先查询回执'));
-  const submit = vi.fn().mockResolvedValue({ ok: true });
-  renderDocumentComposer(hookWith(submit));
-  fireEvent.click(screen.getByText('打开协作文档'));
-  fireEvent.click(await screen.findByText('引用第一段'));
-  fireEvent.click(screen.getByRole('button', { name: '直接修改' }));
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '待重试要求' } });
-  fireEvent.click(screen.getByText('send'));
-  await screen.findByText(/整批请求尚未发送.*保存未知/);
-  expect(submit).not.toHaveBeenCalled();
-  expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('待重试要求');
-  fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-});
-
-it('only sends deliberate references; ordinary conversation works while a file stays open', async () => {
-  const submit = vi.fn().mockResolvedValue({ ok: true });
-  renderDocumentComposer(hookWith(submit));
-  fireEvent.click(screen.getByText('打开协作文档'));
-  await screen.findByText('引用第一段');
-  expect(screen.queryByLabelText('引用的文档范围')).toBeNull();
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '普通问题' } });
-  fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-  expect(submit.mock.calls[0]?.[0]).not.toHaveProperty('documentReferences');
-  await waitFor(() =>
-    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
-  );
-  fireEvent.click(screen.getByText('引用第一段'));
   await screen.findByLabelText('引用的文档范围');
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '再精简一些' } });
   fireEvent.click(screen.getByText('send'));
   await waitFor(() =>
-    expect(submit.mock.calls[1]?.[0].documentReferences[0].selection).toEqual(documentSelection)
+    expect(submit.mock.calls[0]?.[0].documentReferences[0].selection).toEqual(documentSelection)
   );
   await waitFor(() =>
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
   );
-  // Sending consumes the frozen references. Keeping the document open must
-  // not implicitly add it again to the next request.
-  await waitFor(() => expect(screen.queryByLabelText('引用的文档范围')).toBeNull());
+  fireEvent.click(screen.getByText('关闭协作文档'));
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '普通问题' } });
   fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
-  expect(submit.mock.calls[2]?.[0]).not.toHaveProperty('documentReferences');
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1]?.[0]).not.toHaveProperty('documentReferences');
 });
 
 it('restores checkpoint text, mode and real attachment views without sending, preserving edits on reload', async () => {
@@ -1699,15 +1574,4 @@ it('saves text and restored attachments under the original identity before enter
   expect(draft.loadSessionDraft('user', 'new')).toBe('组织空间中未发送的内容');
 });
 
-vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
-  useUserDefaultModel: () => ({
-    data: {
-      defaultModelId: 'auto',
-      effectiveModelId: 'default-model',
-      displayName: 'Default',
-      available: true
-    },
-    label: 'Default · 默认',
-    save: { mutate: vi.fn() }
-  })
-}));
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({ useUserDefaultModel: () => ({ data: {defaultModelId:'auto',effectiveModelId:'default-model',displayName:'Default',available:true}, label: 'Default · 默认', save: { mutate: vi.fn() } }) }));

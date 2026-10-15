@@ -74,38 +74,23 @@ export function mapKernelCode(code: string, message: string): OfficeServiceError
     case 'operationInvalid':
     case 'commandInvalid':
     case 'textPreconditionFailed':
-      return new OfficeServiceError('invalid_request', sanitizeDiagnosticMessage(message));
+      return new OfficeServiceError('invalid_request', message);
     case 'unsupportedFeature':
     case 'operationUnsupported':
-      return new OfficeServiceError('unsupported_feature', sanitizeDiagnosticMessage(message));
+      return new OfficeServiceError('unsupported_feature', message);
     case 'packageInvalid':
     case 'packageRejected':
     case 'documentInvalid':
-      return new OfficeServiceError('document_invalid', sanitizeDiagnosticMessage(message));
+      return new OfficeServiceError('document_invalid', message);
     case 'targetMissing':
-      return new OfficeServiceError('target_missing', sanitizeDiagnosticMessage(message));
+      return new OfficeServiceError('target_missing', message);
     case 'versionConflict':
     case 'proposalStale':
-      return new OfficeServiceError('version_conflict', sanitizeDiagnosticMessage(message));
+      return new OfficeServiceError('version_conflict', message);
     default:
       // Unmapped kernel codes pass through unchanged (legacy default branch).
-      return new OfficeServiceError('compute_unavailable', sanitizeDiagnosticMessage(message), {
-        kernelCode: code
-      });
+      return new OfficeServiceError('compute_unavailable', message, { kernelCode: code });
   }
-}
-
-/** Filesystem-path-like run: two or more slash-separated segments (forward or
- *  Windows backslash), optionally drive-prefixed or home-relative.
- *  Infrastructure failures (ENOSPC from the PDF writer, socket paths) embed
- *  absolute paths here; diagnostics must describe the failure class, never
- *  the machine's directory layout. */
-const PATH_LIKE = /(?:[A-Za-z]:)?(?:~|\.{0,2})?(?:[/\\][\w.+@~-]+){2,}/g;
-
-/** Collapses path-like runs in an infrastructure message before it can reach
- *  a tool caller or the HTTP envelope (E-05: no credential or temp paths). */
-export function sanitizeDiagnosticMessage(message: string): string {
-  return message.replace(PATH_LIKE, '[path]');
 }
 
 /** Maps Document authority errors onto the tool contract; unknown errors

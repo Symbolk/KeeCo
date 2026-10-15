@@ -1,5 +1,4 @@
 import { Disclosure } from '@keeco/components/basic/Disclosure';
-import type { SessionDocumentReference } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -9,26 +8,22 @@ import {
   Input,
   Modal,
   Popover,
-  Select as AntSelect,
   Space,
   Spin
 } from '@keeco/components/basic';
 import {
   Check,
   ChevronDown,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Download,
-  FileDown,
   FileSpreadsheet,
   FileText,
   History,
   ListTree,
   MessageSquarePlus,
   PanelLeft,
-  Pencil,
   Play,
   Presentation,
   RefreshCw,
@@ -36,16 +31,7 @@ import {
   Sparkles,
   X
 } from 'lucide-react';
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties
-} from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { FileTabActions } from './FileTabActions';
 import { useFileEditingState } from './FileEditingState';
 import { createClientCorrelationToken } from '../api/idempotency';
@@ -58,7 +44,6 @@ import {
   type OfficeElement,
   type OfficeInspectResult,
   type OfficeModificationAnnotation,
-  type OfficePdfExportOptions,
   type OfficeProposalSummary,
   type OfficeReviewScope,
   type OfficeSelection
@@ -66,7 +51,6 @@ import {
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import './OfficeEditor.css';
 import { officeLatestGenerationPage, officeVisibleSlides } from './officeGeneration';
-import { fontSubstitutionCommands } from './officeFontSubstitution';
 import { OfficeGenerationProgress } from './OfficeGenerationProgress';
 import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
 import { OfficeOutlineEditor } from './OfficeOutlineEditor';
@@ -85,7 +69,6 @@ import './OfficeSuite.css';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { wordParagraphLabel } from '@keeco/components/advanced/OfficeWordText';
 import { useOfficeSession, type OfficeSource } from './useOfficeSession';
-import type { OfficeRequestPreparer } from './officeRequestPreparation';
 
 const OfficePdfEditor = lazy(() => import('./OfficePdfEditor'));
 
@@ -292,7 +275,6 @@ function OfficePptProposalDecisionNotice({
 }
 
 interface Props extends OfficeSource {
-  registerRequestPreparer?: (documentId: string, preparer: OfficeRequestPreparer) => () => void;
   onLoadFailure?: (message: string) => void;
   onDocumentReady?: (documentId: string) => void;
   onClose: () => void;
@@ -303,11 +285,9 @@ interface Props extends OfficeSource {
   onSelection?: (selection?: OfficeSelection) => void;
   onRequestAgentEdit?: (
     selection: OfficeSelection,
-    annotations?: OfficeModificationAnnotation[],
-    intent?: SessionDocumentReference['intent'],
-    draftSequence?: number
+    annotations?: OfficeModificationAnnotation[]
   ) => void;
-  onRequestAgentEdits?: (selections: OfficeSelection[], draftSequence?: number) => void;
+  onRequestAgentEdits?: (selections: OfficeSelection[]) => void;
   focusRequest?: { id: string; selection: OfficeSelection };
   collaborationId?: string;
   annotations?: OfficeModificationAnnotation[];
@@ -342,7 +322,6 @@ interface Props extends OfficeSource {
 }
 
 export interface OfficeProposalReviewState {
-  draftSequence?: number;
   documentId: string;
   version: number;
   digest: string;
@@ -362,22 +341,7 @@ export interface OfficeProposalReviewActions {
   navigate: (proposalId: string, changeKey: string) => void;
 }
 
-export function officeProposalDraftCompatible(
-  proposal: OfficeProposalSummary,
-  current: {
-    dirty: boolean;
-    digest?: string;
-    draftSequence?: number;
-  }
-): boolean {
-  return proposal.draftSnapshot
-    ? proposal.draftSnapshot.draftSequence === current.draftSequence &&
-        proposal.draftSnapshot.savedDigest === current.digest
-    : !current.dirty;
-}
-
 export function OfficeDocumentEditor({
-  registerRequestPreparer,
   onLoadFailure,
   onDocumentReady,
   onClose,
@@ -385,8 +349,8 @@ export function OfficeDocumentEditor({
   hideVersionInfo = false,
   actionsContainer,
   onSelection,
-  onRequestAgentEdit: emitAgentRequest,
-  onRequestAgentEdits: emitAgentRequests,
+  onRequestAgentEdit,
+  onRequestAgentEdits,
   focusRequest,
   collaborationId,
   annotations = [],
@@ -406,46 +370,6 @@ export function OfficeDocumentEditor({
   const { modal } = App.useApp();
   const confirmingRemoval = useRef(false);
   const session = useOfficeSession(source);
-  // A citation targets the saved version while no local draft exists: the
-  // consumer then receives exactly the arguments its call site provided
-  // (selection, optionally its annotations/intent). The draft pin
-  // (draftSequence) is only meaningful against staged commands — the same
-  // condition captureRequest guards on — so it is appended only then.
-  const hasStagedDraft = Object.values(session.staged).some((commands) => commands.length > 0);
-  const requestAgentEdit = useCallback(
-    (
-      selection: OfficeSelection,
-      annotations?: OfficeModificationAnnotation[],
-      intent?: SessionDocumentReference['intent']
-    ) => {
-      if (intent !== undefined) {
-        emitAgentRequest?.(
-          selection,
-          annotations,
-          intent,
-          hasStagedDraft ? session.draftSequence : undefined
-        );
-      } else if (hasStagedDraft) {
-        emitAgentRequest?.(selection, annotations, undefined, session.draftSequence);
-      } else if (annotations !== undefined) {
-        emitAgentRequest?.(selection, annotations);
-      } else {
-        emitAgentRequest?.(selection);
-      }
-    },
-    [emitAgentRequest, session.draftSequence, hasStagedDraft]
-  );
-  const requestAgentEdits = useCallback(
-    (selections: OfficeSelection[]) => {
-      if (hasStagedDraft) emitAgentRequests?.(selections, session.draftSequence);
-      else emitAgentRequests?.(selections);
-    },
-    [emitAgentRequests, session.draftSequence, hasStagedDraft]
-  );
-  const onRequestAgentEdit = emitAgentRequest ? requestAgentEdit : undefined;
-  const onRequestAgentEdits = emitAgentRequests ? requestAgentEdits : undefined;
-  const captureRequestRef = useRef(session.captureRequest);
-  captureRequestRef.current = session.captureRequest;
   const {
     document,
     loading,
@@ -459,12 +383,6 @@ export function OfficeDocumentEditor({
   } = session;
   useFileEditingState(dirty || Boolean(busy) || Boolean(uncertain));
   useEffect(() => {
-    if (document?.documentId && registerRequestPreparer)
-      return registerRequestPreparer(document.documentId, (references) =>
-        captureRequestRef.current(references)
-      );
-  }, [document?.documentId, registerRequestPreparer]);
-  useEffect(() => {
     if (document?.documentId) onDocumentReady?.(document.documentId);
   }, [document?.documentId, onDocumentReady]);
   useEffect(() => {
@@ -474,14 +392,6 @@ export function OfficeDocumentEditor({
   const [zoom, setZoom] = useState(100);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
-  // Reading is the safe default for a freshly opened document; a staged draft
-  // forces edit mode so it stays visible and writable. Reset per document.
-  const [wordMode, setWordMode] = useState<'read' | 'edit'>('read');
-  const wordModeDocumentId = useRef('');
-  if (document?.documentId && document.documentId !== wordModeDocumentId.current) {
-    wordModeDocumentId.current = document.documentId;
-    setWordMode(session.dirty ? 'edit' : 'read');
-  }
   const [presenting, setPresenting] = useState(false);
   const [editingOutline, setEditingOutline] = useState(false);
   const generationProgress = useRef('');
@@ -489,35 +399,6 @@ export function OfficeDocumentEditor({
   const [renderError, setRenderError] = useState('');
   const [renderRetry, setRenderRetry] = useState(0);
   const [proposalIndex, setProposalIndex] = useState(0);
-  // Per-family replacement choices for the export receipt's substituted
-  // fonts (batch 32); reset whenever a fresh export receipt arrives.
-  const [fontChoices, setFontChoices] = useState<Record<string, string>>({});
-  const exportNoticeAt = session.exportNotice?.at;
-  useEffect(() => {
-    setFontChoices({});
-  }, [exportNoticeAt]);
-  // D-05 选范围和页面设置: export options dialog state. Empty fields mean
-  // "not set" — the export falls back to the document's own geometry and every
-  // page/sheet, exactly like the option-free path.
-  const [pdfExportOpen, setPdfExportOpen] = useState(false);
-  const [pdfRange, setPdfRange] = useState<{ from: string; to: string }>({ from: '', to: '' });
-  const [pdfSheetIds, setPdfSheetIds] = useState<string[]>([]);
-  const [pdfOrientation, setPdfOrientation] = useState<'default' | 'portrait' | 'landscape'>(
-    'default'
-  );
-  const [pdfMargins, setPdfMargins] = useState<{
-    top: string;
-    right: string;
-    bottom: string;
-    left: string;
-  }>({ top: '', right: '', bottom: '', left: '' });
-  const openPdfExportDialog = () => {
-    setPdfRange({ from: '', to: '' });
-    setPdfSheetIds([]);
-    setPdfOrientation('default');
-    setPdfMargins({ top: '', right: '', bottom: '', left: '' });
-    setPdfExportOpen(true);
-  };
   const [proposalReviewExpanded, setProposalReviewExpanded] = useState(false);
   const [proposalDecision, setProposalDecision] = useState('');
   const [historyDocumentId, setHistoryDocumentId] = useState<string>();
@@ -591,88 +472,6 @@ export function OfficeDocumentEditor({
     });
   }, [document?.generation, dirty, busy]);
   const locked = Boolean(busy || conflict || uncertain || awaitingRefresh || sourceRebasePending);
-  const exportPdfNotice =
-    document && ['docx', 'xlsx', 'pptx'].includes(format) ? session.exportNotice?.pdf : undefined;
-  /** Build the export options from the dialog fields, or an error when a field
-   *  is malformed — the client mirrors the server's shape rules so a typo is
-   *  caught before the request; the server remains the authority. */
-  const pdfExportRequest = (): { options?: OfficePdfExportOptions; error?: string } => {
-    const options: OfficePdfExportOptions = {};
-    if (pdfRange.from.trim() !== '' || pdfRange.to.trim() !== '') {
-      const from = Number(pdfRange.from.trim());
-      const to = Number(pdfRange.to.trim());
-      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from)
-        return { error: '页码范围需为从 1 起的整数，且起点页 ≤ 终点页。' };
-      options.pageRange = { from, to };
-    }
-    if (format === 'xlsx' && pdfSheetIds.length > 0) options.sheetIds = [...pdfSheetIds];
-    if (pdfOrientation !== 'default') options.orientation = pdfOrientation;
-    const sides = (['top', 'right', 'bottom', 'left'] as const).filter(
-      (side) => pdfMargins[side].trim() !== ''
-    );
-    if (sides.length > 0) {
-      if (sides.length !== 4)
-        return { error: '页边距需四边同时填写（5–50 毫米），或全部留空沿用文档设置。' };
-      const margins = {
-        top: Number(pdfMargins.top.trim()),
-        right: Number(pdfMargins.right.trim()),
-        bottom: Number(pdfMargins.bottom.trim()),
-        left: Number(pdfMargins.left.trim())
-      };
-      if (
-        !Object.values(margins).every(
-          (value) => Number.isFinite(value) && value >= 5 && value <= 50
-        )
-      )
-        return { error: '页边距每边需在 5–50 毫米之间。' };
-      options.margins = margins;
-    }
-    return { options: Object.keys(options).length > 0 ? options : undefined };
-  };
-  const pdfExportRequestResult = pdfExportRequest();
-  /** Human summary of the receipt's options echo — sheet names, not ids, and
-   *  points back to millimeters so the user reads what they typed. */
-  const pdfOptionsSummary = (() => {
-    const echo = exportPdfNotice?.pdfOptions;
-    if (!echo) return '';
-    const parts: string[] = [];
-    if (echo.pageRange)
-      parts.push(
-        format === 'pptx'
-          ? `第 ${echo.pageRange.from}–${echo.pageRange.to} 张（共 ${echo.pageRange.total} 张可见幻灯片）`
-          : `第 ${echo.pageRange.from}–${echo.pageRange.to} 页（文档共 ${echo.pageRange.total} 页）`
-      );
-    if (echo.sheetIds?.length)
-      parts.push(
-        `工作表 ${echo.sheetIds
-          .map((id) => inspect?.sheets?.find((sheet) => sheet.sheetId === id)?.name ?? id)
-          .join('、')}`
-      );
-    if (echo.orientation) parts.push(echo.orientation === 'landscape' ? '横向纸张' : '纵向纸张');
-    if (echo.marginsPt) {
-      const mm = (pt: number): number => Math.round(((pt * 25.4) / 72) * 10) / 10;
-      parts.push(
-        `边距 上${mm(echo.marginsPt.top)}/右${mm(echo.marginsPt.right)}/下${mm(
-          echo.marginsPt.bottom
-        )}/左${mm(echo.marginsPt.left)} 毫米`
-      );
-    }
-    return parts.join('；');
-  })();
-  // Act on the export receipt's degradation report: move every run that
-  // carries a substituted family onto the user's chosen replacement, save,
-  // then re-export so the downloaded PDF uses real fonts.
-  const applyExportFontSubstitutions = async () => {
-    const notice = session.exportNotice?.pdf;
-    if (!notice || !document) return;
-    const commands = fontSubstitutionCommands(
-      inspect?.blocks,
-      notice.substitutedFonts.map((from) => ({ from, to: fontChoices[from] ?? '' }))
-    );
-    if (!commands.length) return;
-    session.stage('run:export-font-substitution', commands);
-    if (await session.save()) await session.run('export', { targetFormat: 'pdf' });
-  };
   const label = `第 ${index + 1} 页：${slide?.elements.find((item) => item.text)?.text || '幻灯片'}`;
   const completeTarget = (
     value: Partial<OfficeSelection>,
@@ -798,7 +597,7 @@ export function OfficeDocumentEditor({
     return () => registerCloseGuard?.(undefined);
   }, [registerCloseGuard, session.canLeave]);
   useEffect(() => {
-    onSelection?.(locked ? undefined : target);
+    onSelection?.(dirty || locked ? undefined : target);
   }, [document?.version, document?.documentId, selectedTarget, dirty, locked, slide?.slideId]);
   useEffect(() => () => onSelection?.(undefined), [onSelection]);
   useEffect(() => {
@@ -950,12 +749,7 @@ export function OfficeDocumentEditor({
       setProposalDecision('AI 建议基于旧版本，请重新生成后再采纳');
       return false;
     }
-    if (
-      session.dirty &&
-      (!proposal.draftSnapshot ||
-        proposal.draftSnapshot.draftSequence !== session.draftSequence ||
-        proposal.draftSnapshot.savedDigest !== document.digest)
-    ) {
+    if (session.dirty) {
       setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
       return false;
     }
@@ -969,12 +763,6 @@ export function OfficeDocumentEditor({
     const confirmed = await session.run('confirm', {
       proposalId: proposal.proposalId,
       proposalDigest: proposal.proposalDigest,
-      ...(proposal.draftSnapshot
-        ? {
-            snapshotId: proposal.draftSnapshot.snapshotId,
-            draftSequence: proposal.draftSnapshot.draftSequence
-          }
-        : {}),
       ...(acceptedPatchIndexes && document
         ? {
             acceptedPatchIndexes,
@@ -1008,6 +796,10 @@ export function OfficeDocumentEditor({
     return confirmed;
   };
   const rejectProposal = async (proposal: OfficeProposalSummary) => {
+    if (session.dirty) {
+      setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
+      return false;
+    }
     if (document && proposal.baseVersion !== document.version) {
       if (confirmingRemoval.current) return false;
       confirmingRemoval.current = true;
@@ -1068,14 +860,7 @@ export function OfficeDocumentEditor({
           before: inspect,
           after: activeProposal.candidate,
           changeCount: activeProposalChanges.length,
-          decisionDisabled:
-            locked ||
-            !officeProposalDraftCompatible(activeProposal, {
-              dirty,
-              digest: document?.digest,
-              draftSequence: session.draftSequence
-            }),
-          rejectDisabled: locked,
+          decisionDisabled: locked || dirty,
           onConfirm: () => void confirmProposal(activeProposal),
           onConfirmChange: (indexes) => void confirmProposal(activeProposal, undefined, indexes),
           onReject: () => void rejectProposal(activeProposal)
@@ -1092,7 +877,6 @@ export function OfficeDocumentEditor({
       documentId: document.documentId,
       version: document.version,
       digest: document.digest,
-      draftSequence: session.draftSequence,
       format,
       before: inspect,
       proposals: pendingProposals,
@@ -1112,8 +896,7 @@ export function OfficeDocumentEditor({
     dirty,
     locked,
     busy,
-    proposalDecision,
-    session.draftSequence
+    proposalDecision
   ]);
   useEffect(() => {
     if (!registerProposalReviewActions) return;
@@ -1137,7 +920,7 @@ export function OfficeDocumentEditor({
   const tabHosted = actionsContainer !== undefined;
   const editingActions = (
     <>
-      {onRequestAgentEdit && target ? (
+      {!tabHosted && onRequestAgentEdit && target ? (
         <Button
           size="small"
           type="text"
@@ -1163,20 +946,9 @@ export function OfficeDocumentEditor({
           onClick={() => onRequestAgentEdit(target, targetAnnotations)}
         />
       ) : null}
-      {document && format === 'docx' && !sourceFormat ? (
-        <Button
-          size="small"
-          type="text"
-          className="office-word-mode-toggle"
-          aria-label={wordMode === 'read' ? '进入编辑' : '切换为阅读'}
-          title={wordMode === 'read' ? '进入编辑模式' : '切换为阅读模式'}
-          aria-pressed={wordMode === 'edit'}
-          onClick={() => setWordMode(wordMode === 'read' ? 'edit' : 'read')}
-          icon={wordMode === 'read' ? <Pencil size={14} /> : <BookOpen size={14} />}
-        />
-      ) : null}
       {document && format !== 'pdf' && !sourceFormat ? (
         <OfficeSuiteToolbar
+          compact={tabHosted}
           session={session}
           zoom={zoom}
           presentation={format === 'pptx'}
@@ -1307,23 +1079,6 @@ export function OfficeDocumentEditor({
         }}
         icon={<Download size={15} />}
       />
-      {document && ['docx', 'xlsx', 'pptx'].includes(format) ? (
-        <Button
-          type="text"
-          size="small"
-          aria-label="下载 PDF"
-          title={
-            format === 'docx'
-              ? '将 Word 文档排版导出为 PDF'
-              : format === 'xlsx'
-                ? '将表格按可见网格导出为 PDF'
-                : '将幻灯片逐页导出为 PDF'
-          }
-          disabled={locked || loading || Boolean(busy)}
-          onClick={openPdfExportDialog}
-          icon={<FileDown size={15} />}
-        />
-      ) : null}
     </>
   );
   return (
@@ -1332,14 +1087,11 @@ export function OfficeDocumentEditor({
       aria-label={`文档预览：${document?.name ?? source.name}`}
       data-format={format}
       style={{ '--office-document-zoom': zoom / 100 } as CSSProperties}
-      onKeyDownCapture={(event) => {
+      onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
           event.preventDefault();
-          event.stopPropagation();
           if (dirty && !locked) void session.save();
         }
-      }}
-      onKeyDown={(event) => {
         if (
           (event.metaKey || event.ctrlKey) &&
           ['z', 'y'].includes(event.key.toLowerCase()) &&
@@ -1393,35 +1145,6 @@ export function OfficeDocumentEditor({
         <OfficeDocumentHistory
           document={document}
           dirty={dirty}
-          operations={session.operations}
-          operationsReady={session.operationsReady}
-          operationsError={session.operationsError}
-          operationLocked={locked}
-          onRetryOperations={session.refreshOperations}
-          onReverseOperation={(operationId) =>
-            session.run('undo', {
-              operationId,
-              baseVersion: document.version,
-              baseDigest: document.digest
-            })
-          }
-          onRestore={async (version) => {
-            const base = document;
-            const confirmed = await Promise.resolve(
-              modal.confirm({
-                title: `恢复整份文档到 v${version}？`,
-                content: `这会以当前 v${base.version} 为基线生成新版本，替换整份内容；历史仍保留。这不同于撤销一条操作。`,
-                okText: '恢复整份文档',
-                cancelText: '取消'
-              })
-            );
-            if (!confirmed) return false;
-            return session.run('restoreversion', {
-              targetVersion: version,
-              baseVersion: base.version,
-              baseDigest: base.digest
-            });
-          }}
           onClose={() => {
             setHistoryDocumentId(undefined);
             historyButton.current?.focus();
@@ -1507,102 +1230,6 @@ export function OfficeDocumentEditor({
           ，版式可能简化。
         </p>
       ) : null}
-      {document && session.exportFailure ? (
-        <Alert
-          type="error"
-          title={`导出失败：${session.exportFailure.view.message}${
-            session.exportFailure.view.retryable ? '原文档未受影响。' : ''
-          }`}
-          action={
-            session.exportFailure.view.retryable ? (
-              <>
-                <Button
-                  size="small"
-                  aria-label="重试导出"
-                  loading={busy === 'export'}
-                  onClick={() => void session.retryExport()}
-                >
-                  重试
-                </Button>
-                <Button size="small" onClick={session.clearExportFailure}>
-                  知道了
-                </Button>
-              </>
-            ) : (
-              <Button size="small" onClick={session.clearExportFailure}>
-                知道了
-              </Button>
-            )
-          }
-        />
-      ) : null}
-      {document &&
-      exportPdfNotice &&
-      (exportPdfNotice.substitutedFonts.length > 0 || exportPdfNotice.pdfOptions) ? (
-        <section className="office-font-substitution" aria-label="导出字体替代">
-          <div className="office-font-substitution-head">
-            <strong>
-              {exportPdfNotice.substitutedFonts.length > 0
-                ? '导出的 PDF 含本机不可用字体'
-                : '已导出 PDF'}
-            </strong>
-            <small>
-              {pdfOptionsSummary ? `本次导出已应用：${pdfOptionsSummary}。` : ''}
-              {exportPdfNotice.substitutedFonts.length > 0
-                ? '渲染时已用替代字体；可为以下字体选择本机可用字体，写回文档后重新导出'
-                : ''}
-              {exportPdfNotice.pageCount ? `（本次导出 ${exportPdfNotice.pageCount} 页）` : ''}。
-            </small>
-          </div>
-          {exportPdfNotice.substitutedFonts.length > 0 ? (
-            <>
-              <ul>
-                {exportPdfNotice.substitutedFonts.map((family) => (
-                  <li key={family}>
-                    <span className="office-font-substitution-from">{family}</span>
-                    <AntSelect
-                      aria-label={`替代字体：${family}`}
-                      placeholder="选择替代字体"
-                      value={fontChoices[family]}
-                      disabled={locked}
-                      onChange={(next) =>
-                        setFontChoices((previous) => ({ ...previous, [family]: next }))
-                      }
-                      options={(exportPdfNotice.availableFonts ?? []).map((font) => ({
-                        value: font,
-                        label: font
-                      }))}
-                    />
-                  </li>
-                ))}
-              </ul>
-              <div className="office-font-substitution-actions">
-                <Button
-                  size="small"
-                  aria-label="应用替代字体并重新导出"
-                  disabled={
-                    locked ||
-                    inspect?.editable === false ||
-                    !Object.values(fontChoices).some(Boolean)
-                  }
-                  onClick={() => void applyExportFontSubstitutions()}
-                >
-                  应用替代字体并重新导出
-                </Button>
-                <Button size="small" onClick={session.clearExportNotice}>
-                  知道了
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="office-font-substitution-actions">
-              <Button size="small" onClick={session.clearExportNotice}>
-                知道了
-              </Button>
-            </div>
-          )}
-        </section>
-      ) : null}
       {staleFocusedSelection && document ? (
         <Alert
           type="warning"
@@ -1644,14 +1271,7 @@ export function OfficeDocumentEditor({
                   {proposal.baseVersion === document?.version ? (
                     <Button
                       size="small"
-                      disabled={
-                        locked ||
-                        !officeProposalDraftCompatible(proposal, {
-                          dirty,
-                          digest: document?.digest,
-                          draftSequence: session.draftSequence
-                        })
-                      }
+                      disabled={locked || dirty}
                       onClick={() => void confirmProposal(proposal)}
                     >
                       采纳
@@ -1659,7 +1279,7 @@ export function OfficeDocumentEditor({
                   ) : null}
                   <Button
                     size="small"
-                    disabled={locked}
+                    disabled={locked || dirty}
                     danger={proposal.baseVersion !== document?.version}
                     onClick={() => void rejectProposal(proposal)}
                   >
@@ -1692,36 +1312,29 @@ export function OfficeDocumentEditor({
                   dirty || locked || !collaborationId || !onAddModificationAnnotation || !target
               },
               {
-                key: 'ai-analysis',
+                key: 'ai-edit',
                 icon: <Sparkles size={14} aria-hidden />,
-                label: selection.region
-                  ? '只分析此 PDF 区域'
-                  : pdfSourceReference
-                    ? '只分析此 PDF 页面'
-                    : '只分析此范围',
-                disabled: locked
-              },
-              ...(!pdfSourceReference
-                ? [
-                    { key: 'ai-direct', label: '直接修改并保存', disabled: locked },
-                    { key: 'ai-preview', label: '生成修改建议', disabled: locked }
-                  ]
-                : [])
+                label:
+                  dirty || locked
+                    ? selection.region
+                      ? '保存后引用 PDF 区域'
+                      : pdfSourceReference
+                        ? '保存后引用 PDF 页面'
+                        : '保存后使用 AI 修改'
+                    : selection.region
+                      ? '引用 PDF 区域作为来源'
+                      : pdfSourceReference
+                        ? '引用 PDF 页面作为来源'
+                        : targetAnnotations.length
+                          ? `使用 AI 修改 · ${targetAnnotations.length} 条批注`
+                          : '使用 AI 修改',
+                disabled: dirty || locked
+              }
             ],
             onClick: ({ key }) => {
               if (key === 'add-annotation' && target && !dirty && !locked)
                 setAnnotationEditor({ selection: target, text: '' });
-              if (target && !locked) {
-                const intent =
-                  key === 'ai-analysis'
-                    ? 'analysis'
-                    : key === 'ai-direct'
-                      ? 'direct'
-                      : key === 'ai-preview'
-                        ? 'preview'
-                        : undefined;
-                if (intent) onRequestAgentEdit?.(target, targetAnnotations, intent);
-              }
+              if (key === 'ai-edit' && target && !dirty && !locked) onRequestAgentEdit?.(target);
             }
           }}
         >
@@ -1797,13 +1410,7 @@ export function OfficeDocumentEditor({
                           currentVersion={document.version}
                           index={activeProposalIndex}
                           total={pendingProposals.length}
-                          dirty={
-                            !officeProposalDraftCompatible(activeProposal, {
-                              dirty,
-                              digest: document.digest,
-                              draftSequence: session.draftSequence
-                            })
-                          }
+                          dirty={dirty}
                           locked={locked}
                           busy={busy}
                           changeCount={activeProposalChanges.length}
@@ -1831,7 +1438,6 @@ export function OfficeDocumentEditor({
                 session={session}
                 onSelection={setSelection}
                 fitWidth={fitWordWidth}
-                mode={wordMode}
                 inlineProposal={inlineProposal}
                 {...collaboration}
               />
@@ -1964,128 +1570,6 @@ export function OfficeDocumentEditor({
           />
         ) : null}
       </div>
-      <Modal
-        open={pdfExportOpen}
-        title="导出 PDF 选项"
-        okText="导出 PDF"
-        cancelText="取消"
-        rootClassName="office-float-modal"
-        destroyOnHidden
-        okButtonProps={{ disabled: Boolean(pdfExportRequestResult.error) }}
-        onCancel={() => setPdfExportOpen(false)}
-        onOk={() => {
-          setPdfExportOpen(false);
-          void session.run('export', {
-            targetFormat: 'pdf',
-            ...(pdfExportRequestResult.options ? { options: pdfExportRequestResult.options } : {})
-          });
-        }}
-      >
-        <div className="office-pdf-export-options">
-          <p className="office-pdf-export-hint">
-            {format === 'pptx'
-              ? '按可见幻灯片序号选择范围（隐藏页不计）；留空导出全部。'
-              : format === 'xlsx'
-                ? '选择要导出的工作表并设置纸张；留空导出全部。'
-                : '页码按导出时的排版结果计算；留空导出全部。'}
-          </p>
-          {format !== 'xlsx' ? (
-            <div className="office-pdf-export-field">
-              <span>页码范围</span>
-              <Space>
-                <Input
-                  aria-label="页码起点"
-                  inputMode="numeric"
-                  placeholder="1"
-                  value={pdfRange.from}
-                  onChange={(event) =>
-                    setPdfRange((previous) => ({ ...previous, from: event.target.value }))
-                  }
-                />
-                <span>至</span>
-                <Input
-                  aria-label="页码终点"
-                  inputMode="numeric"
-                  placeholder="末页"
-                  value={pdfRange.to}
-                  onChange={(event) =>
-                    setPdfRange((previous) => ({ ...previous, to: event.target.value }))
-                  }
-                />
-              </Space>
-            </div>
-          ) : null}
-          {format === 'xlsx' ? (
-            <div className="office-pdf-export-field">
-              <span>工作表</span>
-              <AntSelect
-                aria-label="导出工作表"
-                mode="multiple"
-                placeholder="全部工作表"
-                value={pdfSheetIds}
-                onChange={setPdfSheetIds}
-                options={(inspect?.sheets ?? []).map((sheet) => ({
-                  value: sheet.sheetId,
-                  label: sheet.name
-                }))}
-              />
-            </div>
-          ) : null}
-          {format !== 'pptx' ? (
-            <div className="office-pdf-export-field">
-              <span>纸张方向</span>
-              <AntSelect
-                aria-label="纸张方向"
-                value={pdfOrientation}
-                onChange={setPdfOrientation}
-                options={[
-                  { value: 'default', label: '用文档设置' },
-                  { value: 'portrait', label: '纵向' },
-                  { value: 'landscape', label: '横向' }
-                ]}
-              />
-            </div>
-          ) : null}
-          {format !== 'pptx' ? (
-            <div className="office-pdf-export-field">
-              <span>页边距（毫米）</span>
-              <Space>
-                {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
-                  <Input
-                    key={side}
-                    aria-label={`页边距${
-                      side === 'top'
-                        ? '上'
-                        : side === 'right'
-                          ? '右'
-                          : side === 'bottom'
-                            ? '下'
-                            : '左'
-                    }`}
-                    inputMode="decimal"
-                    placeholder={
-                      side === 'top'
-                        ? '上'
-                        : side === 'right'
-                          ? '右'
-                          : side === 'bottom'
-                            ? '下'
-                            : '左'
-                    }
-                    value={pdfMargins[side]}
-                    onChange={(event) =>
-                      setPdfMargins((previous) => ({ ...previous, [side]: event.target.value }))
-                    }
-                  />
-                ))}
-              </Space>
-            </div>
-          ) : null}
-          {pdfExportRequestResult.error ? (
-            <Alert type="error" title={pdfExportRequestResult.error} />
-          ) : null}
-        </div>
-      </Modal>
       <Modal
         open={Boolean(annotationEditor)}
         title={annotationEditor?.id ? '编辑修改批注' : '添加修改批注'}

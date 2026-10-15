@@ -1,11 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  invokeOffice,
-  listOfficeProposals,
-  type OfficeDocument,
-  type OfficeModificationAnnotation
-} from '../api/office';
+import { invokeOffice, listOfficeProposals, type OfficeDocument } from '../api/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 
 const pdfEngine = vi.hoisted(() => ({ getDocument: vi.fn(), render: vi.fn(), destroy: vi.fn() }));
@@ -213,59 +208,6 @@ it('does not cite a saved PDF version while a local page edit is unsaved', async
   });
   expect(screen.queryByRole('button', { name: '引用本页' })).toBeNull();
   expect(onReference).not.toHaveBeenCalled();
-});
-
-it('pins an annotation citation to the live draft sequence while a note draft is staged', async () => {
-  // A saved-version citation must never silently ride a moved draft: while
-  // staged commands exist the reference carries the draft pin, and the
-  // saved-version entries stay disabled until the draft is resolved.
-  const annotation: OfficeModificationAnnotation = {
-    id: 'note-1',
-    selection: {
-      documentId: 'pdf',
-      version: 2,
-      digest: 'pdf-2',
-      format: 'pdf',
-      name: '原件.pdf',
-      label: 'PDF · 第 1 页',
-      page: 1
-    },
-    text: '重点核对这一页',
-    status: 'open',
-    createdAt: 't',
-    updatedAt: 't'
-  };
-  const onReference = vi.fn();
-  render(
-    <OfficeDocumentEditor
-      documentId="pdf"
-      name="原件.pdf"
-      onClose={() => {}}
-      annotations={[annotation]}
-      onRequestAgentEdit={onReference}
-    />
-  );
-  await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'PDF 第 1 页' }).getAttribute('aria-busy')).toBe('false')
-  );
-  fireEvent.click(screen.getByRole('button', { name: '添加批注' }));
-  fireEvent.click(screen.getByRole('img', { name: 'PDF 第 1 页' }), { clientX: 120, clientY: 200 });
-  fireEvent.change(screen.getByRole('textbox', { name: 'PDF 批注内容' }), {
-    target: { value: '待保存的页内草稿' }
-  });
-  // Dirty: the saved-version citation entry (交给 AI 修改 for an editable
-  // page) is disabled…
-  expect(screen.getByRole('button', { name: '交给 AI 修改' }).hasAttribute('disabled')).toBe(true);
-  // …while the annotation citation still fires and carries the draft pin.
-  fireEvent.click(screen.getByRole('button', { name: '批注 PDF · 第 1 页 1 条' }));
-  const panel = await screen.findByRole('region', { name: '文档批注' });
-  fireEvent.click(within(panel).getByRole('button', { name: '交给 AI 修改' }));
-  expect(onReference).toHaveBeenCalledWith(
-    expect.objectContaining({ documentId: 'pdf', version: 2, digest: 'pdf-2', page: 1 }),
-    expect.any(Array),
-    undefined,
-    1
-  );
 });
 
 it('frames a PDF source region in page points and keeps it separate from page edits', async () => {

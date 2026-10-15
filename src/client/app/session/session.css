@@ -2186,11 +2186,6 @@
   border-left: 2px solid #e4def5;
   color: var(--sess-text);
 }
-.sess-document-references [aria-pressed='true'] {
-  color: var(--sess-accent);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
 .sess-composer-wrap > .office-conversation-review {
   margin: 8px 16px;
   flex-wrap: wrap;

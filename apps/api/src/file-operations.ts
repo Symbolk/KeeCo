@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { createBlankOfficeDocument } from '@keeco/office';
 import { FileError, PgFileCatalog } from './files.js';
 
 const filename = z
@@ -138,30 +137,22 @@ export async function runFileOperation(
         })),
         kind: 'folder'
       };
-    const extension = input.name.split('.').at(-1)?.toLowerCase();
-    const format = extension === 'md' ? 'markdown' : extension === 'txt' ? 'text' : extension;
-    if (
-      format !== 'docx' &&
-      format !== 'xlsx' &&
-      format !== 'pptx' &&
-      format !== 'markdown' &&
-      format !== 'text'
-    )
-      throw new FileError(400, '新建文件请使用 .docx、.xlsx、.pptx、.md 或 .txt 扩展名');
-    const content = Buffer.from(createBlankOfficeDocument(format, input.name));
-    const digest = createHash('sha256').update(content).digest('hex');
+    const format = input.name.toLowerCase().endsWith('.md') ? 'markdown' : 'text';
+    if (!/\.(txt|md)$/i.test(input.name))
+      throw new FileError(400, '新建文件请使用 .txt 或 .md 扩展名');
     const id = newEntityId();
     await db.query(
       `INSERT INTO document_revisions
       (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name)
       VALUES ($1,$2,$3,1,$4,$5,$6,$7)`,
-      [...who, id, content, digest, format, input.name]
-    );
-    await db.query(
-      `INSERT INTO document_operations
-      (tenant_id,owner_user_id,document_id,operation_id,base_version,base_digest,result_version,result_digest,details)
-      VALUES ($1,$2,$3,$4,0,'',1,$5,$6)`,
-      [...who, id, newEntityId(), digest, { kind: 'create', source: 'human' }]
+      [
+        ...who,
+        id,
+        Buffer.from('\n'),
+        createHash('sha256').update('\n').digest('hex'),
+        format,
+        input.name
+      ]
     );
     await catalog.place(actor, { kind: 'document', id, parentId: input.parentId });
     return { id, kind: 'document', name: input.name };

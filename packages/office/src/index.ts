@@ -19,15 +19,12 @@ export {
   idempotencyConflict,
   reviewScope,
   operationUnsupported,
-  sanitizeDiagnosticMessage,
   type OfficeErrorCode
 } from './errors.js';
 export {
   FORMATS,
   resolveFormat,
-  resolveImportFormat,
   engineForFormat,
-  createBlankOfficeDocument,
   isOfficeFormat,
   pptxEngine,
   type OfficeFormat,
@@ -46,17 +43,9 @@ export {
   OFFICE_TOOLS,
   OFFICE_REPLY_GUIDANCE,
   PPTX_INSERT_SLIDE_GUIDANCE,
-  SOURCE_EDIT_GUIDANCE,
-  XLSX_EDIT_GUIDANCE
+  SOURCE_EDIT_GUIDANCE
 } from './tools.js';
 export { ComputeHost, type ComputeHostOptions, type ComputeJob } from './worker-host.js';
-export {
-  canonicalPdfOptions,
-  mmToPt,
-  type PdfExportOptions,
-  type PdfPageRange,
-  type PdfMarginsMm
-} from './pdf-options.js';
 export {
   OfficeHost,
   createOfficePlugin,
@@ -79,13 +68,11 @@ export {
   xlsxRangeBounds,
   xlsxScopeContainsCell,
   scopeAuthorizeCommand,
-  reviewScopeIntentsCompatible,
   scopesAuthorize,
   scopeCanListProposal,
   coveredScopes,
   type ReviewScope
 } from './review-scope.js';
-export { scopedOfficeMetadata } from './scoped-view.js';
 export {
   readGeneration,
   writeGeneration,

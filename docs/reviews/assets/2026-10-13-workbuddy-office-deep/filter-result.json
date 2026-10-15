@@ -1,7 +1,0 @@
-{
-  "hidden_rows": [
-    "3",
-    "4"
-  ],
-  "auto_filter": "<ns0:autoFilter xmlns:ns0=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" ref=\"A2:D7\"><ns0:filterColumn colId=\"1\"><ns0:filters blank=\"0\"><ns0:filter val=\"150\" /><ns0:filter val=\"220\" /><ns0:filter val=\"300\" /></ns0:filters></ns0:filterColumn><ns0:sortState ref=\"A3:D7\" /></ns0:autoFilter>"
-}

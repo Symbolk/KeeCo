@@ -105,7 +105,6 @@ export interface InspectView {
     slideId: string;
     partName: string;
     orderKey: number;
-    hidden: boolean;
     notes?: string | undefined;
     elements: Array<{
       elementId: string;
@@ -312,7 +311,6 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
       slideId: slide.slideId,
       partName: slide.partName,
       orderKey: slide.orderKey,
-      hidden: slide.hidden,
       notes: inspectNotes(opened.parts, slide.partName),
       elements: slide.elements.map((element) => {
         const cells = inspectCells(opened.parts, element);
@@ -911,12 +909,7 @@ export function applyCommands(
   requested: DocumentCommand[],
   host: KernelHost
 ): EditCandidate {
-  const commands = standardizeCommands(coerceCommands(requested), (elementId) => {
-    const element = opened.model.slides
-      .flatMap((slide) => slide.elements)
-      .find((item) => item.elementId === elementId);
-    return Boolean(element && element.paragraphs.every((paragraph) => paragraph.text === ''));
-  });
+  const commands = standardizeCommands(coerceCommands(requested));
   validateCommands(commands);
   const parts = new Map(opened.parts);
   const inverse: DocumentCommand[] = [];

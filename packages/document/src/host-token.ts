@@ -338,7 +338,7 @@ export function decodeGrants(values: readonly string[]): DocumentGrant[] {
   return grants;
 }
 
-/** Compatibility lookup for pre-UUID documents only; never allocate new entities with this. */
+/** Legacy officeDocumentID: owner-scoped deterministic document identity. */
 export function officeDocumentId(actor: DocumentActor, identity: string): string {
   return `office-${documentDigest(Buffer.from(`${actor.tenantId}\x00${actor.userId}\x00${identity}`, 'utf8')).slice(0, 40)}`;
 }
@@ -504,17 +504,6 @@ export class HostTokenSigner {
   async issueInvocation(request: HostInvocationRequest): Promise<string> {
     const grants = decodeGrants(request.grants);
     let scope = invocationScope(request);
-    if (scope.allowDocumentCreation && this.store?.resolveDocumentIdentity) {
-      const args = JSON.parse(request.arguments) as Record<string, unknown>;
-      const alias =
-        request.operation === 'open'
-          ? `attachment:${String(args['attachmentId'])}`
-          : `request:${request.idempotencyKey}`;
-      scope = {
-        ...scope,
-        documentId: await this.store.resolveDocumentIdentity(request.actor, alias, scope.documentId)
-      };
-    }
     const digest = invocationArgumentsDigest(request.arguments);
     if (this.store !== null && scope.documentId !== '' && !scope.allowDocumentCreation) {
       await this.validateReviewBaselines(request, grants);

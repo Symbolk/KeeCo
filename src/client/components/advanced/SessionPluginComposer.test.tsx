@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +6,6 @@ import type { SessionPluginSelection } from '@keeco/contracts';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import { AgentInputComposer } from './AgentInputComposer';
 import { SessionPluginComposer } from './SessionPluginComposer';
-import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
 vi.mock('../../shared/api/client', () => ({ apiGet: api.get, apiCommand: api.command }));
@@ -189,15 +187,4 @@ it('uses shared search and text save controls, and confirms removal before chang
   expect(screen.getByRole('heading', { name: '当前组合 · 1' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '确认' }));
   await waitFor(() => expect(screen.getByRole('heading', { name: '当前组合 · 0' })).toBeTruthy());
-});
-
-it('opens a server-declared Office workbench without modifying the model plugin composition', () => {
-  const item: ExecutionPluginCatalogItemView = { id: 'office', name: 'Office', summary: '办公文档', contract: 'cordis.module', category: 'tool', providerName: 'KeeCo', availability: 'ready', configurationRequired: false, configurationStatus: 'not_required', selectable: false, removable: false, abilities: [], surfaces: [], workbench: { kind: 'office', href: '/office' } };
-  const change = vi.fn(); const close = vi.fn();
-  function Location() { return <span aria-label="当前位置">{useLocation().pathname}</span>; }
-  render(<MemoryRouter initialEntries={['/desktop']}><Location /><SessionPluginComposer open onClose={close} items={[item]} selected={[]} onChange={change} loading={false} onReload={() => {}} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('link', { name: '打开 Office 工作台' }));
-  expect(screen.getByLabelText('当前位置').textContent).toBe('/office');
-  expect(close).toHaveBeenCalledTimes(1);
-  expect(change).not.toHaveBeenCalled();
 });

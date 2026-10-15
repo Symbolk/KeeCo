@@ -504,6 +504,15 @@
 - 既有红项归因（非本批引入）：integration/office 10/12（批30 起记录）；skills/api-plugin-tools 各 1 红失败于 beforeAll migrate()（迁移 0154 显式切换门，与办公室无关的共享 WIP 红）；session-office-fullflow.pg（访问面 403/404）、person-document-execution.pg（group 路由 404）、collaboration-observations.pg（retired collaborations 表）各 1 红均在本批未触碰路径，沿分支既有状态记录。
 - 边界：OFFICE-FIX-01 整项仍未验收——UI 层冲突呈现（另一方保留草稿并显示冲突的界面）未逐屏验证；真实人工/AI 并发矩阵（AT-08、AI-AT-31—42、FLOW-AT-08）与隔离浏览器轮未做；生成族如需同基线契约留待裁决。106 核心项继续未整项验收——核心交付未完成。证据见 batch49/evidence.json。
 
+## 第五十批：OFFICE-FIX-02（P0）取消后准确保留并恢复部分成果——取消文案与逐项状态账（服务端片）
+
+- 定位：阶段整改程序第二项，OFFICE-FIX-02（P0），关联 A-10/A-12/F-12/E-05/E-06/V-04。阶段审查复现：exportbatch 取消错误称『nothing was published』——但已完成条目的发布与回执都真实存在，假话丢掉了可下载的部分成果。
+- 服务端（packages/office/src/service.ts runExportBatch）：①条目结局从 {ok?/failure?} 改为判别联合——published（携 attachmentId/version/digest/sizeBytes）/failed/cancelled（循环顶见 abort：未启动、无发布、无需查）/unknown（在途遇 abort：无回执返回，发布是否落地从此处不可观测——重试时回执裁决）；②取消错误分支文案——published>0 时『the archive was not published; N of M file(s) were already exported and remain available』，published=0 时只说归档未发布（在途项可能已竞态发布，不断言条目级零发布）；details 增 archive:'not_published'/requested/published/items[]（批任务 cancelled 诊断、归档态、条目态三层分开）；③取消只停剩余工作：已完成条目的嵌套 export 事务各自提交（export 属 mutation 分类，条目回执在 Document store 持久，批外层不经 per-document 事务，无整体回滚），发布为内容寻址、重试同键同产物。
+- 客户端零改动：FileDownloadButton/office.ts 只消费成功 manifest，不解析取消 details；取消时逐文件状态 UI 呈现留待整项关账（与 FIX-01 的 UI 缺口并列）。
+- 验证：office-export-batch 8/8——既有取消用例升级（1 项在途 → unknown、无计数文案、archive 态断言）+ 新验收用例：3 文件第 2 个导出任务时 abort——item1 published（回执字段 + attachments.read 打开『保留甲.pptx』）、item2 unknown、item3 cancelled、文案『1 of 3』、无归档发布；store.readReceipt 证明 item1 条目回执已持久；新服务实例（同 store/attachments 模拟重启）同键重试 3 项全 ok、item1 attachmentId 不变、导出计算任务 4 而非 5（item1 回执重放未重算）、发布总数 4（item1 未重发布）。tests/office/ 全量 24 文件 314/314；office-export-failure 19/19（单文件导出取消文案未动）；api-office-http 19/19；8 个 context/collaboration 套件 109/109；document-host+host-token 30/30；run-evidence+working-context(pg) 24/24；integration/office 维持记录在案 10/12。静态：eslint 触及 2 文件 0 error、prettier 全过、tsc packages/office 0 错、dist 重建。
+- 实现期自catch：验收用例首版把被中止的在途导出任务不计入任务数（期望 3，实际 4）——在途任务确已启动；修正期望并加中途锚点（abort 后恰 2）。
+- 边界：OFFICE-FIX-02 整项仍未验收——取消逐项状态 UI 呈现未做；『发布中/提交后响应丢失』竞态未直接模拟（由 unknown 态+回执重放机制覆盖）；FLOW-AT-06 与 REL 取消/重试矩阵真实浏览器轮、真实双账号授权轮未做。106 核心项继续未整项验收——核心交付未完成。证据见 batch50/evidence.json。
+
 ## 2026-10-15审查后的当前续接入口
 
 第47批已提交；整项核心仍0/106验收通过。下一步不按第48批顺序惯性推进，先执行[总表第11节](../plans/2026-10-13-document-office-delivery-checklist.md#11-worktree审查整改与完整交付门禁2026-10-15)的OFFICE-FIX-01—15：P0三项缺失基线/取消部分成果/隐藏页，P1五项回归/台账/隔离验收/AI持久恢复/撤销，P2七项完整产品补齐。详细复现见[阶段审查](2026-10-15-document-office-worktree-status-review.md)。前面各批内容保留为历史事实；已有通过仅对应其子断言，三处新增反例与两条旧红项必须修复验收。逐次输出实现分类、106项验收、整改包与专项证据，禁止以批次数称完成。
@@ -511,3 +520,5 @@
 批48 更新（2026-10-15）：批48 交付了 OFFICE-FIX-09（P2）范围内的 X-06 引擎片（最低函数集/幂语义/类型化错误，见第四十八批节）。阶段审查记录在本批收尾时于工作区以未提交状态发现，其整改优先级自本批提交后生效：下一批起严格按本入口顺序执行——OFFICE-FIX-01（P0 无版本基线写入口封闭）最先，随后 02/03 与 P1 五项，P2 仅在 P0/P1 清零后继续。
 
 批49 更新（2026-10-15）：OFFICE-FIX-01（P0）服务端封闭已落地并提交（transact/compose 强制完整基线 + 陈旧提案 confirm 显式重定基门，含实现中发现的命令重放静默覆盖第二洞；领域+HTTP 真实入口负例与并发双提案用例全绿，见第四十九批节）。该整改包仍为『未验收（整改已落）』——UI 层冲突呈现与真实人工/AI 并发矩阵留待整项关账。下一批按入口顺序执行 OFFICE-FIX-02（P0 取消后准确保留并恢复部分成果，service.ts 批任务取消文案把已发布项报成全部未发布），随后 03 与 P1 五项。
+
+批50 更新（2026-10-15）：OFFICE-FIX-02（P0）服务端片已落地并提交——取消文案不再称零发布，逐项状态账（published 携回执/failed/cancelled/unknown）与归档态分离，已完成项回执持久可下载，同键重试经回执重放不重算不重发布，重启恢复有隔离证据（见第五十批节）。该整改包仍为『未验收（整改已落）』——取消逐项状态 UI 呈现、发布竞态直注与 FLOW-AT-06/REL 矩阵真实轮留待整项关账。下一批按入口顺序执行 OFFICE-FIX-03（P0 正确解析与输出 PPT 隐藏页：office-kernel/src/model.ts:355 hidden 硬编码 false + packages/office/src/formats.ts:357 可见页筛选），随后 P1 五项。

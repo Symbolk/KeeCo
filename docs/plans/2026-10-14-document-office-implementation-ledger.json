@@ -2259,14 +2259,15 @@
         "src/client/shared/agent/officeExportFailure.test.ts"
       ],
       "audit": "2026-10-15状态复核；局部实现不代表整项验收",
-      "gap": "第44批分类诊断/调用窗取消/重试已有；跨请求持久任务与未知状态未闭环；部分成功后取消错误称零发布，须按OFFICE-FIX-02/07修复。",
+      "gap": "第44批分类诊断/调用窗取消/重试已有；批50（OFFICE-FIX-02）取消文案与逐项状态账已修正（published/failed/cancelled/unknown+归档态单列，已完成项回执保留可下载）；跨请求持久任务与未知状态闭环其余面、真实故障注入轮待验",
       "plannedChange": "网络/磁盘满/字体缺失/转换不支持可诊断；临时产物不冒充完成",
       "validation": "AT-01/02/10；故障后可重试；不泄露原始凭据路径；源文件可继续编辑",
-      "notes": "批44（2026-10-15）：exportFailure 分类器（stage layout/publish、diagnosis disk_full/network/cancelled/internal/unsupported、duck-type 跨 src/dist）+ mapKernelCode 全分支 sanitizeDiagnosticMessage（PATH_LIKE 含 Windows 反斜杠）+ 取消诚实门（compute 后 assertActive 再 publish）+ plugin-tools 5xx 附加消毒 message 而 4xx 精确 {code} 保持 + 客户端 describeExportFailure/exportFailure 状态/retryExport/编辑器 Alert。测试：office-export-failure 5、api-office-http 17（新增 503 消毒 message 案例）、tests/office/ 287、集成三套 18、officeExportFailure 3、OfficeStructuredEditors 85、OfficePdfEditor 9/11（2 红 stash 基线核对为共享 WIP 既有）。未做：独立异步任务队列与任务级取消令牌、AT-01/02/10 浏览器人工轮、真实下载失败重试人工核对",
+      "notes": "批44（2026-10-15）：exportFailure 分类器（stage layout/publish、diagnosis disk_full/network/cancelled/internal/unsupported、duck-type 跨 src/dist）+ mapKernelCode 全分支 sanitizeDiagnosticMessage（PATH_LIKE 含 Windows 反斜杠）+ 取消诚实门（compute 后 assertActive 再 publish）+ plugin-tools 5xx 附加消毒 message 而 4xx 精确 {code} 保持 + 客户端 describeExportFailure/exportFailure 状态/retryExport/编辑器 Alert。测试：office-export-failure 5、api-office-http 17（新增 503 消毒 message 案例）、tests/office/ 287、集成三套 18、officeExportFailure 3、OfficeStructuredEditors 85、OfficePdfEditor 9/11（2 红 stash 基线核对为共享 WIP 既有）。未做：独立异步任务队列与任务级取消令牌、AT-01/02/10 浏览器人工轮、真实下载失败重试人工核对；2026-10-15 批50：OFFICE-FIX-02 服务端片（取消诚实账+回执保留+重试重放）隔离全绿（batch50/evidence.json）；UI 呈现与真实故障轮未做，整项未验收",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch44/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch44/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch50/evidence.json"
       ],
-      "implementationStatus": "部分实现",
+      "implementationStatus": "部分整改（取消状态账服务端片）；UI/真实故障轮待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-02"],
       "priorStatusDescription": "未验收（批44 全链诊断/消毒/取消诚实门/客户端重试已过；无独立异步任务队列，AT-01/02/10 人工轮未做）"
@@ -2287,14 +2288,15 @@
         "src/client/shared/api/office.ts"
       ],
       "audit": "2026-10-15状态复核；局部实现不代表整项验收",
-      "gap": "第45批固定清单ZIP与逐项manifest已有；第一项已发布后取消仍丢失部分成果回执；重启恢复、失败项重试、真实多选下载解压及容量边界未完成验收。",
+      "gap": "第45批固定清单ZIP与逐项manifest已有；批50（OFFICE-FIX-02）取消后已完成项回执/下载保留、同键重试经回执重放不重算、重启恢复已有隔离证据（batch50/evidence.json）；取消时逐项状态UI呈现、真实多选下载解压及容量边界未完成验收",
       "plannedChange": "逐文件版本清单；压缩包清单包含失败项；不跨权限收集附件",
       "validation": "AT-01/02/10；压缩包可解压；版本和授权一致；部分失败可见",
-      "notes": "批45（2026-10-15）：exportbatch 操作（ExportBatchItem 三字段白名单、防过期 pin 沿用单文档契约）+ runExportBatch（嵌套 export itemKey 重放、单项失败进 manifest、双重取消门零发布、100MB 预算行内失败、同名/同附件去重、确定性 manifest 内容寻址 publicationId）+ mediaTypeOfName .zip + 客户端 downloadFileEntries/onDownloadBatch/部分失败汇总（downloadFileEntry 补幂等键）。测试：office-export-batch 7、api-office-http 18、tests/office/ 294、集成四套 36、客户端 107。未做：预算分支大文档实测、AT-01/02/10 人工轮、collaborationArtifactWorkspace.tsx:120 同形 keyless export 既有缺陷未触碰",
+      "notes": "批45（2026-10-15）：exportbatch 操作（ExportBatchItem 三字段白名单、防过期 pin 沿用单文档契约）+ runExportBatch（嵌套 export itemKey 重放、单项失败进 manifest、双重取消门零发布、100MB 预算行内失败、同名/同附件去重、确定性 manifest 内容寻址 publicationId）+ mediaTypeOfName .zip + 客户端 downloadFileEntries/onDownloadBatch/部分失败汇总（downloadFileEntry 补幂等键）。测试：office-export-batch 7、api-office-http 18、tests/office/ 294、集成四套 36、客户端 107。未做：预算分支大文档实测、AT-01/02/10 人工轮、collaborationArtifactWorkspace.tsx:120 同形 keyless export 既有缺陷未触碰；2026-10-15 批50：取消保留部分成果服务端片验收用例绿（3 文件三态一次覆盖+重启重试 4 任务非 5）；UI 逐项呈现未做，整项未验收",
       "evidence": [
-        "docs/reviews/evidence/2026-10-14-document-office-development/batch45/evidence.json"
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch45/evidence.json",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch50/evidence.json"
       ],
-      "implementationStatus": "部分实现",
+      "implementationStatus": "部分整改（取消保留成果服务端片）；UI/真实下载轮待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-02"]
     },

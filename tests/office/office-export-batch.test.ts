@@ -79,9 +79,13 @@ function probeCompute(): ProbeCompute {
   };
 }
 
-function makeService(compute: ProbeCompute, attachments: FlakyAttachments): OfficeService {
+function makeService(
+  compute: ProbeCompute,
+  attachments: FlakyAttachments,
+  store = new InMemoryDocumentStore()
+): OfficeService {
   const service = new OfficeService({
-    store: new InMemoryDocumentStore(),
+    store,
     attachments,
     compute: (job, signal) => compute.run(job, signal),
     installationAuthorizer: { authorize: async () => true }
@@ -314,7 +318,7 @@ describe('E-06 batch export', () => {
     expect(attachments.published).toHaveLength(2);
   });
 
-  test('an aborted batch publishes no archive (cancel honesty)', async () => {
+  test('an aborted batch publishes no archive and never claims item-level nothing (cancel honesty)', async () => {
     const compute = probeCompute();
     const attachments = flakyAttachments();
     const service = makeService(compute, attachments);
@@ -335,15 +339,137 @@ describe('E-06 batch export', () => {
       );
     const error = failure as { code: string; message: string; details: Record<string, unknown> };
     expect(error.code).toBe('compute_unavailable');
+    // The single item was in flight when the abort hit: its result is unknown
+    // (the publication may have raced), so the message may only speak about
+    // the archive — the old "nothing was published" claim is gone.
     expect(error.message).toBe(
-      'office: batch export cancelled before completion; nothing was published'
+      'office: batch export cancelled before completion; the archive was not published'
     );
     expect(error.details).toMatchObject({
       operation: 'exportbatch',
       diagnosis: 'cancelled',
-      retryable: true
+      retryable: true,
+      archive: 'not_published',
+      requested: 1,
+      published: 0
     });
+    expect(error.details['items']).toEqual([{ documentId: deck.documentId, status: 'unknown' }]);
     expect(attachments.published).toEqual([]);
+  });
+
+  // OFFICE-FIX-02 acceptance: cancel after the first file exported keeps that
+  // file's receipt and download, separates not-started from in-flight items,
+  // names the archive as the only thing not published, and a retry after a
+  // service restart resolves the unknowns by replaying receipts — the finished
+  // item is never recomputed or re-published.
+  test('cancel mid-batch preserves finished receipts; retry replays them without recompute (OFFICE-FIX-02)', async () => {
+    const compute = probeCompute();
+    const attachments = flakyAttachments();
+    const store = new InMemoryDocumentStore();
+    const service = makeService(compute, attachments, store);
+    const first = await createDeck(service, '保留甲', 'create-fix02-a');
+    const second = await createDeck(service, '保留乙', 'create-fix02-b');
+    const third = await createDeck(service, '保留丙', 'create-fix02-c');
+
+    let exportJobs = 0;
+    const caller = new AbortController();
+    compute.onJob((job) => {
+      if (job.operation === 'export') {
+        exportJobs++;
+        // Abort while the SECOND file is computing: file 1 published, file 2
+        // in flight (unknown), file 3 never started (cancelled).
+        if (exportJobs === 2) caller.abort(new Error('user navigated away'));
+      }
+    });
+    const failure = await service
+      .invokeWithContext(
+        humanContext(caller.signal),
+        'exportbatch',
+        batchBody([
+          { documentId: first.documentId },
+          { documentId: second.documentId },
+          { documentId: third.documentId }
+        ]),
+        'fix02-cancel'
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => error
+      );
+    const error = failure as {
+      code: string;
+      message: string;
+      details: {
+        archive: string;
+        requested: number;
+        published: number;
+        items: Array<Record<string, unknown>>;
+      };
+    };
+    expect(error.code).toBe('compute_unavailable');
+    expect(error.message).toBe(
+      'office: batch export cancelled before completion; the archive was not published; 1 of 3 file(s) were already exported and remain available'
+    );
+    expect(error.details).toMatchObject({
+      operation: 'exportbatch',
+      diagnosis: 'cancelled',
+      retryable: true,
+      archive: 'not_published',
+      requested: 3,
+      published: 1
+    });
+    const [kept, unknown, notStarted] = error.details.items;
+    expect(kept).toMatchObject({
+      documentId: first.documentId,
+      status: 'published',
+      version: first.version,
+      digest: first.digest
+    });
+    expect(typeof kept!['attachmentId']).toBe('string');
+    expect(typeof kept!['sizeBytes']).toBe('number');
+    expect(unknown).toEqual({ documentId: second.documentId, status: 'unknown' });
+    expect(notStarted).toEqual({ documentId: third.documentId, status: 'cancelled' });
+    // The finished item is a real, openable publication; no archive exists.
+    const keptFile = await attachments.read(actor, kept!['attachmentId'] as string);
+    expect(keptFile.name).toBe('保留甲.pptx');
+    expect(attachments.published).toHaveLength(1);
+    expect(attachments.published.filter((id) => id.startsWith('office-export-batch-'))).toEqual([]);
+    // Two export computes ran: file 1 to completion, file 2 until the abort.
+    expect(exportJobs).toBe(2);
+    // Restart recovery input: file 1's item receipt is durably in the store
+    // under its stable item key — a new service instance replays from it.
+    const itemKey = `fix02-cancel:${first.documentId}:0:native`;
+    await expect(store.readReceipt(actor, first.documentId, itemKey)).resolves.toMatchObject({
+      key: itemKey
+    });
+
+    // Restart over the same authority and retry with the same key: the
+    // finished file replays from its receipt (no compute, no re-publication),
+    // the unknown and the never-started files export, and the archive lands.
+    const restarted = makeService(compute, attachments, store);
+    const retry = (await restarted.invokeWithContext(
+      humanContext(),
+      'exportbatch',
+      batchBody([
+        { documentId: first.documentId },
+        { documentId: second.documentId },
+        { documentId: third.documentId }
+      ]),
+      'fix02-cancel'
+    )) as BatchResult;
+    expect(retry.batch.exported).toBe(3);
+    expect(retry.batch.failed).toBe(0);
+    expect(retry.batch.items[0]!['attachmentId']).toBe(kept!['attachmentId']);
+    // Exactly one export compute per file that ever ran one: file 1 was
+    // replayed from its receipt (2 jobs before the retry + files 2 and 3 =
+    // 4; recomputing file 1 would make it 5).
+    expect(exportJobs).toBe(4);
+    // Publications: file 1 (kept from the cancelled attempt) + files 2, 3 +
+    // the one archive. File 1 was not published again.
+    expect(attachments.published).toHaveLength(4);
+    expect(attachments.published.filter((id) => id.startsWith('office-export-batch-'))).toEqual([
+      retry.attachmentId
+    ]);
   });
 
   test('duplicate items share one zip entry and both manifest rows point at it', async () => {

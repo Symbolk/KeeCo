@@ -1002,9 +1002,12 @@ export class OfficeService {
    *  reuse the single-document export path under stable content-derived item
    *  keys, so a retry replays each item and the batch publication id (a
    *  digest of the deterministic, timestamp-free manifest) stays identical.
-   *  The whole batch shares this invocation's abort window: an aborted batch
-   *  publishes nothing — remaining files are recorded as cancelled entries
-   *  only in the manifest that is thrown away with the batch. */
+   *  Cancel honesty (OFFICE-FIX-02): an aborted batch never publishes its
+   *  ARCHIVE, but items that already exported stay valid content-addressed
+   *  publications with persisted receipts — the cancellation error carries
+   *  the per-item states (published receipts / not-started / unknown) so the
+   *  caller can offer the finished downloads, and a retry resolves each
+   *  unknown by replaying its receipt under the same item key. */
   private async runExportBatch(
     context: OfficeInvocationContext,
     invocation: ParsedInvocation,
@@ -1012,25 +1015,28 @@ export class OfficeService {
     signal: AbortSignal
   ): Promise<unknown> {
     const items = invocation.args.items ?? [];
-    interface ItemOutcome {
-      item: ExportBatchItem;
-      ok?: {
-        attachmentId: string;
-        sizeBytes: number;
-        version: number;
-        digest: string;
-      };
-      failure?: { code: OfficeErrorCode; message: string };
-    }
-    const cancelledFailure = (): { code: OfficeErrorCode; message: string } => ({
-      code: 'compute_unavailable',
-      message:
-        'office: batch export cancelled before this file completed; nothing was published for it'
-    });
+    type ItemOutcome =
+      | {
+          item: ExportBatchItem;
+          state: 'published';
+          receipt: { attachmentId: string; sizeBytes: number; version: number; digest: string };
+        }
+      | {
+          item: ExportBatchItem;
+          state: 'failed';
+          failure: { code: OfficeErrorCode; message: string };
+        }
+      // The abort was observed before this item started: nothing ran, nothing
+      // was published, and there is nothing to check on retry.
+      | { item: ExportBatchItem; state: 'cancelled' }
+      // The item was in flight when the abort hit and no receipt came back:
+      // whether its publication landed is not observable from here — the
+      // receipt (and only the receipt) settles it on retry.
+      | { item: ExportBatchItem; state: 'unknown' };
     const outcomes: ItemOutcome[] = [];
     for (const item of items) {
       if (signal.aborted) {
-        outcomes.push({ item, failure: cancelledFailure() });
+        outcomes.push({ item, state: 'cancelled' });
         continue;
       }
       const itemKey = `${key}:${item.documentId}:${item.targetVersion ?? 0}:${item.targetFormat ?? 'native'}`;
@@ -1051,7 +1057,8 @@ export class OfficeService {
         };
         outcomes.push({
           item,
-          ok: {
+          state: 'published',
+          receipt: {
             attachmentId: receipt.attachmentId,
             sizeBytes: receipt.sizeBytes,
             version: receipt.version,
@@ -1060,7 +1067,7 @@ export class OfficeService {
         });
       } catch (error) {
         if (signal.aborted) {
-          outcomes.push({ item, failure: cancelledFailure() });
+          outcomes.push({ item, state: 'unknown' });
           continue;
         }
         // Nested dispatch already classified the failure; duck-type (src/dist
@@ -1075,19 +1082,55 @@ export class OfficeService {
         const raw = error instanceof Error ? error.message : String(error);
         outcomes.push({
           item,
+          state: 'failed',
           failure: { code, message: sanitizeDiagnosticMessage(raw).slice(0, 500) }
         });
       }
     }
     // Cancel honesty (E-05 semantics for the batch shape): an aborted batch
-    // never publishes its archive, even though per-item exports that already
-    // completed remain valid content-addressed publications for later reuse.
-    if (signal.aborted)
+    // never publishes its archive. What it must not do is claim more than
+    // that — items that finished hold real downloadable receipts — so the
+    // error separates the archive state from the per-item states instead of
+    // erasing finished work as "nothing was published".
+    if (signal.aborted) {
+      const itemSummary = (outcome: ItemOutcome): Record<string, unknown> => {
+        const base: Record<string, unknown> = { documentId: outcome.item.documentId };
+        if (outcome.item.targetVersion !== undefined)
+          base['targetVersion'] = outcome.item.targetVersion;
+        if (outcome.item.targetFormat !== undefined)
+          base['targetFormat'] = outcome.item.targetFormat;
+        if (outcome.state === 'published') {
+          base['status'] = 'published';
+          base['attachmentId'] = outcome.receipt.attachmentId;
+          base['version'] = outcome.receipt.version;
+          base['digest'] = outcome.receipt.digest;
+          base['sizeBytes'] = outcome.receipt.sizeBytes;
+        } else if (outcome.state === 'failed') {
+          base['status'] = 'failed';
+          base['code'] = outcome.failure.code;
+          base['message'] = outcome.failure.message;
+        } else {
+          base['status'] = outcome.state;
+        }
+        return base;
+      };
+      const publishedCount = outcomes.filter((o) => o.state === 'published').length;
       throw new OfficeServiceError(
         'compute_unavailable',
-        'office: batch export cancelled before completion; nothing was published',
-        { operation: 'exportbatch', diagnosis: 'cancelled', retryable: true }
+        publishedCount > 0
+          ? `office: batch export cancelled before completion; the archive was not published; ${publishedCount} of ${items.length} file(s) were already exported and remain available`
+          : 'office: batch export cancelled before completion; the archive was not published',
+        {
+          operation: 'exportbatch',
+          diagnosis: 'cancelled',
+          retryable: true,
+          archive: 'not_published',
+          requested: items.length,
+          published: publishedCount,
+          items: outcomes.map(itemSummary)
+        }
       );
+    }
     const usedNames = new Set<string>();
     const files = new Map<string, Uint8Array>();
     // Duplicate items (same document, same pin) replay the same nested export
@@ -1101,29 +1144,32 @@ export class OfficeService {
       if (outcome.item.targetVersion !== undefined)
         base['targetVersion'] = outcome.item.targetVersion;
       if (outcome.item.targetFormat !== undefined) base['targetFormat'] = outcome.item.targetFormat;
-      if (!outcome.ok) {
+      if (outcome.state === 'failed') {
         manifestItems.push({
           ...base,
           status: 'failed',
-          code: outcome.failure!.code,
-          message: outcome.failure!.message
+          code: outcome.failure.code,
+          message: outcome.failure.message
         });
         continue;
       }
-      const known = nameByAttachment.get(outcome.ok.attachmentId);
+      // Cancelled/unknown outcomes only exist on the aborted path, which threw
+      // above — this guard keeps the narrowing honest rather than trusting it.
+      if (outcome.state !== 'published') continue;
+      const known = nameByAttachment.get(outcome.receipt.attachmentId);
       if (known !== undefined) {
         manifestItems.push({
           ...base,
           status: 'ok',
-          version: outcome.ok.version,
-          digest: outcome.ok.digest,
+          version: outcome.receipt.version,
+          digest: outcome.receipt.digest,
           file: known,
-          attachmentId: outcome.ok.attachmentId,
-          sizeBytes: outcome.ok.sizeBytes
+          attachmentId: outcome.receipt.attachmentId,
+          sizeBytes: outcome.receipt.sizeBytes
         });
         continue;
       }
-      if (totalBytes + outcome.ok.sizeBytes > MAX_BATCH_TOTAL_BYTES) {
+      if (totalBytes + outcome.receipt.sizeBytes > MAX_BATCH_TOTAL_BYTES) {
         manifestItems.push({
           ...base,
           status: 'failed',
@@ -1134,7 +1180,7 @@ export class OfficeService {
       }
       let file: { name: string; content: Uint8Array };
       try {
-        file = await this.options.attachments.read(context.actor, outcome.ok.attachmentId);
+        file = await this.options.attachments.read(context.actor, outcome.receipt.attachmentId);
       } catch (error) {
         const raw = error instanceof Error ? error.message : String(error);
         manifestItems.push({
@@ -1149,16 +1195,16 @@ export class OfficeService {
       }
       const name = dedupeFileName(file.name, usedNames);
       usedNames.add(name);
-      nameByAttachment.set(outcome.ok.attachmentId, name);
+      nameByAttachment.set(outcome.receipt.attachmentId, name);
       files.set(name, file.content);
       totalBytes += file.content.length;
       manifestItems.push({
         ...base,
         status: 'ok',
-        version: outcome.ok.version,
-        digest: outcome.ok.digest,
+        version: outcome.receipt.version,
+        digest: outcome.receipt.digest,
         file: name,
-        attachmentId: outcome.ok.attachmentId,
+        attachmentId: outcome.receipt.attachmentId,
         sizeBytes: file.content.length
       });
     }

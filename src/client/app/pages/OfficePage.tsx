@@ -3,8 +3,7 @@ import { Button } from '@keeco/components/basic/Controls';
 import { Alert } from '@keeco/components/basic';
 import { invokeOffice } from '../../shared/api/office';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import { FilesWorkbench } from '../workspace/FilesWorkbench';
-import { OfficeStartTab } from '../workspace/OfficeStartTab';
+import SessionPage from '../session/SessionPage';
 import './FilesPage.css';
 
 export default function OfficePage() {
@@ -42,9 +41,7 @@ export default function OfficePage() {
       ) : !ready ? (
         <p role="status">正在打开 Office 工作台…</p>
       ) : (
-        <FilesWorkbench initialStart layoutScope="office">
-          <OfficeStartTab />
-        </FilesWorkbench>
+        <SessionPage workspace="office" />
       )}
     </main>
   );

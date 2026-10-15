@@ -1137,7 +1137,7 @@ export function OfficeDocumentEditor({
   const tabHosted = actionsContainer !== undefined;
   const editingActions = (
     <>
-      {!tabHosted && onRequestAgentEdit && target ? (
+      {onRequestAgentEdit && target ? (
         <Button
           size="small"
           type="text"
@@ -1177,7 +1177,6 @@ export function OfficeDocumentEditor({
       ) : null}
       {document && format !== 'pdf' && !sourceFormat ? (
         <OfficeSuiteToolbar
-          compact={tabHosted}
           session={session}
           zoom={zoom}
           presentation={format === 'pptx'}

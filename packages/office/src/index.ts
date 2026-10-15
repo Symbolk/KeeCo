@@ -46,7 +46,8 @@ export {
   OFFICE_TOOLS,
   OFFICE_REPLY_GUIDANCE,
   PPTX_INSERT_SLIDE_GUIDANCE,
-  SOURCE_EDIT_GUIDANCE
+  SOURCE_EDIT_GUIDANCE,
+  XLSX_EDIT_GUIDANCE
 } from './tools.js';
 export { ComputeHost, type ComputeHostOptions, type ComputeJob } from './worker-host.js';
 export {

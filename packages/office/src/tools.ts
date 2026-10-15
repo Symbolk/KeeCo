@@ -17,6 +17,15 @@ export const PPTX_INSERT_SLIDE_GUIDANCE =
   'replaceText.expectedText must be the exact current non-empty text. ' +
   'Use capabilities to read the current command and template guides.';
 
+/** Keep both Agent entry points aligned with the native spreadsheet command contract. */
+export const XLSX_EDIT_GUIDANCE =
+  'XLSX edits use the same commands as the human editor. Read capabilities and inspect before writing. ' +
+  'Use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. ' +
+  'Style with {type:"setRangeStyle",sheetId,range:"A1:B3",style:{bold:true}} or setCellStyle with cell. ' +
+  'Sort with {type:"sortRange",sheetId,range:"A1:B4",sortColumn:2,header:true,descending:false}; sortColumn is the one-based column within the selected range. ' +
+  'Inspect calculation and command-specific safety diagnostics: unsupported formulas and unsafe structural edits must not be claimed as calculated or completed. ' +
+  'Use the returned version and digest for subsequent writes; inspect saved results to verify values and formatting.';
+
 export const SOURCE_EDIT_GUIDANCE =
   'For code, Markdown and text, a transact command batch may contain one to one hundred replaceSourceText commands, or one to one hundred patchSourceRange commands. All commands refer to the same inspected source revision and must not overlap. Prefer batched exact replacements for multiple edits; find must match the inspected text exactly, including whitespace. Do not guess source offsets: inspect with sourceSearch to obtain Unicode scalar indexes. Do not mix replacement and range commands. Use the version and digest from the latest successful receipt.';
 

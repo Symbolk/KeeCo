@@ -190,6 +190,8 @@ try {
       pool,
       actor,
       directory: config.artifacts.directory,
+      sessionId,
+      workspaceId: config.runtime.workspaceId,
       email,
       password
     });

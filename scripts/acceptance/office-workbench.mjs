@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verifyHumanAgentLoop } from './office-human-agent-loop.mjs';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
@@ -37,7 +38,16 @@ function pdfFixture() {
 }
 
 // Uses the production HTTP plugin boundary, real PostgreSQL revisions and blob store.
-export async function verifyOfficeWorkbench({ app, pool, actor, directory, email, password }) {
+export async function verifyOfficeWorkbench({
+  app,
+  pool,
+  actor,
+  directory,
+  email,
+  password,
+  sessionId,
+  workspaceId
+}) {
   // Optional, explicit export of this script's synthetic samples only. The
   // production artifact directory and all database resources remain temporary.
   const evidenceDirectory = process.env.KEECO_OFFICE_EVIDENCE_DIRECTORY
@@ -173,13 +183,25 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
                   replacement: text
                 }
               ];
-    const saved = await office('transact', {
+    let saved = await office('transact', {
       documentId: id,
       baseVersion: initial.version,
       baseDigest: initial.digest,
       commands
     });
     assert.equal(saved.version, 2);
+    if (['docx', 'xlsx', 'pptx'].includes(format)) {
+      saved = await verifyHumanAgentLoop({
+        pool,
+        actor,
+        sessionId,
+        workspaceId,
+        office,
+        saved,
+        commands,
+        text
+      });
+    }
     const reopened = await office('inspect', { documentId: id });
     assert.equal(reopened.digest, saved.digest);
     assert(JSON.stringify(inspect(reopened)).includes(text));
@@ -190,6 +212,10 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
     );
     const exported = await office('export', { documentId: id, targetVersion: saved.version });
     const bytes = await download(exported.attachmentId);
+    await recordFile(`human-agent-loop.${extension}`, bytes, {
+      version: saved.version,
+      digest: saved.digest
+    });
     const reimported = await office('open', { attachmentId: exported.attachmentId });
     assert.equal(reimported.digest, saved.digest);
     const imported = await importFile(`uploaded.${extension}`, bytes);

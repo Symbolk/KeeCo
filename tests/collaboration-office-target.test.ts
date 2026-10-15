@@ -167,6 +167,9 @@ describe('Session Cordis Office dispatch gate', () => {
     });
     const capability = target.describeCapability(COLLABORATION_OFFICE_CAPABILITY);
     expect(capability?.sideEffect).toBe('idempotent');
+    expect(capability?.description).toContain('setRangeStyle');
+    expect(capability?.description).toContain('one-based column within the selected range');
+    expect(capability?.description).not.toContain('styling and sorting are not available');
     for (const operation of ['capabilities', 'inspect', 'render', 'listproposals']) {
       expect(capability?.sideEffectForInput?.({ operation, arguments: {} })).toBe('none');
     }

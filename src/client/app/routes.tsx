@@ -129,7 +129,11 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
   { path: '/knowledge', element: <KnowledgeHubPage /> },
   { path: '/files', element: <FilesPage /> },
-  { path: '/office', element: <OfficePage /> },
+  {
+    path: '/office',
+    element: <SessionLayout />,
+    children: [{ index: true, element: <OfficePage /> }]
+  },
   { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
   {
     path: '/memory/personal',

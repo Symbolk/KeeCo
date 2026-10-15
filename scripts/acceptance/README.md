@@ -34,6 +34,8 @@ Document + Office升级续批：`node node_modules/vitest/vitest.mjs run tests/d
 
 ## 其他隔离入口
 
+- `python3 scripts/acceptance/office-ledger-audit.py`：Office 台账跨视图只读审计（批53起，OFFICE-FIX-05）。核对交付总表 CSV、实施台账 JSON/Markdown 与交付清单 Markdown 四视图——111 项 ID 唯一、R0=52/R1=54/R2=5、交付/实现双词表、核心行整改包映射、CSV↔JSON 逐项一致、JSON 汇总字段与实际分布一致、双 MD 携带同套统计；末尾分别输出实现分类总数、核心整项验收通过数与未验收核心 ID 全列（三者不可相互替代）。任何不一致非零退出；不改任何台账文件，每批收口前与台账改动后复查。
+
 - `node scripts/acceptance/feishu-team-link.mjs`：独立 TEST schema、附件目录、cookie 验证人工核实的飞书账号与历史企业成员关联；保留个人主体、历史用户、团队及角色，拒绝错误外部身份，覆盖预览、重复执行、重复登录、同邮箱不自动合并及退出企业后不自动加回。结束自动清理。
 - `node scripts/acceptance/model-protocol-plan.mjs PLAN_JSON`：将模型协议修复计划映射到独立 TEST schema 和模拟上游，经真实 Bearer 网关逐条验收新增协议；验证原默认路由和调用方输出参数保留、失效计划拒绝和不可用模型停用。使用独立附件目录和 cookie，结束自动清理；不调用真实模型。
 

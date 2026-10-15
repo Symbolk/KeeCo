@@ -3,6 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import type { BridgedToolApprovalRecord, RunToolApprovalPort } from '@keeco/harness';
+import { TOOL_RUNTIME_SCHEDULER } from '@keeco/harness/runtime/tools';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { standardMcpPluginKey } from '@keeco/protocol-mcp';
 import {
@@ -272,6 +273,47 @@ function mcp(h: Fixture) {
 }
 
 describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
+  it('uses a persisted override on subsequent calls and restores strict mode without restarting the run', async () => {
+    const h = await fixture('on_demand');
+    try {
+      const tool = native(h);
+      const first = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      h.record.approvalPolicy = { mode: 'full_access', revision: 1, updatedAt: new Date().toISOString(), updatedBy: 'owner' };
+      h.port.decide('approved');
+      expect((await first).isError).toBe(false);
+      expect((await h.execute(tool.name, {}, new AbortController().signal, 'second')).isError).toBe(false);
+      expect(h.port.rows.size).toBe(1);
+      expect(tool.body).toHaveBeenCalledTimes(2);
+      h.record.approvalPolicy = { ...h.record.approvalPolicy, mode: 'always_ask', revision: 2 };
+      h.port.decision = null;
+      const third = h.execute(tool.name, {}, new AbortController().signal, 'third');
+      await until(() => h.port.rows.size === 2);
+      expect(tool.body).toHaveBeenCalledTimes(2);
+      h.port.decide('approved');
+      expect((await third).isError).toBe(false);
+      expect(tool.body).toHaveBeenCalledTimes(3);
+    } finally { await h.close(); }
+  });
+
+  it('rechecks a queued tool when full access is changed before dispatch', async () => {
+    const h = await fixture('full_access');
+    try {
+      const tool = native(h);
+      const scheduler = h.tools[TOOL_RUNTIME_SCHEDULER];
+      const prepared = await scheduler.prepare({ name: tool.name, arguments: {}, signal: new AbortController().signal, callId: 'queued' as never, agent: h.run.agent });
+      expect(prepared.kind).toBe('dispatch');
+      if (prepared.kind !== 'dispatch') throw new Error('expected queued execution');
+      h.record.approvalPolicy = { mode: 'always_ask', revision: 1, updatedAt: new Date().toISOString(), updatedBy: 'owner' };
+      const dispatched = scheduler.dispatch(prepared.exec);
+      await until(() => h.port.rows.size === 1);
+      expect(tool.body).not.toHaveBeenCalled();
+      h.port.decide('approved');
+      expect((await dispatched).result.isError).toBe(false);
+      expect(tool.body).toHaveBeenCalledTimes(1);
+    } finally { await h.close(); }
+  });
+
   it('a human approval cannot reactivate a withdrawn MCP component', async () => {
     const h = await fixture('on_demand');
     try {

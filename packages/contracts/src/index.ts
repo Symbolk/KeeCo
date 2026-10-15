@@ -117,6 +117,11 @@ export const toolApprovalDecisionSchema = z.strictObject({
   decision: z.enum(['approved', 'rejected'])
 });
 
+export const runApprovalModeChangeSchema = z.strictObject({
+  mode: toolApprovalModeSchema,
+  expectedRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+});
+
 export const collaborationDefaultsSchema = z.strictObject({
   modelPreference: z.string().trim().max(256),
   permissionMode: toolApprovalModeSchema,

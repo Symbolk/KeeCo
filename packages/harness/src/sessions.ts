@@ -677,6 +677,8 @@ export interface RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly policyRevision?: number;
+    readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly writerFence: string;
     readonly expiresAt: Date;
   }): Promise<BridgedApprovalRecordOutcome>;

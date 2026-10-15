@@ -233,6 +233,7 @@ export interface EventsPage {
 }
 
 export interface RunStore {
+  changeApprovalMode?(input: import('../domain/approval.js').ApprovalModeChange): Promise<import('../domain/approval.js').ApprovalModeChangeResult>;
   /** Optional for replacement stores: absence disables saved-input refresh.
    * Atomically archives the old input or seals executor entry under lease/input CAS. */
   transitionModelInput?(

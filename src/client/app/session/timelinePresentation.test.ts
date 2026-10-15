@@ -789,3 +789,35 @@ describe('turn grouping', () => {
     expect(durationLabel(0, 61000)).toBe('1 分钟 1 秒');
   });
 });
+
+it('keeps an answered question with its originating turn and does not create a user round for the continuation', () => {
+  const result = presentationEntries(
+    state([
+      item('input:human', 'user_message', { excerpt: '制作页面' }),
+      call('ask', 'original'),
+      item('question:q', 'question', {
+        askedByRun: 'original',
+        question: '哪一种页面？',
+        status: 'resolved',
+        answer: '清单'
+      }),
+      item('run:original', 'agent_message', {
+        runId: 'original',
+        status: 'succeeded',
+        text: '',
+        lastEventType: 'run.settled'
+      }),
+      item('input:answer', 'user_message', {
+        origin: 'question-answer',
+        excerpt: '哪一种页面？回应：清单'
+      }),
+      message('接着制作清单', 'continuation')
+    ])
+  );
+  expect(
+    result.filter((entry) => entry.kind === 'item' && entry.item.kind === 'user_message')
+  ).toHaveLength(1);
+  expect(turns(result)).toHaveLength(2);
+  expect(ids(turns(result)[0].surfaces)).toEqual(['question:q']);
+  expect(turns(result)[0].answer).toBeUndefined();
+});

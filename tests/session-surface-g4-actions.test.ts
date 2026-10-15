@@ -1,5 +1,9 @@
 import { InMemoryGenuiStore } from '@keeco/genui';
-import { GenuiSurfaces, createGenuiActionHandlers, type SessionDocumentChangePort } from '@keeco/genui';
+import {
+  GenuiSurfaces,
+  createGenuiActionHandlers,
+  type SessionDocumentChangePort
+} from '@keeco/genui';
 /**
  * G4 (handoff 2026-10-01 §1.2 / line 375): the production surface action
  * kinds beyond session.input — branch adoption, resource rebind, document
@@ -12,7 +16,19 @@ import { GenuiSurfaces, createGenuiActionHandlers, type SessionDocumentChangePor
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { InMemorySessionAdmission, InMemorySessionResourceStore, InMemorySessionStore, SessionDelegation, SessionDelivery, SessionFork, SessionResources, SessionService, createMemorySessionCore, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
+import {
+  InMemorySessionAdmission,
+  InMemorySessionResourceStore,
+  InMemorySessionStore,
+  SessionDelegation,
+  SessionDelivery,
+  SessionFork,
+  SessionResources,
+  SessionService,
+  createMemorySessionCore,
+  type SessionActorRef,
+  type SessionExecutionPort
+} from '@keeco/session';
 
 const TENANT = 'tenant-g4';
 const WORKSPACE = 'ws-g4';
@@ -583,4 +599,67 @@ describe('G4 surface actions reuse their owners (WRITTEN, NOT RUN)', () => {
     expect(refused.outcome).toBe('refused');
     if (refused.outcome === 'refused') expect(refused.code).toBe('invalid_request');
   });
+});
+
+it('rejects invalid form answers before claiming an action token and allows corrected retry', async () => {
+  const w = world();
+  const sessionId = await startSession(w);
+  let calls = 0;
+  const formSurfaces = new GenuiSurfaces({
+    store: w.store,
+    surfaces: w.genuiStore,
+    handlers: new Map([
+      [
+        'session.input',
+        async () => {
+          calls += 1;
+          return { inputRef: sessionId };
+        }
+      ]
+    ])
+  });
+  const published = await formSurfaces.publish(scope, owner, sessionId, {
+    rendererKey: 'form.v1',
+    components: [
+      {
+        component: 'form',
+        fields: [
+          { key: 'text', label: '说明', input: 'textarea', required: true },
+          {
+            key: 'sections',
+            label: '内容',
+            input: 'multiselect',
+            options: ['进展', '计划'],
+            required: true
+          }
+        ]
+      }
+    ],
+    actions: [{ actionKey: 'session.input', label: '提交', ttlMs: 120_000 }]
+  });
+  if (published.outcome !== 'published') throw new Error(published.code);
+  const view = published.surface;
+  const request = {
+    actionKey: 'session.input',
+    actionToken: view.actions[0]!.actionToken,
+    baseDataRevision: view.dataRevision
+  };
+  for (const params of [
+    { text: ' ', sections: [] },
+    { text: '说明', sections: ['伪造选项'] }
+  ]) {
+    expect(
+      (await formSurfaces.act(scope, owner, view.surfaceId, { ...request, params })).outcome
+    ).toBe('rejected');
+    expect(await w.genuiStore.getActionIntent(scope, request.actionToken)).toBeNull();
+    expect(calls).toBe(0);
+  }
+  expect(
+    (
+      await formSurfaces.act(scope, owner, view.surfaceId, {
+        ...request,
+        params: { text: '说明\n第二行', sections: ['进展'] }
+      })
+    ).outcome
+  ).toBe('accepted');
 });

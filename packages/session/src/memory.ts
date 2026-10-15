@@ -1138,7 +1138,24 @@ export class InMemorySessionStore
         options?.beforeSeq === undefined ? a.throughSeq - b.throughSeq : b.throughSeq - a.throughSeq
       )
       .slice(0, limit)
-      .map((row) => this.toItemView(row));
+      .map((row) => {
+        const view = this.toItemView(row);
+        const payload = view.payload as { inputId?: string } | null;
+        const inputId =
+          payload?.inputId ?? (row.itemId.startsWith('input:') ? row.itemId.slice(6) : null);
+        if (
+          view.kind === 'user_message' &&
+          inputId &&
+          [...this.core.questions.values()].some(
+            (q) =>
+              q.tenantId === scope.tenantId &&
+              q.sessionId === sessionId &&
+              q.followUpInputId === inputId
+          )
+        )
+          return { ...view, payload: { ...payload, origin: 'question-answer' } };
+        return view;
+      });
   }
 
   async projectionOffset(

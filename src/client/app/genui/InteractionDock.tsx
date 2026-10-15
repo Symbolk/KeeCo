@@ -1,5 +1,7 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { TextInput } from '@keeco/components/basic/TextFields';
+import { MultilineInput } from '@keeco/components/basic/TextFields';
+import { Radio } from '@keeco/components/basic';
+import './InteractionCards.css';
 /**
  * 统一 Session — InteractionDock: everything waiting on the user, attached to
  * the top of the composer as one panel (US10/US11; UX §4). Tool approvals and
@@ -13,7 +15,7 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import type { JSX } from 'react';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageCircleQuestion } from 'lucide-react';
+import { Check, X, ChevronLeft, ChevronRight, MessageCircleQuestion } from 'lucide-react';
 import type { SessionItemView } from '../session/types';
 import { approvalModeLabels, type ApprovalRequest } from './approvalPresentation';
 import { toolIcon } from '../session/zcode/ToolSummaryRow';
@@ -126,7 +128,7 @@ function ApprovalPage({
           <span className="sess-dock-kicker">
             需要你的确认
             {request.mode ? (
-              <span className="sess-dock-mode">{approvalModeLabels[request.mode]}</span>
+              <span className="sess-dock-mode">本次任务 · {approvalModeLabels[request.mode]}</span>
             ) : null}
           </span>
           <strong>
@@ -154,6 +156,7 @@ function ApprovalPage({
         <ControlButton
           htmlType="button"
           className="sess-dock-button"
+          icon={<X size={15} aria-hidden />}
           disabled={busy}
           onClick={() => onDecide('rejected')}
         >
@@ -162,7 +165,8 @@ function ApprovalPage({
         <ControlButton
           htmlType="button"
           className="sess-dock-button"
-          data-variant="primary"
+          color="primary"
+          icon={<Check size={15} aria-hidden />}
           disabled={busy}
           onClick={() => onDecide('approved')}
         >
@@ -182,7 +186,10 @@ function QuestionPage({
   onDraftChange,
   onRespond,
   canSubmit,
-  total
+  total,
+  completed,
+  onNextUnanswered,
+  submitted
 }: {
   question: SessionItemView;
   pager: JSX.Element | null;
@@ -193,71 +200,124 @@ function QuestionPage({
   onRespond: () => void;
   canSubmit: boolean;
   total: number;
+  completed: number;
+  onNextUnanswered: () => void;
+  submitted: boolean;
 }): JSX.Element {
   const payload = (
     question.payload && typeof question.payload === 'object' ? question.payload : {}
   ) as { question?: string; reason?: string; options?: string[] | null };
   const options = payload.options ?? [];
+  const [other, setOther] = useState(false);
+  const customAnswer = !options.includes(draft) ? draft : '';
   return (
-    <article className="sess-dock-page" data-kind="question" aria-label="待回应问题">
+    <article
+      className="sess-dock-page"
+      data-kind="question"
+      aria-label="待回应问题"
+      aria-busy={busy}
+    >
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
           <MessageCircleQuestion size={15} />
         </span>
         <div className="sess-dock-title">
-          <span className="sess-dock-kicker">需要你的补充</span>
+          <span className="sess-dock-kicker">
+            {options.length ? '选择回答' : '填写回答'}
+            {total > 1 ? ` · 已完成 ${completed}/${total}` : ''}
+          </span>
           <strong>{payload.question ?? '需要你的补充'}</strong>
         </div>
         {pager}
       </header>
       {payload.reason ? <p className="sess-dock-reason">{payload.reason}</p> : null}
       {options.length ? (
-        <div className="sess-dock-options" role="group" aria-label="可选回答">
+        <Radio.Group
+          className="sess-dock-options"
+          aria-label="可选回答"
+          value={other || customAnswer ? undefined : draft ? options.indexOf(draft) : undefined}
+          disabled={busy || submitted}
+          onChange={(event) => {
+            const index = event.target.value as number;
+            setOther(false);
+            onDraftChange(options[index]!);
+          }}
+        >
           {options.map((option, index) => (
-            <ControlButton
+            <Radio
               key={option}
-              htmlType="button"
+              value={index}
               className="sess-dock-option"
-              disabled={busy}
-              aria-pressed={draft === option}
-              onClick={() => onDraftChange(option)}
+              data-selected={draft === option && !other}
             >
               <span className="sess-dock-option-index" aria-hidden>
-                {index + 1}
+                {index < 26 ? String.fromCharCode(65 + index) : index + 1}.
               </span>
               {option}
-            </ControlButton>
+            </Radio>
           ))}
-        </div>
+        </Radio.Group>
       ) : null}
       <div className="sess-dock-reply">
-        <TextInput
-          type="text"
+        <MultilineInput
           aria-label={options.length ? '其他回答' : '回答'}
-          placeholder={options.length ? '其他，请输入…' : '输入回答'}
-          value={draft}
-          disabled={busy}
-          onChange={(event) => onDraftChange(event.target.value)}
+          placeholder={options.length ? '可以输入其他答案…' : '输入回答，可换行补充说明…'}
+          value={options.length && !other ? customAnswer : draft}
+          disabled={busy || submitted}
+          autoSize={{ minRows: options.length ? 1 : 3, maxRows: 8 }}
+          onChange={(event) => {
+            setOther(true);
+            onDraftChange(event.target.value);
+          }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && canSubmit && total === 1)
+            if (
+              event.key === 'Enter' &&
+              !event.nativeEvent.isComposing &&
+              (event.ctrlKey || event.metaKey) &&
+              canSubmit &&
+              total === 1
+            ) {
+              event.preventDefault();
               onRespond();
+            }
           }}
         />
-        <ControlButton
-          htmlType="button"
-          className="sess-dock-button"
-          data-variant="primary"
-          disabled={busy || !canSubmit}
-          onClick={onRespond}
-        >
-          {total > 1 ? '提交全部回答' : '回答'}
-        </ControlButton>
       </div>
       {error ? (
         <p className="sess-dock-error" role="alert">
           {error}
         </p>
       ) : null}
+      <footer className="sess-dock-question-footer">
+        <span className="sess-dock-hint" role="status">
+          {submitted
+            ? '已提交，正在继续…'
+            : busy
+              ? '正在提交…'
+              : total > 1
+                ? `还有 ${total - completed} 项待填写`
+                : '提交后继续当前任务'}
+        </span>
+        {total > 1 && !canSubmit ? (
+          <ControlButton
+            htmlType="button"
+            color="primary"
+            disabled={busy || submitted}
+            onClick={onNextUnanswered}
+          >
+            填写下一项
+          </ControlButton>
+        ) : null}
+        <ControlButton
+          htmlType="button"
+          className="sess-dock-button"
+          color="primary"
+          disabled={busy || submitted || !canSubmit}
+          onClick={onRespond}
+        >
+          {total > 1 ? '提交全部回答' : '回答'}
+        </ControlButton>
+      </footer>
     </article>
   );
 }
@@ -276,6 +336,7 @@ export default function InteractionDock({
   const [focusKey, setFocusKey] = useState<string>();
   // Typed answers survive paging to another item and back.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [submitted, setSubmitted] = useState<Record<string, boolean>>({});
   const [direction, setDirection] = useState<'next' | 'prev'>('next');
   // A resolved entry leaves; keep the reader on the entry that took its place.
   const lastIndex = useRef(0);
@@ -339,16 +400,27 @@ export default function InteractionDock({
           busy={!!pending[groupKey]}
           error={errors[groupKey]}
           total={questionGroup.length}
+          completed={questionGroup.filter((item) => !!drafts[item.itemId]?.trim()).length}
+          submitted={!!submitted[groupKey]}
+          onNextUnanswered={() => {
+            const next = questionGroup.find(
+              (item) => item.itemId !== current.key && !drafts[item.itemId]?.trim()
+            );
+            if (next) setFocusKey(next.itemId);
+          }}
           canSubmit={canSubmit}
           draft={drafts[current.key] ?? ''}
           onDraftChange={(draft) => setDrafts((prior) => ({ ...prior, [current.key]: draft }))}
           onRespond={() =>
             void run(
               groupKey,
-              () =>
-                onAnswer(
+              async () => {
+                if (submitted[groupKey] || !canSubmit) return;
+                await onAnswer(
                   questionGroup.map((item) => ({ item, answer: drafts[item.itemId]!.trim() }))
-                ),
+                );
+                setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
+              },
               '回应未发送，请重试。'
             )
           }

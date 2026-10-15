@@ -5,6 +5,7 @@ import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
 import {
   isBindingIntact,
+  effectiveApprovalMode,
   buildExecutionBinding,
   SessionRunAdmissionError,
   type AgentRunService,
@@ -567,8 +568,8 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       }
       const executionOptions = {
-        ...(target?.input.approvalMode ? { approvalMode: target.input.approvalMode } : {}),
         ...inheritedOptions,
+        ...(target && effectiveApprovalMode(target) ? { approvalMode: effectiveApprovalMode(target) } : {}),
         ...input.executionOptions
       };
       const result = await runs.prepareSessionExecution(

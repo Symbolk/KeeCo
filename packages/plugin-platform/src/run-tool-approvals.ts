@@ -78,12 +78,20 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly policyRevision?: number;
+    readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly writerFence: string;
     readonly expiresAt: Date;
   }): Promise<BridgedApprovalRecordOutcome> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Serialize recording with permission changes, including check→record races.
+      const policy = (await client.query<{ mode: string; actor: string | null; status: string }>(
+        `SELECT COALESCE(approval_policy->>'mode', input->>'approvalMode', 'on_demand') AS mode,
+          approval_policy->>'updatedBy' AS actor, status FROM agent_runs WHERE id=$1 FOR UPDATE`, [input.runId]
+      )).rows[0];
+      const automatic = input.policyRevision !== undefined && policy?.status === 'running' && (policy.mode === 'full_access' || (policy.mode === 'on_demand' && input.policySideEffect === 'none'));
       // Lazy expiry first: a row whose deadline passed while nobody looked
       // is cancelled before any verdict is derived from it (the database
       // clock is the authority — the same clock the fence checks use).
@@ -109,8 +117,8 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       const inserted = await client.query<ApprovalRow>(
         `INSERT INTO agent_run_tool_approvals
            (run_id, runtime_session_id, call_id, tool_name, arguments_digest,
-            arguments_json, reason, status, writer_fence, requested_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'pending', $8, now(), $9)
+            arguments_json, reason, status, writer_fence, requested_at, expires_at, policy_revision, decided_at, decided_by, policy_side_effect)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $11, $8, now(), $9, $10, CASE WHEN $11='approved' THEN now() END, $12, $13)
          RETURNING *`,
         [
           input.runId,
@@ -121,7 +129,11 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
           input.argumentsJson,
           input.reason,
           input.writerFence,
-          input.expiresAt.toISOString()
+          input.expiresAt.toISOString(),
+          input.policyRevision ?? null,
+          automatic ? 'approved' : 'pending',
+          automatic ? `policy:mode-change:${policy.actor ?? policy.mode}` : null,
+          input.policySideEffect ?? null
         ]
       );
       await client.query('COMMIT');

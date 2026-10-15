@@ -81,7 +81,10 @@ export type ArtifactValidationState = z.infer<typeof artifactValidationStateSche
  * table/text degradation, never a blank screen and never arbitrary HTML.
  */
 export const surfaceComponentSchema = z.discriminatedUnion('component', [
-  z.strictObject({ component: z.literal('intent_suggestion'), suggestionId: z.string().min(1).max(200) }),
+  z.strictObject({
+    component: z.literal('intent_suggestion'),
+    suggestionId: z.string().min(1).max(200)
+  }),
   z.strictObject({
     component: z.literal('web_search'),
     engine: z.literal('baidu'),
@@ -121,8 +124,11 @@ export const surfaceComponentSchema = z.discriminatedUnion('component', [
         z.strictObject({
           key: z.string().min(1).max(120),
           label: z.string().min(1).max(300),
-          input: z.enum(['text', 'number', 'select']),
+          input: z.enum(['text', 'textarea', 'number', 'select', 'multiselect']),
           options: z.array(z.string().max(300)).max(32).optional(),
+          required: z.boolean().optional(),
+          placeholder: z.string().max(300).optional(),
+          help: z.string().max(600).optional(),
           initialValue: z.unknown().optional()
         })
       )
@@ -140,6 +146,44 @@ export const surfaceComponentSchema = z.discriminatedUnion('component', [
   })
 ]);
 export type SurfaceComponent = z.infer<typeof surfaceComponentSchema>;
+
+/** Shared usability validation; action owners still enforce their domain permissions. */
+export function surfaceFormErrors(
+  components: readonly SurfaceComponent[],
+  params: Record<string, unknown>
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const component of components) {
+    if (component.component !== 'form') continue;
+    for (const field of component.fields) {
+      const value = params[field.key];
+      const empty =
+        value == null ||
+        (typeof value === 'string' && !value.trim()) ||
+        (Array.isArray(value) && value.length === 0);
+      if (empty) {
+        if (field.required) errors[field.key] = `请填写${field.label}`;
+        continue;
+      }
+      if (field.input === 'number' && (typeof value !== 'number' || !Number.isFinite(value)))
+        errors[field.key] = '请输入有效数字';
+      if (['text', 'textarea'].includes(field.input) && typeof value !== 'string')
+        errors[field.key] = '请输入文字';
+      if (
+        field.input === 'select' &&
+        (typeof value !== 'string' || !field.options?.includes(value))
+      )
+        errors[field.key] = '请选择有效选项';
+      if (
+        field.input === 'multiselect' &&
+        (!Array.isArray(value) ||
+          value.some((entry) => typeof entry !== 'string' || !field.options?.includes(entry)))
+      )
+        errors[field.key] = '请选择有效选项';
+    }
+  }
+  return errors;
+}
 
 export const sessionSurfaceSchema = z.strictObject({
   surfaceId: z.string().min(1),

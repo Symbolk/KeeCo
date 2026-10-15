@@ -247,7 +247,10 @@ export type SurfaceComponent =
       fields: {
         key: string;
         label: string;
-        input: 'text' | 'number' | 'select';
+        input: 'text' | 'textarea' | 'number' | 'select' | 'multiselect';
+        required?: boolean;
+        placeholder?: string;
+        help?: string;
         options?: string[];
         initialValue?: unknown;
       }[];

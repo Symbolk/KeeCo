@@ -1,7 +1,7 @@
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
-import { Button, Dropdown, Input, Modal } from '@keeco/components/basic';
+import { Button, Input, Modal } from '@keeco/components/basic';
 import { Check, Plus, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   replyFeedbackReasons,
@@ -80,35 +80,26 @@ export default function ReplyFeedback({
   };
   return (
     <>
-      <Dropdown
-        trigger={['click']}
-        placement="topLeft"
-        menu={{
-          selectedKeys: saved ? [saved.rating] : [],
-          items: [
-            { key: 'up', label: '回复优秀', icon: <ThumbsUp size={17} /> },
-            { key: 'down', label: '回复不佳', icon: <ThumbsDown size={17} /> }
-          ],
-          onClick: ({ key }) => open(key as 'up' | 'down')
-        }}
+      <MessageActionButton
+        htmlType="button"
+        className="sess-feedback-action"
+        aria-label="点赞"
+        title="点赞"
+        aria-pressed={saved?.rating === 'up'}
+        onClick={() => open('up')}
       >
-        <MessageActionButton
-          htmlType="button"
-          data-rating={saved?.rating}
-          aria-label={
-            saved ? `回复反馈：${saved.rating === 'up' ? '回复优秀' : '回复不佳'}` : '评价回复'
-          }
-          title="评价回复"
-          aria-haspopup="menu"
-        >
-          {saved?.rating === 'down' ? (
-            <ThumbsDown size={15} aria-hidden />
-          ) : (
-            <ThumbsUp size={15} aria-hidden />
-          )}
-          {!saved ? <ThumbsDown size={11} aria-hidden /> : null}
-        </MessageActionButton>
-      </Dropdown>
+        <ThumbsUp size={15} aria-hidden />
+      </MessageActionButton>
+      <MessageActionButton
+        htmlType="button"
+        className="sess-feedback-action"
+        aria-label="点踩"
+        title="点踩"
+        aria-pressed={saved?.rating === 'down'}
+        onClick={() => open('down')}
+      >
+        <ThumbsDown size={15} aria-hidden />
+      </MessageActionButton>
       {notice ? (
         <span className="sess-sr-only" role="status">
           {notice}

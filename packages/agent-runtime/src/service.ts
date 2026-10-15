@@ -44,6 +44,7 @@ import type {
 import {
   approvalDigest,
   requiresToolApproval,
+  effectiveApprovalMode,
   type ApprovalWaiver,
   type ToolApprovalPolicy
 } from './domain/approval.js';
@@ -1212,7 +1213,7 @@ export class AgentRunService {
     capabilityId: string,
     input: Record<string, unknown>
   ): Promise<ApprovalWaiver | null> {
-    const mode = run.input.approvalMode;
+    const mode = effectiveApprovalMode(run);
     if (!this.approvalPolicy || !mode || mode === 'full_access') return null;
     try {
       return await this.approvalPolicy.waiver({
@@ -2709,7 +2710,9 @@ export class AgentRunService {
           : 'Tool arguments were refused at admission'
       );
     }
-    if (requiresToolApproval(claim.run.input.approvalMode, claim.call)) {
+    if (claim.call.approval?.status === 'rejected')
+      return failed('tool_approval_rejected', 'Tool call was rejected');
+    if (requiresToolApproval(effectiveApprovalMode(claim.run), claim.call)) {
       const approval = claim.call.approval;
       if (!approval || approval.requestDigest !== approvalDigest(claim.run, claim.call))
         return failed('tool_approval_invalid', 'Tool approval does not match the accepted call');

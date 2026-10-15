@@ -36,12 +36,14 @@ export default function BaiduSearchCard({ query: initialQuery }: { query: string
             placeholder="输入你想了解的内容"
             onChange={setQuery}
           />
-          <ControlButton htmlType="submit" disabled={!query.trim()}>
+        </div>
+        <p>将在新标签页打开百度，仅发送你提交的搜索词。</p>
+        <footer className="genui-search-actions">
+          <ControlButton htmlType="submit" color="primary" disabled={!query.trim()}>
             百度一下
           </ControlButton>
-        </div>
+        </footer>
       </form>
-      <p>将在新标签页打开百度，仅发送你提交的搜索词。</p>
     </section>
   );
 }

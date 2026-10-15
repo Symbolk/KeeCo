@@ -367,7 +367,36 @@ export function orderedItems(state: SessionViewState): SessionItemView[] {
   return state.itemOrder
     .map((id) => state.items[id])
     .filter((item): item is SessionItemView => Boolean(item))
-    .filter((item) => (item.payload as { origin?: string } | null)?.origin !== 'companion-greeting')
+    .filter(
+      (item) =>
+        !['companion-greeting', 'question-answer'].includes(
+          String((item.payload as { origin?: string } | null)?.origin)
+        )
+    )
+    .filter((item) => {
+      const payload = item.payload as {
+        runId?: string;
+        text?: string;
+        summary?: string;
+        reasoning?: string;
+        status?: string;
+      } | null;
+      // A successful question-only run has a visible question, not an empty reply.
+      // Keep failures, interruptions and any real prose/reasoning intact.
+      return !(
+        item.kind === 'agent_message' &&
+        payload?.runId &&
+        payload.status === 'succeeded' &&
+        !payload.text?.trim() &&
+        !payload.summary?.trim() &&
+        !payload.reasoning?.trim() &&
+        Object.values(state.items).some(
+          (candidate) =>
+            candidate.kind === 'question' &&
+            (candidate.payload as { askedByRun?: string } | null)?.askedByRun === payload.runId
+        )
+      );
+    })
     .filter((item) => {
       if (item.kind !== 'user_message') return true;
       const payload = item.payload as {

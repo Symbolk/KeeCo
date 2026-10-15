@@ -433,6 +433,8 @@ export interface AgentInputComposerProps {
   runtimeModes?: RuntimeModeControl;
   onCollaborationModeChange?: (mode: AgentInputComposerCollaborationMode) => void;
   permission?: AgentInputComposerPermissionMode;
+  /** The current run is persisting a permission change. */
+  permissionPending?: boolean;
   onPermissionChange?: (permission: AgentInputComposerPermissionMode) => void;
   onOpenPermissionDocs?: () => void;
   models?: readonly AgentInputComposerModelSource[];
@@ -524,6 +526,7 @@ export function AgentInputComposer({
   onModelChange = () => undefined,
   onOpenPermissionDocs,
   onPermissionChange = () => undefined,
+  permissionPending = false,
   onSelectedParticipantsChange,
   onSuggestionSelect,
   onSpeedChange = () => undefined,
@@ -2202,6 +2205,7 @@ export function AgentInputComposer({
                           <button
                             type="button"
                             role="menuitemradio"
+                        disabled={permissionPending}
                             aria-checked={permission === 'always_ask'}
                             onClick={() => {
                               onPermissionChange('always_ask');
@@ -2220,6 +2224,7 @@ export function AgentInputComposer({
                           <button
                             type="button"
                             role="menuitemradio"
+                        disabled={permissionPending}
                             aria-checked={permission === 'on_demand'}
                             onClick={() => {
                               onPermissionChange('on_demand');
@@ -2239,6 +2244,7 @@ export function AgentInputComposer({
                             className="danger"
                             type="button"
                             role="menuitemradio"
+                        disabled={permissionPending}
                             aria-checked={permission === 'full_access'}
                             onClick={requestFullAccess}
                           >
@@ -2259,7 +2265,8 @@ export function AgentInputComposer({
                         type="button"
                         aria-label="选择执行权限"
                         aria-expanded={permissionOpen}
-                        title={collaborationPermissionLabels[permission]}
+                        title={permissionPending ? '正在更新当前任务权限…' : collaborationPermissionLabels[permission]}
+                    disabled={permissionPending}
                       >
                         {permission === 'full_access' ? (
                           <ShieldAlert size={16} aria-hidden />

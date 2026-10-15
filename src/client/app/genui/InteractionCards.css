@@ -1,0 +1,95 @@
+.sess-dock-page[data-kind='question'] .sess-dock-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.sess-dock-page[data-kind='question'] .sess-dock-option {
+  justify-content: flex-start;
+  display: flex;
+  align-items: baseline;
+  margin-inline-end: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  background: var(--sess-subtle);
+}
+.sess-dock-page[data-kind='question'] .sess-dock-option[data-selected='true'] {
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
+}
+.sess-dock-option-index {
+  display: inline-flex;
+  justify-content: center;
+  width: 20px;
+}
+.sess-dock-question-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 12px 0 0 38px;
+}
+.sess-dock-hint {
+  margin-right: auto;
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-dock-reply > .ant-input,
+.sess-dock-reply > .ant-input-textarea {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.sess-question-receipt {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--sess-subtle);
+  margin: 12px 0;
+}
+.sess-question-receipt strong {
+  display: block;
+  font-weight: 500;
+}
+.sess-question-receipt p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-question-receipt small {
+  display: block;
+  color: var(--sess-muted);
+  margin-bottom: 6px;
+}
+.sess-surface-field-hint {
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-surface-field-error {
+  color: var(--tlaic-color-error, #b4372f);
+  font-size: 12px;
+}
+.sess-surface-required {
+  color: var(--sess-accent);
+  margin-left: 6px;
+  font-size: 12px;
+}
+.sess-surface-actions,
+.sess-dock-actions {
+  justify-content: flex-end;
+  align-items: center;
+}
+.sess-surface-actions .keeco-button.ant-btn,
+.sess-dock-actions .keeco-button.ant-btn {
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .sess-dock-page[data-kind='question'] .sess-dock-options,
+  .sess-dock-page[data-kind='question'] .sess-dock-reply,
+  .sess-dock-question-footer {
+    margin-left: 0;
+  }
+}

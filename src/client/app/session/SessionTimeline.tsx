@@ -21,7 +21,7 @@ import {
   ArrowDown,
   Check,
   Copy,
-  GitBranch,
+  Split,
   Bookmark,
   Lightbulb,
   ListChecks,
@@ -951,7 +951,7 @@ export default function SessionTimeline({
         {busy ? (
           <Loader2 size={14} className="sess-spinner" aria-hidden />
         ) : from.placement === 'after' ? (
-          <GitBranch size={14} aria-hidden />
+          <Split size={15} aria-hidden />
         ) : (
           <Undo2 size={14} aria-hidden />
         )}
@@ -1110,20 +1110,13 @@ export default function SessionTimeline({
         return (
           <section
             key={item.itemId}
-            className="sess-activity"
+            className="sess-question-receipt"
             data-status={answered ? 'completed' : 'waiting'}
             aria-label={answered ? '已回应' : '等待回应'}
           >
-            <div className="sess-activity-head">
-              {!answered && !stopped ? <span className="sess-spinner" aria-hidden /> : null}
-              <span className="sess-activity-summary">
-                {payload.question ?? '需要你的回应'}
-                {stopped && !answered ? ' · 已停止等待' : ''}
-                {answered
-                  ? ` · 已回应${typeof payload.answer === 'string' ? `：${payload.answer}` : ''}`
-                  : ''}
-              </span>
-            </div>
+            <small>{answered ? '已回应' : '已停止等待'}</small>
+            <strong>{payload.question ?? '需要你的回应'}</strong>
+            {answered && typeof payload.answer === 'string' ? <p>{payload.answer}</p> : null}
           </section>
         );
       }

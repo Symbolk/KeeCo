@@ -18,12 +18,21 @@
   margin-bottom: 8px;
 }
 .genui-search-controls {
-  display: flex;
-  gap: 8px;
-}
-.genui-search-controls input {
-  flex: 1;
   min-width: 0;
+}
+.genui-search-controls > * {
+  width: 100%;
+  min-width: 0;
+}
+.genui-search-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 14px;
+}
+.genui-search-actions .keeco-button.ant-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .genui-search-card p {
@@ -34,8 +43,5 @@
 @media (max-width: 440px) {
   .genui-search-card {
     padding: 16px;
-  }
-  .genui-search-controls {
-    flex-direction: column;
   }
 }

@@ -205,6 +205,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
   const runOf = (entry: TimelineEntry): string | undefined => {
     if (entry.kind === 'preview') return state.previews[entry.itemId]?.runId;
     const payload = record(entry.item.payload);
+    if (entry.item.kind === 'question' && typeof payload?.askedByRun === 'string')
+      return payload.askedByRun;
     if (entry.item.kind === 'artifact_version') {
       const key = artifactKey(payload);
       const producer = key ? artifactRuns.get(key) : undefined;
@@ -280,7 +282,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
           ['failed', 'canceled', 'cancelled'].includes(String(record(entry.item.payload)?.status)))
     );
     const surfaces = entries.filter(
-      (e) => e.kind === 'item' && ['surface', 'delivery'].includes(e.item.kind)
+      (e) => e.kind === 'item' && ['surface', 'delivery', 'question'].includes(e.item.kind)
     );
     const fileNotices = entries.filter(
       (e) => e.kind === 'item' && e.item.kind === 'resource_notice'

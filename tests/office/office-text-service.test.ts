@@ -283,6 +283,8 @@ describe('source documents through the Office and Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',
@@ -428,6 +430,8 @@ describe('source documents through the Office and Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',
@@ -547,6 +551,8 @@ describe('source documents through the Office and Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',

@@ -135,6 +135,8 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
       'transact',
       {
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [
           {
             type: 'patchSourceRange',

@@ -495,8 +495,19 @@
 - 既有红项归因（非本批引入）：tests/integration/office.test.ts 10/12 红，与批30–34 记录的旧 P14-5b PG 套件既有红完全吻合（该套件 106/321 行仍期望 legacy office-<hash40>/office-export-<hash40> documentId，身份分配器已回 UUID；本批仅动公式引擎未触碰身份路径，失败数与签名一致），留待统一验证裁决。
 - 边界：X-06 整项仍未验收——契约中的 IF、比较运算符、跨工作表引用未实现；循环引用仍为整体 DEFERRED 而非迭代/标记策略；客户端 fx 公式栏编辑体验未动；真实 Excel/WPS 打开核对计算值与错误码显示未做；AT-05/FLOW-AT-11/12 人工轮未做。106 核心项继续未整项验收——核心交付未完成。证据见 batch48/evidence.json。
 
+## 第四十九批：OFFICE-FIX-01（P0）封闭缺失版本基线的写入口——transact/compose 强制基线与陈旧提案显式重定基
+
+- 定位：阶段整改程序第一项，OFFICE-FIX-01（P0），关联 V-03/V-05/V-11/A-05/A-09/C-05。阶段审查复现：合法提交 v2 后，省略 baseVersion/baseDigest 的 transact 仍成功提交为 v3——CAS 只在带基线时才比较，无基线写入等于静默覆盖。本批按整改要求枚举全部写入口分类封闭，不机械视所有 isMutation 为原文修改。
+- 服务端两道门（packages/office/src/service.ts）：①基线强制从 undo/restoreversion 扩到 transact/compose——四操作缺任一字段即 invalid_request『office: content writes require the exact current baseVersion/baseDigest』，在 Document 锁内与既有 mismatch 检查衔接；注释明确不读取最新版本自动补齐（自动补齐=把过期编辑者变成静默覆盖者）。create（生命周期起点）/open/export（只读、targetVersion 钉版）/snapshot（瞬态草稿、自身基线钉+parseInvocation 已强制）/propose（候选非写入，提案自身钉基线）按真实语义单列；生成族 startgeneration/updateoutline/generatepage 维持状态机并发契约（受约束计划、双启动 conflict、顺序页守卫），证据如实声明未加基线门。②runConfirmReject 陈旧提案门——proposal.baseVersion ≠ document.version 时 confirm 必须携带当前 baseVersion/baseDigest（重检视后的显式重定基同意），否则 version_conflict『office: proposal base moved; confirm requires the current baseVersion/baseDigest after re-inspecting』；新鲜提案免额外证明、snapshot/部分采纳路径既有精确基线检查保持。此门在实现中发现的第二洞：mergeProposalCandidate 三向分叉回退命令重放会把陈旧提案静默重放到已移动文档上——最后写入者获胜的另一形态，同批封闭。
+- 客户端零改动：useOfficeSession 既有代码已在 transact/compose/undo/restoreversion/confirm/reject 全部携带当前基线——新契约与真实客户端无冲突；collaboration-office.ts scoped transact 早已要求基线；验收脚本 office-workbench/document-operations 既有调用全部已带。
+- 验证：office-commit-admission 10/10（原 8+新 2——负例矩阵：合法 v2 后省略两字段/仅版本/仅摘要 → invalid_request 且头版本/摘要/回执全不变、compose 省略拒绝、model 来源同契约、错摘要 → version_conflict、正确基线恰好提交一次 v+1；并发采纳：同基两提案，一方新鲜 confirm 提交 v3，另一方无当前基线 → version_conflict 且提案保持 pending 草稿保留头不动，携带 v3 基线显式重定基 → v4 committed）。tests/office/ 全量 24 文件 313/313（三套 service 测试 19 处调用点补真实当前基线，断言语义零改动；permission_denied 负例保持无基线仍先命中授权拒绝）；api-office-http 19/19（HTTP 真实入口负例在列）；周边 host/context/collaboration/PDF/export/cordis 各套 139+64+32 等全绿；tests/integration/office.test.ts 补 1 处基线后回到记录在案 10/12 既有红（零新增）。静态：eslint 触及 7 文件 0 error、prettier 全过、tsc packages/office 0 错、dist 重建。
+- 既有红项归因（非本批引入）：integration/office 10/12（批30 起记录）；skills/api-plugin-tools 各 1 红失败于 beforeAll migrate()（迁移 0154 显式切换门，与办公室无关的共享 WIP 红）；session-office-fullflow.pg（访问面 403/404）、person-document-execution.pg（group 路由 404）、collaboration-observations.pg（retired collaborations 表）各 1 红均在本批未触碰路径，沿分支既有状态记录。
+- 边界：OFFICE-FIX-01 整项仍未验收——UI 层冲突呈现（另一方保留草稿并显示冲突的界面）未逐屏验证；真实人工/AI 并发矩阵（AT-08、AI-AT-31—42、FLOW-AT-08）与隔离浏览器轮未做；生成族如需同基线契约留待裁决。106 核心项继续未整项验收——核心交付未完成。证据见 batch49/evidence.json。
+
 ## 2026-10-15审查后的当前续接入口
 
 第47批已提交；整项核心仍0/106验收通过。下一步不按第48批顺序惯性推进，先执行[总表第11节](../plans/2026-10-13-document-office-delivery-checklist.md#11-worktree审查整改与完整交付门禁2026-10-15)的OFFICE-FIX-01—15：P0三项缺失基线/取消部分成果/隐藏页，P1五项回归/台账/隔离验收/AI持久恢复/撤销，P2七项完整产品补齐。详细复现见[阶段审查](2026-10-15-document-office-worktree-status-review.md)。前面各批内容保留为历史事实；已有通过仅对应其子断言，三处新增反例与两条旧红项必须修复验收。逐次输出实现分类、106项验收、整改包与专项证据，禁止以批次数称完成。
 
 批48 更新（2026-10-15）：批48 交付了 OFFICE-FIX-09（P2）范围内的 X-06 引擎片（最低函数集/幂语义/类型化错误，见第四十八批节）。阶段审查记录在本批收尾时于工作区以未提交状态发现，其整改优先级自本批提交后生效：下一批起严格按本入口顺序执行——OFFICE-FIX-01（P0 无版本基线写入口封闭）最先，随后 02/03 与 P1 五项，P2 仅在 P0/P1 清零后继续。
+
+批49 更新（2026-10-15）：OFFICE-FIX-01（P0）服务端封闭已落地并提交（transact/compose 强制完整基线 + 陈旧提案 confirm 显式重定基门，含实现中发现的命令重放静默覆盖第二洞；领域+HTTP 真实入口负例与并发双提案用例全绿，见第四十九批节）。该整改包仍为『未验收（整改已落）』——UI 层冲突呈现与真实人工/AI 并发矩阵留待整项关账。下一批按入口顺序执行 OFFICE-FIX-02（P0 取消后准确保留并恢复部分成果，service.ts 批任务取消文案把已发布项报成全部未发布），随后 03 与 P1 五项。

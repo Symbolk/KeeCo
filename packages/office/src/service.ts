@@ -1389,12 +1389,20 @@ export class OfficeService {
     }
     // Every explicit write baseline is checked under the Document lock, including
     // local text/cell/object edits and undo. Narrow commands cannot bypass CAS.
+    // Caller-supplied content writes (manual edits and AI direct modification)
+    // admit only with an explicit baseline: both fields, verified against the
+    // locked revision below. Auto-filling a missing baseline from the current
+    // version would silently turn a stale editor into an overwriter. create,
+    // open, export, snapshot and propose keep their own semantics — they never
+    // overwrite the caller's saved revision, so no baseline is owed.
     const providedBase = parsed.fields.has('baseVersion') || parsed.fields.has('baseDigest');
     if (
-      ['undo', 'restoreversion'].includes(operation) &&
+      ['transact', 'compose', 'undo', 'restoreversion'].includes(operation) &&
       (!parsed.fields.has('baseVersion') || !parsed.fields.has('baseDigest'))
     )
-      throw invalidRequest('office: reversal requires the exact current baseVersion/baseDigest');
+      throw invalidRequest(
+        'office: content writes require the exact current baseVersion/baseDigest'
+      );
     if (
       providedBase &&
       isMutation(operation) &&
@@ -2149,6 +2157,23 @@ export class OfficeService {
         throw conflict('office: draft snapshot baseline changed');
     } else if (args['snapshotId'] !== undefined || args['draftSequence'] !== undefined)
       throw invalidRequest();
+    // A stale proposal (document moved past its base) confirms only with an
+    // explicit current baseline: the confirmer has re-inspected the moved
+    // revision and accepts rebasing the candidate onto it. Without that
+    // attestation the merge below would silently replay the proposal's
+    // commands over intervening changes — last-writer-wins by another name.
+    // Fresh proposals (base still current) need no extra proof; snapshot and
+    // partial confirms already carry their own exact-baseline checks above.
+    if (
+      proposal.baseVersion !== document.version &&
+      (!parsed.fields.has('baseVersion') ||
+        !parsed.fields.has('baseDigest') ||
+        Number(args['baseVersion'] ?? 0) !== document.version ||
+        String(args['baseDigest'] ?? '') !== document.digest)
+    )
+      throw conflict(
+        'office: proposal base moved; confirm requires the current baseVersion/baseDigest after re-inspecting'
+      );
     const commands = Array.isArray(metadata.commands) ? metadata.commands : [];
     const sourcePartial = parsed.sourcePartialConfirm && isSourceFormat(format);
     if (parsed.sourcePartialConfirm && !sourcePartial) throw invalidRequest();

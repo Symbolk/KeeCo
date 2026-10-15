@@ -288,7 +288,13 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: { input: { title: 'HTTP notes', format: 'markdown' } }
     });
     expect(created.statusCode).toBe(200);
-    const source = created.json() as { documentId: string; format: string; name: string };
+    const source = created.json() as {
+      documentId: string;
+      format: string;
+      name: string;
+      version: number;
+      digest: string;
+    };
     expect(source).toMatchObject({ format: 'markdown', name: 'HTTP notes.md' });
     const edited = await app.inject({
       method: 'POST',
@@ -297,6 +303,8 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: {
         input: {
           documentId: source.documentId,
+          baseVersion: source.version,
+          baseDigest: source.digest,
           commands: [
             {
               type: 'patchSourceRange',
@@ -335,6 +343,8 @@ describe('office HTTP plugin-tool invoker', () => {
     expect(created.statusCode).toBe(200);
     const word = created.json() as {
       documentId: string;
+      version: number;
+      digest: string;
       result: { inspect: { blocks: Array<{ blockId: string; text: string }> } };
     };
     expect(word.result.inspect.blocks[0]?.text).toBe('HTTP Word');
@@ -346,6 +356,8 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: {
         input: {
           documentId: word.documentId,
+          baseVersion: word.version,
+          baseDigest: word.digest,
           commands: [{ type: 'setTextBody', blockId, text: 'Edited HTTP Word' }]
         }
       }

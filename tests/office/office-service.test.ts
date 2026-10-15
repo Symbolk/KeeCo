@@ -648,10 +648,12 @@ describe('Word operations over the Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [{ type: 'setTextBody', blockId: id, text: 'Edited Word' }]
       }),
       'word-edit'
-    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    )) as { version: number; digest: string; metadata: { blocks: Array<{ text: string }> } };
     expect(saved.version).toBe(2);
     expect(saved.metadata.blocks[0]?.text).toBe('Edited Word');
     const searched = (await service.invoke(
@@ -670,6 +672,8 @@ describe('Word operations over the Document authority', () => {
       'compose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
         plan: {
           kind: 'docx',
           title: 'Final',
@@ -705,12 +709,14 @@ describe('Word operations over the Document authority', () => {
       'create',
       JSON.stringify({ format: 'docx', title: '合同定稿', theme: 'blank' }),
       'pdf-create'
-    )) as { documentId: string };
+    )) as { documentId: string; version: number; digest: string };
     const composed = (await service.invoke(
       actor,
       'compose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         plan: {
           kind: 'docx',
           title: '合同定稿',
@@ -880,12 +886,14 @@ describe('Word operations over the Document authority', () => {
       'create',
       JSON.stringify({ format: 'docx', title: '缺字分页重开', theme: 'blank' }),
       'cr-create'
-    )) as { documentId: string };
+    )) as { documentId: string; version: number; digest: string };
     const composed = (await service.invoke(
       actor,
       'compose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         plan: {
           kind: 'docx',
           title: '缺字分页重开',
@@ -912,6 +920,8 @@ describe('Word operations over the Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: composed.version,
+        baseDigest: composed.digest,
         commands: [
           { type: 'setRunStyle', blockId: first.blockId, fontEa: 'KeeCo缺字替代体' },
           {
@@ -1006,7 +1016,7 @@ describe('Word operations over the Document authority', () => {
       'create',
       JSON.stringify({ format: 'docx', title: '逐页分布', theme: 'blank' }),
       'ppd-create'
-    )) as { documentId: string };
+    )) as { documentId: string; version: number; digest: string };
     // A4 with 288pt top/bottom margins leaves 265.9pt of content: the Title
     // (44.4pt) plus one paragraph close page 1; twelve one-line rows plus a
     // paragraph (21.65 + 211.8 = 233.45pt) leave 32.45pt on page 2 — exactly
@@ -1032,6 +1042,8 @@ describe('Word operations over the Document authority', () => {
       'compose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         plan: {
           kind: 'docx',
           title: '逐页分布',
@@ -1045,7 +1057,11 @@ describe('Word operations over the Document authority', () => {
         }
       }),
       'ppd-compose'
-    )) as { metadata: { blocks: Array<{ blockId: string; text: string }> } };
+    )) as {
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
     const secondPage = composed.metadata.blocks.find((block) => block.text === '第二页表格前段。')!;
     expect(secondPage.blockId).toMatch(/^p[1-9]\d{0,9}$/);
     await service.invoke(
@@ -1053,6 +1069,8 @@ describe('Word operations over the Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: composed.version,
+        baseDigest: composed.digest,
         commands: [
           {
             type: 'setPageLayout',
@@ -1265,12 +1283,14 @@ describe('Word operations over the Document authority', () => {
       'create',
       JSON.stringify({ format: 'docx', title: 'Replace Group', theme: 'blank' }),
       'rg-create'
-    )) as { documentId: string };
+    )) as { documentId: string; version: number; digest: string };
     const built = (await service.invoke(
       actor,
       'compose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         plan: {
           kind: 'docx',
           title: 'Replace Group',
@@ -1376,6 +1396,8 @@ describe('Word operations over the Document authority', () => {
       'rc-create'
     )) as {
       documentId: string;
+      version: number;
+      digest: string;
       metadata: { blocks: Array<{ blockId: string; text: string }> };
     };
     const first = created.metadata.blocks[0]!;
@@ -1386,6 +1408,8 @@ describe('Word operations over the Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [
           {
             type: 'insertHyperlink',
@@ -1767,6 +1791,8 @@ describe('sealed human review scopes', () => {
         'transact',
         {
           documentId: context.documentId,
+          baseVersion: context.version,
+          baseDigest: context.digest,
           commands: [{ type: 'setNotes', slideId: context.slideIds[1], text: '越权' }]
         },
         'scope-out'
@@ -1779,6 +1805,8 @@ describe('sealed human review scopes', () => {
       'transact',
       {
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId: context.slideIds[0], text: '范围内' }]
       },
       'scope-in'
@@ -2009,16 +2037,20 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'transact',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'insertSlide', clientRef: 'later', title: '后到的页' }]
       }),
       'merge-transact'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     expect(moved.version).toBe(context.version + 1);
     const confirmed = (await context.service.invoke(
       actor,
       'confirm',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: moved.version,
+        baseDigest: moved.digest,
         proposalId: proposed.proposalId,
         proposalDigest: proposed.proposalDigest
       }),
@@ -2076,6 +2108,8 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
     const slideId = await firstSlideId(context);
     const body = JSON.stringify({
       documentId: context.documentId,
+      baseVersion: context.version,
+      baseDigest: context.digest,
       commands: [{ type: 'setNotes', slideId, text: '只改一次' }]
     });
     const first = (await context.service.invoke(actor, 'transact', body, 'replay-1')) as {
@@ -2095,6 +2129,8 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: context.version,
+          baseDigest: context.digest,
           commands: [{ type: 'setNotes', slideId, text: '别的输入' }]
         }),
         'replay-1'
@@ -2154,10 +2190,12 @@ describe('input budgets and authorized image assets', () => {
       'transact',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'insertImage', slideId, clientRef: 'hero', assetId: 'img-good' }]
       }),
       'img-good'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     expect(saved.version).toBe(context.version + 1);
     // Corrupt IDAT CRC: the worker's full decode rejects before any commit.
     await expect(
@@ -2166,6 +2204,8 @@ describe('input budgets and authorized image assets', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
           commands: [{ type: 'insertImage', slideId, clientRef: 'hero2', assetId: 'img-bad' }]
         }),
         'img-bad'
@@ -2178,6 +2218,8 @@ describe('input budgets and authorized image assets', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
           commands: [{ type: 'insertImage', slideId, clientRef: 'hero3', assetId: 'img-missing' }]
         }),
         'img-missing'

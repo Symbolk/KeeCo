@@ -594,17 +594,18 @@
         "src/client/shared/agent/useOfficeSession.ts"
       ],
       "audit": "2026-10-15状态复核；局部实现不代表整项验收",
-      "gap": "显式版本/摘要CAS已有；省略baseVersion/baseDigest的原文修改仍可提交，OFFICE-FIX-01阻断交付；所有调用路径与并发矩阵待验。",
+      "gap": "显式版本/摘要CAS已有；批49（OFFICE-FIX-01）封闭transact/compose缺基线写入与陈旧提案采纳（服务端+隔离/HTTP负例全绿）；资源冲突UI、全链路人工/AI并发矩阵与真实浏览器轮待验。",
       "plannedChange": "比较期望基线；保留草稿；提供对照、重建或显式另存；不能最后写入者静默覆盖",
       "validation": "AT-01/08/10；AI-AT-31—42；两端同基线写入，后到者获得冲突且原草稿仍可取",
-      "notes": "可靠执行细化 REL-06；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-08；全部未验收",
+      "notes": "可靠执行细化 REL-06；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-08；全部未验收；2026-10-15 批49：OFFICE-FIX-01 服务端两道门（transact/compose 强制完整基线；陈旧提案 confirm 须显式当前基线）+验收负例矩阵/并发双提案用例全绿（admission 10/10、tests/office/313/313、api-office-http 19/19）；UI层冲突呈现与真实并发轮未做，整项未验收",
       "evidence": [
         "tests/office/office-commit-admission.test.ts",
         "tests/document-identity-isolated.test.ts",
         "scripts/acceptance/office-workbench.mjs",
-        "docs/reviews/2026-10-14-document-office-development.md"
+        "docs/reviews/2026-10-14-document-office-development.md",
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch49/evidence.json"
       ],
-      "implementationStatus": "待逐项复核",
+      "implementationStatus": "部分整改（服务端准入封闭）；UI/真实并发矩阵待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-01"]
     },
@@ -1965,12 +1966,14 @@
         "src/client/shared/agent/OfficeInlineProposalReview.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "显式CAS已補；需双AI/人工并发及冲突保草稿",
+      "gap": "显式CAS已补；批49封闭无基线写入与陈旧提案静默重放（并发双提案用例：一方提交、另一方保草稿冲突、显式重定基后可恢复）；双AI/人工真实并发矩阵待验",
       "plannedChange": "后端提交原子校验基线；人工/AI变更均使旧计划失效；重建仍核原授权，不由模型自行覆盖人工稿",
       "validation": "AT-08；AI-AT-01—42；FLOW-AT-01—08/19—23；用户改过目标后旧提案不能直接写入；草稿始终保留",
-      "notes": "可靠执行细化 REL-06；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-02、FLOW-AT-08；全部未验收",
-      "evidence": [],
-      "implementationStatus": "待逐项复核",
+      "notes": "可靠执行细化 REL-06；AI-AT-31—42；仍未验收；2026-10-14完整流程补充：总表第10节；必验FLOW-AT-02、FLOW-AT-08；全部未验收；2026-10-15 批49：陈旧提案确认门消除命令重放静默覆盖路径（batch49/evidence.json）；真实双AI/人工并发矩阵未做，整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch49/evidence.json"
+      ],
+      "implementationStatus": "部分整改（陈旧采纳封闭）；真实并发矩阵待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-01", "OFFICE-FIX-07", "OFFICE-FIX-08", "OFFICE-FIX-13"]
     },
@@ -2123,12 +2126,14 @@
         "src/client/shared/agent/OfficeAnnotationChrome.tsx"
       ],
       "audit": "调用链初查；逐项完整验收未完成",
-      "gap": "Document显式CAS已补；需真实双账号/资源授权",
+      "gap": "Document显式CAS已补；批49并发双提案采纳用例绿（无静默覆盖）；需真实双账号/资源授权",
       "plannedChange": "首期采用版本冲突保护；不能声称实时合并；授权和版本双重校验",
       "validation": "AT-09/11；两人并发产生明确冲突，无静默覆盖",
-      "notes": "",
-      "evidence": [],
-      "implementationStatus": "待逐项复核",
+      "notes": "2026-10-15 批49：并发采纳隔离用例绿（batch49/evidence.json）；真实双账号授权轮未做，整项未验收",
+      "evidence": [
+        "docs/reviews/evidence/2026-10-14-document-office-development/batch49/evidence.json"
+      ],
+      "implementationStatus": "部分整改（并发采纳用例）；真实双账号轮待验",
       "reviewPriority": "P0",
       "reviewFollowups": ["OFFICE-FIX-01", "OFFICE-FIX-14"]
     },

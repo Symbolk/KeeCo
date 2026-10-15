@@ -155,6 +155,8 @@ describe('XLSX through the Document-backed Office service', () => {
         'transact',
         JSON.stringify({
           documentId: created.documentId,
+          baseVersion: created.version,
+          baseDigest: created.digest,
           commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: 'outside' }]
         }),
         'xlsx-outside'
@@ -172,6 +174,8 @@ describe('XLSX through the Document-backed Office service', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'B2', value: 'inside' }]
       }),
       'xlsx-inside'

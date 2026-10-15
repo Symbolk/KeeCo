@@ -255,4 +255,137 @@ describe('Office Document commit admission (V-05/11, REL-02/06)', () => {
       await f.service.invoke(actor, 'transact', JSON.stringify(f.edit(240, baseline)), 'noop')
     ).toMatchObject({ noChange: true, version: baseline.version });
   });
+
+  // OFFICE-FIX-01: a content write without an explicit baseline used to be
+  // admitted (the CAS check only ran when a baseline was provided). The
+  // reproduction: commit v2 legally, then write 260 with no baseline fields
+  // at all — it succeeded as v3, silently over whatever the editor missed.
+  test('transact and compose without a full baseline are refused before any write (OFFICE-FIX-01)', async () => {
+    const f = await fixture();
+    const baseline = (await f.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify(f.edit(245)),
+      'seed'
+    )) as typeof f.created;
+    const refused = async (
+      body: Record<string, unknown>,
+      key: string,
+      code: string
+    ): Promise<void> => {
+      await expect(
+        f.service.invoke(actor, 'transact', JSON.stringify(body), key)
+      ).rejects.toMatchObject({ code });
+      // Nothing moved: same version, same digest, no receipt for the refused key.
+      const head = await f.head();
+      expect(head.version).toBe(baseline.version);
+      expect(head.digest).toBe(baseline.digest);
+      await expect(f.store.readReceipt(actor, baseline.documentId, key)).rejects.toMatchObject({
+        code: 'document_not_found'
+      });
+    };
+    const { baseVersion: _v, baseDigest: _d, ...bare } = f.edit(260, baseline);
+    await refused(bare, 'omit-both', 'invalid_request');
+    await refused({ ...bare, baseVersion: baseline.version }, 'version-only', 'invalid_request');
+    await refused({ ...bare, baseDigest: baseline.digest }, 'digest-only', 'invalid_request');
+    await refused(
+      { ...bare, baseVersion: baseline.version, baseDigest: 'a'.repeat(64) },
+      'wrong-digest',
+      'version_conflict'
+    );
+    await expect(
+      f.service.invoke(
+        actor,
+        'compose',
+        JSON.stringify({ documentId: baseline.documentId, plan: { kind: 'docx', title: 'x' } }),
+        'compose-bare'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    expect((await f.head()).version).toBe(baseline.version);
+    // Model-sourced calls are held to the same contract: the AI direct-write
+    // path cannot skip the baseline either.
+    await expect(
+      f.service.invokeWithContext(
+        {
+          actor,
+          installationId: 'local',
+          callId: 'model-omit',
+          turnId: 'turn',
+          source: 'model'
+        },
+        'transact',
+        JSON.stringify(bare),
+        'model-omit'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    // The correct baseline still commits exactly once.
+    const committed = (await f.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify(f.edit(260, baseline)),
+      'legal'
+    )) as typeof f.created;
+    expect(committed.version).toBe(baseline.version + 1);
+    expect((await f.head()).version).toBe(committed.version);
+  });
+
+  // OFFICE-FIX-01 acceptance: two proposals adopted around the same base —
+  // the legal one commits; the stale one keeps its draft and surfaces a
+  // conflict until the confirmer re-inspects and passes the current baseline.
+  test('concurrent proposal adoption: one commits, the stale one conflicts until re-based explicitly', async () => {
+    const f = await fixture();
+    const baseline = (await f.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify(f.edit(240)),
+      'seed'
+    )) as typeof f.created;
+    const propose = (value: number, key: string) =>
+      f.service.invoke(actor, 'propose', JSON.stringify(f.edit(value, baseline)), key) as Promise<{
+        proposalId: string;
+        proposalDigest: string;
+      }>;
+    const first = await propose(111, 'propose-1');
+    const second = await propose(222, 'propose-2');
+    const confirmArgs = (proposal: { proposalId: string; proposalDigest: string }) => ({
+      documentId: baseline.documentId,
+      proposalId: proposal.proposalId,
+      proposalDigest: proposal.proposalDigest
+    });
+    // Fresh proposal: the proposal itself pins the base; it commits.
+    const adopted = (await f.service.invoke(
+      actor,
+      'confirm',
+      JSON.stringify(confirmArgs(first)),
+      'confirm-1'
+    )) as typeof f.created;
+    expect(adopted.version).toBe(baseline.version + 1);
+    // The second proposal is now stale. Confirming it without the current
+    // baseline is a conflict, the proposal stays pending as the preserved
+    // draft, and the committed revision is untouched.
+    await expect(
+      f.service.invoke(actor, 'confirm', JSON.stringify(confirmArgs(second)), 'confirm-2')
+    ).rejects.toMatchObject({ code: 'version_conflict' });
+    expect((await f.store.readProposal(actor, baseline.documentId, second.proposalId)).status).toBe(
+      'pending'
+    );
+    expect((await f.head()).version).toBe(adopted.version);
+    expect((await f.head()).digest).toBe(adopted.digest);
+    // Explicit re-base consent: the confirmer re-inspected (current baseline
+    // in hand) and accepts replaying the stale candidate onto the moved head.
+    const rebased = (await f.service.invoke(
+      actor,
+      'confirm',
+      JSON.stringify({
+        ...confirmArgs(second),
+        baseVersion: adopted.version,
+        baseDigest: adopted.digest
+      }),
+      'confirm-2-rebased'
+    )) as typeof f.created;
+    expect(rebased.version).toBe(adopted.version + 1);
+    expect((await f.store.readProposal(actor, baseline.documentId, second.proposalId)).status).toBe(
+      'committed'
+    );
+  });
 });

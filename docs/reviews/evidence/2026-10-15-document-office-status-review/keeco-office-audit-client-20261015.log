@@ -1,0 +1,98 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vitest.config.ts:5:33). Use `import.meta.dirname` instead
+  - import "./brandingAssets" without a file extension (vitest.config.ts:3:38). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.1 /Users/zhpeng/workspace/projects/code/company/KeeCo/.worktree/doc-office-dev/src/client
+
+··················x·x······
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  shared/agent/OfficePdfEditor.test.tsx > cites a read-only PDF page without offering to modify its source
+AssertionError: expected "vi.fn()" to be called with arguments: [ ObjectContaining{…} ]
+
+Received:
+
+  1st vi.fn() call:
+
+  [
+-   ObjectContaining {
++   {
++     "attachmentId": undefined,
+      "digest": "pdf-2",
+      "documentId": "pdf",
++     "format": "pdf",
++     "label": "PDF · 第 1 页",
++     "name": "原件.pdf",
+      "page": 1,
+      "version": 2,
+    },
++   undefined,
++   undefined,
++   0,
+  ]
+
+
+Number of calls: 1
+
+ ❯ shared/agent/OfficePdfEditor.test.tsx:183:23
+    181|   expect(screen.queryByRole('button', { name: '旋转页面' })).toBeNull();
+    182|   fireEvent.click(screen.getByRole('button', { name: '引用本页' }));
+    183|   expect(onReference).toHaveBeenCalledWith(
+       |                       ^
+    184|     expect.objectContaining({ documentId: 'pdf', version: 2, digest: '…
+    185|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  shared/agent/OfficePdfEditor.test.tsx > frames a PDF source region in page points and keeps it separate from page edits
+AssertionError: expected "vi.fn()" to be called with arguments: [ ObjectContaining{…} ]
+
+Received:
+
+  1st vi.fn() call:
+
+  [
+-   ObjectContaining {
++   {
++     "attachmentId": undefined,
++     "digest": "pdf-2",
+      "documentId": "pdf",
++     "format": "pdf",
++     "label": "PDF · 第 1 页区域",
++     "name": "原件.pdf",
+      "page": 1,
+      "region": {
+        "coordinateSpace": "displayedCropPageTopLeftPt",
+        "xMaxPt": 180,
+        "xMinPt": 60,
+        "yMaxPt": 150,
+        "yMinPt": 80,
+      },
+      "version": 2,
+    },
++   undefined,
++   undefined,
++   0,
+  ]
+
+
+Number of calls: 1
+
+ ❯ shared/agent/OfficePdfEditor.test.tsx:255:23
+    253|   expect(page.querySelector('.office-pdf-selected-region')).toBeTruthy…
+    254|   fireEvent.click(screen.getByRole('button', { name: '引用选中区域' }));
+    255|   expect(onReference).toHaveBeenCalledWith(
+       |                       ^
+    256|     expect.objectContaining({
+    257|       documentId: 'pdf',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  2 failed | 25 passed (27)
+   Start at  19:49:33
+   Duration  3.82s (import 34%, tests 26%, transform 24%, environment 13%, setup 3%)
+

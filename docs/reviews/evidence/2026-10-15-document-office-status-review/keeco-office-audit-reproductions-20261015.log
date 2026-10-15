@@ -1,0 +1,3 @@
+BASELINE_OMITTED {"accepted":true,"previousVersion":2,"newVersion":3}
+BATCH_CANCEL {"publishedCount":1,"code":"compute_unavailable","message":"office: batch export cancelled before completion; nothing was published","details":{"operation":"exportbatch","diagnosis":"cancelled","retryable":true}}
+HIDDEN_SLIDE {"sourceShow":"0","parsedHidden":false,"pdfPages":1,"reportedHidden":0}

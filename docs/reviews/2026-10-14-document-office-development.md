@@ -485,3 +485,7 @@
 - 既有红项甄别（非本批引入）：OfficePdfEditor 2 例（cites a read-only PDF page / frames a PDF source region）期望 onReference 单 objectContaining 参数，实际调用为 4 位置参数+completeTarget 补全对象——经带标签 stash 于 HEAD（61426008）复跑同样 2 failed | 9 passed、WIP 应用前后一致，确认为共享 WIP 既有签名漂移，记录在案待其归属批次处置，本批不越权改动。
 - 验证：新增 OfficeDocumentEditor.pdfexport 5/5（docx 区间+横向+边距端到端：invokeOffice export input objectContaining options、下载触发、回执回显『第 2–3 页（文档共 3 页）；横向纸张；边距 上10/右12/下10/左12 毫米』pt→mm 折算核对；空对话框导出断言无 options 键；pptx 分域字段缺席+仅区间+回显『第 2–2 张（共 4 张可见幻灯片）』；xlsx 无页码+工作表多选+sheetIds 送出+回显 id→名称『工作表 汇总』；校验三态拒绝零 export 派发+修复后复启用）。编辑器会话相关 9 套 181/181（fonts 两用例与 OfficeStructuredEditors FLOW-AT-10 适配两键流后全绿）。静态：eslint 6 文件 0 error、prettier 全过、tsc -p src/client 0 错。本批无产品缺陷（首轮 2 例测试红均为测试侧：校验用例继承前用例 mock 实现致分域不符→显式 mockImplementation；fonts 第二用例漏改两键流→补点击）。
 - 边界：D-05 整项仍未验收——AT-07/FLOW-AT-15/16 浏览器人工轮与真实宿主（Word/Excel/PPT 查看器）打开导出 PDF 人工核对选项效果未做；OfficePdfEditor 2 例既有红未处置（独立缺陷）；kernel slide hidden 解析硬编码 false（model.ts:355 既有缺陷记录在案）；Excel 网格排版非打印引擎复刻、PPT 栅格非矢量（批43 既有边界如实标记）。106 核心项继续未整项验收——核心交付未完成。证据见 batch47/evidence.json。
+
+## 2026-10-15审查后的当前续接入口
+
+第47批已提交；整项核心仍0/106验收通过。下一步不按第48批顺序惯性推进，先执行[总表第11节](../plans/2026-10-13-document-office-delivery-checklist.md#11-worktree审查整改与完整交付门禁2026-10-15)的OFFICE-FIX-01—15：P0三项缺失基线/取消部分成果/隐藏页，P1五项回归/台账/隔离验收/AI持久恢复/撤销，P2七项完整产品补齐。详细复现见[阶段审查](2026-10-15-document-office-worktree-status-review.md)。前面各批内容保留为历史事实；已有通过仅对应其子断言，三处新增反例与两条旧红项必须修复验收。逐次输出实现分类、106项验收、整改包与专项证据，禁止以批次数称完成。

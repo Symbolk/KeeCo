@@ -12,11 +12,12 @@ const args = process.argv.slice(2);
 const arg = (key) => args[args.indexOf(key) + 1];
 if (!args.includes('--app') || !args.includes('--evidence') || process.platform !== 'darwin') {
   throw new Error(
-    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--hold]'
+    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--hold]'
   );
 }
 const app = resolve(arg('--app'));
 const evidence = resolve(arg('--evidence'));
+const expectedVersion = args.includes('--version') ? arg('--version') : '0.1.0-beta.1';
 const root = await mkdtemp(join(tmpdir(), 'keeco-installed-'));
 const data = join(root, 'data');
 const executable = join(app, 'Contents/MacOS/KeeCo');
@@ -89,7 +90,7 @@ async function boot() {
   });
   assert.equal(status.app.packaged, true);
   assert.equal(status.vault.state, 'available');
-  assert.equal(status.app.version, '0.1.0-beta.1');
+  assert.equal(status.app.version, expectedVersion);
   backendPid = status.backend.pid;
   origin = status.backend.origin;
   report.host = status;

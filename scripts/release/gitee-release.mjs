@@ -84,8 +84,16 @@ if (!release?.id) {
     })
   ).body;
   console.log(JSON.stringify({ created: release.id, tag: release.tag_name }));
-} else if (release.body !== body || !release.prerelease) {
-  throw new Error('Release already exists with different notes/state; inspect it before updating');
+} else if (!release.prerelease) {
+  throw new Error('Existing release is not a prerelease');
+} else if (release.body !== body) {
+  if (!args.includes('--update-notes'))
+    throw new Error('Release notes differ; inspect before using --update-notes');
+  await request(`/releases/${release.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tag_name: tag, name: release.name, body, prerelease: true })
+  });
 }
 const existing = (await request(`/releases/${release.id}/attach_files?per_page=100`)).body;
 for (const file of plan.files) {

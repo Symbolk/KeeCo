@@ -51,6 +51,17 @@ listed, hashed asset set to a prerelease tied to an exact commit. It reads its
 token from ignored `.local/gitee-release.token` (mode 0600), never argv or URLs.
 Signing keys, personal config, the token, and acceptance databases are not assets.
 
+The asset directory contains `RELEASE-NOTES.md` and `upload-plan.json` with
+`version`, explicit `acceptance.macOS` / `acceptance.windows` records, and a
+`files` array of `{name, bytes, sha256}`. Put only intended assets in that list.
+For Gitee's 100 MB attachment limit, run
+`node scripts/release/split-desktop-assets.mjs <asset-directory>` once on the
+original installer plan. It creates 95 MB parts, verifies their reassembly,
+and writes checksums and platform-specific merge instructions, including them
+in the release body and refreshing its hash in the plan before upload.
+The publisher downloads every attachment again to verify its full SHA-256.
+`--update-notes` explicitly updates the notes of an existing prerelease.
+
 ## Layout and permissions
 
 | Path                                                            | Purpose                                       | Mode                  |

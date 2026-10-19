@@ -1,3 +1,4 @@
+import type { ExecutionCommand } from '@keeco/contracts';
 // WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
 //
 // T4 工作流执行闭环 — unit coverage of the `workflow.task` execution target
@@ -17,7 +18,6 @@ import {
   InMemoryRunStore,
   LocalTrustedTarget,
   type BoundWorkflowTask,
-  type ExecutionCommand,
   type ExecutionTarget,
   type GraphConfigurationView,
   type ModelClient
@@ -271,13 +271,13 @@ function unitFixture(overrides?: {
     plugins: null,
     targets
   });
-  const graphPort = new WorkflowGraphExecutionPort({
+  const graphPort: WorkflowGraphExecutionPort = new WorkflowGraphExecutionPort({
     pool: {} as unknown as Pool,
     agentPins: null,
     agentDebug: { resolve: resolveView },
     prepareAgentModel: (...args) => service.prepareGraphAgentModel(...args)
   });
-  const service = new AgentRunService({
+  const service: AgentRunService = new AgentRunService({
     store,
     scope: { tenantId: graphPrincipal.tenantId, workspaceId: graphPrincipal.workspaceId },
     authority: 'unit-task',
@@ -394,9 +394,7 @@ describe('workflow.task target: T4 unit chain', () => {
       const submitted = await f.submit(f.key('limit'));
       if (submitted.outcome !== 'created') throw new Error('debug run expected');
       await f.service.drain();
-      const tool = (await f.store.listCalls(submitted.run.id)).find(
-        (call) => call.kind === 'tool'
-      );
+      const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
       if (!tool) throw new Error('tool call expected');
       expect(tool.status).toBe('failed');
       expect(tool.error?.code).toBe('workflow_task_limit_exceeded');
@@ -423,9 +421,7 @@ describe('workflow.task target: T4 unit chain', () => {
       const submitted = await f.submit('workflow:nest-unit');
       if (submitted.outcome !== 'created') throw new Error('run expected');
       await f.service.drain();
-      const tool = (await f.store.listCalls(submitted.run.id)).find(
-        (call) => call.kind === 'tool'
-      );
+      const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
       if (!tool) throw new Error('tool call expected');
       expect(tool.status).toBe('failed');
       expect(tool.error?.code).toBe('workflow_nesting_not_allowed');
@@ -444,9 +440,7 @@ describe('workflow.task target: T4 unit chain', () => {
       // The lane never converges: cancel is requested, grace expires, and the
       // honest receipt is external-unknown — never a fabricated failure.
       await f.service.dispatchAll();
-      const tool = (await f.store.listCalls(submitted.run.id)).find(
-        (call) => call.kind === 'tool'
-      );
+      const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
       if (!tool) throw new Error('tool call expected');
       expect(tool.status).toBe('unknown');
       expect(tool.error?.code).toBe('workflow_task_timeout');
@@ -472,9 +466,7 @@ describe('workflow.task target: T4 unit chain', () => {
       await until(() => f.lane.createdRows.length === 1);
       await f.service.cancel(submitted.run.id);
       await dispatching;
-      const tool = (await f.store.listCalls(submitted.run.id)).find(
-        (call) => call.kind === 'tool'
-      );
+      const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
       if (!tool) throw new Error('tool call expected');
       expect(tool.status).toBe('canceled');
       // Cancellation is settled by the run ledger; the child cancellation is asserted below.
@@ -492,9 +484,7 @@ describe('workflow.task target: T4 unit chain', () => {
       const submitted = await f.submit(f.key('nolane'));
       if (submitted.outcome !== 'created') throw new Error('debug run expected');
       await f.service.drain();
-      const tool = (await f.store.listCalls(submitted.run.id)).find(
-        (call) => call.kind === 'tool'
-      );
+      const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
       if (!tool) throw new Error('tool call expected');
       expect(tool.status).toBe('failed');
       expect(tool.error?.code).toBe('workflow_task_unavailable');

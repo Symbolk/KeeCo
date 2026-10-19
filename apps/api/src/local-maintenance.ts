@@ -1,0 +1,346 @@
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { LocalMaintenanceStatus } from '@keeco/contracts';
+
+/**
+ * S23 backup sweep for the personal-local host (A01 composition, 2026-10-18).
+ *
+ * What this driver OWNS: producing verified same-disk snapshots of the single
+ * SQLite owner database into `<dataRoot>/backups/`, retaining a bounded set,
+ * and reporting the measured recovery point. What it does NOT own: any UI,
+ * any offsite/cloud copy, and any claim about a file it did not write.
+ *
+ * Honesty rules baked in here:
+ *  - A snapshot only counts as a recovery point when BOTH the snapshot file
+ *    and the verification manifest written beside it exist. The manifest is
+ *    written only after `verifiedBackup` (online backup + read-back
+ *    integrity_check) returned `integrity: 'ok'`; a crash between the two
+ *    steps therefore yields an uncounted file, never a fake recovery point.
+ *  - The recovery-point TIME is the snapshot file's own mtime (S23: "界面
+ *    display the actual file time"), not "now" and not "when the sweep ran".
+ *  - `diskScope` is the literal 'same-disk': both files live under the data
+ *    root, on the volume that also holds the live database.
+ *  - Files that do not match our exact naming pattern are never touched.
+ *    Files with our name but no manifest are left in place (they are evidence
+ *    of an interrupted pass) and are not counted.
+ *  - A failed pass keeps every previous point and reports a typed code in
+ *    `lastError`; it never deletes the newest good snapshot.
+ */
+
+/** Tick granularity: how often the driver checks whether a pass is due. */
+const TICK_MS = 5 * 60_000;
+export const DEFAULT_MAINTENANCE_INTERVAL_MS = 6 * 60 * 60_000;
+export const DEFAULT_MAINTENANCE_MAX_SNAPSHOTS = 8;
+export const DEFAULT_MAINTENANCE_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
+/** S23: "more than one day without a backup" is the stale warning threshold. */
+export const DEFAULT_MAINTENANCE_STALE_AFTER_MS = 24 * 60 * 60_000;
+
+const SNAPSHOT_PATTERN = /^keeco-snapshot-(\d{13})(?:-\d+)?\.sqlite3$/;
+
+/**
+ * The structural slice of `SqliteDatabase` this driver needs. Declared here
+ * (not imported) so the sweep can be unit-tested against a fake, and so the
+ * composition never widens its dependency to the whole owner transport.
+ */
+export interface LocalMaintenanceBackupPort {
+  verifiedBackup(filename: string): Promise<{
+    integrity: 'ok';
+    createdAt: string;
+    bytes: number;
+    schemaVersions: Record<string, number>;
+    durability: unknown;
+  }>;
+}
+
+export interface LocalMaintenanceSweepOptions {
+  readonly database: LocalMaintenanceBackupPort;
+  /** `<dataRoot>/backups`; must already exist (ensurePersonalDataLayout). */
+  readonly backupsDir: string;
+  readonly intervalMs?: number;
+  readonly maxSnapshots?: number;
+  readonly maxAgeMs?: number;
+  readonly staleAfterMs?: number;
+  /** Clock seam for tests; production uses Date.now. */
+  readonly now?: () => number;
+  /** Entry-owned log sink; receives the raw failure. Never throws outward. */
+  readonly onError?: (error: unknown) => void;
+}
+
+interface Snapshot {
+  readonly path: string;
+  /** The recovery point: the snapshot file's own mtime (S23). */
+  readonly at: number;
+  /** Creation stamp encoded in the name; tie-break only (never the fact). */
+  readonly nameAt: number;
+  readonly bytes: number;
+}
+
+interface SnapshotManifest {
+  readonly integrity: string;
+  readonly createdAt: string;
+  readonly bytes?: number;
+  readonly schemaVersions?: Record<string, number>;
+  readonly diskScope?: string;
+}
+
+export class LocalMaintenanceSweep {
+  private readonly database: LocalMaintenanceBackupPort;
+  private readonly backupsDir: string;
+  private readonly intervalMs: number;
+  private readonly maxSnapshots: number;
+  private readonly maxAgeMs: number;
+  private readonly staleAfterMs: number;
+  private readonly now: () => number;
+  private readonly onError: ((error: unknown) => void) | undefined;
+  private snapshots: Snapshot[] = [];
+  private running: Promise<void> | undefined;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private started = false;
+  private lastError: string | null = null;
+
+  constructor(options: LocalMaintenanceSweepOptions) {
+    if (!options.backupsDir.trim()) throw new Error('Maintenance sweep needs a backups directory');
+    this.database = options.database;
+    this.backupsDir = options.backupsDir;
+    this.intervalMs = options.intervalMs ?? DEFAULT_MAINTENANCE_INTERVAL_MS;
+    this.maxSnapshots = options.maxSnapshots ?? DEFAULT_MAINTENANCE_MAX_SNAPSHOTS;
+    this.maxAgeMs = options.maxAgeMs ?? DEFAULT_MAINTENANCE_MAX_AGE_MS;
+    this.staleAfterMs = options.staleAfterMs ?? DEFAULT_MAINTENANCE_STALE_AFTER_MS;
+    this.now = options.now ?? (() => Date.now());
+    this.onError = options.onError;
+  }
+
+  /**
+   * Scan what is already on disk (a restart must report the REAL recovery
+   * point before it produces a new one), then kick the boot pass without
+   * blocking the caller and arm the tick timer. A scan failure is reported
+   * and retried on the next tick; it never aborts host startup — local data
+   * use must not depend on the backup domain (H25).
+   */
+  async start(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    try {
+      this.snapshots = await this.scan();
+    } catch (error) {
+      this.snapshots = [];
+      this.lastError = describeError(error);
+      this.report(error);
+    }
+    // Boot pass: S23's trigger, and it means a host that restarted after a
+    // full interval (or with no point at all) gets a real snapshot immediately
+    // instead of waiting TICK_MS.
+    void this.sweepNow();
+    this.timer = setInterval(() => {
+      void this.sweepNow();
+    }, TICK_MS);
+    this.timer.unref?.();
+  }
+
+  /** Stop scheduling and wait out the pass already in flight. */
+  async stop(): Promise<void> {
+    this.started = false;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    await this.running?.catch(() => undefined);
+  }
+
+  /** Live facts for GET /api/v1/system/local-runtime. */
+  facts(): LocalMaintenanceStatus {
+    const newest = this.snapshots[0] ?? null;
+    return {
+      diskScope: 'same-disk',
+      lastRecoveryPointAt: newest?.at ?? null,
+      recoveryPoints: this.snapshots.length,
+      intervalMs: this.intervalMs,
+      // The NEXT SNAPSHOT's due instant, derived from the same fact `due()`
+      // uses (the newest point's file time + interval) — never "the last tick
+      // + interval", which every 5-minute tick would slide forward forever
+      // (A05 static finding, 2026-10-18). No point yet ⇒ the boot pass is
+      // still producing one or failed: the next tick retries, so the honest
+      // answer is "imminently", not "in 6h". Already due ⇒ "now".
+      nextSweepAt: !this.started
+        ? null
+        : newest
+          ? Math.max(newest.at + this.intervalMs, this.now())
+          : this.now() + TICK_MS,
+      staleAfterMs: this.staleAfterMs,
+      retention: { maxSnapshots: this.maxSnapshots, maxAgeMs: this.maxAgeMs },
+      lastError: this.lastError
+    };
+  }
+
+  /**
+   * Capability row. `available` means the driver is running and its last
+   * pass did not fail — it never promises that a snapshot exists; the facts
+   * carry that (`lastRecoveryPointAt: null`).
+   */
+  capability(): { state: 'available' } | { state: 'unavailable'; reason: string } {
+    if (!this.started) return { state: 'unavailable', reason: 'backup-sweep-pending' };
+    if (this.lastError !== null) return { state: 'unavailable', reason: 'backup-sweep-failed' };
+    return { state: 'available' };
+  }
+
+  /**
+   * One pass, single-flight: a tick, the boot kick and a manual trigger
+   * share the same promise, so two passes can never race for the same file.
+   */
+  sweepNow(): Promise<void> {
+    if (this.running) return this.running;
+    this.running = this.runOnce().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  private async runOnce(): Promise<void> {
+    try {
+      const before = await this.scan();
+      if (this.due(before)) {
+        await this.createSnapshot();
+      }
+      await this.applyRetention();
+      this.snapshots = await this.scan();
+      this.lastError = null;
+    } catch (error) {
+      this.lastError = describeError(error);
+      this.report(error);
+    }
+  }
+
+  private due(snapshots: readonly Snapshot[]): boolean {
+    const newest = snapshots[0];
+    if (!newest) return true;
+    return this.now() - newest.at >= this.intervalMs;
+  }
+
+  /** Reads the backup directory; only snapshot+manifest PAIRS are facts. */
+  private async scan(): Promise<Snapshot[]> {
+    const entries = await readdir(this.backupsDir, { withFileTypes: true });
+    const present = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+    const snapshots: Snapshot[] = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const match = SNAPSHOT_PATTERN.exec(entry.name);
+      if (!match) continue;
+      const path = join(this.backupsDir, entry.name);
+      const manifestName = `${entry.name}.manifest.json`;
+      if (!present.has(manifestName)) continue;
+      if (!(await this.manifestIsVerified(join(this.backupsDir, manifestName)))) continue;
+      const facts = await stat(path);
+      if (!facts.isFile() || facts.size <= 0) continue;
+      snapshots.push({
+        path,
+        at: facts.mtimeMs,
+        nameAt: Number(match[1]),
+        bytes: facts.size
+      });
+    }
+    // Newest file time wins; equal mtimes (a burst inside one millisecond)
+    // fall back to the creation stamp in the name. The REPORTED fact stays
+    // the mtime — the name never overrides it.
+    snapshots.sort((left, right) => right.at - left.at || right.nameAt - left.nameAt);
+    return snapshots;
+  }
+
+  private async manifestIsVerified(path: string): Promise<boolean> {
+    try {
+      const parsed = JSON.parse(await readFile(path, 'utf8')) as Partial<SnapshotManifest>;
+      return (
+        parsed.integrity === 'ok' &&
+        typeof parsed.createdAt === 'string' &&
+        parsed.diskScope === 'same-disk'
+      );
+    } catch {
+      // A manifest we cannot parse proves nothing; the snapshot is not a fact.
+      return false;
+    }
+  }
+
+  private async createSnapshot(): Promise<void> {
+    const at = this.now();
+    let attempt = 0;
+    let path: string;
+    for (;;) {
+      const name =
+        attempt === 0 ? `keeco-snapshot-${at}.sqlite3` : `keeco-snapshot-${at}-${attempt}.sqlite3`;
+      path = join(this.backupsDir, name);
+      if (!(await exists(path))) break;
+      attempt += 1;
+      if (attempt > 9) throw new Error('backup_sweep_name_collision');
+    }
+    const manifest = await this.database.verifiedBackup(path);
+    const manifestPath = `${path}.manifest.json`;
+    const temporary = `${manifestPath}.tmp`;
+    try {
+      await writeFile(
+        temporary,
+        `${JSON.stringify(
+          {
+            integrity: manifest.integrity,
+            createdAt: manifest.createdAt,
+            bytes: manifest.bytes,
+            schemaVersions: manifest.schemaVersions,
+            // The literal scope of THIS producer; a future offsite producer
+            // writes its own manifest rather than relabeling this one.
+            diskScope: 'same-disk'
+          },
+          null,
+          2
+        )}\n`,
+        { mode: 0o600 }
+      );
+      await rename(temporary, manifestPath);
+    } catch (error) {
+      // Half a pair must never look like a recovery point.
+      await rm(temporary, { force: true });
+      await rm(path, { force: true });
+      throw error;
+    }
+  }
+
+  /**
+   * Retention: always keep the newest verified pair; among the rest, drop
+   * anything beyond `maxSnapshots` or older than `maxAgeMs`. Only files with
+   * our exact naming AND a manifest are ever deleted.
+   */
+  private async applyRetention(): Promise<void> {
+    const snapshots = await this.scan();
+    const now = this.now();
+    for (let index = 1; index < snapshots.length; index += 1) {
+      const snapshot = snapshots[index]!;
+      const tooMany = index >= this.maxSnapshots;
+      const tooOld = now - snapshot.at > this.maxAgeMs;
+      if (!tooMany && !tooOld) continue;
+      const name = snapshot.path.slice(this.backupsDir.length + 1);
+      await rm(snapshot.path, { force: true });
+      await rm(join(this.backupsDir, `${name}.manifest.json`), { force: true });
+    }
+  }
+
+  private report(error: unknown): void {
+    try {
+      this.onError?.(error);
+    } catch {
+      // A log sink that throws must not break the sweep loop.
+    }
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) {
+    const code = (error as Error & { code?: unknown }).code;
+    const text = typeof code === 'string' && code !== '' ? code : error.message;
+    return text.slice(0, 200);
+  }
+  return String(error).slice(0, 200);
+}

@@ -1,3 +1,4 @@
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs, Tag } from '@keeco/components/basic';
@@ -214,7 +215,10 @@ function SkillHero({
       </div>
       <div className="market-skill-hero-copy">
         <div className="market-skill-hero-title">
-          <h1 id="market-skill-product-title">{skill.name}</h1>
+          <h1 id="market-skill-product-title">
+            <EnterpriseResourceMark enterprise={skill.enterpriseProvided === true} />
+            {skill.name}
+          </h1>
           <Tag
             className={`market-skill-status market-skill-status-${status.tone}`}
             variant="filled"

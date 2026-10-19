@@ -11,7 +11,7 @@ import {
   type OciStudioService,
   type OciStudioSnapshot,
   type ResolutionItem
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 
 /**
  * Construction (build plane) REST surface (P12c batch 6). Paths and wire

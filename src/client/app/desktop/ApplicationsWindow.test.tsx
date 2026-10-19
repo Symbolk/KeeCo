@@ -34,11 +34,23 @@ function setup(catalogPreview = false) {
 
 const systemAdmin = {
   status: 'authenticated',
-  user: { id: 'user-1', tenantId: 'tenant-1', name: '管理员', roles: ['system_admin'] }
+  user: {
+    id: 'user-1',
+    tenantId: 'tenant-1',
+    name: '管理员',
+    roles: ['system_admin'],
+    productSurface: 'web'
+  }
 };
 const tenantAdmin = {
   status: 'authenticated',
-  user: { id: 'user-2', tenantId: 'tenant-2', name: '租户管理员', roles: ['tenant_admin'] }
+  user: {
+    id: 'user-2',
+    tenantId: 'tenant-2',
+    name: '租户管理员',
+    roles: ['tenant_admin'],
+    productSurface: 'web'
+  }
 };
 const anonymous = { status: 'anonymous', user: null };
 
@@ -52,6 +64,17 @@ afterEach(() => {
 });
 
 describe('ApplicationsWindow（“更多”窗口）', () => {
+  it('keeps management out of application mode despite admin roles', () => {
+    mocks.auth.mockReturnValue({
+      ...systemAdmin,
+      user: { ...systemAdmin.user, productSurface: 'application' }
+    });
+    setup();
+    expect(screen.queryByRole('region', { name: 'AI 与应用管理' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '组织与空间' })).toBeNull();
+    expect(screen.getByRole('region', { name: '个人中心' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '工作应用' })).toBeTruthy();
+  });
   it('puts work and personal entries before functional management groups', () => {
     setup();
     expect(
@@ -172,7 +195,7 @@ describe('ApplicationsWindow（“更多”窗口）', () => {
   it('filters protected submenus even when their parent application is visible', () => {
     mocks.auth.mockReturnValue({
       status: 'authenticated',
-      user: { id: 'owner', tenantId: 'tenant-1', roles: ['team_owner'] }
+      user: { id: 'owner', tenantId: 'tenant-1', roles: ['team_owner'], productSurface: 'web' }
     });
     setup();
     const input = screen.getByRole('searchbox', { name: '搜索应用与菜单' });
@@ -206,23 +229,15 @@ describe('ApplicationsWindow（“更多”窗口）', () => {
     expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe(destination);
   });
 
-  it('shows complete UX application groups and opens searched submenus without an admin session', () => {
+  it('does not expose management through anonymous catalog preview', () => {
     mocks.auth.mockReturnValue(anonymous);
     setup(true);
-    expect(screen.getAllByRole('region')).toHaveLength(8);
-    expect(
-      within(screen.getByRole('region', { name: '运营总览' })).getByRole('heading').textContent
-    ).toBe('运营总览2 项');
-    expect(
-      within(screen.getByRole('region', { name: 'AI 与应用管理' })).getByRole('heading').textContent
-    ).toBe('AI 与应用管理4 项');
+    expect(screen.getAllByRole('region')).toHaveLength(2);
+    expect(screen.queryByRole('region', { name: 'AI 与应用管理' })).toBeNull();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索应用与菜单' }), {
       target: { value: '语音' }
     });
-    fireEvent.click(screen.getByRole('option', { name: /语音识别/ }));
-    expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe(
-      '/tenant/speech-recognition'
-    );
+    expect(screen.queryByRole('option', { name: /语音识别/ })).toBeNull();
   });
 
   it('supports keyboard selection over search results (arrows + Enter)', () => {

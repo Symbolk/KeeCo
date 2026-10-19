@@ -1,3 +1,4 @@
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { MarketDetailLayout } from './MarketDetailLayout';
@@ -151,6 +152,7 @@ interface ModelAuthorOption {
 }
 
 interface MaasProvider {
+  enterpriseProvided?: boolean;
   id: string;
   providerKey: string;
   name: string;
@@ -165,6 +167,7 @@ interface MaasProvider {
 }
 
 interface MaasModel {
+  enterpriseProvided?: boolean;
   id: string;
   /** Tenant catalog UUID when scope is tenant; same as id for app-owned models. */
   modelCatalogId?: string;
@@ -226,11 +229,16 @@ const MODEL_CATALOG_PAGE_SIZE = 12;
 export type MaasPageView = 'catalog' | 'personal' | 'detail';
 
 interface MaasPageProps {
+  localCatalog?: boolean;
   view?: MaasPageView;
   embedded?: boolean;
 }
 
-export default function MaasPage({ view = 'catalog', embedded = false }: MaasPageProps) {
+export default function MaasPage({
+  view = 'catalog',
+  embedded = false,
+  localCatalog = false
+}: MaasPageProps) {
   const { message, modal } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
@@ -439,6 +447,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
             <Space wrap size={6}>
               <Text strong>{name}</Text>
               <ScopeTag scope={record.scope} />
+              <EnterpriseResourceMark enterprise={record.enterpriseProvided === true} />
             </Space>
             <Text type="secondary">{record.providerKey}</Text>
           </Space>
@@ -892,6 +901,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
             {(item) => (
               <MarketDetailLayout
                 name={item.displayName}
+                enterpriseProvided={item.enterpriseProvided}
                 icon={
                   <MaasBrandLogo
                     label={modelLogoLabel(item)}
@@ -1232,7 +1242,9 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                       emptyDescription={
                         deferredSearch.trim() || activeAuthorFilter !== 'all'
                           ? '没有找到匹配的模型'
-                          : '暂无共享模型'
+                          : localCatalog
+                            ? '本机暂无共享模型'
+                            : '暂无共享模型'
                       }
                     >
                       {(data) => {
@@ -1626,6 +1638,7 @@ function ModelCatalogCard({
       stackedMeta
       item={{
         title: display.name,
+        enterpriseProvided: model.enterpriseProvided,
         description: modelDescription(model, reference) || '暂无描述',
         icon: (
           <>
@@ -2016,6 +2029,9 @@ function createTenantProviders(models: AuthorizedModel[]): MaasProvider[] {
       baseUrl: model.baseUrl || '租户控制台托管',
       status: 'enabled',
       scope: 'tenant',
+      enterpriseProvided: models.some(
+        (item) => item.providerId === model.providerId && item.enterpriseProvided
+      ),
       referenceProviderId: referenceProvider?.id
     });
   }
@@ -2038,6 +2054,7 @@ function mapAuthorizedModel(model: AuthorizedModel): MaasModel {
     upstreamModelName: model.upstreamModelName || model.displayName,
     baseModelName: model.baseModelName || model.displayName,
     displayName: modelhubDisplayName(model),
+    enterpriseProvided: model.enterpriseProvided,
     modelVendor: model.modelVendor,
     providerId: model.providerId,
     providerName: model.providerName || model.providerId,
@@ -2124,7 +2141,12 @@ function mapSelfMaasModel(model: SelfMaasCatalogView): MaasModel {
 
 function resolvePersonalProviderNames(models: MaasModel[], providers: MaasProvider[]) {
   return models.map((model) => {
-    const provider = providers.find((item) => item.id === model.providerId);
+    // Authorized models carry the source's name. Legacy connected catalogs may
+    // reuse a connection ID across providers; only personal records need resolution.
+    if (model.scope !== 'personal') return model;
+    const provider = providers.find(
+      (item) => item.scope === 'personal' && item.id === model.providerId
+    );
     return provider
       ? {
           ...model,

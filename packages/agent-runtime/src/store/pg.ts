@@ -45,6 +45,7 @@ import type {
   DispatchClaim,
   DriverPatch,
   EventsPage,
+  ExtendRunBudgetResult,
   RecoveryAction,
   RewindResult,
   RunEventRow,
@@ -819,7 +820,7 @@ export class PgRunStore implements RunStore {
     }
     if (options.ownerId) {
       values.push(options.ownerId);
-      clause += ` AND input->'principal'->'subject'->>'kind' = 'user' AND input->'principal'->'subject'->>'id' = ${values.length}`;
+      clause += ` AND input->'principal'->'subject'->>'kind' = 'user' AND input->'principal'->'subject'->>'id' = $${values.length}`;
     }
     const result = await this.pool.query<RunRow>(
       `SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 ${clause}
@@ -840,6 +841,18 @@ export class PgRunStore implements RunStore {
          AND binding->'agentDebug' IS NOT NULL
          AND status IN ('pending', 'running', 'canceling')`,
       [scope.tenantId, scope.workspaceId, ownerId]
+    );
+    return Number.parseInt(result.rows[0]?.count ?? '0', 10);
+  }
+
+  async countActiveRunsBySession(tenantId: string, sessionId: string): Promise<number> {
+    // Exit facts: same live-status triple as countActiveDebugRuns, scoped to
+    // one session's rows (session_id pins them; no workspace reconstruction).
+    const result = await this.pool.query<{ count: string }>(
+      `SELECT count(*) AS count FROM agent_runs
+       WHERE tenant_id = $1 AND session_id = $2
+         AND status IN ('pending', 'running', 'canceling')`,
+      [tenantId, sessionId]
     );
     return Number.parseInt(result.rows[0]?.count ?? '0', 10);
   }
@@ -1338,36 +1351,73 @@ export class PgRunStore implements RunStore {
       if (!(await revalidateSessionRun(client, input.runId)).ok)
         return { outcome: 'rejected', reason: 'stale' };
       if (result.outcome === 'duplicate') return result;
-      run!.approvalPolicy = { mode: result.mode, revision: result.revision,
-        updatedAt: input.now.toISOString(), updatedBy: input.principal.subject.id };
+      run!.approvalPolicy = {
+        mode: result.mode,
+        revision: result.revision,
+        updatedAt: input.now.toISOString(),
+        updatedBy: input.principal.subject.id
+      };
       await client.query(
         'UPDATE agent_runs SET approval_policy=$2::jsonb, driver_version=driver_version+1, updated_at=$3 WHERE id=$1',
         [input.runId, JSON.stringify(run!.approvalPolicy), input.now]
       );
-      const calls = (await client.query<CallRow>('SELECT * FROM agent_calls WHERE run_id=$1', [input.runId])).rows.map(toCall);
+      const calls = (
+        await client.query<CallRow>('SELECT * FROM agent_calls WHERE run_id=$1', [input.runId])
+      ).rows.map(toCall);
       for (const call of calls) {
         if (!reconcileCallApproval(run!, call, input.now)) continue;
-        await client.query('UPDATE agent_calls SET approval=$2::jsonb, updated_at=$3, deadline_at=$4 WHERE id=$1',
-          [call.id, JSON.stringify(call.approval), input.now, graphDeadlineAfterApproval(run!, call, input.now, calls)]);
-        await this.emit(client, run!.id, 'call.approval_decided', { callId: call.id, ...call.approval }, input.now);
+        await client.query(
+          'UPDATE agent_calls SET approval=$2::jsonb, updated_at=$3, deadline_at=$4 WHERE id=$1',
+          [
+            call.id,
+            JSON.stringify(call.approval),
+            input.now,
+            graphDeadlineAfterApproval(run!, call, input.now, calls)
+          ]
+        );
+        await this.emit(
+          client,
+          run!.id,
+          'call.approval_decided',
+          { callId: call.id, ...call.approval },
+          input.now
+        );
       }
       // Explicit/plugin asks have no policy revision and cannot be waived here.
-      await client.query(`UPDATE agent_run_tool_approvals SET status='approved', decided_at=$2, decided_by=$3
+      await client.query(
+        `UPDATE agent_run_tool_approvals SET status='approved', decided_at=$2, decided_by=$3
         WHERE run_id=$1 AND policy_revision IS NOT NULL AND status='pending' AND expires_at > $2
           AND ($4='full_access' OR ($4='on_demand' AND policy_side_effect='none'))`,
-        [input.runId, input.now, MODE_CHANGE_APPROVER + input.principal.subject.id, result.mode]);
-      await client.query(`UPDATE agent_run_tool_approvals SET status='pending', decided_at=NULL, decided_by=NULL, policy_revision=$2
+        [input.runId, input.now, MODE_CHANGE_APPROVER + input.principal.subject.id, result.mode]
+      );
+      await client.query(
+        `UPDATE agent_run_tool_approvals SET status='pending', decided_at=NULL, decided_by=NULL, policy_revision=$2
         WHERE run_id=$1 AND policy_revision IS NOT NULL AND status='approved'
           AND decided_by LIKE 'policy:mode-change:%' AND expires_at > $3
           AND ($4='always_ask' OR ($4='on_demand' AND COALESCE(policy_side_effect,'external-unknown') <> 'none'))
           AND NOT EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=$1 AND c.call_id='tool:' || agent_run_tool_approvals.call_id)`,
-        [input.runId, result.revision, input.now, result.mode]);
-      await this.emit(client, run!.id, 'run.approval_mode_changed', { ...run!.approvalPolicy }, input.now);
+        [input.runId, result.revision, input.now, result.mode]
+      );
+      await this.emit(
+        client,
+        run!.id,
+        'run.approval_mode_changed',
+        { ...run!.approvalPolicy },
+        input.now
+      );
       return result;
     });
   }
 
-  async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {
+  async decideApproval(
+    input: ApprovalDecisionInput,
+    persistAuthorization?: (
+      client: PoolClient,
+      run: RunRecord,
+      call: CallRecord,
+      outcome: 'decided' | 'duplicate'
+    ) => Promise<void>
+  ): Promise<ApprovalDecisionResult> {
     return this.transaction(async (client) => {
       const row = await this.loadRunForUpdate(client, input.runId);
       const callRow = (
@@ -1381,6 +1431,8 @@ export class PgRunStore implements RunStore {
         callRow ? toCall(callRow) : null,
         input
       );
+      if ((result.outcome === 'decided' || result.outcome === 'duplicate') && persistAuthorization)
+        await persistAuthorization(client, toRun(row!), toCall(callRow!), result.outcome);
       if (result.outcome === 'decided') {
         const calls = await client.query<CallRow>('SELECT * FROM agent_calls WHERE run_id=$1', [
           input.runId
@@ -1882,6 +1934,50 @@ export class PgRunStore implements RunStore {
           now
         );
       return { outcome: target, run: toRun(runUpdated) } satisfies CancelResult;
+    });
+  }
+
+  async extendRunBudget(
+    runId: string,
+    minRunDeadlineMs: number,
+    now: Date
+  ): Promise<ExtendRunBudgetResult> {
+    if (!Number.isFinite(minRunDeadlineMs) || minRunDeadlineMs <= 0) {
+      throw new TypeError('extendRunBudget: minRunDeadlineMs must be a positive finite number');
+    }
+    return this.transaction(async (client) => {
+      // SELECT FOR UPDATE serializes concurrent extenders/cancelers, so the
+      // raise needs no CAS retry — the version bump is audit trail, same as
+      // cancelRun's unconditional driver_version increment here.
+      const runRow = await this.loadRunForUpdate(client, runId);
+      if (!runRow)
+        return { outcome: 'rejected', reason: 'run-missing' } satisfies ExtendRunBudgetResult;
+      if (isTerminalRun(runRow.status))
+        return { outcome: 'rejected', reason: 'terminal' } satisfies ExtendRunBudgetResult;
+      const budget = runRow.budget;
+      const current = budget.runDeadlineMs ?? null;
+      // Monotonic ensure (twins identical): unbounded stays unbounded, a larger
+      // enforced value stays, only a raise writes — and it mutates the ENFORCED
+      // budget column, never input (submit idempotency digest untouched).
+      if (current === null || current >= minRunDeadlineMs) {
+        return { outcome: 'extended', runDeadlineMs: current } satisfies ExtendRunBudgetResult;
+      }
+      const next = { ...budget, runDeadlineMs: minRunDeadlineMs };
+      await client.query(
+        'UPDATE agent_runs SET budget = $2::jsonb, driver_version = driver_version + 1, updated_at = $3 WHERE id = $1',
+        [runId, JSON.stringify(next), now]
+      );
+      await this.emit(
+        client,
+        runId,
+        'run.budget_extended',
+        { from: current, to: minRunDeadlineMs },
+        now
+      );
+      return {
+        outcome: 'extended',
+        runDeadlineMs: minRunDeadlineMs
+      } satisfies ExtendRunBudgetResult;
     });
   }
 

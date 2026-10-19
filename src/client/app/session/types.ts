@@ -108,6 +108,12 @@ export interface SessionInputView {
   status: SessionInputStatus;
   targetRunId: string | null;
   claim: unknown;
+  /** Server-verified question lineage; never inferred from message text. */
+  questionContinuation?: {
+    questionId: string;
+    runId: string;
+    responseMode: 'continue' | 'respond';
+  } | null;
   blockedReason: string | null;
   createdAt: string;
 }
@@ -301,6 +307,22 @@ export interface SessionAttachmentRef {
   name: string;
   mimeType: string;
   sizeBytes: number;
+}
+
+/**
+ * 交互目标标注（§12.3 / WP09 步骤 4）：在交互面板里标记、绑定来源观察
+ * revision 的元素标记。服务端 annotateTargets 已在记录时证过新鲜度并
+ * 持久化；这里持有的条目等待随下一次补充（steer）进入模型——那是标注
+ * 到模型的唯一路径。targetName 仅供本地展示，不进线。
+ */
+export interface SessionTargetAnnotationMark {
+  resourceId: string;
+  targetRef: string;
+  observationId: string;
+  revision: number;
+  transformRevision?: number;
+  note?: string;
+  targetName?: string;
 }
 
 export type { SessionPluginSelection } from '@keeco/contracts';

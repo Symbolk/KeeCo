@@ -14,6 +14,7 @@ import {
 } from './role-directory.js';
 import type { ServiceAccountAuthority } from './service-accounts/port.js';
 import type { IdentityStore } from './store.js';
+import { operationAvailable, type OperationProfile } from './operation-policy.js';
 
 /**
  * Effective-permission judgment and role-governance use cases (P01b), ported
@@ -58,6 +59,7 @@ export interface AuthorizationQuery {
 
 export type AuthorizationReason =
   | 'allow'
+  | 'operation_not_available'
   | 'unknown_subject'
   | 'subject_inactive'
   | 'scope_mismatch'
@@ -118,6 +120,8 @@ export interface AuthorizationActor {
 }
 
 export interface IdentityAuthorizationDeps {
+  /** Trusted composition boundary. Omission retains existing Web behavior. */
+  operationProfile?: OperationProfile | (() => OperationProfile);
   /** Subject facts (existence, status, tenant). Null wiring is unavailable. */
   users: IdentityStore | null;
   /** The role/permission directory authority. Null wiring is unavailable. */
@@ -151,6 +155,7 @@ export interface IdentityAuthorizationDeps {
 }
 
 export class IdentityAuthorizationService {
+  private readonly configuredOperationProfile: OperationProfile | (() => OperationProfile);
   private readonly users: IdentityStore | null;
   private readonly directory: RoleDirectoryStore | null;
   private readonly sessionResources: SessionResourceSource | null;
@@ -164,6 +169,7 @@ export class IdentityAuthorizationService {
   private readonly idle: Array<() => void> = [];
 
   constructor(deps: IdentityAuthorizationDeps) {
+    this.configuredOperationProfile = deps.operationProfile ?? 'web';
     this.users = deps.users;
     this.directory = deps.directory;
     this.sessionResources = deps.sessionResources ?? null;
@@ -192,6 +198,21 @@ export class IdentityAuthorizationService {
 
   private assertOpen(): void {
     if (this.closedFlag) throw new AuthorizationUnavailableError('Authorization service is closed');
+  }
+
+  private get operationProfile(): OperationProfile {
+    return typeof this.configuredOperationProfile === 'function'
+      ? this.configuredOperationProfile()
+      : this.configuredOperationProfile;
+  }
+
+  private assertManagementAvailable(): void {
+    if (this.operationProfile !== 'web')
+      throw new RoleAdministrationError(
+        'forbidden',
+        'operation_not_available',
+        'Operation is not available in this runtime'
+      );
   }
 
   private async track<T>(work: () => Promise<T>): Promise<T> {
@@ -294,6 +315,8 @@ export class IdentityAuthorizationService {
    */
   async authorize(query: AuthorizationQuery): Promise<AuthorizationDecision> {
     this.assertOpen();
+    if (!operationAvailable(this.operationProfile, query.permission))
+      return deny('operation_not_available');
     return this.track(async () => {
       if (query.subjectKind === 'service') return this.authorizeServiceSubject(query);
       const directory = this.requireDirectory();
@@ -329,7 +352,9 @@ export class IdentityAuthorizationService {
   ): Promise<AuthorizationDecision> {
     if (!this.sessionResources) return this.authorize(query);
     const base = await this.authorize(query);
-    if (base.allowed) return base;
+    // A session grant can fill a missing grant, never revive a disabled
+    // subject, cross an authority boundary, or lift the runtime ceiling.
+    if (base.allowed || base.reason !== 'not_granted') return base;
     const role = await this.sessionResources.sessionRole({
       tenantId:
         query.scope.kind === 'tenant'
@@ -408,13 +433,23 @@ export class IdentityAuthorizationService {
       }
       const resolved = await this.resolveAnchor(subject.tenantId, scope);
       if (!resolved.ok) throw resolved.error;
-      return directory.effectiveAccess(resolved.anchor, subject.id);
+      const access = await directory.effectiveAccess(resolved.anchor, subject.id);
+      return this.operationProfile === 'web'
+        ? access
+        : {
+            ...access,
+            roles: [],
+            permissions: access.permissions.filter((code) =>
+              operationAvailable(this.operationProfile, code)
+            )
+          };
     });
   }
 
   /** Role catalog (legacy RoleCatalogService.Roles: role.read | workspace.access). */
   async listRoleCatalog(actor: AuthorizationActor): Promise<RoleDirectoryEntry[]> {
     this.assertOpen();
+    this.assertManagementAvailable();
     return this.track(async () => {
       await this.requireCatalogRead(actor);
       return this.requireDirectory().listRoles();
@@ -424,6 +459,7 @@ export class IdentityAuthorizationService {
   /** Permission catalog (legacy RoleCatalogService.Permissions). */
   async listPermissionCatalog(actor: AuthorizationActor): Promise<PermissionDirectoryEntry[]> {
     this.assertOpen();
+    this.assertManagementAvailable();
     return this.track(async () => {
       await this.requireCatalogRead(actor);
       const catalog = await this.requireDirectory().listPermissions();
@@ -559,6 +595,7 @@ export class IdentityAuthorizationService {
     permission: string,
     work: (directory: RoleDirectoryStore, tx: DirectoryTx) => Promise<void>
   ): Promise<void> {
+    this.assertManagementAvailable();
     if (!this.directory || !this.users || !this.transactor || !this.audit) {
       throw new RoleAdministrationError(
         'unavailable',
@@ -600,6 +637,7 @@ export class IdentityAuthorizationService {
    */
   async effectiveForUser(actor: AuthorizationActor, userId: string): Promise<EffectiveAccess> {
     this.assertOpen();
+    this.assertManagementAvailable();
     return this.track(async () => {
       const actorAccess = await this.actorAccess(actor);
       if (!actorAccess.permissions.includes('role.read')) {
@@ -628,6 +666,7 @@ export class IdentityAuthorizationService {
     userAgent?: string | undefined;
   }): Promise<void> {
     this.assertOpen();
+    this.assertManagementAvailable();
     return this.track(async () => {
       const directory = this.requireDirectory();
       if (!this.users || !this.transactor || !this.audit) {

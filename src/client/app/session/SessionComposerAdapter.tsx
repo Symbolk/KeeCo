@@ -4,6 +4,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
+import { isPdfSourceRange } from '../../shared/agent/officeAgentContext';
 import { sameOfficeSelection } from '../../shared/api/office';
 import { useOfficePreview, OfficeConversationReview } from '../../shared/agent/OfficePreview';
 import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
@@ -33,12 +34,14 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { BookOpen, FileText, Sparkles, X } from 'lucide-react';
+import { BookOpen, Crosshair, FileText, Sparkles, X } from 'lucide-react';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
 import SessionStart from './SessionStart';
+import { consumeSessionLaunch } from './sessionLaunchContext';
 import SessionComposerInput from './SessionComposerInput';
+import { SessionDocumentReferences } from './SessionDocumentReferences';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import type { AgentAttachmentView } from '../../shared/api/types';
@@ -75,7 +78,7 @@ import {
   type AgentInputComposerAgent,
   type AgentInputComposerCapabilityGroup
 } from '@keeco/components/advanced';
-import type { SessionPluginSelection } from './types';
+import type { SessionPluginSelection, SessionTargetAnnotationMark } from './types';
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
@@ -104,6 +107,7 @@ interface SessionComposerAdapterProps {
    * pending question. Appends when a draft exists — never overwrites it.
    */
   prefill?: {
+    oncePerNavigation?: boolean;
     plugins?: SessionPluginSelection[];
     text: string;
     key: string | number;
@@ -114,6 +118,14 @@ interface SessionComposerAdapterProps {
   };
   /** Waiting approvals/questions, joined to the top edge of the input box. */
   attachedTop?: ReactNode;
+  /**
+   * 交互面板标记的目标（§12.3）：随下一次补充（steer）发送——那是标注到
+   * 模型的唯一路径；无运行中任务时保存在这里等待。宿主拥有列表状态。
+   */
+  pendingAnnotations?: SessionTargetAnnotationMark[];
+  onRemoveAnnotation?: (index: number) => void;
+  /** 本次补充已携带标注发送成功：宿主清空待发列表。 */
+  onAnnotationsSent?: () => void;
 }
 
 export default function SessionComposerAdapter({
@@ -128,6 +140,9 @@ export default function SessionComposerAdapter({
   showStart,
   focusRequest,
   attachedTop,
+  pendingAnnotations,
+  onRemoveAnnotation,
+  onAnnotationsSent,
   projectContext,
   onNavigationGuard,
   commands,
@@ -139,10 +154,9 @@ export default function SessionComposerAdapter({
     snapshotOfficeReviewAnnotations,
     rollbackOfficeReviewAnnotations,
     focusOfficeSelection,
-    officeSelection,
     officeFile,
-    officePreviewOpen,
-    officeModificationAnnotations
+    officeSelection,
+    officePreviewOpen
   } = useOfficePreview();
   const documentSync = useDocumentCollaborationSync();
   const { user, status } = useAuth();
@@ -220,21 +234,12 @@ export default function SessionComposerAdapter({
   );
   const documentReferences = useMemo(
     () =>
-      explicitDocumentReferences.length
-        ? explicitDocumentReferences
-        : officePreviewOpen && officeSelection
-          ? [
-              {
-                selection: officeSelection,
-                annotations: officeModificationAnnotations.filter(
-                  (annotation) =>
-                    annotation.status === 'open' &&
-                    sameOfficeSelection(annotation.selection, officeSelection)
-                )
-              }
-            ]
-          : [],
-    [explicitDocumentReferences, officePreviewOpen, officeSelection, officeModificationAnnotations]
+      explicitDocumentReferences.map((reference) =>
+        isPdfSourceRange(reference.selection)
+          ? { ...reference, intent: 'analyze' as const }
+          : reference
+      ),
+    [explicitDocumentReferences]
   );
   const documentDraftScope = useRef(operationScope);
   useEffect(() => {
@@ -257,7 +262,7 @@ export default function SessionComposerAdapter({
         const index = next.findIndex((entry) =>
           sameOfficeSelection(entry.selection, reference.selection)
         );
-        if (index >= 0) next[index] = reference;
+        if (index >= 0) next[index] = { ...reference, intent: next[index]?.intent };
         else next.push(reference);
       }
       return next.slice(-16);
@@ -265,7 +270,11 @@ export default function SessionComposerAdapter({
     if (officeAgentRequest.references.some((reference) => reference.annotations.length)) {
       setValue((current) => {
         if (current.trim()) return current;
-        const text = '请根据批注修改选中内容。';
+        const text = officeAgentRequest.references.every((reference) =>
+          isPdfSourceRange(reference.selection)
+        )
+          ? '请结合批注分析选中内容。'
+          : '请根据批注修改选中内容。';
         saveSessionDraft(userId, scope, text);
         return text;
       });
@@ -387,6 +396,8 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     if (!prefill || prefill.key === lastPrefillKey.current) return;
     lastPrefillKey.current = prefill.key;
+    if (prefill.oncePerNavigation && !consumeSessionLaunch(userIdRef.current, scope, prefill.key))
+      return;
     if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.resourceReference) {
@@ -430,7 +441,7 @@ export default function SessionComposerAdapter({
   const sessionPlugins = useSessionPlugins(
     selectedPlugins,
     setSelectedPlugins,
-    documentReferences.length ? '文档选区修改只生成修改提案，不调用额外插件。' : undefined
+    documentReferences.length ? '按所选方式处理文档范围，不调用额外插件。' : undefined
   );
   const { current: currentPlugins, drift: toolDrift } = sessionPlugins;
 
@@ -507,6 +518,7 @@ export default function SessionComposerAdapter({
         return {
           id: skill.id,
           name: skill.name,
+          enterpriseProvided: skill.enterpriseProvided,
           description:
             selection && selection.revisionId !== skill.latestRevisionId
               ? '有新版本；取消后重新选择即可改用'
@@ -709,21 +721,20 @@ export default function SessionComposerAdapter({
     }
     const text =
       value.trim() ||
-      (selectedSkills.length && submitRefs.length ? '请根据所选技能处理这些材料。' : '');
-    if (!text || session.submitting || creatorDeciding) return;
+      // Skills ride advance inputs only; a steer always needs the user's own
+      // words (an attachment alone is not a mid-run instruction). Marked
+      // targets are the exception: an annotation-only steer is a real input.
+      (sendMode !== 'steer' && selectedSkills.length && submitRefs.length
+        ? '请根据所选技能处理这些材料。'
+        : '');
+    const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
+    if ((!text && !annotationsAttached) || session.submitting || creatorDeciding) return;
     if (attachments.some((item) => item.state !== 'ready')) {
       setNotice('请先处理未就绪的附件。');
       return;
     }
-    if (
-      sendMode === 'steer' &&
-      (submitRefs.length || resourceReferences.length || documentReferences.length)
-    ) {
-      setNotice('带附件或文件引用的内容请排入下一轮。');
-      return;
-    }
-    if (officePreviewOpen && officeFile && !documentReferences.length) {
-      setNotice('请先保存当前修改，再选择文档中需要 AI 修改的内容。');
+    if (sendMode === 'steer' && (resourceReferences.length || documentReferences.length)) {
+      setNotice('带文件引用的内容请排入下一轮。');
       return;
     }
     const submittedAgentId = isSessionCommand ? undefined : agentId;
@@ -808,6 +819,7 @@ export default function SessionComposerAdapter({
       text,
       attachments: submitRefs,
       kind: sendMode,
+      ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
       ...(sendMode === 'advance'
         ? {
             plugins: documentReferences.length ? [] : currentPlugins,
@@ -829,6 +841,7 @@ export default function SessionComposerAdapter({
     if (activeScope.current !== operationScope) return;
     if (result.ok) {
       if (isSessionCommand && agentId) onAgentChange?.(undefined);
+      if (annotationsAttached) onAnnotationsSent?.();
       onSubmitted?.();
       if (valueRef.current === value) {
         setValue('');
@@ -885,6 +898,7 @@ export default function SessionComposerAdapter({
     resourceReferences,
     officePreviewOpen,
     officeFile,
+    officeSelection,
     documentReferences,
     documentSync,
     snapshotOfficeReviewAnnotations,
@@ -892,7 +906,9 @@ export default function SessionComposerAdapter({
     userId,
     scope,
     runtimeModeSelection,
-    sendMode
+    sendMode,
+    pendingAnnotations,
+    onAnnotationsSent
   ]);
 
   const livePermissionRun = session.state.liveRun as { runId?: string; id?: string } | null;
@@ -902,20 +918,27 @@ export default function SessionComposerAdapter({
   const permissionLock = useRef(false);
   const permissionReadVersion = useRef(0);
   const [permissionPending, setPermissionPending] = useState(false);
-  const [runPermission, setRunPermission] = useState<(RunApprovalModeView & { runId: string }) | null>(null);
+  const [runPermission, setRunPermission] = useState<
+    (RunApprovalModeView & { runId: string }) | null
+  >(null);
   useEffect(() => {
     let stale = false;
     const readVersion = ++permissionReadVersion.current;
     setRunPermission(null);
     if (!permissionRunId) return;
-    void getRunApprovalMode(permissionRunId).then((value) => {
-      if (stale || readVersion !== permissionReadVersion.current) return;
-      setRunPermission({ ...value, runId: permissionRunId });
-      setExecutionOptions((current) => ({ ...current, approvalMode: value.mode }));
-    }).catch(() => {
-      if (!stale && readVersion === permissionReadVersion.current) setNotice('当前任务权限读取失败，切换时将重新核验。');
-    });
-    return () => { stale = true; };
+    void getRunApprovalMode(permissionRunId)
+      .then((value) => {
+        if (stale || readVersion !== permissionReadVersion.current) return;
+        setRunPermission({ ...value, runId: permissionRunId });
+        setExecutionOptions((current) => ({ ...current, approvalMode: value.mode }));
+      })
+      .catch(() => {
+        if (!stale && readVersion === permissionReadVersion.current)
+          setNotice('当前任务权限读取失败，切换时将重新核验。');
+      });
+    return () => {
+      stale = true;
+    };
   }, [permissionRunId]);
   const changePermission = async (mode: RunApprovalModeView['mode']) => {
     if (permissionLock.current) return;
@@ -928,12 +951,17 @@ export default function SessionComposerAdapter({
     permissionLock.current = true;
     setPermissionPending(true);
     try {
-      const current = runPermission?.runId === runId ? runPermission : await getRunApprovalMode(runId);
+      const current =
+        runPermission?.runId === runId ? runPermission : await getRunApprovalMode(runId);
       const updated = await changeRunApprovalMode(runId, mode, current.revision);
       if (permissionRunRef.current !== runId) return;
       setRunPermission({ ...updated, runId });
       setExecutionOptions((prior) => ({ ...prior, approvalMode: updated.mode }));
-      setNotice(updated.mode === 'full_access' ? '当前任务已切换为完全访问，普通工具调用将继续执行。' : '当前任务权限已更新。');
+      setNotice(
+        updated.mode === 'full_access'
+          ? '当前任务已切换为完全访问，普通工具调用将继续执行。'
+          : '当前任务权限已更新。'
+      );
       void Promise.resolve(session.refresh?.()).catch(() => undefined);
     } catch {
       if (permissionRunRef.current !== runId) return;
@@ -945,7 +973,9 @@ export default function SessionComposerAdapter({
           setRunPermission({ ...current, runId });
           setExecutionOptions((prior) => ({ ...prior, approvalMode: current.mode }));
         }
-      } catch { if (permissionRunRef.current === runId) setRunPermission(null); }
+      } catch {
+        if (permissionRunRef.current === runId) setRunPermission(null);
+      }
     } finally {
       permissionLock.current = false;
       setPermissionPending(false);
@@ -959,338 +989,361 @@ export default function SessionComposerAdapter({
   }, [busy, hasQueuedInput, notice]);
 
   return (
-    <div className="sess-composer-wrap">
-      <OfficeConversationReview />
-      <div className="sess-composer">
-        {showStart ? (
-          <SessionStart
-            disabled={!signedIn || Boolean(locked) || session.submitting}
-            projectId={projectContext?.projectId ?? undefined}
-            sessionId={session.state.session?.id}
-            identityKey={userId}
-            onSelect={(text) => {
-              setValue(text);
-              composerInput.current?.focus();
+    <>
+      {showStart ? (
+        <div className="agent-conversation-welcome">
+          <div className="sess-composer">
+            <SessionStart
+              disabled={!signedIn || Boolean(locked) || session.submitting}
+              projectId={projectContext?.projectId ?? undefined}
+              sessionId={session.state.session?.id}
+              identityKey={userId}
+              onSelect={(text) => {
+                setValue(text);
+                composerInput.current?.focus();
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+      <div className="sess-composer-wrap">
+        <OfficeConversationReview />
+        <div className="sess-composer">
+          <SubmissionRecovery
+            submissionKey={signedIn && userId ? operationScope : null}
+            busy={session.submitting}
+            onAccepted={(_sessionId, originalText) => {
+              if (valueRef.current.trim() === originalText.trim()) {
+                setValue('');
+                persist('');
+                setDocumentReferences([]);
+                saveSessionDocumentReferences(userId, scope, []);
+              }
+              void session.refresh();
             }}
           />
-        ) : null}
-        {documentReferences.length ? (
-          <section className="sess-document-references" aria-label="引用的文档范围">
-            <p>
-              选区修改将生成提案，采纳后才写入文档。
-              {explicitDocumentReferences.length ? '' : ' 当前对话使用所显示的文档范围。'}
-            </p>
-            {documentReferences.map((reference, index) => (
-              <div key={`${reference.selection.documentId}:${index}`}>
-                <ControlButton
-                  htmlType="button"
-                  className="sess-chip-button"
-                  onClick={() => focusOfficeSelection(reference.selection)}
+          {resourceReferences.length ? (
+            <div className="sess-reference-list" aria-label="引用的文件">
+              {resourceReferences.map((reference) => (
+                <span
+                  className="sess-reference-chip"
+                  key={`${reference.resourceId}@${reference.versionRef}`}
                 >
-                  {reference.selection.name} · {reference.selection.label}
-                </ControlButton>
-                {explicitDocumentReferences.length ? (
+                  <FileText size={13} aria-hidden />
+                  <span>
+                    <SessionResourceName
+                      sessionId={scope.startsWith('session:') ? scope.slice(8) : ''}
+                      resourceId={reference.resourceId}
+                      versionRef={reference.versionRef}
+                    />
+                  </span>
                   <ControlButton
                     htmlType="button"
-                    aria-label={`移除文档引用 ${reference.selection.label}`}
                     disabled={session.submitting}
+                    aria-label="移除文件引用"
                     onClick={() =>
-                      setDocumentReferences((current) =>
-                        current.filter((entry) => entry !== reference)
-                      )
+                      setResourceReferences((prior) => prior.filter((entry) => entry !== reference))
                     }
                   >
-                    ×
+                    <X size={12} aria-hidden />
+                  </ControlButton>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {pendingAnnotations?.length ? (
+            <div className="sess-reference-list" aria-label="待发送的目标标注">
+              {pendingAnnotations.map((mark, index) => (
+                <span
+                  className="sess-reference-chip"
+                  key={`${mark.resourceId}:${mark.observationId}:${mark.targetRef}:${index}`}
+                >
+                  <Crosshair size={13} aria-hidden />
+                  <span>
+                    {mark.targetName || mark.targetRef}
+                    {mark.note ? `：${mark.note}` : ''}（观察 rev {mark.revision}）
+                  </span>
+                  {onRemoveAnnotation ? (
+                    <ControlButton
+                      htmlType="button"
+                      disabled={session.submitting}
+                      aria-label="移除目标标注"
+                      onClick={() => onRemoveAnnotation(index)}
+                    >
+                      <X size={12} aria-hidden />
+                    </ControlButton>
+                  ) : null}
+                </span>
+              ))}
+              <p className="sess-notice" data-tone="info">
+                {sendMode === 'steer'
+                  ? '目标标注将随这次补充发送。'
+                  : '暂无运行中任务；目标标注保存在这里，随下一次补充发送。'}
+              </p>
+            </div>
+          ) : null}
+          {notice ||
+          (skillDrift && selectedSkills.length) ||
+          skillVersionUpdated ||
+          runtimeModeDrift ||
+          toolDrift ||
+          agents.error ? (
+            <div className="sess-composer-notices">
+              {notice ? (
+                <p className="sess-notice" role="alert">
+                  {notice}
+                </p>
+              ) : null}
+              {skillDrift && selectedSkills.length ? (
+                <p className="sess-notice" role="alert">
+                  所选技能已变更，请重新选择
+                </p>
+              ) : null}
+              {!skillDrift && skillVersionUpdated ? (
+                <p className="sess-notice" data-tone="info">
+                  技能有新版本；本轮保留已选版本，发送时检查是否可用。
+                </p>
+              ) : null}
+              {runtimeModeDrift ? (
+                <p className="sess-notice" role="alert">
+                  所选执行机制已变更，请重新选择
+                </p>
+              ) : null}
+              {toolDrift ? (
+                <p className="sess-notice" role="alert">
+                  所选工具或操作当前不可用，请检查是否已启用
+                </p>
+              ) : null}
+              {agents.error ? (
+                <p className="sess-notice" role="alert">
+                  智能体目录加载失败。
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={() => void agents.refetch()}
+                  >
+                    重试
+                  </ControlButton>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <Modal
+            title="目标项目已有草稿"
+            open={!!projectConflict}
+            onCancel={() => setProjectConflict(undefined)}
+            footer={[
+              <ControlButton
+                key="cancel"
+                htmlType="button"
+                className="sess-text-button"
+                onClick={() => setProjectConflict(undefined)}
+              >
+                取消
+              </ControlButton>,
+              <ControlButton
+                key="target"
+                htmlType="button"
+                className="sess-text-button"
+                onClick={() => resolveProjectConflict(false)}
+              >
+                打开目标草稿
+              </ControlButton>,
+              <ControlButton
+                key="current"
+                htmlType="button"
+                className="sess-project-primary"
+                onClick={() => resolveProjectConflict(true)}
+              >
+                使用当前草稿
+              </ControlButton>
+            ]}
+          >
+            <p>
+              使用当前草稿后，可以恢复目标项目原来的草稿。当前项目也会保留一份副本，正文、附件和已选能力均会保留。
+            </p>
+          </Modal>
+          <SessionComposerInput
+            attachedTop={
+              projectChrome || attachedTop ? (
+                <>
+                  {projectChrome}
+                  {attachedTop}
+                </>
+              ) : undefined
+            }
+            agents={agents.data ?? []}
+            agentsLoading={agents.isLoading}
+            selectedParticipants={
+              agentId
+                ? [
+                    {
+                      id: agentId,
+                      kind: 'agent',
+                      name:
+                        agentName ??
+                        agents.data?.find((agent) => agent.id === agentId)?.name ??
+                        '已选择智能体'
+                    }
+                  ]
+                : []
+            }
+            onSelectedParticipantsChange={(participants) => {
+              // One published agent owns a run's sealed configuration. Choosing
+              // another replaces the next-turn selection, never fans out a run.
+              const agent = participants.filter((item) => item.kind === 'agent').at(-1);
+              onAgentChange?.(agent);
+            }}
+            inputContext={
+              <>
+                <SessionDocumentReferences
+                  references={documentReferences}
+                  disabled={session.submitting}
+                  activeSelection={officeSelection}
+                  onFocus={focusOfficeSelection}
+                  onRemove={(reference) =>
+                    setDocumentReferences((current) =>
+                      current.filter((entry) => entry !== reference)
+                    )
+                  }
+                  onIntentChange={(reference, intent) =>
+                    setDocumentReferences((current) =>
+                      current.map((entry) => (entry === reference ? { ...entry, intent } : entry))
+                    )
+                  }
+                />
+                {documentReferences.length && agentId ? (
+                  <ControlButton htmlType="button" onClick={() => onAgentChange?.(undefined)}>
+                    使用默认助手修改文档
                   </ControlButton>
                 ) : null}
-                {reference.annotations.map((annotation) => (
-                  <p key={annotation.id}>{annotation.text}</p>
-                ))}
-              </div>
-            ))}
-            {agentId ? (
-              <ControlButton htmlType="button" onClick={() => onAgentChange?.(undefined)}>
-                使用默认助手修改文档
-              </ControlButton>
-            ) : null}
-          </section>
-        ) : null}
-        <SubmissionRecovery
-          submissionKey={signedIn && userId ? operationScope : null}
-          busy={session.submitting}
-          onAccepted={(_sessionId, originalText) => {
-            if (valueRef.current.trim() === originalText.trim()) {
-              setValue('');
-              persist('');
-              setDocumentReferences([]);
-              saveSessionDocumentReferences(userId, scope, []);
-            }
-            void session.refresh();
-          }}
-        />
-        {resourceReferences.length ? (
-          <div className="sess-reference-list" aria-label="引用的文件">
-            {resourceReferences.map((reference) => (
-              <span
-                className="sess-reference-chip"
-                key={`${reference.resourceId}@${reference.versionRef}`}
-              >
-                <FileText size={13} aria-hidden />
-                <span>
-                  <SessionResourceName
-                    sessionId={scope.startsWith('session:') ? scope.slice(8) : ''}
-                    resourceId={reference.resourceId}
-                    versionRef={reference.versionRef}
-                  />
-                </span>
-                <ControlButton
-                  htmlType="button"
-                  disabled={session.submitting}
-                  aria-label="移除文件引用"
-                  onClick={() =>
-                    setResourceReferences((prior) => prior.filter((entry) => entry !== reference))
-                  }
-                >
-                  <X size={12} aria-hidden />
-                </ControlButton>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {notice ||
-        (skillDrift && selectedSkills.length) ||
-        skillVersionUpdated ||
-        runtimeModeDrift ||
-        toolDrift ||
-        agents.error ? (
-          <div className="sess-composer-notices">
-            {notice ? (
-              <p className="sess-notice" role="alert">
-                {notice}
-              </p>
-            ) : null}
-            {skillDrift && selectedSkills.length ? (
-              <p className="sess-notice" role="alert">
-                所选技能已变更，请重新选择
-              </p>
-            ) : null}
-            {!skillDrift && skillVersionUpdated ? (
-              <p className="sess-notice" data-tone="info">
-                技能有新版本；本轮保留已选版本，发送时检查是否可用。
-              </p>
-            ) : null}
-            {runtimeModeDrift ? (
-              <p className="sess-notice" role="alert">
-                所选执行机制已变更，请重新选择
-              </p>
-            ) : null}
-            {toolDrift ? (
-              <p className="sess-notice" role="alert">
-                所选工具或操作当前不可用，请检查是否已启用
-              </p>
-            ) : null}
-            {agents.error ? (
-              <p className="sess-notice" role="alert">
-                智能体目录加载失败。
-                <ControlButton
-                  htmlType="button"
-                  className="sess-text-button"
-                  onClick={() => void agents.refetch()}
-                >
-                  重试
-                </ControlButton>
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        <Modal
-          title="目标项目已有草稿"
-          open={!!projectConflict}
-          onCancel={() => setProjectConflict(undefined)}
-          footer={[
-            <ControlButton
-              key="cancel"
-              htmlType="button"
-              className="sess-text-button"
-              onClick={() => setProjectConflict(undefined)}
-            >
-              取消
-            </ControlButton>,
-            <ControlButton
-              key="target"
-              htmlType="button"
-              className="sess-text-button"
-              onClick={() => resolveProjectConflict(false)}
-            >
-              打开目标草稿
-            </ControlButton>,
-            <ControlButton
-              key="current"
-              htmlType="button"
-              className="sess-project-primary"
-              onClick={() => resolveProjectConflict(true)}
-            >
-              使用当前草稿
-            </ControlButton>
-          ]}
-        >
-          <p>
-            使用当前草稿后，可以恢复目标项目原来的草稿。当前项目也会保留一份副本，正文、附件和已选能力均会保留。
-          </p>
-        </Modal>
-        <SessionComposerInput
-          attachedTop={
-            projectChrome || attachedTop ? (
-              <>
-                {projectChrome}
-                {attachedTop}
               </>
-            ) : undefined
-          }
-          agents={agents.data ?? []}
-          agentsLoading={agents.isLoading}
-          selectedParticipants={
-            agentId
-              ? [
-                  {
-                    id: agentId,
-                    kind: 'agent',
-                    name:
-                      agentName ??
-                      agents.data?.find((agent) => agent.id === agentId)?.name ??
-                      '已选择智能体'
-                  }
-                ]
-              : []
-          }
-          onSelectedParticipantsChange={(participants) => {
-            // One published agent owns a run's sealed configuration. Choosing
-            // another replaces the next-turn selection, never fans out a run.
-            const agent = participants.filter((item) => item.kind === 'agent').at(-1);
-            onAgentChange?.(agent);
-          }}
-          leadingChrome={
-            knowledgeOpen || knowledgeBaseIds.length ? (
-              <KnowledgeSourcePicker
-                value={knowledgeBaseIds}
-                onChange={setKnowledgeBaseIds}
-                open={knowledgeOpen}
-                onOpenChange={setKnowledgeOpen}
-                disabled={!signedIn || Boolean(locked)}
-              />
-            ) : undefined
-          }
-          extensionActions={[
-            {
-              id: 'knowledge',
-              label: '知识库',
-              description: '使用指定知识来源的检索结果',
-              icon: BookOpen,
-              onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
             }
-          ]}
-          capabilities={[skillGroup]}
-          pluginControl={{
-            ...sessionPlugins.control,
-            disabled: Boolean(locked) || sessionPlugins.control.disabled
-          }}
-          inputRef={composerInput}
-          value={value}
-          onValueChange={(next) => {
-            setValue(next);
-            persist(next);
-          }}
-          onSubmit={handleSubmit}
-          onFilesSelected={handleFiles}
-          attachments={attachments}
-          onAttachmentPreview={setPreviewAttachment}
-          onAttachmentRemove={removeAttachment}
-          inputDisabled={Boolean(locked) || !signedIn}
-          placeholder={
-            locked
-              ? '当前会话不可发送'
-              : sendMode === 'steer'
-                ? '补充当前任务…'
-                : '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
-          }
-          submitLabel={busy ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'}
-          commands={commands?.map((command) => ({
-            ...command,
-            placement: 'leading' as const
-          }))}
-          submitPending={session.submitting || creatorDeciding}
-          submitDisabled={Boolean(locked)}
-          models={models.data ?? []}
-          modelsLoading={models.isLoading}
-          modelsError={
-            models.error
-              ? '模型目录读取失败'
-              : modelId === 'auto'
-                ? defaultModel.errorMessage
-                : undefined
-          }
-          onModelsReload={() => {
-            void models.refetch();
-            void defaultModel.refetch();
-          }}
-          modelProviders={models.providers}
-          modelProvidersError={models.providersError}
-          onModelProvidersReload={models.reloadProviders}
-          onModelProviderSelect={models.loadProviderModels}
-          defaultModelLabel={defaultModel.label}
-          defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
-          modelId={modelId}
-          onModelChange={setModelId}
-          permission={executionOptions.approvalMode}
-          permissionPending={permissionPending}
-          onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
-          thinking={executionOptions.thinkingEffort}
-          onThinkingChange={(thinkingEffort) =>
-            setExecutionOptions((current) => ({ ...current, thinkingEffort }))
-          }
-          speed={executionOptions.speedPreference}
-          onSpeedChange={(speedPreference) =>
-            setExecutionOptions((current) => ({ ...current, speedPreference }))
-          }
-          modelParameters={executionOptions.modelParameters}
-          onModelParameterChange={(id, value) =>
-            setExecutionOptions((current) => ({
-              ...current,
-              modelParameters: { ...current.modelParameters, [id]: value }
-            }))
-          }
-          runtimeModes={{
-            catalog: runtimeModeCatalog.data,
-            selected: effectiveRuntimeMode,
-            loading: runtimeModeCatalog.isLoading,
-            error: !signedIn
-              ? '登录后可选择执行机制'
-              : runtimeModeCatalog.error
-                ? '执行机制加载失败，请重试'
-                : undefined,
-            onSelect: (mode) => setRuntimeModeSelection({ id: mode.id, revision: mode.revision }),
-            onReset: () => setRuntimeModeSelection(null),
-            onReload: () => void runtimeModeCatalog.refetch()
-          }}
-          execution={{
-            busy,
-            stop: {
-              visible: true,
-              disabled: !busy && session.state.liveRun == null,
-              label: '停止',
-              onAction: () => {
-                void session.stop();
+            leadingChrome={
+              <>
+                {knowledgeOpen || knowledgeBaseIds.length ? (
+                  <KnowledgeSourcePicker
+                    value={knowledgeBaseIds}
+                    onChange={setKnowledgeBaseIds}
+                    open={knowledgeOpen}
+                    onOpenChange={setKnowledgeOpen}
+                    disabled={!signedIn || Boolean(locked)}
+                  />
+                ) : null}
+              </>
+            }
+            extensionActions={[
+              {
+                id: 'knowledge',
+                label: '知识库',
+                description: '使用指定知识来源的检索结果',
+                icon: BookOpen,
+                onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
               }
+            ]}
+            capabilities={[skillGroup]}
+            pluginControl={{
+              ...sessionPlugins.control,
+              disabled: Boolean(locked) || sessionPlugins.control.disabled
+            }}
+            inputRef={composerInput}
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+              persist(next);
+            }}
+            onSubmit={handleSubmit}
+            onFilesSelected={handleFiles}
+            attachments={attachments}
+            onAttachmentPreview={setPreviewAttachment}
+            onAttachmentRemove={removeAttachment}
+            inputDisabled={Boolean(locked) || !signedIn}
+            placeholder={
+              locked
+                ? '当前会话不可发送'
+                : sendMode === 'steer'
+                  ? '补充当前任务…'
+                  : '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
             }
-          }}
-        />
-        {previewAttachment ? (
-          <SessionAttachmentPreview
-            attachment={previewAttachment}
-            onClose={() => setPreviewAttachment(undefined)}
+            submitLabel={busy ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'}
+            commands={commands?.map((command) => ({
+              ...command,
+              placement: 'leading' as const
+            }))}
+            submitPending={session.submitting || creatorDeciding}
+            submitDisabled={Boolean(locked)}
+            models={models.data ?? []}
+            modelsLoading={models.isLoading}
+            modelsError={
+              models.error
+                ? '模型目录读取失败'
+                : modelId === 'auto'
+                  ? defaultModel.errorMessage
+                  : undefined
+            }
+            onModelsReload={() => {
+              void models.refetch();
+              void defaultModel.refetch();
+            }}
+            modelProviders={models.providers}
+            modelProvidersError={models.providersError}
+            onModelProvidersReload={models.reloadProviders}
+            onModelProviderSelect={models.loadProviderModels}
+            defaultModelLabel={defaultModel.label}
+            defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
+            modelId={modelId}
+            onModelChange={setModelId}
+            permission={executionOptions.approvalMode}
+            permissionPending={permissionPending}
+            onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
+            thinking={executionOptions.thinkingEffort}
+            onThinkingChange={(thinkingEffort) =>
+              setExecutionOptions((current) => ({ ...current, thinkingEffort }))
+            }
+            speed={executionOptions.speedPreference}
+            onSpeedChange={(speedPreference) =>
+              setExecutionOptions((current) => ({ ...current, speedPreference }))
+            }
+            modelParameters={executionOptions.modelParameters}
+            onModelParameterChange={(id, value) =>
+              setExecutionOptions((current) => ({
+                ...current,
+                modelParameters: { ...current.modelParameters, [id]: value }
+              }))
+            }
+            runtimeModes={{
+              catalog: runtimeModeCatalog.data,
+              selected: effectiveRuntimeMode,
+              loading: runtimeModeCatalog.isLoading,
+              error: !signedIn
+                ? '登录后可选择执行机制'
+                : runtimeModeCatalog.error
+                  ? '执行机制加载失败，请重试'
+                  : undefined,
+              onSelect: (mode) => setRuntimeModeSelection({ id: mode.id, revision: mode.revision }),
+              onReset: () => setRuntimeModeSelection(null),
+              onReload: () => void runtimeModeCatalog.refetch()
+            }}
+            execution={{
+              busy,
+              stop: {
+                visible: true,
+                disabled: !busy && session.state.liveRun == null,
+                label: '停止',
+                onAction: () => {
+                  void session.stop();
+                }
+              }
+            }}
           />
-        ) : null}
+          {previewAttachment ? (
+            <SessionAttachmentPreview
+              attachment={previewAttachment}
+              onClose={() => setPreviewAttachment(undefined)}
+            />
+          ) : null}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

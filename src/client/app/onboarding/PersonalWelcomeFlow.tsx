@@ -131,11 +131,11 @@ export function PersonalWelcomeFlow({
       open
       footer={null}
       title={<span className="model-setup-accessible-title">开始使用 KeeCo</span>}
-      closable={false}
-      keyboard={false}
+      closable={!busy}
+      keyboard={!busy}
+      onCancel={busy ? undefined : onDismiss}
       mask={{ closable: false }}
       overlaySize="standard"
-
       className="personal-welcome-dialog"
     >
       {content}

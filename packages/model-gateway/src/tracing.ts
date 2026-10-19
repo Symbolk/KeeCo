@@ -6,6 +6,7 @@ import {
 } from '@keeco/agent-protocol';
 import { isProviderHttpError, ProviderInputCountError } from '@keeco/model-adapters';
 import { type ModelClient, type ModelGenerateRequest } from '@keeco/agent-protocol';
+import { MonthlyBudgetError } from '@keeco/usage';
 
 /**
  * Request-tracing wrapper (追踪板块): every model call writes its lifecycle
@@ -108,6 +109,7 @@ export interface TracedModelOptions {
 const ZERO_USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 } as const;
 
 function statusOfError(error: unknown): { status: GatewayTraceStatus; errorCode: string } {
+  if (error instanceof MonthlyBudgetError) return { status: 'refused', errorCode: error.code };
   if (error instanceof ProviderInputCountError) return { status: 'failed', errorCode: error.code };
   if (error instanceof ContextCapacityError || error instanceof ModelCallBudgetError)
     return { status: 'refused', errorCode: error.code };
@@ -401,7 +403,12 @@ export function createTracedModelClient(
         return response;
       } catch (error) {
         const { status, errorCode } = statusOfError(error);
-        const statusCode = isProviderHttpError(error) ? error.status : 0;
+        const statusCode =
+          error instanceof MonthlyBudgetError
+            ? error.httpStatus
+            : isProviderHttpError(error)
+              ? error.status
+              : 0;
         const errorMessage = error instanceof Error ? error.message : 'model failed';
         const usage = isProviderHttpError(error) ? (error.usage ?? ZERO_USAGE) : ZERO_USAGE;
         await settled(

@@ -3,7 +3,7 @@ import {
   isValidPluginDigest,
   type AgentPluginView,
   type PluginCatalog
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import { digestOf, sha256Hex } from './plugin-market-shared.js';
 
 const projection = 'agent-catalog/v1';

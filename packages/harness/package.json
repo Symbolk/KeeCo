@@ -39,6 +39,10 @@
     "./runtime/types": {
       "types": "./dist/runtime/types.d.ts",
       "import": "./dist/runtime/types.js"
+    },
+    "./runtime/decision": {
+      "types": "./dist/runtime/decision.d.ts",
+      "import": "./dist/runtime/decision.js"
     }
   },
   "files": [
@@ -50,6 +54,7 @@
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/cosmokit": "0.1.0",
     "@keeco/schemastery": "0.1.0",
-    "js-yaml": "4.3.2"
+    "js-yaml": "4.3.2",
+    "@keeco/ids": "0.1.0"
   }
 }

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { buildRuntimeModeCatalog, type RuntimeModeReadiness } from '@keeco/agent-platform';
+import { buildRuntimeModeCatalog, type RuntimeModeReadiness } from '@keeco/plugins/builtin/agents';
 
 /** The native driver is a real ReAct loop: model → admitted tools → model. */
 export function nativeRuntimeModeReadiness(modelAvailable: boolean): RuntimeModeReadiness {
@@ -10,6 +10,7 @@ export function nativeRuntimeModeReadiness(modelAvailable: boolean): RuntimeMode
 }
 
 export interface RuntimeModeRouteOptions {
+  resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   /**
    * Harness contracts the platform can currently satisfy. Honest readiness:
    * a mode whose required contracts are not satisfied stays listed but
@@ -31,7 +32,14 @@ export function registerRuntimeModeRoutes(
   options: RuntimeModeRouteOptions
 ): void {
   const catalog = async (request: FastifyRequest, reply: FastifyReply) => {
-    const principal = request.sessionPrincipal;
+    const principal = options.resolveActor
+      ? options.resolveActor(request)
+      : request.sessionPrincipal
+        ? {
+            tenantId: request.sessionPrincipal.user.tenantId,
+            userId: request.sessionPrincipal.user.id
+          }
+        : null;
     if (!principal) {
       return reply.code(401).send({
         error: {
@@ -42,12 +50,10 @@ export function registerRuntimeModeRoutes(
       });
     }
     const readiness = await options.resolveReadiness({
-      tenantId: principal.user.tenantId,
-      userId: principal.user.id
+      tenantId: principal.tenantId,
+      userId: principal.userId
     });
-    return reply.send(
-      buildRuntimeModeCatalog(principal.user.tenantId, principal.user.id, readiness)
-    );
+    return reply.send(buildRuntimeModeCatalog(principal.tenantId, principal.userId, readiness));
   };
   app.get('/api/v1/runtime-modes', catalog);
   app.get('/api/runtime/v1/runtime-modes', catalog);

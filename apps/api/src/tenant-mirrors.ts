@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
  * set, not the path prefix.
  */
 
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool } from 'pg';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 export interface MirrorRouteOptions {

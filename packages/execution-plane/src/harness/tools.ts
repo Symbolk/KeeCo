@@ -1,3 +1,4 @@
+import { builtinCapabilityProvider } from '../capability-plugins.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
 /**
  * KeeCo plugin operations as native DSH tools (handoff C07, B05).
@@ -112,6 +113,10 @@ export function defineOperationTool(
   };
   const definition: ToolDefinition = {
     name,
+    capabilityProvider:
+      executor.pluginKey === 'keeco-office'
+        ? builtinCapabilityProvider({ name: 'office.inspect' })!
+        : { id: executor.pluginKey, name: executor.pluginKey, kind: 'plugin' },
     executionPin: { capability: `plugin.${executor.pluginKey}`, operation: operation.name },
     sideEffect: operation.sideEffect,
     description: operation.name,

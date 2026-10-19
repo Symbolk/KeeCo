@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { newEntityId } from '@keeco/ids';
+import { _newEntityId } from '@keeco/ids';
 import { h2hAllows } from '@keeco/contracts';
 import { buildApp } from '../../apps/api/dist/app.js';
 const schema = 'intent_test_' + randomBytes(8).toString('hex');

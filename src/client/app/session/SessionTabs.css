@@ -77,65 +77,208 @@
   height: 100%;
 }
 .sess-tab-start {
-  max-width: 680px;
-  margin: 0 auto;
-  padding: clamp(28px, 6vw, 80px) 24px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 100%;
+  padding: 32px;
+  color: var(--sess-text);
 }
-.sess-tab-start-mark {
-  display: inline-flex;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--sess-subtle);
-  color: var(--sess-accent);
+.sess-tab-start-content {
+  width: 100%;
+  max-width: 600px;
 }
-.sess-tab-start h2 {
-  margin: 20px 0 8px;
-  font-size: 21px;
+.sess-tab-start-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.sess-tab-start-grid > .ant-btn {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  gap: 10px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  background: var(--ant-color-fill-quaternary);
+}
+.sess-tab-start-grid > .ant-btn:not(:disabled):hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.sess-tab-start-grid > .ant-btn:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
+.sess-tab-start-grid > .ant-btn > svg {
+  flex-shrink: 0;
+  color: var(--sess-muted);
+}
+.sess-tab-start-grid > .ant-btn:disabled > svg {
+  color: inherit;
+}
+.sess-start-artifacts {
+  margin-top: 32px;
+}
+.sess-start-artifacts > header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-start-artifacts h2 {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
   color: var(--sess-text);
 }
-.sess-tab-start p {
-  margin: 0;
-  color: var(--sess-muted);
-  font-size: 13px;
-  line-height: 1.8;
-}
-.sess-tab-tools {
+.sess-start-artifact-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 8px;
-  margin-top: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.sess-tab-tools button {
+.sess-start-artifact-grid > li {
+  min-width: 0;
+}
+.sess-start-artifact.ant-btn {
   display: flex;
-  align-items: center;
+  width: 100%;
+  height: auto;
+  min-height: 76px;
+  padding: 14px 12px;
   gap: 12px;
   text-align: left;
+  border: 0;
+  box-shadow: none;
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+.sess-start-artifact.ant-btn:not(:disabled):hover {
+  background: var(--ant-color-fill-tertiary);
+}
+.sess-start-artifact-icon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--sess-muted);
+}
+.sess-start-artifact-icon[data-kind='word'] {
+  color: #2878d4;
+}
+.sess-start-artifact-icon[data-kind='sheet'] {
+  color: #24815b;
+}
+.sess-start-artifact-icon[data-kind='slides'] {
+  color: #c96532;
+}
+.sess-start-artifact-icon[data-kind='pdf'] {
+  color: #ca4949;
+}
+.sess-start-artifact-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.sess-start-artifact-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.sess-start-artifact-copy small {
+  color: var(--sess-muted);
+  font-size: 11px;
+}
+.sess-start-artifact-open {
+  flex-shrink: 0;
+  color: var(--sess-muted);
+  opacity: 0;
+}
+.sess-start-artifact:is(:hover, :focus-visible) .sess-start-artifact-open {
+  opacity: 1;
+}
+.sess-start-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 56px 12px;
+  text-align: center;
+  color: var(--sess-muted);
+}
+.sess-start-empty p {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  color: var(--sess-text);
+}
+.sess-start-empty > span {
+  font-size: 12px;
+  line-height: 1.7;
+}
+.sess-start-error,
+.sess-start-artifact-error {
+  font-size: 12px;
+  color: var(--ant-color-error);
+}
+.sess-start-artifact-error {
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+@container workspace (max-width: 420px) {
+  .sess-tab-start {
+    padding: 24px 16px;
+  }
+  .sess-tab-start-grid {
+    gap: 8px;
+  }
+  .sess-tab-start-grid > .ant-btn {
+    padding: 0 10px;
+    gap: 8px;
+    font-size: 13px;
+  }
+}
+@container workspace (max-width: 300px) {
+  .sess-tab-start-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sess-tabs > .sess-tab-panel[hidden] {
   display: none;
 }
-.sess-files-pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-.sess-file-sources {
-  display: flex;
-  gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--sess-border);
-}
-.sess-files-pane > div {
-  flex: 1;
-  min-height: 0;
-}
-.sess-files-pane > div[hidden] {
-  display: none;
-}
-
 /* Resizing temporarily suspends editor hit testing. */
 .sess-tabs[data-resizing='true'] :is(iframe, .sess-tab-panel *) {
   pointer-events: none !important;
+}
+
+/* Document tabs and their add action form one group; layout controls stay at the edge. */
+.sess-tabs > .keeco-editor-tab-header > .keeco-editor-tab-list {
+  flex: 0 1 auto;
+  container-type: normal;
+}
+.workspace-tab-controls-spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sess-tabs .keeco-editor-tab {
+  flex: 0 1 auto;
+  min-width: 112px;
+  max-width: 220px;
 }

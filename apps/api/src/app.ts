@@ -1,3 +1,18 @@
+import { ManagementSessionService } from '@keeco/identity';
+import {
+  registerManagementCredentials,
+  managementRequestContext,
+  cloudOperationProfile
+} from './management-credentials.js';
+import {
+  createBusinessToolContributions,
+  mountBusinessCapabilities
+} from '@keeco/plugins/composition';
+import { createHumanInteractionLauncher } from './interaction-human-launch.js';
+import { reconcileNodeBusinessEffect } from './interaction-node-recovery.js';
+import { startComputerFrames } from './interaction-computer-frames.js';
+import { CapabilityPermissions } from '@keeco/execution-plane';
+import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { loginEventWriter } from './login-events.js';
 import { createSkillEvaluationComposition } from '@keeco/execution-plane';
@@ -7,12 +22,19 @@ import { registerHtmlRenderer } from './html-renderer.js';
 import { createH2hPlugin } from '@keeco/h2h';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { registerGenuiRoutes } from './genui.js';
-import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
-import { createGenuiActionHandlers, type SessionDocumentChangePort } from '@keeco/genui';
+import {
+  createGenuiPlugin,
+  PgGenuiStore,
+  type GenuiSurfacePort
+} from '@keeco/plugins/builtin/interactions';
+import {
+  createGenuiActionHandlers,
+  type SessionDocumentChangePort
+} from '@keeco/plugins/builtin/interactions';
 import { registerLoginDevices, deviceError } from './login-devices.js';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
-import { readResourceIdentity } from '@keeco/identity';
+import { enterpriseContextsOfAccount, readResourceIdentity } from '@keeco/identity';
 import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
 import {
   OptimizationRegistry,
@@ -22,21 +44,18 @@ import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
 import {
   createPersonalOptimizationServices,
-  combineDevelopmentServices,
-  optimizationNativeTools,
-  optimizationSessionOwnedTools
+  combineDevelopmentServices
 } from '@keeco/execution-plane';
+import {
+  creatorSessionOwnedTools,
+  optimizationSessionOwnedTools
+} from '@keeco/plugins/builtin/authoring';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { AgentSessionDebugAuthority, createDebugRunQuota } from '@keeco/execution-plane';
 import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
-import {
-  createPersonalCreatorServices,
-  creatorNativeTools,
-  creatorSessionOwnedTools,
-  retainBuiltinCreatorCode
-} from '@keeco/execution-plane';
+import { createPersonalCreatorServices, retainBuiltinCreatorCode } from '@keeco/execution-plane';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { createEmbeddingClient } from '@keeco/model-gateway';
@@ -50,6 +69,86 @@ import {
   PgDocumentCollaboration,
   registerDocumentCollaborationRoutes
 } from './document-collaboration.js';
+import { registerInteractionRoutes } from './interaction-routes.js';
+import { registerInteractionTaskFlowRoutes } from './interaction-task-flow-routes.js';
+import { createTaskFlowStore } from './interaction-task-flows.js';
+import { INTERACTION_VIEW_PROTOCOL, registerInteractionViewRoute } from './interaction-ws.js';
+import {
+  INTERACTION_NODE_PATH,
+  INTERACTION_NODE_PROTOCOL,
+  registerInteractionNodeRoute
+} from './interaction-node-ws.js';
+import {
+  INTERACTION_NODE_BROKER_PREFIX,
+  registerInteractionNodeBrokerRoute
+} from './interaction-node-broker.js';
+import {
+  registerInteractionNodeAdminRoutes,
+  revokePairedNodesOfDevice
+} from './interaction-node-admin.js';
+import { InteractionOpsHealth, registerInteractionOpsRoutes } from './interaction-ops.js';
+import { registerInteractionComputerUseStatusRoute } from './interaction-computer-use.js';
+import {
+  createEnterpriseAttachResolver,
+  registerInteractionEnterpriseAttachRoutes
+} from './interaction-enterprise.js';
+import { registerInteractionEnterpriseDeviceRoutes } from './interaction-enterprise-devices.js';
+import {
+  BrokerResultSink,
+  BrokerStaging,
+  NodeCapabilitiesCache,
+  NodeDispatchExecutor,
+  PairingAuthority,
+  PgControlPlaneSettlements,
+  PgEnterpriseDeviceStore,
+  PgPairingStore
+} from '@keeco/interaction-node';
+import {
+  activationBinding,
+  InMemoryInteractionStore,
+  LeaseManager,
+  PgEnterpriseAttachEndpointStore,
+  PgInteractionStore,
+  RecoveryService,
+  ResourceManager
+} from '@keeco/interaction-runtime';
+import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco/interaction-view';
+import {
+  BrowserFrameSource,
+  BrowserHumanPort,
+  CAPACITY_OCCUPYING_STATUSES,
+  ProviderRegistry,
+  ProviderRouter,
+  RemoteBrowserProvider
+} from '@keeco/plugins/builtin/browser';
+import { ProviderRegistry as ComputerProviderRegistry } from '@keeco/plugins/builtin/computer';
+import {
+  createBrowserUseCordisPlugin,
+  defineBrowserUsePlugin
+} from '@keeco/plugins/builtin/browser';
+import {
+  createComputerUseCordisPlugin,
+  defineComputerUsePlugin
+} from '@keeco/plugins/builtin/computer';
+import { verifyDriverInstallation } from '@keeco/computer-use-cua';
+import {
+  ActiveBrowserResources,
+  browserCapabilityIds,
+  browserNativeToolSpecs,
+  BrowserToolTarget,
+  computerCapabilityIds,
+  computerNativeToolSpecs,
+  ComputerToolTarget,
+  createArtifactOwnedAttachmentPort,
+  createBrowserToolInvoker,
+  createComputerToolInvoker,
+  createLedgerAuthoritySource,
+  createInteractionPermissionBoundary,
+  createLedgerPreRunFacts,
+  createSessionResourceRehydrator,
+  type InteractionAccountDirectory
+} from './interaction-compose.js';
+import { createInteractionNotifier, withTakeoverNotification } from './interaction-notify.js';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { publishNativeRunObservation } from './cordis-native-events.js';
 import {
@@ -62,7 +161,11 @@ import { registerProjectRoutes } from './projects.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { CordisNativeManagement } from './cordis-native-management.js';
 import { nativeExecutorResolver, ownedNativePlugin } from './cordis-native-executor.js';
-import { createDocumentOfficePlugin } from '@keeco/office';
+import {
+  createDocumentOfficePlugin,
+  type OfficeHost,
+  type OfficePluginOptions
+} from '@keeco/plugins/builtin/office';
 import {
   createBudgetPlugin,
   createAgentLoopPlugin,
@@ -78,7 +181,6 @@ import {
   WorkflowTaskTarget,
   workflowBindingAuthority,
   ConnectorToolTarget,
-  createHttpRequestConnector,
   resolveSessionConnectors,
   websearchTenantAuthorization,
   type SandboxLaneFacts,
@@ -96,13 +198,13 @@ import {
   createCredentialBackedChannelPlugin,
   type ChannelProvider
 } from '@keeco/channels';
-import { createAutomationCreatorPlugin, type AutomationHost } from '@keeco/automation';
-import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/skills';
+import type { AutomationHost } from '@keeco/automation';
+import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/plugins/builtin/skills';
 import {
   SESSION_OFFICE_CAPABILITY,
   NativeAutomationExecution,
+  BoundSessionEntry,
   createSessionOfficeTarget,
-  agentMemoryContributor,
   coreMemoryInputGuard,
   withCoreMemoryEvidence,
   nativeReferenceRequest,
@@ -118,7 +220,21 @@ import {
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 import { createPgRateWindows } from '@keeco/quota';
-import { OrgSyncService } from '@keeco/identity';
+// EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
+// the target-side budget verifier (structural DelegationBudgetLedgerPort).
+import { PgBudgetReservations } from '@keeco/quota';
+import {
+  AccountClaimAuthorizer,
+  OrgSyncService,
+  PgAccountClaimProofs,
+  PgAccountClaimWrites,
+  PgAccountMergeStore,
+  PgAccountClaimMaterialStore,
+  PgHandoffGovernance,
+  PgIdentityExitFacts,
+  bindLoginDevice,
+  LoginDeviceError
+} from '@keeco/identity';
 import { orgSnapshotLoader } from './org-sync-source.js';
 import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
 import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
@@ -131,7 +247,7 @@ import {
   SkillHubClient,
   SkillHubError,
   type HubSourceConfig
-} from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import {
   createGovernedDispatchModelClient,
@@ -146,6 +262,7 @@ import {
 } from '@keeco/execution-plane';
 import {
   ModelPublicationRevisionService,
+  PgClaimPreferencePort,
   PgModelPublicationRevisionStore
 } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
@@ -204,6 +321,7 @@ import {
   defineExecutorToolDefinitions,
   defineNativeToolDefinitions,
   defineNativeTargetToolDefinitions,
+  type NativeToolInvoker,
   QueuedRunClaimError,
   scanBridgeRecoverableRuns,
   SessionAdvance,
@@ -226,13 +344,13 @@ import {
   projectWorkspaceContributor,
   ProjectWorkspaceManager,
   createProjectToolsAccess,
-  createSessionAutomationTools,
-  automationCreatorNativeTools,
+  currentLocationContributor,
   createProjectFileToolsAccess,
   createProjectProcessToolsAccess,
   PgSessionArtifacts,
   sessionModelMessageItemId,
   recordSessionSkillAdoption,
+  recordSessionDecisions,
   describeSessionSkills,
   SessionScheduler,
   type NativeAgentTools,
@@ -240,6 +358,7 @@ import {
 } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
+  PgHumanDecisions,
   PgRunToolApprovalPort,
   type BridgeRunSettlement
 } from '@keeco/plugin-platform';
@@ -247,12 +366,14 @@ import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
 import {
   ChannelBindingError,
   ChannelBindingService,
+  DeviceSubjectAuthorizer,
   EnterpriseCodeService,
   IdentityAuthorizationService,
   AccountParticipationService,
   IdentityService,
   LoginThrottle,
   PgChannelEnterpriseTenantReader,
+  PgDeviceTrustStore,
   PgExternalIdentityBindingRepository,
   PgIdentityAuditWriter,
   PgIdentityStore,
@@ -265,12 +386,12 @@ import {
   STANDARD_ACTION_PERMISSIONS
 } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/builtin/credentials';
 import {
-  ConnectorAuthorizationService,
-  InMemoryCredentialStore,
-  PgCredentialStore,
-  createCredentialsPlugin
-} from '@keeco/credentials';
+  createConnectionsPlugin,
+  createHttpRequestConnectorPlugin
+} from '@keeco/plugins/builtin/connections';
+import { createDeviceConnectorPlugin } from '@keeco/plugins/builtin/connections/devices';
 import {
   GatewayKeyService,
   GovernedGatewayKeyService,
@@ -281,6 +402,7 @@ import {
   PgGovernedKeyStore,
   PgModelCatalogStore,
   ProviderCredentialResolver,
+  createProviderUsageLookup,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createAssemblyModelCapacity,
@@ -291,7 +413,7 @@ import {
 import { PgUsageOutboxStore, PgUsageStore, type UsagePricingResolver } from '@keeco/usage';
 import { createInMemoryRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
-import { PgSkillStore, SkillService, sha256Digest } from '@keeco/skills';
+import { PgSkillStore, SkillService, sha256Digest } from '@keeco/plugins/builtin/skills';
 import {
   PgPluginPlatformStore,
   PgPluginOwnerStore,
@@ -373,11 +495,13 @@ import { registerSessionRecommendationRoutes } from './session-recommendations.j
 import { registerHighlightsRoutes } from './highlights.js';
 import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
 import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
-import { memoryWriteContributor } from '@keeco/execution-plane';
+
 import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerMatterHistoryRoutes } from './matter-history.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
+import { registerEnterpriseAccess } from './enterprise-access.js';
+import { enterpriseModelConsentAllowed } from '@keeco/identity';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerFeishuOAuthRoutes, readFeishuLoginConfig } from './feishu-oauth.js';
@@ -421,16 +545,15 @@ import {
   cordisPluginAuthority
 } from './cordis-native-text.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
+import { KNOWLEDGE_PERM_CONTENT_MANAGE } from '@keeco/plugins/builtin/knowledge';
+import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
+import { WorkManagement } from '@keeco/plugins/builtin/work-management';
 import {
-  EmbeddedKnowledgeEngine,
-  FakeKnowledgeEngine,
-  KnowledgeService,
-  PgKnowledgeRepository,
-  RagflowKnowledgeEngine,
-  KNOWLEDGE_PERM_CONTENT_MANAGE,
-  type KnowledgeEngineAdapter
-} from '@keeco/knowledge';
-import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platform';
+  createAutomationCreatorPlugin,
+  createSessionAutomationTools
+} from '@keeco/plugins/builtin/automation';
+import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
+import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import { MatterHistoryReader, PgMatterHistoryStore } from '@keeco/legacy-history';
 import {
   AgentLifecycleService,
@@ -451,7 +574,7 @@ import {
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import { acceptsHtml, isServicePath } from './ui.js';
 import { registerDocumentation } from './documentation.js';
 import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
@@ -459,7 +582,9 @@ import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerAuthRoutes } from './auth.js';
 import { registerLocalDefaultAuth } from './local-default-auth.js';
-import { createSessionGuard } from './session-auth.js';
+import { createSessionGuard, readSessionToken } from './session-auth.js';
+import { registerHumanDecisionRoutes } from './human-decisions.js';
+import { enterpriseToolCapabilities } from './enterprise-resource-provenance.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
@@ -489,7 +614,7 @@ import {
   PgPolicyStore,
   PgWebSearchAudit,
   type WebSearchService
-} from '@keeco/websearch';
+} from '@keeco/plugins/builtin/websearch';
 import { registerWebSearchRoutes } from './websearch.js';
 import {
   composeConversionPorts,
@@ -554,7 +679,7 @@ import { registerGatewayAdminRoutes } from './gateway-admin.js';
 import { registerPluginPlatformRoutes } from './plugin-platform.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerReportRoutes } from './reports.js';
-import { ResearchTools, researchNativeTools } from '@keeco/execution-plane';
+import { ResearchTools } from '@keeco/plugins/builtin/research';
 import { PgFileCatalog, registerFileRoutes } from './files.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
 import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
@@ -579,9 +704,9 @@ import {
   officeAttachmentsFromDocumentHost,
   officePluginGrantVerifier,
   OFFICE_DEPLOYMENT_INSTALLATION,
+  officeHttpEnvelope,
   type OfficeExecutorBinding
 } from './office-invoker.js';
-import { type OfficeHost, type OfficePluginOptions } from '@keeco/office';
 import { registerRunRoutes } from './runs.js';
 import {
   agentPinAuthorityOf,
@@ -595,11 +720,36 @@ import {
   type ExecutionBindingService
 } from './execution-binding.js';
 import { registerImportRoutes } from './imports.js';
+import { registerDelegationViewRoutes } from './delegation-view.js';
+// EC-06b cloud composition (P1 repair, 2026-10-18): the target-side
+// delegation transport and the connection-transport family authenticate by
+// their OWN presented proofs — device credentials judged by A02's authority,
+// never a cookie preempting them.
+import { registerDelegationTransportRoutes } from './delegation-transport.js';
+import { registerConnectionTransportRoutes } from './connection-transport.js';
+import { createIdentityClaimView } from './identity-claim-view.js';
+import {
+  SecretsBoxOutboundSealer,
+  registerOutboundEnrollmentRoutes
+} from './outbound-enrollment.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
 import {
   PgSessionAdmission,
   PgSessionResourceStore,
   PgSessionStore,
+  // EC-06 target-side delegation (W5, 附则 #7-E §三): the PG twins of the
+  // initiator outbox/usage ledgers over migration 0275 — the cloud
+  // composition's OWN durable order memory, never a second ledger beside
+  // the desktop's SQLite one.
+  PgDelegationOutboxStore,
+  PgDelegationUsageStore,
+  // EC-06b cloud TARGET side (A04's PG twins, W5-N1): the durable inbox, the
+  // remote facade with the R16/R24 budget seam, and the PG execution binding
+  // that executes an inbound order under a PROVEN subject — never a
+  // fabricated one and never the host's default scope.
+  PgDelegationInboxStore,
+  RemoteDelegationService,
+  createPgDelegationExecution,
   contentVisible,
   SessionDelivery,
   SessionDelegation,
@@ -620,15 +770,43 @@ import {
   type SessionActorRef,
   type SessionStore,
   createArtifactExportChannel,
-  createDocumentVersionPropagation
-} from '@keeco/session';
+  createDocumentVersionPropagation,
+  // EC-05 sync transport (C batch, interfaces.md §9.2): PG-isomorphic stores
+  // and the domain adapters for the cloud side of selective sync.
+  PgSyncStateStore,
+  PgHandoffStore,
+  PgAccountClaimStore,
+  AccountClaimExecutor,
+  SyncAccountClaimPort,
+  CloudExitService,
+  SqlCloudExitFacts,
+  buildSyncDomains,
+  cloudDocumentPresence,
+  cloudModelResources,
+  cloudSyncHorizon,
+  createSyncRuntime,
+  // EC-06b cloud anchor (A03's neutral module, A01 wiring): the target's run
+  // subject comes from the order's own tenant-local session facts — never
+  // from wire fields, never from a host default.
+  resolveDelegationSessionAnchor,
+  // EC-05c G3: a host with no local epoch authority derives its fence belief
+  // from the SAME handoff record page the verdict reads.
+  storeDerivedSelf,
+  // N5 cloud selection authority (A03's PG store over migration 0279).
+  PgSyncSelectionAuthority,
+  type SyncDomainPort,
+  type SyncResourceKind,
+  type SyncSelection
+} from '@keeco/plugins/builtin/sessions';
 import {
   PgSessionResourceAuthority,
+  createRunExitFactsPort,
   type RunFacts,
   type SteerDeliveryOutcome,
   type SteerDeliveryPort
 } from '@keeco/execution-plane';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
+import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { createSessionKnowledgePort, createSessionAgentResolver } from '@keeco/execution-plane';
 import { registerSessionEventRoutes } from './session-events.js';
@@ -898,14 +1076,7 @@ async function buildAppCore(
     (identityStore
       ? new IdentityService({
           store: identityStore,
-          tenantId: config.runtime.tenantId,
-          sessionTtlMs: config.identity.sessionTtlMs,
-          rememberMeTtlMs: config.identity.rememberMeTtlMs,
-          throttle: new LoginThrottle({
-            maxAttempts: config.identity.maxLoginAttempts,
-            lockoutMs: config.identity.lockoutMs
-          }),
-          legacyPasswordPepper: config.identity.legacyPasswordPepper
+          tenantId: config.runtime.tenantId
         })
       : null);
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
@@ -921,8 +1092,7 @@ async function buildAppCore(
           throttle: new LoginThrottle({
             maxAttempts: config.identity.maxLoginAttempts,
             lockoutMs: config.identity.lockoutMs
-          }),
-          legacyPasswordPepper: config.identity.legacyPasswordPepper
+          })
         })
       )
     : null;
@@ -950,6 +1120,23 @@ async function buildAppCore(
     '/api/v1/intent-suggestions',
     '/api/v1/team-spaces',
     '/api/v1/sessions',
+    // EC-06 delegation read surface (W5): both faces resolve their tenant
+    // from `request.sessionPrincipal`, so they must run AFTER the auth hook
+    // has attached it. Note `/api/v1/delegation-orders` (the target-side
+    // transport) is deliberately NOT in this list — it authenticates by
+    // device credential per request, exactly like the connection-transport
+    // family, and is exempted explicitly in `app-core.ts`.
+    '/api/v1/delegations',
+    '/api/v1/delegation-budget',
+    '/api/v1/sync',
+    '/api/v1/handoffs',
+    '/api/v1/account-claims',
+    // G5 cloud merge face (A01 wiring 2026-10-18): `connection-transport`
+    // states its contract — the port judges the two body proofs, the host
+    // gate only ensures the caller sits behind SOME live session. Mounting
+    // the port therefore requires this prefix here; without it the routes
+    // would answer proof-only, outside the session gate.
+    '/api/v1/account-merges',
     '/api/v1/surfaces',
     '/api/v1/genui',
     '/api/v1/delivery-manifests',
@@ -959,11 +1146,12 @@ async function buildAppCore(
     '/api/v1/session-inputs',
     '/api/v1/documents',
     '/api/v1/highlights',
+    '/api/v1/interactions',
     '/api/v1/collaborations',
     '/api/v1/collaboration-plugins',
     '/api/v1/session-plugins',
+    '/api/v1/connections',
     '/api/v1/connectors',
-    '/api/v1/connector-authorizations',
     '/api/v1/session-scenarios',
     '/api/v1/session-recommendations',
     '/api/v1/collaboration-runs',
@@ -988,6 +1176,7 @@ async function buildAppCore(
     '/api/v1/plugin-market',
     '/api/self/v1/plugin',
     '/api/v1/settings/enterprise-auth',
+    '/api/v1/settings/enterprise-access',
     '/api/v1/skill',
     '/api/self/v1/skill',
     '/api/center/v1/settings/enterprise-auth',
@@ -1007,6 +1196,7 @@ async function buildAppCore(
     '/api/v1/agent-center/grants',
     '/api/v1/models/protocol-route-graph',
     '/api/v1/org/import',
+    '/api/v1/org/profile',
     '/api/v1/users',
     '/api/v1/teams',
     '/api/v1/quota',
@@ -1021,6 +1211,7 @@ async function buildAppCore(
     '/api/v1/usage',
     '/api/v1/workflow-materials',
     '/api/v1/gateway',
+    '/api/v1/capability-permission-policies',
     '/api/v1/identity/members-governance',
     '/api/v1/identity/sso-governance',
     '/api/v1/org/sync',
@@ -1111,6 +1302,31 @@ async function buildAppCore(
     '/prometheus'
   ];
   /**
+   * Connection-transport paths that carry their OWN proof (interfaces §9.3):
+   * pairing issue/revoke (an `acs_` account session read by the route),
+   * pairing consume (invitation code + device key — a brand-new device has
+   * no session), credential rotate/status (the device key), and lease/release
+   * (the thin transport token). The identity port is the sole authority for
+   * these proofs, so the cookie gate must not preempt them. The exemption is
+   * EXACT: every other `/api/v1/connectors` path keeps the session gate, and
+   * the outbound-enrollment writes below stay session-gated by design.
+   */
+  const CONNECTION_PUBLIC_PATHS = new Set([
+    '/api/v1/device-access/authorization/start',
+    '/api/v1/device-access/authorization/status',
+    '/api/v1/device-access/authorization/cancel',
+    '/api/v1/device-access/preview',
+    '/api/v1/device-access/identity',
+    '/api/v1/device-access/revoke',
+    '/api/v1/connectors/devices/pairing/invitations',
+    '/api/v1/connectors/devices/pairing/invitations/revoke',
+    '/api/v1/connectors/devices/pairing/consume',
+    '/api/v1/connectors/devices/credentials/rotate',
+    '/api/v1/connectors/devices/credentials/status',
+    '/api/v1/connectors/devices/lease',
+    '/api/v1/connectors/devices/release'
+  ]);
+  /**
    * Tenant-scoped permission judgment at the resource boundary (P01 round-23
    * 收编): the directory is the sole authority (D4) — one targeted authorize()
    * per request, per route, no ambient permission set on the principal.
@@ -1160,17 +1376,48 @@ async function buildAppCore(
     : null;
   const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
+  // Display provenance only; resource authorization is still evaluated per operation.
+  const enterpriseSources = new Map<string, { expiresAt: number; value: Promise<boolean> }>();
+  const enterpriseSource = (tenantId: string): Promise<boolean> => {
+    const cached = enterpriseSources.get(tenantId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    const value = pool
+      ? pool
+          .query("SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'", [tenantId])
+          .then((result) => result.rows.length > 0)
+      : Promise.resolve(false);
+    if (enterpriseSources.size >= 1024) enterpriseSources.clear();
+    enterpriseSources.set(tenantId, { value, expiresAt: Date.now() + 30_000 });
+    void value.catch(() => enterpriseSources.delete(tenantId));
+    return value;
+  };
   const modelPolicy = catalogStore
-    ? new TenantScopeModelAccessPolicy(catalogStore, async (principal) => {
-        const identity = await readResourceIdentity(pool!, {
-          ...(principal.accountAuthentication ? { account: principal.accountAuthentication } : {}),
-          user: { id: principal.userId, tenantId: principal.tenantId }
-        });
-        return (
-          identity?.members.map((member) => ({ userId: member.id, tenantId: member.tenant_id })) ??
-          []
-        );
-      })
+    ? new TenantScopeModelAccessPolicy(
+        catalogStore,
+        async (principal) => {
+          const identity = await readResourceIdentity(pool!, {
+            ...(principal.accountAuthentication
+              ? { account: principal.accountAuthentication }
+              : {}),
+            user: { id: principal.userId, tenantId: principal.tenantId }
+          });
+          return (
+            identity?.members.map((member) => ({
+              userId: member.id,
+              tenantId: member.tenant_id
+            })) ?? []
+          );
+        },
+        async (model) => model.ownerUserId === null && (await enterpriseSource(model.tenantId)),
+        async (principal, model) =>
+          model.ownerUserId !== null ||
+          enterpriseModelConsentAllowed(
+            pool!,
+            principal.accountAuthentication,
+            model.tenantId,
+            model.id
+          )
+      )
     : null;
   // Four-module separation D-1/C-1: one advisory capacity resolver shared by
   // the assembly port and both native history bridges of this process.
@@ -1390,6 +1637,8 @@ async function buildAppCore(
   // relaxing the loop's guards).
   // Pool-gated; absent = all legacy.
   const apiRunLedger = pool ? new PgRunLedgerPort(pool, { leaseMs: 30_000 }) : null;
+  const humanDecisions = pool ? new PgHumanDecisions(pool, runStore) : null;
+  if (humanDecisions) runtime.harness.registerDecisionProvider(humanDecisions.provider);
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
   // gate); the run routes read/decide the same rows.
@@ -1477,19 +1726,33 @@ async function buildAppCore(
           ),
           bootstrap: runtime.harness,
           ledger: apiRunLedger,
+          decisionSetup: (agent, runId) => humanDecisions!.setup(agent, runId),
+          decisionIdle: async (agent, runId) => {
+            await humanDecisions!.sync(agent);
+            const run = await runStore!.getRun(runId);
+            if (run) await recordSessionDecisions(new PgSessionStore(pool!), run, agent);
+          },
           sessionPlugins: loadSessionComposition,
           // P11/V94: the bridge mounts the approval service on the generation
           // (ask decisions persist as agent_run_tool_approvals rows and replay
           // across holder restarts); settlement/cancel converge pending asks.
-          ...(apiToolApprovals ? {
-            approvals: {
-              port: apiToolApprovals,
-              policy: createPgRunToolApprovalPolicy(pool!, () => [
-                ...creatorSessionOwnedTools(creatorRegistry),
-                ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
-              ])
-            }
-          } : {}),
+          ...(apiToolApprovals
+            ? {
+                approvals: {
+                  port: apiToolApprovals,
+                  policy: createPgRunToolApprovalPolicy(
+                    pool!,
+                    () => [
+                      ...creatorSessionOwnedTools(creatorRegistry),
+                      ...(optimizationServices
+                        ? optimizationSessionOwnedTools(optimizationServices)
+                        : [])
+                    ],
+                    runtime.harness.capabilityCatalog.list
+                  )
+                }
+              }
+            : {}),
           // US06: transient preview frames for session-bound bridged runs.
           ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {})
         })
@@ -1509,6 +1772,7 @@ async function buildAppCore(
         readonly id: string;
         readonly tenantId: string;
       }): Promise<'bridge' | 'legacy' | 'unrouted'> => {
+        if (await humanDecisions?.waiting(run.id)) return 'unrouted';
         const row = await pool!.query<{
           tenant_id: string;
           input: { prompt?: string; sessionContext?: RunSessionContext | null } | null;
@@ -1888,6 +2152,7 @@ async function buildAppCore(
   const userAuthorization =
     identityStore && identityTransactor && roleDirectory
       ? new IdentityAuthorizationService({
+          operationProfile: cloudOperationProfile,
           users: identityStore,
           directory: roleDirectory,
           transactor: identityTransactor,
@@ -1907,6 +2172,7 @@ async function buildAppCore(
   const resourceAuthorization =
     identityStore && identityTransactor && roleDirectory && serviceAccounts
       ? new IdentityAuthorizationService({
+          operationProfile: cloudOperationProfile,
           users: identityStore,
           directory: roleDirectory,
           serviceAccounts: serviceAccounts.authority,
@@ -2043,7 +2309,15 @@ async function buildAppCore(
     const mcpDshSync = startMcpDshToolSync({
       owner: installedMcp,
       runFor: (input) => nativeRunResolver(input),
-      register: (definitions) => runtime.harness.registerNativeToolDefinitions(definitions),
+      register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
+      onError: (error) =>
+        monitor.record({
+          layer: 'L3',
+          level: 'error',
+          component: 'protocol-mcp',
+          name: 'installed_mcp.tool_sync_failed',
+          message: error instanceof Error ? error.message : String(error)
+        }),
       pollMs: 5_000
     });
     mcpCatalogChanged.current = () => mcpDshSync.resync();
@@ -2277,28 +2551,11 @@ async function buildAppCore(
   const coreMemory = pool ? new PgCoreMemoryProvider(pool) : null;
   let websearch: WebSearchService | null = null;
   let memoryFiber: Fiber | null = null;
-  // Knowledge bases (P16 batches 3+4): database-backed only (legacy module
-  // refused to build without it). The engine assembles from configuration —
-  // legacy module.go: '' (unset) is degraded mode, an unknown type fails
-  // startup rather than silently degrading.
-  const knowledgeEngine: KnowledgeEngineAdapter | null = (() => {
-    if (!pool || !config.knowledge) return null;
-    switch (config.knowledge.engine) {
-      case 'embedded':
-        return new EmbeddedKnowledgeEngine(pool);
-      case 'fake':
-        return new FakeKnowledgeEngine();
-      case 'ragflow':
-        return new RagflowKnowledgeEngine({
-          baseUrl: config.knowledge.ragflow!.baseUrl,
-          apiKey: config.knowledge.ragflow!.apiKey,
-          timeoutMs: config.knowledge.ragflow!.timeoutMs
-        });
-    }
-  })();
-  const knowledge = pool
-    ? new KnowledgeService(new PgKnowledgeRepository(pool), knowledgeEngine)
-    : null;
+  // Knowledge bases (P16 batches 3+4): the builtin module owns construction —
+  // the engine assembles from configuration (unset = degraded mode; an unknown
+  // type fails configuration parsing rather than silently degrading).
+  const knowledge = pool ? createKnowledgeService(pool, config.knowledge) : null;
+
   // ASR bridging (P15 batch 4): settings/preferences persist sealed provider
   // credentials, so the surface needs both the database and the secrets box;
   // without them the routes stay unmounted (honest 404, never faked).
@@ -2339,7 +2596,7 @@ async function buildAppCore(
     : null;
   if (credentialStore) {
     await composition.mount({
-      name: '@keeco/credentials',
+      name: '@keeco/plugins/builtin/credentials',
       plugin: createCredentialsPlugin(credentialStore)
     });
   }
@@ -2404,7 +2661,10 @@ async function buildAppCore(
           tokens: new HostTokenSigner(
             Buffer.from(config.document.hostTokenKey, 'base64'),
             config.document.hostTokenTtlMs,
-            { store: documentStore }
+            {
+              store: documentStore,
+              resolveAttachmentIdentity: (actor, id) => documentAttachments.metadata(actor, id)
+            }
           )
         }
       : null;
@@ -2449,7 +2709,7 @@ async function buildAppCore(
       : null;
   if (officePluginOptions) {
     officeFiber = await composition.mount({
-      name: '@keeco/office',
+      name: '@keeco/plugins/builtin/office',
       plugin: createDocumentOfficePlugin(officePluginOptions)
     });
     officeHost = runtime.context.office;
@@ -2780,7 +3040,12 @@ async function buildAppCore(
   const rateWindows = redisConnection
     ? Object.assign(
         createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix)),
-        pool ? { scheduler: createPgRateWindows(pool).scheduler!, reservations: createPgRateWindows(pool).reservations! } : {}
+        pool
+          ? {
+              scheduler: createPgRateWindows(pool).scheduler!,
+              reservations: createPgRateWindows(pool).reservations!
+            }
+          : {}
       )
     : pool
       ? createPgRateWindows(pool)
@@ -2959,6 +3224,9 @@ async function buildAppCore(
       windows: rateWindows,
       usage: pgUsageStore && usageOutbox ? { store: pgUsageStore, outbox: usageOutbox } : null,
       pricing: usagePricing,
+      ...(catalogStore && catalogCredentials
+        ? { usageLookup: createProviderUsageLookup(catalogStore, catalogCredentials) }
+        : {}),
       onError: (message) => app.log.warn(message)
     })
   });
@@ -3456,27 +3724,20 @@ async function buildAppCore(
     null;
   if (pool)
     await composition.mount({
-      name: '@keeco/automation/creator',
+      name: '@keeco/plugins/builtin/automation',
       plugin: createAutomationCreatorPlugin({
         port: () => nativeSessionCapabilities?.automations ?? null
       })
     });
-  const automationContributions = pool
-    ? automationCreatorNativeTools(() => runtime.context.automationCreator ?? null)
-    : [];
   const researchTools = new ResearchTools({
     web: () => websearch,
     artifacts,
     workspaceId: config.runtime.workspaceId
   });
-  const researchContributions = researchNativeTools({
-    service: researchTools,
-    pins: () => workflowAgentPins,
-    debug: () => agentSessionDebug,
-    store: runStore
-  });
+
   const skillEvaluation = pool ? createSkillEvaluationComposition(pool, config.evaluation) : null;
-  if (skillEvaluation) for (const registration of skillEvaluation.registrations) await composition.mount(registration);
+  if (skillEvaluation)
+    for (const registration of skillEvaluation.registrations) await composition.mount(registration);
   const optimizationRegistry = new OptimizationRegistry();
   let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
   const creatorRegistry = new CreatorRegistry();
@@ -3554,21 +3815,54 @@ async function buildAppCore(
       });
     }
   }
+  const businessPermissions = pool ? new CapabilityPermissions(pool) : null;
+  const businessModules =
+    pool && businessPermissions
+      ? await mountBusinessCapabilities({
+          context: runtime.context,
+          pool,
+          permissions: businessPermissions,
+          knowledge,
+          mount: (registration) => composition.mount(registration),
+          onPollError: (error) =>
+            monitor.record({
+              layer: 'L3',
+              level: 'error',
+              component: 'knowledge',
+              name: 'lifecycle.sweep_failed',
+              message: error instanceof Error ? error.message : 'knowledge lifecycle sweep failed'
+            })
+        })
+      : null;
   await composition.mount({
     name: '@keeco/execution-plane/native-tools',
     plugin: createNativeAgentToolsPlugin({
-      contributions: [
-        ...researchContributions,
-        ...automationContributions,
+      ...(pool
+        ? { permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list) }
+        : {}),
+      contributions: createBusinessToolContributions({
+        services: businessModules?.tools ?? [],
+        ...(pool && businessPermissions
+          ? { authoring: { pool, permissions: businessPermissions } }
+          : {}),
+        research: {
+          service: researchTools,
+          pins: () => workflowAgentPins,
+          debug: () => agentSessionDebug,
+          store: runStore
+        },
+        ...(pool ? { automation: () => runtime.context.automationCreator ?? null } : {}),
         ...(creatorServices
-          ? creatorNativeTools({
-              registry: creatorRegistry,
-              service: () => creatorServices!.service,
-              catalog: (actor) => creatorServices!.catalog(actor)
-            })
-          : []),
-        ...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])
-      ],
+          ? {
+              creator: {
+                registry: creatorRegistry,
+                service: () => creatorServices!.service,
+                catalog: (actor) => creatorServices!.catalog(actor)
+              }
+            }
+          : {}),
+        ...(optimizationServices ? { optimization: optimizationServices } : {})
+      }),
       session: () => nativeSessionCapabilities,
       store: runStore,
       ...(pool ? { memory: () => coreMemory, memoryCommands: () => coreMemory } : {}),
@@ -3587,6 +3881,19 @@ async function buildAppCore(
     })
   });
   const nativeAgentTools = runtime.context.nativeAgentTools.target;
+  const interactionPermissionBoundary = pool
+    ? createInteractionPermissionBoundary(
+        new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
+      )
+    : null;
+  runtime.harness.capabilityCatalog.declareUnavailable(
+    browserNativeToolSpecs(),
+    '浏览器宿主尚未启用，或缺少附件与身份服务。'
+  );
+  runtime.harness.capabilityCatalog.declareUnavailable(
+    computerNativeToolSpecs(),
+    '计算机驱动尚未配置或未通过宿主校验。'
+  );
 
   // B05: project the native tool inventory and the first-party Office
   // executor onto the harness generation's ToolRuntime. The run-context
@@ -3616,28 +3923,26 @@ async function buildAppCore(
     const run = await runStore.getRun(runId);
     if (!run)
       throw new Error(`native_run_context_required: mapped run ${runId} is not in the ledger`);
+    const principal = run.input.principal;
+    if (
+      principal?.accountAuthentication?.kind === 'device-resource' &&
+      !(await readResourceIdentity(pool, {
+        account: principal.accountAuthentication,
+        user: { id: principal.subject.id, tenantId: principal.tenantId }
+      }))
+    )
+      throw new Error('device_access_revoked');
     if (run.input.sessionContext && !(await runStore.revalidateSessionRun?.(run.id))?.ok)
       throw new Error('session_authorization_revoked');
     return run;
   };
   const nativeToolsHost = nativeAgentTools as NativeAgentTools;
-  if (typeof nativeToolsHost.toolSpecs === 'function') {
-    runtime.harness.registerNativeToolDefinitions(
-      defineNativeToolDefinitions({
-        specs: nativeToolsHost.toolSpecs(),
-        invoke: (
-          id: string,
-          input: Record<string, unknown>,
-          run: import('@keeco/agent-runtime').RunRecord,
-          signal?: AbortSignal,
-          dispatch?: { readonly callId: string }
-        ) => nativeToolsHost.invokeTool(id, input, run, signal, dispatch),
-        runFor: nativeRunResolver
-      })
-    );
-  }
+  nativeToolsHost.registerCapabilities({
+    register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
+    runFor: nativeRunResolver
+  });
   if (officeRuntime) {
-    runtime.harness.registerNativeToolDefinitions(
+    runtime.harness.registerCapabilityTools(
       defineExecutorToolDefinitions(
         officeRuntime.executor,
         async (input: {
@@ -3698,7 +4003,7 @@ async function buildAppCore(
     );
   }
   if (collaborationOfficeTarget)
-    runtime.harness.registerNativeToolDefinitions(
+    runtime.harness.registerCapabilityTools(
       defineNativeTargetToolDefinitions({
         target: collaborationOfficeTarget,
         capabilityId: SESSION_OFFICE_CAPABILITY,
@@ -3745,22 +4050,107 @@ async function buildAppCore(
     subtasks: () => workflowSubtasksRef.current,
     wake: () => kickExecution()
   });
-  // T6: connector authorization — the credential seam's service over the SAME
-  // sealed store (Pg when the database is composed; in-memory for single-node
-  // dev setups). First real service adapter: http-request. The isolated test
-  // adapter is dev/test tooling and is never composed on this profile.
-  const connectorAuthorizations = new ConnectorAuthorizationService({
-    store: sealedCredentials ?? new InMemoryCredentialStore(),
-    adapters: [createHttpRequestConnector()]
-  });
+  // The same Cordis registry supplies discovery, account management and execution.
+  // Without encrypted storage no connection can be created (no in-memory credential fallback).
+  // EC-06b cloud device trust (A02's PgDeviceTrustStore): the durable pairing
+  // registry, device-credential authority and sealed outbound registry in
+  // ONE PG object. Four surfaces read it, none of them owns a second copy:
+  // the devices connector's device list, the connection-transport proof
+  // faces (pairing issue/consume, credential rotate/status, lease/release),
+  // the delegation transport's deviceSubjects judge, and the outbound
+  // enrollment write path. Sealing rides the SAME host keyring as provider
+  // credentials (`secretsBox`); an absent box leaves outbound writes/reads
+  // typed-unavailable — deliberately no plaintext fallback.
+  const deviceTrust = pool
+    ? new PgDeviceTrustStore(
+        pool,
+        secretsBox ? { outboundSealer: new SecretsBoxOutboundSealer(secretsBox) } : {}
+      )
+    : null;
+  if (credentialStore) {
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connections',
+      plugin: createConnectionsPlugin({
+        resolveAccountId: async (tenantId, userId) =>
+          pool
+            ? ((await readResourceIdentity(pool, { user: { id: userId, tenantId } }))?.accountId ??
+              null)
+            : null
+      })
+    });
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connections/http-request',
+      plugin: createHttpRequestConnectorPlugin()
+    });
+  }
+  // The device connector reads live Cordis state through the SAME port; it
+  // is mounted only where an account authority can resolve the presented
+  // token — otherwise the list would be an always-empty fabrication. It also
+  // declares `inject: ['connections']`, so it can only mount where the
+  // connections host above exists (i.e. with a credential store).
+  if (credentialStore && deviceTrust && accountIdentity)
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connections/devices',
+      plugin: createDeviceConnectorPlugin(
+        deviceTrust,
+        async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
+      )
+    });
+  const connectionService = credentialStore ? runtime.context.connections.service : null;
   const connectorTarget = new ConnectorToolTarget({
     store: runStore,
-    authorizations: () => connectorAuthorizations
+    connections: () => connectionService
   });
+  // WP07: the browser.* ledger target mounts under the SAME condition the
+  // interaction block later composes the provider (config + database +
+  // artifacts + identity). The invoker binds lazily (the plugin composes after
+  // the target joins the hub); the active-resource pointer is shared with the
+  // harness ToolRuntime bridge so both dispatch paths address one resource set.
+  const interactionActiveResources = new ActiveBrowserResources();
+  let browserLedgerInvoke: NativeToolInvoker | null = null;
+  // WP08: the computer.* family gates on the PINNED DRIVER, verified here
+  // once (config driverSha256 over the on-disk binary — §8; ~73MB streamed
+  // hash at boot) before any surface can seal computer.*. One boolean then
+  // gates target, session face and plugin together, so the face never
+  // advertises tools no invoker can serve; a failed verification is an
+  // honest boot warning (logged once the Fastify logger exists, in the
+  // interaction block below), never a sealed-but-dead face.
+  const computerUseDriverFailure: string | null =
+    config.computerUse === null
+      ? null
+      : await verifyDriverInstallation({
+          binaryPath: config.computerUse.driverBinary,
+          expectedSha256: config.computerUse.driverSha256
+        }).then((verdict) =>
+          verdict.ok ? null : `${verdict.reason}: ${verdict.detail ?? 'unverified driver'}`
+        );
+  const computerUseComposable =
+    config.computerUse !== null && computerUseDriverFailure === null && !!artifacts && !!identity;
+  // Separate pointer instance from the browser family's: a run may hold one
+  // browser AND one computer resource without the two LRU maps clobbering
+  // each other (the map class itself is family-agnostic).
+  const interactionActiveComputerResources = new ActiveBrowserResources();
+  let computerLedgerInvoke: NativeToolInvoker | null = null;
   const targets = assembleExecutionTargets({
-      ...(quotaGuard.scheduler ? {scheduler: quotaGuard.scheduler} : {}),
+    ...(quotaGuard.scheduler ? { scheduler: quotaGuard.scheduler } : {}),
     modelClient,
     nativeAgentTools,
+    ...(config.browserUse && artifacts && identity
+      ? {
+          browserToolTarget: new BrowserToolTarget({
+            store: runStore,
+            invoke: () => browserLedgerInvoke
+          })
+        }
+      : {}),
+    ...(computerUseComposable
+      ? {
+          computerToolTarget: new ComputerToolTarget({
+            store: runStore,
+            invoke: () => computerLedgerInvoke
+          })
+        }
+      : {}),
     pluginTarget,
     workflowTaskTarget,
     connectorTarget,
@@ -3812,8 +4202,8 @@ async function buildAppCore(
       sessionConnectors: (
         principal: import('@keeco/agent-runtime').ExecutionPrincipal,
         selections: readonly import('@keeco/contracts').SessionConnectorSelection[]
-      ) => resolveSessionConnectors(() => connectorAuthorizations, principal, selections),
-      account: accountAuthorityOf(identity),
+      ) => resolveSessionConnectors(() => connectionService, principal, selections),
+      account: accountAuthorityOf(identity, pool),
       agents: agentLifecycle
         ? agentPinAuthorityOf(
             agentLifecycle,
@@ -3970,10 +4360,14 @@ async function buildAppCore(
         : {}),
       ...(pool
         ? {
-            approvalPolicy: createPgSessionApprovalPolicy(pool, () => [
-              ...creatorSessionOwnedTools(creatorRegistry),
-              ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
-            ])
+            approvalPolicy: createPgSessionApprovalPolicy(
+              pool,
+              () => [
+                ...creatorSessionOwnedTools(creatorRegistry),
+                ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+              ],
+              runtime.harness.capabilityCatalog.list
+            )
           }
         : {}),
       onSessionModelDelta: publishSessionModelDelta,
@@ -4097,10 +4491,14 @@ async function buildAppCore(
         defaultExecutionKind: () => 'legacy',
         onObservation: recordRunObservation,
         onDispatchSettled: () => kickSessionLane(),
-        approvalPolicy: createPgSessionApprovalPolicy(pool!, () => [
-          ...creatorSessionOwnedTools(creatorRegistry),
-          ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
-        ]),
+        approvalPolicy: createPgSessionApprovalPolicy(
+          pool!,
+          () => [
+            ...creatorSessionOwnedTools(creatorRegistry),
+            ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+          ],
+          runtime.harness.capabilityCatalog.list
+        ),
         pool: pool!,
         models: catalogStore!,
         workspaceId: scope.workspaceId,
@@ -4146,6 +4544,7 @@ async function buildAppCore(
   // pool there is no session surface: the starter falls back to the unwired
   // stub and the launcher stays null (admission-only profile) — bounded
   // failure, never a fake admission.
+  const boundSessionEntryRef: { current: BoundSessionEntry | null } = { current: null };
   const channelSessionBridge: {
     current: { sessions: SessionService; store: SessionStore } | null;
   } = { current: null };
@@ -4282,6 +4681,10 @@ async function buildAppCore(
         runtime.agentContext.addContributor(createPgTaskContinuationContributor(pool, runStore)),
       'task-continuation-context'
     );
+    runtime.context.effect(
+      () => runtime.agentContext.addContributor(currentLocationContributor(pool)),
+      'current-location'
+    );
     // Phase 2 (2026-10-09): bounded project description + material index for
     // the OWNER of a session's personal project. Shared participants resolve
     // null inside the contributor; no material bytes ever enter context here.
@@ -4403,6 +4806,9 @@ async function buildAppCore(
   let sessionSurfaceRecovery: GenuiSurfacePort | null = null;
   let sessionDeliveryRecovery: SessionDelivery | null = null;
   let sessionDocumentRepair: (() => Promise<number>) | null = null;
+  // EC-06b: the cloud delegation-target recovery pass — built with the
+  // pool-gated session block, drained by the same single-flight lane.
+  let sessionDelegationTargetRecovery: (() => Promise<void>) | null = null;
   const runPass = async (): Promise<void> => {
     try {
       await service.recover();
@@ -4493,6 +4899,23 @@ async function buildAppCore(
           component: 'agent-runtime',
           name: 'session_delegation_pump.tick_failed',
           message: error instanceof Error ? error.message : 'session delegation pump tick failed'
+        });
+      }
+    }
+    // EC-06b: the remote delegation TARGET's crash windows — received orders
+    // whose admission died with a process, and accepted/canceling rows whose
+    // terminal facts have not converged yet. Bounded scan, bounded per-tenant
+    // recovery, failures logged inside the pass.
+    if (sessionDelegationTargetRecovery) {
+      try {
+        await sessionDelegationTargetRecovery();
+      } catch (error) {
+        monitor.record({
+          layer: 'L3',
+          level: 'error',
+          component: 'agent-runtime',
+          name: 'delegation_target.tick_failed',
+          message: error instanceof Error ? error.message : 'delegation target recovery tick failed'
         });
       }
     }
@@ -4613,6 +5036,7 @@ async function buildAppCore(
       automationRegistration({
         pool,
         execution: new NativeAutomationExecution({
+          sessionEntry: () => boundSessionEntryRef.current,
           pool,
           ledger: runStore,
           runs: service,
@@ -4634,24 +5058,8 @@ async function buildAppCore(
     startupCleanup.borrow('automation', () => automation!.close());
   }
 
-  // Knowledge ingestion lifecycle poller (P16 batch 4): the legacy 30s
-  // RunProgressPoller sweep (limit 50); a null engine sweeps nothing.
-  const knowledgePollTick = knowledge
-    ? setInterval(() => {
-        void knowledge.pollIngestionProgress(50).catch((error: unknown) => {
-          monitor.record({
-            layer: 'L3',
-            level: 'error',
-            component: 'knowledge',
-            name: 'lifecycle.sweep_failed',
-            message: error instanceof Error ? error.message : 'knowledge lifecycle sweep failed'
-          });
-        });
-      }, 30_000)
-    : null;
-  knowledgePollTick?.unref();
-  if (knowledgePollTick)
-    startupCleanup.borrow('knowledge-poll-tick', () => clearInterval(knowledgePollTick));
+  // Knowledge ingestion lifecycle polling now belongs to the builtin
+  // knowledge plugin: its interval is disposed with the owning Cordis fiber.
   // Trace rolling archiver (追踪板块): completed traces older than
   // hotRetentionDays move to object storage on a steady tick; archiving stays
   // off when traces.archive is null. A durable PG + idempotent-object worker:
@@ -4795,17 +5203,44 @@ async function buildAppCore(
   app.decorateRequest('accountPrincipal', null);
   app.decorateRequest('resourceActors', null);
   registerLocalDefaultAuth(app, {
-    mode: config.identity.mode, host: config.server.host,
-    origin: config.identity.localOrigin ?? `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
-    accounts: accountIdentity, cookie: {name:config.identity.cookieName,secure:config.identity.cookieSecure}
+    mode: config.identity.mode,
+    host: config.server.host,
+    origin:
+      config.identity.localOrigin ??
+      `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
+    accounts: accountIdentity,
+    cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
   });
+  // Late-bound by the interaction-node composition far below (browserUse):
+  // the node authority does not exist yet at this point of assembly, and a
+  // no-browserUse deployment leaves this null — blocking a device then has
+  // no paired credentials to revoke. See revokePairedNodesOfDevice.
+  let blockedDeviceNodeRevoker:
+    ((input: { accountId: string; deviceKeyHash: string }) => Promise<unknown>) | null = null;
   const loginDevices = pool
-    ? registerLoginDevices(app, pool, {
-        name: config.identity.cookieName,
-        secure: config.identity.cookieSecure,
-        trustedProxyAddresses: config.server.trustedProxyAddresses
-      })
+    ? registerLoginDevices(
+        app,
+        pool,
+        {
+          name: config.identity.cookieName,
+          secure: config.identity.cookieSecure,
+          trustedProxyAddresses: config.server.trustedProxyAddresses
+        },
+        {
+          onDeviceBlocked: async (input) => {
+            await blockedDeviceNodeRevoker?.(input);
+          }
+        }
+      )
     : null;
+  if (pool && identity && accountIdentity && roleDirectory) {
+    registerManagementCredentials(app, {
+      accounts: accountIdentity,
+      identity,
+      service: new ManagementSessionService(pool, roleDirectory),
+      cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
+    });
+  }
   app.addHook('preHandler', async (request, reply) => {
     if (
       pool &&
@@ -4817,18 +5252,86 @@ async function buildAppCore(
         .code(403)
         .send({ error: { code: 'resource_denied', message: '当前账号没有此资源的权限。' } });
   });
+  app.addHook('preHandler', async (request, reply) => {
+    const scope = managementRequestContext.getStore()?.scope;
+    if (scope?.tenantId && request.sessionPrincipal?.user.tenantId !== scope.tenantId)
+      return reply
+        .code(403)
+        .send({ error: { code: 'management_scope_mismatch', message: '管理范围不匹配。' } });
+  });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     if (!sessionGuard) return;
     const pathname = request.url.split('?')[0]!;
     // Logout clears expired cookies too and never creates authority.
-    if (request.method === 'POST' && (pathname === '/api/v1/auth/logout' || pathname === '/api/center/v1/auth/logout')) return;
+    if (
+      request.method === 'POST' &&
+      (pathname === '/api/v1/auth/logout' || pathname === '/api/center/v1/auth/logout')
+    )
+      return;
     // Random receipts survive session erasure and expose only ID/status.
     if (
       request.method === 'GET' &&
       (pathname === '/api/v1/account/deletion-status' ||
         pathname === '/api/v1/account/closure-status')
+    )
+      return;
+    // Node pairing consume (WP10 §14): the node holds NO session yet — the
+    // single-use, expiring pairing code issued to an authenticated owner is
+    // the entitlement; the route itself refuses unknown/expired codes.
+    if (request.method === 'POST' && pathname === '/api/v1/interactions/node-pairings/consume')
+      return;
+    // Remote node link (WP10 §14): this path authenticates with the pairing
+    // credential — the hello possession proof inside the NodeControlSession —
+    // never a session cookie. @fastify/websocket dispatches upgrades through
+    // the normal router (and its hooks), so the exemption must live here even
+    // though the raw-socket session gate in the upgrade dispatcher already
+    // skips it. Scoped to actual websocket upgrades: a plain GET on the path
+    // stays under the session gate.
+    if (
+      request.method === 'GET' &&
+      pathname === INTERACTION_NODE_PATH &&
+      String(request.headers.connection ?? '')
+        .toLowerCase()
+        .includes('upgrade') &&
+      String(request.headers.upgrade ?? '').toLowerCase() === 'websocket'
+    )
+      return;
+    // Node broker (WP11): args/results/capabilities ride per-request HMAC
+    // proofs under the pairing credential (x-keeco-node/x-keeco-proof,
+    // verified fail-closed by the route itself) — never a session cookie.
+    // Scoped to broker paths actually carrying the credential headers; a
+    // cookie-less probe without them keeps this gate's 401.
+    if (
+      (pathname === INTERACTION_NODE_BROKER_PREFIX ||
+        pathname.startsWith(`${INTERACTION_NODE_BROKER_PREFIX}/`)) &&
+      request.headers['x-keeco-node'] !== undefined &&
+      request.headers['x-keeco-proof'] !== undefined
+    )
+      return;
+    // Connection-transport proofs: see CONNECTION_PUBLIC_PATHS. Every one of
+    // these routes verifies its presented proof inside the identity port and
+    // answers its own typed 401/403; the session gate must run after them,
+    // never before.
+    if (CONNECTION_PUBLIC_PATHS.has(pathname)) return;
+    if (request.method === 'POST' && DEVICE_RESOURCE_PATHS.some((path) => path === pathname))
+      return;
+    // G4 claim material consume (ruling a01-ruling-a02-g4-g5 §一): the
+    // desktop verifies a material over the SAME 03b outbound credential
+    // channel it uses for delegation orders — a device key, no cookie. The
+    // route resolves that credential itself (unknown ⇒ typed refusal, never
+    // an oracle), so the cookie gate must not preempt it. Mount-gated and
+    // path-exact without a second matcher: Fastify's `hasRoute` compares the
+    // REGISTERED pattern (concrete `/…/abc/consume` answers false against a
+    // parameterized route — verified 2026-10-18), so the exemption asks for
+    // the one route shape and the prefix/suffix pair only keeps a stray
+    // look-alike from matching it.
+    if (
+      request.method === 'POST' &&
+      pathname.startsWith('/api/v1/account-claims/materials/') &&
+      pathname.endsWith('/consume') &&
+      app.hasRoute({ method: 'POST', url: '/api/v1/account-claims/materials/:materialId/consume' })
     )
       return;
     if (
@@ -4948,7 +5451,6 @@ async function buildAppCore(
     await settlePhase('channel-fiber', () => channelsFiber.dispose());
     for (const fiber of channelAdapterFibers.values())
       await settlePhase('channel-provider', () => fiber.dispose());
-    if (knowledgePollTick) clearInterval(knowledgePollTick);
     if (traceArchiveTick) clearInterval(traceArchiveTick);
     await traceArchivePass;
     if (artifactGcTick) clearInterval(artifactGcTick);
@@ -5344,11 +5846,139 @@ async function buildAppCore(
       return status();
     });
     app.get('/api/v1/monitor/events', async () => monitor.snapshot());
+    /**
+     * Transport token: the Authorization bearer when present, else the session
+     * cookie. The routes hand it to the identity port, which owns every proof
+     * (`acs_` account sessions for operator faces; device keys and lease
+     * tokens for the transport faces) — this reader only selects the carrier.
+     */
+    const readConnectionToken = (request: FastifyRequest): string | null => {
+      const header = request.headers.authorization;
+      return typeof header === 'string' && header.startsWith('Bearer ')
+        ? header.slice('Bearer '.length)
+        : readSessionToken(request.headers.cookie, config.identity.cookieName);
+    };
+    // Connection-transport family (interfaces §9.3): pairing issue/revoke/
+    // consume, the credential swap and status, and the transport lease. Each
+    // face authenticates with its OWN proof; the session guard below exempts
+    // exactly these paths so a pre-session device can reach the port.
+    //
+    // The routes read the port from the CORDIS REGISTRY
+    // (`connections.managementPort('devices')`, which throws when the
+    // connector is not registered), so they mount under exactly the same
+    // condition as the devices connector above — never on a service whose
+    // registry lacks the port.
+    // §9.7 IdentityClaimState view, cloud host (A02 R48 ruling 2026-10-18):
+    // the SAME `createIdentityClaimView` factory the desktop entry mounts —
+    // semantics live once, this composition supplies only its PG facts. The
+    // subject is the route's authenticated session principal (the transport
+    // passes the request through); no account on that session ⇒ the typed
+    // 503, exactly the desktop "no local default account" answer.
+    // G5 cloud merge port (A01 wiring, spec §2.5): ONE instance serves both
+    // consumers — the account-merge REST face on the connection transport and
+    // the identity-claim view's terminal fact. The token resolver is the
+    // existing account identity authority, never a second parser.
+    const cloudAccountMerge =
+      pool && accountIdentity
+        ? new PgAccountMergeStore(pool, async (token) => {
+            const resolved = await accountIdentity.resolve(token);
+            return resolved ? { accountId: resolved.authentication.accountId } : null;
+          })
+        : null;
+    const cloudIdentityClaim =
+      pool && cloudAccountMerge
+        ? (() => {
+            const accountMerge = cloudAccountMerge;
+            const claims = new PgAccountClaimStore(pool);
+            return {
+              view: (request: FastifyRequest) =>
+                createIdentityClaimView({
+                  actor: async () => {
+                    const principal = request.sessionPrincipal;
+                    if (!principal) return null;
+                    // Spec §2.6 names `sessionPrincipal.accountId`: the
+                    // participation-selected account of THIS session.
+                    const accountId = principal.accountId;
+                    return {
+                      tenantId: principal.user.tenantId,
+                      ...(accountId === undefined ? {} : { accountId })
+                    };
+                  },
+                  accountMerge,
+                  claims
+                })()
+            };
+          })()
+        : null;
+    if (connectionService && deviceTrust && accountIdentity)
+      registerConnectionTransportRoutes(app, {
+        connections: connectionService,
+        ...(cloudAccountMerge ? { accountMerge: cloudAccountMerge } : {}),
+        ...(cloudIdentityClaim ? { identityClaim: cloudIdentityClaim } : {}),
+        readToken: readConnectionToken
+      });
+    if (pool && deviceTrust && accountIdentity)
+      registerWebDeviceAccess(app, {
+        accounts: accountIdentity,
+        devices: deviceTrust,
+        access: new PgDeviceAccess(pool, deviceTrust),
+        readCookie: (request) =>
+          readSessionToken(request.headers.cookie, config.identity.cookieName)
+      });
+    if (pool && accountIdentity && deviceTrust)
+      registerWebDeviceAuthorization(app, {
+        pool,
+        accounts: accountIdentity,
+        access: new PgDeviceAccess(pool, deviceTrust),
+        readCookie: (request) =>
+          readSessionToken(request.headers.cookie, config.identity.cookieName)
+      });
+    if (pool && accountIdentity)
+      registerEnterpriseAccess(app, {
+        pool,
+        accounts: accountIdentity,
+        readCookie: (request) =>
+          readSessionToken(request.headers.cookie, config.identity.cookieName),
+        resolveManager: (request) =>
+          request.sessionPrincipal
+            ? {
+                tenantId: request.sessionPrincipal.user.tenantId,
+                userId: request.sessionPrincipal.user.id
+              }
+            : null,
+        authorize: (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+      });
+    // P1 production outbound enrollment (2026-10-18): the WRITE half of the
+    // same durable registry delegation dispatch reads. The credential facts —
+    // generation, expiry, target tenant — are the target's pairing answer,
+    // never the caller's claims.
+    if (deviceTrust)
+      registerOutboundEnrollmentRoutes(app, {
+        credentials: deviceTrust,
+        localOrigin:
+          config.identity.localOrigin ??
+          `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`
+      });
     if (accountParticipation) registerAccountContextRoutes(app, accountParticipation);
+    if (pool)
+      registerCapabilityPermissionRoutes(
+        app,
+        new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
+        hasTenantPermission
+      );
     if (coreMemory) registerCoreMemoryRoutes(app, coreMemory.core);
 
     if (teamSpaces) registerTeamSpaceRoutes(app, teamSpaces);
     registerRunRoutes(app, {
+      ...(pool
+        ? {
+            capabilityPermissions: new CapabilityPermissions(
+              pool,
+              runtime.harness.capabilityCatalog.list
+            )
+          }
+        : {}),
       genui: runtime.context.genui,
       ...(apiRouteRun ? { routeRun: apiRouteRun } : {}),
       // P11/V94 (审批继续): the same durable approval rows, on the read/decide
@@ -5589,6 +6219,7 @@ async function buildAppCore(
         runId: string;
         inputId: string;
         text: string;
+        parts?: readonly import('@keeco/agent-runtime').ModelContentPart[];
       }): Promise<SteerDeliveryOutcome> => {
         const run = await runStore!.getRun(input.runId);
         if (!run || run.tenantId !== input.tenantId) return 'run_not_found';
@@ -5596,7 +6227,10 @@ async function buildAppCore(
         if (!owner) return 'delivery_refused';
         const steered = await owner.steerInput(input.runId, {
           inputId: input.inputId,
-          text: input.text
+          text: input.text,
+          // WP09 §10.3 step 4 — the supplement's attachment parts ride the
+          // same durable receipt as its text (both loop drivers carry them).
+          ...(input.parts?.length ? { parts: input.parts } : {})
         });
         if (steered.outcome === 'appended') return 'delivered' as const;
         if (steered.outcome === 'run_not_found') return 'run_not_found' as const;
@@ -5614,6 +6248,11 @@ async function buildAppCore(
               if (!run || run.tenantId !== input.tenantId) return 'run_not_found' as const;
               if (!liveRunStatuses.has(run.status)) return 'run_not_live' as const;
               if (run.executionKind === 'harness') {
+                // The bridged-run input protocol carries text only; an
+                // attachment supplement cannot ride it. Refuse precisely —
+                // the input is rejected with this reason, never delivered
+                // with its parts silently dropped.
+                if (input.parts?.length) return 'steer_not_supported';
                 const delivered = await apiRunOrchestrator.deliver(
                   input.runId,
                   input.inputId,
@@ -5698,7 +6337,17 @@ async function buildAppCore(
             ? nativeAgentTools.capabilities.filter(
                 (id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id)
               )
-            : [])
+            : []),
+          // WP07: browser.* join the default session surface exactly when the
+          // declaration target mounted above (same composition condition as
+          // the provider) — otherwise a provider-less deployment would seal
+          // capabilities no ToolRuntime bridge can serve.
+          ...(config.browserUse && artifacts && identity ? [...browserCapabilityIds] : []),
+          // WP08: computer.* under the same one-condition discipline — the
+          // driver-verified + planes boolean that gates the declaration
+          // target and the plugin below. Keep in sync with the worker's
+          // firstTurnCapabilities mirror (apps/cli/src/worker.ts).
+          ...(computerUseComposable ? [...computerCapabilityIds] : [])
         ]
       });
       // G1: late-bound fan-out — SessionDelegation is composed below (it
@@ -5714,6 +6363,13 @@ async function buildAppCore(
           sessionDelegationRef.current
             ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
             : Promise.resolve()
+      });
+      boundSessionEntryRef.current = new BoundSessionEntry({
+        sessions: unifiedSessions,
+        store: unifiedSessionStore,
+        admission: unifiedSessionAdmission,
+        ledger: runStore!,
+        questions: unifiedSessionStore
       });
       // US04 run facts: the ledger row plus its session binding role.
       const runFactsPort = {
@@ -5746,6 +6402,10 @@ async function buildAppCore(
                   : {}),
             runRole: bound.rows[0]?.run_role ?? 'unbound',
             tools: run.binding?.tools ?? [],
+            enterpriseToolCapabilities: await enterpriseToolCapabilities(
+              pool,
+              run.binding?.tools ?? []
+            ),
             skills: await describeSessionSkills(pool, tenantId, run.binding?.skills ?? []),
             calls,
             nativeCalls: await apiRunLedger!.loadCorrelations(runId),
@@ -5765,6 +6425,7 @@ async function buildAppCore(
             ...(run.binding?.model
               ? {
                   modelIdentifier: run.binding.model.identifier,
+                  modelEnterpriseProvided: run.binding.model.enterpriseProvided === true,
                   modelName: run.binding.model.upstreamModelId
                 }
               : {}),
@@ -5824,6 +6485,26 @@ async function buildAppCore(
         artifacts: sessionArtifacts,
         delegations: unifiedSessionStore,
         ...(steerPort ? { steer: steerPort } : {}),
+        // WP09 §10.3 step 4: owner-scoped attachment reads so a steer's 附图
+        // is prepared under the submitting human's own actor, exactly like
+        // the run-request path. Absent (no document/artifact plane) ⇒ steers
+        // with attachments keep their deferred evidence (honest no-op).
+        ...(documentAttachments
+          ? {
+              steerAttachments: {
+                read: (actor: import('@keeco/document').DocumentActor, id: string) =>
+                  documentAttachments.read(actor, id),
+                ...(officeHost
+                  ? {
+                      understand: (actor: import('@keeco/document').DocumentActor, id: string) =>
+                        officeHost!.understandAttachment(actor, id),
+                      extractText: (actor: import('@keeco/document').DocumentActor, id: string) =>
+                        officeHost!.extractAttachmentText(actor, id)
+                    }
+                  : {})
+              }
+            }
+          : {}),
         // G1 convergence: re-drive multi-agent fan-outs lost to a crash
         // between run submit and delegation create (deterministic ids).
         fanoutAgents: (scope, sessionId) =>
@@ -5944,15 +6625,17 @@ async function buildAppCore(
       // T6: connected external-service accounts — catalog, connect, list,
       // revoke, refresh. Every response is a presence view; credentials stay
       // sealed in the credential seam.
-      registerConnectorRoutes(app, {
-        authorizations: connectorAuthorizations,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
+      if (connectionService)
+        registerConnectorRoutes(app, {
+          connections: connectionService,
+          readToken: readConnectionToken,
+          resolveActor: (request) => {
+            const principal = request.sessionPrincipal;
+            return principal
+              ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+              : null;
+          }
+        });
       const sessionItemProjection = new SessionItemProjection({ store: unifiedSessionStore });
       registerSessionEventRoutes(app, {
         store: unifiedSessionStore,
@@ -6042,6 +6725,179 @@ async function buildAppCore(
             sessionId
           } as Parameters<typeof monitor.record>[0])
       });
+      // EC-06 target-side delegation read surface (W5, 附则 #7-E §三): the
+      // same two faces local-entry serves over the desktop's SQLite ledgers,
+      // mounted here over the SAME PG session store through migration 0275's
+      // outbox/usage twins. This is a READ face only: it derives no balance,
+      // releases no reservation, and holds no state of its own. Until the
+      // cloud initiator lane lands (W5-N1/N2), the outbox legitimately holds
+      // zero rows, so initiator-side fields read null — absent stays a fact,
+      // never a guess. `initialize()` is the PG twins' fail-closed existence
+      // probe (never a creator): a database missing the 'delegations'
+      // migration reports that here instead of failing later, per request,
+      // with the same message.
+      const delegationOutbox = new PgDelegationOutboxStore(pool);
+      await delegationOutbox.initialize();
+      const delegationUsage = new PgDelegationUsageStore(pool);
+      await delegationUsage.initialize();
+      registerDelegationViewRoutes(app, {
+        readDeps: { delegations: unifiedSessionStore, outbox: delegationOutbox },
+        usage: delegationUsage,
+        resolvePrincipal: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Delegation view reached without an authenticated session');
+          return { tenantId: principal.user.tenantId };
+        }
+      });
+      // EC-06b cloud TARGET side (P1 repair, 2026-10-18): this host now
+      // actually RECEIVES remote delegation orders. The inbox, the facade and
+      // the budget verifier are A04/A02's durable owners; this block supplies
+      // the two facts a multi-tenant target must PROVE:
+      //
+      //  * SUBJECT — the run principal comes from the order's OWN durable
+      //    anchor (`sessionRef`) inside the order's tenant. A missing
+      //    session, a closed session, or an agent-owned session (a machine
+      //    identity the order does not prove) is `null`, which the twin turns
+      //    into a durable `authority_ceiling` refusal. A throwing read is
+      //    transient (`unavailable`) and the recovery pass re-drives it —
+      //    never a host-default run and never a subject invented from wire
+      //    facts.
+      //  * BUDGET (R16/R24) — the facade and the execution twin share ONE
+      //    PgBudgetReservations instance: the same quota ledger the initiator
+      //    reserved against. Unknown ledger state stays `received`; only an
+      //    affirmative `unprepared` durably rejects.
+      //
+      // `onSubmitted` only kicks the API's dispatch lane: the admission path
+      // never waits on model work, and a duplicate replay re-kicks because
+      // the original kick may have died with the process.
+      const delegationInbox = new PgDelegationInboxStore(pool);
+      await delegationInbox.initialize();
+      const delegationBudget = new PgBudgetReservations(pool);
+      const delegationExecution = createPgDelegationExecution({
+        service,
+        store: runStore,
+        budget: delegationBudget,
+        principalFor: async (order) => {
+          // A03's neutral anchor (EC-06b ruling §三.2): tenant-local session
+          // facts only. Missing / non-open / agent-owned ⇒ null (the twin's
+          // durable `authority_ceiling`); a throwing read propagates as
+          // transient `unavailable` and the recovery pass re-drives it.
+          const anchor = await resolveDelegationSessionAnchor(unifiedSessionStore, {
+            tenantId: order.tenantId,
+            sessionRef: order.sessionRef
+          });
+          if (anchor === null) return null;
+          return {
+            tenantId: anchor.tenantId,
+            workspaceId: anchor.workspaceId,
+            subject: anchor.subject,
+            source: 'automation' as const,
+            delegatedBy: null
+          };
+        },
+        onSubmitted: () => kickExecution()
+      });
+      // EC-05c/R09 fence pair (both-or-neither by contract). This host owns a
+      // REAL handoff ledger — the same `sync_handoffs` table the sync
+      // transport serves — so the target must prove it is the CURRENT
+      // authority before executing an order, and converge orders it still
+      // holds after a handoff sealed authority away. Having no local epoch
+      // authority, its belief is DERIVED from the same record page
+      // (`storeDerivedSelf` over `cloud:<tenantId>`, EC-05c G3). An
+      // unreadable store is transient and re-driven; it is never 'current'.
+      const cloudHandoffs = new PgHandoffStore(pool);
+      const delegationTarget = new RemoteDelegationService({
+        inbox: delegationInbox,
+        execution: delegationExecution,
+        budget: delegationBudget,
+        authorityFence: {
+          sessionHandoffRecords: (tenantId, sessionRef) =>
+            cloudHandoffs.listByResource(tenantId, 'session', sessionRef)
+        },
+        selfAuthority: () => storeDerivedSelf((tenantId) => `cloud:${tenantId}`)
+      });
+      if (deviceTrust && identityStore && userAuthorization) {
+        const devices = deviceTrust;
+        const directory = identityStore;
+        // Device-credential judge (§9.6): the SAME paired-device authority the
+        // connection-transport faces use. A credential that names no
+        // principal, belongs to an account without an owner user, or whose
+        // owner lacks workspace.access in the order's tenant is a typed deny
+        // — never a fallback to the session path.
+        const deviceSubjects = new DeviceSubjectAuthorizer({
+          devices,
+          authorization: userAuthorization
+        });
+        registerDelegationTransportRoutes(app, {
+          service: delegationTarget,
+          deviceSubjects: {
+            judge: async ({ deviceKey, tenantId }) => {
+              const principal = await devices.resolveDevicePrincipal({ deviceKey });
+              if (!principal) return { allowed: false, reason: 'unknown_credential' };
+              if (!principal.ownerUserId) return { allowed: false, reason: 'no_owner_user' };
+              // The transport must answer WITH a tenant even for a body-less
+              // poll (receipt/result): a device credential speaks for its
+              // owner's tenant. The directory read happens only in that case;
+              // a body tenant is judged as given, never silently swapped for
+              // the owner's. (The authorizer below re-resolves the credential
+              // because the scope must be known before it is called — one
+              // extra indexed read, never a second authority.)
+              let scopeTenantId = tenantId;
+              if (scopeTenantId === undefined) {
+                const owner = await directory.getUser(principal.ownerUserId);
+                if (!owner) return { allowed: false, reason: 'no_owner_user' };
+                scopeTenantId = owner.tenantId;
+              }
+              const decision = await deviceSubjects.authorize({
+                deviceKey,
+                scope: { kind: 'tenant', tenantId: scopeTenantId },
+                permission: 'workspace.access'
+              });
+              return decision.allowed
+                ? { allowed: true, reason: 'allowed', tenantId: scopeTenantId }
+                : { allowed: false, reason: decision.reason };
+            }
+          },
+          resolvePrincipal: (request) => {
+            const principal = request.sessionPrincipal;
+            if (!principal)
+              throw new Error('Delegation transport reached without an authenticated session');
+            return { tenantId: principal.user.tenantId };
+          }
+        });
+      }
+      // Bounded recovery pass, drained by the session lane below: one bounded
+      // distinct-tenant query names the tenants with crash windows, then one
+      // bounded recover per tenant (received re-admission + accepted/canceling
+      // convergence). The tenant list must not be derived from a global row
+      // LIMIT: one tenant's backlog would fill that window and starve every
+      // other tenant's crash window out of the enumeration entirely (EC-06b F3).
+      // Per-tenant failures are logged and never abort the host — the durable
+      // facts stay and the next pass re-drives them.
+      sessionDelegationTargetRecovery = async () => {
+        const tenants = await delegationInbox.listRecoveryTenants(200, new Date());
+        for (const tenantId of tenants) {
+          // R09 old-owner convergence FIRST (EC-05c ordering, ruling §一.4):
+          // an order this node may no longer own is settled before the
+          // admission pass re-drives anything, so a handed-away session never
+          // re-executes for one extra pass. Same try: a fence failure is
+          // per-tenant and skips this tenant's admission pass — the durable
+          // rows stay and the next beat re-drives both.
+          try {
+            await delegationTarget.fenceAndRecover(tenantId, 50);
+            await delegationTarget.recover(tenantId, 50);
+          } catch (error) {
+            monitor.record({
+              layer: 'L3',
+              level: 'error',
+              component: 'agent-runtime',
+              name: 'delegation_target.recovery_failed',
+              message: error instanceof Error ? error.message : String(error)
+            });
+          }
+        }
+      };
       const sessionResolveActor = (request: import('fastify').FastifyRequest) => {
         const principal = request.sessionPrincipal;
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
@@ -6171,6 +7027,12 @@ async function buildAppCore(
       });
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
+        management: new WorkManagement({
+          pool,
+          permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
+          ...(documentStore ? { documents: documentStore } : {}),
+          reconcileMessages: (scope, id) => sessionMessages.reconcile(scope, id)
+        }),
         automations: createSessionAutomationTools({
           service: () => automation,
           lifecycle: agentLifecycle,
@@ -6234,6 +7096,25 @@ async function buildAppCore(
       });
       registerSessionSurfaceRoutes(app, {
         resources: sessionSurfaceResources,
+        ...(officeHost
+          ? {
+              readOffice: async ({ actor, operation, input, callId }) =>
+                officeHttpEnvelope(
+                  await officeHost!.invokeWithContext(
+                    {
+                      actor,
+                      installationId: OFFICE_DEPLOYMENT_INSTALLATION,
+                      callId,
+                      turnId: callId,
+                      source: 'human'
+                    },
+                    operation,
+                    JSON.stringify(input),
+                    ''
+                  )
+                )
+            }
+          : {}),
         ...(artifacts
           ? {
               delivery: (() => {
@@ -6329,7 +7210,15 @@ async function buildAppCore(
         ...(pool ? { securityPolicies: new GatewaySecurityPolicyService(pool) } : {}),
         modelCall: sessionModelCall,
         nativeCall: nativeModelCall,
-        listAuthorizedModels: async (tenantId, userId) => {
+        listAuthorizedModels: async (tenantId, userId, accountAuthentication) => {
+          if (modelCatalog && userId && accountAuthentication) {
+            return (
+              await modelCatalog.listModelsForUser(
+                { tenantId, userId, accountAuthentication, admin: false },
+                'execution'
+              )
+            ).map((model) => ({ id: model.id, name: model.displayName }));
+          }
           if (!catalogStore) return [];
           try {
             const models = await catalogStore.listModels(tenantId);
@@ -6352,7 +7241,13 @@ async function buildAppCore(
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            ? {
+                tenantId: principal.user.tenantId,
+                userId: principal.user.id,
+                ...(principal.accountAuthentication
+                  ? { accountAuthentication: principal.accountAuthentication }
+                  : {})
+              }
             : null;
         }
       });
@@ -6414,6 +7309,7 @@ async function buildAppCore(
           const runtimeTrigger =
             executionBinding && agentLifecycle
               ? new AgentRuntimeTrigger({
+                  sessionEntry: () => boundSessionEntryRef.current,
                   pool,
                   store: runtimeSessionStore,
                   ledger: runStore,
@@ -6426,11 +7322,71 @@ async function buildAppCore(
                   onProjected: kickExecution,
                   // US11: bind the triggered Run into the unified Session
                   // (root when the mainline slot is free, child otherwise).
+                  ...(apiRouteRun ? { routeRun: apiRouteRun } : {}),
                   sessionProjection: unifiedGenuiSurfacesRef.current
                     ? new SessionNativeExecutionProjection(unifiedGenuiSurfacesRef.current)
                     : null
                 })
               : null;
+          if (
+            runtimeTrigger &&
+            deviceTrust &&
+            modelCatalog &&
+            catalogStore &&
+            sessionModelCall &&
+            agentPlatform &&
+            agentLifecycle
+          ) {
+            registerDeviceResources(app, {
+              pool,
+              devices: deviceTrust,
+              models: modelCatalog,
+              catalog: catalogStore,
+              modelCall: sessionModelCall,
+              agents: agentPlatform,
+              lifecycle: agentLifecycle,
+              sessions: runtimeSessionStore,
+              trigger: runtimeTrigger,
+              ledger: runStore,
+              runs: service,
+              kickExecution,
+              ...(apiToolApprovals ? { bridgedApprovals: apiToolApprovals } : {}),
+              ...(apiRunOrchestrator
+                ? {
+                    cancelBridgedRun: (runId: string) => apiRunOrchestrator.cancelBridgedRun(runId)
+                  }
+                : {}),
+              canViewUsage: (actor) =>
+                hasTenantPermission(
+                  { id: actor.userId, tenantId: actor.tenantId },
+                  'usage.view_self'
+                ),
+              canUse: (actor) =>
+                hasTenantPermission(
+                  { id: actor.userId, tenantId: actor.tenantId },
+                  'workspace.access'
+                ),
+              ...(workflowRunsHost
+                ? {
+                    checkGraph: (spec: import('@keeco/plugins/builtin/agents').AgentSpec) => {
+                      try {
+                        const plan = compileSealedPlan(spec);
+                        assertExecutableGraphPlan(plan);
+                        graphRuntimeRequirements(
+                          plan.definition.executionRequirements,
+                          sandboxLane
+                        );
+                      } catch {
+                        throw new AgentPlatformError(
+                          'agent_graph_unsupported',
+                          'Graph runtime cannot execute this definition'
+                        );
+                      }
+                    }
+                  }
+                : {})
+            });
+          }
           registerRuntimeExecRoutes(app, {
             pool,
             ledger: runStore,
@@ -6547,8 +7503,13 @@ async function buildAppCore(
             if (pool) {
               registerAccountQuotaRoutes(app, {
                 pool,
-                resolveAuthentication: (request) => request.accountPrincipal?.authentication ?? request.sessionPrincipal?.accountAuthentication ?? request.sessionPrincipal?.user.id ?? null,
-                authorize: async (actor, permission) => hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+                resolveAuthentication: (request) =>
+                  request.accountPrincipal?.authentication ??
+                  request.sessionPrincipal?.accountAuthentication ??
+                  request.sessionPrincipal?.user.id ??
+                  null,
+                authorize: async (actor, permission) =>
+                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
               });
               registerResidualRoutes(app, {
                 pool,
@@ -6650,6 +7611,194 @@ async function buildAppCore(
               ? { accountAuthentication: principal.accountAuthentication }
               : {}),
             admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    // EC-05 sync transport, cloud side (C batch, interfaces.md §9.2): the
+    // PG-isomorphic stores from `@keeco/plugins/builtin/sessions` over the
+    // SAME pool, mounted only when a database exists. Only domains whose PG
+    // tables live here are registered (session/artifact/document);
+    // model-config is NOT registered this wave — its PG projection is unruled
+    // (A03 §9.3, ruling in interfaces.md §10) and the domain's table does not
+    // exist here, so an unregistered kind's explicit refusal is the honest
+    // answer, never an every-pull-fails registration. Memory stays unmounted —
+    // no visibleScopes authority is wired yet — for the same reason. The
+    // page/ack engine is a second stateless instance over the same
+    // PgSyncStateStore; every durable fact stays single-writer in that store.
+    // Schema comes from migration 0274_sync_authority.sql only — these stores
+    // never create it.
+    if (pool) {
+      const pgSyncState = new PgSyncStateStore(pool);
+      const pgHandoffs = new PgHandoffStore(pool);
+      const pgClaims = new PgAccountClaimStore(pool);
+      const syncQuery = async (sql: string, params: readonly (string | number | null)[]) =>
+        (await pool!.query(sql, [...params])).rows;
+      // S16 cloud proof (A03 §8 premise 2 wiring): prove the horizon at boot —
+      // PostgreSQL 17+ with a finite transaction_timeout no larger than the
+      // declared D (default 60s; both compose topologies run postgres:17 with
+      // -c transaction_timeout=60s) — then serve the sync face with the
+      // database's own clock and ISO-8601 binds. The assert is deliberately
+      // NOT caught: a server that cannot bound its transactions must not boot
+      // a sync face that silently claims S16.
+      const horizon = await cloudSyncHorizon(syncQuery);
+      // N5 (ruling 2026-10-18 §四): the cloud selection belongs to the
+      // AUTHENTICATED principal, so it is stored per (tenant, principal,
+      // kind) and re-read on EVERY request. Domains are rebuilt per request
+      // from that answer — never reused across requests, never widened back
+      // to default_all on a read failure (`sync_selection_corrupt` surfaces).
+      const selectionAuthority = new PgSyncSelectionAuthority(pool);
+      const buildDomains = (scoped?: {
+        resourceKind: SyncResourceKind;
+        selection: SyncSelection | undefined;
+      }): Partial<Record<SyncResourceKind, SyncDomainPort>> =>
+        buildSyncDomains({
+          query: syncQuery,
+          placeholder: (index: number): string => `$${index}`,
+          kinds: ['session', 'artifact', 'document'],
+          ...(scoped === undefined || scoped.selection === undefined
+            ? {}
+            : { selection: { [scoped.resourceKind]: scoped.selection } }),
+          ...horizon
+        });
+      const syncDomains = buildDomains();
+      // Cloud activation governance (A02's PgHandoffGovernance, §10 ruling):
+      // the same personal-allows / org-denies / unknown-fail-closed gate the
+      // local runtime gets from SqliteHandoffGovernance — PG identity facts
+      // + the tenant's audit-row policy revision, re-verified per
+      // activation, never cached. The pool structurally satisfies the
+      // executor; business SQL stays in the identity adapter (S25). One
+      // instance serves every request-scoped runtime: it holds no state.
+      const syncGovernance = new PgHandoffGovernance(pool);
+      const syncRuntime = createSyncRuntime({
+        state: pgSyncState,
+        handoff: pgHandoffs,
+        domains: syncDomains,
+        governance: syncGovernance
+      });
+      registerSyncTransportRoutes(app, {
+        service: syncRuntime.service,
+        handoffStore: pgHandoffs,
+        status: syncRuntime.status,
+        // N5: every scope route now resolves its service through the
+        // principal's stored selection. The single-tenant desktop entry does
+        // NOT pass this option and keeps its constructor-time selection.
+        selection: {
+          authority: selectionAuthority,
+          serviceFor: async (_caller, resourceKind, selection) =>
+            createSyncRuntime({
+              state: pgSyncState,
+              handoff: pgHandoffs,
+              domains: buildDomains({ resourceKind, selection }),
+              governance: syncGovernance
+            }).service
+        },
+        // G4: claim material issue (bound to the caller's own account) and
+        // consume (bound to the presented device credential).
+        ...(deviceTrust
+          ? {
+              claimMaterials: {
+                store: new PgAccountClaimMaterialStore(pool),
+                devices: deviceTrust
+              }
+            }
+          : {}),
+        claims: {
+          serverControlled: true,
+          store: pgClaims,
+          // §10 chain, cloud half: A02's principal-bound proof face (PG twin,
+          // read-then-audit only) gates /plan server-side — the body's
+          // provenSameHuman flag is overwritten by its verdict, and without
+          // this face planning refuses `account_claim_unproven`.
+          proofs: new PgAccountClaimProofs(pool),
+          // Server-side supersede-intent enumeration (A03 second audit): the
+          // same PgSyncStateStore the service reads, principal filter
+          // included — a client-under-reported intent list never plans.
+          intents: pgSyncState,
+          // §10 chain's third call (ruling §二.3): A02's ONE identity-side
+          // claim decision over the PG twins (merge ledger 0280, claim writes,
+          // proofs). Present ⇒ `/execute` drives the merge BEFORE any
+          // sync-domain step; absent ⇒ the G4-1 guard refuses claimControl
+          // instead of silently skipping the merge.
+          ...(accountIdentity
+            ? {
+                authorizer: AccountClaimAuthorizer.openWith(new PgAccountClaimWrites(pool), {
+                  accounts: accountIdentity,
+                  // Live-token entry: the PG twin resolves the local token to
+                  // an account through the session authority (A02 2026-10-18);
+                  // without it every claimControl is denied before authorization.
+                  proofs: new PgAccountClaimProofs(pool, { accounts: accountIdentity }),
+                  merge: new PgAccountMergeStore(pool, async (token) => {
+                    const principal = await accountIdentity!.resolve(token);
+                    return principal ? { accountId: principal.authentication.accountId } : null;
+                  })
+                })
+              }
+            : {}),
+          // Claim preference port (A03 §9, wired 2026-10-18): the same pool's
+          // account_model_preferences row (migration 0254) — move-preference
+          // steps execute for real, same-shape rows only, never overwritten.
+          executor: new AccountClaimExecutor(
+            pgClaims,
+            new SyncAccountClaimPort(pgSyncState, new PgClaimPreferencePort(pool))
+          )
+        },
+        resolvePrincipal: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Sync transport route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            principal: { type: 'user', id: principal.user.id },
+            // Claim binding (A03 static audit hole a): when the caller holds
+            // an account, `from` must be it — a same-tenant principal never
+            // plans or executes a claim over someone else's account.
+            ...(principal.accountId === undefined ? {} : { accountId: principal.accountId })
+          };
+        }
+      });
+      // Cloud exit plan (EC-05/S14, A03 §9.5 + §9.12 recipe): the composite
+      // facts over the three authorities that own them — A03's enumeration
+      // (cloud model projection EXPLICIT: `cloudModelResources` over the
+      // normalized `models` table, never the desktop's model_catalog_entries
+      // default), A02's PgIdentityExitFacts policy (read-only $n), A04's
+      // run-exit port over the REAL delegation base (PgSessionStore's own
+      // countActiveResourceClaims — a null there would assert "no delegation
+      // base", which is false on this host). resourceKeyOf is deliberately
+      // NOT passed: mint-side resourceKeys are free-form strings
+      // (sessions/tools.ts), so a `<kind>:<id>` guess would fold live claims
+      // into a false zero — non-session resources answer null=unreadable and
+      // the plan blocks `running_work_unverified` (A04's 2026-10-18
+      // vocabulary ruling: honest block, never a guessed count) until the
+      // minting side enforces the vocabulary.
+      const exitFacts = new SqlCloudExitFacts(syncQuery, pgHandoffs, {
+        placeholder: (index: number): string => `$${index}`,
+        modelResources: cloudModelResources,
+        // Document boundary count projection (A01 ruling upgrade on the (b)
+        // base, A03's slice): this cloud host OWNS document_revisions
+        // (migration 0026), so the tenant-level document presence is a real
+        // COUNT — never an invented zero, never an enumeration (composite
+        // (owner_user_id, document_id) identity keeps documents out of the
+        // plan's single-string resource keys this wave).
+        documentPresence: cloudDocumentPresence,
+        policy: new PgIdentityExitFacts(pool),
+        runningWork: createRunExitFactsPort({
+          runs: runStore,
+          delegations: new PgSessionStore(pool)
+        })
+      });
+      registerCloudExitPlanRoute(app, {
+        service: new CloudExitService({
+          state: pgSyncState,
+          handoffs: pgHandoffs,
+          facts: exitFacts
+        }),
+        resolvePrincipal: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Exit plan route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            principal: { type: 'user', id: principal.user.id }
           };
         }
       });
@@ -6979,7 +8128,7 @@ async function buildAppCore(
         name: '@keeco/protocol-a2a',
         plugin: defineA2AProductionPlugin(
           {
-            identity,
+            identity: { resolveSession: (token) => sessionGuard!.resolve(token) },
             lifecycle: agentLifecycle,
             runService: service,
             runStore,
@@ -7145,6 +8294,7 @@ async function buildAppCore(
     // authorizes catalog access; private drafts always remain author-scoped.
     if (pool) {
       registerSkillRoutes(app, {
+        enterpriseSource,
         service: skills,
         publications: skillPublications,
         standard: standardPlugins,
@@ -7220,13 +8370,45 @@ async function buildAppCore(
       });
     }
     // Legacy agent-center reads expose only executable installed pins.
+    if (humanDecisions && apiRouteRun) {
+      registerHumanDecisionRoutes(app, {
+        decisions: humanDecisions,
+        actorOf: async (request) => {
+          const accountId = request.accountPrincipal?.authentication.accountId;
+          if (accountId && request.url.split('?')[0] === '/api/v1/account/decision-preferences') {
+            const owner = (
+              await pool!.query(
+                "SELECT u.id,u.tenant_id FROM identity_users u JOIN identity_accounts a ON a.owner_user_id=u.id WHERE a.id=$1 AND a.status='active' AND u.status='active'",
+                [accountId]
+              )
+            ).rows[0];
+            return owner
+              ? { accountId, userId: String(owner.id), tenantId: String(owner.tenant_id) }
+              : null;
+          }
+          const principal = request.sessionPrincipal;
+          return principal?.accountId
+            ? {
+                accountId: principal.accountId,
+                tenantId: principal.user.tenantId,
+                userId: principal.user.id
+              }
+            : null;
+        },
+        wake: async (runId) => {
+          const run = await runStore.getRun(runId);
+          return run ? apiRouteRun(run) : undefined;
+        }
+      });
+    }
     if (agentPlatform && agentLifecycle) {
       registerAgentCenterRoutes(app, {
+        enterpriseSource,
         service: agentPlatform,
         lifecycle: agentLifecycle,
         ...(workflowRunsHost
           ? {
-              checkGraph: (spec: import('@keeco/agent-platform').AgentSpec) => {
+              checkGraph: (spec: import('@keeco/plugins/builtin/agents').AgentSpec) => {
                 try {
                   const plan = compileSealedPlan(spec);
                   assertExecutableGraphPlan(plan);
@@ -7424,6 +8606,896 @@ async function buildAppCore(
         return { tenantId: principal.user.tenantId, userId: principal.user.id };
       }
     });
+    // Interaction routes (WP06) + real provider composition (WP07 slice A):
+    // the store follows the database config (PG ledger when configured,
+    // in-memory for single-node no-database setups), with lease manager, watch
+    // gateway and control channel shared across requests. The Playwright
+    // provider mounts only when the operator opted in via config.browserUse
+    // AND the planes its adapters need exist (database + artifacts + identity);
+    // otherwise the stack stays provider-less — view negotiation reports the
+    // provider unavailable (A28-precise) and the executor refuses
+    // provider_missing instead of faking.
+    const interactionStore = pool ? new PgInteractionStore(pool) : new InMemoryInteractionStore();
+    const interactionLeases = new LeaseManager({ store: interactionStore });
+    const interactionGateway = new ViewGateway();
+    // Frame rings + lane fan-out. Without the composed provider there is no
+    // frame source either, so rings stay empty — the lanes are live but
+    // honestly frameless; with the provider (below) the screencast source
+    // ingests per-resource captures (WP07 slice B).
+    const interactionHub = new FrameHub();
+    const interactionFenceOf = async (resourceId: string): Promise<number> => {
+      const resource = await interactionStore.getResource(resourceId);
+      return resource ? Number(resource.fence) : -1;
+    };
+    const browserUseConfig = config.browserUse;
+    // Authoritative account directory (AGENTS.md accountId 边界): the
+    // interaction domain keys every owner by identity_accounts.id — proof
+    // recheck, legacy-subject compat resolution and the attachment-plane
+    // owner-context conversion all live behind it, fail-closed. Absent
+    // without a database, which keeps the stack provider-less (honest).
+    const interactionAccountDirectory: InteractionAccountDirectory | null = accountParticipation;
+    // One attachment port shared by the browser driver (uploads/downloads)
+    // and the frame source (captures) — same owner-scoped admission path for
+    // all families. WP08: the computer family's observation images ride the
+    // SAME port (its idempotency key and admission limits are
+    // family-neutral; the 'browser-' artifact-name prefix is a historical
+    // cosmetic that also covers computer screenshots — renaming would break
+    // replay identity of existing browser artifacts, so it stays).
+    const interactionAttachments =
+      (browserUseConfig || config.computerUse) && artifacts && interactionAccountDirectory
+        ? createArtifactOwnedAttachmentPort({
+            artifacts,
+            identity: interactionAccountDirectory
+          })
+        : null;
+    // WP12 step 1 enterprise attach overlay (A23): tenant-admin-registered
+    // browser endpoints resolved through LIVE account memberships at every
+    // browser.open — leaving a tenant or revoking a row drops the endpoint
+    // from the next resolution, while the account and its personal resources
+    // stay untouched. Database-backed by construction: without a pool there
+    // is no registry and attach stays config-only (honest absence).
+    const enterpriseAttachStore = pool ? new PgEnterpriseAttachEndpointStore(pool) : null;
+    const enterpriseAttachResolver =
+      pool && enterpriseAttachStore
+        ? createEnterpriseAttachResolver({
+            store: enterpriseAttachStore,
+            contextsOfAccount: (accountId) => enterpriseContextsOfAccount(pool, accountId)
+          })
+        : null;
+    if (pool && enterpriseAttachStore) {
+      registerInteractionEnterpriseAttachRoutes(app, {
+        pool,
+        store: enterpriseAttachStore,
+        contextsOfAccount: (accountId) => enterpriseContextsOfAccount(pool, accountId),
+        // AGENTS.md 企业策略 — revoking an endpoint invalidates its in-flight
+        // bindings NOW, not at each lease's TTL: every live resource sealed to
+        // this exact registry row gets a resource-scoped tombstone (fence
+        // bump + lease kill in one transaction), and the fence move drops
+        // watch tickets and live view lanes proactively. The recovery sweep's
+        // reaper then performs the real lifecycle close (attach dispose
+        // detaches; it never kills the host browser). Same-ref re-registered
+        // rows are new entities and never match the sealed endpointId.
+        onEndpointRevoked: async ({ id, ref }) => {
+          const sealed = await interactionStore.listResourcesByAttachEndpoint(
+            id,
+            CAPACITY_OCCUPYING_STATUSES
+          );
+          for (const resource of sealed) {
+            await interactionStore.writeTombstone({
+              tombstoneId: newEntityId(),
+              resourceId: resource.id,
+              reason: `enterprise-endpoint-revoked:${ref}`,
+              now: new Date()
+            });
+            // The tombstone raises the fence (new work needs a fresh epoch);
+            // existing leases are revoked explicitly too — mirroring the
+            // owner stop face — so an in-flight controller token fails the
+            // CAS immediately instead of riding its TTL.
+            const active = (await interactionStore.listActiveLeases()).find(
+              (lease) => lease.resourceId === resource.id
+            );
+            if (active)
+              await interactionLeases.revoke({
+                leaseId: active.id,
+                reason: `enterprise-endpoint-revoked:${ref}`
+              });
+            interactionGateway.fenceMoved(resource.id, Number(resource.fence) + 1);
+            interactionHub.fenceMoved(resource.id, true);
+          }
+        }
+      });
+    }
+    // WP12 step 1 enterprise device overlay (A23, 设备): tenant admins register
+    // company-provided paired nodes; LIVE membership is the sole entitlement,
+    // so leaving a tenant or revoking a row drops the device from the next
+    // discovery while the node credential and its pairing account stay
+    // untouched. Eligibility consumption rides the WP08/WP11 remote-provider
+    // dispatch seam; the registry and discovery face land now. Without a pool
+    // there is no registry (honest absence).
+    if (pool) {
+      registerInteractionEnterpriseDeviceRoutes(app, {
+        pool,
+        store: new PgEnterpriseDeviceStore(pool),
+        contextsOfAccount: (accountId) => enterpriseContextsOfAccount(pool, accountId)
+      });
+    }
+    // WP12 step 2 remote-node entitlement: resolved LIVE at every boundary
+    // from the two existing authorities — the account's own paired nodes
+    // (PairingAuthority, mounted with the node link further below, hence the
+    // late binding) plus enterprise-dispatched devices intersected with live
+    // memberships. No new permission store is introduced; a revoked node
+    // credential, an enterprise exit, or a device/ban/registration change
+    // drops out of the set on the next boundary evaluation.
+    let pairingAuthorityForEntitlement: PairingAuthority | undefined;
+    let remoteProviderRouter: ProviderRouter | undefined;
+    const entitlementPool = pool;
+    const enterpriseDevicesForEntitlement =
+      entitlementPool === null ? null : new PgEnterpriseDeviceStore(entitlementPool);
+    const remoteNodeEntitlement =
+      entitlementPool === null || enterpriseDevicesForEntitlement === null
+        ? undefined
+        : {
+            entitledNodeIds: async (accountId: string): Promise<readonly string[]> => {
+              const own = (pairingAuthorityForEntitlement?.accountNodes(accountId) ?? [])
+                .filter((node) => node.revokedAt === null)
+                .map((node) => node.claims.nodeId);
+              const tenants = await enterpriseContextsOfAccount(entitlementPool, accountId);
+              const dispatched = await enterpriseDevicesForEntitlement.listActive(
+                tenants.map((tenant) => tenant.tenantId)
+              );
+              return [...new Set([...own, ...dispatched.map((device) => device.nodeId)])];
+            }
+          };
+    const browserUsePlugin =
+      browserUseConfig &&
+      interactionAttachments &&
+      interactionAccountDirectory &&
+      interactionPermissionBoundary
+        ? await defineBrowserUsePlugin(
+            {
+              store: interactionStore,
+              authoritySource: interactionPermissionBoundary!.authority(
+                createLedgerAuthoritySource({
+                  runStore,
+                  directory: interactionAccountDirectory
+                })
+              ),
+              launchRoot: browserUseConfig.launchRoot,
+              attachments: interactionAttachments,
+              ...(browserUseConfig.devServices.length === 0
+                ? {}
+                : { devServices: [...browserUseConfig.devServices] }),
+              node: {
+                nodeId: browserUseConfig.nodeId,
+                authorityDomain: browserUseConfig.authorityDomain
+              },
+              launch: {
+                headless: browserUseConfig.headless,
+                ...(browserUseConfig.viewport === null
+                  ? {}
+                  : { viewport: { ...browserUseConfig.viewport } }),
+                closeTimeoutMs: browserUseConfig.closeTimeoutMs
+              },
+              ...(browserUseConfig.attachEndpoints.length === 0
+                ? {}
+                : {
+                    attachEndpoints: browserUseConfig.attachEndpoints.map((endpoint) => ({
+                      ...endpoint
+                    }))
+                  }),
+              ...(enterpriseAttachResolver ? { enterpriseAttach: enterpriseAttachResolver } : {}),
+              ...(remoteNodeEntitlement ? { remoteNodeEntitlement } : {}),
+              remoteNodeOf: (alias: string) => remoteProviderRouter?.nodeOf(alias) ?? null,
+              leaseTtlMs: browserUseConfig.leaseTtlMs,
+              // WP12 step 5: per-node capacity limit enforced at the open
+              // boundary (refusal `capacity_exceeded`, recovery retry).
+              capacity: { maxLive: browserUseConfig.maxLiveResourcesPerNode }
+            },
+            new ProviderRegistry()
+          )
+        : null;
+    if (browserUseConfig && !browserUsePlugin) {
+      app.log.warn(
+        'browserUse configured but the artifact/account-directory/database plane is absent — the interaction stack stays provider-less'
+      );
+    }
+    if (browserUsePlugin) {
+      remoteProviderRouter = browserUsePlugin.router;
+      // Module ownership: the browser builtin plugin registers `ctx.browserUse`
+      // and releases the provider through its fiber. The composition root's
+      // shutdown hook still calls close(); the bundle memoizes it.
+      await composition.mount({
+        name: '@keeco/plugins/builtin/browser',
+        plugin: createBrowserUseCordisPlugin(browserUsePlugin)
+      });
+    }
+    // WP08 minimal vertical: the computer.* family composes under the
+    // one-condition gate verified before the session face (pinned driver
+    // digest + planes). Everything the family needs is the SHARED
+    // interaction infrastructure above — store, leases, attachments,
+    // account directory — plus its own provider/service/registry. Missing
+    // pieces stay honest: absent plugin = provider_missing answers, and the
+    // reason is on the boot log.
+    const computerUsePlugin =
+      config.computerUse &&
+      computerUseComposable &&
+      interactionAttachments &&
+      interactionAccountDirectory &&
+      interactionPermissionBoundary
+        ? await defineComputerUsePlugin(
+            {
+              store: interactionStore,
+              authoritySource: interactionPermissionBoundary!.authority(
+                createLedgerAuthoritySource({
+                  runStore,
+                  directory: interactionAccountDirectory
+                })
+              ),
+              attachments: interactionAttachments,
+              node: {
+                nodeId: config.computerUse.nodeId,
+                authorityDomain: config.computerUse.authorityDomain
+              },
+              driver: {
+                binaryPath: config.computerUse.driverBinary,
+                ...(config.computerUse.driverSocket
+                  ? { socketPath: config.computerUse.driverSocket }
+                  : {}),
+                version: config.computerUse.driverVersion,
+                timeoutMs: config.computerUse.driverTimeoutMs
+              },
+              leaseTtlMs: config.computerUse.leaseTtlMs,
+              // WP12 step 5 discipline, family-wide: quarantined rows count
+              // toward the per-node limit (a leaked app blocks new work).
+              capacity: { maxLive: config.computerUse.maxLiveResourcesPerNode }
+            },
+            new ComputerProviderRegistry()
+          )
+        : null;
+    if (config.computerUse && computerUseDriverFailure) {
+      app.log.warn(
+        `computerUse configured but the pinned driver failed verification (${computerUseDriverFailure}) — the computer.* family stays absent`
+      );
+    } else if (config.computerUse && !computerUsePlugin) {
+      app.log.warn(
+        'computerUse configured but the artifact/account-directory plane is absent — the computer.* family stays absent'
+      );
+    }
+    if (computerUsePlugin) {
+      // Module ownership: the computer builtin plugin registers
+      // `ctx.computerUse` and releases the provider through its fiber.
+      await composition.mount({
+        name: '@keeco/plugins/builtin/computer',
+        plugin: createComputerUseCordisPlugin(computerUsePlugin)
+      });
+    }
+    // WP12 step 5 运维页: in-process retention of the last recovery sweep
+    // facts, read by the ops route below. Memory by design — the ledger stays
+    // the only authority; a restart honestly reports "no sweep ran yet".
+    const interactionOpsHealth = new InteractionOpsHealth(
+      browserUseConfig
+        ? {
+            sweepEnabled: browserUseConfig.recoverySweepIntervalMs > 0,
+            intervalMs: browserUseConfig.recoverySweepIntervalMs,
+            orphanGraceMs: browserUseConfig.orphanGraceMs,
+            providerComposed: browserUsePlugin !== null
+          }
+        : { sweepEnabled: false, providerComposed: false }
+    );
+    // WP13 step 5 owner notifications (takeover needed / resource quarantined):
+    // database-backed notification plane + delegation gate in the config. Null
+    // without either — the paths above then run silently, never fake-sent.
+    const interactionNotifier =
+      browserUseConfig?.ownerNotifications &&
+      notifications &&
+      interactionAccountDirectory &&
+      runStore
+        ? createInteractionNotifier({
+            sink: notifications,
+            directory: interactionAccountDirectory,
+            runStore
+          })
+        : null;
+    // The capture runner: driver screencast → owner-scoped attachment →
+    // FrameHub ring (WP07 slice B). Invalidation-driven frames, rate-gated;
+    // session close/restart detaches automatically via provider events.
+    // Drop reasons surface rate-limited (≤1/5s per reason): dropping frames
+    // is by design, an invisible drop chain is not (2026-10-15 S3 lesson).
+    if (browserUsePlugin && interactionAttachments) {
+      // Revocation sweep (2026-10-16 gap): the frame source's use guard hands
+      // a refused resource here — the SAME invalidation endpoint DELETE runs
+      // (tombstone + explicit lease revoke + fence move), so an established
+      // watch is cut by the fence and renegotiation refuses at viewFacts.
+      // The recovery reaper later performs the real lifecycle close (attach
+      // dispose; the host browser is never killed). Capture must not outlive
+      // its enterprise authority as "owner history".
+      const closeUnauthorizedResource = async (resourceId: string, code: string): Promise<void> => {
+        const resource = await interactionStore.getResource(resourceId);
+        if (!resource) return;
+        await interactionStore.writeTombstone({
+          tombstoneId: newEntityId(),
+          resourceId,
+          reason: `authorization-revoked:${code}`,
+          now: new Date()
+        });
+        const active = (await interactionStore.listActiveLeases()).find(
+          (lease) => lease.resourceId === resourceId
+        );
+        if (active)
+          await interactionLeases.revoke({
+            leaseId: active.id,
+            reason: `authorization-revoked:${code}`
+          });
+        interactionGateway.fenceMoved(resourceId, Number(resource.fence) + 1);
+        interactionHub.fenceMoved(resourceId, true);
+      };
+      const frameDropLastLogged = new Map<string, number>();
+      const frameSource = new BrowserFrameSource(
+        {
+          store: interactionStore,
+          provider: browserUsePlugin.provider,
+          attachments: interactionAttachments,
+          // Enterprise use-boundary on the frame path: frames are
+          // owner-attributed, so the re-check runs as the resource owner.
+          // 1s throttle = bounded staleness of continued production.
+          useGuard: (input) => browserUsePlugin.service.resourceUseGuard(input),
+          guardRecheckIntervalMs: 1_000,
+          onUnauthorized: (resourceId, code) => {
+            void closeUnauthorizedResource(resourceId, code).catch((error) => {
+              app.log.warn(
+                `authorization revocation sweep for ${resourceId} failed: ` +
+                  `${error instanceof Error ? error.message : String(error)}`
+              );
+            });
+          },
+          onDropped: (reason) => {
+            const bucket = reason.split(':')[0]!;
+            const last = frameDropLastLogged.get(bucket) ?? 0;
+            if (Date.now() - last < 5_000) return;
+            frameDropLastLogged.set(bucket, Date.now());
+            app.log.warn(`interaction frame dropped (${reason})`);
+          }
+        },
+        (resourceId, frame) => interactionHub.ingest(resourceId, frame)
+      );
+      frameSource.start();
+      // Boot-time visibility (2026-10-15 S3 rerun-15-08 lesson): a zero-frame
+      // run must distinguish "the capture runner never started" from "no
+      // captures arrived" — this line is the one datum that splits them.
+      app.log.info('interaction frame source started (screencast → attachments → FrameHub)');
+      app.addHook('onClose', async () => {
+        await frameSource.stop();
+      });
+    } else if (browserUsePlugin) {
+      // The provider exists but no attachment plane: casts could never write
+      // a frame. Say so at boot rather than failing per-capture forever.
+      app.log.warn(
+        'browserUse composed without an attachment plane — screencast frames cannot persist'
+      );
+    }
+    // Graceful shutdown kills every live driver session — a clean exit that
+    // leaks Chromium is the §21 orphan failure (WP07 acceptance counts them).
+    // Runs after the frame-source hook above (Fastify runs onClose in
+    // registration order), so casting detaches before the browsers die.
+    if (browserUsePlugin) {
+      app.addHook('onClose', async () => {
+        const disposal = await browserUsePlugin.close();
+        if (disposal.leftovers > 0) {
+          app.log.warn(
+            `browser-use shutdown left ${disposal.leftovers} driver leftovers (${disposal.disposed} sessions disposed)`
+          );
+        }
+      });
+    }
+    // WP08: same §21 orphan rule for the computer family — a graceful exit
+    // that leaks a launched app instance is a failure, not a cleanup detail.
+    if (computerUsePlugin) {
+      app.addHook('onClose', async () => {
+        const disposal = await computerUsePlugin.close();
+        if (disposal.leftovers > 0) {
+          app.log.warn(
+            `computer-use shutdown left ${disposal.leftovers} app leftovers (${disposal.disposed} driver sessions disposed)`
+          );
+        }
+      });
+    }
+    // Periodic recovery sweep (WP12 step 5): the §9.3 recovery path the
+    // RecoveryService was built for, previously composed nowhere — after an
+    // API crash, DB leases stayed active forever and orphaned resources wedged
+    // ready/active. Each tick scans (expire dead leases with fence bump +
+    // quiescent-pending on desktop surfaces; reconcile undetermined
+    // operations) then reaps orphaned ready/active resources through the REAL
+    // close path (tombstone → revoke → drain → provider.close). Quiescent-
+    // pending surfaces, live leases, open operations and within-grace rows
+    // are never reaped; quarantined outcomes surface their leftovers (A20).
+    // Only the browserUse section's own resources are swept — the section
+    // opts in, and without a provider the reaper honestly reports no-closer.
+    if (browserUseConfig && browserUseConfig.recoverySweepIntervalMs > 0) {
+      const reapCloser = browserUsePlugin
+        ? new ResourceManager({ store: interactionStore, provider: browserUsePlugin.provider })
+        : null;
+      const interactionRecovery = new RecoveryService({
+        store: interactionStore,
+        // In-process local driver: there is no node journal to consult. The
+        // honest answer to "journal receipt?" is null, which preserves an
+        // undetermined effect as `unknown` instead of inventing evidence
+        // (§9.3). Remote-node journals enter when WP10 nodes hold the lease.
+        journal: { queryReceipt: async () => null },
+        ...(reapCloser ? { reaper: reapCloser } : {})
+      });
+      let sweepInFlight = false;
+      const sweepInteraction = async (): Promise<void> => {
+        if (sweepInFlight) return;
+        sweepInFlight = true;
+        try {
+          const now = new Date();
+          const scan = await interactionRecovery.scan(now);
+          const reap = await interactionRecovery.reapOrphanResources(now, {
+            graceMs: browserUseConfig.orphanGraceMs
+          });
+          interactionOpsHealth.recordScan(scan, now);
+          interactionOpsHealth.recordReap(reap, now);
+          for (const entry of reap.reaped) {
+            const suffix =
+              entry.outcome === 'quarantined'
+                ? ` (quarantined; leftovers: ${entry.leftovers.map((l) => l.ref).join(',') || 'none'})`
+                : '';
+            app.log.warn(
+              `interaction recovery reaped orphan resource ${entry.resourceId}${suffix}`
+            );
+            monitor.record({
+              layer: 'L3',
+              level: entry.outcome === 'quarantined' ? 'error' : 'warn',
+              component: 'interaction',
+              name: 'resource.reaped',
+              message: `${entry.resourceId} ${entry.outcome}${suffix}`
+            });
+            // 重要变化 (WP13 step 5): a quarantine is the one reap outcome a
+            // human must look at; a clean reap is routine hygiene, no signal.
+            if (interactionNotifier && entry.outcome === 'quarantined') {
+              const resource = await interactionStore.getResource(entry.resourceId);
+              if (resource) {
+                await interactionNotifier.notifyQuarantined({
+                  ownerAccountId: resource.ownerAccountId,
+                  resourceId: entry.resourceId,
+                  leftovers: entry.leftovers
+                });
+              }
+            }
+          }
+          if (scan.expiredLeases.length + scan.unknownOperations.length > 0) {
+            app.log.info(
+              `interaction recovery scan: ${scan.expiredLeases.length} lease(s) expired, ` +
+                `${scan.unknownOperations.length} unknown, ${scan.archivedOperations.length} archived, ` +
+                `${scan.settledFromJournal.length} settled from journal`
+            );
+          }
+        } catch (error) {
+          monitor.record({
+            layer: 'L3',
+            level: 'error',
+            component: 'interaction',
+            name: 'recovery.sweep_failed',
+            message: error instanceof Error ? error.message : String(error)
+          });
+          interactionOpsHealth.recordFailure(
+            error instanceof Error ? error.message : String(error),
+            new Date()
+          );
+        } finally {
+          sweepInFlight = false;
+        }
+      };
+      const sweepTimer = setInterval(() => {
+        void sweepInteraction();
+      }, browserUseConfig.recoverySweepIntervalMs);
+      sweepTimer.unref?.();
+      // Boot-time adoption pass (§9.3 restart recovery): what this process
+      // (or its predecessor) left behind settles before the first tick.
+      void sweepInteraction();
+      app.addHook('onClose', async () => {
+        clearInterval(sweepTimer);
+      });
+    }
+    // Human input port over the live driver; without a provider nothing can
+    // execute and admitted-by-CAS input still refuses precisely at the
+    // executor boundary instead of pretending.
+    const browserHuman = browserUsePlugin
+      ? new BrowserHumanPort({
+          store: interactionStore,
+          provider: browserUsePlugin.provider,
+          // AGENTS.md 企业策略: human input/live observation on an
+          // enterprise-sealed resource re-verifies the exact endpoint row +
+          // live membership — the same verdict the tool face enforces.
+          useGuard: (input) => browserUsePlugin.service.resourceUseGuard(input)
+        })
+      : null;
+    const resourceUseGuard = async (input: { accountId: string; resourceId: string }) => {
+      const resource = await interactionStore.getResource(input.resourceId);
+      if (resource?.launchSpec.kind === 'computer' && computerUsePlugin)
+        return computerUsePlugin.service.resourceUseGuard(input);
+      if (resource?.launchSpec.kind === 'browser' && browserUsePlugin)
+        return browserUsePlugin.service.resourceUseGuard(input);
+      return {
+        refused: {
+          code: 'authorization_revoked',
+          message: 'Resource authorization is unavailable',
+          recovery: 'stop'
+        }
+      };
+    };
+    const computerHuman = computerUsePlugin
+      ? new BrowserHumanPort({
+          store: interactionStore,
+          provider: computerUsePlugin.provider,
+          native: true,
+          useGuard: resourceUseGuard,
+          prepareAction: (action, envelope) =>
+            computerUsePlugin.provider.prepareHumanAction(action, envelope)
+        })
+      : null;
+    const humanFor = async (resourceId: string) => {
+      const resource = await interactionStore.getResource(resourceId);
+      const port = resource?.launchSpec.kind === 'computer' ? computerHuman : browserHuman;
+      if (!port) throw new Error('Resource provider unavailable');
+      return port;
+    };
+    const interactionHuman =
+      browserHuman || computerHuman
+        ? {
+            execute: async (input: Parameters<BrowserHumanPort['execute']>[0]) =>
+              (await humanFor(input.controllerToken.resourceId)).execute(input),
+            viewFacts: async (resourceId: string, accountId: string) =>
+              (await humanFor(resourceId)).viewFacts(resourceId, accountId),
+            observeFresh: async (resourceId: string) =>
+              (await humanFor(resourceId)).observeFresh(resourceId),
+            observeLive: async (resourceId: string, modes: readonly ('dom' | 'image')[]) =>
+              (await humanFor(resourceId)).observeLive(resourceId, modes),
+            currentTransformRevision: (resourceId: string) =>
+              computerHuman?.currentTransformRevision(resourceId) ??
+              browserHuman?.currentTransformRevision(resourceId) ??
+              null
+          }
+        : null;
+    if (computerUsePlugin && interactionAttachments) {
+      const stopFrames = startComputerFrames({
+        store: interactionStore,
+        provider: computerUsePlugin.provider,
+        attachments: interactionAttachments,
+        hub: interactionHub,
+        authorize: async (accountId, resourceId) =>
+          !('refused' in (await resourceUseGuard({ accountId, resourceId }))),
+        onError: () => app.log.warn('Computer Use live capture failed')
+      });
+      app.addHook('onClose', stopFrames);
+    }
+    const interactionExecutor = interactionHuman ?? {
+      async execute() {
+        return {
+          refused: {
+            code: 'provider_missing',
+            message: 'no interaction provider composed in this profile'
+          }
+        };
+      }
+    };
+    const interactionControl = new ControlChannel(
+      interactionStore,
+      interactionExecutor,
+      interactionHuman ?? { currentTransformRevision: () => null }
+    );
+    const humanLauncher = interactionAccountDirectory
+      ? createHumanInteractionLauncher({
+          store: interactionStore,
+          directory: interactionAccountDirectory,
+          workspaceId: config.runtime.workspaceId,
+          browser:
+            browserUsePlugin && browserUseConfig
+              ? {
+                  provider: browserUsePlugin.provider,
+                  nodeId: browserUseConfig.nodeId,
+                  maxLive: browserUseConfig.maxLiveResourcesPerNode
+                }
+              : null,
+          computer:
+            computerUsePlugin && config.computerUse
+              ? {
+                  provider: computerUsePlugin.provider,
+                  nodeId: config.computerUse.nodeId,
+                  maxLive: config.computerUse.maxLiveResourcesPerNode
+                }
+              : null
+        })
+      : null;
+    registerInteractionRoutes(app, {
+      ...(humanLauncher ? { launch: humanLauncher } : {}),
+      ...(computerUsePlugin ? { apps: () => computerUsePlugin.provider.applications() } : {}),
+      portFor: (accountId) =>
+        new ClientPortService({
+          store: interactionStore,
+          leases: interactionLeases,
+          gateway: interactionGateway,
+          control: interactionControl,
+          accountId,
+          context: {
+            closeResource: async (resourceId) => {
+              const resource = await interactionStore.getResource(resourceId);
+              if (resource?.status === 'closed') return { confirmed: true, leftovers: [] };
+              const provider =
+                resource?.kind === 'computer'
+                  ? computerUsePlugin?.provider
+                  : browserUsePlugin?.provider;
+              if (!provider) return { confirmed: false, leftovers: [resourceId] };
+              const closed = await new ResourceManager({ store: interactionStore, provider }).close(
+                { resourceId, reason: 'user_stop' }
+              );
+              return {
+                confirmed: closed.status === 'closed',
+                leftovers: closed.status === 'closed' ? [] : closed.leftovers.map((row) => row.ref)
+              };
+            },
+            ...(browserUsePlugin
+              ? {
+                  pageInfo: async (resourceId: string) => {
+                    const resource = await interactionStore.getResource(resourceId),
+                      activation = await interactionStore.currentActivation(resourceId);
+                    if (!resource || !activation) throw new Error('browser activation unavailable');
+                    if (browserUsePlugin.provider.navigationInfo)
+                      return browserUsePlugin.provider.navigationInfo(
+                        activationBinding(resource, activation)
+                      );
+                    const pages = await browserUsePlugin.provider.tabs(
+                      activationBinding(resource, activation)
+                    );
+                    return { url: pages[0]?.url ?? '', title: pages[0]?.title ?? '' };
+                  },
+                  navigateHistory: async (
+                    resourceId: string,
+                    command: 'back' | 'forward' | 'reload'
+                  ) => {
+                    const resource = await interactionStore.getResource(resourceId),
+                      activation = await interactionStore.currentActivation(resourceId);
+                    if (!resource || !activation || !browserUsePlugin.provider.navigateHistory)
+                      throw new Error('browser history unavailable');
+                    await browserUsePlugin.provider.navigateHistory(
+                      activationBinding(resource, activation),
+                      command
+                    );
+                  },
+                  navigate: async (resourceId: string, url: string) => {
+                    const resource = await interactionStore.getResource(resourceId);
+                    const activation = await interactionStore.currentActivation(resourceId);
+                    if (!resource || !activation) throw new Error('browser activation unavailable');
+                    await browserUsePlugin.provider.navigate(
+                      activationBinding(resource, activation),
+                      url,
+                      { timeoutMs: 30_000 }
+                    );
+                  }
+                }
+              : {}),
+            // AGENTS.md 企业策略 (use boundary before takeover): a resource
+            // sealed to an enterprise attach endpoint re-verifies the exact
+            // registry row + live membership before controller control is
+            // granted — revocation must not become human-drivable either.
+            // resume/stop stay open by design (handback + the owner's kill
+            // switch must keep working so a revoked resource closes cleanly).
+            ...(interactionHuman
+              ? {
+                  authorizeResourceUse: (input: { accountId: string; resourceId: string }) =>
+                    resourceUseGuard(input)
+                }
+              : {}),
+            // Live driver facts when composed; provider-less negotiation
+            // answers unavailable with the precise reason (A28).
+            ...(interactionHuman
+              ? {
+                  viewFacts: (resourceId: string) =>
+                    interactionHuman.viewFacts(resourceId, accountId),
+                  observeFresh: (resourceId: string) => interactionHuman.observeFresh(resourceId),
+                  // Full observation for the owner-facing picker surface; the
+                  // frame-bytes face rides the same owner-scoped attachment
+                  // port the driver writes captures through.
+                  observeLive: (resourceId: string, modes: readonly ('dom' | 'image')[]) =>
+                    interactionHuman.observeLive(resourceId, modes),
+                  ...(interactionAttachments
+                    ? {
+                        frameAvailable: (resourceId: string, attachmentId: string) =>
+                          interactionHub.ring(resourceId)?.hasDataRef(attachmentId) ?? false,
+                        openAttachment: (input: { attachmentId: string; asAccountId: string }) =>
+                          interactionAttachments.open(input)
+                      }
+                    : {}),
+                  // WP09 §12.3 目标标注: the live surface revision proves mark
+                  // freshness (page changed → prompt re-selection).
+                  currentSurfaceRevision: (resourceId: string) =>
+                    computerUsePlugin?.provider.observationRevision(resourceId) ??
+                    interactionHuman.currentTransformRevision(resourceId)
+                }
+              : {
+                  viewFacts: async () => ({
+                    viewTransports: [],
+                    available: false,
+                    availabilityReason: 'no interaction provider composed in this profile',
+                    grantedPresentation: new Set<string>(),
+                    fence: 0
+                  })
+                }),
+            // A fence move (takeover/handback/stop) kills watch tickets and
+            // live view lanes proactively (§13.4): dead authority disconnects,
+            // it does not pixel-drift.
+            onFenceMoved: (resourceId, fence, discardFrames) => {
+              interactionGateway.fenceMoved(resourceId, fence);
+              interactionHub.fenceMoved(resourceId, discardFrames);
+            }
+          }
+        }),
+      protocolVersion: { major: 1, minor: 0 }
+    });
+    // WP12 step 5 运维面: tenant operator status (resource/operation counts,
+    // 权限归属 live list, capacity truth, retained sweep facts, recent
+    // interaction events). Registered only with a browserUse section — that
+    // section owns the node, capacity and sweep the face reports on. The
+    // directory decides `sandbox.read`; data is tenant-scoped by the caller.
+    if (browserUseConfig) {
+      registerInteractionOpsRoutes(app, {
+        store: interactionStore,
+        health: interactionOpsHealth,
+        node: {
+          nodeId: browserUseConfig.nodeId,
+          maxLive: browserUseConfig.maxLiveResourcesPerNode
+        },
+        authorize: (user) => hasTenantPermission(user, 'sandbox.read'),
+        events: () => monitor.snapshot().events
+      });
+    }
+    // Computer-use guidance face (slice ①): registered UNCONDITIONALLY so an
+    // unconfigured or driver-failed deployment still answers honestly instead
+    // of 404 — the page guides the operator to the YAML section / TCC grant.
+    // The plugin is the LIVE probe source; composition blockers mirror the
+    // plugin gate above (driver pin + attachment/account-directory planes).
+    registerInteractionComputerUseStatusRoute(app, {
+      computerUse: config.computerUse,
+      driverFailure: computerUseDriverFailure,
+      plugin: computerUsePlugin?.provider ?? null,
+      composeBlockers: [
+        ...(computerUseDriverFailure ? [`驱动校验失败：${computerUseDriverFailure}`] : []),
+        ...(!interactionAttachments ? ['附件平面缺失（artifacts）'] : []),
+        ...(!interactionAccountDirectory ? ['账号目录平面缺失（identity）'] : [])
+      ],
+      authorize: (user) => hasTenantPermission(user, 'sandbox.read')
+    });
+    // WP13 step 1 + step 3 — browser task flows (flow memory) over the Skill
+    // system: the store exists only with the pool-backed Skill plane; routes
+    // then resolve the owner context per request through the account
+    // directory and answer 503 honestly when either piece is absent.
+    registerInteractionTaskFlowRoutes(app, {
+      flows: skills ? createTaskFlowStore({ skills }) : null,
+      directory: interactionAccountDirectory
+    });
+    // browser.* on the harness ToolRuntime — same ledger binding as every
+    // other native tool (session mapping → RunRecord → revalidation); the
+    // shared active-resource pointer routes resourceId-less tool calls (§8)
+    // on BOTH dispatch paths (harness bridge + ledger target below).
+    if (browserUsePlugin && interactionAccountDirectory) {
+      browserLedgerInvoke = createBrowserToolInvoker({
+        permissions: new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list),
+        invoke: browserUsePlugin.invoke,
+        activeResources: interactionActiveResources,
+        directory: interactionAccountDirectory,
+        // WP09 文件接收: delivered files persist as owner-scoped delivery
+        // rows keyed by the dispatch call id — receiveFiles lists them for
+        // form-independent clients without riding the session transcript.
+        recordDeliveries: async ({ callId, resourceId, ownerAccountId, files }) => {
+          const now = new Date();
+          for (const file of files) {
+            await interactionStore.recordDelivery({
+              deliveryId: newEntityId(),
+              callId,
+              resourceId,
+              ownerAccountId,
+              attachmentId: file.attachmentId,
+              filename: file.filename,
+              byteSize: file.byteSize,
+              now
+            });
+          }
+        },
+        // Browser Use ④-2: the explicit session ↔ resource association. The
+        // in-process routing pointer (keyed by session) already exists — this
+        // makes the link durable and queryable per session, so the session
+        // pane lists ITS browsers instead of every owner resource, and a page
+        // refresh or API restart does not lose the relationship.
+        recordSessionResource: async ({ sessionId, resourceId, ownerAccountId }) => {
+          await interactionStore.associateSessionResource({
+            sessionId,
+            resourceId,
+            ownerAccountId,
+            now: new Date()
+          });
+        },
+        // The read side of the same association (run-11): after an API
+        // restart the routing pointer is gone but the session's browser is
+        // still open — a resourceId-less tool call rehydrates from the
+        // newest live association instead of stranding the task.
+        rehydrateResource: createSessionResourceRehydrator({
+          store: interactionStore,
+          kind: 'browser'
+        }),
+        // WP13 step 2 (A24) 运行前校验: node liveness, run authority (a dead
+        // login maps to a takeover request, never silent continuation), budget
+        // and deadline headroom — checked at browser.open before any resource
+        // exists, over the same ledger faces the authority source reads.
+        // A takeover-grade refusal additionally notifies the task owner once
+        // per run (step 5) — the synchronous refusal stays the outcome.
+        ...(browserUseConfig
+          ? {
+              preRun: {
+                facts: (() => {
+                  const facts = createLedgerPreRunFacts({
+                    runStore,
+                    directory: interactionAccountDirectory,
+                    localNodeId: browserUseConfig.nodeId,
+                    providerOnline: () => browserUsePlugin !== null
+                  });
+                  return interactionNotifier
+                    ? withTakeoverNotification(facts, interactionNotifier)
+                    : facts;
+                })(),
+                nodeId: browserUseConfig.nodeId
+              }
+            }
+          : {})
+      });
+      browserLedgerInvoke = interactionPermissionBoundary!.invoker(browserLedgerInvoke);
+      browserUsePlugin.registerTools(() =>
+        runtime.harness.registerCapabilityTools(
+          defineNativeToolDefinitions({
+            specs: browserNativeToolSpecs(),
+            invoke: browserLedgerInvoke!,
+            runFor: nativeRunResolver
+          })
+        )
+      );
+    }
+    // computer.* on the harness ToolRuntime — same ledger binding as the
+    // browser bridge; the computer pointer map routes resourceId-less calls
+    // (§8) on both dispatch paths (this bridge + the ComputerToolTarget
+    // above). Session↔resource association rides the same ④-2 discipline:
+    // durable at computer.open so the session pane lists its computers.
+    if (computerUsePlugin && interactionAccountDirectory) {
+      computerLedgerInvoke = createComputerToolInvoker({
+        permissions: new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list),
+        invoke: computerUsePlugin.invoke,
+        activeResources: interactionActiveComputerResources,
+        directory: interactionAccountDirectory,
+        recordSessionResource: async ({ sessionId, resourceId, ownerAccountId }) => {
+          await interactionStore.associateSessionResource({
+            sessionId,
+            resourceId,
+            ownerAccountId,
+            now: new Date()
+          });
+        },
+        // Run-11 discipline applied family-wide: rehydrate the routing
+        // pointer from the session's newest live computer association after
+        // an API restart.
+        rehydrateResource: createSessionResourceRehydrator({
+          store: interactionStore,
+          kind: 'computer'
+        })
+      });
+      computerLedgerInvoke = interactionPermissionBoundary!.invoker(computerLedgerInvoke);
+      computerUsePlugin.registerTools(() =>
+        runtime.harness.registerCapabilityTools(
+          defineNativeToolDefinitions({
+            specs: computerNativeToolSpecs(),
+            invoke: computerLedgerInvoke!,
+            runFor: nativeRunResolver
+          })
+        )
+      );
+    }
     // Document Host callbacks (P14 batch 2): /host/v1 authorizes with the
     // sealed bearer host token, never with the session cookie.
     if (documentHost) {
@@ -7803,7 +9875,13 @@ async function buildAppCore(
       options: {
         server: wsDispatch,
         handleProtocols: (protocols: Set<string>) =>
-          protocols.has(ASR_STREAM_PROTOCOL) ? ASR_STREAM_PROTOCOL : false
+          protocols.has(ASR_STREAM_PROTOCOL)
+            ? ASR_STREAM_PROTOCOL
+            : protocols.has(INTERACTION_VIEW_PROTOCOL)
+              ? INTERACTION_VIEW_PROTOCOL
+              : protocols.has(INTERACTION_NODE_PROTOCOL)
+                ? INTERACTION_NODE_PROTOCOL
+                : false
       },
       // A graceful WebSocket close waits for every browser to answer the close
       // handshake. During process shutdown that can hold Fastify's underlying
@@ -7863,6 +9941,208 @@ async function buildAppCore(
         }
       });
     }
+    // Interaction live lanes (WP06): the upgrade guard above admits the
+    // keeco.interaction-view.v1 subprotocol only with a verified session;
+    // admission/backpressure/control rules live in @keeco/interaction-view.
+    registerInteractionViewRoute(app, {
+      gateway: interactionGateway,
+      control: interactionControl,
+      hub: interactionHub,
+      fenceOf: interactionFenceOf,
+      // Revocation gate for ESTABLISHED watches (2026-10-16): the lane
+      // re-verifies enterprise use throttled on the frame path — a live WS
+      // watch stops delivering when the authority behind the resource dies,
+      // instead of riding its ticket until reconnect. Personal (unsealed)
+      // resources pass the guard by construction.
+      ...(interactionHuman
+        ? {
+            verifyResourceUse: (accountId: string, resourceId: string) =>
+              resourceUseGuard({ accountId, resourceId }).then((verdict) => !('refused' in verdict))
+          }
+        : {}),
+      resolveAccountId: (request) => {
+        const principal = request.raw.sessionPrincipal;
+        if (!principal)
+          throw new Error('Interaction view route reached without a session principal');
+        // AGENTS.md accountId 边界: lanes admit by the authoritative account
+        // the session layer resolved — never the legacy user id. Refuse
+        // explicitly when absent.
+        if (!principal.accountId)
+          throw new Error('Interaction view route reached without an authoritative accountId');
+        return principal.accountId;
+      }
+    });
+    // Remote node endpoint (WP10, design §14): same explicit browserUse
+    // opt-in as the provider, keyed by its authority domain. Nodes
+    // authenticate with the pairing-credential hello, not user sessions —
+    // the upgrade branch below deliberately bypasses the session guard.
+    // With a database + master key, pairing state is DURABLE: challenges,
+    // credentials and receipt settlements live in PG (migration 0264) and
+    // the credential secret is SecretsBox-sealed with the node id as AAD.
+    // Without either, the authority stays process-local — an API restart
+    // revokes every paired node (they re-pair), the honest fail-closed
+    // default, recorded in the monitor below.
+    let interactionNodeMounted = false;
+    if (browserUseConfig) {
+      let pairingStore: PgPairingStore | null = null;
+      let pgSettlements: PgControlPlaneSettlements | null = null;
+      if (pool && secretsBox) {
+        pairingStore = new PgPairingStore(pool, {
+          seal: (nodeId, secret) => secretsBox.encrypt(secret, Buffer.from(nodeId, 'utf8')),
+          open: (nodeId, sealed) => secretsBox.decrypt(sealed, Buffer.from(nodeId, 'utf8'))
+        });
+        pgSettlements = new PgControlPlaneSettlements(pool, browserUseConfig.authorityDomain);
+      }
+      const nodeAuthority = new PairingAuthority(undefined, pairingStore ?? undefined);
+      if (pairingStore) await nodeAuthority.hydrate();
+      // WP12 step 2: the live entitlement set reads this authority — assigned
+      // here because the mount (and its pairing store) composes after the
+      // browser-use plugin above.
+      pairingAuthorityForEntitlement = nodeAuthority;
+      // The other half of the onPaired pairing: blocking a login device
+      // (identity route, registered far above) now revokes this account's
+      // node credentials keyed to that device — closing a live node's
+      // command path (verifyDelegation checks revokedAt on every envelope)
+      // instead of leaving it to separate manual revocation. Best-effort:
+      // the block stays durable whatever happens here.
+      blockedDeviceNodeRevoker = (input) =>
+        revokePairedNodesOfDevice(nodeAuthority, input, {
+          now: Date.now(),
+          onWarn: (message) => {
+            app.log.warn(message);
+          }
+        });
+      // The dispatch consumer (§14): promise-oriented execute over the node
+      // sessions — envelope minted once on the session, receipt routed back
+      // through this fan-in. Remote PROVIDERS are WP08/WP11; until they
+      // compose, the dispatcher is wired and tested but unconsumed.
+      const nodeDispatcher = new NodeDispatchExecutor();
+      const nodeRegistry = registerInteractionNodeRoute(app, {
+        authority: nodeAuthority,
+        authorityDomain: browserUseConfig.authorityDomain,
+        ...(pgSettlements ? { settlements: pgSettlements } : {}),
+        onReceipt: (message) => nodeDispatcher.acceptReceipt(message),
+        onUnacknowledgedEffect: (effect) =>
+          reconcileNodeBusinessEffect(
+            interactionStore,
+            effect,
+            (alias) => browserUsePlugin?.router.nodeOf(alias) ?? null
+          )
+      });
+      nodeDispatcher.bindRegistry(nodeRegistry);
+      registerInteractionNodeAdminRoutes(app, {
+        authority: nodeAuthority,
+        authorityDomain: browserUseConfig.authorityDomain,
+        // Pairing reuses the account's device domain (design §14: no separate
+        // Browser-only account entry): the paired node becomes a login device
+        // keyed by the pairing's deviceId. Bookkeeping only — the credential
+        // is the node's auth; a failed bind logs and never undoes pairing.
+        ...(pool
+          ? {
+              onPaired: async (paired) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await bindLoginDevice(client, paired.claims.accountId, {
+                    ip: paired.ip,
+                    userAgent: paired.userAgent ?? null,
+                    deviceKey: paired.claims.deviceId
+                  });
+                  await client.query('COMMIT');
+                } catch (error) {
+                  await client.query('ROLLBACK').catch(() => undefined);
+                  // A blocked device must REFUSE the pairing, not merely skip
+                  // its bookkeeping: let the consume route see the rejection
+                  // (it revokes the fresh credential and answers 403). Every
+                  // other bind failure stays best-effort by design.
+                  if (error instanceof LoginDeviceError) throw error;
+                  app.log.warn(
+                    `paired node ${paired.claims.nodeId} could not be bound into the account device domain: ${
+                      error instanceof Error ? error.message : String(error)
+                    }`
+                  );
+                } finally {
+                  client.release();
+                }
+              }
+            }
+          : {})
+      });
+      interactionNodeMounted = true;
+      if (!pairingStore) {
+        monitor.record({
+          layer: 'L3',
+          level: 'warn',
+          component: 'interaction-node',
+          name: 'authority.in_memory',
+          message:
+            'Node pairing credentials are process-local (no database-backed credential store in this profile): an API restart revokes all paired nodes'
+        });
+      }
+      // WP11 remote-provider slice: the args/results broker beside the WS
+      // link, plus the business consumption path — a RemoteBrowserProvider
+      // per reported alias, registered into the browser-use router the
+      // moment the node's own capability facts arrive. Without the composed
+      // service (provider-less profile) the broker stays absent too: a node
+      // could pair and push, but nothing would consume it — refuse honestly
+      // at the route instead of accepting pushes into the void.
+      if (browserUsePlugin) {
+        const brokerStaging = new BrokerStaging();
+        const brokerResults = new BrokerResultSink();
+        const nodeCapabilities = new NodeCapabilitiesCache(
+          300_000,
+          () => Date.now(),
+          (nodeId, reports) => {
+            for (const report of reports) {
+              const registered = browserUsePlugin.router.registerRemote({
+                alias: report.providerId,
+                nodeId,
+                provider: new RemoteBrowserProvider({
+                  nodeId,
+                  providerId: report.providerId,
+                  dispatch: nodeDispatcher,
+                  staging: brokerStaging,
+                  results: brokerResults,
+                  capabilities: nodeCapabilities,
+                  bindingOf: async (resourceId) => {
+                    const activation = await interactionStore.currentActivation(resourceId);
+                    return activation === null
+                      ? null
+                      : { activationId: activation.id, generation: Number(activation.generation) };
+                  }
+                })
+              });
+              if (registered.status === 'refused')
+                app.log.warn(
+                  `remote provider alias ${report.providerId} of node ${nodeId} not registered: ${registered.reason}`
+                );
+            }
+          }
+        );
+        registerInteractionNodeBrokerRoute(app, {
+          authority: nodeAuthority,
+          staging: brokerStaging,
+          results: brokerResults,
+          capabilities: nodeCapabilities,
+          ...(interactionAttachments ? { attachments: interactionAttachments } : {}),
+          authorizeResourceUse: (input) => browserUsePlugin.service.resourceUseGuard(input)
+        });
+        // §14 step 4: short-term qualification pushes keep live nodes inside
+        // their freshness window (a node stops admitting NEW commands without
+        // one — fail-closed by design). 60s cadence under a 120s window.
+        const qualificationTick = setInterval(() => {
+          for (const nodeId of nodeRegistry.nodeIds()) {
+            nodeRegistry.sessionFor(nodeId)?.pushQualification(Date.now() + 90_000);
+          }
+        }, 60_000);
+        qualificationTick.unref?.();
+        app.addHook('onClose', () => clearInterval(qualificationTick));
+      } else {
+        app.log.warn(
+          'interaction nodes mount without the browser-use service (provider-less profile): the broker route stays absent and remote providers are not consumed'
+        );
+      }
+    }
     const bridgeUpgrade = devUi ? createUpgradeBridge(devUi) : null;
     /** The subprotocols a client offered on the wire, split and trimmed. */
     const offeredProtocols = (header: string | string[] | undefined): string[] =>
@@ -7871,13 +10151,28 @@ async function buildAppCore(
         .map((entry) => entry.trim());
     const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
       if (isServicePath(request.url ?? '/')) {
+        // Remote node connections (WP10 §14): subprotocol required, but the
+        // node authenticates with its pairing credential (hello possession
+        // proof inside the session), never a user session cookie — so the
+        // session gate below does not apply to this path on purpose.
+        if (
+          interactionNodeMounted &&
+          request.url?.split('?')[0] === INTERACTION_NODE_PATH &&
+          offeredProtocols(request.headers['sec-websocket-protocol']).includes(
+            INTERACTION_NODE_PROTOCOL
+          )
+        ) {
+          wsDispatch.emit('upgrade', request, socket, head);
+          return;
+        }
         // ws upgrades protocol-less clients unconditionally (handleProtocols
         // only runs when the client offered one), so the legacy-subprotocol
         // requirement is enforced here, before the websocket router.
         const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
         if (
           request.url?.split('?')[0] !== '/api/v1/account/devices/presence' &&
-          !offered.includes(ASR_STREAM_PROTOCOL)
+          !offered.includes(ASR_STREAM_PROTOCOL) &&
+          !offered.includes(INTERACTION_VIEW_PROTOCOL)
         ) {
           socket.destroy();
           return;
@@ -8152,3 +10447,8 @@ async function buildAppCore(
     throw error;
   }
 }
+import { registerWebDeviceAccess } from './web-device-access.js';
+import { PgDeviceAccess } from '@keeco/identity';
+import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
+
+import { registerWebDeviceAuthorization } from './web-device-authorization.js';

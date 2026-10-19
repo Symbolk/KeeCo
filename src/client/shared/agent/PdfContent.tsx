@@ -8,10 +8,12 @@ import './PdfContent.css';
 /** Read-only bytes from an existing file owner; no iframe, import, or separate document state. */
 export function PdfContent({
   url,
+  bytes,
   name,
   onFailure
 }: {
   url?: string;
+  bytes?: Uint8Array;
   name: string;
   onFailure: (message: string) => void;
 }) {
@@ -20,20 +22,30 @@ export function PdfContent({
   const [error, setError] = useState('');
   const failure = useRef(onFailure);
   failure.current = onFailure;
-  const { viewport, rendering, renderError, frame, canvas } = usePdfPage(pdf, page);
+  const { viewport, rendering, renderError, textError, frame, canvas, textLayer } = usePdfPage(
+    pdf,
+    page
+  );
   useEffect(() => {
     const controller = new AbortController();
     let destroy: (() => Promise<void>) | undefined;
     setPdf(undefined);
     setPage(1);
     setError('');
-    if (!url) return;
+    if (!url && !bytes) return;
     void (async () => {
-      const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) throw new Error('PDF 文件读取失败。');
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      let data: Uint8Array;
+      if (bytes) {
+        // PDF.js transfers the buffer to its worker. Keep the owner's bytes usable
+        // across StrictMode remounts and reading the same fixed revision again.
+        data = bytes.slice();
+      } else {
+        const response = await fetch(url!, { signal: controller.signal });
+        if (!response.ok) throw new Error('PDF 文件读取失败。');
+        data = new Uint8Array(await response.arrayBuffer());
+      }
       if (controller.signal.aborted) return;
-      const task = await loadPdf(bytes);
+      const task = await loadPdf(data);
       destroy = () => task.destroy();
       if (controller.signal.aborted) {
         await task.destroy();
@@ -51,26 +63,33 @@ export function PdfContent({
       controller.abort();
       void destroy?.().catch(() => {});
     };
-  }, [url]);
+  }, [url, bytes]);
   useEffect(() => {
     if (renderError) failure.current(renderError);
   }, [renderError]);
   return (
     <div className="pdf-content" aria-label={`PDF：${name}`}>
       {error || renderError ? <p role="alert">{error || renderError}</p> : null}
+      {textError ? <p role="status">{textError}</p> : null}
       <div className="pdf-content-frame" ref={frame}>
         {!pdf && !error ? <p role="status">正在载入 PDF 页面…</p> : null}
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label={`PDF 第 ${page} 页`}
-          aria-busy={rendering}
+        <div
+          className="pdf-content-page"
           style={{
             width: viewport?.width || 1,
             height: viewport?.height || 1,
             visibility: viewport ? 'visible' : 'hidden'
           }}
-        />
+        >
+          <canvas ref={canvas} role="img" aria-label={`PDF 第 ${page} 页`} aria-busy={rendering} />
+          <div
+            ref={textLayer}
+            className="office-pdf-text-layer"
+            role="region"
+            aria-label={`PDF 第 ${page} 页文字，可选择复制`}
+            aria-busy={rendering}
+          />
+        </div>
       </div>
       {pdf && pdf.numPages > 1 ? (
         <div className="pdf-content-controls" role="toolbar" aria-label="PDF 翻页">

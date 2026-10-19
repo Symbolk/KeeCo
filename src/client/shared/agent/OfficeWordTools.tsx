@@ -1,9 +1,52 @@
 import { TextInput } from '@keeco/components/basic/TextFields';
-import { Select as AntSelect, Button as TextButton, OutlineButton } from '@keeco/components/basic';
-import { ListTree, Replace, Search } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Button as TextButton, OutlineButton, Dropdown } from '@keeco/components/basic';
+import {
+  Menu,
+  ChevronDown,
+  ListTree,
+  Replace,
+  Search,
+  ScanLine,
+  File,
+  RectangleHorizontal,
+  Hash,
+  PanelTop,
+  SeparatorHorizontal,
+  Bookmark,
+  Ruler,
+  Columns3,
+  Settings2,
+  List,
+  Minus,
+  MessageSquarePlus,
+  ArrowUp,
+  ArrowDown,
+  AlignLeft,
+  Maximize,
+  Globe,
+  Files,
+  FileText,
+  ZoomIn,
+  Percent,
+  Play
+} from 'lucide-react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { DocxBlock } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
+import { wordStructuralDraft, wordDraftText } from './officeWordEditing';
+import { OfficeToolbarTabs } from './OfficeToolbarChrome';
+import { OfficeViewActive } from './officeViewState';
+import './OfficeWordChrome.css';
+import { OfficeWordPageSettings } from './OfficeWordPageSettings';
+import {
+  wordInsertItems,
+  wordDropdownItems,
+  wordBreakItems,
+  wordHeaderFooterItems,
+  wordPageNumberItems,
+  type WordMenuItem
+} from './OfficeWordInsertMenu';
 
 export function officeWordPages(blocks: DocxBlock[]): DocxBlock[][] {
   const pages: DocxBlock[][] = [[]];
@@ -18,26 +61,64 @@ export function OfficeWordTools({
   session,
   onFocusBlock,
   activeBlock,
-  showLayout,
+  toolbar,
+  toolbarMore,
+  expandedToolbar,
+  expanded = false,
+  hidden = false,
+  expandedPanelId,
+  pictureTool,
+  tableTool,
+  toolbarToggle,
+  linkTools,
+  pageBreakTool,
+  toolbarNotice,
+  statusActionsContainer,
   children
 }: {
   session: OfficeSession;
   onFocusBlock: (id: string) => void;
   activeBlock?: string;
-  showLayout?: boolean;
+  toolbar?: ReactNode;
+  toolbarMore?: ReactNode;
+  expandedToolbar?: ReactNode;
+  expanded?: boolean;
+  hidden?: boolean;
+  expandedPanelId?: string;
+  pictureTool?: ReactNode;
+  tableTool?: ReactNode;
+  toolbarToggle?: ReactNode;
+  linkTools?: ReactNode;
+  pageBreakTool?: ReactNode;
+  toolbarNotice?: ReactNode;
+  statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
 }) {
+  const active = useContext(OfficeViewActive);
+  const [ribbonTab, setRibbonTab] = useState('开始');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const pageSettingsTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(
+    () => setPageSettingsOpen(false),
+    [active, expanded, hidden, session.document?.documentId]
+  );
+  useEffect(() => setMenuOpen(false), [active, expanded, hidden, session.document?.documentId]);
+  useEffect(() => {
+    setRibbonTab('开始');
+  }, [expanded, session.document?.documentId]);
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [panel, setPanel] = useState<'find' | 'outline' | undefined>();
   const [notice, setNotice] = useState('');
   const inspect = session.document?.result?.inspect;
-  const blocks = inspect?.blocks ?? [];
+  const blocks = wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks;
   const layout = inspect?.pageLayout;
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
-  const textOf = (block: DocxBlock) => session.values[`block:${block.blockId}`] ?? block.text ?? '';
+  const textOf = (block: DocxBlock) => wordDraftText(block, session.values);
   const matches = query
     ? blocks.filter((block) => block.text !== undefined && textOf(block).includes(query))
     : [];
@@ -65,93 +146,339 @@ export function OfficeWordTools({
     });
     setNotice(saved ? `已保存替换 ${matchCount} 处` : '替换未保存，请核对文档状态后重试。');
   };
+  const wordMenu: { items: WordMenuItem[]; onClick: (event: { key: string }) => void } = {
+    items: [
+      {
+        key: 'insert',
+        label: '插入',
+        children: wordInsertItems({ pictureTool, tableTool, linkTool: linkTools, pageBreakTool })
+      },
+      {
+        key: 'page',
+        label: '页面',
+        children: [
+          {
+            key: 'margin',
+            label: '页边距',
+            icon: ScanLine,
+            disabled: locked,
+            children: [
+              { key: 'margin:72', label: '常规 · 上下 2.54 / 左右 3.18 cm' },
+              { key: 'margin:36', label: '窄 · 1.27 cm' },
+              { key: 'margin:108', label: '宽 · 3.81 cm' }
+            ]
+          },
+          {
+            key: 'size',
+            label: '页面大小',
+            icon: File,
+            disabled: locked,
+            children: ['A4', 'Letter'].map((value) => ({
+              key: 'size:' + value,
+              label: (layout?.pageSize === value ? '✓ ' : '') + value
+            }))
+          },
+          {
+            key: 'orientation',
+            label: '页面方向',
+            icon: RectangleHorizontal,
+            disabled: locked,
+            children: [
+              { key: 'orientation:portrait', label: '纵向' },
+              { key: 'orientation:landscape', label: '横向' }
+            ]
+          },
+          { key: 'page-number', label: '页码', icon: Hash, disabled: true, groupStart: true },
+          { key: 'header-footer', label: '页眉页脚', icon: PanelTop, disabled: true },
+          {
+            key: 'breaks',
+            label: '分隔符',
+            icon: SeparatorHorizontal,
+            children: wordBreakItems(pageBreakTool)
+          },
+          { key: 'outline', label: '大纲', icon: ListTree, groupStart: true },
+          { key: 'bookmark', label: '书签', icon: Bookmark, disabled: true },
+          { key: 'ruler', label: '标尺', icon: Ruler, disabled: true },
+          { key: 'columns', label: '分栏', icon: Columns3, disabled: true, groupStart: true },
+          {
+            key: 'page-settings',
+            label: '页面设置',
+            icon: Settings2,
+            groupStart: true
+          }
+        ]
+      },
+      {
+        key: 'reference',
+        label: '引用',
+        children: [
+          { key: 'toc', label: '目录', icon: List, disabled: true },
+          { key: 'update-toc', label: '更新目录', icon: ListTree, disabled: true },
+          { key: 'toc-settings', label: '设置目录', icon: Settings2, disabled: true },
+          { key: 'footnote', label: '插入脚注', icon: FileText, disabled: true, groupStart: true },
+          { key: 'previous-footnote', label: '上一条脚注', icon: ArrowUp, disabled: true },
+          { key: 'next-footnote', label: '下一条脚注', icon: ArrowDown, disabled: true },
+          { key: 'endnote', label: '插入尾注', icon: FileText, disabled: true, groupStart: true },
+          { key: 'previous-endnote', label: '上一条尾注', icon: ArrowUp, disabled: true },
+          { key: 'next-endnote', label: '下一条尾注', icon: ArrowDown, disabled: true },
+          { key: 'split-line', label: '分隔线', icon: Minus, disabled: true, groupStart: true },
+          { key: 'caption', label: '题注', icon: AlignLeft, disabled: true }
+        ]
+      },
+      {
+        key: 'view',
+        label: '视图',
+        children: [
+          { key: 'fullscreen', label: '全屏模式', icon: Maximize, disabled: true },
+          { key: 'web-layout', label: 'Web版式', icon: Globe, disabled: true },
+          { key: 'continuous', label: '连页视图', icon: Files, disabled: true },
+          { key: 'paged', label: '分页视图', icon: File, disabled: true },
+          {
+            key: 'outline',
+            label: expanded ? '大纲' : panel === 'outline' ? '隐藏大纲' : '显示大纲',
+            icon: ListTree
+          },
+          { key: 'scale', label: '显示比例', icon: ZoomIn, disabled: true, groupStart: true },
+          { key: 'scale-100', label: '显示100%', icon: Percent, disabled: true },
+          { key: 'presentation', label: '开始演示', icon: Play, disabled: true, groupStart: true }
+        ]
+      }
+    ],
+    onClick: ({ key: rawKey }: { key: string }) => {
+      const key = rawKey.split('/').at(-1)!;
+      if (key === 'page-settings') {
+        setPageSettingsOpen(true);
+        return;
+      }
+      if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
+      if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
+      if (locked) return;
+      const [kind, value] = key.split(':');
+      const pageLayout =
+        kind === 'size'
+          ? { pageSize: value }
+          : kind === 'orientation'
+            ? { orientation: value }
+            : kind === 'margin'
+              ? {
+                  marginTopPt: Number(value),
+                  marginBottomPt: Number(value),
+                  marginLeftPt: value === '72' ? 90 : Number(value),
+                  marginRightPt: value === '72' ? 90 : Number(value)
+                }
+              : undefined;
+      if (pageLayout)
+        void session.run('transact', {
+          commands: [{ type: 'setPageLayout', pageLayout }]
+        });
+    }
+  };
+  // Compact menus follow the reference; professional page controls retain existing actions.
+  const compactMenuItems: WordMenuItem[] = [
+    wordMenu.items[0]!,
+    {
+      key: 'page',
+      label: '页面',
+      children: [
+        { key: 'outline', label: panel === 'outline' ? '隐藏大纲' : '显示大纲', icon: ListTree },
+        { key: 'ruler', label: '显示标尺', icon: Ruler, disabled: true },
+        { key: 'comments', label: '显示批注', icon: MessageSquarePlus, disabled: true },
+        { key: 'fullscreen', label: '全屏模式', icon: Maximize, disabled: true },
+        { key: 'bookmarks', label: '查看全部书签', icon: Bookmark, disabled: true },
+        {
+          key: 'page-settings',
+          label: '页面设置',
+          icon: Settings2,
+          groupStart: true
+        },
+        { key: 'columns', label: '分栏', icon: Columns3, disabled: true },
+        { key: 'page-number', label: '页码', icon: Hash, children: wordPageNumberItems },
+        { key: 'header-footer', label: '页眉页脚', icon: PanelTop, children: wordHeaderFooterItems }
+      ]
+    },
+    {
+      key: 'reference',
+      label: '引用',
+      children: [
+        { key: 'toc', label: '目录', icon: List, disabled: true },
+        { key: 'footnote', label: '插入脚注', icon: FileText, disabled: true },
+        { key: 'endnote', label: '插入尾注', icon: FileText, disabled: true },
+        { key: 'caption', label: '题注', icon: AlignLeft, disabled: true },
+        { key: 'locate-note', label: '定位到脚注尾注', disabled: true, groupStart: true }
+      ]
+    },
+    {
+      ...wordMenu.items[3]!,
+      children: wordMenu.items[3]!.children!.filter((item) => item.key !== 'outline')
+    }
+  ];
+  const quickActions = (
+    <>
+      <TextButton
+        type="text"
+        size="small"
+        aria-label="查找替换"
+        title="查找和替换"
+        icon={<Search size={14} />}
+        aria-pressed={panel === 'find'}
+        onClick={() => setPanel(panel === 'find' ? undefined : 'find')}
+      />
+      {toolbarToggle}
+    </>
+  );
+  const ribbonItems = wordMenu.items.find((item) => item.label === ribbonTab)?.children ?? [];
   return (
     <>
-      <div
-        className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
-        aria-label="文档导航与页面布局"
-      >
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-pressed={panel === 'outline'}
-          onClick={() => setPanel(panel === 'outline' ? undefined : 'outline')}
-          type="text"
-        >
-          <ListTree size={14} />
-          大纲
-        </TextButton>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-pressed={panel === 'find'}
-          onClick={() => setPanel(panel === 'find' ? undefined : 'find')}
-          type="text"
-        >
-          <Search size={14} />
-          查找替换
-        </TextButton>
-        <span className="office-word-layout-options" hidden={!showLayout}>
-          <AntSelect
-            aria-label="纸张大小"
-            disabled={locked}
-            value={String(layout?.pageSize ?? 'A4')}
-            onChange={(selectedValue) =>
-              void session.run('transact', {
-                commands: [{ type: 'setPageLayout', pageLayout: { pageSize: selectedValue } }]
-              })
-            }
-            options={[
-              { value: 'A4', label: <>A4</> },
-              { value: 'Letter', label: <>Letter</> },
-              ...[
-                layout?.pageSize === 'custom' ? { value: 'custom', label: <>自定义纸张</> } : null
-              ].filter((option) => option !== null)
-            ]}
-          />
-          <AntSelect
-            aria-label="页面方向"
-            disabled={locked}
-            value={String(layout?.orientation ?? 'portrait')}
-            onChange={(selectedValue) =>
-              void session.run('transact', {
-                commands: [{ type: 'setPageLayout', pageLayout: { orientation: selectedValue } }]
-              })
-            }
-            options={[
-              { value: 'portrait', label: <>纵向</> },
-              { value: 'landscape', label: <>横向</> }
-            ]}
-          />
-          <AntSelect
-            aria-label="页边距"
-            disabled={locked}
-            value=""
-            onChange={(selectedValue) => {
-              const margin = Number(selectedValue);
-              void session.run('transact', {
-                commands: [
-                  {
-                    type: 'setPageLayout',
-                    pageLayout: {
-                      marginTopPt: margin,
-                      marginBottomPt: margin,
-                      marginLeftPt: margin === 72 ? 90 : margin,
-                      marginRightPt: margin === 72 ? 90 : margin
-                    }
+      {statusActionsContainer
+        ? createPortal(
+            <TextButton
+              type="text"
+              aria-label="大纲"
+              aria-pressed={panel === 'outline'}
+              onClick={() => setPanel(panel === 'outline' ? undefined : 'outline')}
+            >
+              <ListTree size={14} />
+              大纲
+            </TextButton>,
+            statusActionsContainer
+          )
+        : null}
+      {active ? (
+        <section className="office-word-chrome" aria-label="Word 工具栏">
+          {hidden ? (
+            <div className="office-word-hidden-toolbar" aria-label="已隐藏工具栏">
+              {toolbarToggle}
+            </div>
+          ) : expanded ? (
+            <div className="office-word-full-toolbar" id={expandedPanelId}>
+              <OfficeToolbarTabs
+                label="Word 完整工具栏"
+                tabs={['开始', '插入', '页面', '引用', '视图']}
+                active={ribbonTab}
+                onChange={setRibbonTab}
+              >
+                {ribbonTab === '开始' ? (
+                  <>
+                    <div
+                      className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
+                      role="toolbar"
+                      aria-label="开始编辑工具"
+                    >
+                      {toolbar}
+                    </div>
+                    {expandedToolbar}
+                  </>
+                ) : (
+                  <div
+                    className="office-word-ribbon-commands"
+                    role="toolbar"
+                    aria-label={`${ribbonTab}工具`}
+                  >
+                    {ribbonItems.map((item) => (
+                      <div
+                        className={`office-word-ribbon-command${item.icon ? ' has-icon' : ''}${item.groupStart ? ' starts-group' : ''}`}
+                        key={item.key}
+                      >
+                        {item.children ? (
+                          <Dropdown
+                            trigger={['click']}
+                            menu={{
+                              items: wordDropdownItems(item.children),
+                              onClick: wordMenu.onClick
+                            }}
+                          >
+                            <TextButton
+                              type="text"
+                              disabled={item.disabled}
+                              onMouseDown={(event) => event.preventDefault()}
+                            >
+                              {item.icon ? <item.icon size={21} aria-hidden /> : null}
+                              <span>{item.label}</span>
+                              <ChevronDown className="office-ribbon-dropdown-arrow" size={12} />
+                            </TextButton>
+                          </Dropdown>
+                        ) : typeof item.label === 'string' ? (
+                          <TextButton
+                            type="text"
+                            ref={item.key === 'page-settings' ? pageSettingsTrigger : undefined}
+                            aria-haspopup={item.key === 'page-settings' ? 'dialog' : undefined}
+                            disabled={item.disabled}
+                            title={item.disabled ? '此功能暂未接入' : item.label}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => wordMenu.onClick({ key: item.key })}
+                          >
+                            {item.icon ? <item.icon size={21} aria-hidden /> : null}
+                            <span>{item.label}</span>
+                          </TextButton>
+                        ) : (
+                          item.label
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </OfficeToolbarTabs>
+              <div className="office-word-ribbon-quick-actions">{quickActions}</div>
+            </div>
+          ) : (
+            <div
+              className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
+              aria-label="文档导航与页面布局"
+              role="toolbar"
+            >
+              <Dropdown
+                trigger={['click']}
+                destroyOnHidden
+                open={menuOpen}
+                onOpenChange={(open, info) => {
+                  if (info.source === 'trigger') setMenuOpen(open);
+                }}
+                menu={{
+                  items: wordDropdownItems(compactMenuItems),
+                  onClick: (event) => {
+                    wordMenu.onClick(event);
+                    // Keep the nested table form / file input mounted while it is in use.
+                    if (!['table', 'picture'].includes(event.key.split('/').at(-1)!))
+                      setMenuOpen(false);
                   }
-                ]
-              });
-            }}
-            options={[
-              { value: '', label: <>页边距</> },
-              { value: '72', label: <>常规 · 上下 2.54 / 左右 3.18 cm</> },
-              { value: '36', label: <>窄 · 1.27 cm</> },
-              { value: '108', label: <>宽 · 3.81 cm</> }
-            ]}
-          />
-        </span>
-      </div>
+                }}
+              >
+                <TextButton
+                  type="text"
+                  size="small"
+                  ref={menuTrigger}
+                  aria-label="菜单"
+                  aria-expanded={menuOpen}
+                  title="菜单"
+                  className="office-toolbar-menu-trigger"
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  <Menu size={14} />
+                  <span className="office-toolbar-command-label">菜单</span>
+                  <ChevronDown size={12} />
+                </TextButton>
+              </Dropdown>
+              <div className="office-word-scroll-tools">{toolbar}</div>
+              <div className="office-word-compact-quick-actions">
+                {toolbarMore}
+                {quickActions}
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+      {pageSettingsOpen && active ? (
+        <OfficeWordPageSettings
+          layout={layout}
+          onClose={() => {
+            setPageSettingsOpen(false);
+            requestAnimationFrame(() =>
+              (pageSettingsTrigger.current ?? menuTrigger.current)?.focus()
+            );
+          }}
+        />
+      ) : null}
+      {toolbarNotice}
       <div className="office-word-workspace">
         {panel === 'outline' ? (
           <nav className="office-word-outline" aria-label="文档大纲">

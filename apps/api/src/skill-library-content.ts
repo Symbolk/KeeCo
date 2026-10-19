@@ -1,4 +1,4 @@
-import type { SkillService, SkillRecord } from '@keeco/skills';
+import type { SkillService, SkillRecord } from '@keeco/plugins/builtin/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
 
 /**

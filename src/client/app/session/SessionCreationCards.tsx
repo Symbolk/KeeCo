@@ -9,7 +9,7 @@ import { Bot, Check, ChevronRight, CircleCheck, Clock3, Play, Sparkles } from 'l
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import './SessionCreationCards.css';
 
-const labels: Record<string, string> = {
+export const creationStateLabels: Record<string, string> = {
   collecting: '正在准备创建',
   drafting: '正在创建',
   draft: '草稿已保存',
@@ -79,7 +79,7 @@ export function SessionCreationCards({
                       ['proposing', 'testing'].includes(repair.status)
                     )
                   ? '正在自动优化并复测'
-                  : (labels[creation.state] ?? '处理中')}
+                  : (creationStateLabels[creation.state] ?? '处理中')}
             </span>
           </header>
           <AuthoringRequirements notes={creation.requirements} />

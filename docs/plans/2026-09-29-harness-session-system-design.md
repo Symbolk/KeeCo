@@ -26,7 +26,7 @@
 | [实施计划](2026-09-29-unified-session-runtime-implementation.md)                                                         | 唯一 US01—US14 研发任务；Harness 增补仍映射这些任务        |
 | [完整性矩阵](../../runtime/HARNESS-COMPLETENESS-MATRIX.md) / [Session 验收](../../runtime/UNIFIED-SESSION-ACCEPTANCE.md) | 系统覆盖与具体故障断言；一起进入 US14                      |
 | [四项目采用](../../runtime/FOUR-PROJECT-ADOPTION.md) / [深读](../../runtime/DSH-CODEX-DEEP-REVIEW.md)                    | 源码依据、取舍、本地差异；不代替实现证据                   |
-| [状态总账](../../KEECO-RUNTIME-STATUS.md)                                                                                | 唯一实施/验证/部署状态；其余文档不另维护一套进度           |
+| 状态总账（历史文档已清理：`KEECO-RUNTIME-STATUS.md`）                                                                    | 唯一实施/验证/部署状态；其余文档不另维护一套进度           |
 
 本综合设计在明确列出的目标边界上补充/修订前案；没有明确修订的 Session 事务、输入证据、fence、ACL 和副作用规则继续有效。旧 C/K/P/F 基座契约与历史交付保留，能满足目标的实现映射复用，不重做。旧产品契约在切换前仍描述现状，不能因目标设计存在就宣称已迁移。
 

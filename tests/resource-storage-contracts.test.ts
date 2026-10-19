@@ -6,6 +6,7 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { SqliteDatabase, createPool } from '@keeco/storage';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { DocumentHostAttachments } from '@keeco/execution-plane';
 import {
   MemoryBudgetReservations,
   PgBudgetReservations,
@@ -106,6 +107,37 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
       await budget.reserve(unknown);
       await budget.settle(unknown.id, null);
       expect(await otherBudget.reserve({ ...unknown, id: newEntityId(), amount: 11 })).toBe(false);
+    });
+    it('recovers an owner-scoped import alias through the canonical artifact ID on an independent adapter', async () => {
+      const blobs = new FsBlobStore(join(directory, 'import-alias'));
+      const service = new ArtifactService(meta, blobs);
+      const readerService = new ArtifactService(otherMeta, blobs);
+      const publisher = new DocumentHostAttachments(service, meta);
+      const reader = new DocumentHostAttachments(readerService, otherMeta);
+      const actor = { tenantId: newEntityId(), userId: newEntityId() };
+      const content = Buffer.from('保留原始附件的权威关联');
+      const published = await publisher.publish(actor, {
+        id: 'historical-import-alias',
+        name: '原件.txt',
+        mediaType: 'text/plain',
+        content
+      });
+      expect(published.artifactId).toBeTruthy();
+      expect(await reader.read(actor, published.artifactId!)).toMatchObject({
+        importKey: 'historical-import-alias',
+        artifactId: published.artifactId,
+        content
+      });
+      expect(await reader.read(actor, 'historical-import-alias')).toMatchObject({
+        importKey: 'historical-import-alias',
+        artifactId: published.artifactId
+      });
+      expect(await otherMeta.readPublicationKey(newEntityId(), published.artifactId!)).toBeNull();
+      await expect(
+        reader.read({ ...actor, userId: newEntityId() }, published.artifactId!)
+      ).rejects.toMatchObject({ code: 'document_not_found' });
+      await service.close();
+      await readerService.close();
     });
     it('deduplicates safely across owners and protects live bytes during deletion and collection', async () => {
       const blobs = new FsBlobStore(join(directory, 'attachments'));
@@ -238,6 +270,46 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
       await new Promise((resolve) => setTimeout(resolve, 30));
       expect(await store.collectExpired()).toBeGreaterThanOrEqual(1);
       expect(await store.reserve({ ...input, id: newEntityId() })).toBe(true);
+    });
+    // R16's funded probe asks an EXACT identity. `pending()` is a bounded
+    // listing without a cursor, so paging it can never see past the first
+    // page; a stateless re-call returns the same rows. The lookup is the
+    // only sound way to answer "is this reference funded?".
+    it('answers the funded probe by exact reservation identity', async () => {
+      const store = budget as
+        MemoryBudgetReservations | PgBudgetReservations | SqliteBudgetReservations;
+      const id = newEntityId(),
+        tenantId = newEntityId();
+      const input = {
+        id,
+        requestId: newEntityId(),
+        tenantId,
+        bucket: 'lookup',
+        amount: 5,
+        limit: 10,
+        windowMs: 10
+      };
+      expect(await store.findPending(id)).toBeNull(); // never reserved
+      expect(await store.reserve(input)).toBe(true);
+      expect(await store.findPending(id)).toMatchObject({
+        id,
+        tenantId,
+        bucket: 'lookup',
+        amount: 5,
+        requestId: input.requestId
+      });
+      // A listing-sized crowd must not hide the row from the lookup.
+      for (let index = 0; index < 120; index++)
+        await store.reserve({
+          ...input,
+          id: newEntityId(),
+          requestId: newEntityId(),
+          limit: 10_000
+        });
+      expect((await store.findPending(id))?.amount).toBe(5);
+      await store.confirmEnded(id);
+      expect(await store.findPending(id)).toBeNull(); // settled is not pending
+      await store.collectExpired();
     });
   });
 

@@ -25,6 +25,7 @@ export const DEFAULT_SKIP_DIRS = [
   'build',
   '.git',
   '.local',
+  '.worktree',
   'public',
   'coverage',
   'test-results',
@@ -288,10 +289,10 @@ export function aliasResolve(specifier, fromFile, aliasConfigs) {
   return null;
 }
 
-/** Read workspace manifests, including grouped packages under development-runtime. */
+/** Read workspace manifests, including private build units owned by builtin plugins. */
 export async function readWorkspaceMap(root) {
   const map = new Map();
-  const directories = ['packages', 'apps'];
+  const directories = ['packages', 'apps', 'packages/plugins/src/builtin'];
   for (const directory of directories) {
     let entries;
     try {

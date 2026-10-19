@@ -1,0 +1,129 @@
+import { existsSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium } from 'playwright';
+import { newEntityId } from '@keeco/ids';
+import { classifyHost, EgressPolicy } from '@keeco/browser-use-playwright';
+import { launchIsolatedBrowser } from '@keeco/browser-use-playwright';
+import {
+  mkLaunchRoot,
+  rmLaunchRoot,
+  siteDevService,
+  startSite,
+  type SyntheticSite
+} from './helpers/browser-site.js';
+
+/**
+ * WP05 A14 — the egress policy. Unit verdicts first (scheme gate, loopback
+ * port-mapping, private ranges, IPv6), then a REAL browser proving the
+ * installed route gate: the mapped dev service loads, unmapped loopback and
+ * private addresses abort with the policy's refusal. Everything stays on
+ * 127.0.0.1 — no external network is touched.
+ */
+
+describe('egress policy verdicts (unit)', () => {
+  it('classifies literal hosts without DNS', () => {
+    expect(classifyHost('127.0.0.1')).toBe('loopback');
+    expect(classifyHost('127.8.8.8')).toBe('loopback');
+    expect(classifyHost('localhost')).toBe('loopback');
+    expect(classifyHost('::1')).toBe('loopback');
+    expect(classifyHost('0.0.0.0')).toBe('loopback');
+    expect(classifyHost('10.1.2.3')).toBe('private');
+    expect(classifyHost('172.16.0.1')).toBe('private');
+    expect(classifyHost('172.31.255.255')).toBe('private');
+    expect(classifyHost('192.168.1.1')).toBe('private');
+    expect(classifyHost('169.254.169.254')).toBe('private');
+    expect(classifyHost('fd00::1')).toBe('private');
+    expect(classifyHost('fe80::1')).toBe('private');
+    expect(classifyHost('8.8.8.8')).toBe('public');
+    expect(classifyHost('example.com')).toBe('public');
+    expect(classifyHost('[2001:db8::1]'.replace(/^\[|\]$/g, ''))).toBe('public');
+  });
+
+  it('allows only http/https/ws/wss schemes', () => {
+    const policy = new EgressPolicy();
+    expect(policy.check('http://example.com/').allowed).toBe(true);
+    expect(policy.check('https://example.com/').allowed).toBe(true);
+    expect(policy.check('wss://example.com/socket').allowed).toBe(true);
+    expect(policy.check('file:///etc/passwd').allowed).toBe(false);
+    expect(policy.check('chrome-extension://abc/x').allowed).toBe(false);
+    expect(policy.check('data:text/html,<script>1</script>').allowed).toBe(false);
+    expect(policy.check('about:blank').allowed).toBe(false);
+  });
+
+  it('loopback requires an exact dev-service host+port mapping', () => {
+    const policy = new EgressPolicy({
+      devServices: [{ host: '127.0.0.1', port: 4567, label: 'site' }]
+    });
+    expect(policy.check('http://127.0.0.1:4567/').allowed).toBe(true);
+    const wrongPort = policy.check('http://127.0.0.1:4568/');
+    expect(wrongPort.allowed).toBe(false);
+    if (!wrongPort.allowed) expect(wrongPort.reason).toBe('loopback_unmapped');
+    const noPort = policy.check('http://127.0.0.1/');
+    expect(noPort.allowed).toBe(false); // port 80 is not the mapped 4567
+    const otherHost = policy.check('http://localhost:4567/');
+    expect(otherHost.allowed).toBe(false); // host must match exactly
+  });
+
+  it('private ranges are denied even though public is allowed', () => {
+    const policy = new EgressPolicy();
+    expect(policy.check('http://10.0.0.5:8080/').allowed).toBe(false);
+    expect(policy.check('http://192.168.1.1/admin').allowed).toBe(false);
+    expect(policy.check('http://169.254.169.254/latest/meta-data').allowed).toBe(false);
+    expect(policy.check('http://8.8.8.8/dns').allowed).toBe(true);
+  });
+
+  it('an explicit public allowlist narrows public access too', () => {
+    const policy = new EgressPolicy({ allowedPublicHosts: ['docs.example.com'] });
+    expect(policy.check('https://docs.example.com/x').allowed).toBe(true);
+    expect(policy.check('https://other.example.com/x').allowed).toBe(false);
+  });
+});
+
+const chromiumReady = existsSync(chromium.executablePath());
+
+describe.skipIf(!chromiumReady)('WP05 egress on a real browser (A14)', () => {
+  let site: SyntheticSite;
+  let launchRoot: string;
+  let session: Awaited<ReturnType<typeof launchIsolatedBrowser>>;
+
+  beforeAll(async () => {
+    site = await startSite();
+    launchRoot = await mkLaunchRoot();
+    session = await launchIsolatedBrowser({
+      resourceId: newEntityId(),
+      activationId: newEntityId(),
+      options: { rootDir: launchRoot, devServices: [siteDevService(site.baseUrl)] }
+    });
+  });
+
+  afterAll(async () => {
+    await session.dispose();
+    await rmLaunchRoot(launchRoot);
+    await site.close();
+  });
+
+  it('loads the explicitly mapped dev service', async () => {
+    const response = await session.page.goto(`${site.baseUrl}/`, { waitUntil: 'domcontentloaded' });
+    expect(response?.status()).toBe(200);
+    await session.page.waitForSelector('#form');
+  }, 60_000);
+
+  it('aborts unmapped loopback ports with the policy refusal', async () => {
+    await expect(session.page.goto('http://127.0.0.1:1/', { timeout: 10_000 })).rejects.toThrow(
+      /net::ERR_BLOCKED_BY_CLIENT|ERR_BLOCKED_BY_CLIENT/i
+    );
+  }, 60_000);
+
+  it('aborts private-range addresses outright', async () => {
+    await expect(session.page.goto('http://192.168.199.199/', { timeout: 10_000 })).rejects.toThrow(
+      /net::ERR_BLOCKED_BY_CLIENT|ERR_BLOCKED_BY_CLIENT/i
+    );
+    await expect(
+      session.page.goto('http://169.254.169.254/latest/meta-data/', { timeout: 10_000 })
+    ).rejects.toThrow(/net::ERR_BLOCKED_BY_CLIENT|ERR_BLOCKED_BY_CLIENT/i);
+  }, 60_000);
+
+  it('aborts forbidden schemes even as subresource navigation', async () => {
+    await expect(session.page.goto('file:///etc/passwd', { timeout: 10_000 })).rejects.toThrow();
+  }, 60_000);
+});

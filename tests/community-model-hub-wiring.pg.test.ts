@@ -1,3 +1,4 @@
+import { managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -7,8 +8,13 @@ import { join, resolve } from 'node:path';
 import { it, expect } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import {
+  IdentityService,
+  PgIdentityStore,
+  AccountIdentityService,
+  LoginThrottle
+} from '@keeco/identity';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -18,6 +24,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     if (!file.database) throw new Error('Test database unavailable');
     const schema = `hub_wiring_${randomBytes(8).toString('hex')}`;
     const database = { ...file.database, schema };
+    const connection = new URL(database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    database.connectionString = connection.toString();
     const setup = createPool(database, () => {});
     const cache = await mkdtemp(join(tmpdir(), 'hub-wiring-'));
     const payload = {
@@ -42,20 +51,22 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     let app: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
       await migrate(setup, resolve('migrations'), schema);
-      const store = new InMemoryIdentityStore();
+      const store = new PgIdentityStore(setup);
+      const accounts = new AccountIdentityService(setup, {
+        sessionTtlMs: 3_600_000,
+        rememberMeTtlMs: 86_400_000,
+        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+      });
       const identity = new IdentityService({
         store,
-        tenantId: 'local',
-        sessionTtlMs: 3600000,
-        rememberMeTtlMs: 3600000,
-        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900000 })
+        tenantId: 'local'
       });
       await identity.createUser({
         email: 'hub-test@example.com',
         displayName: 'Hub test',
-        password: 'hub-test-password-1'
+        password: 'hub-test-password-1',
+        roles: ['tenant_admin']
       });
-      await mirrorDirectorySubjects(database, store, 'local');
       const port = (upstream.address() as { port: number }).port;
       const config = configSchema.parse({
         database,
@@ -67,14 +78,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         }
       });
       app = await buildApp(config, { identity });
-      const login = await identity.login({
+      const login = await accounts.login({
         email: 'hub-test@example.com',
         password: 'hub-test-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('Fixture login failed');
-      const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('Fixture login failed');
+      const useCookie = `${config.identity.cookieName}=${login.token}`;
+      const cookie = await managementCookie(app.app, useCookie, 'hub-test-password-1', 'local');
       for (const url of [
         '/api/v1/model-hub',
         '/api/v1/model-specs',
@@ -82,7 +94,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         '/api/self/v1/maas/model-specs'
       ]) {
         expect((await app.app.inject({ url })).statusCode).toBe(401);
-        const response = await app.app.inject({ url, headers: { cookie } });
+        const response = await app.app.inject({
+          url,
+          headers: url.startsWith('/api/self/')
+            ? { cookie: useCookie }
+            : { cookie, 'x-keeco-credential-audience': 'management' }
+        });
         expect(response.statusCode, response.body).toBe(200);
         expect(response.json().meta.revision).toBe(catalog.revision);
       }

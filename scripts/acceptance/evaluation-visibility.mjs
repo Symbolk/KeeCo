@@ -1,6 +1,5 @@
 // Full HTTP/UI projection acceptance with controlled benchmark/model responses.
 // This proves observability, persistence and authorization, NOT model capability.
-/* global fetch, AbortController */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

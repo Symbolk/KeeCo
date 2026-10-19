@@ -1,3 +1,4 @@
+import { managementCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,12 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import {
+  IdentityService,
+  PgIdentityStore,
+  AccountIdentityService,
+  LoginThrottle
+} from '@keeco/identity';
 import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
 import {
   PgPluginPlatformStore,
@@ -15,7 +21,7 @@ import {
 } from '@keeco/plugin-platform';
 import { generateMasterKey } from '@keeco/secrets';
 import type { InvocationContext } from '@keeco/protocol-mcp';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+
 import { buildSupply } from './fixtures/mcp-installed/helpers.js';
 import { buildApp } from '../apps/api/src/app.js';
 import {
@@ -42,8 +48,10 @@ const databaseConfigPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfigPath) ? describe : describe.skip;
 
 let pgDatabase: DatabaseConfig | null = null;
+const sharedBlobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-admin-isolated-'));
 let isolatedDatabase: DatabaseConfig | null = null;
 afterAll(async () => {
+  rmSync(sharedBlobDir, { recursive: true, force: true });
   if (!isolatedDatabase) return;
   const cleanupPool = createPool(isolatedDatabase, () => {});
   try {
@@ -62,6 +70,12 @@ async function pgDatabaseOnce(): Promise<DatabaseConfig> {
     ...fileConfig.database,
     schema: `mcp_admin_${randomBytes(6).toString('hex')}`
   };
+  const connection = new URL(isolatedDatabase.connectionString);
+  connection.searchParams.set(
+    'options',
+    `-c search_path=${isolatedDatabase.schema} -c transaction_timeout=30s`
+  );
+  isolatedDatabase.connectionString = connection.toString();
   const setup = createPool(isolatedDatabase, () => {});
   try {
     await migrate(setup, resolve('migrations'), isolatedDatabase.schema);
@@ -76,23 +90,27 @@ type Built = Awaited<ReturnType<typeof buildApp>>;
 
 async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 'local') {
   const database = await pgDatabaseOnce();
-  const identityStore = new InMemoryIdentityStore();
-  const identity = new IdentityService({
-    store: identityStore,
-    tenantId,
-    sessionTtlMs: 8 * 3_600_000,
-    rememberMeTtlMs: 30 * 86_400_000,
+  const accountPool = createPool(database, () => {});
+  cleanup.push(() => accountPool.end());
+  const identityStore = new PgIdentityStore(accountPool);
+  const accounts = new AccountIdentityService(accountPool, {
+    sessionTtlMs: 3_600_000,
+    rememberMeTtlMs: 86_400_000,
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
   });
+  cleanup.push(async () => accounts.close());
+  const identity = new IdentityService({
+    store: identityStore,
+    tenantId
+  });
   const email = `mcp-admin-${randomBytes(4).toString('hex')}@example.com`;
-  await identity.createUser({
+  const user = await identity.createUser({
     email,
     displayName: 'Operator',
     password: 'operator-password-1',
     roles
   });
-  await mirrorDirectorySubjects(database, identityStore, tenantId);
-  const blobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-admin-'));
+  const blobDir = sharedBlobDir;
   const built = await buildApp(
     configSchema.parse({
       logging: { level: 'silent' },
@@ -100,21 +118,28 @@ async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 
       artifacts: { directory: blobDir },
       secrets: { masterKey: generateMasterKey() }
     }),
-    { identity }
+    {}
   );
   cleanup.push(() => built.app.close());
-  const login = await identity.login({
+  const login = await accounts.login({
     email,
     password: 'operator-password-1',
     ip: null,
     userAgent: null
   });
-  if (!login.ok) throw new Error('test login failed');
-  const user = login.user;
+  if (!login) throw new Error('test login failed');
+
   return {
     server: built.app,
     built: built as Built,
-    cookie: `keeco_session=${login.sessionToken}`,
+    cookie: roles.some((role) => role === 'tenant_admin' || role === 'system_admin')
+      ? await managementCookie(
+          built.app,
+          `keeco_session=${login.token}`,
+          'operator-password-1',
+          tenantId
+        )
+      : `keeco_session=${login.token}`,
     blobDir,
     userId: user.id
   };
@@ -169,7 +194,12 @@ const APPROVE_BODY = {
 };
 
 const post = (server: FastifyInstance, url: string, cookie: string, payload: unknown) =>
-  server.inject({ method: 'POST', url, headers: { cookie }, payload: payload as never });
+  server.inject({
+    method: 'POST',
+    url,
+    headers: { cookie, 'x-keeco-credential-audience': 'management' },
+    payload: payload as never
+  });
 
 describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
   it('rejects a duplicate executor key across extension and local composition', async () => {
@@ -189,7 +219,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       expect(trustedPluginExecutors()).toContain(extension);
     } finally {
       unregisterTrustedPluginExecutorInstance(extension);
-      rmSync(blobDir, { recursive: true, force: true });
+      if (blobDir !== sharedBlobDir) rmSync(blobDir, { recursive: true, force: true });
     }
   });
 
@@ -214,7 +244,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
 
   it('keeps built-in MCP executors inside each overlapping API composition', async () => {
     const database = await pgDatabaseOnce();
-    const blobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-compositions-'));
+    const blobDir = sharedBlobDir;
     const config = configSchema.parse({
       logging: { level: 'silent' },
       database,
@@ -236,7 +266,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     } finally {
       await second?.app.close();
       await first?.app.close();
-      rmSync(blobDir, { recursive: true, force: true });
+      if (blobDir !== sharedBlobDir) rmSync(blobDir, { recursive: true, force: true });
     }
   });
 
@@ -247,8 +277,12 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     expect(anonymous.statusCode).toBe(401);
     for (const cookie of [member.cookie]) {
       expect(
-        (await member.server.inject({ url: '/api/v1/mcp/approvals', headers: { cookie } }))
-          .statusCode
+        (
+          await member.server.inject({
+            url: '/api/v1/mcp/approvals',
+            headers: { cookie, 'x-keeco-credential-audience': 'management' }
+          })
+        ).statusCode
       ).toBe(403);
       expect(
         (await post(member.server, '/api/v1/mcp/approvals', cookie, APPROVE_BODY)).statusCode
@@ -257,20 +291,24 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
         (await post(member.server, '/api/v1/mcp/approvals/revoke', cookie, {})).statusCode
       ).toBe(403);
       expect(
-        (await member.server.inject({ url: '/api/v1/mcp/input-requests', headers: { cookie } }))
-          .statusCode
+        (
+          await member.server.inject({
+            url: '/api/v1/mcp/input-requests',
+            headers: { cookie, 'x-keeco-credential-audience': 'management' }
+          })
+        ).statusCode
       ).toBe(403);
       expect(
         (await post(member.server, '/api/v1/mcp/input-requests/decide', cookie, {})).statusCode
       ).toBe(403);
     }
     const denied = await post(member.server, '/api/v1/mcp/approvals', member.cookie, APPROVE_BODY);
-    expect(denied.json().error.code).toBe('mcp_unauthorized');
+    expect(denied.json().error.code).toBe('management_session_required');
     // The admin's tenant lists cleanly for an installation that never existed
     // (the shared integration schema may carry residue from earlier runs).
     const empty = await admin.server.inject({
       url: `/api/v1/mcp/approvals?installationId=ins_never_${randomBytes(4).toString('hex')}`,
-      headers: { cookie: admin.cookie }
+      headers: { cookie: admin.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(empty.statusCode).toBe(200);
     expect(empty.json()).toEqual({ data: [] });
@@ -313,18 +351,21 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       subjectKind: 'user'
     });
 
-    const listed = await server.inject({ url: '/api/v1/mcp/approvals', headers: { cookie } });
+    const listed = await server.inject({
+      url: '/api/v1/mcp/approvals',
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
+    });
     // The shared schema may carry residue; this run's approval must be present.
     expect((listed.json().data as { id: string }[]).map((row) => row.id)).toContain(approval.id);
     expect(JSON.stringify(listed.json())).not.toContain('sealedHeaders');
     const filtered = await server.inject({
       url: `/api/v1/mcp/approvals?installationId=${installation.id}`,
-      headers: { cookie }
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(filtered.json().data).toHaveLength(1);
     const missed = await server.inject({
       url: '/api/v1/mcp/approvals?installationId=ins_other',
-      headers: { cookie }
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(missed.json().data).toHaveLength(0);
 
@@ -388,7 +429,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     // so the local emptiness below is SCOPING, not absence.
     const foreignList = await foreignApp.server.inject({
       url: `/api/v1/mcp/approvals?installationId=${installation.id}`,
-      headers: { cookie: foreignApp.cookie }
+      headers: { cookie: foreignApp.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(foreignList.json().data).toHaveLength(1);
 
@@ -397,7 +438,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     // or credential material anywhere in the payload.
     const localList = await localApp.server.inject({
       url: '/api/v1/mcp/approvals',
-      headers: { cookie: localApp.cookie }
+      headers: { cookie: localApp.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(localList.statusCode).toBe(200);
     const localJson = JSON.stringify(localList.json());
@@ -406,7 +447,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     expect(localJson).not.toContain('sealedHeaders');
     const localFiltered = await localApp.server.inject({
       url: `/api/v1/mcp/approvals?installationId=${installation.id}`,
-      headers: { cookie: localApp.cookie }
+      headers: { cookie: localApp.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(localFiltered.json().data).toHaveLength(0);
   });
@@ -473,7 +514,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     });
     const listed = await server.inject({
       url: '/api/v1/mcp/input-requests',
-      headers: { cookie }
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(listed.statusCode).toBe(200);
     const rows = listed.json().data;
@@ -519,7 +560,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     await expect(cancellable).resolves.toEqual({ nonce: 'nonce-3', action: 'cancel' });
     const after = await server.inject({
       url: '/api/v1/mcp/input-requests',
-      headers: { cookie }
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(after.json().data).toHaveLength(0);
     // The foreign-tenant entry was never listed nor settleable from here.

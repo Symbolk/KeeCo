@@ -52,7 +52,7 @@ export async function resolveSealedSessionModule(
 
 /** Resolve a session composition independently from its optional tool projection. */
 export async function resolveSessionPluginComposition(
-  options: NativeTextOptions,
+  options: NativeTextOptions | null,
   targets: readonly ExecutionTarget[],
   principal: ExecutionPrincipal,
   selections: readonly SessionPluginSelection[],
@@ -66,6 +66,7 @@ export async function resolveSessionPluginComposition(
   const composition: BoundSessionPlugin[] = [];
   for (const selection of selections) {
     if (!('cordis' in selection)) {
+      if (!options) throw new Error('Installed Cordis plugins are unavailable on this host');
       const owned = await ownedNativePlugin(options, principal.tenantId, selection.installationId);
       if (
         !owned ||
@@ -164,7 +165,7 @@ export async function resolveSessionPluginComposition(
 }
 
 export async function resolveSessionPlugins(
-  options: NativeTextOptions,
+  options: NativeTextOptions | null,
   targets: readonly ExecutionTarget[],
   principal: ExecutionPrincipal,
   selections: readonly SessionPluginSelection[],
@@ -233,6 +234,7 @@ export async function resolveSessionPlugins(
       })
     )
       throw new Error('Selected installation unavailable in catalog');
+    if (!options) throw new Error('Installed Cordis plugins are unavailable on this host');
     const owned = await ownedNativePlugin(options, principal.tenantId, selection.installationId);
     const native = nativeCapability(options, selection.installationId);
     if (owned && !selection.operations.length) continue;

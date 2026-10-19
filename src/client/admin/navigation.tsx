@@ -164,6 +164,29 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
   return [
     ...restoredNavigation('tenant', tenantId),
     {
+      // WP12 步骤 5：交互资源运维面（权限归属/健康/容量/错误）。
+      key: 'interaction-ops',
+      view: 'tenant',
+      group: 'operations',
+      icon: Globe2,
+      i18nKey: 'nav.tenant.interactionOps',
+      fallbackLabel: '交互资源运维',
+      to: path('interaction-ops'),
+      requiredAnyPermissions: ['sandbox.read']
+    },
+    {
+      // Computer Use 权限引导（2026-10-17 slice ①）：驱动 pin + macOS TCC
+      // 活探测 + 分步授权指引；与运维面同门（sandbox.read）。
+      key: 'computer-use-guide',
+      view: 'tenant',
+      group: 'operations',
+      icon: Globe2,
+      i18nKey: 'nav.tenant.computerUseGuide',
+      fallbackLabel: 'Computer Use 引导',
+      to: path('computer-use-guide'),
+      requiredAnyPermissions: ['sandbox.read']
+    },
+    {
       key: 'overview',
       view: 'tenant',
       group: 'workbench',
@@ -304,6 +327,38 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       to: path('enterprise-integration')
     },
     {
+      // 企业浏览器 attach 端点（WP12 步骤 1，A23 企业 overlay）：成员发现，
+      // 写操作由服务端 tenant_admin 门（403 如实呈现）。
+      key: 'interaction-endpoints',
+      view: 'tenant',
+      group: 'organization',
+      icon: PlugZap,
+      i18nKey: 'nav.tenant.interactionEndpoints',
+      fallbackLabel: '企业浏览器端点',
+      to: path('interaction-endpoints')
+    },
+    {
+      // 企业共享设备（A23 设备 overlay）：公司节点对全体 LIVE 成员可用。
+      key: 'interaction-devices',
+      view: 'tenant',
+      group: 'organization',
+      icon: PlugZap,
+      i18nKey: 'nav.tenant.interactionDevices',
+      fallbackLabel: '企业共享设备',
+      to: path('interaction-devices')
+    },
+    {
+      // 节点配对引导（slice ③，WP10 §14）：属主签发一次性配对码 + 节点
+      // 台账/凭据撤销。账号级操作（无租户管理员门）。
+      key: 'node-pairing',
+      view: 'tenant',
+      group: 'organization',
+      icon: PlugZap,
+      i18nKey: 'nav.tenant.nodePairing',
+      fallbackLabel: '节点配对',
+      to: path('node-pairing')
+    },
+    {
       key: 'gateway-security',
       view: 'tenant',
       group: 'ai-resources',
@@ -347,6 +402,16 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.exchangeRates',
       fallbackLabel: '汇率管理',
       to: path('exchange-rates')
+    },
+    {
+      key: 'capability-policies',
+      view: 'tenant',
+      group: 'security-audit',
+      icon: ShieldCheck,
+      i18nKey: 'nav.tenant.capabilityPolicies',
+      fallbackLabel: '智能体授权策略',
+      to: path('capability-policies'),
+      requiredAnyPermissions: ['capability.policy.manage']
     },
     {
       key: 'audit',

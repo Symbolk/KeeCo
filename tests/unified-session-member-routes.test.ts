@@ -70,8 +70,15 @@ async function makeApp(): Promise<AppStack> {
   });
   const ctx = new Context();
   await ctx.plugin(createGenuiPlugin());
-  app.addHook("onClose", async () => { await ctx.fiber.dispose(); });
-  const delegation = new SessionDelegation({ store, delegations: store, sessions: service, execution: new NullPort() });
+  app.addHook('onClose', async () => {
+    await ctx.fiber.dispose();
+  });
+  const delegation = new SessionDelegation({
+    store,
+    delegations: store,
+    sessions: service,
+    execution: new NullPort()
+  });
   ctx.genui.interactions.bind({ questions: delegation });
   registerSessionMemberRoutes(app, {
     genui: ctx.genui,
@@ -519,6 +526,75 @@ describe('US11 session member/fork/question routes', () => {
     });
     expect(denied.statusCode).toBe(401);
     expect(denied.json().error.code).toBe('AUTHENTICATION_REQUIRED');
+    await app.close();
+  });
+
+  it('pending-abandon: the terminal response carries the SETTLED row and its unknown-outcome code', async () => {
+    const stack = await makeApp();
+    const { app, store } = stack;
+    const sessionId = await startSession(stack);
+    const session = await store.getSession({ tenantId: TENANT }, sessionId);
+    // A remote row that never got a target fact: pending + a remote scope.
+    await store.createDelegation({ tenantId: TENANT }, sessionId, {
+      delegationId: 'd-remote',
+      parentRunId: session!.mainRunId!,
+      kind: 'task',
+      taskPrompt: 'summarize the edge report',
+      resultSchema: { type: 'string' },
+      context: { taskPrompt: 'summarize the edge report', inputs: {} },
+      recoveryCapability: null,
+      depth: 1,
+      resourceKeys: [],
+      waitFor: [],
+      createdByType: 'human',
+      createdById: owner.id,
+      authorityCeiling: null,
+      executionScope: 'cloud:tenant-b',
+      now: new Date()
+    });
+
+    const abandoned = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${sessionId}/delegations/d-remote/abandon`
+    });
+    expect(abandoned.statusCode).toBe(200);
+    const body = abandoned.json();
+    expect(body.abandoned).toBe(true);
+    // (a) the code is verbatim; (b) the message states the residual risk.
+    expect(body.delegation).toMatchObject({
+      id: 'd-remote',
+      state: 'canceled',
+      executionScope: 'cloud:tenant-b',
+      failure: {
+        code: 'remote_outcome_unknown',
+        message: '本端已停止等待；目标可能已执行，其结果不会自动回收。'
+      }
+    });
+
+    // A row the guard refuses answers 409 and echoes NO settled facts.
+    const local = await store.createDelegation({ tenantId: TENANT }, sessionId, {
+      delegationId: 'd-local',
+      parentRunId: session!.mainRunId!,
+      kind: 'task',
+      taskPrompt: 'local work',
+      resultSchema: { type: 'string' },
+      context: { taskPrompt: 'local work', inputs: {} },
+      recoveryCapability: null,
+      depth: 1,
+      resourceKeys: [],
+      waitFor: [],
+      createdByType: 'human',
+      createdById: owner.id,
+      authorityCeiling: null,
+      now: new Date()
+    });
+    expect(local.outcome).toBe('created');
+    const refused = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${sessionId}/delegations/d-local/abandon`
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({ abandoned: false, delegation: null });
     await app.close();
   });
 });

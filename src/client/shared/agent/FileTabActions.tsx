@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { EditorActionGroup } from '@keeco/components/advanced';
 import './FileTabActions.css';
 
-/** Render file actions into the content overlay without adding a toolbar row or menu. */
+/** Keep file actions in the workspace toolbar without remounting the editor. */
 export function FileTabActions({
   container,
   children,

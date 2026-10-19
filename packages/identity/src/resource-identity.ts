@@ -1,8 +1,11 @@
 import type { Pool, PoolClient } from 'pg';
-import { readAuthenticatedAccount, type AccountAuthentication } from './account-authentication.js';
+import {
+  readResourceAuthenticatedAccount,
+  type ResourceAuthentication
+} from './resource-authentication.js';
 
 export interface ResourceIdentitySource {
-  account?: AccountAuthentication;
+  account?: ResourceAuthentication;
   user?: { id: string; tenantId: string };
 }
 export interface ResourceIdentityMember {
@@ -28,7 +31,7 @@ export async function readResourceIdentity(
   let personal: boolean;
   let expand: boolean;
   if (source.account) {
-    const account = await readAuthenticatedAccount(db, source.account, lock);
+    const account = await readResourceAuthenticatedAccount(db, source.account, lock);
     if (!account) return null;
     accountId = account.account_id;
     personal = expand = true;
@@ -85,4 +88,35 @@ export async function readResourceIdentity(
   )
     return null;
   return { accountId, personal, members };
+}
+
+export interface AccountEnterpriseContext {
+  readonly tenantId: string;
+  readonly kind: string;
+  readonly name: string;
+}
+
+/**
+ * Live enterprise (organization/team) contexts of an account — the WP12
+ * step 1 overlay resolution set. Same membership truth readResourceIdentity
+ * applies: linked membership, active user, active non-SSO tenant (an
+ * account-session proof cannot satisfy enterprise SSO). Leaving a tenant or
+ * losing the membership drops its context from the NEXT read — callers never
+ * cache this, which is what makes enterprise resources "即时按策略失效"
+ * (A23) while the account and its personal resources stay untouched.
+ */
+export async function enterpriseContextsOfAccount(
+  db: Pool | PoolClient,
+  accountId: string
+): Promise<AccountEnterpriseContext[]> {
+  const rows = await db.query<{ tenant_id: string; kind: string; name: string }>(
+    `SELECT m.tenant_id, t.kind, t.name FROM identity_account_memberships m
+     JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+     JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active' AND NOT t.sso_required
+       AND t.kind IN ('organization','team')
+     WHERE m.account_id=$1 AND m.status='linked'
+     ORDER BY m.tenant_id`,
+    [accountId]
+  );
+  return rows.rows.map((row) => ({ tenantId: row.tenant_id, kind: row.kind, name: row.name }));
 }

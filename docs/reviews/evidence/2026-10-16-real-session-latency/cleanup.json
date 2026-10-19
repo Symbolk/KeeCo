@@ -1,0 +1,47 @@
+{
+  "schemas": [
+    "session_latency_7ed6a91393a9aea5",
+    "session_latency_b47ab8932d98dae6",
+    "session_latency_709d3b6e17297a06",
+    "session_latency_58ef6534e2459906",
+    "session_latency_e14a6780630765ca",
+    "session_latency_5eb420f5c80bc4fe",
+    "session_latency_416272d707f3db1a",
+    "creators_361a6bc9dfecf542",
+    "creators_c5d3fec6b9fdc39b",
+    "creators_79657d500a1c6cf0"
+  ],
+  "remaining": [],
+  "directories": [
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-hy1xkR",
+      "removed": true
+    },
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-EV7crp",
+      "removed": true
+    },
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-UaTo4V",
+      "removed": true
+    },
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-w5pQFc",
+      "removed": true
+    },
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-56dmSt",
+      "removed": true
+    },
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-NzJoaP",
+      "removed": true
+    },
+    {
+      "path": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-5hcdJY",
+      "removed": true
+    }
+  ],
+  "newCreatorDirectoryCount": 0,
+  "verified": true
+}

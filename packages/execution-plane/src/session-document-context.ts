@@ -1,6 +1,6 @@
 import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
 import { DocumentError, type DocumentActor, type DocumentStore } from '@keeco/document';
-import { reviewScopeValid, type ReviewScope } from '@keeco/office';
+import { reviewScopeValid, type ReviewScope } from '@keeco/plugins/builtin/office';
 
 export function documentReviewScope(
   selection: SessionDocumentReference['selection'],
@@ -76,8 +76,8 @@ export async function verifySessionDocumentReferences(
       reference.annotations.some(
         (annotation) =>
           annotation.status !== 'open' ||
-          scopeKeys.some(
-            (key) => JSON.stringify(annotation.selection[key]) !== JSON.stringify(selection[key])
+          !(annotation.selections ?? [annotation.selection]).some((member) =>
+            scopeKeys.every((key) => JSON.stringify(member[key]) === JSON.stringify(selection[key]))
           )
       )
     )

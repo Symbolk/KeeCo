@@ -15,6 +15,7 @@ export interface NativeReceipt {
   receivedBytes: number;
   usage?: ProviderUsage;
   errorCode?: string;
+  upstreamRequestId?: string;
 }
 
 /** Observes bounded metadata alongside the unchanged byte stream. Never buffers delivery. */
@@ -24,6 +25,7 @@ class UsageObserver {
   private decoder = new TextDecoder();
   private anthropicUsage: Record<string, unknown> | undefined;
   usage: ProviderUsage | undefined;
+  finalUsage = false;
   constructor(
     private protocol: string,
     private sse: boolean,
@@ -50,7 +52,17 @@ class UsageObserver {
       this.anthropicUsage = rawUsage;
     }
     const usage = usageFromUnknown(rawUsage, kind);
-    if (usage) this.usage = usage;
+    if (usage) {
+      this.usage = usage;
+      this.finalUsage =
+        !this.sse ||
+        (kind === 'anthropic'
+          ? body['type'] === 'message_delta' &&
+            typeof asRecord(body['delta'])?.['stop_reason'] === 'string'
+          : this.protocol === 'openai.responses'
+            ? body['type'] === 'response.completed'
+            : true);
+    }
   }
 
   feed(bytes: Uint8Array): void {
@@ -62,6 +74,12 @@ class UsageObserver {
         const line = this.text.slice(0, newline).replace(/\r$/, '');
         this.text = this.text.slice(newline + 1);
         if (!this.overflow && line.startsWith('data:')) {
+          if (
+            line.slice(5).trim() === '[DONE]' &&
+            this.protocol !== 'anthropic.messages' &&
+            this.usage
+          )
+            this.finalUsage = true;
           try {
             this.inspect(JSON.parse(line.slice(5).trim()));
           } catch {
@@ -98,6 +116,8 @@ export async function executeNativeModel(input: {
   binding: ResolvedModelBinding;
   request: NativeModelRequest;
   beforeDispatch: () => Promise<void>;
+  beforeSend?: () => Promise<void>;
+  onResponse?: (upstreamRequestId: string) => Promise<void>;
   onSettled: (receipt: NativeReceipt) => Promise<void>;
 }): Promise<NativeModelResult> {
   const { binding, request } = input;
@@ -147,6 +167,8 @@ export async function executeNativeModel(input: {
       : applyProviderRequestCompatibility(binding, body as Record<string, unknown>);
     await input.beforeDispatch();
     deadline.signal.throwIfAborted();
+    await input.beforeSend?.();
+    deadline.signal.throwIfAborted();
     dispatched = true;
     response = await fetch(url, {
       method: 'POST',
@@ -158,12 +180,18 @@ export async function executeNativeModel(input: {
   } catch (error) {
     deadline.clear();
     const failure = deadline.signal.aborted ? classifyAbort(deadline.signal, timeoutMs) : error;
+    const detail = failure as { code?: unknown; httpStatus?: unknown; status?: unknown } | null;
+    const failureCode =
+      typeof detail?.code === 'string' && /^[a-z_]+$/.test(detail.code)
+        ? detail.code
+        : 'provider_unreachable';
+    const failureStatus = Number(detail?.httpStatus ?? detail?.status);
     await input.onSettled({
       dispatched,
       status: deadline.signal.aborted ? 'cancelled' : 'failed',
-      statusCode: 0,
+      statusCode: failureStatus >= 400 && failureStatus <= 599 ? failureStatus : 502,
       receivedBytes: 0,
-      errorCode: failure instanceof ProviderHttpError ? failure.code : 'provider_unreachable'
+      errorCode: failureCode
     });
     if (failure instanceof ProviderHttpError) throw failure;
     // Admission failures keep their status/code; their messages are sanitized at the API boundary.
@@ -178,10 +206,21 @@ export async function executeNativeModel(input: {
       throw failure;
     throw new ProviderHttpError('provider_unreachable', 502, 'Model provider request failed');
   }
+  const upstreamRequestId =
+    response.headers.get('x-request-id') ?? response.headers.get('request-id');
+  const receiptIdentity = {
+    dispatched: true,
+    ...(upstreamRequestId && /^[\x21-\x7e]{1,256}$/.test(upstreamRequestId)
+      ? { upstreamRequestId }
+      : {})
+  };
+  if (receiptIdentity.upstreamRequestId)
+    await input.onResponse?.(receiptIdentity.upstreamRequestId);
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel();
     deadline.clear();
     await input.onSettled({
+      ...receiptIdentity,
       status: 'failed',
       statusCode: response.status,
       receivedBytes: 0,
@@ -197,6 +236,7 @@ export async function executeNativeModel(input: {
     await response.body?.cancel();
     deadline.clear();
     await input.onSettled({
+      ...receiptIdentity,
       status: 'failed',
       statusCode: response.status,
       receivedBytes: 0,
@@ -215,25 +255,28 @@ export async function executeNativeModel(input: {
     media.includes('json')
   );
   const reader = response.body?.getReader();
-  let settled = false;
+  let settlement: Promise<void> | undefined;
   let receivedBytes = 0;
-  const settle = async (status: NativeReceipt['status'], errorCode?: string) => {
-    if (settled) return;
-    settled = true;
+  const settle = (status: NativeReceipt['status'], errorCode?: string): Promise<void> => {
+    if (settlement) return settlement;
     deadline.clear();
     deadline.signal.removeEventListener('abort', abort);
     observer.finish();
-    await input.onSettled({
-      status,
-      statusCode: response.status,
-      receivedBytes,
-      ...(observer.usage ? { usage: observer.usage } : {}),
-      ...(errorCode ? { errorCode } : {})
-    });
+    settlement = Promise.resolve().then(() =>
+      input.onSettled({
+        ...receiptIdentity,
+        status,
+        statusCode: response.status,
+        receivedBytes,
+        ...(observer.usage && observer.finalUsage ? { usage: observer.usage } : {}),
+        ...(errorCode ? { errorCode } : {})
+      })
+    );
+    return settlement;
   };
   const abort = () => {
     void reader?.cancel().catch(() => {});
-    void settle('cancelled', 'provider_cancelled');
+    void settle('cancelled', classifyAbort(deadline.signal, timeoutMs).code).catch(() => {});
   };
   deadline.signal.addEventListener('abort', abort, { once: true });
   if (deadline.signal.aborted) abort();
@@ -276,8 +319,11 @@ export async function executeNativeModel(input: {
         }
       },
       async cancel() {
-        await reader?.cancel();
-        await settle('cancelled', 'provider_cancelled');
+        try {
+          await reader?.cancel();
+        } finally {
+          await settle('cancelled', 'provider_cancelled');
+        }
       }
     })
   };

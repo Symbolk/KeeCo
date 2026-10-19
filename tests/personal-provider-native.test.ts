@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
-import { InMemoryUsageStore, UsageMeter, type MonthlyBudgetService } from '@keeco/usage';
+import {
+  InMemoryUsageStore,
+  UsageMeter,
+  MonthlyBudgetError,
+  type MonthlyBudgetService
+} from '@keeco/usage';
 import {
   GatewayKeyService,
   InMemoryGatewayApiKeyStore,
@@ -126,6 +131,59 @@ async function fixture(scheduler?: FairScheduler) {
 }
 
 describe('personal provider native addresses', () => {
+  it('correlates monthly admission errors with the real native trace and never sends upstream', async () => {
+    const fixtureState = await fixture();
+    const admin = { ...fixtureState.actor, admin: true, managementScope: 'platform' as const };
+    const provider = await fixtureState.service.createProvider(admin, {
+      providerKey: 'company',
+      name: 'Company',
+      baseUrl: 'https://provider.invalid/v1',
+      apiKey: 'synthetic'
+    });
+    const model = await fixtureState.service.createModel(admin, {
+      providerId: provider.id,
+      modelId: 'shared-budget',
+      upstreamModelId: 'synthetic',
+      displayName: 'Budget',
+      protocol: 'anthropic.messages'
+    });
+    const meter = new UsageMeter(new InMemoryUsageStore());
+    vi.spyOn(meter, 'reserve').mockRejectedValue(new MonthlyBudgetError('monthly_quota_exceeded'));
+    const traces: GatewayTraceRecord[] = [];
+    const call = createGovernedNativeModelCall({
+      store: fixtureState.store,
+      policy: fixtureState.policy,
+      credentials: fixtureState.credentials,
+      quotaGuard: new QuotaGuard(createInMemoryRateWindows()),
+      usageMeter: meter,
+      traceSink: {
+        write: async (trace) => {
+          traces.push(trace);
+        }
+      }
+    });
+    let failure: unknown;
+    try {
+      await call({
+        ...fixtureState.actor,
+        modelIdentifier: model.id,
+        request: { protocol: 'anthropic.messages', body: { messages: [], max_tokens: 16 } }
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      code: 'monthly_quota_exceeded',
+      httpStatus: 402,
+      publicDetails: { requestId: traces[0]!.requestId }
+    });
+    expect(traces.at(-1)).toMatchObject({
+      statusCode: 402,
+      errorReason: 'monthly_quota_exceeded',
+      responseSummary: { dispatched: false }
+    });
+    expect(fixtureState.upstream).not.toHaveBeenCalled();
+  });
   it('admits 33 simultaneous native requests without the retired concurrency queue', async () => {
     const scheduler = {
       enqueue: vi.fn(async () => false),

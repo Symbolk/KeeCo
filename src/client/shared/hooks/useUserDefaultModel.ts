@@ -18,7 +18,8 @@ export function useUserDefaultModel() {
     queryKey: key,
     queryFn: ({ signal }) => apiQuery<UserDefaultModel>('/api/self/v1/models/default', { signal }),
     enabled: status === 'authenticated' && Boolean(accountId),
-    staleTime: 0
+    staleTime: 0,
+    refetchInterval: 30_000
   });
   useEffect(() => {
     if (!accountId || typeof BroadcastChannel === 'undefined') return;

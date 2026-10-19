@@ -366,7 +366,15 @@ const personalApplications: DesktopMenuApplication[] = [
         label: '登录设备',
         path: '/profile/devices',
         aliases: ['设备管理', '主设备', '在线设备']
-      }
+      },
+      {
+        id: 'connections',
+        label: '连接来源',
+        path: '/profile/connections',
+        aliases: ['连接器', '设备配对', '外部服务']
+      },
+      { id: 'delegations', label: '任务委托', path: '/profile/delegations' },
+      { id: 'exit', label: '退出与迁移', path: '/profile/exit' }
     ]
   }
 ];

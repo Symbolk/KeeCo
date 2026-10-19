@@ -53,6 +53,7 @@ import type { ToolCallView, ToolResultView } from './presentation.js';
 declare module '@keeco/cordis' {
   interface Context {
     tools: ToolRuntime;
+    /** The single host-owned authorization and approval gate. */
     approval: ApprovalService;
   }
   interface Events {
@@ -1393,10 +1394,25 @@ export interface ToolOutputDefinition {
   presentationMeta?(args: unknown, value: JsonValue): JsonValue;
 }
 
+/** Host-declared provider metadata. Descriptive only; dispatch still uses the
+ * sealed execution pin and the resource owner's permission checks. */
+export interface CapabilityProvider {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: 'builtin' | 'plugin';
+}
+
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
+  readonly capabilityProvider?: CapabilityProvider;
+  /** Host-owned catalogue visibility; never supplied by model arguments. */
+  readonly catalogScope?: { readonly tenantId: string };
   /** Author-declared display facts; never used for dispatch or authorization. */
-  readonly display?: { readonly provider: string; readonly operation: string };
+  readonly display?: {
+    readonly provider: string;
+    readonly operation: string;
+    readonly summary?: string;
+  };
   /** Trusted dispatch binding, never part of the model-facing schema. */
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
@@ -1769,6 +1785,8 @@ export type PreToolDecision =
     }
   | {
       kind: 'ask';
+      /** Missing resource delegation cannot be waived by a task approval mode. */
+      requiresAuthorization?: boolean;
       /** Host policy version, never supplied by model arguments. */
       approvalRevision?: number;
       reason?: string;
@@ -2013,6 +2031,7 @@ export class ToolRuntime extends Service {
   /** Executions whose tool body declared the current turn complete. */
   private readonly concludingExecutions = new WeakSet<ToolRunContext>();
   private readonly approvalRevisions = new WeakMap<ToolRunContext, number>();
+  private readonly approvedOnce = new WeakSet<ToolRunContext>();
   /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
   private readonly cancellationStates = new WeakMap<
     ToolRunContext,
@@ -2260,6 +2279,12 @@ export class ToolRuntime extends Service {
    * @param scope - the viewing scope (the agent); omitted = the global view.
    * @returns the definition the scope resolves, or undefined when none is visible.
    */
+  /** Read the same visible definitions used by lookup and dispatch. Global
+   * callers cannot enumerate agent-local or private service registries. */
+  definitions(scope?: ScopeKey): readonly ToolDefinition[] {
+    return [...this.view(scope).visible.values()];
+  }
+
   get(name: string, scope?: ScopeKey): ToolDefinition | undefined {
     return this.view(scope).visible.get(name);
   }
@@ -2560,10 +2585,13 @@ export class ToolRuntime extends Service {
       const explicitAsk = gate.kind === 'ask';
       // Host approval is outside the extensible waterfall: a plugin returning
       // allow without next() must not bypass the run's approval policy.
-      const approval = this.ctx.get('approval') ? this.ctx.approval : undefined;
+      const approval = this.ctx.get('approval');
       if (gate.kind === 'allow' || gate.kind === 'ask') {
         const required = await approval?.check?.(exec, this.dispatchFacts(exec));
-        if ((required?.kind === 'allow' || required?.kind === 'ask') && required.approvalRevision !== undefined)
+        if (
+          (required?.kind === 'allow' || required?.kind === 'ask') &&
+          required.approvalRevision !== undefined
+        )
           this.approvalRevisions.set(exec, required.approvalRevision);
         if (required && (gate.kind === 'allow' || required.kind !== 'allow')) gate = required;
       }
@@ -2685,8 +2713,12 @@ export class ToolRuntime extends Service {
       // Queued executions may have been prepared before a permission change.
       // Recheck before entering the dispatch ledger; already-started bodies continue.
       if (this.approvalRevisions.has(exec)) {
-        let current = await this.ctx.approval.check?.(exec, this.dispatchFacts(exec));
-        if (current?.kind === 'ask' && current.approvalRevision !== this.approvalRevisions.get(exec))
+        let current = await this.ctx.get('approval')?.check?.(exec, this.dispatchFacts(exec));
+        if (
+          current?.kind === 'ask' &&
+          (!this.approvedOnce.has(exec) ||
+            current.approvalRevision !== this.approvalRevisions.get(exec))
+        )
           current = (await this.serviceAsk(exec, current, true)).decision;
         if (current?.kind === 'deny')
           return { kind: 'post-result', result: toolErrorResult(new Error(current.reason)) };
@@ -2815,7 +2847,7 @@ export class ToolRuntime extends Service {
 
   /**
    * Resolve an `ask` decision to allow/deny through the approval seam. The
-   * seam is consumed opportunistically with `ctx.get('approval')` — a
+   * seam is consumed through `ctx.get('approval')` — a
    * deployment that composes no ApprovalService keeps the historical degrade
    * to deny, and an unmount mid-session degrades the same way on the next ask.
    * An agent-less execution also degrades: without an agent there is no
@@ -2829,7 +2861,7 @@ export class ToolRuntime extends Service {
     ask: Extract<PreToolDecision, { kind: 'ask' }>,
     policyOnly = false
   ): Promise<{ decision: PreToolDecision; approvalCancelled: boolean }> {
-    const approval = this.ctx.get('approval') ? this.ctx.approval : undefined;
+    const approval = this.ctx.get('approval');
     if (approval === undefined)
       return {
         decision: {
@@ -2853,19 +2885,32 @@ export class ToolRuntime extends Service {
       ...(ask.reason !== undefined ? { reason: ask.reason } : {}),
       ...(ask.displayReason !== undefined ? { displayReason: ask.displayReason } : {}),
       arguments: exec.arguments,
-      ...(policyOnly && ask.approvalRevision !== undefined ? { policyRevision: ask.approvalRevision, policySideEffect: this.dispatchFacts(exec)?.sideEffect ?? 'external-unknown' } : {}),
+      ...(policyOnly && !ask.requiresAuthorization && ask.approvalRevision !== undefined
+        ? {
+            policyRevision: ask.approvalRevision,
+            policySideEffect: this.dispatchFacts(exec)?.sideEffect ?? 'external-unknown'
+          }
+        : {}),
       signal: exec.signal
     });
     switch (outcome) {
       case 'allowed-once': {
+        this.approvedOnce.add(exec);
         // Waiting for a human may outlive membership or session authority.
         // Recheck denials without creating another approval for the same call.
         const current = await approval.check?.(exec, this.dispatchFacts(exec));
         if (current?.kind === 'deny' || current?.kind === 'cancel')
           return { decision: current, approvalCancelled: current.kind === 'cancel' };
-        if (policyOnly && current?.kind === 'ask' && current.approvalRevision !== ask.approvalRevision)
+        if (
+          policyOnly &&
+          current?.kind === 'ask' &&
+          current.approvalRevision !== ask.approvalRevision
+        )
           return this.serviceAsk(exec, current, true);
-        if ((current?.kind === 'allow' || current?.kind === 'ask') && current.approvalRevision !== undefined)
+        if (
+          (current?.kind === 'allow' || current?.kind === 'ask') &&
+          current.approvalRevision !== undefined
+        )
           this.approvalRevisions.set(exec, current.approvalRevision);
         return { decision: { kind: 'allow' }, approvalCancelled: false };
       }

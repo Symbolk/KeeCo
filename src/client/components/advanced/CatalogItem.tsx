@@ -1,7 +1,9 @@
+import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import './CatalogItem.css';
 
 export interface CatalogItemData {
+  enterpriseProvided?: boolean;
   title: string;
   description: string;
   icon: ReactNode;
@@ -140,6 +142,7 @@ export function CatalogItem({
           </div>
         ) : null}
       </div>
+      <EnterpriseResourceMark enterprise={item.enterpriseProvided === true} />
       {actions ? (
         <div
           className={`catalog-item__actions ${actionsClassName}`.trim()}

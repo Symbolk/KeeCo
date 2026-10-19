@@ -10,7 +10,22 @@ export type {
 export type { UsageStore } from './port.js';
 export { InMemoryUsageStore, summarize } from './memory.js';
 export { PgUsageStore } from './pg.js';
+export { PgMonthlyReconciliation, MonthlyQuotaReconciler } from './reconciliation.js';
+export type {
+  ReconciliationContext,
+  RecoveryReceipt,
+  UsageLookup,
+  UsageLookupRequest,
+  UsageLookupResult
+} from './reconciliation.js';
 export { MonthlyBudgetService, MonthlyBudgetError, billingPeriod } from './monthly-budget.js';
+export {
+  resolveBudgetAccount,
+  accountBudgetPolicy,
+  accountBudgetRows,
+  accountBudgetTotals
+} from './account-budget.js';
+export type { ChargeAttribution, FundingSource } from './account-budget.js';
 export { decimalToPicos, formatPicos, picosToMicros } from './money.js';
 export {
   computeCostMicros,

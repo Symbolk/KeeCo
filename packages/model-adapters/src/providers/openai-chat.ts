@@ -88,7 +88,8 @@ async function consumeOpenAiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
   onDelta?: AdapterGenerateRequest['onDelta'],
   restoreToolName: (wireName: string) => string = (name) => name,
-  wireBody?: Record<string, unknown>
+  wireBody?: Record<string, unknown>,
+  onMediaProgress?: () => void
 ): Promise<ProviderTurn> {
   let content = '';
   let reasoning = '';
@@ -128,6 +129,7 @@ async function consumeOpenAiSse(
       if (Array.isArray(delta['content'])) {
         const emitted = outputContent(delta['content'], 'openai.chat');
         parts.push(...emitted);
+        if (emitted.some((part) => part.type !== 'text')) onMediaProgress?.();
         for (const part of emitted)
           if (part.type === 'text') {
             content += part.text;
@@ -135,7 +137,7 @@ async function consumeOpenAiSse(
           }
       }
       const audio = asRecord(delta['audio']);
-      if (typeof audio?.data === 'string') {
+      if (typeof audio?.data === 'string' && audio.data.length > 0) {
         if (!audioPart) {
           audioPart = {
             type: 'audio',
@@ -147,7 +149,9 @@ async function consumeOpenAiSse(
           };
           parts.push(audioPart);
         }
-        audioChunks.push(Buffer.from(audio.data, 'base64'));
+        const bytes = Buffer.from(audio.data, 'base64');
+        audioChunks.push(bytes);
+        if (bytes.length) onMediaProgress?.();
       }
       for (const rawCall of asArray(delta['tool_calls']) ?? []) {
         const call = asRecord(rawCall);
@@ -256,8 +260,8 @@ export class OpenAIChatModelAdapter implements ModelClient {
       options: this.options,
       request,
       parseJson: (response, wireBody) => parseOpenAiResponse(response, restoreToolName, wireBody),
-      consumeSse: (frames, onDelta, wireBody) =>
-        consumeOpenAiSse(frames, onDelta, restoreToolName, wireBody)
+      consumeSse: (frames, onDelta, wireBody, onMediaProgress) =>
+        consumeOpenAiSse(frames, onDelta, restoreToolName, wireBody, onMediaProgress)
     });
   }
 }

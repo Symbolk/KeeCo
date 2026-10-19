@@ -12,20 +12,20 @@ export default function AccountQuotaSummary({
 }) {
   if (hasError) return <p role="status">额度读取失败，请稍后重试</p>;
   if (!data) return <p role="status">正在读取额度</p>;
-  if (!data.length) return <p>暂无企业成员额度；个人自配供应商不扣平台额度</p>;
+  if (!data.length) return <p>暂无企业提供的额度；个人自配供应商不扣平台额度</p>;
   return (
-    <div aria-label="各来源成员额度">
+    <div aria-label="各费用来源额度">
       {data.map((entry) => (
         <section key={entry.tenantId} aria-label={`${entry.tenantName}额度`}>
           <strong>
-            {entry.tenantName} · {entry.kind === 'personal' ? '个人额度' : '成员额度'}
+            {entry.tenantName} · {entry.kind === 'personal' ? '个人额度' : '企业提供的额度'}
           </strong>
           {entry.status !== 'available' ? (
             <p role="status">
               {entry.status === 'authentication_required'
                 ? '需完成企业认证后查看额度'
                 : entry.status === 'not_configured'
-                  ? '未设置成员额度'
+                  ? '未设置企业额度'
                   : '额度暂时无法读取'}
             </p>
           ) : (

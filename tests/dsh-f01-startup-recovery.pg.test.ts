@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * F01.5 (§28.2): the startup adoption scan's SELECT semantics on REAL
  * PostgreSQL. WRITTEN, NOT RUN — executed in the unified verification phase
@@ -113,7 +114,7 @@ describe.skipIf(!existsSync(configPath))('F01.5 startup adoption scan (PostgreSQ
   });
 
   afterAll(async () => {
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+    await dropTestSchema(pool, schema).catch(() => undefined);
     await pool.end().catch(() => undefined);
   });
 
@@ -122,7 +123,7 @@ describe.skipIf(!existsSync(configPath))('F01.5 startup adoption scan (PostgreSQ
       `TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks,
        agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox,
        agent_session_mappings, agent_call_correlations, agent_run_inputs, agent_import_records,
-       agent_session_logs, agent_session_events`
+       agent_session_logs, agent_session_events, agent_working_checkpoints`
     );
   });
 

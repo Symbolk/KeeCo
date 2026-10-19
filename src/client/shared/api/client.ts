@@ -1,9 +1,27 @@
+import { credentialAudienceFor, MANAGEMENT_SESSION_EXPIRED } from './credentialAudience';
 import { CLIENT_APP_HEADER, getClientApp, type ClientApp } from './clientApp';
 import { ApiError, readErrorMessage } from './errors';
 import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from './session';
 import { getActiveTenantScope } from './tenantScope';
+import { fetchReadWithRecovery } from './readRecovery';
 
 export const TENANT_CONTEXT_QUERY = 'tenantId';
+
+let localSessionRecovery: Promise<Response> | undefined;
+function restoreLocalSession(): Promise<Response> {
+  // Only the trusted local pre-handler advertises this recovery. Share one
+  // bootstrap across simultaneous expired requests; never use it for managed login.
+  localSessionRecovery ??= fetch('/api/v1/auth/local-default', {
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { 'content-type': 'application/json', 'x-keeco-local-bootstrap': '1' },
+    body: '{}'
+  }).finally(() => {
+    localSessionRecovery = undefined;
+  });
+  return localSessionRecovery;
+}
 
 /**
  * Typed fetch client for the platform control-plane. Every backend handler
@@ -13,7 +31,14 @@ export const TENANT_CONTEXT_QUERY = 'tenantId';
  * helpers so the wire shape stays explicit.
  */
 
-export interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
+export interface RequestOptions extends Omit<
+  RequestInit,
+  'body' | 'method' | 'signal' | 'headers'
+> {
+  /** Internal: semantic read helpers can recover from a brief transport outage. */
+  signal?: AbortSignal | null | undefined;
+  headers?: HeadersInit | undefined;
+  recoverRead?: boolean;
   /** JSON-serializable request body; sent as application/json. */
   body?: unknown;
   rawBody?: BodyInit;
@@ -23,13 +48,13 @@ export interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
    * Skip the Authorization header (login is the only unauthenticated call).
    * Defaults to false — every other call carries the session token.
    */
-  unauthenticated?: boolean;
+  unauthenticated?: boolean | undefined;
   /**
    * When true, a 401 does not clear the session token. Used by /me probes
    * during bootstrap so an expired token doesn't wipe a half-initialized
    * session before the caller can react.
    */
-  tolerate401?: boolean;
+  tolerate401?: boolean | undefined;
   /** Override the SPA identity for a single request without changing app state. */
   clientApp?: ClientApp;
   /** HTTP method. Control-plane commands default to POST; semantic reads use GET. */
@@ -131,6 +156,7 @@ function shouldHideResponseBody(status: number, body: unknown): boolean {
 /** Issue an authenticated API request while leaving the response body available for streaming. */
 export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
   const {
+    recoverRead,
     body,
     rawBody,
     query,
@@ -139,11 +165,13 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     clientApp,
     method,
     headers,
+    signal,
     ...rest
   } = options;
 
   const init: RequestInit = {
     ...rest,
+    ...(signal !== undefined ? { signal } : {}),
     method: method ?? (body !== undefined || rawBody !== undefined ? 'POST' : 'GET'),
     // Control-plane responses are user/session scoped. Bypass the browser HTTP
     // cache so a previously cached permanent redirect cannot strand auth
@@ -152,9 +180,9 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     credentials: rest.credentials ?? 'include',
     headers: {
       Accept: 'application/json',
-      // Always declare which SPA owns this request so the API mints/reads the
-      // matching session cookie (admin vs employee stay isolated).
+      // Presentation label only; independent credentials establish authority.
       [CLIENT_APP_HEADER]: clientApp ?? getClientApp(),
+      'X-KeeCo-Credential-Audience': query?.scope === 'own' ? 'use' : credentialAudienceFor(path),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...headers
     }
@@ -181,11 +209,40 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   const requestURL = apiURL(path, scopedQuery, tenantScope);
   let res: Response;
   try {
-    res = await fetch(requestURL, init);
+    res = recoverRead
+      ? await fetchReadWithRecovery(requestURL, init)
+      : await fetch(requestURL, init);
+    if (
+      res.status === 401 &&
+      res.headers.get('x-keeco-local-session') === 'required' &&
+      !unauthenticated &&
+      !tolerate401 &&
+      path !== '/api/v1/auth/local-default' &&
+      !(typeof ReadableStream !== 'undefined' && rawBody instanceof ReadableStream)
+    ) {
+      const recovered = await restoreLocalSession();
+      init.signal?.throwIfAborted();
+      // This particular 401 was returned before the business handler ran.
+      // Replay once with the same body/idempotency key, never a failed model call.
+      if (recovered.ok) res = await fetch(requestURL, init);
+      else if (recovered.status >= 500) res = recovered.clone();
+    }
   } catch {
+    init.signal?.throwIfAborted();
     throw new ApiError(0, '网络请求失败，请检查后端服务是否可用', undefined);
   }
 
+  if (
+    res.status === 403 &&
+    new Headers(init.headers).get('X-KeeCo-Credential-Audience') === 'management'
+  ) {
+    const failure = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    if (failure?.error?.code === 'management_session_required')
+      window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
+  }
   await observeUnauthorized(res, { tolerate401, unauthenticated });
   return res;
 }
@@ -213,11 +270,11 @@ function isMissingTenantContext(body: unknown): boolean {
 
 /** Native GET resource read. */
 export const apiQuery = <T>(path: string, options?: Omit<RequestOptions, 'body' | 'method'>) =>
-  apiRequest<T>(path, { ...options, method: 'GET' });
+  apiRequest<T>(path, { ...options, method: 'GET', recoverRead: true });
 
 /** Semantic, cache-safe resource read backed by native GET. */
 export const apiGet = <T>(path: string, options?: Omit<RequestOptions, 'body' | 'method'>) =>
-  apiRequest<T>(path, { ...options, method: 'GET' });
+  apiRequest<T>(path, { ...options, method: 'GET', recoverRead: true });
 
 /** Create/action command helper backed by native POST. */
 export const apiCommand = <T>(

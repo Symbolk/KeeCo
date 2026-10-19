@@ -3,6 +3,11 @@ import { formatPicos, picosToMicros } from './money.js';
 import { MonthlyBudgetError, type MonthlyBudgetService } from './monthly-budget.js';
 import type { UsageStore } from './port.js';
 import type { UsageEventInput } from './types.js';
+import type {
+  PgMonthlyReconciliation,
+  ReconciliationContext,
+  RecoveryReceipt
+} from './reconciliation.js';
 
 /**
  * Where the pricing jsonb for a call comes from — typically the model
@@ -55,7 +60,8 @@ export class UsageMeter implements UsageRecorder {
     private readonly store: UsageStore,
     private readonly pricing: UsagePricingResolver | null = null,
     private readonly monthly: MonthlyBudgetService | null = null,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    readonly reconciliation: PgMonthlyReconciliation | null = null
   ) {}
 
   /** Personal-provider traffic is metered but never priced or platform-billed. */
@@ -64,6 +70,7 @@ export class UsageMeter implements UsageRecorder {
   ): Promise<UsageRecordOutcome> {
     const result = await this.store.record({
       ...input,
+      billingMode: 'provider-direct',
       costMicros: null,
       costDecimal: null,
       currency: null
@@ -73,18 +80,20 @@ export class UsageMeter implements UsageRecorder {
 
   /** Authorize the estimated legacy monthly charge before any upstream send. */
   async reserve(input: {
+    reconciliation?: ReconciliationContext;
+    accountId?: string;
     tenantId: string;
     subjectUserId: string | null;
     requestId: string;
     modelCatalogId: string | null;
     pricing: Record<string, unknown> | null;
     estimatedTokens: number | null;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const pricing = resolvePricingAt(input.pricing, this.now());
     if (!this.monthly || !(await this.monthly.isManaged(input.tenantId))) {
       if (input.pricing?.timeOfDayPricing !== undefined)
         throw new MonthlyBudgetError('billing_price_snapshot_required', 503);
-      return;
+      return false;
     }
     if (!input.subjectUserId) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
     if (input.estimatedTokens === null)
@@ -100,6 +109,7 @@ export class UsageMeter implements UsageRecorder {
     const inputRate = parsePriceToPicos(pricing?.inputPer1k) ?? 0n;
     const outputRate = parsePriceToPicos(pricing?.outputPer1k) ?? 0n;
     await this.monthly.reserve({
+      ...(input.accountId ? { accountId: input.accountId } : {}),
       tenantId: input.tenantId,
       userId: input.subjectUserId,
       requestId: input.requestId,
@@ -110,8 +120,14 @@ export class UsageMeter implements UsageRecorder {
           1000n
       ),
       pricingSnapshot: pricing!,
-      ...(input.modelCatalogId ? { modelCatalogId: input.modelCatalogId } : {})
+      ...(input.modelCatalogId ? { modelCatalogId: input.modelCatalogId } : {}),
+      ...(input.reconciliation ? { reconciliation: input.reconciliation } : {})
     });
+    return true;
+  }
+
+  async saveRecoveryReceipt(input: RecoveryReceipt): Promise<void> {
+    await this.reconciliation?.saveReceipt(input);
   }
 
   async record(
@@ -144,6 +160,9 @@ export class UsageMeter implements UsageRecorder {
           });
     const settled = await this.store.record({
       ...input,
+      // Fresh metered traffic is platform billing even without a monthly cap.
+      // Historical imports can explicitly retain legacy; direct providers use recordUnbilled.
+      billingMode: input.billingMode ?? 'platform',
       costMicros: cost ? picosToMicros(cost.picos) : null,
       costDecimal: cost ? formatPicos(cost.picos) : null,
       currency: cost?.currency ?? null

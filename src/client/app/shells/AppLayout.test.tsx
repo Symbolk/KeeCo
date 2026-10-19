@@ -133,16 +133,24 @@ describe('AppLayout', () => {
       refreshUser: vi.fn()
     });
     sharedMock.useAccountQuotas.mockReturnValue({
-      data: [{ tenantId: "tenant-a", tenantName: "测试企业", kind: "organization", status: "available", quota: {
-        tenantId: 'tenant-a',
-        subjectType: 'user',
-        subjectId: 'u1',
-        month: '2026-07',
-        tokenLimit: 1_000_000,
-        costLimitCents: 10_000,
-        usedTokens: 120_000,
-        usedCostCents: 1250
-      }}],
+      data: [
+        {
+          tenantId: 'tenant-a',
+          tenantName: '测试企业',
+          kind: 'organization',
+          status: 'available',
+          quota: {
+            tenantId: 'tenant-a',
+            subjectType: 'user',
+            subjectId: 'u1',
+            month: '2026-07',
+            tokenLimit: 1_000_000,
+            costLimitCents: 10_000,
+            usedTokens: 120_000,
+            usedCostCents: 1250
+          }
+        }
+      ],
       isLoading: false,
       isFetching: false,
       isError: false,
@@ -460,22 +468,30 @@ describe('AppLayout', () => {
 
   it('labels the account card quota with the custom billing cycle range', async () => {
     sharedMock.useAccountQuotas.mockReturnValue({
-      data: [{ tenantId: "tenant-a", tenantName: "测试企业", kind: "organization", status: "available", quota: {
-        tenantId: 'tenant-a',
-        subjectType: 'user',
-        subjectId: 'u1',
-        month: '2026-08',
-        billingPeriod: {
-          cycleDay: 6,
-          key: '2026-08',
-          start: '2026-08-06T00:00:00+08:00',
-          end: '2026-09-06T00:00:00+08:00'
-        },
-        tokenLimit: 1_000_000,
-        costLimitCents: 10_000,
-        usedTokens: 120_000,
-        usedCostCents: 1250
-      }}],
+      data: [
+        {
+          tenantId: 'tenant-a',
+          tenantName: '测试企业',
+          kind: 'organization',
+          status: 'available',
+          quota: {
+            tenantId: 'tenant-a',
+            subjectType: 'user',
+            subjectId: 'u1',
+            month: '2026-08',
+            billingPeriod: {
+              cycleDay: 6,
+              key: '2026-08',
+              start: '2026-08-06T00:00:00+08:00',
+              end: '2026-09-06T00:00:00+08:00'
+            },
+            tokenLimit: 1_000_000,
+            costLimitCents: 10_000,
+            usedTokens: 120_000,
+            usedCostCents: 1250
+          }
+        }
+      ],
       isLoading: false,
       isFetching: false,
       isError: false,
@@ -716,7 +732,16 @@ describe('AppLayout', () => {
     expect(within(page).queryByRole('heading', { name: '任务偏好' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
     expect(within(nav).queryByRole('button', { name: '主页' })).toBeNull();
-    const expectedSections = ['外观', '任务偏好', '语音输入', '账号与安全', '关于'];
+    const expectedSections = [
+      '能力与授权',
+      '外观',
+      '任务偏好',
+      '决策',
+      '性能与存储',
+      '语音输入',
+      '账号与安全',
+      '关于'
+    ];
     expect(
       within(nav)
         .getAllByRole('button')
@@ -910,30 +935,38 @@ describe('AppLayout', () => {
     expect(activateLogin).not.toHaveBeenCalled();
   });
 
-  it('offers management entries from the account card without a top-right navigation', async () => {
-    const activateLogin = vi.fn();
-    sharedMock.useAuth.mockReturnValue({
-      ...sharedMock.useAuth(),
-      user: {
-        ...sharedMock.useAuth().user,
-        roles: ['member', 'tenant_admin', 'system_admin']
-      },
-      activateLogin
-    });
+  it.each(['application', 'web'] as const)(
+    'limits management entries to the Web account card (%s)',
+    async (productSurface) => {
+      const activateLogin = vi.fn();
+      sharedMock.useAuth.mockReturnValue({
+        ...sharedMock.useAuth(),
+        user: {
+          ...sharedMock.useAuth().user,
+          roles: ['member', 'tenant_admin', 'system_admin'],
+          productSurface
+        },
+        activateLogin
+      });
 
-    renderAt('/market');
+      renderAt('/market');
 
-    expect(screen.queryByRole('navigation', { name: '网站功能导航' })).toBeNull();
-    fireEvent.click(
-      within(screen.getByRole('complementary', { name: '业务导航' })).getByRole('button', {
-        name: '张小明，账户菜单'
-      })
-    );
-    const card = await screen.findByLabelText(/^账户菜单$/);
-    expect(within(card).getByRole('button', { name: '控制台' })).toBeTruthy();
-    expect(within(card).getByRole('button', { name: '平台管理' })).toBeTruthy();
-    expect(activateLogin).not.toHaveBeenCalled();
-  });
+      expect(screen.queryByRole('navigation', { name: '网站功能导航' })).toBeNull();
+      fireEvent.click(
+        within(screen.getByRole('complementary', { name: '业务导航' })).getByRole('button', {
+          name: '张小明，账户菜单'
+        })
+      );
+      const card = await screen.findByLabelText(/^账户菜单$/);
+      expect(Boolean(within(card).queryByRole('button', { name: '控制台' }))).toBe(
+        productSurface === 'web'
+      );
+      expect(Boolean(within(card).queryByRole('button', { name: '平台管理' }))).toBe(
+        productSurface === 'web'
+      );
+      expect(activateLogin).not.toHaveBeenCalled();
+    }
+  );
 
   it('closes the logout confirmation dialog after confirming sign-out', async () => {
     const logout = vi.fn();

@@ -122,14 +122,6 @@ html.theme-dark .os-ios .os-market-list > :is(a) {
 .os-ios .os-suggestions button {
   white-space: nowrap;
 }
-.os-ios .os-home-composer textarea {
-  min-height: 34px !important;
-  max-height: 120px;
-}
-.os-android .os-home-composer textarea {
-  min-height: 40px !important;
-  max-height: 120px;
-}
 .os-android .os-suggestions button {
   white-space: nowrap;
 }
@@ -144,4 +136,22 @@ html.theme-dark .os-ios .os-market-list > :is(a) {
 }
 .os-market-list > button {
   width: 100%;
+}
+
+.os-desktop.os-desktop-centered .os-session-compose {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+.os-desktop.os-desktop-centered
+  :is(.os-session-compose-heading, .os-capabilities, .os-suggestions) {
+  display: none;
+}
+.os-desktop.os-desktop-centered .os-home-composer {
+  margin: 0;
 }

@@ -168,18 +168,28 @@ export class SqliteFairScheduler extends SqlFairScheduler {
         ])
       ).rows[0]?.['version'] ?? 0
     );
-    if (version < 1)
+    // `<=` per the A01 repo-wide convention (2026-10-18, five-terminal
+    // ruling): an equal-version step is re-handed to the driver, whose
+    // no-op path re-verifies the recorded checksum — a rewritten applied
+    // step surfaces loudly instead of silently drifting.
+    if (version <= 1)
       await this.database.migrate(
         'resource-dispatch',
         1,
         ddl.map((sql) => ({ sql }))
       );
-    await this.database.migrate('resource-dispatch', 2, [
-      { sql: 'ALTER TABLE resource_dispatch_queue ADD COLUMN position BIGINT NOT NULL DEFAULT 0' },
-      {
-        sql: 'CREATE INDEX resource_dispatch_queue_order ON resource_dispatch_queue(resource,state,actor,position,id)'
-      }
-    ]);
+    // Same gate for v2 (A03 2026-10-18 review): the ungated call rode the
+    // driver's equal-version no-op while v2 stayed the LAST step — a future
+    // v3 would have made it throw the no-downgrade guard at previous=3.
+    if (version <= 2)
+      await this.database.migrate('resource-dispatch', 2, [
+        {
+          sql: 'ALTER TABLE resource_dispatch_queue ADD COLUMN position BIGINT NOT NULL DEFAULT 0'
+        },
+        {
+          sql: 'CREATE INDEX resource_dispatch_queue_order ON resource_dispatch_queue(resource,state,actor,position,id)'
+        }
+      ]);
   }
   protected batch(statements: SqliteStatement[]): Promise<SqliteResult[]> {
     return this.database.transaction(statements);

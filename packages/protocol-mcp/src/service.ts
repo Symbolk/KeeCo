@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   Client,
   StreamableHTTPClientTransport,
+  UnsupportedProtocolVersionError,
   isInputRequiredResult,
   withInputRequired,
   type Transport,
@@ -62,10 +63,63 @@ export interface McpCallOutcome {
   readonly replay: boolean;
   readonly record: McpIntent;
 }
+/**
+ * One tools/call over a HELD session (WP09 stateful owner): same admission
+ * (invocation identity), same catalog reconciliation and result limits as the
+ * per-call mode — only the transport lifetime differs.
+ */
+export interface McpStatefulCall {
+  readonly invocation: InvocationContext;
+  readonly toolName: string;
+  readonly arguments: Record<string, unknown>;
+  readonly signal?: AbortSignal;
+  /** A synchronous notification consumer; throwing or exceeding the cap fails the call closed. */
+  readonly onProgress?: (progress: Json) => void;
+  /** Observed-catalog notification (R08.6), identical to the per-call hook. */
+  readonly onCatalog?: (tools: readonly McpTool[]) => void | Promise<void>;
+}
+/**
+ * A stateful MCP connection held by a resource owner (WP09, design §18): one
+ * transport (and, for stdio, one host-owned child) stays open across calls.
+ * Authority re-checks run on EVERY message through the transport seam, each
+ * call keeps its per-call intent idempotency, and close() confirms cleanup
+ * with the same discipline as the per-call mode. The DEFAULT generic MCP path
+ * stays per-call — this interface exists for owners that need a long-lived
+ * connection (the browser-use MCP driver provider), and nothing about it
+ * changes connection approval or budget semantics.
+ */
+export interface McpStatefulSession {
+  /** tools/list over the held connection (approval scope: 'list'). */
+  listTools(invocation: InvocationContext, signal?: AbortSignal): Promise<McpTool[]>;
+  /**
+   * One tools/call over the held connection (approval scope: 'call').
+   * Calls are serialized per session — MCP stdio servers are request/response
+   * pipes and the approval scope must be unambiguous; a concurrent call
+   * refuses with `session_busy` rather than interleaving scopes.
+   */
+  call(input: McpStatefulCall): Promise<McpCallOutcome>;
+  /**
+   * Owner release: confirms the transport (and stdio child) closed — the
+   * same cleanup confirmation as a per-call session close.
+   */
+  close(): Promise<void>;
+}
 interface Session {
   readonly client: Client;
   readonly secrets: Set<string>;
   close(): Promise<void>;
+}
+/**
+ * What every message send re-approves against. Per-call sessions fix one
+ * scope for their lifetime; a stateful session's scope moves with the call
+ * currently in flight (connect → list/call), so the approve seam always names
+ * the operation actually being performed.
+ */
+interface ApprovalScope {
+  readonly operation: McpOperation;
+  readonly toolName?: string;
+  /** Intent record of the call in flight (elicitation decisions). */
+  readonly intentId?: string;
 }
 /** A bounded admission gate. Queued operations are rejected on close, active operations drained. */
 class Gate {
@@ -231,10 +285,8 @@ export class McpClientRuntime {
   private async open(
     invocation: InvocationContext,
     approved: ApprovedMcpConnection,
-    operation: McpOperation,
-    signal: AbortSignal,
-    toolName?: string,
-    intentId?: string
+    scope: () => ApprovalScope,
+    signal: AbortSignal
   ): Promise<Session> {
     const secrets = new Set<string>();
     let environment: Readonly<Record<string, string>> = {};
@@ -250,6 +302,7 @@ export class McpClientRuntime {
       }
     };
     const refreshLease = async () => {
+      const { operation, toolName } = scope();
       await this.approve(invocation, approved.id, operation, toolName, approved, signal);
       let lease;
       try {
@@ -283,7 +336,7 @@ export class McpClientRuntime {
       environment = lease.environment ?? {};
       return lease.headers;
     };
-    await this.approve(invocation, approved.id, 'connect', toolName, approved, signal);
+    await this.approve(invocation, approved.id, 'connect', scope().toolName, approved, signal);
     const profile = approved.profile ?? '2026-07-28';
     const client = new Client(
       { name: 'keeco', version: '0.1.0' },
@@ -302,20 +355,21 @@ export class McpClientRuntime {
     let legacyInputs = 0;
     if (this.deps.decisions)
       client.setRequestHandler('elicitation/create', async (request) => {
+        const current = scope();
         if (
-          !intentId ||
+          !current.intentId ||
           signal.aborted ||
           request.params.mode === 'url' ||
           ++legacyInputs > this.limits.maxInputRequests
         )
           return { action: 'decline' };
-        await this.approve(invocation, approved.id, 'input', toolName, approved, signal);
+        await this.approve(invocation, approved.id, 'input', current.toolName, approved, signal);
         const nonce = randomUUID();
         const decision = await abortable(
           this.deps.decisions!.decide({
             invocation,
             connectionId: approved.id,
-            intentId,
+            intentId: current.intentId,
             round: legacyInputs - 1,
             nonce,
             request: checkedJson(request, this.limits.maxFrameBytes),
@@ -325,7 +379,7 @@ export class McpClientRuntime {
         );
         if (signal.aborted || decision.nonce !== nonce)
           throw new McpBoundaryError('stale_input_decision');
-        await this.approve(invocation, approved.id, 'input', toolName, approved, signal);
+        await this.approve(invocation, approved.id, 'input', current.toolName, approved, signal);
         const schema: Record<string, unknown> = request.params.requestedSchema;
         if (
           decision.action === 'accept' &&
@@ -394,9 +448,22 @@ export class McpClientRuntime {
         await underlyingSend(message, options);
         return;
       }
-      await this.approve(invocation, approved.id, operation, toolName, approved, signal);
-      if (intentId && 'method' in message && message.method === 'tools/call' && 'id' in message)
-        await this.deps.store.noteRequest(intentId, message.id);
+      const current = scope();
+      await this.approve(
+        invocation,
+        approved.id,
+        current.operation,
+        current.toolName,
+        approved,
+        signal
+      );
+      if (
+        current.intentId &&
+        'method' in message &&
+        message.method === 'tools/call' &&
+        'id' in message
+      )
+        await this.deps.store.noteRequest(current.intentId, message.id);
       await underlyingSend(message, options);
     };
     let closing: Promise<void> | undefined;
@@ -429,9 +496,18 @@ export class McpClientRuntime {
       )
         throw new McpBoundaryError('version_mismatch');
       return session;
-    } catch {
+    } catch (error) {
       await session.close();
-      // A refused lease/authorization inside the pinned fetch is the real cause, not "connect".
+      // Error fidelity: a boundary refusal raised inside the handshake — the
+      // version_mismatch check above, or a lease/authorization refusal that
+      // surfaced through the SDK's pinned fetch — is the real cause and must
+      // not be flattened into connect_failed. The ④-3 real @playwright/mcp
+      // gate hit exactly this: the SDK itself throws on a pin/era mismatch
+      // (its UnsupportedProtocolVersionError), and reporting that as an
+      // undiagnosable connect_failed hid the profile misconfiguration.
+      if (error instanceof McpBoundaryError) throw error;
+      if (error instanceof UnsupportedProtocolVersionError)
+        throw new McpBoundaryError('version_mismatch');
       throw refreshFailure ?? new McpBoundaryError('connect_failed');
     }
   }
@@ -487,7 +563,8 @@ export class McpClientRuntime {
         undefined,
         signal
       );
-      const session = await this.open(invocation, approved, 'list', signal);
+      const scope: ApprovalScope = { operation: 'list' };
+      const session = await this.open(invocation, approved, () => scope, signal);
       try {
         return await this.tools(session, approved, invocation, signal);
       } finally {
@@ -498,17 +575,17 @@ export class McpClientRuntime {
   call(input: McpCall): Promise<McpCallOutcome> {
     return this.track((signal) => this.execute(input, signal), input.signal);
   }
-  private async execute(input: McpCall, signal: AbortSignal): Promise<McpCallOutcome> {
-    const invocation = structuredClone(input.invocation);
-    const approved = await this.approve(
-      invocation,
-      input.connectionId,
-      'call',
-      input.toolName,
-      undefined,
-      signal
-    );
-    const args = checkedJson(input.arguments, this.limits.maxFrameBytes);
+  /**
+   * Intent admission shared by both modes: admit → claim, or the replay
+   * answer when a previous process already claimed this exact invocation.
+   */
+  private async admitCall(
+    invocation: InvocationContext,
+    approved: ApprovedMcpConnection,
+    toolName: string,
+    args: Json,
+    signal: AbortSignal
+  ): Promise<{ claimed: McpIntent } | { replay: McpCallOutcome }> {
     const identity = digest([
       scopeOf(invocation),
       approved.id,
@@ -526,27 +603,99 @@ export class McpClientRuntime {
       callId: invocation.callId,
       attemptId: invocation.attemptId,
       generation: invocation.generation,
-      requestDigest: digest([approved, invocation.bindingDigest, input.toolName, args]),
+      requestDigest: digest([approved, invocation.bindingDigest, toolName, args]),
       createdAt: new Date().toISOString()
     });
     if (admitted.outcome === 'conflict') throw new McpBoundaryError('intent_conflict');
     if (!(await this.deps.store.claim(admitted.record.id))) {
-      await this.approve(invocation, approved.id, 'recover', input.toolName, approved, signal);
+      await this.approve(invocation, approved.id, 'recover', toolName, approved, signal);
       const record = await this.deps.store.get(identity);
       if (!record) throw new McpBoundaryError('intent_missing');
       // A previous process may have died after marking sent; report uncertainty, never re-send.
       return {
-        replay: true,
-        record: ['sent', 'input-required'].includes(record.state)
-          ? { ...record, state: 'unknown', failure: 'unobserved_attempt' }
-          : record
+        replay: {
+          replay: true,
+          record: ['sent', 'input-required'].includes(record.state)
+            ? { ...record, state: 'unknown', failure: 'unobserved_attempt' }
+            : record
+        }
       };
     }
+    return { claimed: admitted.record };
+  }
+  /** Persist a failed attempt honestly: refused before send, unknown after. */
+  private async failRecord(
+    recordId: string,
+    error: unknown,
+    signal: AbortSignal,
+    toolSent: boolean
+  ): Promise<McpIntent> {
+    return await this.deps.store.update(recordId, {
+      state: toolSent ? 'unknown' : 'refused',
+      failure: error instanceof McpBoundaryError ? error.code : 'protocol_failure',
+      cancelRequested: signal.aborted,
+      result: null
+    });
+  }
+  private async execute(input: McpCall, signal: AbortSignal): Promise<McpCallOutcome> {
+    const invocation = structuredClone(input.invocation);
+    const approved = await this.approve(
+      invocation,
+      input.connectionId,
+      'call',
+      input.toolName,
+      undefined,
+      signal
+    );
+    const args = checkedJson(input.arguments, this.limits.maxFrameBytes);
+    const admitted = await this.admitCall(invocation, approved, input.toolName, args, signal);
+    if ('replay' in admitted) return admitted.replay;
     let session: Session | undefined;
-    let toolSent = false;
-    let record = admitted.record;
     try {
-      session = await this.open(invocation, approved, 'call', signal, input.toolName, record.id);
+      const scope: ApprovalScope = {
+        operation: 'call',
+        toolName: input.toolName,
+        intentId: admitted.claimed.id
+      };
+      session = await this.open(invocation, approved, () => scope, signal);
+    } catch (error) {
+      return {
+        replay: false,
+        record: await this.failRecord(admitted.claimed.id, error, signal, false)
+      };
+    }
+    try {
+      return await this.dispatchToolCall(
+        session,
+        invocation,
+        approved,
+        input,
+        args,
+        admitted.claimed,
+        signal
+      );
+    } finally {
+      await session.close();
+    }
+  }
+  /**
+   * One tools/call over an ALREADY-HELD session: catalog reconciliation,
+   * schema validation, the input-required rounds, and honest record updates.
+   * Shared verbatim by the per-call mode (execute) and the stateful owner
+   * sessions (openSession) so the two modes cannot drift apart.
+   */
+  private async dispatchToolCall(
+    session: Session,
+    invocation: InvocationContext,
+    approved: ApprovedMcpConnection,
+    input: Pick<McpCall, 'toolName' | 'onProgress' | 'onCatalog'>,
+    args: Json,
+    claimed: McpIntent,
+    signal: AbortSignal
+  ): Promise<McpCallOutcome> {
+    let toolSent = false;
+    let record = claimed;
+    try {
       const tools = await this.tools(session, approved, invocation, signal);
       // R08.6: the freshly observed catalog feeds the projection authority
       // before the tool lookup — a schema change or server-side withdrawal
@@ -587,17 +736,17 @@ export class McpClientRuntime {
               if (++progressCount > this.limits.maxProgress) {
                 progressFailed = true;
                 progressAbort.abort();
-                void session?.close().catch(() => undefined);
+                void session.close().catch(() => undefined);
                 return;
               }
               try {
                 input.onProgress?.(
-                  redact(checkedJson(progress, this.limits.maxFrameBytes), [...session!.secrets])
+                  redact(checkedJson(progress, this.limits.maxFrameBytes), [...session.secrets])
                 );
               } catch {
                 progressFailed = true;
                 progressAbort.abort();
-                void session?.close().catch(() => undefined);
+                void session.close().catch(() => undefined);
               }
             }
           }
@@ -670,16 +819,140 @@ export class McpClientRuntime {
           throw new McpBoundaryError('input_claim_lost');
       }
     } catch (error) {
-      record = await this.deps.store.update(record.id, {
-        state: toolSent ? 'unknown' : 'refused',
-        failure: error instanceof McpBoundaryError ? error.code : 'protocol_failure',
-        cancelRequested: signal.aborted,
-        result: null
-      });
-      return { replay: false, record };
-    } finally {
-      await session?.close();
+      return {
+        replay: false,
+        record: await this.failRecord(record.id, error, signal, toolSent)
+      };
     }
+  }
+  /**
+   * WP09 stateful owner session (design §18): open ONE connection for a
+   * resource owner and hand back a handle whose calls reuse it. The default
+   * per-call path is untouched; this seam exists for owners that must keep a
+   * driver process alive across calls (the browser-use MCP provider). The
+   * caller's signal is the SESSION lifetime: aborting it closes the session,
+   * and the runtime's own close sweeps it either way.
+   */
+  openSession(input: {
+    invocation: InvocationContext;
+    connectionId: string;
+    signal?: AbortSignal;
+  }): Promise<McpStatefulSession> {
+    // The open is bounded by the per-call timeout (the handshake carries its
+    // own SDK deadline); the SESSION lifetime is the caller's signal — it must
+    // NOT inherit this one-shot timeout.
+    return this.track(async (openSignal) => {
+      const approved = await this.approve(
+        structuredClone(input.invocation),
+        input.connectionId,
+        'connect',
+        undefined,
+        undefined,
+        openSignal
+      );
+      const sessionSignal = AbortSignal.any([
+        this.stop.signal,
+        ...(input.signal ? [input.signal] : [])
+      ]);
+      // The live approval scope: connect now, list/call while a call is in
+      // flight. Serialized per session so the scope is never ambiguous.
+      let scope: ApprovalScope = { operation: 'connect' };
+      let closed = false;
+      // Set synchronously at admission (before any await) — a concurrent
+      // call refuses with session_busy instead of interleaving scopes.
+      let busy = false;
+      let inFlight: Promise<unknown> | undefined;
+      const session = await this.open(
+        structuredClone(input.invocation),
+        approved,
+        () => scope,
+        sessionSignal
+      );
+      // The caller's session signal dying must not leak the child.
+      input.signal?.addEventListener('abort', () => void session.close().catch(() => undefined), {
+        once: true
+      });
+      const runSerialized = <T>(work: () => Promise<T>): Promise<T> => {
+        if (closed) return Promise.reject(new McpBoundaryError('closed'));
+        if (busy) return Promise.reject(new McpBoundaryError('session_busy'));
+        busy = true;
+        const running = (async () => {
+          try {
+            return await work();
+          } finally {
+            busy = false;
+            inFlight = undefined;
+          }
+        })();
+        inFlight = running;
+        return running;
+      };
+      const stateful: McpStatefulSession = {
+        listTools: (invocation, callerSignal) =>
+          this.track(
+            (signal) =>
+              runSerialized(async () => {
+                await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+                scope = { operation: 'list' };
+                return await this.tools(session, approved, structuredClone(invocation), signal);
+              }),
+            callerSignal
+          ),
+        call: (call) =>
+          this.track(
+            (signal) =>
+              runSerialized(async () => {
+                const invocation = structuredClone(call.invocation);
+                const approvedNow = await this.approve(
+                  invocation,
+                  approved.id,
+                  'call',
+                  call.toolName,
+                  approved,
+                  signal
+                );
+                const args = checkedJson(call.arguments, this.limits.maxFrameBytes);
+                const admitted = await this.admitCall(
+                  invocation,
+                  approvedNow,
+                  call.toolName,
+                  args,
+                  signal
+                );
+                if ('replay' in admitted) return admitted.replay;
+                scope = {
+                  operation: 'call',
+                  toolName: call.toolName,
+                  intentId: admitted.claimed.id
+                };
+                return await this.dispatchToolCall(
+                  session,
+                  invocation,
+                  approvedNow,
+                  call,
+                  args,
+                  admitted.claimed,
+                  signal
+                );
+              }),
+            call.signal
+          ),
+        close: () =>
+          (async () => {
+            if (closed) return;
+            closed = true;
+            try {
+              // The in-flight call is bounded by its own per-call timeout;
+              // it settles its record itself — its failure is not ours.
+              await (inFlight ?? Promise.resolve());
+            } catch {
+              // The in-flight call already settled its own record.
+            }
+            await session.close();
+          })()
+      };
+      return stateful;
+    }, input.signal);
   }
   close(): Promise<void> {
     return (this.closing ??= this.confirmCleanup(

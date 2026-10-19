@@ -1,3 +1,5 @@
+import { accountAuthority } from './helpers/account-world.js';
+import type { createSessionGuard } from '../apps/api/src/session-auth.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
@@ -15,10 +17,8 @@ import {
 import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
 import type { Client } from '@a2a-js/sdk/client';
 import {
-  IdentityService,
   InMemoryIdentityStore,
   InMemoryServiceAccountStore,
-  LoginThrottle,
   MemoryDirectoryTx,
   type ServiceAccountRecord,
   type ServiceAccountWriteInput
@@ -326,7 +326,7 @@ async function startSdkPeer(expectedAuth: { value: string | null }): Promise<{
 
 interface ProductionHarness {
   readonly base: string;
-  readonly identity: IdentityService;
+  readonly identity: { resolveSession: ReturnType<typeof createSessionGuard>['resolve'] };
   readonly lifecycle: AgentLifecycleService;
   readonly runStore: InMemoryRunStore;
   readonly protocolStore: InMemoryA2AProtocolStore;
@@ -361,24 +361,27 @@ async function startProductionHarness(
 ): Promise<ProductionHarness> {
   // 1. REAL identity: users + sessions of this deployment's tenant, plus the
   //    REAL service-account domain (identity C1) machine callers resolve to.
+  const authCleanup: (() => Promise<unknown>)[] = [];
+  pendingAuthCleanup.push(authCleanup);
+  const {
+    identity: directory,
+    accounts,
+    guard
+  } = await accountAuthority(authCleanup, SCOPE.tenantId);
+  const identity = { resolveSession: guard.resolve };
   const identityStore = new InMemoryIdentityStore();
-  const identity = new IdentityService({
-    store: identityStore,
-    tenantId: SCOPE.tenantId,
-    sessionTtlMs: 3_600_000,
-    rememberMeTtlMs: 7_200_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 600_000 })
-  });
-  const owner = await identity.createUser({
+  const owner = await directory.createUser({
     email: 'owner@example.com',
     displayName: 'Owner',
     password: 'owner-password-1'
   });
-  const peerUser = await identity.createUser({
+  const peerUser = await directory.createUser({
     email: 'peer-user@example.com',
     displayName: 'Peer User',
     password: 'peer-user-password-1'
   });
+  await identityStore.createUser(owner);
+  await identityStore.createUser(peerUser);
   const serviceAccounts = new InMemoryServiceAccountStore(identityStore);
   const serviceAccountAuthority = {
     read: (query: {
@@ -492,7 +495,7 @@ async function startProductionHarness(
   const targets = [new LocalTrustedTarget(dispatchModel, builtinTestCapabilities())];
   const cordis = new Context();
   const bindingFiber: Fiber = cordis.plugin(executionBindingPlugin, {
-    account: accountAuthorityOf(identity),
+    account: accountAuthorityOf(directory),
     agents: agentPinAuthorityOf(lifecycle, null),
     model: modelAuthorityOf(
       catalogStore,
@@ -634,9 +637,9 @@ async function startProductionHarness(
       return record;
     },
     async login(email, password) {
-      const login = await identity.login({ email, password, ip: null, userAgent: null });
-      if (!login.ok) throw new Error(`test login failed for ${email}`);
-      return `${COOKIE_NAME}=${login.sessionToken}`;
+      const login = await accounts.login({ email, password, ip: null, userAgent: null });
+      if (!login) throw new Error(`test login failed for ${email}`);
+      return `${COOKIE_NAME}=${login.token}`;
     },
     async close() {
       await cordis.a2aProtocol.close();
@@ -644,6 +647,7 @@ async function startProductionHarness(
       gatewayKeys.close();
       await a2aFiber.dispose();
       await bindingFiber.dispose();
+      for (const close of authCleanup.splice(0).reverse()) await close();
     }
   };
 }
@@ -745,7 +749,10 @@ async function rawRpc(
   };
 }
 
+const pendingAuthCleanup: Array<Array<() => Promise<unknown>>> = [];
 afterEach(async () => {
+  for (const group of pendingAuthCleanup.splice(0))
+    for (const close of group.splice(0).reverse()) await close();
   await Promise.all(
     openServers.splice(0).map(
       (server) =>
@@ -1632,7 +1639,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
     expect(() =>
       defineA2AProductionPlugin(
         {
-          identity: {} as unknown as IdentityService,
+          identity: { resolveSession: async () => null },
           lifecycle: {} as unknown as AgentLifecycleService,
           runService: {} as unknown as AgentRunService,
           runStore,

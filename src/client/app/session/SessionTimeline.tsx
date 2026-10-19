@@ -1,3 +1,4 @@
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import {
@@ -22,7 +23,6 @@ import {
   Check,
   Copy,
   Split,
-  Bookmark,
   Lightbulb,
   ListChecks,
   Loader2,
@@ -43,6 +43,7 @@ import {
   type TurnEntry
 } from './timelinePresentation';
 import SurfaceRenderer from '../genui/SurfaceRenderer';
+import { decisionSummary } from '../genui/decisionPresentation';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
 import SessionMessageText from './SessionMessageText';
@@ -80,7 +81,7 @@ interface SessionTimelineProps {
   onLoadOlder?: () => Promise<void>;
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
-  onOpenArtifact?: (resourceId: string, versionRef: string) => void;
+  onOpenArtifact?: (resourceId: string, versionRef: string, mode?: 'snapshot') => void;
   onBranch?: (from: BranchFrom) => void;
   onRestore?: (inputSeq: number) => void;
   restoring?: number;
@@ -88,12 +89,10 @@ interface SessionTimelineProps {
   /** The branch being created, as `${placement}:${inputSeq}`. */
   branching?: string;
   onOpenSession?: (sessionId: string) => void;
-  /** Marks one message as a highlight (whole message; selections are handled
-   * separately). Only offered on settled, non-draft views. */
-  onMarkHighlight?: (item: SessionItemView) => void | Promise<void>;
 }
 
 interface ItemPayload {
+  decision?: Parameters<typeof decisionSummary>[0];
   attachmentVersionIds?: string[];
   excerpt?: string;
   inputSeq?: number;
@@ -137,6 +136,36 @@ const payloadOf = (item: SessionItemView): ItemPayload =>
 
 // Native runs settle with the provider's message only, so codes alone miss them.
 const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string }[] = [
+  {
+    code: 'device_access_revoked',
+    message: /device_access_revoked/,
+    text: '此设备的企业授权已撤销。已有聊天保留，请重新连接账号或选择其他模型后发送。'
+  },
+  {
+    code: 'connected_model_not_authorized',
+    message: /connected_model_not_authorized/,
+    text: '此企业模型已停止授权，请检查企业连接或选择其他模型。'
+  },
+  {
+    code: 'connected_model_unavailable',
+    message: /connected_model_unavailable/,
+    text: '模型请求失败。'
+  },
+  {
+    code: 'connected_model_request_too_large',
+    message: /connected_model_request_too_large/,
+    text: '当前消息与工具说明超出了企业服务的接收限额，请减少附件或工具后重新发送。'
+  },
+  {
+    code: 'connected_model_media_unsupported',
+    message: /connected_model_media_unsupported/,
+    text: '此企业连接暂不支持媒体附件，请使用文字或选择支持附件的模型。'
+  },
+  {
+    code: '企业模型暂时无法响应，请稍后重试。',
+    message: /^企业模型暂时无法响应/,
+    text: '模型请求失败。'
+  },
   {
     code: 'provider_timeout',
     message: /model provider timed out after \d+ms/,
@@ -205,38 +234,6 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
       }}
     >
       {copied === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-    </MessageActionButton>
-  );
-}
-
-/** Whole-message marking (design §6 message menu). Re-clicking is harmless:
- * the server dedupes the same source event and returns the existing row. */
-function MarkHighlightButton({
-  item,
-  onMark
-}: {
-  item: SessionItemView;
-  onMark: (item: SessionItemView) => void;
-}): JSX.Element {
-  const [marked, setMarked] = useState(false);
-  useEffect(() => {
-    if (!marked) return;
-    const timer = setTimeout(() => setMarked(false), 1600);
-    return () => clearTimeout(timer);
-  }, [marked]);
-  const name = marked ? '已添加到收藏夹' : '添加到收藏夹';
-  return (
-    <MessageActionButton
-      htmlType="button"
-      aria-label={name}
-      title={name}
-      data-state={marked ? 'marked' : undefined}
-      onClick={() => {
-        setMarked(true);
-        onMark(item);
-      }}
-    >
-      {marked ? <Check size={14} aria-hidden /> : <Bookmark size={14} aria-hidden />}
     </MessageActionButton>
   );
 }
@@ -607,7 +604,6 @@ export default function SessionTimeline({
   restoring,
   restoreDisabled,
   onOpenSession,
-  onMarkHighlight,
   children
 }: SessionTimelineProps): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -991,9 +987,6 @@ export default function SessionTimeline({
     return (
       <div className="sess-message-actions" role="group" aria-label="消息操作">
         <CopyButton text={text} label="复制消息" />
-        {!draft && onMarkHighlight ? (
-          <MarkHighlightButton item={item} onMark={onMarkHighlight} />
-        ) : null}
         {restoreButton(item)}
       </div>
     );
@@ -1001,7 +994,10 @@ export default function SessionTimeline({
   const turnActions = (turn: TurnEntry): ReactNode => {
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+    const { modelName, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
+      items,
+      turn.runIds ?? []
+    );
     const hasUsage =
       modelName !== undefined || inputTokens !== undefined || outputTokens !== undefined;
     if (!text && !hasUsage) return null;
@@ -1009,9 +1005,6 @@ export default function SessionTimeline({
     return (
       <div className="sess-turn-actions" role="group" aria-label="回复操作">
         {text ? <CopyButton text={text} label="复制回复" /> : null}
-        {text && !draft && onMarkHighlight && turn.answer?.kind === 'item' ? (
-          <MarkHighlightButton item={turn.answer.item} onMark={onMarkHighlight} />
-        ) : null}
         {text && !draft && turn.answer?.kind === 'item' ? (
           <ReplyFeedback
             key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
@@ -1021,13 +1014,14 @@ export default function SessionTimeline({
         ) : null}
         {canBranch
           ? branchButton(
-              { inputSeq: turn.inputSeq!, placement: 'after' },
+              { inputSeq: turn.throughInputSeq ?? turn.inputSeq!, placement: 'after' },
               '从这里分支',
               '新建会话，带上到这条回复为止的对话继续'
             )
           : null}
         {hasUsage ? (
           <span className="sess-turn-usage" aria-label="模型与 token 用量">
+            <EnterpriseResourceMark enterprise={enterpriseProvided} />
             <span className="sess-live-model">{modelName ?? '—'}</span>
             <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
           </span>
@@ -1267,6 +1261,13 @@ export default function SessionTimeline({
       case 'plan':
         return <PlanItem key={item.itemId} item={item} />;
       default:
+        if (payloadOf(item).decision) {
+          return (
+            <p key={item.itemId} className="sess-notice-item" data-kind="decision">
+              {decisionSummary(payloadOf(item).decision!)}
+            </p>
+          );
+        }
         if (payloadOf(item).modelMessageProjection) {
           const payload = payloadOf(item);
           return payload.status === 'failed' || payload.status === 'canceled' ? (
@@ -1305,11 +1306,9 @@ export default function SessionTimeline({
           entries={navigationEntries}
           scrollRef={scrollRef}
           contentRef={contentRef}
-          sessionId={state.session?.id}
           hasOlder={hasOlder}
           loadingOlder={loadingOlder}
           onLoadOlder={onLoadOlder}
-          onMark={onMarkHighlight}
           onNavigate={(key) => {
             const root = scrollRef.current;
             const target = Array.from(

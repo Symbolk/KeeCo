@@ -4,7 +4,7 @@ import {
   SkillError,
   type SkillService,
   type SkillRecord
-} from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
 
 /**
  * Create an instruction-only skill under a stable system-owned key, or bring

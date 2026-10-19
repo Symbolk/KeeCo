@@ -18,3 +18,11 @@ export { InMemoryArtifactMetaStore } from './memory.js';
 export { PgArtifactMetaStore } from './pg.js';
 export { SqliteArtifactMetaStore } from './sqlite.js';
 export { ArtifactService, type ArtifactLimits } from './service.js';
+// Stage A reference protection (A03): retain/release lifecycle that keeps
+// artifact bytes alive while Sessions/Runs still reference them.
+export * from './references.js';
+export { SqliteArtifactReferenceIndex } from './references-sqlite.js';
+// EC-05a material transfer (A03 §2A, A01 export wiring 2026-10-17): the
+// requestKey-idempotent, digest-pinning transfer A05/delegation consumes.
+// No name collides with the exports above (types are Material*-prefixed).
+export * from './material.js';

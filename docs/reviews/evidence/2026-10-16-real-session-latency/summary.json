@@ -1,0 +1,1094 @@
+{
+  "baseline": {
+    "passed": true,
+    "cleaned": true,
+    "primaryModelCalls": 9,
+    "assemblyCount": 25,
+    "wireCalls": 14,
+    "phases": [
+      {
+        "phase": "greeting",
+        "httpMs": 211.32,
+        "submitToRunMs": 88.0,
+        "totalMs": 5492.0,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "firstModelCreatedToEnteredMs": 194.0,
+        "tools": [],
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 3,
+            "medianMs": 106.3,
+            "maxMs": 130.5,
+            "sqlCounts": [null, null, null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 73.38,
+            "maxMs": 73.38,
+            "sqlCounts": [11]
+          },
+          "keeco.core-memory.read": {
+            "count": 3,
+            "medianMs": 49.45,
+            "maxMs": 50.53,
+            "sqlCounts": [65, 65, 66]
+          }
+        }
+      },
+      {
+        "phase": "question",
+        "httpMs": 185.23,
+        "submitToRunMs": 74.0,
+        "totalMs": 3971.0,
+        "modelCalls": 1,
+        "toolCalls": 1,
+        "firstModelCreatedToEnteredMs": 203.0,
+        "tools": [
+          {
+            "name": "session.question",
+            "status": "succeeded",
+            "ms": 41.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 3921.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 3,
+            "medianMs": 109.55,
+            "maxMs": 134.95,
+            "sqlCounts": [null, null, null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 71.18,
+            "maxMs": 71.18,
+            "sqlCounts": [11]
+          },
+          "keeco.core-memory.read": {
+            "count": 3,
+            "medianMs": 49.0,
+            "maxMs": 57.71,
+            "sqlCounts": [65, 66, 64]
+          }
+        }
+      },
+      {
+        "phase": "answer",
+        "httpMs": 193.99,
+        "submitToRunMs": 86.0,
+        "totalMs": 30824.0,
+        "modelCalls": 7,
+        "toolCalls": 16,
+        "firstModelCreatedToEnteredMs": 196.0,
+        "tools": [
+          {
+            "name": "agent.capabilities",
+            "status": "succeeded",
+            "ms": 46.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 38.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 427.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 353.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "failed",
+            "ms": 22.0,
+            "error": "plan_progress_required"
+          },
+          {
+            "name": "web.fetch",
+            "status": "failed",
+            "ms": 27.0,
+            "error": "plan_progress_required"
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 40.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 391.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 739.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 638.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 46.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 771.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 46.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 746.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 46.0,
+            "error": null
+          },
+          {
+            "name": "agent.finish",
+            "status": "succeeded",
+            "ms": 56.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 2880.0,
+        "firstWebMs": 5469.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 19,
+            "medianMs": 117.38,
+            "maxMs": 148.8,
+            "sqlCounts": [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 7,
+            "medianMs": 91.43,
+            "maxMs": 100.21,
+            "sqlCounts": [11, 10, 10, 10, 11, 10, 11]
+          },
+          "keeco.core-memory.read": {
+            "count": 19,
+            "medianMs": 49.17,
+            "maxMs": 54.49,
+            "sqlCounts": [
+              65, 66, 65, 66, 69, 67, 67, 65, 66, 65, 65, 66, 66, 65, 66, 64, 66, 66, 69
+            ]
+          }
+        }
+      }
+    ],
+    "databaseRoundTrips": [
+      {
+        "name": "source-read-only",
+        "samples": [
+          318.7369580000004, 331.56958299999997, 361.5452919999998, 338.1991659999999,
+          379.46691599999986
+        ]
+      },
+      {
+        "name": "test",
+        "samples": [
+          1.0301250000002256, 0.6454579999999623, 0.683458000000428, 0.9567079999997077,
+          1.1378329999997732
+        ]
+      }
+    ]
+  },
+  "after": {
+    "passed": true,
+    "cleaned": true,
+    "primaryModelCalls": 7,
+    "assemblyCount": 9,
+    "wireCalls": 12,
+    "phases": [
+      {
+        "phase": "greeting",
+        "httpMs": 178.17,
+        "submitToRunMs": 91.0,
+        "totalMs": 7875.0,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "firstModelCreatedToEnteredMs": 73.0,
+        "tools": [],
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 71.44,
+            "maxMs": 71.44,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 47.48,
+            "maxMs": 47.48,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 31.07,
+            "maxMs": 31.07,
+            "sqlCounts": [26]
+          }
+        }
+      },
+      {
+        "phase": "question",
+        "httpMs": 175.46,
+        "submitToRunMs": 87.0,
+        "totalMs": 7204.0,
+        "modelCalls": 1,
+        "toolCalls": 1,
+        "firstModelCreatedToEnteredMs": 91.0,
+        "tools": [
+          {
+            "name": "session.question",
+            "status": "succeeded",
+            "ms": 47.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 7148.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 65.28,
+            "maxMs": 65.28,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 58.24,
+            "maxMs": 58.24,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 26.59,
+            "maxMs": 26.59,
+            "sqlCounts": [26]
+          }
+        }
+      },
+      {
+        "phase": "answer",
+        "httpMs": 183.85,
+        "submitToRunMs": 97.0,
+        "totalMs": 21884.0,
+        "modelCalls": 5,
+        "toolCalls": 12,
+        "firstModelCreatedToEnteredMs": 64.0,
+        "tools": [
+          {
+            "name": "agent.capabilities",
+            "status": "succeeded",
+            "ms": 52.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 41.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 457.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 414.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 47.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 487.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "failed",
+            "ms": 725.0,
+            "error": "upstream_error"
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 721.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 722.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 57.0,
+            "error": null
+          },
+          {
+            "name": "agent.plan",
+            "status": "succeeded",
+            "ms": 55.0,
+            "error": null
+          },
+          {
+            "name": "agent.finish",
+            "status": "succeeded",
+            "ms": 60.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 2319.0,
+        "firstWebMs": 4800.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 7,
+            "medianMs": 91.96,
+            "maxMs": 135.91,
+            "sqlCounts": [null, null, 3, null, null, null, 3]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 5,
+            "medianMs": 52.77,
+            "maxMs": 65.65,
+            "sqlCounts": [10, 10, 10, 10, 10]
+          },
+          "keeco.core-memory.read": {
+            "count": 7,
+            "medianMs": 27.14,
+            "maxMs": 37.55,
+            "sqlCounts": [25, 26, 27, 26, 26, 26, 27]
+          }
+        }
+      }
+    ],
+    "databaseRoundTrips": [
+      {
+        "name": "source-read-only",
+        "samples": [
+          16.521791000000007, 17.248499999999922, 16.903999999999996, 16.55808300000001,
+          15.819500000000062
+        ]
+      },
+      {
+        "name": "test",
+        "samples": [
+          0.4009169999999358, 0.41583299999990686, 0.39741700000001856, 0.36745799999994233,
+          0.43975000000000364
+        ]
+      }
+    ]
+  },
+  "final": {
+    "passed": true,
+    "cleaned": true,
+    "primaryModelCalls": 6,
+    "assemblyCount": 6,
+    "wireCalls": 8,
+    "phases": [
+      {
+        "phase": "greeting",
+        "httpMs": 171.69,
+        "submitToRunMs": 81.0,
+        "totalMs": 1685.0,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "firstModelCreatedToEnteredMs": 73.0,
+        "tools": [],
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 72.76,
+            "maxMs": 72.76,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 51.54,
+            "maxMs": 51.54,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 31.64,
+            "maxMs": 31.64,
+            "sqlCounts": [26]
+          }
+        }
+      },
+      {
+        "phase": "question",
+        "httpMs": 150.92,
+        "submitToRunMs": 70.0,
+        "totalMs": 4403.0,
+        "modelCalls": 1,
+        "toolCalls": 1,
+        "firstModelCreatedToEnteredMs": 62.0,
+        "tools": [
+          {
+            "name": "session.question",
+            "status": "succeeded",
+            "ms": 47.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 4347.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 67.46,
+            "maxMs": 67.46,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 43.27,
+            "maxMs": 43.27,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 26.0,
+            "maxMs": 26.0,
+            "sqlCounts": [26]
+          }
+        }
+      },
+      {
+        "phase": "answer",
+        "httpMs": 167.81,
+        "submitToRunMs": 82.0,
+        "totalMs": 19903.0,
+        "modelCalls": 4,
+        "toolCalls": 5,
+        "firstModelCreatedToEnteredMs": 76.0,
+        "tools": [
+          {
+            "name": "agent.capabilities",
+            "status": "succeeded",
+            "ms": 37.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 371.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 611.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 1214.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 1143.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 3687.0,
+        "firstWebMs": 7316.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 4,
+            "medianMs": 72.34,
+            "maxMs": 82.94,
+            "sqlCounts": [null, null, null, null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 4,
+            "medianMs": 50.84,
+            "maxMs": 99.48,
+            "sqlCounts": [10, 10, 10, 10]
+          },
+          "keeco.core-memory.read": {
+            "count": 4,
+            "medianMs": 25.49,
+            "maxMs": 29.29,
+            "sqlCounts": [26, 26, 26, 26]
+          }
+        }
+      }
+    ],
+    "databaseRoundTrips": [
+      {
+        "name": "source-read-only",
+        "samples": [
+          16.100084000000038, 15.953374999999937, 16.65783399999998, 18.14320799999996,
+          17.11687500000005
+        ]
+      },
+      {
+        "name": "test",
+        "samples": [
+          1.8077500000000555, 1.469082999999955, 1.7428749999999127, 0.6644169999999576,
+          0.6092089999999644
+        ]
+      }
+    ]
+  },
+  "verified": {
+    "passed": true,
+    "cleaned": true,
+    "primaryModelCalls": 8,
+    "assemblyCount": 8,
+    "wireCalls": 13,
+    "phases": [
+      {
+        "phase": "greeting",
+        "httpMs": 172.04,
+        "submitToRunMs": 86.0,
+        "totalMs": 1996.0,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "firstModelCreatedToEnteredMs": 71.0,
+        "tools": [],
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 67.94,
+            "maxMs": 67.94,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 45.68,
+            "maxMs": 45.68,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 29.13,
+            "maxMs": 29.13,
+            "sqlCounts": [25]
+          }
+        }
+      },
+      {
+        "phase": "question",
+        "httpMs": 162.02,
+        "submitToRunMs": 70.0,
+        "totalMs": 2727.0,
+        "modelCalls": 1,
+        "toolCalls": 1,
+        "firstModelCreatedToEnteredMs": 63.0,
+        "tools": [
+          {
+            "name": "session.question",
+            "status": "succeeded",
+            "ms": 43.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 2675.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 79.41,
+            "maxMs": 79.41,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 42.99,
+            "maxMs": 42.99,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 23.09,
+            "maxMs": 23.09,
+            "sqlCounts": [27]
+          }
+        }
+      },
+      {
+        "phase": "answer",
+        "httpMs": 170.87,
+        "submitToRunMs": 84.0,
+        "totalMs": 23278.0,
+        "modelCalls": 6,
+        "toolCalls": 9,
+        "firstModelCreatedToEnteredMs": 74.0,
+        "tools": [
+          {
+            "name": "agent.capabilities",
+            "status": "succeeded",
+            "ms": 45.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "failed",
+            "ms": 601.0,
+            "error": "upstream_error"
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 616.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 772.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 437.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 328.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 614.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 344.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 401.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 2132.0,
+        "firstWebMs": 3884.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 6,
+            "medianMs": 74.79,
+            "maxMs": 101.73,
+            "sqlCounts": [null, null, null, null, null, null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 6,
+            "medianMs": 54.79,
+            "maxMs": 70.76,
+            "sqlCounts": [10, 10, 10, 10, 10, 10]
+          },
+          "keeco.core-memory.read": {
+            "count": 6,
+            "medianMs": 23.4,
+            "maxMs": 29.84,
+            "sqlCounts": [25, 26, 26, 26, 26, 26]
+          }
+        }
+      }
+    ],
+    "databaseRoundTrips": [
+      {
+        "name": "source-read-only",
+        "samples": [
+          295.7959169999999, 307.33950000000004, 339.4899999999998, 353.40179100000023,
+          374.91316700000016
+        ]
+      },
+      {
+        "name": "test",
+        "samples": [
+          1.4632500000002437, 1.0832080000000133, 0.9340830000001006, 0.8886250000000473,
+          1.0495420000002014
+        ]
+      }
+    ]
+  },
+  "companion": {
+    "passed": true,
+    "cleaned": true,
+    "primaryModelCalls": 3,
+    "assemblyCount": 3,
+    "wireCalls": 3,
+    "phases": [
+      {
+        "phase": "companion-visit",
+        "httpMs": 177.76,
+        "submitToRunMs": 96.0,
+        "totalMs": 5116.0,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "firstModelCreatedToEnteredMs": 68.0,
+        "tools": [
+          {
+            "name": "session.prompt",
+            "status": "succeeded",
+            "ms": 40.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 3454.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 2,
+            "medianMs": 60.6,
+            "maxMs": 65.58,
+            "sqlCounts": [null, null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 2,
+            "medianMs": 43.94,
+            "maxMs": 44.91,
+            "sqlCounts": [10, 10]
+          },
+          "keeco.core-memory.read": {
+            "count": 2,
+            "medianMs": 28.21,
+            "maxMs": 30.76,
+            "sqlCounts": [26, 26]
+          }
+        }
+      },
+      {
+        "phase": "companion-answer",
+        "httpMs": 172.63,
+        "submitToRunMs": 89.0,
+        "totalMs": 6004.0,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "firstModelCreatedToEnteredMs": 66.0,
+        "tools": [],
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 67.3,
+            "maxMs": 67.3,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 46.43,
+            "maxMs": 46.43,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 20.06,
+            "maxMs": 20.06,
+            "sqlCounts": [25]
+          }
+        }
+      }
+    ],
+    "databaseRoundTrips": [
+      {
+        "name": "source-read-only",
+        "samples": [
+          259.48087499999997, 254.8883340000002, 106.25758399999995, 17.844458999999915,
+          11.720957999999882
+        ]
+      },
+      {
+        "name": "test",
+        "samples": [
+          0.6377080000002024, 0.46879200000012133, 0.4024580000000242, 0.3798340000003009,
+          0.3739590000000135
+        ]
+      }
+    ]
+  },
+  "release": {
+    "passed": true,
+    "cleaned": true,
+    "primaryModelCalls": 7,
+    "assemblyCount": 7,
+    "wireCalls": 12,
+    "phases": [
+      {
+        "phase": "greeting",
+        "httpMs": 169.08,
+        "submitToRunMs": 84.0,
+        "totalMs": 4287.0,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "firstModelCreatedToEnteredMs": 68.0,
+        "tools": [],
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 68.81,
+            "maxMs": 68.81,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 46.62,
+            "maxMs": 46.62,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 27.63,
+            "maxMs": 27.63,
+            "sqlCounts": [25]
+          }
+        }
+      },
+      {
+        "phase": "question",
+        "httpMs": 131.99,
+        "submitToRunMs": 65.0,
+        "totalMs": 9108.0,
+        "modelCalls": 1,
+        "toolCalls": 1,
+        "firstModelCreatedToEnteredMs": 60.0,
+        "tools": [
+          {
+            "name": "session.question",
+            "status": "succeeded",
+            "ms": 46.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 9053.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 1,
+            "medianMs": 54.61,
+            "maxMs": 54.61,
+            "sqlCounts": [null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 1,
+            "medianMs": 41.64,
+            "maxMs": 41.64,
+            "sqlCounts": [10]
+          },
+          "keeco.core-memory.read": {
+            "count": 1,
+            "medianMs": 20.71,
+            "maxMs": 20.71,
+            "sqlCounts": [26]
+          }
+        }
+      },
+      {
+        "phase": "answer",
+        "httpMs": 177.62,
+        "submitToRunMs": 87.0,
+        "totalMs": 21389.0,
+        "modelCalls": 5,
+        "toolCalls": 8,
+        "firstModelCreatedToEnteredMs": 70.0,
+        "tools": [
+          {
+            "name": "agent.capabilities",
+            "status": "succeeded",
+            "ms": 65.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 385.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "succeeded",
+            "ms": 429.0,
+            "error": null
+          },
+          {
+            "name": "web.search",
+            "status": "failed",
+            "ms": 327.0,
+            "error": "upstream_error"
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 554.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 463.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 801.0,
+            "error": null
+          },
+          {
+            "name": "web.fetch",
+            "status": "succeeded",
+            "ms": 1356.0,
+            "error": null
+          }
+        ],
+        "firstToolMs": 2492.0,
+        "firstWebMs": 4189.0,
+        "spans": {
+          "runtime.assembleModelCall": {
+            "count": 5,
+            "medianMs": 72.35,
+            "maxMs": 81.44,
+            "sqlCounts": [null, null, null, null, null]
+          },
+          "runtime.prepareSavedModelInput": {
+            "count": 5,
+            "medianMs": 55.6,
+            "maxMs": 56.7,
+            "sqlCounts": [10, 10, 10, 10, 10]
+          },
+          "keeco.core-memory.read": {
+            "count": 5,
+            "medianMs": 23.52,
+            "maxMs": 29.14,
+            "sqlCounts": [26, 26, 26, 26, 26]
+          }
+        }
+      }
+    ],
+    "databaseRoundTrips": [
+      {
+        "name": "source-read-only",
+        "samples": [
+          22.652750000000083, 10.077625000000012, 7.712666000000013, 18.771542000000068,
+          26.919624999999996
+        ]
+      },
+      {
+        "name": "test",
+        "samples": [
+          1.1449999999999818, 0.561040999999932, 0.5460410000000593, 0.5894160000000284,
+          0.5457080000001042
+        ]
+      }
+    ]
+  },
+  "schedule": {
+    "verified": true,
+    "wireCalls": 27,
+    "runs": [
+      {
+        "id": "01a14521-5ff4-71d1-a673-e82277afa1bb",
+        "ms": 97937.0,
+        "status": "succeeded"
+      },
+      {
+        "id": "01a14522-e0cc-70e2-9bfa-6674db127590",
+        "ms": 3718.0,
+        "status": "succeeded"
+      },
+      {
+        "id": "01a14522-f0a5-712f-82aa-79eed897dde7",
+        "ms": 5513.0,
+        "status": "succeeded"
+      },
+      {
+        "id": "01a14523-06be-775f-92ea-8a4d60a67ad6",
+        "ms": 25181.0,
+        "status": "succeeded"
+      },
+      {
+        "id": "01a14524-e22e-75b0-9c5d-be5fa47c9c1a",
+        "ms": 4004.0,
+        "status": "succeeded"
+      }
+    ]
+  },
+  "skill": {
+    "verified": true,
+    "wireCalls": 17,
+    "runs": [
+      {
+        "id": "01a14526-7c48-73ec-a5f8-d5a68acb88d5",
+        "ms": 64578.0,
+        "status": "succeeded"
+      },
+      {
+        "id": "01a14527-7abe-71df-98d3-e3294acee20f",
+        "ms": 5715.0,
+        "status": "succeeded"
+      }
+    ]
+  }
+}

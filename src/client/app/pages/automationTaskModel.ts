@@ -58,6 +58,7 @@ export interface AutomationRunRecord {
   executionId?: string;
   sessionId?: string;
   conversationId?: string;
+  pendingInteraction?: boolean;
   reason?: string;
 }
 
@@ -173,6 +174,8 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     scheduledAt: run.scheduledAt,
     startedAt: run.startedAt,
     executionId: run.agentExecutionId,
+    sessionId: run.sessionId,
+    pendingInteraction: run.pendingInteraction,
     reason:
       run.reason === 'automation_research_scope_changed'
         ? '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。'

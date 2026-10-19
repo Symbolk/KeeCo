@@ -10,7 +10,12 @@ import {
   RuntimeAdmissionError
 } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { IdentityService, LoginThrottle, PgIdentityStore } from '@keeco/identity';
+import {
+  IdentityService,
+  AccountIdentityService,
+  LoginThrottle,
+  PgIdentityStore
+} from '@keeco/identity';
 import { generateMasterKey } from '@keeco/secrets';
 import { runsCommand } from './runs.js';
 import { usersCommand } from './users.js';
@@ -18,12 +23,13 @@ import { migrateIdentityCommand } from './migrate-identity.js';
 import { restoreLegacyPasswordsCommand } from './restore-legacy-passwords.js';
 import { acpCommand } from './acp-command.js';
 import { workerCommand } from './worker.js';
+import { interactionNodeCommand } from './interaction-node.js';
 
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.length === 0) {
     console.log(
-      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--through NNNN | --allow-runtime-identity-rename] [--config file]  (safe prefix, or the explicit 0154 identity-rename cutover)\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once | --publication sha256:...] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
+      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--through NNNN | --allow-runtime-identity-rename] [--config file]  (safe prefix, or the explicit 0154 identity-rename cutover)\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once | --publication sha256:...] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  interaction-node pair|serve|status [--config file]  (remote interaction node process; interaction-node --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
     );
     return;
   }
@@ -39,7 +45,9 @@ async function main() {
     try {
       const identity = new IdentityService({
         store: new PgIdentityStore(pool),
-        tenantId: config.runtime.tenantId,
+        tenantId: config.runtime.tenantId
+      });
+      const accounts = new AccountIdentityService(pool, {
         sessionTtlMs: config.identity.sessionTtlMs,
         rememberMeTtlMs: config.identity.rememberMeTtlMs,
         throttle: new LoginThrottle({
@@ -47,7 +55,9 @@ async function main() {
           lockoutMs: config.identity.lockoutMs
         })
       });
-      await usersCommand(args.slice(1), identity);
+      await usersCommand(args.slice(1), identity, accounts);
+      accounts.close();
+      await accounts.drain();
     } finally {
       await pool.end();
     }
@@ -126,7 +136,12 @@ async function main() {
   if (args[0] === 'acp') {
     assertTrialEntrypoint(config, 'acp');
     const admission = config.database
-      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1), config.runtime.authority)
+      ? await acquireRuntimeAdmission(
+          config.database,
+          false,
+          () => process.exit(1),
+          config.runtime.authority
+        )
       : null;
     try {
       if (config.database) await assertReleaseSchema(config.database);
@@ -136,10 +151,21 @@ async function main() {
     }
     return;
   }
+  if (args[0] === 'interaction-node') {
+    // The node process is deliberately database-free (journal + credential
+    // file + local browsers only) — no runtime admission, no schema check.
+    await interactionNodeCommand(args.slice(1), config);
+    return;
+  }
   if (args[0] === 'worker') {
     assertTrialEntrypoint(config, 'worker');
     const admission = config.database
-      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1), config.runtime.authority)
+      ? await acquireRuntimeAdmission(
+          config.database,
+          false,
+          () => process.exit(1),
+          config.runtime.authority
+        )
       : null;
     try {
       if (config.database) await assertReleaseSchema(config.database);

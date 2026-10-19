@@ -109,6 +109,10 @@ function writeHostError(reply: FastifyReply, error: unknown, status = 0): void {
           resolved = 409;
           code = 'version_conflict';
           break;
+        case 'document_identity_conflict':
+          resolved = 409;
+          code = 'identity_conflict';
+          break;
         case 'document_idempotency_conflict':
           resolved = 409;
           code = 'idempotency_conflict';
@@ -733,7 +737,9 @@ export function registerDocumentHostRoutes(
         }
         try {
           const published = await attachments.publish(claims.actor, input);
-          await reply.send(attachmentWireJson(published));
+          await reply.send(
+            attachmentWireJson({ ...published, id: published.artifactId ?? published.id })
+          );
         } catch (error) {
           writeHostError(reply, error);
         }
@@ -840,7 +846,9 @@ export function registerDocumentHostRoutes(
             mediaType: input.mediaType,
             content: input.content
           });
-          await reply.send(attachmentWireJson(published));
+          await reply.send(
+            attachmentWireJson({ ...published, id: published.artifactId ?? published.id })
+          );
         } catch (error) {
           writeHostError(reply, error);
         }
@@ -1123,7 +1131,9 @@ export function registerDocumentHostRoutes(
               mediaType,
               content: input.content
             });
-            await reply.send(attachmentWireJson(published));
+            await reply.send(
+              attachmentWireJson({ ...published, id: published.artifactId ?? published.id })
+            );
           } catch (error) {
             writeHostError(reply, error);
           }

@@ -16,6 +16,8 @@ import type { RoleCode } from '../domain';
 import { clearLoginContexts } from './loginFlow';
 
 export interface AuthUser {
+  productSurface?: 'application' | 'web';
+  unavailableFeatures?: string[];
   accountId?: string;
   id: string;
   name: string;
@@ -46,6 +48,8 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Map the /me wire shape into the canonical AuthUser (camelCase). */
 function mapMe(me: {
+  productSurface?: 'application' | 'web';
+  unavailableFeatures?: string[];
   accountId?: string;
   id: string;
   tenantId?: string;
@@ -55,6 +59,8 @@ function mapMe(me: {
   passwordChangeRequired?: boolean;
 }): AuthUser {
   return {
+    ...(me.productSurface ? { productSurface: me.productSurface } : {}),
+    ...(me.unavailableFeatures ? { unavailableFeatures: me.unavailableFeatures } : {}),
     ...(me.accountId ? { accountId: me.accountId } : {}),
     id: me.id,
     name: me.displayName,
@@ -70,7 +76,7 @@ async function confirmActivatedSession(refreshUser: () => Promise<AuthUser | nul
     await refreshUser();
     return;
   } catch (error) {
-    if (!(error instanceof ApiError) || error.code !== 'network') throw error;
+    if (!isTemporaryAuthFailure(error)) throw error;
   }
 
   // Activation has already consumed its one-time cookie. Retry only the
@@ -79,8 +85,12 @@ async function confirmActivatedSession(refreshUser: () => Promise<AuthUser | nul
   try {
     await refreshUser();
   } catch (error) {
-    if (!(error instanceof ApiError) || error.code !== 'network') throw error;
+    if (!isTemporaryAuthFailure(error)) throw error;
   }
+}
+
+function isTemporaryAuthFailure(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -105,6 +115,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     enabled: sessionFlag,
     retry: false,
+    // A development restart or upstream outage says nothing about the cookie.
+    // Keep checking identity without replaying password login or activation.
+    refetchInterval: (query) => (isTemporaryAuthFailure(query.state.error) ? 3000 : false),
     staleTime: 60_000
   });
 
@@ -122,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [qc]
   );
   useEffect(() => {
-    if (!meQuery.error) return;
+    if (!meQuery.error || isTemporaryAuthFailure(meQuery.error)) return;
     markSessionAbsent();
     setSessionFlag(false);
   }, [meQuery.error]);
@@ -133,14 +146,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const user = meUser;
-  useLoginDevicePresence(sessionFlag && !!meUser);
+  useLoginDevicePresence(
+    sessionFlag && !!meUser && !meUser.unavailableFeatures?.includes('loginPresence')
+  );
 
   useEffect(() => {
     if (meUser) markSessionPresent();
   }, [meUser]);
 
   const status: AuthStatus = sessionFlag
-    ? meQuery.isLoading && !meUser
+    ? (meQuery.isLoading || isTemporaryAuthFailure(meQuery.error)) && !meUser
       ? 'loading'
       : meUser
         ? 'authenticated'

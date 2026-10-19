@@ -266,18 +266,12 @@
   width: min(100%, calc(var(--sess-column) - 56px));
   margin: 0 auto;
 }
-/* New conversations reuse the homepage's welcome + scenarios around the same
-   composer. Auto margins center short content and yield to scrolling on small
-   windows or when the draft grows. Existing conversations keep their timeline. */
+/* Welcome content scrolls separately; the shared composer stays at the bottom. */
 .sess-conversation[data-start='true'] {
-  overflow-y: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
   container-type: inline-size;
   container-name: session-start;
-}
-.sess-conversation[data-start='true'] > .sess-composer-wrap {
-  margin-block: auto;
-  padding-block: 48px;
 }
 .sess-start {
   margin-bottom: 24px;
@@ -343,9 +337,6 @@
 @container session-start (max-width: 680px) {
   .sess-start-scenarios {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .sess-conversation[data-start='true'] > .sess-composer-wrap {
-    padding: 28px 18px;
   }
   .sess-start-greeting {
     margin-bottom: 24px;
@@ -1576,6 +1567,16 @@
 }
 
 /* Timeline file card. */
+.sess-file-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.sess-file-card-actions > .sess-file-card {
+  flex: 1;
+  min-width: 0;
+}
 .sess-file-card {
   display: flex;
   flex-direction: column;
@@ -2160,31 +2161,135 @@
   padding: 8px 16px;
   font-size: 12px;
 }
+/* Document ideas share the message surface, without a second card shell. */
 .sess-document-references {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--sess-border);
-  border-radius: 12px;
-  background: var(--sess-subtle);
+  width: 100%;
+  min-width: 0;
   font-size: 12px;
 }
-.sess-document-references p {
+.sess-document-reference-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--sess-muted);
+  font-size: 11px;
+  padding: 0 2px 6px;
+}
+.sess-document-reference-summary > button {
+  font-size: 11px;
+}
+.sess-document-reference-rows {
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sess-document-reference-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  border-radius: 6px;
+  padding: 3px 0;
+}
+.sess-document-reference-row.is-active {
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 4%, transparent);
+}
+.sess-document-reference-row .sess-document-source-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+  font-size: 11px;
+}
+.sess-document-source-chip[data-format='docx'] svg {
+  color: #4b78b8;
+}
+.sess-document-source-chip[data-format='xlsx'] svg {
+  color: #308165;
+}
+.sess-document-source-chip[data-format='pptx'] svg {
+  color: #bb793b;
+}
+.sess-document-source-chip[data-format='pdf'] svg {
+  color: #b65f67;
+}
+.sess-document-reference-idea {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  color: var(--sess-text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sess-document-reference-idea p {
   margin: 0;
+}
+.sess-document-reference-idea > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--sess-muted);
 }
-.sess-document-references > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
+.sess-document-reference-row .sess-document-reference-mode {
+  flex: 0 0 auto;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 3px;
+  gap: 2px;
+  color: var(--sess-muted);
+  font-size: 11px;
 }
-.sess-document-references > div > p {
-  flex-basis: 100%;
-  padding-left: 10px;
-  border-left: 2px solid #e4def5;
-  color: var(--sess-text);
+.sess-document-reference-row .sess-document-reference-remove {
+  flex: 0 0 24px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--sess-muted);
+}
+.sess-document-source-preview,
+.sess-document-reference-options {
+  display: grid;
+  gap: 8px;
+  max-width: min(300px, calc(100vw - 48px));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sess-document-source-preview strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sess-document-source-preview small,
+.sess-document-reference-options small {
+  color: var(--app-muted, #697386);
+  font-size: 11px;
+}
+.sess-document-reference-options label {
+  display: grid;
+  gap: 6px;
+}
+.sess-document-reference-options select {
+  min-height: 32px;
+  border: 1px solid var(--app-border-soft, #e8eaf0);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 4px 8px;
+}
+.sess-document-reference-options > button {
+  justify-self: start;
 }
 .sess-composer-wrap > .office-conversation-review {
   margin: 8px 16px;
@@ -2378,4 +2483,19 @@
 .sess-changes-authoring .sess-creation,
 .sess-changes-authoring .sess-optimization {
   padding: 12px;
+}
+
+.sess-document-reference-group-note {
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--ant-color-primary, #8961d0);
+}
+.sess-document-reference-group-note small {
+  color: var(--ant-color-text-secondary, #71717a);
+  font-size: 11px;
+}
+.sess-document-reference-group-note p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }

@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts", "host/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/agent-runtime"
+    },
+    {
+      "path": "../../packages/identity"
+    },
+    {
+      "path": "../../packages/plugin-platform"
+    },
+    {
+      "path": "../../packages/storage"
+    }
+  ]
+}

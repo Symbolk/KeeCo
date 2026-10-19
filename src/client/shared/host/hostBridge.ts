@@ -1,0 +1,118 @@
+/**
+ * Structural view of the desktop host bridge (`window.keecoHost`).
+ *
+ * The renderer must keep working when KeeCo is served from a browser or the
+ * cloud, where no host exists: every helper here degrades to `null` instead of
+ * throwing. The contract is mirrored structurally — the browser closure may
+ * not import `apps/desktop` — and only display facts are read: the data-root
+ * *label*, never a host path, and vault key *counts*, never key material.
+ */
+
+export type HostBackendPhase =
+  'starting' | 'ready' | 'restarting' | 'stopping' | 'stopped' | 'failed';
+
+export interface HostStatusSnapshot {
+  version: 1;
+  app: { version: string; platform: string; arch: string; packaged: boolean };
+  backend: {
+    phase: HostBackendPhase;
+    restarts: number;
+    lastError: { code: string; message: string } | null;
+  };
+  vault: {
+    state: 'available' | 'unavailable';
+    backend: string;
+    keyCount: number;
+    reason: string | null;
+  };
+  dataRoot: { label: string; custom: boolean; requiresRestart: boolean; locked: boolean };
+  tray: { enabled: boolean; reason: string | null };
+  capabilities: {
+    localBackend: boolean;
+    osKeychain: boolean;
+    arbitraryFileSystem: false;
+    shellExecution: false;
+    backgroundService: false;
+    secondCordisRuntime: false;
+  };
+  updatedAt: string;
+}
+
+export interface HostBridge {
+  readonly version: 1;
+  revealDataRoot?(): Promise<{ opened: boolean }>;
+  getPerformance?(): Promise<{
+    cpuPercent: number;
+    memoryBytes: number;
+    processCount: number;
+    sampledAt: string;
+  }>;
+  getStatus(): Promise<HostStatusSnapshot>;
+  onStatus(listener: (status: HostStatusSnapshot) => void): () => void;
+  /** Optional for compatibility with older installed desktop hosts. */
+  onNavigate?(listener: (path: string) => void): () => void;
+}
+
+type HostCarrier = { keecoHost?: unknown };
+
+/** Reads the bridge only if it has the exact two functions we call. */
+export function readHostBridge(target: unknown = globalThis): HostBridge | null {
+  if (target === null || typeof target !== 'object') return null;
+  const candidate = (target as HostCarrier).keecoHost;
+  if (candidate === null || typeof candidate !== 'object') return null;
+  const record = candidate as Record<string, unknown>;
+  if (record['version'] !== 1) return null;
+  if (typeof record['getStatus'] !== 'function' || typeof record['onStatus'] !== 'function')
+    return null;
+  return candidate as HostBridge;
+}
+
+export type HostTone = 'ready' | 'pending' | 'warning' | 'offline';
+
+/**
+ * One display line for the desktop header chip. `null` means "no host here";
+ * the caller then renders nothing at all rather than implying a local backend.
+ */
+export function hostSummary(
+  status: HostStatusSnapshot
+): { label: string; tone: HostTone; title: string } | null {
+  const phase = status.backend.phase;
+  const vaultUnavailable = status.vault.state === 'unavailable';
+  const base = {
+    title: `本机数据：${status.dataRoot.label}（${status.tray.enabled ? '托盘常驻' : '关闭后退出'}）`
+  };
+  if (vaultUnavailable) {
+    return {
+      ...base,
+      label: '本机密钥不可用',
+      tone: 'warning',
+      title: `${base.title}；系统钥匙串不可用，凭据功能已锁定`
+    };
+  }
+  if (phase === 'ready') {
+    return {
+      ...base,
+      label:
+        status.backend.restarts > 0
+          ? `本机服务已恢复（${status.backend.restarts} 次重启）`
+          : '本机服务已就绪',
+      tone: 'ready'
+    };
+  }
+  if (phase === 'failed') {
+    return {
+      ...base,
+      label: '本机服务启动失败',
+      tone: 'warning',
+      title: `${base.title}；${status.backend.lastError?.code ?? '未知错误'}`
+    };
+  }
+  if (phase === 'stopped' || phase === 'stopping') {
+    return { ...base, label: '本机服务已停止', tone: 'offline' };
+  }
+  return {
+    ...base,
+    label: phase === 'restarting' ? '本机服务重启中' : '本机服务启动中',
+    tone: 'pending'
+  };
+}

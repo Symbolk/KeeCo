@@ -16,22 +16,22 @@ export interface OfficeGenerationStep {
   label: string;
   detail: string;
   completed: boolean;
-  durationMs?: number;
+  durationMs?: number | undefined;
 }
 export interface OfficeGenerationPage {
   title: string;
   purpose: string;
-  layout?: string;
-  templateSlideId?: string;
-  templateSheetId?: string;
-  templateSheetName?: string;
-  templatePage?: number;
+  layout?: string | undefined;
+  templateSlideId?: string | undefined;
+  templateSheetId?: string | undefined;
+  templateSheetName?: string | undefined;
+  templatePage?: number | undefined;
   status: 'pending' | 'completed';
-  version?: number;
-  slideId?: string;
-  blockId?: string;
-  sheetId?: string;
-  steps?: OfficeGenerationStep[];
+  version?: number | undefined;
+  slideId?: string | undefined;
+  blockId?: string | undefined;
+  sheetId?: string | undefined;
+  steps?: OfficeGenerationStep[] | undefined;
 }
 export interface OfficeGeneration {
   id: string;
@@ -39,11 +39,11 @@ export interface OfficeGeneration {
   format: DocumentFormat;
   status: 'planned' | 'generating' | 'completed';
   completedPages: number;
-  designMode?: 'preserveTemplate' | 'newTheme';
-  theme?: string;
-  templateName?: string;
+  designMode?: 'preserveTemplate' | 'newTheme' | undefined;
+  theme?: string | undefined;
+  templateName?: string | undefined;
   replaceExisting?: boolean;
-  sourceSlideIds?: string[];
+  sourceSlideIds?: string[] | undefined;
   pages: OfficeGenerationPage[];
 }
 

@@ -1,13 +1,11 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -44,47 +42,25 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     cookie: () => Promise<string>;
     blobDir: string;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query('DELETE FROM artifacts');
-    } finally {
-      await setup.end();
-    }
-    const blobDir = mkdtempSync(join(tmpdir(), 'lkd-artifacts-'));
-    cleanup.push(async () => rmSync(blobDir, { recursive: true, force: true }));
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
+    const blobDir = config.artifacts?.directory;
+    if (!blobDir) throw new Error('Expected isolated attachment directory');
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
       password: 'member-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database,
-      artifacts: { directory: blobDir }
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     const cookie = async (): Promise<string> => {
-      const login = await identity.login({
+      const login = await accounts.login({
         email: 'member@example.com',
         password: 'member-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('test login failed');
+      return `${config.identity.cookieName}=${login.token}`;
     };
     return { server: built.app, cookie, blobDir };
   }

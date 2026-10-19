@@ -16,7 +16,20 @@ vi.mock('./sessionApi', () => ({
 }));
 function Content() {
   const { toggleHistory } = useOutletContext<SessionLayoutContext>();
-  return <button onClick={toggleHistory}>打开历史</button>;
+  return (
+    <>
+      <button onClick={toggleHistory}>打开历史</button>
+      <textarea
+        aria-label="局部编辑器"
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      />
+    </>
+  );
 }
 function Fixture() {
   return (
@@ -35,6 +48,19 @@ afterEach(() => {
   appearance.style = 'ios';
   appearance.compact = true;
 });
+it('lets the focused editor consume Ctrl+K before opening session search', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '局部编辑器' }), {
+    key: 'k',
+    ctrlKey: true
+  });
+  expect(screen.queryByRole('dialog', { name: '搜索会话' })).toBeNull();
+  fireEvent.keyDown(screen.getByText('打开历史'), { key: 'k', ctrlKey: true });
+  expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
+});
 it('collapses unassigned history independently and opens a scoped search dialog', async () => {
   appearance.style = 'web';
   appearance.compact = false;
@@ -50,7 +76,9 @@ it('collapses unassigned history independently and opens a scoped search dialog'
   fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
   const dialog = await screen.findByRole('dialog', { name: '搜索会话' });
-  expect(within(dialog).getByRole('combobox', { name: '搜索工作空间内容' }).getAttribute('placeholder')).toBe('搜索会话');
+  expect(
+    within(dialog).getByRole('combobox', { name: '搜索工作空间内容' }).getAttribute('placeholder')
+  ).toBe('搜索会话');
   expect(within(dialog).queryByRole('combobox', { name: '搜索范围' })).toBeNull();
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });

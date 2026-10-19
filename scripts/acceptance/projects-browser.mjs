@@ -1,6 +1,6 @@
 // Temporary personal-project browser acceptance. All writes are isolated.
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -60,6 +60,16 @@ for (const signal of ['SIGINT', 'SIGTERM'])
 try {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw Error('Dedicated test database required');
+  const daily = existsSync('config/local.yaml') ? await loadConfig('config/local.yaml') : null;
+  const endpoint = (connection) => {
+    const url = new URL(connection);
+    return `${['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'loopback' : url.hostname}:${url.port || 5432}${url.pathname}`;
+  };
+  if (
+    daily?.database &&
+    endpoint(loaded.database.connectionString) === endpoint(daily.database.connectionString)
+  )
+    throw Error('TEST database must differ from daily database');
   const database = { ...loaded.database, schema };
   pool = createPool(database, () => {});
   await migrate(pool, resolve('migrations'), schema);

@@ -4,7 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceSearch } from './WorkspaceSearch';
 const api = vi.hoisted(() => ({
   query: vi.fn(),
-  user: { id: 'owner', tenantId: 'personal', roles: [] }
+  user: {
+    id: 'owner',
+    tenantId: 'personal',
+    roles: [] as string[],
+    productSurface: 'application' as 'application' | 'web'
+  }
 }));
 vi.mock('@keeco/shared/api', () => ({ apiCommand: api.query }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: api.user }) }));
@@ -45,8 +50,22 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  api.user.roles = [];
+  api.user.productSurface = 'application';
   vi.resetAllMocks();
 });
+it.each(['application', 'web'] as const)(
+  'only lists management search entries on Web (%s)',
+  (productSurface) => {
+    api.user.roles = ['system_admin'];
+    api.user.productSurface = productSurface;
+    show();
+    fireEvent.change(input(), { target: { value: '模型与供应商' } });
+    expect(Boolean(results().queryByRole('option', { name: /模型与供应商/ }))).toBe(
+      productSurface === 'web'
+    );
+  }
+);
 it('shows recent conversations with project context and opens the keyboard selection', async () => {
   const { close } = show();
   await results().findByRole('option', { name: /发布计划/ });

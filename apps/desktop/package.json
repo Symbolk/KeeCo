@@ -1,0 +1,14 @@
+{
+  "name": "@keeco/desktop",
+  "productName": "KeeCo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "dependencies": {
+    "electron": "44.5.1"
+  },
+  "devDependencies": {
+    "electron-builder": "26.17.0"
+  }
+}

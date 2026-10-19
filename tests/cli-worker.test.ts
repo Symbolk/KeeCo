@@ -1,9 +1,10 @@
+import { accountWorld } from './helpers/account-world.js';
 import { Context } from '@keeco/cordis';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { configSchema, type AppConfig } from '@keeco/config';
+import { createPool } from '@keeco/storage';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
 import { composeExecutionWorker, type ExecutionWorkerOptions } from '@keeco/execution-plane';
 import {
@@ -20,7 +21,7 @@ import { workerCommand } from '../apps/cli/src/worker.js';
 /**
  * O06/P17 independent execution worker: the same domain service, store
  * contract and dispatch semantics as the API's in-process pump, composed as
- * a standalone process profile. These tests run against the shared
+ * a standalone process profile. These tests run against private schemas in
  * integration PostgreSQL (.local/test-database.yaml) — the worker has no
  * non-database profile by design.
  */
@@ -61,24 +62,14 @@ async function waitFor(condition: () => boolean | Promise<boolean>, timeoutMs = 
   }
 }
 
+const databaseCleanup: (() => Promise<unknown>)[] = [];
+let currentConfig: AppConfig;
 async function makeConfig(): Promise<AppConfig> {
-  const config = await loadConfig(databaseConfig);
-  if (!config.database) throw new Error('Integration database is not configured');
-  return config;
+  return currentConfig;
 }
-
-async function cleanLedger() {
-  const config = await makeConfig();
-  const pool = createPool(config.database!, () => {});
-  try {
-    await migrate(pool, resolve('migrations'));
-    await pool.query(
-      'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-    );
-  } finally {
-    await pool.end();
-  }
-}
+afterEach(async () => {
+  for (const close of databaseCleanup.splice(0).reverse()) await close();
+});
 
 async function submitRun(
   config: AppConfig,
@@ -157,7 +148,9 @@ async function submitRun(
 
 describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
   beforeEach(async () => {
-    await cleanLedger();
+    const world = await accountWorld(databaseCleanup, 'cli_worker');
+    await world.app.close();
+    currentConfig = { ...world.config, artifacts: null };
   });
 
   it('refuses composition without a database (a worker without the ledger is not a worker)', async () => {
@@ -465,6 +458,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
         '@keeco/execution-plane/budget',
         '@keeco/document',
         '@keeco/agent-context',
+        '@keeco/plugins/builtin/automation',
         '@keeco/execution-plane/native-tools',
         '@keeco/execution-plane/agent-driver',
         '@keeco/execution-plane/agent-runs'

@@ -1,0 +1,134 @@
+import { OfficeError, attr, directChildren, type XmlElement } from '@keeco/office-kernel';
+
+const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const child = (parent: XmlElement, localName: string) => directChildren(parent, WORD, localName)[0];
+const value = (element: XmlElement | undefined) =>
+  element ? (attr(element, 'val', WORD) ?? '') : '';
+
+export interface WordCellView {
+  row: number;
+  column: number;
+  columnSpan: number;
+  rowSpan: number;
+  children: Array<{ type: 'paragraph' | 'table'; blockId: string }>;
+  mergedInto?: { row: number; column: number };
+  background?: string;
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+}
+export interface WordTableView {
+  blockId: string;
+  type: 'table';
+  rows: number;
+  columns: number;
+  cells: WordCellView[];
+  gridWidthsPt?: number[];
+  widthPt?: number;
+  parentTable?: string;
+  layoutWarnings?: string[];
+}
+
+function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
+  if (!element) return fallback;
+  const parsed = Number(value(element));
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > 128)
+    throw new OfficeError('packageRejected', 'Word table grid exceeds the supported limits.');
+  return parsed;
+}
+
+/** Native grid addresses are independent of the number of physical tc nodes.
+ * Keep every source cell, including merge continuations, without rewriting XML.
+ */
+export function wordTableGeometry(table: XmlElement, blockId: string, parentTable?: string) {
+  const rows = directChildren(table, WORD, 'tr');
+  if (rows.length > 5000) throw new OfficeError('packageRejected', 'Word table has too many rows.');
+  const grid = child(table, 'tblGrid');
+  const gridColumns = grid ? directChildren(grid, WORD, 'gridCol') : [];
+  const widths = gridColumns.map((node) => Number(attr(node, 'w', WORD)) / 20);
+  const view: WordTableView = {
+    blockId,
+    type: 'table',
+    rows: rows.length,
+    columns: gridColumns.length,
+    cells: [],
+    ...(parentTable ? { parentTable } : {}),
+    ...(widths.length &&
+    widths.every((width) => Number.isFinite(width) && width > 0 && width < 10000)
+      ? { gridWidthsPt: widths }
+      : {})
+  };
+  const props = child(table, 'tblPr');
+  const width = props && child(props, 'tblW');
+  const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
+  if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
+    view.widthPt = widthPt;
+  const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
+  let active = new Map<string, WordCellView>();
+  const warnings = new Set<string>();
+  for (const [rowIndex, row] of rows.entries()) {
+    const rowProps = child(row, 'trPr');
+    let column = integer(rowProps && child(rowProps, 'gridBefore'), 0);
+    const groups: Array<{ cell: WordCellView; vertical: string | undefined }> = [];
+    let horizontal: WordCellView | undefined;
+    for (const source of directChildren(row, WORD, 'tc')) {
+      if (sources.length >= 20000)
+        throw new OfficeError('packageRejected', 'Word table has too many cells.');
+      const props = child(source, 'tcPr');
+      const span = integer(props && child(props, 'gridSpan'), 1, 1);
+      const cell: WordCellView = {
+        row: rowIndex,
+        column,
+        columnSpan: span,
+        rowSpan: 1,
+        children: []
+      };
+      const fill = props && child(props, 'shd');
+      const background = fill && attr(fill, 'fill', WORD);
+      if (background && /^[a-f0-9]{6}$/i.test(background)) cell.background = background;
+      const align = value(props && child(props, 'vAlign'));
+      if (['top', 'center', 'bottom'].includes(align))
+        cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      sources.push({ source, cell });
+      view.cells.push(cell);
+      const vertical = props && child(props, 'vMerge');
+      const horizontalMerge = props && child(props, 'hMerge');
+      const horizontalValue = horizontalMerge ? value(horizontalMerge) || 'continue' : undefined;
+      if (
+        horizontalValue === 'continue' &&
+        horizontal &&
+        horizontal.column + horizontal.columnSpan === column
+      ) {
+        horizontal.columnSpan += span;
+        cell.mergedInto = { row: horizontal.row, column: horizontal.column };
+      } else {
+        if (horizontalValue === 'continue')
+          warnings.add('An orphaned horizontal merge is displayed as an independent cell.');
+        groups.push({ cell, vertical: vertical ? value(vertical) || 'continue' : undefined });
+        horizontal = horizontalValue === 'restart' ? cell : undefined;
+      }
+      column += span;
+      if (column > 128)
+        throw new OfficeError('packageRejected', 'Word table has too many grid columns.');
+    }
+    const next = new Map<string, WordCellView>();
+    for (const { cell, vertical } of groups) {
+      const key = `${cell.column}:${cell.columnSpan}`;
+      if (vertical === 'continue') {
+        const origin = active.get(key);
+        if (origin) {
+          origin.rowSpan += 1;
+          cell.mergedInto = { row: origin.row, column: origin.column };
+          next.set(key, origin);
+        } else warnings.add('An orphaned vertical merge is displayed as an independent cell.');
+      } else if (vertical === 'restart') next.set(key, cell);
+    }
+    active = next;
+    view.columns = Math.max(
+      view.columns,
+      column + integer(rowProps && child(rowProps, 'gridAfter'), 0)
+    );
+  }
+  if (view.columns > 128)
+    throw new OfficeError('packageRejected', 'Word table has too many grid columns.');
+  if (warnings.size) view.layoutWarnings = [...warnings];
+  return { view, sources };
+}

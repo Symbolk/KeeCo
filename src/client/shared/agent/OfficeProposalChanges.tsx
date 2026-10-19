@@ -299,6 +299,13 @@ export function officeProposalChangeTarget(
     const page = Number(key.slice('pdf-page:'.length));
     return current.pages?.some((item) => item.page === page) ? { page } : undefined;
   }
+  if (key.startsWith('pdf-note:')) {
+    const match = /^pdf-note:(\d+):(.+)$/.exec(key);
+    if (!match) return undefined;
+    const page = current.pages?.find((item) => item.page === Number(match[1]));
+    const note = page?.annotations.find((item) => item.annotationId === match[2]);
+    return note?.annotationId ? { page: page!.page, annotationId: note.annotationId } : undefined;
+  }
   return undefined;
 }
 
@@ -308,6 +315,7 @@ export function OfficeProposalChanges({
   stale,
   purpose = 'proposal',
   activeSourcePatchIndex,
+  activeChangeKey,
   changeKey,
   onNavigate
 }: {
@@ -316,6 +324,7 @@ export function OfficeProposalChanges({
   stale: boolean;
   purpose?: 'proposal' | 'version';
   activeSourcePatchIndex?: number;
+  activeChangeKey?: string;
   changeKey?: string;
   onNavigate?: (key: string) => void;
 }) {
@@ -348,10 +357,11 @@ export function OfficeProposalChanges({
       {changes.slice(0, 200).map((change, index) => {
         const formatOnly = change.before === '' && change.after === '';
         const activeSourcePatch = exactSourcePatches && index === activeSourcePatchIndex;
+        const activeChange = !stale && change.key === activeChangeKey;
         const navigable = !stale && onNavigate && officeProposalChangeTarget(change.key, before);
         return (
           <section
-            className={`office-proposal-change${activeSourcePatch ? ' is-active-source-patch' : ''}`}
+            className={`office-proposal-change${activeSourcePatch ? ' is-active-source-patch' : ''}${activeChange ? ' is-active-change' : ''}`}
             key={change.key}
           >
             <strong>{change.label}</strong>
@@ -365,8 +375,10 @@ export function OfficeProposalChanges({
                 定位
               </ControlButton>
             ) : null}
-            {activeSourcePatch ? (
-              <span className="office-source-current-marker">当前选择</span>
+            {activeSourcePatch || activeChange ? (
+              <span className="office-source-current-marker">
+                {activeChange ? '已定位' : '当前选择'}
+              </span>
             ) : null}
             {!formatOnly && !stale && change.before !== undefined ? (
               <div className="is-before">

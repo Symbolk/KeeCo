@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { isEntityId } from '@keeco/ids';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -78,6 +80,101 @@ function proposal(
 
 function contractSuite(label: string, make: () => Promise<DocumentStore>): void {
   describe(`document authority (${label})`, () => {
+    it('resolves overlapping alias groups atomically without deadlock or duplicate allocation', async () => {
+      const store = await make();
+      const first = { aliasDigest: hex('a'), legacyDocumentId: 'office-old-alias' };
+      const second = { aliasDigest: hex('b'), legacyDocumentId: 'office-canonical-alias' };
+      const ids = await Promise.all(
+        Array.from({ length: 8 }, (_, index) => {
+          const [primary, alternate] = index % 2 ? [first, second] : [second, first];
+          return store.resolveIdentity(ACTOR, primary!.aliasDigest, primary!.legacyDocumentId, [
+            alternate!
+          ]);
+        })
+      );
+      expect(new Set(ids).size).toBe(1);
+      expect(isEntityId(ids[0])).toBe(true);
+      expect(await store.resolveIdentity(ACTOR, second.aliasDigest, second.legacyDocumentId)).toBe(
+        ids[0]
+      );
+    });
+
+    it('refuses to merge independently saved historical documents and preserves both revisions', async () => {
+      const store = await make();
+      const left = revision('office-left', 1, 'left human changes');
+      const right = revision('office-right', 1, 'right human changes');
+      for (const document of [left, right])
+        await store.commitBatch(
+          ACTOR,
+          document.id,
+          commitRequest(0, document.id, { revision: document })
+        );
+      await expect(
+        store.resolveIdentity(ACTOR, hex('e'), left.id, [
+          { aliasDigest: hex('f'), legacyDocumentId: right.id }
+        ])
+      ).rejects.toMatchObject({ code: 'document_identity_conflict' });
+      expect(await store.readDocument(ACTOR, left.id, 0)).toEqual(left);
+      expect(await store.readDocument(ACTOR, right.id, 0)).toEqual(right);
+      expect(await store.resolveIdentity(ACTOR, hex('e'), left.id)).toBe(left.id);
+      expect(await store.resolveIdentity(ACTOR, hex('f'), right.id)).toBe(right.id);
+      await expect(
+        store.resolveIdentity(ACTOR, hex('e'), left.id, [
+          { aliasDigest: hex('f'), legacyDocumentId: right.id }
+        ])
+      ).rejects.toMatchObject({ code: 'document_identity_conflict' });
+    });
+
+    it('allocates one owner-scoped UUIDv7 across concurrent alias resolution and failed creation', async () => {
+      const store = await make();
+      const ids = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          store.resolveIdentity(ACTOR, hex('c'), 'office-legacy-missing')
+        )
+      );
+      expect(new Set(ids).size).toBe(1);
+      expect(isEntityId(ids[0])).toBe(true);
+      await expect(store.readDocument(ACTOR, ids[0]!, 0)).rejects.toMatchObject({
+        code: 'document_not_found'
+      });
+      expect(await store.resolveIdentity(ACTOR, hex('c'), 'office-legacy-missing')).toBe(ids[0]);
+      expect(
+        await store.resolveIdentity(
+          { ...ACTOR, userId: 'other' },
+          hex('c'),
+          'office-legacy-missing'
+        )
+      ).not.toBe(ids[0]);
+      expect(
+        await store.resolveIdentity(
+          { ...ACTOR, tenantId: 'other' },
+          hex('c'),
+          'office-legacy-missing'
+        )
+      ).not.toBe(ids[0]);
+    });
+
+    it('keeps historical document IDs and references instead of rewriting revisions', async () => {
+      const store = await make();
+      const historical = revision('office-historical', 1, 'preserved historical bytes');
+      await store.commitBatch(
+        ACTOR,
+        historical.id,
+        commitRequest(0, 'legacy-create', { revision: historical })
+      );
+      const bound = await store.resolveIdentity(ACTOR, hex('d'), historical.id);
+      expect(bound).toBe(historical.id);
+      expect(await store.readDocument(ACTOR, bound, 1)).toEqual(historical);
+      expect((await store.readReceipt(ACTOR, bound, 'legacy-create')).response).toEqual({
+        ok: true
+      });
+      expect(
+        isEntityId(
+          await store.resolveIdentity({ ...ACTOR, userId: 'other' }, hex('d'), historical.id)
+        )
+      ).toBe(true);
+    });
+
     it('creates the first revision atomically with its receipt', async () => {
       const store = await make();
       const result = await store.commitBatch(
@@ -477,12 +574,19 @@ describePg('document authority (PostgreSQL)', () => {
   async function makePg(): Promise<DocumentStore> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query(
-      'TRUNCATE document_resource_projection_jobs, document_receipts, document_proposals, document_revisions'
-    );
+    const schema = `document_authority_${randomBytes(8).toString('hex')}`;
+    const admin = createPool(fileConfig.database, () => {});
+    await admin.query(`CREATE SCHEMA "${schema}"`);
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      await pool.end();
+      try {
+        await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await admin.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     return new PgDocumentStore(pool);
   }
 

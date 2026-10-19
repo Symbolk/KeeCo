@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import type { AgentPluginView, PluginCatalog } from '@keeco/agent-platform';
+import type { AgentPluginView, PluginCatalog } from '@keeco/plugins/builtin/agents';
 import {
   assertTenantContext,
   digestOf,
@@ -278,6 +278,12 @@ export function registerPluginMarketOffers(
         [...filters, pageSize + 1]
       );
       const rows = result.rows;
+      const enterpriseProvided =
+        (
+          await pool.query("SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'", [
+            actor.tenantId
+          ])
+        ).rows.length > 0;
       const hasNext = rows.length > pageSize;
       const page = hasNext ? rows.slice(0, pageSize) : rows;
       const last = page.at(-1);
@@ -296,6 +302,8 @@ export function registerPluginMarketOffers(
             display: row['display'],
             latestKnown: ref,
             source: row['source'],
+            enterpriseProvided:
+              enterpriseProvided && (row['source'] === 'managed' || row['source'] === 'plugin'),
             contract: row['contract'],
             assemblyClass: row['assembly_class'],
             ...(projected
@@ -367,6 +375,13 @@ export function registerPluginMarketOffers(
           : null;
       return reply.send({
         offer: document,
+        enterpriseProvided:
+          (document['source'] === 'managed' || document['source'] === 'plugin') &&
+          (
+            await pool.query("SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'", [
+              actor.tenantId
+            ])
+          ).rows.length > 0,
         ...(projected
           ? {
               availability: liveOfferAvailability(

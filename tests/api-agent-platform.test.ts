@@ -1,11 +1,9 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -49,53 +47,23 @@ describePg('agent authoring wiring (PostgreSQL)', () => {
     server: FastifyInstance;
     cookie: () => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, agent_installations, agent_release_revocations, agent_releases,
-         agent_admission_decisions, agent_candidates, agent_revisions,
-         agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-      );
-    } finally {
-      await setup.end();
-    }
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api');
+    const built = { app };
     await identity.createUser({
       email: 'author@example.com',
       displayName: 'Author',
       password: 'author-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     const cookie = async (): Promise<string> => {
-      const login = await identity.login({
+      const login = await accounts.login({
         email: 'author@example.com',
         password: 'author-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('test login failed');
+      return `${config.identity.cookieName}=${login.token}`;
     };
     return { server: built.app, cookie };
   }

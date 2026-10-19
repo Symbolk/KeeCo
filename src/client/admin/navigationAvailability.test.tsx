@@ -30,7 +30,7 @@ describe('management menu availability', () => {
     const center = buildCenterNavigation();
     const tenant = buildTenantNavigation('tenant-a');
     expect(center).toHaveLength(13);
-    expect(tenant).toHaveLength(28);
+    expect(tenant).toHaveLength(34);
     for (const [view, items] of [
       ['center', center],
       ['tenant', tenant]
@@ -42,6 +42,28 @@ describe('management menu availability', () => {
     }
     expect(tenant.find((item) => item.key === 'agent-runtime-observability')).toBeDefined();
     expect(tenant.find((item) => item.key === 'usage')?.to).toBe('/tenant/usage?tid=tenant-a');
+    // WP12 步骤 5 运维页: present, and gated on the sandbox.read ops permission.
+    expect(tenant.find((item) => item.key === 'interaction-ops')?.requiredAnyPermissions).toEqual([
+      'sandbox.read'
+    ]);
+    // Computer Use 引导页（slice ①）: same ops permission family.
+    expect(
+      tenant.find((item) => item.key === 'computer-use-guide')?.requiredAnyPermissions
+    ).toEqual(['sandbox.read']);
+    // 企业 overlay 配置页（slice ②）: member discovery view — writes are
+    // server-gated tenant_admin acts, so no client permission gate.
+    expect(tenant.find((item) => item.key === 'interaction-endpoints')).toBeDefined();
+    expect(tenant.find((item) => item.key === 'interaction-devices')).toBeDefined();
+    expect(
+      tenant.find((item) => item.key === 'interaction-endpoints')?.requiredAnyPermissions
+    ).toBeUndefined();
+    expect(
+      tenant.find((item) => item.key === 'interaction-devices')?.requiredAnyPermissions
+    ).toBeUndefined();
+    // 节点配对引导（slice ③）: account-owner scoped, no tenant permission gate.
+    expect(
+      tenant.find((item) => item.key === 'node-pairing')?.requiredAnyPermissions
+    ).toBeUndefined();
   });
 
   it.each(restoredManagementCapabilities)(

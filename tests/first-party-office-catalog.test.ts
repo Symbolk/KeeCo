@@ -66,10 +66,24 @@ describe('first-party Office catalog', () => {
       operations: [...OPERATIONS].sort()
     });
     const documents = bundledPluginCatalog([
-      { id: 'keeco-office', name: '@keeco/office', active: true }
+      { id: 'keeco-office', name: '@keeco/plugins/builtin/office', active: true }
     ]);
+    // A loaded bundled service does not itself confer an installation grant.
     expect(cordisAgentItems(documents, [view!])).toEqual([
-      { ...view, cordisIdentity: 'cordis:bundled:office', selectable: true }
+      expect.objectContaining({ selectable: false, operations: [], installationHandle: '' })
+    ]);
+    const installed = documents.map((document) => ({
+      ...document,
+      native: {
+        installationId: installation.id,
+        packageId: pkg.id,
+        controlVersion: installation.controlVersion,
+        desiredState: 'enabled',
+        entryId: 'keeco-office'
+      }
+    }));
+    expect(cordisAgentItems(installed, [view!])).toEqual([
+      { ...view, cordisIdentity: `cordis:bundled:office:${installation.id}`, selectable: true }
     ]);
     expect(cordisAgentItems(documents, [])).toEqual([
       expect.objectContaining({ selectable: false, operations: [], installationHandle: '' })

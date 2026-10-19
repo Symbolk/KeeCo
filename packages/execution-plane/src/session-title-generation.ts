@@ -6,7 +6,7 @@ import {
   type SessionStore,
   type SessionTitleResult,
   type SessionTitles
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 /**
  * One short completion as the run's own user, on the run's own model, so

@@ -1,13 +1,12 @@
+import { accountWorld } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
+
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
+
 import {
   FakeKnowledgeEngine,
   InMemoryKnowledgeRepository,
@@ -313,58 +312,28 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('knowledge wiring (PostgreSQL + session identity)', () => {
   it('serves the surface behind the session guard', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const schema = `knowledge_api_${randomBytes(8).toString('hex')}`;
-    const directory = mkdtempSync(resolve(tmpdir(), 'keeco-knowledge-api-'));
-    const database = { ...fileConfig.database, schema };
-    const setup = createPool(database, () => {});
-    cleanup.push(async () => {
-      try {
-        await setup.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await setup.end();
-        rmSync(directory, { recursive: true, force: true });
-      }
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'resource_api', {
+      knowledge: { engine: 'fake' }
     });
-    await migrate(setup, resolve('migrations'), schema);
+    const built = { app };
     const runId = randomBytes(4).toString('hex');
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
     await identity.createUser({
       email: `knowledge-${runId}@example.com`,
       displayName: 'Member',
       password: 'member-password-1'
     });
-    // Round 23: mirror the injected subject into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database,
-      artifacts: { directory },
-      identity: { cookieName: 'keeco_' + schema },
-      knowledge: { engine: 'fake' }
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     expect(
       (await built.app.inject({ method: 'POST', url: '/api/v1/knowledge/query' })).statusCode
     ).toBe(401);
-    const login = await identity.login({
+    const login = await accounts.login({
       email: `knowledge-${runId}@example.com`,
       password: 'member-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
-    const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+    if (!login) throw new Error('test login failed');
+    const cookie = `${config.identity.cookieName}=${login.token}`;
     const response = await built.app.inject({
       method: 'POST',
       url: '/api/v1/knowledge/query',

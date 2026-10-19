@@ -1,6 +1,6 @@
 import { selectOption } from '../../shared/test/selectOption';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type {
   AgentExecutionResultView,
   AgentExecutionView,
@@ -48,12 +48,14 @@ const hookState = vi.hoisted(() => ({
   execution: undefined as AgentExecutionView | undefined,
   result: undefined as AgentExecutionResultView | undefined,
   plugins: undefined as ExecutionPluginCatalogView | undefined,
-  revisePlugins: vi.fn()
+  revisePlugins: vi.fn(),
+  trigger: vi.fn(),
+  cancel: vi.fn()
 }));
 
 vi.mock('@keeco/shared/hooks', () => ({
   useTriggerAgentExecution: () => ({
-    mutateAsync: vi.fn(),
+    mutateAsync: hookState.trigger,
     data: undefined,
     error: null,
     isPending: false
@@ -74,7 +76,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     error: null
   }),
   useCancelAgentExecution: () => ({
-    mutateAsync: vi.fn(),
+    mutateAsync: hookState.cancel,
     error: null,
     isPending: false
   }),
@@ -94,6 +96,8 @@ describe('PlatformAgentRuntime', () => {
     hookState.result = undefined;
     hookState.plugins = undefined;
     hookState.revisePlugins.mockReset();
+    hookState.trigger.mockReset();
+    hookState.cancel.mockReset();
   });
 
   it('shows product language for the exact execution plugin plan', () => {
@@ -405,4 +409,38 @@ describe('PlatformAgentRuntime', () => {
     expect(screen.getByText('processor_rejected')).toBeTruthy();
     expect(screen.queryByText('执行中')).toBeNull();
   });
+});
+
+it('submits through the shared bottom composer and retains cancellation confirmation', async () => {
+  const { PlatformAgentRuntime } = await import('./PlatformAgentRuntime');
+  hookState.trigger.mockResolvedValue({ ...succeededExecution, status: 'running' });
+  const props = {
+    title: '对话',
+    runtimeRevisionId: 'revision',
+    runtimeRevisionDigest: 'digest',
+    runtimeSessionId: 'session',
+    triggerId: 'trigger',
+    triggerKind: 'conversation' as const,
+    surface: chatSurface
+  };
+  const { container, rerender } = render(<PlatformAgentRuntime {...props} />);
+  const input = screen.getByRole('textbox', { name: '智能体输入' });
+  expect(input.closest('.agent-conversation-layout__composer')).toBeTruthy();
+  expect(container.querySelector('.agent-conversation-layout__content textarea')).toBeNull();
+  fireEvent.change(input, { target: { value: '处理测试问题' } });
+  fireEvent.click(screen.getByRole('button', { name: '运行智能体' }));
+  await waitFor(() => expect(hookState.trigger).toHaveBeenCalledOnce());
+  expect(hookState.trigger.mock.calls[0]?.[0]).toMatchObject({
+    runtimeSessionId: 'session',
+    triggerId: 'trigger',
+    kind: 'conversation',
+    payload: { question: '处理测试问题' }
+  });
+  hookState.execution = { ...succeededExecution, status: 'running' };
+  rerender(<PlatformAgentRuntime {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: '取消执行' }));
+  expect(hookState.cancel).not.toHaveBeenCalled();
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认' }));
+  await waitFor(() => expect(hookState.cancel).toHaveBeenCalledOnce());
 });

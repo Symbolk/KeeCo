@@ -10,7 +10,7 @@ import {
   type PackageProviderSelection,
   type PackageProviderSourceResolver,
   type PackageProviderSource
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import type { PluginAuthority, PluginOperationExecutor } from '@keeco/agent-runtime';
 import type { HarnessBootstrap, InstallationLifecycleSurface } from '@keeco/execution-plane';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';

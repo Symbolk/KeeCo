@@ -1,0 +1,26 @@
+{
+  "extends": "../../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../creator-runtime"
+    },
+    {
+      "path": "../../../../../cordis"
+    },
+    {
+      "path": "../../skills/service"
+    },
+    {
+      "path": "../../../../../ids"
+    },
+    {
+      "path": "../authoring-guidance"
+    }
+  ]
+}

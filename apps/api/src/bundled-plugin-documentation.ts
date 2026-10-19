@@ -40,7 +40,7 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     const bytes = readFileSync(
       new URL(
         name
-          ? `../../../packages/development-runtime/${name}/${path}`
+          ? `../../../packages/plugins/src/builtin/authoring/${name}/${path}`
           : `../../../packages/plugins/documentation/${key}/${path}`,
         import.meta.url
       )

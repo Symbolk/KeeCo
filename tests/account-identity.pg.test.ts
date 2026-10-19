@@ -1,3 +1,6 @@
+import { managementCookie } from './helpers/account-world.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { newEntityId } from '@keeco/ids';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +11,6 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   createAccountIdentityPlugin,
-  hashPassword,
   hashSessionToken,
   LoginThrottle,
   newSessionToken,
@@ -36,13 +38,13 @@ async function world() {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `account_identity_${randomBytes(8).toString('hex')}`;
-  const database = { ...config.database, schema };
+  const database = boundedTestDatabase(config.database, schema);
   const directory = mkdtempSync(resolve(tmpdir(), 'keeco-account-identity-'));
   const cookieName = `keeco_${schema}`;
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
@@ -78,6 +80,37 @@ async function world() {
 }
 
 describePg('account credentials independent of personal spaces', () => {
+  it('expires and logs out account sessions and throttles password attempts without external login', async () => {
+    const { pool, app, register, login } = await world();
+    const cookie = await register();
+    await pool.query("UPDATE identity_account_sessions SET expires_at=now()-interval '1 second'");
+    expect((await app.inject({ url: '/api/v1/me', headers: { cookie } })).statusCode).toBe(401);
+    const next = cookieOf(await login());
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: { cookie: next } }))
+        .statusCode
+    ).toBe(200);
+    expect((await app.inject({ url: '/api/v1/me', headers: { cookie: next } })).statusCode).toBe(
+      401
+    );
+    let limited = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const response = await login('wrong-password');
+      if (response.statusCode === 429) {
+        limited = true;
+        break;
+      }
+      expect(response.statusCode).toBe(401);
+      expect(response.json().code).toBe('invalid_credentials');
+    }
+    expect(limited).toBe(true);
+    expect((await login()).statusCode).toBe(429);
+    expect(
+      (await pool.query('SELECT count(*)::int n FROM identity_account_external_identities')).rows[0]
+        .n
+    ).toBe(0);
+  });
+
   it('initializes its own subject automatically while preserving account login and explicit team resource authority', async () => {
     const { pool, app, register, login } = await world();
     const cookie = await register();
@@ -107,10 +140,14 @@ describePg('account credentials independent of personal spaces', () => {
     });
     expect(teamResponse.statusCode, teamResponse.body).toBe(201);
     const team = teamResponse.json();
+    const management = {
+      cookie: await managementCookie(app, cookie, 'personal-password-123', team.id),
+      'x-keeco-credential-audience': 'management'
+    };
     const shared = await app.inject({
       method: 'POST',
       url: `/api/v1/model-providers?scope=platform&resourceTenantId=${team.id}`,
-      headers: { cookie },
+      headers: management,
       payload: { providerKey: 'shared', name: 'Shared', baseUrl: 'https://example.invalid/v1' }
     });
     expect(shared.statusCode).toBe(201);
@@ -144,7 +181,10 @@ describePg('account credentials independent of personal spaces', () => {
     const second = cookieOf(resumed);
     const providers = await app.inject({
       url: `/api/v1/model-providers?scope=platform&resourceTenantId=${team.id}`,
-      headers: { cookie: second }
+      headers: {
+        cookie: await managementCookie(app, second, 'personal-password-123', team.id),
+        'x-keeco-credential-audience': 'management'
+      }
     });
     expect(providers.statusCode, providers.body).toBe(200);
     expect(providers.json().data).toEqual(
@@ -197,106 +237,56 @@ describePg('account credentials independent of personal spaces', () => {
     expect((await login('changed-password-456')).statusCode).toBe(401);
   });
 
-  it('promotes a verified historical personal login and retires old tokens without changing authorship', async () => {
-    const { pool, app, login, store, cookieName } = await world();
-    const user = await store.createPersonalAccount({
-      tenantId: 'legacy-personal',
-      tenantName: 'Legacy',
-      userId: 'legacy-user',
-      email: 'person@example.test',
-      displayName: 'Person',
-      passwordHash: await hashPassword('personal-password-123')
-    });
+  it('refuses retired user-session proofs instead of falling back or promoting them', async () => {
+    const { pool, app, register, cookieName } = await world();
+    const cookie = await register();
+    const { accountId } = (await app.inject({ url: '/api/v1/me', headers: { cookie } })).json();
+    const {
+      rows: [owner]
+    } = await pool.query('SELECT owner_user_id FROM identity_accounts WHERE id=$1', [accountId]);
+    const {
+      rows: [source]
+    } = await pool.query('SELECT device_id FROM identity_account_sessions WHERE account_id=$1', [
+      accountId
+    ]);
+    const {
+      rows: [user]
+    } = await pool.query('SELECT tenant_id FROM identity_users WHERE id=$1', [owner.owner_user_id]);
     const token = newSessionToken();
-    await store.createSession({
-      id: 'legacy-session',
-      userId: user.id,
-      tenantId: user.tenantId,
-      tokenHash: hashSessionToken(token),
-      rememberMe: false,
-      expiresAt: '2027-01-01T00:00:00.000Z',
-      ip: null,
-      userAgent: null
-    });
-    const before = await app.inject({
-      url: '/api/v1/me',
-      headers: { cookie: `${cookieName}=${token}` }
-    });
-    expect(before.statusCode).toBe(200);
-    const response = await login();
-    expect(response.statusCode, response.body).toBe(200);
-    const cookie = cookieOf(response);
-    const shared = await app.inject({
-      method: 'POST',
-      url: '/api/v1/team-spaces',
-      headers: { cookie: cookie },
-      payload: { name: 'Historical team' }
-    });
-    expect(shared.statusCode).toBe(201);
-    const prematureClosure = await app.inject({
-      method: 'POST',
-      url: '/api/v1/account/purge',
-      headers: { cookie: cookie }
-    });
-    expect(prematureClosure.statusCode).toBe(400);
-    expect(prematureClosure.json().code).toBe('invalid_account_closure');
-    expect(await store.getUser(user.id)).not.toBeNull();
-
-    expect((await store.getUser(user.id))!.id).toBe(user.id);
-    expect((await store.getUser(user.id))!.passwordHash).toBe(user.passwordHash);
-    expect((await app.inject({ url: '/api/v1/me', headers: { cookie } })).json().id).toBe(user.id);
+    await pool.query(
+      `INSERT INTO identity_sessions(id,user_id,tenant_id,token_hash,remember_me,created_at,expires_at,device_id) VALUES($1,$2,$3,$4,false,now(),now()+interval '1 hour',$5)`,
+      [
+        newEntityId(),
+        owner.owner_user_id,
+        user.tenant_id,
+        hashSessionToken(token),
+        source.device_id
+      ]
+    );
+    await pool.query("UPDATE identity_accounts SET authentication_mode='legacy' WHERE id=$1", [
+      accountId
+    ]);
+    const oldCookie = cookieName + '=' + token;
     expect(
-      (await app.inject({ url: '/api/v1/me', headers: { cookie: `${cookieName}=${token}` } }))
+      (await app.inject({ url: '/api/v1/me', headers: { cookie: oldCookie } })).statusCode
+    ).toBe(401);
+    expect(
+      (await app.inject({ url: '/api/v1/account/profile', headers: { cookie: oldCookie } }))
         .statusCode
     ).toBe(401);
-    await store.createUser({
-      id: 'managed-person',
-      tenantId: configSchema.parse({}).runtime.tenantId,
-      email: user.email,
-      displayName: 'Managed',
-      roles: ['member'],
-      passwordHash: user.passwordHash
-    });
     expect(
       (
-        await app.inject({
-          method: 'POST',
-          url: '/api/v1/account/password',
-          headers: { cookie },
-          payload: { currentPassword: 'personal-password-123', newPassword: 'changed-password-456' }
-        })
-      ).statusCode
-    ).toBe(200);
-    // The retired personal hash must not shadow a valid enterprise credential
-    // with the same email and historical password.
-    const managedLogin = await login();
-    expect(managedLogin.statusCode).toBe(200);
-    expect(
-      (await app.inject({ url: '/api/v1/me', headers: { cookie: cookieOf(managedLogin) } })).json()
-        .id
-    ).toBe('managed-person');
-    expect(
-      (
-        await app.inject({
-          url: '/api/v1/account/profile',
-          headers: { cookie: cookieOf(managedLogin) }
-        })
-      ).statusCode
-    ).toBe(401);
-    await pool.query("UPDATE identity_sessions SET revoked_at=NULL WHERE id='legacy-session'");
-    expect(
-      (await app.inject({ url: '/api/v1/me', headers: { cookie: `${cookieName}=${token}` } }))
-        .statusCode
-    ).toBe(401);
-    const logout = await app.inject({
-      method: 'POST',
-      url: '/api/center/v1/auth/logout',
-      headers: { cookie }
-    });
-    expect(logout.statusCode).toBe(200);
-    expect(
-      (await app.inject({ url: '/api/v1/account/profile', headers: { cookie } })).statusCode
-    ).toBe(401);
+        await pool.query('SELECT authentication_mode FROM identity_accounts WHERE id=$1', [
+          accountId
+        ])
+      ).rows[0].authentication_mode
+    ).toBe('legacy');
+    await pool.query("UPDATE identity_accounts SET authentication_mode='account' WHERE id=$1", [
+      accountId
+    ]);
+    expect((await app.inject({ url: '/api/v1/me', headers: { cookie } })).json().accountId).toBe(
+      accountId
+    );
   });
 
   it('drains a real password transaction before Cordis disposal completes', async () => {

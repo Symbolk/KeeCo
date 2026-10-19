@@ -3,7 +3,10 @@ import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime
 import type { ExecutionCommand } from '@keeco/contracts';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost } from '@keeco/office';
-import { createOfficePluginExecutor, firstPartyOfficeAuthorizer } from '@keeco/execution-plane';
+import {
+  createOfficePluginExecutor,
+  firstPartyOfficeAuthorizer
+} from '@keeco/plugins/builtin/office';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -247,6 +250,8 @@ describe('Office through the sealed plugin execution target', () => {
         'propose',
         {
           documentId,
+          baseVersion: inspected.output!.version,
+          baseDigest: inspected.output!.digest,
           commands: [
             { type: 'setNotes', slideId: metadata.slides[0]!.slideId, text: 'Suggested note' }
           ]

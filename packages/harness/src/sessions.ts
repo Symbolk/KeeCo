@@ -311,9 +311,20 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
         claims.set(turn, ids);
       }
     }
+    if (event.type === 'decision/settled' && event.data.outcome !== 'continued') {
+      for (const id of claims.get(event.data.turn) ?? []) {
+        completed.set(id, event.seq);
+        unresolved.delete(id);
+      }
+    }
     if (event.type === 'turn/end') {
       const reason = event.data.reason;
-      if (reason.kind !== 'interrupted' && reason.kind !== 'forked' && reason.kind !== 'blocked') {
+      if (
+        reason.kind !== 'interrupted' &&
+        reason.kind !== 'forked' &&
+        reason.kind !== 'blocked' &&
+        reason.kind !== 'waiting-decision'
+      ) {
         for (const id of claims.get(event.data.turn) ?? []) {
           completed.set(id, event.seq);
           unresolved.delete(id);

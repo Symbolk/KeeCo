@@ -10,7 +10,7 @@ import { OptimizationCodeArchive } from '../packages/execution-plane/src/optimiz
 it('recovers exact archived optimizer after installation changes and still honors removal', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-optimizer-code-'));
   try {
-    const dir = join(root, 'packages/development-runtime/skill-optimizer');
+    const dir = join(root, 'packages/plugins/src/builtin/authoring/skill-optimizer');
     await mkdir(join(dir, 'dist'), { recursive: true });
     await writeFile(
       join(dir, 'package.json'),
@@ -20,6 +20,11 @@ it('recovers exact archived optimizer after installation changes and still honor
         type: 'module',
         exports: { '.': { import: './dist/index.js' } }
       })
+    );
+    // Discovery walks installed workspace manifests before their builtin units.
+    await writeFile(
+      join(root, 'packages/plugins/package.json'),
+      JSON.stringify({ name: '@keeco/plugins', version: '0.1.0' })
     );
     const metadata = skillOptimizerContribution();
     const code = (marker: string) =>

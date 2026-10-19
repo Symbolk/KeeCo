@@ -22,20 +22,20 @@
 
 ### 0.2 必读资料
 
-| 资料                                                                                         | 用途                                                   |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| [CLAUDE.md](../../CLAUDE.md)                                                                 | 当前仓库约束；顶端新决策优先于文中旧冻结描述           |
-| [Harness—Session 总设计](2026-09-29-harness-session-system-design.md)                        | 统一架构和产品目标                                     |
-| [US01—US14 实施计划](2026-09-29-unified-session-runtime-implementation.md)                   | 唯一工作包编号；本文将未完成项落实到这些包             |
-| [Harness 执行契约](../../runtime/HARNESS-EXECUTION-CONTRACTS.md)                             | 准备、执行、等待、恢复、生命周期不变量                 |
-| [Session 契约](../../runtime/UNIFIED-SESSION-CONTRACTS.md)                                   | 身份、权限、事务、16 类动态内容                        |
-| [Session UX](../../runtime/UNIFIED-SESSION-UX.md)                                            | 页面、过程呈现、干预和恢复行为                         |
-| [Session 验收](../../runtime/UNIFIED-SESSION-ACCEPTANCE.md)                                  | 既有 93 条场景，保留原编号                             |
-| [Harness 完整性矩阵](../../runtime/HARNESS-COMPLETENESS-MATRIX.md)                           | HC01—HC24 跨层完整性                                   |
-| [唯一状态总账](../../KEECO-RUNTIME-STATUS.md)                                                | 只以前部最新日期段落判定当前状态；后文是历史证据       |
-| [完整代码审查](../../KEECO-SESSION-HARNESS-CODE-REVIEW-20260930.md)                          | 初次发现的 R01—R16；必须核对当前代码，不能当作都未修复 |
-| [验证方案](../../KEECO-RUNTIME-VERIFICATION.md)、[交付证据](../../KEECO-RUNTIME-DELIVERY.md) | US14 / K07 / F08 的验证和发布口径                      |
-| [Cordis 插件目录](../../KEECO-CORDIS-PLUGIN-CATALOG.md)                                      | 插件真实来源及治理边界                                 |
+| 资料                                                                                                                 | 用途                                                   |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| [CLAUDE.md](../../CLAUDE.md)                                                                                         | 当前仓库约束；顶端新决策优先于文中旧冻结描述           |
+| [Harness—Session 总设计](2026-09-29-harness-session-system-design.md)                                                | 统一架构和产品目标                                     |
+| [US01—US14 实施计划](2026-09-29-unified-session-runtime-implementation.md)                                           | 唯一工作包编号；本文将未完成项落实到这些包             |
+| [Harness 执行契约](../../runtime/HARNESS-EXECUTION-CONTRACTS.md)                                                     | 准备、执行、等待、恢复、生命周期不变量                 |
+| [Session 契约](../../runtime/UNIFIED-SESSION-CONTRACTS.md)                                                           | 身份、权限、事务、16 类动态内容                        |
+| [Session UX](../../runtime/UNIFIED-SESSION-UX.md)                                                                    | 页面、过程呈现、干预和恢复行为                         |
+| [Session 验收](../../runtime/UNIFIED-SESSION-ACCEPTANCE.md)                                                          | 既有 93 条场景，保留原编号                             |
+| [Harness 完整性矩阵](../../runtime/HARNESS-COMPLETENESS-MATRIX.md)                                                   | HC01—HC24 跨层完整性                                   |
+| 唯一状态总账（历史文档已清理：`KEECO-RUNTIME-STATUS.md`）                                                            | 只以前部最新日期段落判定当前状态；后文是历史证据       |
+| 完整代码审查（历史文档已清理：`KEECO-SESSION-HARNESS-CODE-REVIEW-20260930.md`）                                      | 初次发现的 R01—R16；必须核对当前代码，不能当作都未修复 |
+| 验证方案（历史文档已清理：`KEECO-RUNTIME-VERIFICATION.md`）、交付证据（历史文档已清理：`KEECO-RUNTIME-DELIVERY.md`） | US14 / K07 / F08 的验证和发布口径                      |
+| Cordis 插件目录（历史文档已清理：`KEECO-CORDIS-PLUGIN-CATALOG.md`）                                                  | 插件真实来源及治理边界                                 |
 
 本文对新增的 HermesAgent、Skill Hub 以及本次剩余事项给出具体要求；已有契约继续有效。发现冲突时先按用户最新决定消除矛盾，并更新唯一契约，不能在实现里保留两个语义。实际状态只更新 `KEECO-RUNTIME-STATUS.md`；本文的基线表是交接时点快照。
 

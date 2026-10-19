@@ -3,7 +3,8 @@
 // origin — http:// included — through a CONNECT tunnel to the proxy. The host
 // injects nothing for this; the operator passes NODE_USE_ENV_PROXY via the env
 // allowlist. argv[2]: JSON { approvedPort, firstPartyPort, injectedName }
-/* global fetch, AbortSignal */
+// Node runtime globals (fetch, AbortSignal) are declared for this directory
+// by eslint.config.js; an in-file /* global */ here would redeclare them.
 const config = JSON.parse(process.argv[2] ?? '{}');
 
 async function probe(url) {

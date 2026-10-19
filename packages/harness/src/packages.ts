@@ -662,37 +662,92 @@ export class ModuleResolver {
   }
 }
 
-/**
- * Resolve a package's JS entry using its own package.json — `exports` for
- * ".", then `module`/`main`, then `index.js` (C03.6). This is the public
- * subset of Node's resolution; subpath entries resolve naturally once Node
- * loads files inside `directory`.
- */
-export async function resolvePackageEntry(directory: string): Promise<string> {
+/** Resolve a public package entry from its retained manifest, including subpaths. */
+export async function resolvePackageEntry(directory: string, subpath = '.'): Promise<string> {
   const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')) as {
-    exports?: Record<string, unknown>;
+    exports?: unknown;
     module?: string;
     main?: string;
-    type?: string;
   };
-  const dot = manifest.exports?.['.'] as
-    string | { import?: string; default?: string; require?: string } | undefined;
-  const fromExport =
-    typeof dot === 'string'
-      ? dot
-      : dot && typeof dot === 'object'
-        ? (dot.import ?? dot.default ?? dot.require)
-        : undefined;
-  const candidate = fromExport ?? manifest.module ?? manifest.main ?? 'index.js';
-  const file = resolve(directory, candidate);
-  const info = await stat(file).catch(() => undefined);
-  if (!info)
+  const fail = (reason: string): never => {
     throw new HarnessOperationError({
       code: HarnessErrorCode.entryUnresolvable,
       phase: 'resolve',
-      reason: `package entry ${basename(directory)}/${candidate} does not exist`,
+      reason,
       retryable: false
     });
+  };
+  if (subpath !== '.' && !/^\.\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(subpath))
+    fail(`invalid package subpath ${subpath}`);
+  if (
+    subpath
+      .split('/')
+      .slice(1)
+      .some((part) => part === '.' || part === '..' || part === 'node_modules')
+  )
+    fail(`invalid package subpath ${subpath}`);
+  const condition = (value: unknown): string | undefined => {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [key, child] of Object.entries(value)) {
+        if (['node', 'import', 'default'].includes(key)) {
+          const result = condition(child);
+          if (result !== undefined) return result;
+        }
+      }
+    }
+    return undefined;
+  };
+  let target: unknown;
+  let replacement: string | undefined;
+  const exports = manifest.exports;
+  if (
+    exports &&
+    typeof exports === 'object' &&
+    !Array.isArray(exports) &&
+    Object.keys(exports).some((key) => key.startsWith('.'))
+  ) {
+    const entries = exports as Record<string, unknown>;
+    if (Object.hasOwn(entries, subpath)) target = entries[subpath];
+    else {
+      const patterns = Object.keys(entries)
+        .filter((key) => key.includes('*'))
+        .sort((a, b) => {
+          return b.indexOf('*') - a.indexOf('*') || b.length - a.length;
+        });
+      for (const pattern of patterns) {
+        const [prefix, suffix = ''] = pattern.split('*');
+        if (
+          subpath.startsWith(prefix!) &&
+          subpath.endsWith(suffix) &&
+          subpath.length >= prefix!.length + suffix.length
+        ) {
+          replacement = subpath.slice(prefix!.length, subpath.length - suffix.length);
+          target = entries[pattern];
+          break;
+        }
+      }
+    }
+  } else if (subpath === '.') target = exports;
+  let candidate = condition(target);
+  if (replacement !== undefined && candidate !== undefined)
+    candidate = candidate.replaceAll('*', replacement);
+  if (candidate === undefined) {
+    if (subpath !== '.' || exports !== undefined)
+      fail(`package ${basename(directory)} does not export ${subpath}`);
+    candidate = manifest.module ?? manifest.main ?? 'index.js';
+  } else if (!candidate.startsWith('./')) fail(`invalid package export target ${candidate}`);
+  const file = resolve(directory, candidate);
+  const inside = relative(resolve(directory), file);
+  if (
+    isAbsolute(inside) ||
+    inside === '..' ||
+    inside.startsWith(`..${sep}`) ||
+    inside.split(sep).includes('node_modules')
+  )
+    fail(`package entry escapes its package: ${candidate}`);
+  const info = await stat(file).catch(() => undefined);
+  if (!info?.isFile()) fail(`package entry ${basename(directory)}/${candidate} does not exist`);
   return pathToFileURL(file).href;
 }
 

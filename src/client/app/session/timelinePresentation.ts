@@ -23,8 +23,8 @@ export interface ProcessEntry {
   settled: boolean;
   running: boolean;
   attention: boolean;
-  outcome?: string;
-  duration?: string;
+  outcome?: string | undefined;
+  duration?: string | undefined;
 }
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
@@ -62,6 +62,8 @@ export interface TurnEntry {
   startedAt?: number;
   /** The input this turn answers, when its runs recorded one. */
   inputSeq?: number;
+  /** Last admitted input in this reply, including answered-question continuations. */
+  throughInputSeq?: number;
   runIds?: string[];
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
@@ -224,6 +226,42 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     const seq = inputSeqOf(p?.answeringInputSeq);
     if (typeof p?.runId === 'string' && seq !== undefined) inputOfRun.set(p.runId, seq);
   }
+  // A question answer is another admitted input, but a task continuation is
+  // still the same visible reply. Conversational responses deliberately start
+  // a new turn. Use server lineage, including hidden input receipts, not text.
+  const continuationOfInput = new Map<string, string>();
+  for (const input of state.inputs) {
+    const source = input.questionContinuation;
+    if (source?.responseMode === 'continue')
+      continuationOfInput.set(String(input.inputSeq), source.runId);
+  }
+  for (const item of all) {
+    const p = record(item.payload);
+    const seq = inputSeqOf(p?.inputSeq);
+    if (
+      item.kind === 'user_message' &&
+      p?.origin === 'question-answer' &&
+      p.responseMode === 'continue' &&
+      typeof p.continuationRunId === 'string' &&
+      seq
+    )
+      continuationOfInput.set(seq, p.continuationRunId);
+  }
+  const inputKey = (seq: string): string => {
+    const seen = new Set<string>();
+    let current = seq;
+    while (!seen.has(current)) {
+      seen.add(current);
+      const predecessor = continuationOfInput.get(current);
+      if (!predecessor) return `input:${current}`;
+      const priorSeq = inputOfRun.get(predecessor);
+      if (!priorSeq) return `run:${predecessor}`;
+      // Never join a cycle or a future input from malformed lineage.
+      if (Number(priorSeq) >= Number(current)) return `input:${seq}`;
+      current = priorSeq;
+    }
+    return `input:${seq}`;
+  };
   const turnKey = (entry: TimelineEntry): string | undefined => {
     const runId = runOf(entry);
     const payload = entry.kind === 'item' ? record(entry.item.payload) : undefined;
@@ -233,7 +271,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         : undefined) ??
       inputSeqOf(payload?.answeringInputSeq) ??
       (runId ? inputOfRun.get(runId) : undefined);
-    return seq !== undefined ? `input:${seq}` : runId ? `run:${runId}` : undefined;
+    return seq !== undefined ? inputKey(seq) : runId ? `run:${runId}` : undefined;
   };
   const member = (entry: TimelineEntry): boolean => {
     if (entry.kind === 'preview') return true;
@@ -402,6 +440,22 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       return at === undefined ? [] : [at];
     });
     if (askedAt !== undefined) recordedAt.push(askedAt);
+    // Waiting for the user may take hours; it is not current execution time.
+    const activeTimes =
+      activeRunId && runIds.length > 1
+        ? entries.flatMap((entry) => {
+            const at =
+              entry.kind === 'item' && runOf(entry) === activeRunId
+                ? timeOf(entry.item)
+                : undefined;
+            return at === undefined ? [] : [at];
+          })
+        : [];
+    const activeInput = state.inputs.find(
+      (input) => activeRunId && String(input.inputSeq) === inputOfRun.get(activeRunId)
+    );
+    if (activeInput && Number.isFinite(Date.parse(activeInput.createdAt)))
+      activeTimes.push(Date.parse(activeInput.createdAt));
     let process: ProcessEntry | undefined;
     if (calls.length || drafts.length) {
       // Hidden model dispatches still contribute their real start timestamps.
@@ -418,6 +472,16 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         .map((i) => Date.parse(String(record(i.payload)?.timelineAt)))
         .filter(Number.isFinite);
       const end = Date.parse(String(record(settlements.at(-1)?.payload)?.timelineAt));
+      const executionMs = runIds.reduce((total, id) => {
+        const from = timedCalls
+          .filter((item) => record(item.payload)?.runId === id)
+          .map((item) => Date.parse(String(record(item.payload)?.timelineAt)))
+          .filter(Number.isFinite);
+        const to = Date.parse(String(record(settlementOf(id)?.payload)?.timelineAt));
+        return (
+          total + (from.length && Number.isFinite(to) ? Math.max(0, to - Math.min(...from)) : 0)
+        );
+      }, 0);
       process = {
         kind: 'process',
         key,
@@ -426,15 +490,24 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         running,
         attention,
         outcome: typeof outcome === 'string' ? outcome : undefined,
-        duration: terminal && starts.length ? durationLabel(Math.min(...starts), end) : undefined
+        duration:
+          terminal && starts.length
+            ? runIds.length > 1
+              ? durationLabel(0, executionMs)
+              : durationLabel(Math.min(...starts), end)
+            : undefined
       };
     }
     const inputSeq = Number(/^input:(\d+):/.exec(key)?.[1]);
+    const inputSequences = runIds
+      .map((id) => Number(inputOfRun.get(id)))
+      .filter((seq) => Number.isSafeInteger(seq) && seq > 0);
     return {
       kind: 'turn',
       key,
       runIds,
       ...(Number.isSafeInteger(inputSeq) && inputSeq > 0 ? { inputSeq } : {}),
+      ...(inputSequences.length ? { throughInputSeq: Math.max(...inputSequences) } : {}),
       ...(process ? { process } : {}),
       inline: process ? [] : steps,
       ...(answer ? { answer } : {}),
@@ -444,7 +517,9 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       running,
       ...(plan ? { plan } : {}),
       ...(live ? { live } : {}),
-      ...(recordedAt.length ? { startedAt: Math.min(...recordedAt) } : {})
+      ...(recordedAt.length || activeTimes.length
+        ? { startedAt: Math.min(...(running && activeTimes.length ? activeTimes : recordedAt)) }
+        : {})
     };
   };
 

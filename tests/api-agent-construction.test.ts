@@ -1,12 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -59,29 +56,8 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     cookie: () => Promise<string>;
     adminCookie: () => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const database = {
-      ...fileConfig.database,
-      schema: 'construction_api_' + randomBytes(8).toString('hex')
-    };
-    const setup = createPool(database, () => {});
-    cleanup.push(async () => {
-      try {
-        await setup.query('DROP SCHEMA "' + database.schema + '" CASCADE');
-      } finally {
-        await setup.end();
-      }
-    });
-    await migrate(setup, resolve('migrations'), database.schema);
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api');
+    const built = { app };
     await identity.createUser({
       email: 'author@example.com',
       displayName: 'Author',
@@ -93,19 +69,11 @@ describePg('agent construction wiring (PostgreSQL)', () => {
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subjects into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     const loginCookie = async (email: string, password: string): Promise<string> => {
-      const login = await identity.login({ email, password, ip: null, userAgent: null });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      const login = await accounts.login({ email, password, ip: null, userAgent: null });
+      if (!login) throw new Error('test login failed');
+      return `${config.identity.cookieName}=${login.token}`;
     };
     return {
       server: built.app,

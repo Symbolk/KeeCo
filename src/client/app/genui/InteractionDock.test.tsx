@@ -45,6 +45,32 @@ const question = (payload: unknown): SessionItemView => ({
 });
 
 describe('InteractionDock', () => {
+  it('uses the same answer handler and submission lock when a conversational prompt is skipped', async () => {
+    const onAnswer = vi.fn().mockResolvedValue(undefined);
+    const item = question({
+      question: '最近想推进什么？',
+      options: ['项目', '学习'],
+      responseMode: 'respond'
+    });
+    render(
+      <InteractionDock
+        questions={[item]}
+        approvals={[]}
+        onAnswer={onAnswer}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '先跳过' }));
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+    expect(onAnswer).toHaveBeenCalledWith([
+      { item, answer: '这次先跳过，不用追问，也不要把跳过当成我的长期偏好。' }
+    ]);
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '先跳过' }) as HTMLButtonElement).disabled).toBe(
+        true
+      )
+    );
+  });
   it('explains stale approval decisions in the user language', async () => {
     render(
       <InteractionDock
@@ -56,7 +82,7 @@ describe('InteractionDock', () => {
         }}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: '批准' }));
+    fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
     expect((await screen.findByRole('alert')).textContent).toContain('这项确认已失效');
   });
   it('renders nothing when nothing waits on the user', () => {
@@ -88,8 +114,8 @@ describe('InteractionDock', () => {
     expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
     expect(within(card).getByText('另有 2 处修改')).toBeTruthy();
     expect(card.textContent).not.toMatch(/run-1|aaaa/);
-    fireEvent.click(within(card).getByRole('button', { name: '批准' }));
-    fireEvent.click(within(card).getByRole('button', { name: '批准' }));
+    fireEvent.click(within(card).getByRole('button', { name: '仅本次允许' }));
+    fireEvent.click(within(card).getByRole('button', { name: '仅本次允许' }));
     expect(onDecideApproval).toHaveBeenCalledTimes(1);
     expect(onDecideApproval).toHaveBeenCalledWith(request, 'approved');
     expect((within(card).getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled).toBe(

@@ -1,20 +1,10 @@
+import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import {
-  ACCOUNT_ERRORS,
-  IdentityService,
-  InMemoryIdentityStore,
-  LoginThrottle,
-  NotPersonalSpaceError,
-  PgIdentityStore
-} from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
+
+import { ACCOUNT_ERRORS, NotPersonalSpaceError, PgIdentityStore } from '@keeco/identity';
 
 /**
  * D7 account deletion (slice E): the consumer deletion right — one atomic
@@ -31,126 +21,93 @@ afterEach(async () => {
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
-function makeIdentity(store: InMemoryIdentityStore | PgIdentityStore): IdentityService {
-  return new IdentityService({
-    store,
-    tenantId: 'local',
-    sessionTtlMs: 8 * 3_600_000,
-    rememberMeTtlMs: 30 * 86_400_000,
-    throttle: new LoginThrottle({ maxAttempts: 3, lockoutMs: 900_000 })
+describe('personal storage deletion and account closure', () => {
+  it('requires authentication for both destructive boundaries', async () => {
+    const { app } = await accountWorld(cleanup, 'purge_auth');
+    for (const url of ['/api/v1/account/purge', '/api/v1/account/personal-space/delete'])
+      expect((await app.inject({ method: 'POST', url })).statusCode).toBe(401);
   });
-}
-
-async function appWithIdentity(identity: IdentityService): Promise<FastifyInstance> {
-  const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), { identity });
-  cleanup.push(() => built.app.close());
-  return built.app;
-}
-
-function sessionCookie(response: { headers: Record<string, unknown> }): string {
-  const header = response.headers['set-cookie'];
-  const value = Array.isArray(header) ? header[0] : header;
-  expect(typeof value).toBe('string');
-  return value as string;
-}
-
-async function registerAndPurge(server: FastifyInstance, email: string) {
-  const registered = await server.inject({
-    method: 'POST',
-    url: '/api/v1/auth/register',
-    payload: { email, password: 'Sup3rSecret!', displayName: 'Purge Me' }
-  });
-  expect(registered.statusCode).toBe(201);
-  const cookie = sessionCookie(registered).split(';')[0]!;
-  const purged = await server.inject({
-    method: 'POST',
-    url: '/api/v1/account/purge',
-    headers: { cookie }
-  });
-  return { registered, purged, cookie };
-}
-
-describe('account purge endpoint (in-memory)', () => {
-  it('purges a personal space: 200, cookie cleared, the session dies with the space', async () => {
-    const server = await appWithIdentity(makeIdentity(new InMemoryIdentityStore()));
-    const email = `purge-${randomBytes(4).toString('hex')}@example.com`;
-    const { purged, cookie } = await registerAndPurge(server, email);
-    expect(purged.statusCode).toBe(200);
-    expect(purged.json()).toEqual({ ok: true });
-    expect(String(purged.headers['set-cookie'])).toContain('Max-Age=0');
-    // The calling session is gone: /me with the same cookie is unauthenticated.
-    const me = await server.inject({ url: '/api/v1/me', headers: { cookie } });
-    expect(me.statusCode).toBe(401);
-    // Re-registration with the same email owns a fresh space again.
-    const again = await server.inject({
+  it('deletes personal storage while preserving the account and its credentials', async () => {
+    const { app, pool } = await accountWorld(cleanup, 'purge_storage');
+    const registered = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
-      payload: { email, password: 'Sup3rSecret!', displayName: 'Purge Me' }
+      payload: { email: 'storage@example.test', password: 'Sup3rSecret!' }
     });
-    expect(again.statusCode).toBe(201);
-  });
-
-  it('requires authentication', async () => {
-    const server = await appWithIdentity(makeIdentity(new InMemoryIdentityStore()));
-    const response = await server.inject({ method: 'POST', url: '/api/v1/account/purge' });
-    expect(response.statusCode).toBe(401);
-  });
-
-  it('rejects organization tenants as not_personal_space (404) and keeps everything', async () => {
-    const store = new InMemoryIdentityStore({ provisionTenantAnchors: true });
-    const identity = makeIdentity(store);
-    await identity.createUser({
-      email: 'org-admin@example.com',
-      displayName: 'Org Admin',
-      password: 'Sup3rSecret!',
-      roles: ['tenant_admin']
-    });
-    const server = await appWithIdentity(identity);
-    const login = await server.inject({
+    expect(registered.statusCode).toBe(201);
+    const cookie = accountCookie(registered);
+    const before = (await app.inject({ url: '/api/v1/me', headers: { cookie } })).json();
+    const purged = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: { email: 'org-admin@example.com', password: 'Sup3rSecret!' }
-    });
-    expect(login.statusCode).toBe(200);
-    const cookie = sessionCookie(login).split(';')[0]!;
-    const purged = await server.inject({
-      method: 'POST',
-      url: '/api/v1/account/purge',
+      url: '/api/v1/account/personal-space/delete',
       headers: { cookie }
     });
-    expect(purged.statusCode).toBe(404);
-    expect(purged.json().code).toBe(ACCOUNT_ERRORS.notPersonalSpace);
-    // The account still logs in afterwards.
-    const relogin = await server.inject({
+    expect(purged.statusCode, purged.body).toBe(200);
+    const after = (await app.inject({ url: '/api/v1/me', headers: { cookie } })).json();
+    expect(after.accountId).toBe(before.accountId);
+    expect(
+      (
+        await pool.query(
+          'SELECT count(*)::int AS n FROM identity_account_credentials WHERE account_id=$1',
+          [before.accountId]
+        )
+      ).rows[0].n
+    ).toBe(1);
+    const login = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      payload: { email: 'org-admin@example.com', password: 'Sup3rSecret!' }
+      payload: { email: 'storage@example.test', password: 'Sup3rSecret!' }
     });
-    expect(relogin.statusCode).toBe(200);
+    expect(login.statusCode).toBe(200);
+  });
+  it('requires password confirmation for whole-account closure and revokes its session', async () => {
+    const { app } = await accountWorld(cleanup, 'purge_closure');
+    const registered = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: 'closure@example.test', password: 'Sup3rSecret!' }
+    });
+    expect(registered.statusCode).toBe(201);
+    const cookie = accountCookie(registered);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/account/purge',
+          headers: { cookie },
+          payload: {}
+        })
+      ).statusCode
+    ).toBe(400);
+    const closed = await app.inject({
+      method: 'POST',
+      url: '/api/v1/account/purge',
+      headers: { cookie },
+      payload: { currentPassword: 'Sup3rSecret!', confirmation: 'close-account' }
+    });
+    expect(closed.statusCode, closed.body).toBe(200);
+    expect(closed.json().closure.status).toBe('completed');
+    expect((await app.inject({ url: '/api/v1/me', headers: { cookie } })).statusCode).toBe(401);
   });
 });
 
 describePg('account purge (PostgreSQL)', () => {
-  async function makeWorld(): Promise<{ pool: Pool; identity: IdentityService }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    return { pool, identity: makeIdentity(new PgIdentityStore(pool)) };
-  }
+  const makeWorld = () => accountWorld(cleanup, 'purge_domain');
 
   it('cascades the whole personal space and leaves only the platform tombstone audit', async () => {
-    const { pool, identity } = await makeWorld();
+    const { pool, identity, accounts, store } = await makeWorld();
     const email = `purge-${randomBytes(4).toString('hex')}@example.com`;
-    const registered = await identity.registerPersonalAccount({
+    const registered = await accounts.register({
       email,
       password: 'Sup3rSecret!',
       ip: null,
       userAgent: null
     });
-    if (!registered.ok) throw new Error('registration failed');
-    const { user } = registered;
+    const accountId = registered.login.principal.authentication.accountId;
+    const user = await store.getUser(
+      await accounts.ensureOwnerContext(registered.login.principal.authentication)
+    );
+    if (!user) throw new Error('Missing personal owner');
     const tenantId = user.tenantId;
 
     // Seed the identity-domain rows a lived-in personal space accumulates.
@@ -233,22 +190,17 @@ describePg('account purge (PostgreSQL)', () => {
       [`map_${user.id}`]
     );
     expect(map.rows[0]!.identity_user_id).toBeNull();
-    // Login resolution finds nothing: same code as an unknown email.
-    const login = await identity.login({
+    // Storage deletion does not delete or replace the unified account.
+    const login = await accounts.login({
       email,
       password: 'Sup3rSecret!',
       ip: null,
       userAgent: null
     });
-    expect(login.ok).toBe(false);
-    // The email is free again (registration uniqueness is over live personal spaces).
-    const again = await identity.registerPersonalAccount({
-      email,
-      password: 'Sup3rSecret!',
-      ip: null,
-      userAgent: null
-    });
-    expect(again.ok).toBe(true);
+    expect(login?.principal.authentication.accountId).toBe(accountId);
+    await expect(
+      accounts.register({ email, password: 'Sup3rSecret!', ip: null, userAgent: null })
+    ).rejects.toMatchObject({ code: 'email_already_registered' });
   });
 
   it('fails closed on organization tenants: NotPersonalSpaceError, nothing deleted', async () => {

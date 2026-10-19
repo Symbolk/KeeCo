@@ -3,10 +3,10 @@ import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { researchCapabilities } from '@keeco/contracts';
-import { researchToolDefinitions, type ResearchTools } from './research-tools.js';
+import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/builtin/research';
 import type { OptimizationRegistry } from '@keeco/optimization-runtime';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
-import { PgSessionStore } from '@keeco/session';
+import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
 import {
   PgCreatorStore,
   CreatorService,
@@ -21,7 +21,7 @@ import {
 import { createCreatorAgentDomain, type CreatorAgentDomainOptions } from '@keeco/agent-creator';
 import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
 import type { CreatorCodeArchive } from './creator-code.js';
-import { creatorModelPins } from './creator-tools.js';
+import { creatorModelPins } from '@keeco/plugins/builtin/authoring';
 import { creatorResearchEvidence } from './creator-research-evidence.js';
 import {
   AgentAuthoringService,
@@ -31,7 +31,7 @@ import {
   CandidateConfigurationService,
   CandidatePluginResolutionService,
   PgAgentPlatformStore
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore,
@@ -39,7 +39,11 @@ import {
   type ModelCatalogStore,
   type ModelAccessPolicy
 } from '@keeco/model-gateway';
-import { SkillPublicationService, PgSkillPublicationStore, type SkillService } from '@keeco/skills';
+import {
+  SkillPublicationService,
+  PgSkillPublicationStore,
+  type SkillService
+} from '@keeco/plugins/builtin/skills';
 import { modelSemanticDigest } from '@keeco/agent-runtime';
 import {
   createCreatorCandidateTests,
@@ -124,7 +128,9 @@ export function createPersonalCreatorServices(options: {
     const selected = run?.rows[0]?.binding?.model;
 
     const identifier =
-      selected?.modelCatalogId ?? selected?.identifier ?? await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor);
+      selected?.modelCatalogId ??
+      selected?.identifier ??
+      (await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor));
     if (!identifier)
       throw new CreatorError('creator_model_required', '请在当前会话选择一个可用模型后再测试。');
     const model = await captureModel(actor, identifier);

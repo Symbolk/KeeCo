@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -59,7 +60,7 @@ for (const backend of ['memory', 'pg'] as const) {
     afterEach(async () => {
       if (pool) {
         try {
-          await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
           pool = undefined;
@@ -145,69 +146,168 @@ for (const backend of ['memory', 'pg'] as const) {
       const { runId, call } = await waiting('on_demand');
       const before = (await store.getRun(runId))!;
       const app = Fastify();
-      registerRunRoutes(app, { service: service(), store, scope: principal, monitor: new MonitorService(new Context(), { capacity: 32 }),
-        principalOf: () => principal, kickExecution: () => {} });
+      registerRunRoutes(app, {
+        service: service(),
+        store,
+        scope: principal,
+        monitor: new MonitorService(new Context(), { capacity: 32 }),
+        principalOf: () => principal,
+        kickExecution: () => {}
+      });
       try {
-        const initial = await app.inject({ method: 'GET', url: `/api/v1/runs/${runId}/approval-mode` });
+        const initial = await app.inject({
+          method: 'GET',
+          url: `/api/v1/runs/${runId}/approval-mode`
+        });
         expect(initial.json()).toEqual({ mode: 'on_demand', revision: 0 });
-        const request = { method: 'POST' as const, url: `/api/v1/runs/${runId}/approval-mode`, payload: { mode: 'full_access', expectedRevision: 0 } };
+        const request = {
+          method: 'POST' as const,
+          url: `/api/v1/runs/${runId}/approval-mode`,
+          payload: { mode: 'full_access', expectedRevision: 0 }
+        };
         expect((await app.inject(request)).json()).toEqual({ mode: 'full_access', revision: 1 });
         expect((await app.inject(request)).statusCode).toBe(200);
         if (pool) store = new PgRunStore(pool);
         const updated = (await store.getRun(runId))!;
         expect(updated.input).toEqual(before.input);
         expect(updated.idempotencyDigest).toBe(before.idempotencyDigest);
-        expect(updated.approvalPolicy).toMatchObject({ mode: 'full_access', revision: 1, updatedBy: principal.subject.id });
-        expect((await store.listCalls(runId)).find(row => row.id === call.id)?.approval?.status).toBe('approved');
+        expect(updated.approvalPolicy).toMatchObject({
+          mode: 'full_access',
+          revision: 1,
+          updatedBy: principal.subject.id
+        });
+        expect(
+          (await store.listCalls(runId)).find((row) => row.id === call.id)?.approval?.status
+        ).toBe('approved');
         await Promise.all([service().drain(), service().drain()]);
         expect(effects).toBe(1);
         expect((await store.getRun(runId))?.status).toBe('succeeded');
-        expect((await store.listEvents(runId, 0, 100)).events.filter(e => e.type === 'run.approval_mode_changed')).toHaveLength(1);
-      } finally { await app.close(); }
+        expect(
+          (await store.listEvents(runId, 0, 100)).events.filter(
+            (e) => e.type === 'run.approval_mode_changed'
+          )
+        ).toHaveLength(1);
+      } finally {
+        await app.close();
+      }
     });
 
     it('rejects foreign controls and stale revisions, and restores stricter gating before dispatch', async () => {
       const { runId, call } = await waiting('on_demand');
-      const change = { runId, mode: 'full_access' as const, expectedRevision: 0, principal, now: currentTime };
-      expect(await store.changeApprovalMode!({ ...change, principal: { ...principal, subject: { kind: 'user', id: 'stranger' } } })).toEqual({ outcome: 'rejected', reason: 'not-found' });
-      const raced = await Promise.all([store.changeApprovalMode!(change), store.changeApprovalMode!({ ...change, mode: 'always_ask' })]);
-      expect(raced.filter(r => r.outcome === 'changed')).toHaveLength(1);
-      expect(raced.filter(r => r.outcome === 'rejected')).toHaveLength(1);
-      expect(await store.changeApprovalMode!({ ...change, mode: 'always_ask', expectedRevision: 1 })).toMatchObject({ outcome: 'changed', revision: 2 });
-      expect((await store.listCalls(runId)).find(row => row.id === call.id)?.approval?.status).toBe('pending');
+      const change = {
+        runId,
+        mode: 'full_access' as const,
+        expectedRevision: 0,
+        principal,
+        now: currentTime
+      };
+      expect(
+        await store.changeApprovalMode!({
+          ...change,
+          principal: { ...principal, subject: { kind: 'user', id: 'stranger' } }
+        })
+      ).toEqual({ outcome: 'rejected', reason: 'not-found' });
+      const raced = await Promise.all([
+        store.changeApprovalMode!(change),
+        store.changeApprovalMode!({ ...change, mode: 'always_ask' })
+      ]);
+      expect(raced.filter((r) => r.outcome === 'changed')).toHaveLength(1);
+      expect(raced.filter((r) => r.outcome === 'rejected')).toHaveLength(1);
+      expect(
+        await store.changeApprovalMode!({ ...change, mode: 'always_ask', expectedRevision: 1 })
+      ).toMatchObject({ outcome: 'changed', revision: 2 });
+      expect(
+        (await store.listCalls(runId)).find((row) => row.id === call.id)?.approval?.status
+      ).toBe('pending');
       await service().drain();
       expect(effects).toBe(0);
-      expect(await store.changeApprovalMode!(change)).toMatchObject({ outcome: 'rejected', reason: 'conflict' });
+      expect(await store.changeApprovalMode!(change)).toMatchObject({
+        outcome: 'rejected',
+        reason: 'conflict'
+      });
       await store.decideApproval(decision(call, 'rejected'));
       await store.changeApprovalMode!({ ...change, expectedRevision: 2 });
       await service().drain();
       expect(effects).toBe(0);
-      expect(await store.changeApprovalMode!({ ...change, expectedRevision: 3 })).toMatchObject({ outcome: 'rejected', reason: 'stale' });
+      expect(await store.changeApprovalMode!({ ...change, expectedRevision: 3 })).toMatchObject({
+        outcome: 'rejected',
+        reason: 'stale'
+      });
     });
 
-    if (backend === 'pg') it('releases native policy waiters and closes check-to-record races without waiving explicit asks', async () => {
-      const { runId } = await waiting('on_demand');
-      const port = new PgRunToolApprovalPort(pool!);
-      const pending = { runId, runtimeSessionId: 'policy-session', callId: 'native-policy', toolName: 'write',
-        argumentsDigest: 'a'.repeat(64), argumentsJson: '{}', reason: 'policy', writerFence: 'fence', expiresAt: new Date(Date.now()+60_000), policyRevision: 0 };
-      await port.recordPendingApproval(pending);
-      const { policyRevision: _revision, ...explicit } = pending;
-      await port.recordPendingApproval({ ...explicit, callId: 'explicit' });
-      const approvalWaiter = port.awaitApproval(runId, pending.callId, new AbortController().signal);
-      await store.changeApprovalMode!({ runId, mode: 'full_access', expectedRevision: 0, principal, now: currentTime });
-      expect(await approvalWaiter).toBe('approved');
-      expect((await port.listApprovals(runId)).find(row => row.callId === 'explicit')?.status).toBe('pending');
-      const racing = await port.recordPendingApproval({ ...pending, callId: 'late-record' });
-      expect(racing.outcome).toBe('recorded');
-      expect((await port.listApprovals(runId)).find(row => row.callId === 'late-record')?.status).toBe('approved');
-      await store.changeApprovalMode!({ runId, mode: 'always_ask', expectedRevision: 1, principal, now: currentTime });
-      expect((await port.listApprovals(runId)).find(row => row.callId === 'late-record')?.status).toBe('pending');
-      await port.recordPendingApproval({ ...pending, callId: 'read-only', policyRevision: 2, policySideEffect: 'none' });
-      await store.changeApprovalMode!({ runId, mode: 'on_demand', expectedRevision: 2, principal, now: currentTime });
-      expect((await port.listApprovals(runId)).find(row => row.callId === 'read-only')?.status).toBe('approved');
-      expect((await port.listApprovals(runId)).find(row => row.callId === 'late-record')?.status).toBe('pending');
-      expect((await port.listApprovals(runId)).find(row => row.callId === 'explicit')?.status).toBe('pending');
-    });
+    if (backend === 'pg')
+      it('releases native policy waiters and closes check-to-record races without waiving explicit asks', async () => {
+        const { runId } = await waiting('on_demand');
+        const port = new PgRunToolApprovalPort(pool!);
+        const pending = {
+          runId,
+          runtimeSessionId: 'policy-session',
+          callId: 'native-policy',
+          toolName: 'write',
+          argumentsDigest: 'a'.repeat(64),
+          argumentsJson: '{}',
+          reason: 'policy',
+          writerFence: 'fence',
+          expiresAt: new Date(Date.now() + 60_000),
+          policyRevision: 0
+        };
+        await port.recordPendingApproval(pending);
+        const { policyRevision: _revision, ...explicit } = pending;
+        await port.recordPendingApproval({ ...explicit, callId: 'explicit' });
+        const approvalWaiter = port.awaitApproval(
+          runId,
+          pending.callId,
+          new AbortController().signal
+        );
+        await store.changeApprovalMode!({
+          runId,
+          mode: 'full_access',
+          expectedRevision: 0,
+          principal,
+          now: currentTime
+        });
+        expect(await approvalWaiter).toBe('approved');
+        expect(
+          (await port.listApprovals(runId)).find((row) => row.callId === 'explicit')?.status
+        ).toBe('pending');
+        const racing = await port.recordPendingApproval({ ...pending, callId: 'late-record' });
+        expect(racing.outcome).toBe('recorded');
+        expect(
+          (await port.listApprovals(runId)).find((row) => row.callId === 'late-record')?.status
+        ).toBe('approved');
+        await store.changeApprovalMode!({
+          runId,
+          mode: 'always_ask',
+          expectedRevision: 1,
+          principal,
+          now: currentTime
+        });
+        expect(
+          (await port.listApprovals(runId)).find((row) => row.callId === 'late-record')?.status
+        ).toBe('pending');
+        await port.recordPendingApproval({
+          ...pending,
+          callId: 'read-only',
+          policyRevision: 2,
+          policySideEffect: 'none'
+        });
+        await store.changeApprovalMode!({
+          runId,
+          mode: 'on_demand',
+          expectedRevision: 2,
+          principal,
+          now: currentTime
+        });
+        expect(
+          (await port.listApprovals(runId)).find((row) => row.callId === 'read-only')?.status
+        ).toBe('approved');
+        expect(
+          (await port.listApprovals(runId)).find((row) => row.callId === 'late-record')?.status
+        ).toBe('pending');
+        expect(
+          (await port.listApprovals(runId)).find((row) => row.callId === 'explicit')?.status
+        ).toBe('pending');
+      });
 
     it('compares cancellation versions under the same lock as the state mutation', async () => {
       const { api, runId } = await waiting();
@@ -473,7 +573,36 @@ for (const backend of ['memory', 'pg'] as const) {
         expect(effects).toBe(0);
       });
 
-      it('does not consult the policy under full access', async () => {
+      it('keeps explicit authorization pending through full access and allows the exact human decision', async () => {
+        const { call, runId } = await runWith(
+          { waiver: async () => 'authorization-required' },
+          'full_access'
+        );
+        expect(call.approval).toMatchObject({ status: 'pending', requiresAuthorization: true });
+        expect(effects).toBe(0);
+        await store.changeApprovalMode!({
+          runId,
+          mode: 'on_demand',
+          expectedRevision: 0,
+          principal,
+          now: currentTime
+        });
+        await store.changeApprovalMode!({
+          runId,
+          mode: 'full_access',
+          expectedRevision: 1,
+          principal,
+          now: currentTime
+        });
+        expect((await store.listCalls(runId)).find((c) => c.id === call.id)?.approval?.status).toBe(
+          'pending'
+        );
+        await store.decideApproval(decision(call));
+        await service().drain();
+        expect(effects).toBe(1);
+      });
+
+      it('consults capability authorization even under full access', async () => {
         let consulted = 0;
         const { call } = await runWith(
           {
@@ -484,7 +613,7 @@ for (const backend of ['memory', 'pg'] as const) {
           },
           'full_access'
         );
-        expect(consulted).toBe(0);
+        expect(consulted).toBe(1);
         expect(call.approval).toBeNull();
         expect(effects).toBe(1);
       });
@@ -603,9 +732,9 @@ for (const backend of ['memory', 'pg'] as const) {
           { callId: call.id, actionable: true, arguments: { text: 'write exact value' } }
         ]);
         const payload = { requestDigest: call.approval!.requestDigest, decision: 'approved' };
-        expect(
-          (await app.inject({ method: 'POST', url: decisionUrl, payload })).statusCode
-        ).toBe(404);
+        expect((await app.inject({ method: 'POST', url: decisionUrl, payload })).statusCode).toBe(
+          404
+        );
         expect(
           (
             await app.inject({
@@ -617,8 +746,7 @@ for (const backend of ['memory', 'pg'] as const) {
           ).statusCode
         ).toBe(400);
         expect(
-          (await app.inject({ method: 'POST', url: decisionUrl, headers, payload }))
-            .statusCode
+          (await app.inject({ method: 'POST', url: decisionUrl, headers, payload })).statusCode
         ).toBe(200);
         await service().drain();
         expect(effects).toBe(1);

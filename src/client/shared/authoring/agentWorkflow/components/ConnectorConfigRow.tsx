@@ -1,4 +1,4 @@
-import { PrimaryActionButton } from '@keeco/components/basic';
+import { ConnectServiceForm } from '../../../connections/ConnectServiceForm';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
@@ -8,23 +8,24 @@ import {
   Checkbox,
   Drawer,
   Empty,
-  Input,
   Select,
   Space,
   Typography
 } from '@keeco/components/basic';
 import { Compass, X } from 'lucide-react';
-import { apiCommand, apiGet } from '@keeco/shared/api';
+import { apiGet } from '@keeco/shared/api';
 import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 
 interface Account {
-  authorizationId: string;
+  kind: 'service' | 'device';
+  connectionId: string;
   connectorId: string;
   accountLabel: string;
   status: 'active' | 'expired' | 'revoked';
   grantedOperations: string[];
 }
 interface Connector {
+  kind: 'service' | 'device';
   connectorId: string;
   title: string;
   operations: { id: string; title: string }[];
@@ -41,15 +42,10 @@ export function ConnectorConfigRow({
 }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState('');
-  const [audience, setAudience] = useState('');
-  const [token, setToken] = useState('');
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState<string>();
   const bindings = spec.connectorBindings ?? [];
   const accounts = useQuery({
     queryKey: ['agent-connector-accounts', user?.tenantId, user?.id],
-    queryFn: () => apiGet<{ authorizations: Account[] }>('/api/v1/connector-authorizations'),
+    queryFn: () => apiGet<{ connections: Account[] }>('/api/v1/connections'),
     enabled: open || bindings.length > 0,
     staleTime: 0
   });
@@ -66,32 +62,7 @@ export function ConnectorConfigRow({
   };
   const close = () => {
     setOpen(false);
-    setToken('');
-    setError(undefined);
   };
-  async function connect() {
-    if (connecting || !label.trim() || !audience.trim() || !token) return;
-    setConnecting(true);
-    setError(undefined);
-    try {
-      await apiCommand('/api/v1/connector-authorizations', {
-        connectorId: 'http-request',
-        visibility: 'personal',
-        account: {
-          accountLabel: label.trim(),
-          audience: audience.trim(),
-          accessToken: token,
-          operations: ['get']
-        }
-      });
-      setToken('');
-      await accounts.refetch();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '连接失败，请检查服务地址和凭据。');
-    } finally {
-      setConnecting(false);
-    }
-  }
   return (
     <div className="agent-plugin-row">
       <span className="agent-plugin-row-icon" aria-hidden>
@@ -101,8 +72,8 @@ export function ConnectorConfigRow({
         <strong>连接器</strong>
         <Typography.Text type="secondary">选择外部账号及允许智能体执行的操作</Typography.Text>
         {bindings.map((binding) => {
-          const account = accounts.data?.authorizations.find(
-            (item) => item.authorizationId === binding.authorizationId
+          const account = accounts.data?.connections.find(
+            (item) => item.connectionId === binding.connectionId
           );
           return (
             <Space key={binding.connectorId} wrap>
@@ -149,111 +120,77 @@ export function ConnectorConfigRow({
             </Button>
           </p>
         ) : null}
-        {!accounts.isLoading && !accounts.error && !accounts.data?.authorizations.length ? (
+        {!accounts.isLoading &&
+        !accounts.error &&
+        !accounts.data?.connections.some((item) => item.kind === 'service') ? (
           <Empty description="暂无已连接账号" />
         ) : null}
-        {(catalog.data?.connectors ?? []).map((connector) => {
-          const selected = bindings.find((item) => item.connectorId === connector.connectorId);
-          const available = (accounts.data?.authorizations ?? []).filter(
-            (item) => item.connectorId === connector.connectorId
-          );
-          const account = available.find(
-            (item) => item.authorizationId === selected?.authorizationId
-          );
-          return (
-            <section key={connector.connectorId} style={{ marginBottom: 24 }}>
-              <h3>{connector.title}</h3>
-              <Select
-                style={{ width: '100%' }}
-                aria-label={`${connector.title} 账号`}
-                placeholder="选择已授权账号"
-                allowClear
-                disabled={disabled}
-                value={selected?.authorizationId}
-                options={available.map((item) => ({
-                  value: item.authorizationId,
-                  label: `${item.accountLabel}${item.status === 'active' ? '' : '（授权已失效）'}`,
-                  disabled: item.status !== 'active'
-                }))}
-                onChange={(id: string | undefined) => {
-                  const next = bindings.filter(
-                    (item) => item.connectorId !== connector.connectorId
-                  );
-                  const chosen = available.find((item) => item.authorizationId === id);
-                  if (chosen)
-                    next.push({
-                      connectorId: connector.connectorId,
-                      authorizationId: chosen.authorizationId,
-                      operations: [...chosen.grantedOperations]
-                    });
-                  update(next);
-                }}
-              />
-              {account && selected ? (
-                <Checkbox.Group
-                  aria-label={`${connector.title} 允许的操作`}
-                  value={selected.operations}
-                  disabled={disabled || account.status !== 'active'}
-                  options={connector.operations
-                    .filter((op) => account.grantedOperations.includes(op.id))
-                    .map((op) => ({ label: op.title, value: op.id }))}
-                  onChange={(operations) => {
-                    if (operations.length)
-                      update(
-                        bindings.map((item) =>
-                          item === selected ? { ...item, operations: operations.map(String) } : item
-                        )
-                      );
+        {(catalog.data?.connectors ?? [])
+          .filter((connector) => connector.kind === 'service')
+          .map((connector) => {
+            const selected = bindings.find((item) => item.connectorId === connector.connectorId);
+            const available = (accounts.data?.connections ?? []).filter(
+              (item) => item.kind === 'service' && item.connectorId === connector.connectorId
+            );
+            const account = available.find((item) => item.connectionId === selected?.connectionId);
+            return (
+              <section key={connector.connectorId} style={{ marginBottom: 24 }}>
+                <h3>{connector.title}</h3>
+                <Select
+                  style={{ width: '100%' }}
+                  aria-label={`${connector.title} 账号`}
+                  placeholder="选择已授权账号"
+                  allowClear
+                  disabled={disabled}
+                  value={selected?.connectionId}
+                  options={available.map((item) => ({
+                    value: item.connectionId,
+                    label: `${item.accountLabel}${item.status === 'active' ? '' : '（授权已失效）'}`,
+                    disabled: item.status !== 'active'
+                  }))}
+                  onChange={(id: string | undefined) => {
+                    const next = bindings.filter(
+                      (item) => item.connectorId !== connector.connectorId
+                    );
+                    const chosen = available.find((item) => item.connectionId === id);
+                    if (chosen)
+                      next.push({
+                        connectorId: connector.connectorId,
+                        connectionId: chosen.connectionId,
+                        operations: [...chosen.grantedOperations]
+                      });
+                    update(next);
                   }}
                 />
-              ) : null}
-            </section>
-          );
-        })}
+                {account && selected ? (
+                  <Checkbox.Group
+                    aria-label={`${connector.title} 允许的操作`}
+                    value={selected.operations}
+                    disabled={disabled || account.status !== 'active'}
+                    options={connector.operations
+                      .filter((op) => account.grantedOperations.includes(op.id))
+                      .map((op) => ({ label: op.title, value: op.id }))}
+                    onChange={(operations) => {
+                      if (operations.length)
+                        update(
+                          bindings.map((item) =>
+                            item === selected
+                              ? { ...item, operations: operations.map(String) }
+                              : item
+                          )
+                        );
+                    }}
+                  />
+                ) : null}
+              </section>
+            );
+          })}
         {catalog.data?.connectors.some((item) => item.connectorId === 'http-request') ? (
-          <section>
-            <h3>连接 HTTPS 服务</h3>
-            <p>凭据仅用于指定服务地址。新账号默认授予 GET 读取权限。</p>
-            <Space orientation="vertical" style={{ width: '100%' }}>
-              <Input
-                aria-label="账号名称"
-                placeholder="账号名称"
-                value={label}
-                onChange={(event) => setLabel(event.target.value)}
-                disabled={connecting}
-              />
-              <Input
-                aria-label="服务地址"
-                name="connector-service-origin"
-                autoComplete="url"
-                placeholder="https://api.example.com"
-                value={audience}
-                onChange={(event) => setAudience(event.target.value)}
-                disabled={connecting}
-              />
-              <Input.Password
-                aria-label="访问令牌"
-                name="connector-access-token"
-                placeholder="访问令牌"
-                autoComplete="new-password"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                disabled={connecting}
-              />
-              {error ? (
-                <Typography.Text type="danger" role="alert">
-                  {error}
-                </Typography.Text>
-              ) : null}
-              <PrimaryActionButton
-                loading={connecting}
-                disabled={disabled || !label.trim() || !audience.trim() || !token}
-                onClick={() => void connect()}
-              >
-                连接账号
-              </PrimaryActionButton>
-            </Space>
-          </section>
+          <ConnectServiceForm
+            key={String(open)}
+            disabled={disabled}
+            onConnected={() => accounts.refetch()}
+          />
         ) : null}
       </Drawer>
     </div>

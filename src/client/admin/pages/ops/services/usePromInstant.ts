@@ -1,3 +1,4 @@
+import { apiResponse } from '@keeco/shared/api/client';
 /**
  * Prometheus 瞬时查询 hook —— 服务健康状态（up 指标）轮询。
  */
@@ -30,7 +31,8 @@ export function usePromInstant(query: string | null, refreshIntervalMs = 10_000)
     const run = () => {
       const params = new URLSearchParams({ query });
       setLoading(true);
-      fetch(`/prometheus/api/v1/query?${params.toString()}`, {
+      apiResponse('/prometheus/api/v1/query', {
+        query: Object.fromEntries(params),
         signal: aborter.signal,
         headers: { Accept: 'application/json' }
       })

@@ -275,6 +275,39 @@ function SurfaceContents({
 
   const expired = (iso: string): boolean => Date.parse(iso) <= Date.now();
 
+  // Compatibility is read-only: old A2UI prompts must not revive a second
+  // answer workflow. Their original text and settled receipts remain visible.
+  if (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') {
+    const question = view.components.flatMap((component) => {
+      if (component.component !== 'a2ui') return [];
+      try {
+        return component.jsonl.split('\n').flatMap((line) => {
+          const message = JSON.parse(line);
+          const nodes = message?.updateComponents?.components;
+          return Array.isArray(nodes)
+            ? nodes.flatMap((node) =>
+                node.id === 'question' && node.component === 'Text' && typeof node.text === 'string'
+                  ? [node.text]
+                  : []
+              )
+            : [];
+        });
+      } catch {
+        return [];
+      }
+    })[0];
+    const answered = view.actions.some((action) => action.state === 'accepted');
+    return (
+      <section className="sess-question-receipt" aria-label="历史提问">
+        <span>{answered ? '已回应' : '历史提问'}</span>
+        {question && <p>{question}</p>}
+        {!answered && (
+          <p>{hasPending ? '此前提交的回答正在确认。' : '这次提问已结束，可以在输入框继续聊。'}</p>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="sess-surface" data-renderer={view.rendererKey} aria-label="动态界面">
       {view.components.map((component, index) => {
@@ -295,18 +328,6 @@ function SurfaceContents({
                 jsonl={component.jsonl}
                 presentation={view.rendererKey}
                 storageKey={`${storageKey}.a2ui.${index}`}
-                disabled={
-                  (view.rendererKey === 'companion.prompt' ||
-                    view.rendererKey === 'genui:user.prompt@1.0.0') &&
-                  (Boolean(applying) ||
-                    view.actions.every(
-                      (action) =>
-                        action.state === 'accepted' ||
-                        action.state === 'rejected' ||
-                        action.state === 'pending' ||
-                        expired(action.expiresAt)
-                    ))
-                }
                 onAction={async (name, context) => {
                   const action = view.actions.find((candidate) => candidate.actionKey === name);
                   if (action?.state === 'accepted') {
@@ -485,16 +506,6 @@ function SurfaceContents({
         >
           {notice}
         </p>
-      ) : (view.rendererKey === 'companion.prompt' ||
-          view.rendererKey === 'genui:user.prompt@1.0.0') &&
-        view.actions.every((action) => action.state === 'accepted') ? (
-        <p className="sess-surface-status" role="status">
-          已回应
-        </p>
-      ) : (view.rendererKey === 'companion.prompt' ||
-          view.rendererKey === 'genui:user.prompt@1.0.0') &&
-        view.actions.every((action) => expired(action.expiresAt)) ? (
-        <p className="sess-surface-status">这张卡片已结束，直接在下面聊也可以。</p>
       ) : null}
       {view.actions.length > 0 &&
       !view.components.some((component) => component.component === 'a2ui') ? (

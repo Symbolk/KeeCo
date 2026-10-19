@@ -1,6 +1,6 @@
 import { Checkbox, Radio, ColorPicker, type CheckboxProps, type RadioProps } from 'antd';
 import { Check, Palette, Upload } from 'lucide-react';
-import { forwardRef, useRef, useState, type InputHTMLAttributes } from 'react';
+import { forwardRef, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Button } from './Controls';
 import './SpecialFields.css';
 
@@ -28,13 +28,17 @@ export interface ColorInputProps {
   disabled?: boolean;
   'aria-label'?: string;
   title?: string;
+  children?: ReactNode;
+  placement?: 'bottom' | 'right';
 }
 export function ColorInput({
   value,
   onChange,
   disabled,
   'aria-label': label = '选择颜色',
-  title
+  title,
+  children,
+  placement = 'bottom'
 }: ColorInputProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
@@ -47,7 +51,7 @@ export function ColorInput({
       disabled={disabled}
       disabledAlpha
       format="hex"
-      placement="bottom"
+      placement={placement}
       arrow={false}
       classNames={{ popup: { root: 'keeco-color-picker-popup' } }}
       panelRender={(panel) => (
@@ -73,11 +77,13 @@ export function ColorInput({
         disabled={disabled}
         aria-label={label}
         title={title ?? label}
-        icon={<Palette size={16} />}
+        icon={children ? undefined : <Palette size={16} />}
       >
-        <span style={{ color: value }} aria-hidden="true">
-          ●
-        </span>
+        {children ?? (
+          <span style={{ color: value }} aria-hidden="true">
+            ●
+          </span>
+        )}
       </Button>
     </ColorPicker>
   );

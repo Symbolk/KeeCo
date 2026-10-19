@@ -4,6 +4,19 @@
  * business packages; the execution plane bridges business concerns in.
  */
 
+export * from './runtime/decision.js';
+export {
+  agentDecisionPlugin,
+  AGENT_COMPLETION_DECISION,
+  AGENT_RECOVERY_DECISION,
+  DecisionBlockedError,
+  DecisionWaitingError,
+  waitingHumanDecision,
+  resumeHumanLoopDecision,
+  reviewAgentCompletion,
+  reviewAgentToolFailures
+} from './runtime/decision-loop.js';
+
 export {
   sealModelDispatchInput,
   validModelDispatchInput,

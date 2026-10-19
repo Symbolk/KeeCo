@@ -29,10 +29,10 @@ import {
 } from '@keeco/creator-runtime';
 import { agentCreatorContribution } from '@keeco/agent-creator';
 import { skillCreatorContribution } from '@keeco/skill-creator';
-import { createCreatorAgentDomain } from '../packages/development-runtime/agent-creator/src/domain.js';
-import { createCreatorSkillDomain } from '../packages/development-runtime/skill-creator/src/domain.js';
-import { assertExecutableGraphPlan } from '../packages/execution-plane/src/harness/workflow-runtime.js';
-import { createCreatorMcpServer } from '../packages/execution-plane/src/creator-tools.js';
+import { createCreatorAgentDomain } from '../packages/plugins/src/builtin/authoring/agent-creator/src/domain.js';
+import { createCreatorSkillDomain } from '../packages/plugins/src/builtin/authoring/skill-creator/src/domain.js';
+import { assertExecutableGraphPlan } from '../packages/execution-plane/dist/harness/workflow-runtime.js';
+import { createCreatorMcpServer } from '@keeco/plugins/builtin/authoring';
 
 function setup() {
   const actor: CreatorActor = {
@@ -336,7 +336,7 @@ describe('Agent Creator domain integration', () => {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name)).toContain('agent_creator_create');
       expect(tools.tools.find((tool) => tool.name === 'agent_creator_create')?.title).toBe(
-        'Agent Creator · create'
+        '创建智能体 · 保存草稿'
       );
       expect(tools.tools.some((tool) => /confirm|commit|resume/.test(tool.name))).toBe(false);
       const result = await client.callTool({
@@ -658,6 +658,7 @@ describe('Agent Creator domain integration', () => {
     const job = await prepare(f);
     const agent = job.artifacts.at(-1)!;
     const draft = await f.agents.getDraft(f.actor.tenantId, agent.draft.entityId);
+    if (!isGraphAgentSpec(draft.spec)) throw new Error('Expected graph Agent spec');
     const compiled = compileGraphSource(draft.spec);
     expect(compiled.ok).toBe(true);
     expect(await f.store.listReleases(f.actor.tenantId, agent.draft.entityId)).toHaveLength(0);

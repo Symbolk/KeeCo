@@ -17,10 +17,15 @@ import {
   PgProjects,
   ProjectError,
   readProjectWorkspaceState,
+  type ProjectRepository,
   type ProjectActor,
   type ProjectMaterialDocument
-} from '@keeco/session';
-import { ProjectSandboxError, ProjectWorkspaceManager, validStagePaths } from '@keeco/execution-plane';
+} from '@keeco/plugins/builtin/sessions';
+import {
+  ProjectSandboxError,
+  ProjectWorkspaceManager,
+  validStagePaths
+} from '@keeco/execution-plane';
 
 /** Document authority for pinning material versions; reads go through its owner checks. */
 export type ProjectDocumentSource = (
@@ -30,13 +35,28 @@ export type ProjectDocumentSource = (
 
 export function registerProjectRoutes(
   app: FastifyInstance,
-  pool: Pool,
+  storage:
+    | Pool
+    | {
+        projects: ProjectRepository;
+        materials?: Pick<PgProjectMaterials, 'list' | 'add' | 'remove'>;
+        files?: Pick<PgProjectFiles, 'list' | 'read' | 'search' | 'write' | 'edit' | 'remove'>;
+      },
   workspace?: ProjectWorkspaceManager,
   documents?: ProjectDocumentSource
-): PgProjects {
-  const projects = new PgProjects(pool);
-  const materials = new PgProjectMaterials(pool);
-  const files = new PgProjectFiles(pool);
+): ProjectRepository {
+  const pool = 'projects' in storage ? undefined : storage;
+  const projects = 'projects' in storage ? storage.projects : new PgProjects(storage);
+  const materials = 'projects' in storage ? storage.materials : new PgProjectMaterials(storage);
+  const files = 'projects' in storage ? storage.files : new PgProjectFiles(storage);
+  const requireMaterials = () => {
+    if (!materials) throw new ProjectError('project_unavailable', '本地项目资料服务尚未启用。');
+    return materials;
+  };
+  const requireFiles = () => {
+    if (!files) throw new ProjectError('project_unavailable', '本地项目文件服务尚未启用。');
+    return files;
+  };
   const use =
     (
       operation: (
@@ -47,7 +67,10 @@ export function registerProjectRoutes(
     ) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
       reply.header('cache-control', 'private, no-store');
-      const user = request.sessionPrincipal?.user;
+      const local = request.localActor;
+      const user =
+        request.sessionPrincipal?.user ??
+        (local ? { id: local.userId, tenantId: local.tenantId } : undefined);
       if (!user)
         return reply
           .code(401)
@@ -56,7 +79,9 @@ export function registerProjectRoutes(
         return await operation({ tenantId: user.tenantId, userId: user.id }, request, reply);
       } catch (error) {
         if (error instanceof ProjectSandboxError)
-          return reply.code(503).send({ error: { code: 'project_sandbox_unavailable', message: error.message } });
+          return reply
+            .code(503)
+            .send({ error: { code: 'project_sandbox_unavailable', message: error.message } });
         if (error instanceof z.ZodError)
           return reply
             .code(400)
@@ -82,9 +107,15 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects',
     use(async (actor, request) => {
-      const pages = await Promise.all((request.resourceActors ?? [actor]).map((subject) => projects.list(subject)));
-      return { available: pages.some((page) => page.available), projects: pages.flatMap((page) => page.projects)
-        .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)) };
+      const pages = await Promise.all(
+        (request.resourceActors ?? [actor]).map((subject) => projects.list(subject))
+      );
+      return {
+        available: pages.some((page) => page.available),
+        projects: pages
+          .flatMap((page) => page.projects)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      };
     })
   );
   app.post(
@@ -109,7 +140,9 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/materials',
-    use(async (actor, request) => ({ materials: await materials.list(actor, idOf(request)) }))
+    use(async (actor, request) => ({
+      materials: await requireMaterials().list(actor, idOf(request))
+    }))
   );
   app.post(
     '/api/v1/projects/:projectId/materials',
@@ -119,7 +152,7 @@ export function registerProjectRoutes(
           error: { code: 'project_unavailable', message: '项目资料等待服务更新。' }
         });
       const input = projectMaterialAddSchema.parse(request.body);
-      const material = await materials.add(actor, idOf(request), input, (documentId) =>
+      const material = await requireMaterials().add(actor, idOf(request), input, (documentId) =>
         documents(actor, documentId)
       );
       return { material };
@@ -128,10 +161,12 @@ export function registerProjectRoutes(
   app.post(
     '/api/v1/projects/:projectId/materials/:materialId/remove',
     use(async (actor, request) => {
-      const materialId = z.string().min(1).max(200).parse(
-        (request.params as { materialId: string }).materialId
-      );
-      await materials.remove(actor, idOf(request), materialId);
+      const materialId = z
+        .string()
+        .min(1)
+        .max(200)
+        .parse((request.params as { materialId: string }).materialId);
+      await requireMaterials().remove(actor, idOf(request), materialId);
       return { updated: true };
     })
   );
@@ -141,7 +176,7 @@ export function registerProjectRoutes(
     '/api/v1/projects/:projectId/files',
     use(async (actor, request) => {
       const query = request.query as Record<string, string | undefined>;
-      return files.list(actor, idOf(request), query.prefix || undefined);
+      return requireFiles().list(actor, idOf(request), query.prefix || undefined);
     })
   );
   app.get(
@@ -154,7 +189,7 @@ export function registerProjectRoutes(
           expectedVersion: z.coerce.number().int().positive().optional()
         })
         .parse(request.query);
-      return files.read(
+      return requireFiles().read(
         actor,
         idOf(request),
         query.path,
@@ -173,7 +208,7 @@ export function registerProjectRoutes(
           limit: z.coerce.number().int().min(1).max(50).optional()
         })
         .parse(request.query);
-      return files.search(actor, idOf(request), {
+      return requireFiles().search(actor, idOf(request), {
         query: query.query,
         ...(query.prefix ? { prefix: query.prefix } : {}),
         ...(query.limit !== undefined ? { limit: query.limit } : {})
@@ -183,17 +218,27 @@ export function registerProjectRoutes(
   app.post(
     '/api/v1/projects/:projectId/files/write',
     use(async (actor, request) => ({
-      file: await files.write(actor, idOf(request), projectFileWriteSchema.parse(request.body))
+      file: await requireFiles().write(
+        actor,
+        idOf(request),
+        projectFileWriteSchema.parse(request.body)
+      )
     }))
   );
   app.post(
     '/api/v1/projects/:projectId/files/edit',
-    use(async (actor, request) => files.edit(actor, idOf(request), projectFileEditSchema.parse(request.body)))
+    use(async (actor, request) =>
+      requireFiles().edit(actor, idOf(request), projectFileEditSchema.parse(request.body))
+    )
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove',
     use(async (actor, request) => ({
-      file: await files.remove(actor, idOf(request), projectFileRemoveSchema.parse(request.body))
+      file: await requireFiles().remove(
+        actor,
+        idOf(request),
+        projectFileRemoveSchema.parse(request.body)
+      )
     }))
   );
   // Workspace panel (work packages 3–4): owner-facing projections of the real
@@ -210,7 +255,7 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects/:projectId/workspace',
     use(async (actor, request, reply) => {
-      if (!workspace) return workspaceUnavailable(reply);
+      if (!workspace || !pool) return workspaceUnavailable(reply);
       const projectId = idOf(request);
       const [state, status] = await Promise.all([
         readProjectWorkspaceState(pool, actor, projectId),
@@ -277,7 +322,10 @@ export function registerProjectRoutes(
       const paths = validStagePaths(input.paths);
       if (!paths)
         return reply.code(400).send({
-          error: { code: 'project_git_invalid_paths', message: '需要显式路径（1–100 个，不含 . 或 ..）。' }
+          error: {
+            code: 'project_git_invalid_paths',
+            message: '需要显式路径（1–100 个，不含 . 或 ..）。'
+          }
         });
       return workspace.gitCommit(actor, idOf(request), { message: input.message, paths });
     })

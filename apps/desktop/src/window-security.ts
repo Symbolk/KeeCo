@@ -1,0 +1,106 @@
+/**
+ * Electron navigation, permission and download guards.
+ *
+ * The renderer is the existing KeeCo web client served by the managed backend
+ * on one loopback origin. It gets no Node integration, no host paths and no
+ * shell: anything that leaves that origin is refused (https links are handed to
+ * the system browser explicitly, which is a user action, not a capability).
+ */
+
+import { shell, type App, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron';
+
+export type TrustedOriginProvider = () => string | null;
+
+const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
+
+export function installWebContentsGuards(app: App, trustedOrigin: TrustedOriginProvider): void {
+  app.on('web-contents-created', (_event, contents: WebContents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      openExternally(url, trustedOrigin());
+      return { action: 'deny' };
+    });
+    contents.on('will-attach-webview', (event) => {
+      event.preventDefault();
+    });
+    const guardNavigation = (event: { preventDefault(): void }, url: string): void => {
+      if (sameOrigin(url, trustedOrigin())) return;
+      event.preventDefault();
+      openExternally(url, trustedOrigin());
+    };
+    contents.on('will-navigate', (event, url) => guardNavigation(event, url));
+    // A server redirect is a second navigation decision: `will-navigate` only
+    // saw the same-origin URL that asked for it. Without this handler an open
+    // redirect in the served origin would carry the renderer to another site.
+    // Main frame only: a redirected subframe is not the renderer leaving the
+    // trusted origin, and opening its target externally would be a surprise.
+    contents.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
+      if (isMainFrame) guardNavigation(event, url);
+    });
+  });
+}
+
+export function installSessionGuards(session: Session, trustedOrigin: TrustedOriginProvider): void {
+  session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const origin = trustedOrigin();
+    const requestingUrl = details.requestingUrl || contents.getURL();
+    if (origin === null || !sameOrigin(requestingUrl, origin)) {
+      callback(false);
+      return;
+    }
+    callback(ALLOWED_PERMISSIONS.has(permission));
+  });
+
+  session.setPermissionCheckHandler((contents, permission, requestingOrigin) => {
+    const origin = trustedOrigin();
+    if (origin === null) return false;
+    const requestingUrl = requestingOrigin || contents?.getURL() || '';
+    if (!sameOrigin(requestingUrl, origin)) return false;
+    return ALLOWED_PERMISSIONS.has(permission);
+  });
+
+  session.on('will-download', (event, item) => {
+    const origin = trustedOrigin();
+    if (origin === null || !sameOrigin(item.getURL(), origin)) {
+      event.preventDefault();
+    }
+  });
+}
+
+/** IPC only from the main frame of the main window, on the trusted origin. */
+export function createSenderGuard(
+  getWindow: () => { webContents: WebContents } | null,
+  trustedOrigin: TrustedOriginProvider
+): (event: IpcMainInvokeEvent) => boolean {
+  return (event) => {
+    const window = getWindow();
+    if (window === null || event.sender !== window.webContents) return false;
+    const frame = event.senderFrame;
+    if (frame === null) return false;
+    if (frame.parent !== null) return false;
+    return sameOrigin(frame.url, trustedOrigin());
+  };
+}
+
+export function sameOrigin(candidate: string, origin: string | null): boolean {
+  if (origin === null) return false;
+  try {
+    const left = new URL(candidate);
+    const right = new URL(origin);
+    return left.protocol === right.protocol && left.host === right.host;
+  } catch {
+    return false;
+  }
+}
+
+/** Only http(s) leaves via the system browser; everything else is dropped. */
+function openExternally(url: string, trustedOrigin: string | null): void {
+  if (sameOrigin(url, trustedOrigin)) return;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+  void shell.openExternal(parsed.toString()).catch(() => undefined);
+}

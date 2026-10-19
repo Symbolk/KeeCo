@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "hosts": [
+    {
+      "id": "desktop-darwin",
+      "platform": "darwin",
+      "capabilities": [
+        {
+          "name": "host-control",
+          "status": "verified",
+          "evidence": ["tests/desktop-control.test.ts"]
+        },
+        {
+          "name": "release-manifest",
+          "status": "verified",
+          "evidence": ["tests/desktop-release-manifest.test.ts"]
+        },
+        {
+          "name": "update-admission",
+          "status": "verified",
+          "evidence": ["tests/desktop-update-admission.test.ts"]
+        },
+        {
+          "name": "signature",
+          "status": "blocked",
+          "reason": "Apple Developer ID certificate and notarization are external; verify-package reports codesign/notarization honestly and never as a pass"
+        },
+        {
+          "name": "update-channel",
+          "status": "blocked",
+          "reason": "no signed update feed or update host is provisioned"
+        },
+        {
+          "name": "real-hardware-execution",
+          "status": "manual",
+          "manualStep": "apps/desktop/MANUAL-ACCEPTANCE.md"
+        }
+      ]
+    },
+    {
+      "id": "desktop-win32",
+      "platform": "win32",
+      "capabilities": [
+        {
+          "name": "signature",
+          "status": "blocked",
+          "reason": "Windows Authenticode certificate and signing host are external"
+        },
+        {
+          "name": "update-channel",
+          "status": "blocked",
+          "reason": "no signed update feed or update host is provisioned"
+        },
+        {
+          "name": "real-hardware-execution",
+          "status": "manual",
+          "manualStep": "apps/desktop/MANUAL-ACCEPTANCE.md"
+        }
+      ]
+    },
+    {
+      "id": "desktop-linux",
+      "platform": "linux",
+      "capabilities": [
+        {
+          "name": "signature",
+          "status": "blocked",
+          "reason": "Linux distribution signing is external and distribution-specific"
+        },
+        {
+          "name": "update-channel",
+          "status": "blocked",
+          "reason": "no signed update feed or update host is provisioned"
+        },
+        {
+          "name": "real-hardware-execution",
+          "status": "manual",
+          "manualStep": "apps/desktop/MANUAL-ACCEPTANCE.md"
+        }
+      ]
+    },
+    {
+      "id": "mobile-ios",
+      "platform": "ios",
+      "capabilities": [
+        {
+          "name": "binding-contracts",
+          "status": "verified",
+          "evidence": ["tests/mobile-bindings-conformance.test.ts"]
+        },
+        {
+          "name": "local_sqlite",
+          "status": "blocked",
+          "reason": "no signed native shell implements MobileSqliteBinding on a real device"
+        },
+        {
+          "name": "private_files",
+          "status": "blocked",
+          "reason": "no signed native shell implements PrivateFilesBinding on a real device"
+        },
+        {
+          "name": "os_secure_storage",
+          "status": "blocked",
+          "reason": "no signed native shell implements SecureStorageBinding over the iOS Keychain"
+        }
+      ]
+    },
+    {
+      "id": "mobile-android",
+      "platform": "android",
+      "capabilities": [
+        {
+          "name": "binding-contracts",
+          "status": "verified",
+          "evidence": ["tests/mobile-bindings-conformance.test.ts"]
+        },
+        {
+          "name": "local_sqlite",
+          "status": "blocked",
+          "reason": "no signed native shell implements MobileSqliteBinding on a real device"
+        },
+        {
+          "name": "private_files",
+          "status": "blocked",
+          "reason": "no signed native shell implements PrivateFilesBinding on a real device"
+        },
+        {
+          "name": "os_secure_storage",
+          "status": "blocked",
+          "reason": "no signed native shell implements SecureStorageBinding over the Android Keystore"
+        }
+      ]
+    }
+  ]
+}

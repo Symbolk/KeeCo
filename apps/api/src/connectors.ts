@@ -1,18 +1,19 @@
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ConnectorAuthorizationError, type ConnectorAuthorizationService } from '@keeco/credentials';
+import { ConnectionError, type ConnectionsService } from '@keeco/connections';
+import { DeviceTrustError } from '@keeco/identity';
 
 /**
- * T6 连接器授权 HTTP 入口 — the user's connected external-service accounts.
+ * 连接器 HTTP 入口 — the user's connected external-service accounts.
  *
  * Routes stay thin (validate → map errors → call the service): the
- * authorization lifecycle, scope rules and revoke propagation live in the
- * credential seam's ConnectorAuthorizationService, and every response is a
+ * connection lifecycle, scope rules and revoke propagation live in the
+ * credential seam's ConnectionsService, and every response is a
  * presence view — the sealed credential material never crosses this surface,
  * never enters an AgentSpec, and never appears in a run binding.
  *
  * /api/v1/* with no self/center prefixes; data scoping comes from the
- * authenticated principal (own authorizations + organization-shared ones).
+ * authenticated principal (own connections + organization-shared ones).
  */
 
 const connectRequestSchema = z.strictObject({
@@ -26,12 +27,15 @@ const connectRequestSchema = z.strictObject({
   account: z.record(z.string(), z.unknown())
 });
 
-const authorizationRefSchema = z.strictObject({
-  authorizationId: z
+const connectionRefSchema = z.strictObject({
+  connectionId: z
     .string()
     .min(1)
     .max(128)
-    .regex(/^(?:ca-)?[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'authorizationId must be a UUID v7')
+    .regex(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      'connectionId must be a UUID v7'
+    )
 });
 
 const STATUS_OF_CODE: Record<string, number> = {
@@ -41,11 +45,15 @@ const STATUS_OF_CODE: Record<string, number> = {
   connector_unauthorized: 403,
   connector_scope_insufficient: 403,
   connector_revoked: 409,
-  connector_expired: 409
+  connector_expired: 409,
+  connector_unavailable: 503,
+  connector_connection_required: 409,
+  connector_account_selection_required: 409
 };
 
 export interface ConnectorRouteOptions {
-  authorizations: ConnectorAuthorizationService;
+  connections: ConnectionsService;
+  readToken?: (request: FastifyRequest) => string | null;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
 
@@ -78,42 +86,50 @@ export function registerConnectorRoutes(
     return actor;
   };
 
-  const mapAuthorizationError = (request: FastifyRequest, reply: FastifyReply, error: unknown) => {
-    if (error instanceof ConnectorAuthorizationError) {
-      sendError(
-        request,
-        reply,
-        STATUS_OF_CODE[error.code] ?? 400,
-        error.code,
-        error.message
-      );
+  const mapConnectionError = (request: FastifyRequest, reply: FastifyReply, error: unknown) => {
+    if (error instanceof DeviceTrustError) {
+      sendError(request, reply, error.statusCode, error.code, error.message);
+      return;
+    }
+    if (error instanceof ConnectionError) {
+      sendError(request, reply, STATUS_OF_CODE[error.code] ?? 400, error.code, error.message);
       return;
     }
     sendError(
       request,
       reply,
       500,
-      'connector_authorization_failed',
-      error instanceof Error ? error.message : 'Connector authorization failed'
+      'connector_connection_failed',
+      '连接服务暂时不可用，请稍后重试。'
     );
   };
 
   /** Public capability catalog: adapters + operations, zero account facts. */
   app.get('/api/v1/connectors', async (request, reply) => {
     if (!requireActor(request, reply)) return reply;
-    return reply.send({ connectors: options.authorizations.catalog() });
+    return reply.send({ connectors: options.connections.catalog() });
   });
 
-  /** The caller's own authorizations plus organization-shared ones. */
-  app.get('/api/v1/connector-authorizations', async (request, reply) => {
+  /** The caller's own connections plus organization-shared ones. */
+  app.get('/api/v1/connections', async (request, reply) => {
     const actor = requireActor(request, reply);
     if (!actor) return reply;
-    const authorizations = await options.authorizations.list(actor.tenantId, actor.userId);
-    return reply.send({ authorizations });
+    try {
+      const token = options.readToken?.(request);
+      const connections = await options.connections.list(
+        actor.tenantId,
+        actor.userId,
+        token ? { token } : undefined
+      );
+      return reply.send({ connections });
+    } catch (error) {
+      mapConnectionError(request, reply, error);
+      return reply;
+    }
   });
 
-  /** Connect one account (账号选择): consent input → ONE sealed authorization. */
-  app.post('/api/v1/connector-authorizations', async (request, reply) => {
+  /** Connect one account (账号选择): consent input → one connected account. */
+  app.post('/api/v1/connections', async (request, reply) => {
     const actor = requireActor(request, reply);
     if (!actor) return reply;
     const parsed = connectRequestSchema.safeParse(request.body);
@@ -122,59 +138,60 @@ export function registerConnectorRoutes(
       return reply;
     }
     try {
-      const authorization = await options.authorizations.connect({
+      const connection = await options.connections.connect({
         tenantId: actor.tenantId,
         userId: actor.userId,
         connectorId: parsed.data.connectorId,
         visibility: parsed.data.visibility,
         account: parsed.data.account
       });
-      return reply.code(201).send({ authorization });
+      return reply.code(201).send({ connection });
     } catch (error) {
-      mapAuthorizationError(request, reply, error);
+      mapConnectionError(request, reply, error);
       return reply;
     }
   });
 
   /** Revoke (撤销传播): owner-only; every later resolution refuses. */
-  app.post('/api/v1/connector-authorizations/:authorizationId/revoke', async (request, reply) => {
+  app.post('/api/v1/connections/:connectionId/disconnect', async (request, reply) => {
     const actor = requireActor(request, reply);
     if (!actor) return reply;
-    const parsed = authorizationRefSchema.safeParse(request.params);
+    const parsed = connectionRefSchema.safeParse(request.params);
     if (!parsed.success) {
       sendError(request, reply, 400, 'invalid_request', '授权引用不合法。');
       return reply;
     }
     try {
-      const authorization = await options.authorizations.revoke(
+      const connection = await options.connections.disconnect(
         actor.tenantId,
         actor.userId,
-        parsed.data.authorizationId
+        parsed.data.connectionId
       );
-      return reply.send({ authorization });
+      return reply.send({ connection });
     } catch (error) {
-      mapAuthorizationError(request, reply, error);
+      mapConnectionError(request, reply, error);
       return reply;
     }
   });
 
   /** Explicit refresh: rotates the sealed material under the store lock. */
-  app.post('/api/v1/connector-authorizations/:authorizationId/refresh', async (request, reply) => {
+  app.post('/api/v1/connections/:connectionId/refresh', async (request, reply) => {
     const actor = requireActor(request, reply);
     if (!actor) return reply;
-    const parsed = authorizationRefSchema.safeParse(request.params);
+    const parsed = connectionRefSchema.safeParse(request.params);
     if (!parsed.success) {
       sendError(request, reply, 400, 'invalid_request', '授权引用不合法。');
       return reply;
     }
     try {
-      const authorization = await options.authorizations.refresh(
+      const connection = await options.connections.refresh(
         actor.tenantId,
-        parsed.data.authorizationId
+        actor.userId,
+        parsed.data.connectionId
       );
-      return reply.send({ authorization });
+      return reply.send({ connection });
     } catch (error) {
-      mapAuthorizationError(request, reply, error);
+      mapConnectionError(request, reply, error);
       return reply;
     }
   });

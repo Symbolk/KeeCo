@@ -1,3 +1,4 @@
+import { apiResponse } from '@keeco/shared/api/client';
 /**
  * Prometheus 范围查询 hook —— 服务监控图表数据源。
  * 直连同源 `/prometheus/api/v1/query_range`（dev-nginx 已反代 127.0.0.1:9090，实测可用）。
@@ -87,7 +88,8 @@ export function usePromRange(
       const start = from != null ? from : end - seconds;
       const params = new URLSearchParams({ query, start: String(start), end: String(end), step });
       setLoading(true);
-      fetch(`/prometheus/api/v1/query_range?${params.toString()}`, {
+      apiResponse('/prometheus/api/v1/query_range', {
+        query: Object.fromEntries(params),
         signal: aborter.signal,
         headers: { Accept: 'application/json' }
       })

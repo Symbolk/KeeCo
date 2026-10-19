@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keeco.dev/schemas/interaction/action/v1.json",
+  "title": "KeeCo interaction semantic actions (WP02)",
+  "description": "Language-independent form of @keeco/interaction-contracts actions. Strict: unknown fields, self-reported authority fields and unbounded strings/arrays are rejected. Units are target logical pixels.",
+  "$defs": {
+    "entityId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "externalToken": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "observedTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observationId", "targetRef", "revision"],
+      "properties": {
+        "observationId": { "$ref": "#/$defs/entityId" },
+        "targetRef": { "$ref": "#/$defs/externalToken" },
+        "revision": { "$ref": "#/$defs/revision" }
+      }
+    },
+    "logicalPixels": { "type": "number", "minimum": 0, "maximum": 100000 },
+    "scrollDelta": { "type": "number", "minimum": -100000, "maximum": 100000 },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "$ref": "#/$defs/logicalPixels" },
+        "y": { "$ref": "#/$defs/logicalPixels" }
+      }
+    },
+    "keyToken": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9^](?:[A-Za-z0-9^+_-]{0,31})(?:\\+[A-Za-z0-9^](?:[A-Za-z0-9^+_-]{0,31})){0,5}$"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target"],
+      "properties": {
+        "kind": { "const": "activate" },
+        "target": { "$ref": "#/$defs/observedTarget" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "text", "mode"],
+      "properties": {
+        "kind": { "const": "set_text" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "text": { "type": "string", "maxLength": 20000 },
+        "mode": { "enum": ["replace", "append"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "values"],
+      "properties": {
+        "kind": { "const": "select" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "axis", "delta"],
+      "properties": {
+        "kind": { "const": "scroll" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "axis": { "enum": ["x", "y"] },
+        "delta": { "$ref": "#/$defs/scrollDelta" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "keys"],
+      "properties": {
+        "kind": { "const": "key" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/keyToken" }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "frameRef", "transformRevision", "x", "y", "action"],
+      "properties": {
+        "kind": { "const": "pointer" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "frameRef": { "$ref": "#/$defs/externalToken" },
+        "transformRevision": { "$ref": "#/$defs/revision" },
+        "x": { "$ref": "#/$defs/logicalPixels" },
+        "y": { "$ref": "#/$defs/logicalPixels" },
+        "action": { "enum": ["click", "double_click"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "frameRef", "transformRevision", "from", "to"],
+      "properties": {
+        "kind": { "const": "drag" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "frameRef": { "$ref": "#/$defs/externalToken" },
+        "transformRevision": { "$ref": "#/$defs/revision" },
+        "from": { "$ref": "#/$defs/point" },
+        "to": { "$ref": "#/$defs/point" }
+      }
+    }
+  ]
+}

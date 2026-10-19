@@ -6,6 +6,9 @@ import {
   ResilientUsageStore,
   UsageMeter,
   UsageOutboxFlusher,
+  MonthlyQuotaReconciler,
+  type PgMonthlyReconciliation,
+  type UsageLookup,
   type MonthlyBudgetService,
   type NonModelUsageLedger,
   type UsageOutboxStore,
@@ -17,11 +20,16 @@ export interface BudgetPluginOptions {
   windows: RateWindowFactory;
   /** No durable ledger means metering is unavailable, never a fake zero balance. */
   usage: {
-    store: UsageStore & NonModelUsageLedger & { monthlyBudget?: MonthlyBudgetService };
+    store: UsageStore &
+      NonModelUsageLedger & {
+        monthlyBudget?: MonthlyBudgetService;
+        reconciliation?: PgMonthlyReconciliation;
+      };
     outbox: UsageOutboxStore;
   } | null;
   pricing?: UsagePricingResolver | null;
   onError?: (message: string) => void;
+  usageLookup?: UsageLookup;
 }
 
 declare module '@keeco/cordis' {
@@ -44,6 +52,7 @@ export class BudgetHost extends Service {
   readonly meter: UsageMeter | null;
   readonly nonModel: NonModelUsageMetering | null;
   readonly flusher: UsageOutboxFlusher | null;
+  readonly reconciler: MonthlyQuotaReconciler | null;
   private readonly pending = new Set<Promise<unknown>>();
   private closing = false;
   private closePromise: Promise<void> | null = null;
@@ -97,8 +106,28 @@ export class BudgetHost extends Service {
           override record(...args: Parameters<UsageMeter['record']>) {
             return enter(() => super.record(...args));
           }
-        })(this.ledger, options.pricing ?? null, options.usage?.store.monthlyBudget ?? null)
+        })(
+          this.ledger,
+          options.pricing ?? null,
+          options.usage?.store.monthlyBudget ?? null,
+          undefined,
+          options.usage?.store.reconciliation ?? null
+        )
       : null;
+    this.reconciler =
+      options.usage?.store.reconciliation && options.usage.store.monthlyBudget
+        ? new MonthlyQuotaReconciler(
+            options.usage.store.reconciliation,
+            options.usage.store.monthlyBudget,
+            new UsageMeter(
+              options.usage.store,
+              options.pricing ?? null,
+              options.usage.store.monthlyBudget
+            ),
+            options.usageLookup,
+            options.onError
+          )
+        : null;
     // Replay to the primary ledger: flushing back through the resilient store
     // could mark a failed/re-enqueued write delivered without a primary receipt.
     this.flusher = options.usage
@@ -115,15 +144,21 @@ export class BudgetHost extends Service {
     if (this.closing) throw new Error('Budget plugin is closed');
     this.flusher?.start();
     this.nonModel?.start();
+    this.reconciler?.start();
   }
 
   close(): Promise<void> {
     this.closing = true;
     this.flusher?.stop();
     this.nonModel?.flusher.stop();
+    this.reconciler?.stop();
     this.closePromise ??= (async () => {
       await Promise.allSettled([...this.pending]);
-      const results = await Promise.allSettled([this.flusher?.close(), this.nonModel?.close()]);
+      const results = await Promise.allSettled([
+        this.flusher?.close(),
+        this.nonModel?.close(),
+        this.reconciler?.close()
+      ]);
       const failures = results.filter((r) => r.status === 'rejected');
       if (failures.length)
         throw new AggregateError(

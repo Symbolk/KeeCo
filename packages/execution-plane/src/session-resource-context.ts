@@ -1,4 +1,8 @@
-import { contentVisible, type ReadingPosition, type SessionResources } from '@keeco/session';
+import {
+  contentVisible,
+  type ReadingPosition,
+  type SessionResources
+} from '@keeco/plugins/builtin/sessions';
 
 /** Authorized artifact locators for later turns, independent of tool-history presentation. Metadata comes from the resource owner; it is neither
  * a new tool result nor permission to access that resource. */
@@ -46,7 +50,8 @@ export async function readSessionArtifactContext(input: {
       versionRef: link.versionRef,
       digest: version.digest,
       ...(version.name ? { name: version.name } : {}),
-      ...(version.documentId ? { documentId: version.documentId } : {})
+      ...(version.documentId ? { documentId: version.documentId } : {}),
+      ...(version.documentVersion ? { documentVersion: version.documentVersion } : {})
     };
     references.push(reference);
   }

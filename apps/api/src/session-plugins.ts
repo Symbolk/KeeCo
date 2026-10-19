@@ -1,5 +1,5 @@
 import { cordisSessionItems, type CordisCatalogReader } from './cordis-plugin-views.js';
-import type { PluginCatalog } from '@keeco/agent-platform';
+import type { PluginCatalog } from '@keeco/plugins/builtin/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sessionPluginSelectionSchema, type SessionPluginSelection } from '@keeco/contracts';
 import { z } from 'zod';
@@ -8,7 +8,10 @@ export interface SessionPluginRouteOptions {
   catalog: PluginCatalog | null;
   cordis?: CordisCatalogReader;
   workspaceId: string;
-  compose?: (actor: { tenantId: string; userId: string }, plugins: SessionPluginSelection[]) => Promise<unknown>;
+  compose?: (
+    actor: { tenantId: string; userId: string },
+    plugins: SessionPluginSelection[]
+  ) => Promise<unknown>;
   resolveActor: (
     request: FastifyRequest
   ) =>
@@ -78,13 +81,30 @@ export function registerSessionPluginRoutes(
   app.get('/api/v1/session-plugins', list);
   app.post('/api/v1/session-plugins/compose', async (request, reply) => {
     const actor = await options.resolveActor(request);
-    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required', message: '请先登录。' } });
-    if (!options.compose) return reply.code(503).send({ error: { code: 'session_composition_unavailable', message: '会话插件组合暂不可用。' } });
-    const parsed = z.strictObject({ plugins: z.array(sessionPluginSelectionSchema).max(32) }).safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: { code: 'session_composition_invalid', message: '请检查插件组合的配置。' } });
-    try { return reply.send(await options.compose(actor, parsed.data.plugins)); }
-    catch (error) {
-      return reply.code(422).send({ error: { code: 'session_composition_invalid', message: error instanceof Error ? error.message : '插件组合的配置或依赖不可用。' } });
+    if (!actor)
+      return reply
+        .code(401)
+        .send({ error: { code: 'authentication_required', message: '请先登录。' } });
+    if (!options.compose)
+      return reply.code(503).send({
+        error: { code: 'session_composition_unavailable', message: '会话插件组合暂不可用。' }
+      });
+    const parsed = z
+      .strictObject({ plugins: z.array(sessionPluginSelectionSchema).max(32) })
+      .safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: { code: 'session_composition_invalid', message: '请检查插件组合的配置。' }
+      });
+    try {
+      return reply.send(await options.compose(actor, parsed.data.plugins));
+    } catch (error) {
+      return reply.code(422).send({
+        error: {
+          code: 'session_composition_invalid',
+          message: error instanceof Error ? error.message : '插件组合的配置或依赖不可用。'
+        }
+      });
     }
   });
   app.get('/api/v1/collaboration-plugins', list);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
-import { configSchema } from '@keeco/config';
+
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -10,8 +10,9 @@ import {
   builtinTestCapabilities,
   type RunRecord
 } from '@keeco/agent-runtime';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
+import { existsSync } from 'node:fs';
+import { accountWorld, accountCookie } from './helpers/account-world.js';
+
 import { registerRunRoutes } from '../apps/api/src/runs.js';
 import { createPlatformRuntime } from '../apps/api/src/runtime.js';
 
@@ -202,60 +203,49 @@ describe('run API resource scope (cancel/rewind)', () => {
     expect((await store.getRun(second.id))!.leaseGeneration).toBeGreaterThan(1);
   });
 
-  it('rejects unauthenticated cancel/rewind once identity is active, with zero run effect', async () => {
-    const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
-    await identity.createUser({
-      email: 'scope@example.com',
-      displayName: 'Scope User',
-      password: 'scope-password-1'
-    });
-    const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), {
-      identity
-    });
-    cleanup.push(() => built.app.close());
-    const server = built.app;
-    const login = await server.inject({
-      method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: { email: 'scope@example.com', password: 'scope-password-1' }
-    });
-    const cookie = (login.headers['set-cookie'] as string[] | string).toString().split(';')[0]!;
-    // E01 round-4: this deployment has identity but no database model catalog,
-    // so even an AUTHENTICATED submission is refused (missing_service) — no
-    // run enters the ledger, and the mutating routes keep nothing to touch.
-    const submitted = await server.inject({
-      method: 'POST',
-      url: '/api/v1/runs',
-      headers: { cookie },
-      payload: { idempotencyKey: 'scope-auth-0001', prompt: 'guarded run' }
-    });
-    expect(submitted.statusCode).toBe(503);
-    expect(submitted.json().error.code).toBe('RUN_REFUSED');
-    const listed = await server.inject({ url: '/api/v1/runs', headers: { cookie } });
-    expect(listed.json().runs).toEqual([]);
-
-    // No session at all: both mutating routes answer the session envelope
-    // BEFORE any handler runs — the guard fires regardless of the run id.
-    for (const url of [
-      '/api/v1/runs/run_missing0001/cancel',
-      '/api/v1/runs/run_missing0001/rewind'
-    ]) {
-      const denied = await server.inject({
+  it.skipIf(!existsSync('.local/test-database.yaml'))(
+    'rejects unauthenticated cancel/rewind once identity is active, with zero run effect',
+    async () => {
+      const { app: server } = await accountWorld(cleanup, 'run_scope');
+      const login = await server.inject({
         method: 'POST',
-        url,
-        ...(url.endsWith('rewind') ? { payload: { checkpointId: 'cp_any' } } : {})
+        url: '/api/v1/auth/register',
+        payload: { email: 'scope@example.com', password: 'scope-password-1' }
       });
-      expect(denied.statusCode).toBe(401);
-      expect(denied.json().error.code).toBe('E100002');
+      expect(login.statusCode, login.body).toBe(201);
+      const cookie = accountCookie(login);
+      // E01 round-4: this deployment has identity but no database model catalog,
+      // so even an AUTHENTICATED submission is refused (missing_service) — no
+      // run enters the ledger, and the mutating routes keep nothing to touch.
+      const submitted = await server.inject({
+        method: 'POST',
+        url: '/api/v1/runs',
+        headers: { cookie },
+        payload: { idempotencyKey: 'scope-auth-0001', prompt: 'guarded run' }
+      });
+      expect(submitted.statusCode).toBe(503);
+      expect(submitted.json().error.code).toBe('RUN_REFUSED');
+      const listed = await server.inject({ url: '/api/v1/runs', headers: { cookie } });
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(listed.json().runs).toEqual([]);
+
+      // No session at all: both mutating routes answer the session envelope
+      // BEFORE any handler runs — the guard fires regardless of the run id.
+      for (const url of [
+        '/api/v1/runs/run_missing0001/cancel',
+        '/api/v1/runs/run_missing0001/rewind'
+      ]) {
+        const denied = await server.inject({
+          method: 'POST',
+          url,
+          ...(url.endsWith('rewind') ? { payload: { checkpointId: 'cp_any' } } : {})
+        });
+        expect(denied.statusCode).toBe(401);
+        expect(denied.json().error.code).toBe('E100002');
+      }
+      // Zero run effect is total: the ledger still holds nothing.
+      const after = await server.inject({ url: '/api/v1/runs', headers: { cookie } });
+      expect(after.json().runs).toEqual([]);
     }
-    // Zero run effect is total: the ledger still holds nothing.
-    const after = await server.inject({ url: '/api/v1/runs', headers: { cookie } });
-    expect(after.json().runs).toEqual([]);
-  });
+  );
 });

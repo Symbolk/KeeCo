@@ -1,3 +1,4 @@
+import { ManagementCredentialBoundary } from '../shared/auth/ManagementCredentialBoundary';
 import { lazy, useEffect } from 'react';
 import {
   Navigate,
@@ -33,6 +34,7 @@ import {
   marketWorkflowEditorPath
 } from './pages/marketRoutes';
 import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { ManagementSurfaceBoundary, useManagementSurface } from '../shared/auth/productSurface';
 import { uxReviewBasename } from './ux/reviewRouting';
 
 const AppLayout = lazy(() => import('./shells/AppLayout'));
@@ -61,6 +63,8 @@ const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
+const DeviceAuthorizationPage = lazy(() => import('./pages/DeviceAuthorizationPage'));
+const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
@@ -70,7 +74,7 @@ const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 
 export const applicationRoutes: RouteObject[] = [
-  // The small-window desktop is the home surface; /desktop remains an alias.
+  // The unified workspace is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },
   { path: '/desktop', element: <DesktopHomePage /> },
   { path: '/agent', element: <LegacySessionRedirect /> },
@@ -150,8 +154,8 @@ export const applicationRoutes: RouteObject[] = [
 ];
 
 // Historical /?cid and /agent translate to the same neutral Session entry.
-// The desktop itself is mounted by DesktopWorkspace, outside these routes.
-// “更多”（全部应用与资源）是一个普通桌面应用窗口（2026-09-30 设计方案 §2）。
+// Home is mounted by DesktopWorkspace, outside these routes.
+// The application catalog shares the same fixed navigation as all other pages.
 const applicationsWindowRoute: RouteObject = {
   path: '/applications',
   element: <ApplicationsWindow />
@@ -167,8 +171,8 @@ const windowRoutes: RouteObject[] = [
 ];
 
 /**
- * 迁移期展示模式（设计方案 §8.3）：桌面宿主模式下，平台管理 / 控制台 /
- * 个人中心作为桌面窗口由 DesktopWorkspace 挂载（managementWindowRoutes）；
+ * 迁移期展示模式（设计方案 §8.3）：统一宿主模式下，平台管理 / 控制台 /
+ * 个人中心在固定导航右侧由 DesktopWorkspace 挂载（managementWindowRoutes）；
  * classic 模式保留旧管理站与个人中心整页外壳。切换偏好后由设置入口整页
  * 刷新，路由表在模块初始化时读取一次。
  */
@@ -179,6 +183,8 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
       element: <App />,
       errorElement: <RouteErrorBoundary />,
       children: [
+        { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
+        { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
         { path: '/welcome', element: <WelcomePage /> },
         { path: '/login', element: <LoginPage /> },
         { path: '/login/continue', element: <LoginTransitionPage /> },
@@ -193,9 +199,13 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
               {
                 handle: { surface: 'management' },
                 element: (
-                  <BrandingProvider app="admin">
-                    <AdminApp />
-                  </BrandingProvider>
+                  <ManagementSurfaceBoundary>
+                    <ManagementCredentialBoundary>
+                      <BrandingProvider app="admin">
+                        <AdminApp />
+                      </BrandingProvider>
+                    </ManagementCredentialBoundary>
+                  </ManagementSurfaceBoundary>
                 ),
                 children: adminRouteChildren
               },
@@ -208,7 +218,10 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
                   { path: '/profile/billing', element: <ProfilePage /> },
                   { path: '/profile/model-access', element: <ProfilePage /> },
                   { path: '/profile/api-keys', element: <ProfilePage /> },
-                  { path: '/profile/devices', element: <ProfilePage /> }
+                  { path: '/profile/devices', element: <ProfilePage /> },
+                  { path: '/profile/connections', element: <ProfilePage /> },
+                  { path: '/profile/delegations', element: <ProfilePage /> },
+                  { path: '/profile/exit', element: <ProfilePage /> }
                 ]
               }
             ]),
@@ -240,9 +253,9 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
               routes={managementHost ? [...windowRoutes, ...managementWindowRoutes] : windowRoutes}
             />
           ),
-          // 桌面宿主模式下管理端路径也归 DesktopWorkspace 匹配：子路由仅参与
-          // URL 匹配（DesktopWorkspace 不渲染 Outlet），窗口内容一律由窗口内
-          // useRoutes 按 routes prop 渲染，守卫与页面在窗口内生效。
+          // 统一宿主模式下管理端路径也归 DesktopWorkspace 匹配：子路由仅参与
+          // URL 匹配（DesktopWorkspace 不渲染 Outlet），右侧内容由 useRoutes
+          // 按 routes prop 渲染，原有守卫与页面继续生效。
           children: managementHost
             ? [...applicationRoutes, applicationsWindowRoute, ...managementWindowRoutes]
             : [...applicationRoutes, applicationsWindowRoute]
@@ -280,14 +293,15 @@ function LegacyAgentCatalogRedirect() {
 }
 
 function LegacyManagementSurfaceRedirect() {
+  const managementEnabled = useManagementSurface();
   const location = useLocation();
   const destination = legacyManagementSurfaceHref(location);
 
   useEffect(() => {
-    window.location.replace(destination);
-  }, [destination]);
+    if (managementEnabled) window.location.replace(destination);
+  }, [destination, managementEnabled]);
 
-  return null;
+  return managementEnabled ? null : <p role="status">当前入口不可用。</p>;
 }
 
 function LegacyAgentLaunchRedirect() {

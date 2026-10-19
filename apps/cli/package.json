@@ -12,6 +12,9 @@
     "@keeco/storage": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/agent-context": "0.1.0",
+    "@keeco/browser-use": "0.1.0",
+    "@keeco/browser-use-playwright": "0.1.0",
+    "@keeco/computer-use": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
@@ -24,6 +27,10 @@
     "@keeco/secrets": "0.1.0",
     "@keeco/usage": "0.1.0",
     "@keeco/cordis": "0.1.0",
-    "@keeco/genui": "0.1.0"
+    "@keeco/genui": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/interaction-node": "0.1.0",
+    "@keeco/interaction-runtime": "0.1.0"
   }
 }

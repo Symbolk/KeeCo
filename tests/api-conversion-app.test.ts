@@ -1,11 +1,9 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -42,35 +40,14 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('conversion wiring (PostgreSQL + session identity)', () => {
   it('guards both scopes and serves owner reads through the real store', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     const runId = randomBytes(4).toString('hex');
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
     await identity.createUser({
       email: `conversion-${runId}@example.com`,
       displayName: 'Conversion User',
       password: 'conversion-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
 
     for (const url of ['/api/self/v1/conversion-jobs', '/api/runtime/v1/conversion-jobs']) {
       const denied = await built.app.inject({ url });
@@ -78,14 +55,14 @@ describePg('conversion wiring (PostgreSQL + session identity)', () => {
       expect(denied.json().error.code).toBe('E100002');
     }
 
-    const login = await identity.login({
+    const login = await accounts.login({
       email: `conversion-${runId}@example.com`,
       password: 'conversion-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
-    const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+    if (!login) throw new Error('test login failed');
+    const cookie = `${config.identity.cookieName}=${login.token}`;
 
     const listed = await built.app.inject({
       url: '/api/self/v1/conversion-jobs',

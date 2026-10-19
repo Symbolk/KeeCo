@@ -46,6 +46,7 @@ export function cordisPluginOffer(document: CordisPluginDocument) {
   };
   return {
     item: {
+      enterpriseProvided: document.product.distributionSource === 'enterprise',
       display,
       latestKnown: ref,
       source,
@@ -55,6 +56,7 @@ export function cordisPluginOffer(document: CordisPluginDocument) {
       createdAt: document.release?.publishedAt ?? '1970-01-01T00:00:00.000Z'
     },
     detail: {
+      enterpriseProvided: document.product.distributionSource === 'enterprise',
       offer: body,
       availability,
       createdAt: document.release?.publishedAt ?? '1970-01-01T00:00:00.000Z'

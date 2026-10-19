@@ -1,4 +1,3 @@
-import { bindLoginDevice } from './login-devices.js';
 import { newEntityId } from '@keeco/ids';
 import { purgePersonalBusinessData, type PersonalSpaceDeletion } from './personal-space-purge.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -10,11 +9,9 @@ import {
   PersonalSpaceProvisionError,
   normalizeEmail,
   type CreatePersonalAccountInput,
-  type CreateSessionInput,
   type CreateUserInput,
   type IdentityStore,
   type PurgePersonalSpaceInput,
-  type SessionRecord,
   type UserRecord,
   type UserStatus
 } from './store.js';
@@ -37,9 +34,10 @@ export class InvalidRolesError extends Error {
  * Canonicalize creation roles exactly like the directory: `employee` maps to
  * `member`, duplicates collapse, and every resulting code must be a known
  * catalog code. The projection and the bindings are built from this one list,
- * so they cannot disagree.
+ * so they cannot disagree. Single canonicalization authority — the SQLite
+ * identity store reuses it so both backends accept the same role inputs.
  */
-function canonicalizeCreateRoles(roles: readonly string[]): string[] {
+export function canonicalizeCreateRoles(roles: readonly string[]): string[] {
   const codes = [...new Set(roles.map(canonicalRoleCode))];
   const unknown = codes.filter((code) => !isKnownRoleCode(code));
   if (unknown.length > 0) throw new InvalidRolesError(unknown);
@@ -59,19 +57,6 @@ interface UserRow extends QueryResultRow {
   updated_at: Date;
 }
 
-interface SessionRow extends QueryResultRow {
-  id: string;
-  user_id: string;
-  tenant_id: string;
-  token_hash: string;
-  remember_me: boolean;
-  created_at: Date;
-  expires_at: Date;
-  revoked_at: Date | null;
-  ip: string | null;
-  user_agent: string | null;
-}
-
 function toUser(row: UserRow): UserRecord {
   return {
     id: row.id,
@@ -84,21 +69,6 @@ function toUser(row: UserRow): UserRecord {
     passwordChangeRequired: row.password_change_required,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString()
-  };
-}
-
-function toSession(row: SessionRow): SessionRecord {
-  return {
-    id: row.id,
-    userId: row.user_id,
-    tenantId: row.tenant_id,
-    tokenHash: row.token_hash,
-    rememberMe: row.remember_me,
-    createdAt: row.created_at.toISOString(),
-    expiresAt: row.expires_at.toISOString(),
-    revokedAt: row.revoked_at ? row.revoked_at.toISOString() : null,
-    ip: row.ip,
-    userAgent: row.user_agent
   };
 }
 
@@ -153,7 +123,14 @@ export class PgIdentityStore implements IdentityStore {
     )
       return;
     const accountId = newEntityId();
-    await client.query('INSERT INTO identity_accounts(id) VALUES ($1)', [accountId]);
+    await client.query(
+      "INSERT INTO identity_accounts(id,authentication_mode,owner_user_id) VALUES ($1,'account',$2)",
+      [accountId, input.id]
+    );
+    await client.query(
+      'INSERT INTO identity_account_credentials(account_id,email,display_name,password_hash) VALUES($1,$2,$3,$4)',
+      [accountId, normalizeEmail(input.email), input.displayName, input.passwordHash]
+    );
     await client.query(
       'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
       [input.id, accountId, input.tenantId]
@@ -336,6 +313,8 @@ export class PgIdentityStore implements IdentityStore {
     input: CreatePersonalAccountInput,
     transaction?: PoolClient
   ): Promise<UserRecord> {
+    if (!input.accountAuthentication || input.participation)
+      throw new PersonalSpaceProvisionError('source_identity_changed');
     const email = normalizeEmail(input.email);
     const codes = canonicalizeCreateRoles(['tenant_admin']);
     const now = new Date().toISOString();
@@ -354,42 +333,6 @@ export class PgIdentityStore implements IdentityStore {
           [accountId]
         );
         if (existing.rowCount) throw new PersonalSpaceProvisionError('personal_space_exists');
-      }
-      if (input.participation) {
-        const source = await client.query<{ account_id: string; tenant_id: string }>(
-          `SELECT m.account_id,m.tenant_id FROM identity_account_memberships m
-           JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
-           JOIN identity_users u ON u.id=m.user_id AND u.status='active'
-           JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='organization' AND t.status='active' AND NOT t.sso_required
-           WHERE m.user_id=$1 AND m.status='linked' AND u.password_hash=$2
-           FOR UPDATE OF a`,
-          [input.participation.sourceUserId, input.participation.verifiedPasswordHash]
-        );
-        accountId = source.rows[0]?.account_id;
-        if (!accountId) throw new PersonalSpaceProvisionError('source_identity_changed');
-        // Match organization governance's tenant-before-user lock order.
-        const tenant = await client.query(
-          `SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'
-           AND status='active' AND NOT sso_required FOR SHARE`,
-          [source.rows[0]!.tenant_id]
-        );
-        if (!tenant.rowCount) throw new PersonalSpaceProvisionError('source_identity_changed');
-        // Lock and reread the source after acquiring the account lock. A password
-        // reset, disable or unlink racing enrollment must invalidate the proof.
-        const proof = await client.query(
-          `SELECT 1 FROM identity_users u
-           JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
-           JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='organization' AND t.status='active' AND NOT t.sso_required
-           WHERE u.id=$1 AND u.password_hash=$2 AND u.status='active' AND m.account_id=$3
-           FOR SHARE OF u,m`,
-          [input.participation.sourceUserId, input.participation.verifiedPasswordHash, accountId]
-        );
-        if (!proof.rowCount) throw new PersonalSpaceProvisionError('source_identity_changed');
-        const personal = await client.query(
-          `SELECT 1 FROM identity_accounts WHERE id=$1 AND personal_enrolled_at IS NOT NULL`,
-          [accountId]
-        );
-        if (personal.rowCount) throw new PersonalSpaceProvisionError('personal_space_exists');
       }
       await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
         `personal-register:${email}`
@@ -411,29 +354,24 @@ export class PgIdentityStore implements IdentityStore {
         `INSERT INTO identity_tenants (id, name, kind) VALUES ($1, $2, 'personal')`,
         [input.tenantId, input.tenantName]
       );
-      const existingAccount = Boolean(accountId);
-      if (!accountId) {
-        accountId = newEntityId();
-        await client.query('INSERT INTO identity_accounts(id) VALUES ($1)', [accountId]);
-      }
+      if (!accountId) throw new PersonalSpaceProvisionError('source_identity_changed');
       {
         await client.query(
           'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
           [input.userId, accountId, input.tenantId]
         );
-        if (existingAccount)
-          await client.query(
-            `INSERT INTO identity_audit_log(tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at,actor_kind,actor_subject_id)
+        await client.query(
+          `INSERT INTO identity_audit_log(tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at,actor_kind,actor_subject_id)
            VALUES ($1,$2,'account.personal_space.create','account',$3,$4,now(),$5,$6)`,
-            [
-              input.tenantId,
-              input.participation?.sourceUserId ?? null,
-              accountId,
-              JSON.stringify({ contextId: input.userId }),
-              input.accountAuthentication ? 'account' : 'user',
-              input.accountAuthentication ? accountId : input.participation!.sourceUserId
-            ]
-          );
+          [
+            input.tenantId,
+            null,
+            accountId,
+            JSON.stringify({ contextId: input.userId }),
+            'account',
+            accountId
+          ]
+        );
       }
       await client.query(
         `INSERT INTO identity_users
@@ -498,18 +436,6 @@ export class PgIdentityStore implements IdentityStore {
     return result.rows[0] ? toUser(result.rows[0]) : null;
   }
 
-  async isLoginSubjectActive(id: string): Promise<boolean> {
-    const result = await this.pool.query(
-      `SELECT 1 FROM identity_account_memberships m
-      JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
-      LEFT JOIN identity_tenants t ON t.id=m.tenant_id
-      WHERE m.user_id=$1 AND m.status='linked' AND (m.tenant_id='' OR t.status='active')
-        AND (a.owner_user_id IS DISTINCT FROM m.user_id OR a.authentication_mode='legacy')`,
-      [id]
-    );
-    return result.rowCount === 1;
-  }
-
   async isAccountSubjectActive(id: string): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM identity_account_memberships m
@@ -572,56 +498,6 @@ export class PgIdentityStore implements IdentityStore {
       [tenantId]
     );
     return result.rows.map(toUser);
-  }
-
-  async createSession(input: CreateSessionInput): Promise<SessionRecord> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const owner = (
-        await client.query<{ account_id: string }>(
-          'SELECT a.id AS account_id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id=a.id WHERE m.user_id=$1 FOR UPDATE OF a',
-          [input.userId]
-        )
-      ).rows[0];
-      if (!owner) throw new Error('Login account missing');
-      const deviceId = await bindLoginDevice(client, owner.account_id, input);
-      const result = await client.query<SessionRow>(
-        `INSERT INTO identity_sessions
-         (id, user_id, tenant_id, token_hash, remember_me, created_at, expires_at,
-          revoked_at, ip, user_agent, device_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10)
-       RETURNING *`,
-        [
-          input.id,
-          input.userId,
-          input.tenantId,
-          input.tokenHash,
-          input.rememberMe,
-          new Date().toISOString(),
-          input.expiresAt,
-          input.ip,
-          input.userAgent,
-          deviceId
-        ]
-      );
-      await client.query('COMMIT');
-      return toSession(result.rows[0]!);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  async getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
-    const result = await this.pool.query<SessionRow>(
-      `SELECT s.* FROM identity_sessions s WHERE token_hash = $1
-       AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)`,
-      [tokenHash]
-    );
-    return result.rows[0] ? toSession(result.rows[0]) : null;
   }
 
   async revokeSession(id: string, revokedAt: string): Promise<void> {

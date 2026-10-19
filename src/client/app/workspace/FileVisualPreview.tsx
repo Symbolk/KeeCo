@@ -27,7 +27,7 @@ export function FileVisualPreview({
   onFailure: (message: string) => void;
 }) {
   const kind = filePreviewKind(name, mediaType);
-  const [content, setContent] = useState<{ url?: string; text?: string }>();
+  const [content, setContent] = useState<{ url?: string; text?: string; bytes?: Uint8Array }>();
   useEffect(() => {
     const controller = new AbortController();
     let url: string | undefined;
@@ -49,13 +49,12 @@ export function FileVisualPreview({
         if (textual) {
           const text = await blob.text();
           if (!controller.signal.aborted) setContent({ text });
+        } else if (kind === 'pdf') {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          if (!controller.signal.aborted) setContent({ bytes });
         } else {
           const type =
-            kind === 'image' || kind === 'svg'
-              ? artifactImageType(name, mediaType)
-              : kind === 'pdf'
-                ? 'application/pdf'
-                : mediaType;
+            kind === 'image' || kind === 'svg' ? artifactImageType(name, mediaType) : mediaType;
           url = URL.createObjectURL(new Blob([blob], { type }));
           setContent({ url });
         }
@@ -73,7 +72,15 @@ export function FileVisualPreview({
   if (kind === 'html')
     return <HtmlArtifactFrame source={content.text ?? ''} name={name} onFailure={onFailure} />;
   if (['image', 'svg', 'pdf', 'audio', 'video'].includes(kind))
-    return <FileMediaPreview name={name} kind={kind} url={content.url} onFailure={onFailure} />;
+    return (
+      <FileMediaPreview
+        name={name}
+        kind={kind}
+        url={content.url}
+        bytes={content.bytes}
+        onFailure={onFailure}
+      />
+    );
   return <FileTextPreview name={name} kind={kind} text={content.text ?? ''} />;
 }
 
@@ -81,11 +88,13 @@ export function FileMediaPreview({
   name,
   kind,
   url,
+  bytes,
   onFailure = () => {}
 }: {
   name: string;
   kind: string;
   url?: string;
+  bytes?: Uint8Array;
   onFailure?: (message: string) => void;
 }) {
   if (kind === 'image' || kind === 'svg')
@@ -98,7 +107,8 @@ export function FileMediaPreview({
         />
       </div>
     );
-  if (kind === 'pdf') return <PdfContent name={name} url={url} onFailure={onFailure} />;
+  if (kind === 'pdf')
+    return <PdfContent name={name} url={url} bytes={bytes} onFailure={onFailure} />;
   if (kind === 'audio')
     return (
       <audio

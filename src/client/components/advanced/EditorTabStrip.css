@@ -3,8 +3,8 @@
   align-items: center;
   flex: 0 0 46px;
   min-width: 0;
-  padding: 5px 6px 0;
-  gap: 2px;
+  padding: 5px 8px;
+  gap: 4px;
   border-bottom: 1px solid var(--ant-color-border-secondary);
   background: var(--ant-color-fill-quaternary);
 }
@@ -26,14 +26,14 @@
   min-width: min(112px, 100cqw);
   max-width: min(220px, 100cqw);
   padding: 0 3px 0 8px;
-  border-radius: 6px 6px 0 0;
+  border-radius: 7px;
   position: relative;
   touch-action: pan-y;
   user-select: none;
   flex-shrink: 0;
 }
 .keeco-editor-tab[data-active='true'] {
-  background: var(--ant-color-bg-container);
+  background: var(--ant-color-primary-bg);
   position: relative;
   z-index: 1;
 }
@@ -48,12 +48,18 @@
   box-shadow: none;
   background: transparent;
   color: var(--ant-color-text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   padding: 0;
 }
 .keeco-editor-tab .keeco-editor-tab-select.ant-btn[aria-selected='true'] {
   color: var(--ant-color-text);
-  box-shadow: inset 0 -2px 0 var(--ant-color-primary);
+  font-weight: 600;
+}
+/* The container marks the active file; generic tab underlines must not linger on switch. */
+.keeco-editor-tab[data-active] .keeco-editor-tab-select.ant-btn[role='tab'] {
+  border: 0;
+  box-shadow: none;
+  transition: color 120ms;
 }
 .keeco-editor-tab-select > svg {
   flex-shrink: 0;
@@ -73,13 +79,28 @@
   flex-basis: 28px;
   width: 28px;
   min-width: 28px;
-  opacity: 0;
+  opacity: 0.65;
 }
 .keeco-editor-tab:is(:hover, :focus-within, [data-active='true']) .keeco-editor-tab-close {
   opacity: 1;
 }
 .keeco-editor-tab:hover {
   background: var(--ant-color-fill-tertiary);
+}
+.keeco-editor-tab[data-active='true']:hover {
+  background: var(--ant-color-primary-bg-hover);
+}
+.keeco-editor-tab[data-file-type='word'] .keeco-editor-tab-select > svg {
+  color: #2878d4;
+}
+.keeco-editor-tab[data-file-type='sheet'] .keeco-editor-tab-select > svg {
+  color: #24815b;
+}
+.keeco-editor-tab[data-file-type='slides'] .keeco-editor-tab-select > svg {
+  color: #c96532;
+}
+.keeco-editor-tab[data-file-type='pdf'] .keeco-editor-tab-select > svg {
+  color: #ca4949;
 }
 .keeco-editor-tab-menu .ant-dropdown-menu {
   max-height: min(560px, calc(100dvh - 100px));
@@ -118,6 +139,13 @@
   background: var(--ant-color-primary);
   z-index: 2;
   pointer-events: none;
+}
+.keeco-editor-tab-list[data-dragging='true'],
+.keeco-editor-tab-list[data-dragging='true'] button {
+  cursor: grabbing;
+}
+.keeco-editor-tab[data-dragging='true'] {
+  opacity: 0.6;
 }
 .keeco-editor-tab[data-drop='before']::after {
   left: 0;

@@ -207,7 +207,7 @@ export class InMemoryRoleDirectoryStore implements RoleDirectoryStore {
       (definition) => !PERMISSION_DEFINITIONS.some((legacy) => legacy.code === definition.code)
     );
     this.permissions = [...PERMISSION_DEFINITIONS, ...extraPermissions].map((definition) => ({
-      id: definition.code,
+      id: ('id' in definition ? definition.id : undefined) ?? definition.code,
       code: definition.code,
       name: definition.name,
       createdAt

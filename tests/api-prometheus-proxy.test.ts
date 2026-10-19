@@ -1,11 +1,7 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P19 batch 27 contract: the Prometheus query proxy routes the admin ops
@@ -25,34 +21,16 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('prometheus query proxy (PostgreSQL + identity)', () => {
   it('answers the honest 503 Prometheus envelope behind the session guard', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
-    await identity.createUser({
+    const { app, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
+    const { IdentityService, PgIdentityStore } = await import('@keeco/identity');
+    const operator = new IdentityService({ store: new PgIdentityStore(pool), tenantId: '' });
+    await operator.createUser({
       email: 'member@example.com',
-      displayName: 'Member',
+      displayName: 'Operator',
+      roles: ['system_admin'],
       password: 'member-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
 
     for (const path of [
       '/prometheus/api/v1/query?query=up',
@@ -61,18 +39,23 @@ describePg('prometheus query proxy (PostgreSQL + identity)', () => {
       const anonymous = await built.app.inject({ method: 'GET', url: path });
       expect(anonymous.statusCode).toBe(401);
 
-      const login = await identity.login({
+      const login = await accounts.login({
         email: 'member@example.com',
         password: 'member-password-1',
         ip: null,
         userAgent: null,
         rememberMe: false
       });
-      if (!login.ok) throw new Error('test login failed');
+      if (!login) throw new Error('test login failed');
+      const useCookie = `${config.identity.cookieName}=${login.token}`;
+      expect((await app.inject({ url: path, headers: { cookie: useCookie } })).statusCode).toBe(
+        403
+      );
+      const admin = await managementCookie(app, useCookie, 'member-password-1', '');
       const authed = await built.app.inject({
         method: 'GET',
         url: path,
-        headers: { cookie: `${config.identity.cookieName}=${login.sessionToken}` }
+        headers: { cookie: admin, 'x-keeco-credential-audience': 'management' }
       });
       expect(authed.statusCode).toBe(503);
       expect(authed.json()).toEqual({

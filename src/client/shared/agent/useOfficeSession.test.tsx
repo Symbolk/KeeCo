@@ -11,6 +11,8 @@ import { useOfficeSession } from './useOfficeSession';
 import type { ReactNode } from 'react';
 import { EditorDraftScope, editorDraftKey } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
+import { FileEditingProvider } from './FileEditingState';
+import type { EditorScopeContinuation } from './editorDraftStorage';
 
 const confirmClose = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('@keeco/components/basic', async (original) => {
@@ -106,6 +108,142 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+
+it('retains styled typing and its visible value when the previous revision finishes saving', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '输入.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '源内容稿' }],
+      '源内容稿'
+    )
+  );
+  let finish!: () => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact')
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    return version(5);
+  });
+  let save!: Promise<boolean>;
+  act(() => {
+    save = result.current.run('transact');
+  });
+  const commands = [
+    { type: 'setTextBody', blockId: 'p1', text: '源内容稿新' },
+    { type: 'setRunStyle', blockId: 'p1', start: 4, count: 1, bold: true }
+  ];
+  act(() => result.current.stage('word-typing:p1:1', commands, { 'block:p1': '源内容稿新' }));
+  await act(async () => {
+    finish();
+    await save;
+  });
+  expect(result.current.staged['word-typing:p1:1']).toEqual(commands);
+  expect(result.current.values['block:p1']).toBe('源内容稿新');
+  expect(result.current.dirty).toBe(true);
+});
+
+it('keeps Word text and range styles in gesture order through undo, redo and saving', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'sample.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  const first = { type: 'setTextBody', blockId: 'p1', text: '源内容重点' };
+  const style = { type: 'setRunStyle', blockId: 'p1', start: 3, count: 2, bold: true };
+  const second = { ...first, text: '源内容新增重点' };
+  act(() => result.current.stage('block:p1', [first], first.text));
+  act(() => result.current.stage('run:p1:3:2:bold', [style]));
+  act(() => result.current.stage('block:p1', [second], second.text));
+  expect(Object.values(result.current.staged).flat()).toEqual([first, style, second]);
+  await act(async () => {
+    await result.current.undo();
+  });
+  expect(Object.values(result.current.staged).flat()).toEqual([first, style]);
+  expect(result.current.values['block:p1']).toBe(first.text);
+  await act(async () => {
+    await result.current.redo();
+  });
+  expect(Object.values(result.current.staged).flat()).toEqual([first, style, second]);
+  await act(async () => {
+    await result.current.run('transact');
+  });
+  expect(
+    vi.mocked(invokeOffice).mock.calls.find(([operation]) => operation === 'transact')?.[1]
+  ).toMatchObject({ commands: [first, style, second] });
+});
+
+it('keeps newly typed Word ranges in order while an earlier save is pending', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'sample.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '源内容第一稿' }],
+      '源内容第一稿'
+    )
+  );
+  let finish!: () => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact')
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    return version(5);
+  });
+  let save!: Promise<boolean>;
+  act(() => {
+    save = result.current.run('transact');
+  });
+  const first = { type: 'setTextBody', blockId: 'p1', text: '源内容第一稿续写' };
+  const style = { type: 'setRunStyle', blockId: 'p1', start: 6, count: 2, italic: true };
+  const second = { ...first, text: '源内容第一稿再续写' };
+  act(() => result.current.stage('block:p1', [first], first.text));
+  act(() => result.current.stage('run:p1:6:2:italic', [style]));
+  act(() => result.current.stage('block:p1', [second], second.text));
+  await act(async () => {
+    finish();
+    await save;
+  });
+  expect(Object.values(result.current.staged).flat()).toEqual([first, style, second]);
+  expect(result.current.values['block:p1']).toBe(second.text);
+  expect(result.current.dirty).toBe(true);
+});
+
+it('explains conflicting document identities without silently opening or merging either saved document', async () => {
+  vi.mocked(invokeOffice).mockRejectedValue(
+    new ApiError(409, 'Conflict', { code: 'identity_conflict' })
+  );
+  const { result } = renderHook(() =>
+    useOfficeSession({ attachmentId: 'attachment', name: '文档.docx' })
+  );
+  await waitFor(() => expect(result.current.error).toContain('所有内容均已保留'));
+  expect(result.current.document).toBeUndefined();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('returns the actual accepted version when stabilizing a human draft for an Agent reference', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: 'sample.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '刚才人工输入' }],
+      '刚才人工输入'
+    )
+  );
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') latest = version(5);
+    return latest;
+  });
+  let baseline: OfficeDocument | undefined;
+  await act(async () => {
+    baseline = await result.current.prepareAgentReference();
+  });
+  expect(baseline).toMatchObject({ version: 5, digest: '5'.repeat(64) });
+  expect(result.current.dirty).toBe(false);
+});
 
 it('clears abandoned drafts in a retained session and keeps them when closing is cancelled', async () => {
   latest = sourceVersion(4);
@@ -231,6 +369,41 @@ it('does not discard a DOCX edit that returns to the old text while saving', asy
   expect(result.current.staged['block:p1']).toEqual([
     { type: 'setTextBody', blockId: 'p1', text: '源内容' }
   ]);
+  expect(result.current.dirty).toBe(true);
+});
+
+it('retains an image-adjacent text region that returns to its baseline while its previous value is saving', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '图文.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'word-segment:p1:1',
+      [{ type: 'setTextSegment', blockId: 'p1', segmentIndex: 1, text: '临时图后' }],
+      '临时图后'
+    )
+  );
+  let finishSave!: (view: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'transact'
+      ? new Promise<OfficeDocument>((resolve) => {
+          finishSave = resolve;
+        })
+      : latest
+  );
+  let save!: Promise<boolean>;
+  act(() => {
+    save = result.current.save();
+  });
+  act(() => result.current.stage('word-segment:p1:1', [], '原图后文字'));
+  latest = version(5);
+  await act(async () => {
+    finishSave(latest);
+    await save;
+  });
+  expect(result.current.staged['word-segment:p1:1']).toEqual([
+    { type: 'setTextSegment', blockId: 'p1', segmentIndex: 1, text: '原图后文字' }
+  ]);
+  expect(result.current.values['word-segment:p1:1']).toBe('原图后文字');
   expect(result.current.dirty).toBe(true);
 });
 
@@ -502,44 +675,57 @@ it('pins a staged source patch to its original version after a concurrent refres
   expect(result.current.values['source-window']).toBe('revised');
 });
 
-it('saves dirty content before exporting the current document', async () => {
-  const { result } = renderHook(() =>
-    useOfficeSession({ attachmentId: 'original', name: '原件.docx' })
-  );
-  await waitFor(() => expect(result.current.document?.version).toBe(4));
-  act(() =>
-    result.current.stage(
-      'p1',
-      [{ type: 'setTextBody', blockId: 'p1', text: '人工内容' }],
-      '人工内容'
-    )
-  );
-  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
-    if (operation === 'transact') latest = version(5);
-    if (operation === 'export') return { ...latest, attachmentId: 'export-v5', name: '修订.docx' };
-    return latest;
-  });
-  await act(async () => {
-    await result.current.run('export');
-  });
-  expect(invokeOffice).toHaveBeenCalledWith(
-    'transact',
-    expect.objectContaining({
-      documentId: 'doc',
-      commands: [{ type: 'setTextBody', blockId: 'p1', text: '人工内容' }]
-    }),
-    expect.any(String)
-  );
-  expect(result.current.dirty).toBe(false);
-  const operations = vi.mocked(invokeOffice).mock.calls.map(([operation]) => operation);
-  expect(operations.indexOf('transact')).toBeLessThan(operations.indexOf('export'));
-  expect(invokeOffice).toHaveBeenCalledWith(
-    'export',
-    { documentId: 'doc', targetVersion: 5 },
-    expect.any(String)
-  );
-  expect(downloadOfficeAttachment).toHaveBeenCalledWith('export-v5', '修订.docx');
-});
+it.each(['docx', 'xlsx', 'pptx'] as const)(
+  'saves dirty %s content with its inspected baseline before exporting',
+  async (format) => {
+    const view = (number: number) =>
+      format === 'xlsx'
+        ? sheetVersion(number)
+        : format === 'pptx'
+          ? pptVersion(number, '演示内容')
+          : version(number);
+    latest = view(4);
+    const { result } = renderHook(() =>
+      useOfficeSession({ attachmentId: 'original', name: '原件.docx' })
+    );
+    await waitFor(() => expect(result.current.document?.version).toBe(4));
+    act(() =>
+      result.current.stage(
+        'p1',
+        [{ type: 'setTextBody', blockId: 'p1', text: '人工内容' }],
+        '人工内容'
+      )
+    );
+    vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+      if (operation === 'transact') latest = view(5);
+      if (operation === 'export')
+        return { ...latest, attachmentId: 'export-v5', name: '修订.docx' };
+      return latest;
+    });
+    await act(async () => {
+      await result.current.run('export');
+    });
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'doc',
+        baseVersion: 4,
+        baseDigest: '4'.repeat(64),
+        commands: [{ type: 'setTextBody', blockId: 'p1', text: '人工内容' }]
+      }),
+      expect.any(String)
+    );
+    expect(result.current.dirty).toBe(false);
+    const operations = vi.mocked(invokeOffice).mock.calls.map(([operation]) => operation);
+    expect(operations.indexOf('transact')).toBeLessThan(operations.indexOf('export'));
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'export',
+      { documentId: 'doc', targetVersion: 5 },
+      expect.any(String)
+    );
+    expect(downloadOfficeAttachment).toHaveBeenCalledWith('export-v5', '修订.docx');
+  }
+);
 
 it('retries a lost export response with the same inspected version and operation identity', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
@@ -925,6 +1111,50 @@ it('undoes and redoes local drafts, then restores exact saved versions', async (
   );
 });
 
+it('does not jump across a newer Agent revision using an older human undo entry', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact' || operation === 'undo') latest = version(latest.version + 1);
+    return latest;
+  });
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '人工版本' }],
+      '人工版本'
+    )
+  );
+  await act(async () => {
+    await result.current.save();
+  });
+  latest = version(6);
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await act(async () => {
+    await result.current.undo();
+  });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'undo',
+    expect.objectContaining({
+      baseVersion: 6,
+      targetVersion: 5
+    }),
+    expect.any(String)
+  );
+  latest = version(8);
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.canRedo).toBe(false);
+  const writes = vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'undo').length;
+  await act(async () => {
+    expect(await result.current.redo()).toBe(false);
+  });
+  expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'undo')).toHaveLength(writes);
+});
+
 it('saves range pastes and structural edits in their actual order', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '数据.xlsx' }));
   await waitFor(() => expect(result.current.document?.version).toBe(4));
@@ -959,6 +1189,110 @@ it('saves range pastes and structural edits in their actual order', async () => 
 const recoveryWrapper = ({ children }: { children: ReactNode }) => (
   <EditorDraftScope.Provider value="account:session-a">{children}</EditorDraftScope.Provider>
 );
+
+it('keeps live drafts and local undo through first-send admission, but isolates an ordinary session switch', async () => {
+  let scope = 'account:new';
+  let continuation: EditorScopeContinuation | undefined;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <FileEditingProvider draftScope={scope} continuation={continuation}>
+      {children}
+    </FileEditingProvider>
+  );
+  const { result, rerender } = renderHook(
+    () => useOfficeSession({ documentId: 'doc', name: 'draft.docx' }),
+    { wrapper }
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '第一处人工内容' }],
+      '第一处人工内容'
+    )
+  );
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '第二处人工内容' }],
+      '第二处人工内容'
+    )
+  );
+  scope = 'account:session';
+  continuation = { from: 'account:new', to: scope, key: 'admission' };
+  rerender();
+  expect(result.current.loading).toBe(false);
+  expect(result.current.values['block:p1']).toBe('第二处人工内容');
+  await act(async () => {
+    await result.current.undo();
+  });
+  expect(result.current.values['block:p1']).toBe('第一处人工内容');
+  expect(localStorage.getItem(editorDraftKey(scope, 'office:doc'))).toContain('第一处人工内容');
+  expect(localStorage.getItem(editorDraftKey('account:new', 'office:doc'))).toBeNull();
+  scope = 'account:other';
+  continuation = undefined;
+  rerender();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.values['block:p1']).toBeUndefined();
+});
+
+it('accepts an in-flight save once across first-send admission and retains subsequent typing', async () => {
+  let scope = 'account:new';
+  const continuation: { current: EditorScopeContinuation | undefined } = { current: undefined };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <FileEditingProvider draftScope={scope} continuation={continuation.current}>
+      {children}
+    </FileEditingProvider>
+  );
+  let commit!: (view: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'transact'
+      ? new Promise((resolve) => {
+          commit = resolve;
+        })
+      : latest
+  );
+  const { result, rerender } = renderHook(
+    () => useOfficeSession({ documentId: 'doc', name: 'draft.docx' }),
+    { wrapper }
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '提交内容' }],
+      '提交内容'
+    )
+  );
+  let saved!: Promise<boolean>;
+  act(() => {
+    saved = result.current.save();
+  });
+  await waitFor(() => expect(commit).toBeTypeOf('function'));
+  scope = 'account:session';
+  continuation.current = { from: 'account:new', to: scope, key: 'admission' };
+  rerender();
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '保存时继续输入' }],
+      '保存时继续输入'
+    )
+  );
+  latest = version(5);
+  await act(async () => {
+    commit(latest);
+    expect(await saved).toBe(true);
+  });
+  expect(result.current.document?.version).toBe(5);
+  expect(result.current.values['block:p1']).toBe('保存时继续输入');
+  expect(result.current.dirty).toBe(true);
+  expect(result.current.uncertain).toBe(false);
+  expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(1);
+  const recovery = JSON.parse(localStorage.getItem(editorDraftKey(scope, 'office:doc'))!);
+  expect(recovery.data.baseline.version).toBe(5);
+  expect(recovery.data.draft.values['block:p1']).toBe('保存时继续输入');
+});
 
 it.each(['docx', 'xlsx', 'pptx', 'markdown'] as const)(
   'restores %s drafts after unmount and clears only confirmed saves',
@@ -1092,4 +1426,60 @@ it('undoes and redoes a recovered draft locally without reverting a server revis
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => ['undo', 'transact'].includes(op))).toBe(
     false
   );
+});
+
+it('retains a new paragraph selection replacement while the preceding text save is in flight', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '输入.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  let finish!: (value: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'transact'
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : latest
+  );
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '前文旧选择' }],
+      '前文旧选择'
+    )
+  );
+  let saving!: Promise<boolean>;
+  act(() => {
+    saving = result.current.save();
+  });
+  await waitFor(() => expect(result.current.busy).toBe('transact'));
+  const replacement = {
+    type: 'replaceParagraphRange',
+    text: '新',
+    ranges: [
+      { blockId: 'p1', start: 2, end: 5, expectedText: '前文旧选择' },
+      { blockId: 'p2', start: 0, end: 2, expectedText: '选择后文' }
+    ]
+  };
+  act(() =>
+    result.current.stage('word-selection-input:1', [replacement], { 'block:p1': '前文新后文' })
+  );
+  latest = {
+    ...version(5),
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '前文旧选择' },
+          { blockId: 'p2', type: 'paragraph', text: '选择后文' }
+        ]
+      }
+    }
+  };
+  await act(async () => {
+    finish(latest);
+    await saving;
+  });
+  expect(result.current.document?.version).toBe(5);
+  expect(result.current.staged).toEqual({ 'word-selection-input:1': [replacement] });
+  expect(result.current.values['block:p1']).toBe('前文新后文');
+  expect(result.current.dirty).toBe(true);
 });

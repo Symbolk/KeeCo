@@ -1,10 +1,7 @@
 import type { Pool } from 'pg';
 import type { DocumentStore } from '@keeco/document';
 import { DocumentError } from '@keeco/document';
-import {
-  projectMaterialForRead,
-  searchProjectSessions
-} from '@keeco/session';
+import { projectMaterialForRead, searchProjectSessions } from '@keeco/plugins/builtin/sessions';
 
 /** Session-domain project tools: every call rechecks ownership and source state. */
 export interface ProjectToolsAccess {
@@ -33,13 +30,29 @@ const BINARY_FORMATS = new Set(['pptx', 'docx', 'xlsx', 'pdf']);
  * extracted text; the pinned document stays openable through document tools.
  */
 export function createProjectToolsAccess(
-  pool: Pick<Pool, 'query'>,
+  storage:
+    | Pick<Pool, 'query'>
+    | {
+        materialForRead: (
+          actor: Parameters<typeof projectMaterialForRead>[1],
+          sessionId: string,
+          materialId: string
+        ) => ReturnType<typeof projectMaterialForRead>;
+        searchSessions: (
+          actor: Parameters<typeof searchProjectSessions>[1],
+          sessionId: string,
+          query: string,
+          limit: number
+        ) => ReturnType<typeof searchProjectSessions>;
+      },
   documents: Pick<DocumentStore, 'readDocument'>
 ): ProjectToolsAccess {
   return {
     async readMaterial(input) {
       input.signal?.throwIfAborted();
-      const resolved = await projectMaterialForRead(pool, input.actor, input.sessionId, input.materialId);
+      const resolved = await ('materialForRead' in storage
+        ? storage.materialForRead(input.actor, input.sessionId, input.materialId)
+        : projectMaterialForRead(storage, input.actor, input.sessionId, input.materialId));
       if (!resolved) throw new Error('material_not_in_project');
       if ('unavailable' in resolved) throw new Error(resolved.unavailable);
       const { material } = resolved;
@@ -70,7 +83,12 @@ export function createProjectToolsAccess(
         format: material.format,
         pinnedVersion: material.pinnedVersion,
         digest: material.pinnedDigest,
-        source: currentVersion === null ? 'missing' : currentVersion > material.pinnedVersion ? 'revised' : 'current',
+        source:
+          currentVersion === null
+            ? 'missing'
+            : currentVersion > material.pinnedVersion
+              ? 'revised'
+              : 'current',
         currentVersion
       };
       if (BINARY_FORMATS.has(material.format))
@@ -106,18 +124,22 @@ export function createProjectToolsAccess(
         offset,
         text: text.slice(offset, offset + TEXT_PAGE_CHARACTERS),
         totalCharacters: text.length,
-        nextOffset: offset + TEXT_PAGE_CHARACTERS < text.length ? offset + TEXT_PAGE_CHARACTERS : null
+        nextOffset:
+          offset + TEXT_PAGE_CHARACTERS < text.length ? offset + TEXT_PAGE_CHARACTERS : null
       };
     },
     async searchSessions(input) {
       input.signal?.throwIfAborted();
-      const result = await searchProjectSessions(
-        pool,
-        input.actor,
-        input.sessionId,
-        input.query,
-        input.limit
-      );
+      const search =
+        'materialForRead' in storage
+          ? storage.searchSessions
+          : (
+              actor: Parameters<typeof searchProjectSessions>[1],
+              sessionId: string,
+              query: string,
+              limit: number
+            ) => searchProjectSessions(storage, actor, sessionId, query, limit);
+      const result = await search(input.actor, input.sessionId, input.query, input.limit);
       if (!result) throw new Error('project_session_required');
       if ('unavailable' in result) throw new Error(result.unavailable);
       return {

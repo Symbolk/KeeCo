@@ -178,7 +178,7 @@ it('renders rich Word runs safely and emits plain text edits', () => {
   expect(textbox.querySelector('span')?.style.fontWeight).toBe('700');
   textbox.textContent = '<script>普通文字</script>';
   fireEvent.input(textbox);
-  expect(change).toHaveBeenCalledWith('<script>普通文字</script>');
+  expect(change).toHaveBeenCalledWith('<script>普通文字</script>', undefined);
   expect(textbox.querySelector('script')).toBeNull();
   expect(
     officeWordPages([

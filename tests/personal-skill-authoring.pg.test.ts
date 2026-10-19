@@ -21,7 +21,9 @@ async function database() {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `personal_skills_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const connection = new URL(loaded.database.connectionString);
+  connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+  const config = { ...loaded.database, schema, connectionString: connection.toString() };
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
@@ -36,8 +38,12 @@ async function database() {
 async function world() {
   const db = await database();
   await migrate(db.pool, resolve('migrations'), db.schema);
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-personal-skill-test-'));
+  cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const config = configSchema.parse({
     database: db.config,
+    artifacts: { directory },
+    identity: { cookieName: `keeco_${db.schema}` },
     logging: { level: 'silent' },
     secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
   });
@@ -124,9 +130,9 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     const person = await w.register('author');
     const other = await w.register('other');
     await w.removeRoles(person.actor.userId);
-    expect(await w.participation.ownsPersonalSpace(person.actor)).toBe(true);
+    expect(await w.participation.ownsResourceCatalog(person.actor)).toBe(true);
     expect(
-      await w.participation.ownsPersonalSpace({ ...person.actor, userId: other.actor.userId })
+      await w.participation.ownsResourceCatalog({ ...person.actor, userId: other.actor.userId })
     ).toBe(false);
     expect((await w.app.inject({ url: '/api/v1/skill' })).statusCode).toBe(401);
     expect(
@@ -223,12 +229,10 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     ).toBe(0);
   }, 60_000);
 
-  it('isolates concurrent team authors, ignores spoofed owners, persists across restart and revokes departed members', async () => {
+  it('keeps personal authoring isolated after joining a team, rejects context switches and preserves it after leaving', async () => {
     const w = await world();
     const alice = await w.register('alice');
     const bob = await w.register('bob');
-    const outsider = await w.register('outsider');
-    await w.removeRoles(bob.actor.userId);
     const createdTeam = await w.app.inject({
       method: 'POST',
       url: '/api/v1/team-spaces',
@@ -243,115 +247,73 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
       headers: alice.headers,
       payload: {}
     });
-    expect(invitation.statusCode, invitation.body).toBe(201);
+    expect(invitation.statusCode).toBe(201);
     const accepted = await w.app.inject({
       method: 'POST',
       url: '/api/v1/team-spaces/invitations/accept',
       headers: bob.headers,
       payload: { token: invitation.json().token }
     });
-    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect(accepted.statusCode).toBe(200);
     const memberId = accepted.json().contextId as string;
-    const owner = { ...alice.headers, 'x-keeco-context': team.contextId as string };
-    const member = { ...bob.headers, 'x-keeco-context': memberId };
-    expect(await w.participation.ownsPersonalSpace({ tenantId: team.id, userId: memberId })).toBe(
-      false
-    );
-    const skill = await w.app.inject({
+    const switched = await w.app.inject({
       method: 'POST',
       url: '/api/v1/skill',
-      headers: owner,
-      payload: { key: 'team.skill', name: 'Shared Skill' }
+      headers: { ...bob.headers, 'x-keeco-context': memberId },
+      payload: { key: 'forged.scope', name: 'No context switch' }
     });
-    expect(skill.statusCode, skill.body).toBe(201);
-    expect(
-      (
-        await w.app.inject({
-          method: 'POST',
-          url: '/api/v1/skill',
-          headers: member,
-          payload: { key: 'not.authorized', name: 'No shared management' }
-        })
-      ).statusCode
-    ).toBe(403);
-    const skillId = skill.json().id as string;
-    const url = `/api/v1/skill/draft?skillId=${skillId}`;
-    const payload = {
-      skillId,
-      sourceRef: 'experience:author',
-      sourceDigest,
-      content: '# Alice private'
-    };
-    expect(
-      (await w.app.inject({ method: 'POST', url: '/api/v1/skill/draft', headers: owner, payload }))
-        .statusCode
-    ).toBe(200);
-    expect(
-      (await w.app.inject({ url: `${url}&ownerUserId=${team.contextId}`, headers: member }))
-        .statusCode
-    ).toBe(404);
-    expect(
-      (
-        await w.app.inject({
-          method: 'DELETE',
-          url: `${url}&ownerUserId=${team.contextId}`,
-          headers: member
-        })
-      ).statusCode
-    ).toBe(404);
-    expect(
-      (await w.app.inject({ url, headers: { ...outsider.headers, 'x-keeco-context': memberId } }))
-        .statusCode
-    ).toBe(403);
-    expect((await w.app.inject({ url, headers: bob.headers })).statusCode).toBe(404);
-    const forged = await w.app.inject({
-      method: 'POST',
-      url: '/api/self/v1/skill/draft',
-      headers: member,
-      payload: {
-        ...payload,
-        content: '# Bob private',
-        ownerUserId: team.contextId,
-        tenantId: alice.actor.tenantId
-      }
-    });
-    expect(forged.statusCode, forged.body).toBe(200);
-    expect((await w.app.inject({ url, headers: owner })).json().content).toBe('# Alice private');
-    expect(
-      (await w.app.inject({ url: `${url}&ownerUserId=${memberId}`, headers: owner })).json().content
-    ).toBe('# Alice private');
+    expect(switched.statusCode).toBe(403);
+    expect(switched.json().error.code).toBe('context_switching_removed');
+    const create = (person: typeof alice) =>
+      w.app.inject({
+        method: 'POST',
+        url: '/api/v1/skill',
+        headers: person.headers,
+        payload: {
+          key: 'personal.skill',
+          name: 'My Skill',
+          tenantId: team.id,
+          ownerUserId: team.contextId
+        }
+      });
+    const [aliceSkill, bobSkill] = await Promise.all([create(alice), create(bob)]);
+    expect(aliceSkill.statusCode, aliceSkill.body).toBe(201);
+    expect(bobSkill.statusCode, bobSkill.body).toBe(201);
+    expect(aliceSkill.json().tenantId).toBe(alice.actor.tenantId);
+    expect(bobSkill.json().tenantId).toBe(bob.actor.tenantId);
+    const aliceId = aliceSkill.json().id as string;
+    const bobId = bobSkill.json().id as string;
+    expect(aliceId).not.toBe(bobId);
+    const write = (person: typeof alice, skillId: string, content: string) =>
+      w.app.inject({
+        method: 'POST',
+        url: '/api/v1/skill/draft',
+        headers: person.headers,
+        payload: {
+          skillId,
+          content,
+          sourceDigest,
+          sourceRef: 'experience:author',
+          tenantId: team.id,
+          ownerUserId: team.contextId
+        }
+      });
     const writes = await Promise.all(
       Array.from({ length: 8 }, (_, i) =>
-        w.app.inject({
-          method: 'POST',
-          url: '/api/v1/skill/draft',
-          headers: i % 2 === 0 ? owner : member,
-          payload: { ...payload, content: i % 2 === 0 ? '# Alice concurrent' : '# Bob concurrent' }
-        })
+        i % 2 === 0 ? write(alice, aliceId, '# Alice private') : write(bob, bobId, '# Bob private')
       )
     );
-    expect(writes.map((response) => response.statusCode)).toEqual(Array(8).fill(200));
-    const rows = await w.pool.query(
-      'SELECT owner_user_id,content FROM skill_drafts WHERE tenant_id=$1 AND skill_id=$2 ORDER BY owner_user_id',
-      [team.id, skillId]
-    );
-    expect(rows.rowCount).toBe(2);
-    expect(rows.rows).toEqual(
-      expect.arrayContaining([
-        { owner_user_id: team.contextId, content: '# Alice concurrent' },
-        { owner_user_id: memberId, content: '# Bob concurrent' }
-      ])
-    );
+    expect(writes.map((result) => result.statusCode)).toEqual(Array(8).fill(200));
+    const read = (person: typeof alice, skillId: string) =>
+      w.app.inject({
+        url: `/api/v1/skill/draft?skillId=${skillId}&ownerUserId=${team.contextId}`,
+        headers: person.headers
+      });
+    expect((await read(alice, bobId)).statusCode).toBe(404);
+    expect((await read(bob, aliceId)).statusCode).toBe(404);
     await w.restart();
-    expect((await w.app.inject({ url, headers: owner })).json().content).toBe('# Alice concurrent');
-    expect(
-      (
-        await w.app.inject({ url: `/api/self/v1/skill/draft?skillId=${skillId}`, headers: member })
-      ).json().content
-    ).toBe('# Bob concurrent');
-    expect((await w.app.inject({ method: 'DELETE', url, headers: member })).statusCode).toBe(204);
-    expect((await w.app.inject({ url, headers: member })).statusCode).toBe(404);
-    expect((await w.app.inject({ url, headers: owner })).json().content).toBe('# Alice concurrent');
+    expect((await read(alice, aliceId)).json().content).toBe('# Alice private');
+    expect((await read(bob, bobId)).json().content).toBe('# Bob private');
     const leave = await w.app.inject({
       method: 'POST',
       url: '/api/v1/account/contexts/leave',
@@ -359,26 +321,17 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
       payload: { contextId: memberId }
     });
     expect(leave.statusCode, leave.body).toBe(200);
-    for (const method of ['GET', 'DELETE', 'POST'] as const) {
-      expect(
-        (
-          await w.app.inject({
-            method,
-            url,
-            headers: member,
-            ...(method === 'POST' ? { payload } : {})
-          })
-        ).statusCode
-      ).toBe(403);
-    }
-    const personal = await w.app.inject({
-      method: 'POST',
-      url: '/api/v1/skill',
-      headers: bob.headers,
-      payload: { key: 'still.personal', name: 'Still mine' }
-    });
-    expect(personal.statusCode, personal.body).toBe(201);
-    expect(personal.json().tenantId).toBe(bob.actor.tenantId);
+    expect((await read(bob, bobId)).json().content).toBe('# Bob private');
+    const rows = await w.pool.query(
+      'SELECT tenant_id,owner_user_id FROM skill_drafts WHERE skill_id=ANY($1::text[])',
+      [[aliceId, bobId]]
+    );
+    expect(rows.rows).toEqual(
+      expect.arrayContaining([
+        { tenant_id: alice.actor.tenantId, owner_user_id: alice.actor.userId },
+        { tenant_id: bob.actor.tenantId, owner_user_id: bob.actor.userId }
+      ])
+    );
   }, 60_000);
 
   it('does not infer personal ownership for ambiguous, inactive or unrelated identities', async () => {
@@ -397,7 +350,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
       roles: ['member'],
       passwordHash: 'unused'
     });
-    expect(await w.participation.ownsPersonalSpace(person.actor)).toBe(false);
+    expect(await w.participation.ownsResourceCatalog(person.actor)).toBe(false);
     expect(
       (
         await w.app.inject({
@@ -408,19 +361,20 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
         })
       ).statusCode
     ).toBe(403);
+    await w.pool.query("DELETE FROM billing_account_subjects WHERE user_id='historical-other'");
     await w.pool.query("DELETE FROM identity_users WHERE id='historical-other'");
-    expect(await w.participation.ownsPersonalSpace(person.actor)).toBe(true);
+    expect(await w.participation.ownsResourceCatalog(person.actor)).toBe(true);
     await w.pool.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [
       contexts.accountId
     ]);
-    expect(await w.participation.ownsPersonalSpace(person.actor)).toBe(false);
+    expect(await w.participation.ownsResourceCatalog(person.actor)).toBe(false);
     await w.pool.query("UPDATE identity_accounts SET status='active' WHERE id=$1", [
       contexts.accountId
     ]);
     await w.pool.query("UPDATE identity_users SET status='suspended' WHERE id=$1", [
       person.actor.userId
     ]);
-    expect(await w.participation.ownsPersonalSpace(person.actor)).toBe(false);
+    expect(await w.participation.ownsResourceCatalog(person.actor)).toBe(false);
     await w.pool.query("UPDATE identity_users SET status='active' WHERE id=$1", [
       person.actor.userId
     ]);
@@ -428,7 +382,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
       "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE user_id=$1",
       [person.actor.userId]
     );
-    expect(await w.participation.ownsPersonalSpace(person.actor)).toBe(false);
+    expect(await w.participation.ownsResourceCatalog(person.actor)).toBe(false);
   }, 60_000);
 
   it('upgrades existing drafts without changing authors, bytes, digests or timestamps', async () => {

@@ -1,5 +1,6 @@
 import {
   foldInputProcessing,
+  reviewAgentCompletion,
   isRunInputProcessed,
   sealModelDispatchInput,
   validNativeModelEntry,
@@ -237,6 +238,8 @@ export async function finishRecoveredTurn(
     agentEvents(agent.ctx, agent).serial('agent/turn-stopping', { turn: position.turn, signal })
   );
   signal.throwIfAborted();
+  if (completionReason.kind === 'completed')
+    await reviewAgentCompletion(agent, agent.ctx, position, signal);
   if (!agent.inbox.nextStep.length)
     agent.session.append('turn/end', { turn: position.turn, reason: completionReason });
 }

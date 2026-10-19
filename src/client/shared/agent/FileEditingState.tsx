@@ -8,7 +8,11 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { EditorDraftScope } from './editorDraftStorage';
+import {
+  EditorDraftScope,
+  EditorDraftContinuation,
+  type EditorScopeContinuation
+} from './editorDraftStorage';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 
 const EditingContext = createContext<((key: string, dirty: boolean, tab?: string) => void) | null>(
@@ -25,11 +29,35 @@ export const useDirtyFileTabs = () => useContext(DirtyTabsContext);
 /** Aggregate all mounted editors so closing an app window cannot bypass file guards. */
 export function FileEditingProvider({
   children,
-  draftScope
+  draftScope,
+  continuation
 }: {
   children: ReactNode;
   draftScope?: string;
+  continuation?: EditorScopeContinuation;
 }) {
+  const [scopeState, setScopeState] = useState<{
+    scope: string | undefined;
+    continuation: EditorScopeContinuation | undefined;
+    used: string[];
+  }>(() => ({
+    scope: draftScope,
+    continuation: undefined,
+    used: continuation ? [continuation.key] : []
+  }));
+  const newContinuation =
+    continuation !== undefined &&
+    continuation.to === draftScope &&
+    !scopeState.used.includes(continuation.key);
+  if (scopeState.scope !== draftScope || newContinuation) {
+    const accepted =
+      newContinuation && continuation.from === scopeState.scope ? continuation : undefined;
+    setScopeState({
+      scope: draftScope,
+      continuation: scopeState.scope === draftScope ? scopeState.continuation : accepted,
+      used: newContinuation ? [...scopeState.used, continuation.key] : scopeState.used
+    });
+  }
   const [dirty, setDirty] = useState<Map<string, string | undefined>>(() => new Map());
   const report = useCallback(
     (key: string, changed: boolean, tab?: string) =>
@@ -62,9 +90,13 @@ export function FileEditingProvider({
   );
   return (
     <EditorDraftScope.Provider value={draftScope}>
-      <EditingContext.Provider value={report}>
-        <DirtyTabsContext.Provider value={dirtyTabs}>{children}</DirtyTabsContext.Provider>
-      </EditingContext.Provider>
+      <EditorDraftContinuation.Provider
+        value={scopeState.scope === draftScope ? scopeState.continuation : undefined}
+      >
+        <EditingContext.Provider value={report}>
+          <DirtyTabsContext.Provider value={dirtyTabs}>{children}</DirtyTabsContext.Provider>
+        </EditingContext.Provider>
+      </EditorDraftContinuation.Provider>
     </EditorDraftScope.Provider>
   );
 }

@@ -1,5 +1,5 @@
 import { Context } from '@keeco/cordis';
-import { createOfficePlugin } from '@keeco/office';
+import { createOfficePlugin } from '@keeco/plugins/builtin/office';
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 
 /** Test composition root matching the CLI's official Cordis Office mount. */

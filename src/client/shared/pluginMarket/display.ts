@@ -35,10 +35,15 @@ export function catalogItemToDisplay(
       packageKey,
       name: item.display.name,
       summary: item.display.summary,
-      icon: item.display.icon || undefined,
+      ...(item.display.icon ? { icon: item.display.icon } : {}),
       publisher: item.display.providerName || 'KeeCo',
       publisherOrigin: origin,
-      distributionSource: distributionFromSource(item.source, origin),
+      distributionSource:
+        item.enterpriseProvided === true
+          ? 'enterprise'
+          : item.enterpriseProvided === false && item.source !== 'system'
+            ? 'community'
+            : distributionFromSource(item.source, origin),
       delivery,
       sceneTags: item.display.abilities ?? [],
       contracts: [item.contract]
@@ -58,7 +63,7 @@ export function catalogItemToDisplay(
     context: {
       kind: contextKind,
       installation: 'installed',
-      health: item.availability?.status
+      ...(item.availability ? { health: item.availability.status } : {})
     },
     actions: [
       { code: 'view', executable: true, blockers: [] },
@@ -78,11 +83,14 @@ export function offerDetailToDisplay(
   const document = catalogItemToDisplay(
     {
       display: detail.offer.display,
+      ...(detail.enterpriseProvided !== undefined
+        ? { enterpriseProvided: detail.enterpriseProvided }
+        : {}),
       latestKnown: detail.offer.ref,
       source: detail.offer.source,
       contract: detail.offer.contract,
       assemblyClass: detail.offer.assemblyClass,
-      availability: detail.availability,
+      ...(detail.availability ? { availability: detail.availability } : {}),
       createdAt: detail.createdAt
     },
     contextKind
@@ -223,7 +231,7 @@ export function executionItemToDisplay(
       packageKey: item.packageKey || item.id,
       name: item.name,
       summary: item.summary,
-      icon: item.icon,
+      ...(item.icon ? { icon: item.icon } : {}),
       publisher: item.providerName,
       publisherOrigin: 'third-party',
       distributionSource: 'enterprise',
@@ -301,8 +309,12 @@ function displayVersion(release: string | undefined, revisionId: string): string
   return token ? `platform.${token}` : 'platform.catalog';
 }
 
-function isDigest(value: string): boolean {
-  return /^sha256:[0-9a-f]{64}$/.test(value) && value !== `sha256:${'0'.repeat(64)}`;
+function isDigest(value: string | undefined): value is string {
+  return (
+    typeof value === 'string' &&
+    /^sha256:[0-9a-f]{64}$/.test(value) &&
+    value !== `sha256:${'0'.repeat(64)}`
+  );
 }
 
 export { VISUAL_BASELINE } from '@linkeedeck/plugin-ui';

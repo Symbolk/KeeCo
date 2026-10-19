@@ -20,6 +20,7 @@ import {
 } from '@keeco/model-adapters';
 import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
 import { registerSelfGatewayRoutes } from '../apps/api/src/self-gateway.js';
+import { MonthlyBudgetError } from '@keeco/usage';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -123,6 +124,32 @@ async function fixture(
 }
 
 describe('native gateway composition without shared database writes', () => {
+  it('reports monthly budget rejection as non-retryable payment admission, not rate limiting', async () => {
+    const app = Fastify();
+    closes.push(() => app.close());
+    registerGatewayRoutes(app, {
+      keys: { verify: async () => actor } as never,
+      modelCall: null,
+      nativeCall: async () => {
+        throw new MonthlyBudgetError('monthly_quota_exceeded');
+      },
+      listAuthorizedModels: async () => []
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/gateway/anthropic/v1/messages',
+      headers: { 'x-api-key': 'synthetic' },
+      payload: { model: 'synthetic', messages: [], max_tokens: 1 }
+    });
+    expect(response.statusCode).toBe(402);
+    expect(response.headers['retry-after']).toBeUndefined();
+    expect(response.json().error).toMatchObject({
+      code: 'monthly_quota_exceeded',
+      type: 'insufficient_quota',
+      retryable: false
+    });
+    expect(response.json().error.message).toContain('预占');
+  });
   it.each(['/api/gateway/v1/embeddings', '/api/self/v1/gateway/embeddings'])(
     'serves authorized embedding at %s and keeps it out of language execution',
     async (url) => {

@@ -2,12 +2,16 @@ import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import { agentResearchSchema, researchAllows } from '@keeco/contracts';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { ResearchTools, renderResearchReport, researchReportSchema } from '@keeco/execution-plane';
+import {
+  ResearchTools,
+  renderResearchReport,
+  researchReportSchema
+} from '@keeco/plugins/builtin/research';
 import { registerReportRoutes } from '../apps/api/src/reports.js';
 import { registerArtifactRoutes } from '../apps/api/src/artifacts.js';
 import { SafeWebTransport } from '@keeco/websearch';
 import { fixture } from './fixtures/websearch/server.js';
-import { pageMetadata } from '../packages/websearch/src/page-metadata.js';
+import { pageMetadata } from '../packages/plugins/src/builtin/websearch/service/src/page-metadata.js';
 import { savedExecutionReports } from '../apps/api/src/native-agent-executions.js';
 import type { CallRecord } from '@keeco/agent-runtime';
 
@@ -64,15 +68,32 @@ const report = researchReportSchema.parse({
 });
 describe('published research and HTML delivery', () => {
   it('bounds model evidence separately from HTML download and preserves partial coverage', async () => {
-    const web = { fetch: vi.fn().mockResolvedValue({ result: {
-      url: 'https://example.org/research/agent', statusCode: 200, contentType: 'text/plain',
-      body: 'evidence '.repeat(12_000), truncated: false
-    } }) };
+    const web = {
+      fetch: vi.fn().mockResolvedValue({
+        result: {
+          url: 'https://example.org/research/agent',
+          statusCode: 200,
+          contentType: 'text/plain',
+          body: 'evidence '.repeat(12_000),
+          truncated: false
+        }
+      })
+    };
     const tools = new ResearchTools({ artifacts: null, web: () => web, workspaceId: 'workspace' });
-    const result = await tools.invoke(policy, { tenantId: 'tenant', userId: 'owner' }, 'research.fetch',
-      { url: 'https://example.org/research/agent' }, 'read');
-    expect(web.fetch.mock.calls[0]?.[1]).toEqual({ url: 'https://example.org/research/agent', maxBytes: 2 * 1024 * 1024 });
+    const result = await tools.invoke(
+      policy,
+      { tenantId: 'tenant', userId: 'owner' },
+      'research.fetch',
+      { url: 'https://example.org/research/agent' },
+      'read'
+    );
+    expect(web.fetch.mock.calls[0]?.[1]).toEqual({
+      url: 'https://example.org/research/agent',
+      maxBytes: 2 * 1024 * 1024
+    });
     expect(result).toMatchObject({ ok: true, coverage: 'partial', truncated: true });
+    if (!('body' in result) || !('limitation' in result))
+      throw new Error('Expected fetched evidence');
     expect(result.body?.length).toBe(80_000);
     expect(result.limitation).toContain('截断');
   });
@@ -118,7 +139,10 @@ describe('published research and HTML delivery', () => {
         'read'
       );
       expect(result).toMatchObject({ ok, coverage, body, statusCode });
-      if (!ok) expect(result.limitation).toBeTruthy();
+      if (!ok) {
+        if (!('limitation' in result)) throw new Error('Expected retrieval limitation');
+        expect(result.limitation).toBeTruthy();
+      }
     }
   );
   it('matches exact origins and directory boundaries without expanding page consent', () => {

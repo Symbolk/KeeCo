@@ -66,7 +66,7 @@ it('isolates accounts and sessions and restores hidden/empty workspaces without 
   expect(hook.result.current.tabs).toEqual([]);
   expect(hook.result.current.restored).toBe(true);
 });
-it('does not collide with restored new-tab keys', () => {
+it('reuses a restored empty chooser instead of accumulating blank tabs', () => {
   writeWorkspaceLayout('new', {
     tabs: [{ key: 'start:1', kind: 'start', title: '新标签页' }],
     active: 'start:1',
@@ -74,7 +74,7 @@ it('does not collide with restored new-tab keys', () => {
   });
   const { result } = renderHook(() => useWorkspaceTabs('new', true));
   act(() => result.current.newTab());
-  expect(result.current.tabs.map((t) => t.key)).toEqual(['start:1', 'start:2']);
+  expect(result.current.tabs.map((t) => t.key)).toEqual(['start:1']);
 });
 it('validates corrupt caches, deduplicates keys, and never persists previews or unknown properties', () => {
   localStorage.setItem(workspaceLayoutKey('broken'), '{');
@@ -116,4 +116,71 @@ it('validates corrupt caches, deduplicates keys, and never persists previews or 
   expect(() =>
     writeWorkspaceLayout('safe', { tabs: [doc], active: doc.key, full: false })
   ).not.toThrow();
+});
+
+it('retires cached file-manager and unused start tabs while preserving open documents', () => {
+  localStorage.setItem(
+    workspaceLayoutKey('files'),
+    JSON.stringify({
+      version: 1,
+      active: 'artifacts',
+      tabs: [
+        { key: 'start:1', kind: 'start', title: '新标签页' },
+        {
+          key: 'artifacts',
+          title: '文件',
+          kind: 'artifacts',
+          view: { source: 'personal', entries: ['private'] }
+        },
+        doc,
+        code
+      ]
+    })
+  );
+  const restored = readWorkspaceLayout('files')!;
+  expect(restored.tabs).toEqual([doc, code]);
+  expect(restored.active).toBe(doc.key);
+  writeWorkspaceLayout('files', restored);
+  expect(localStorage.getItem(workspaceLayoutKey('files'))).not.toMatch(
+    /artifacts|private|start:1/
+  );
+});
+
+it('restores the last viewed tab after hiding and remounting, never a retired or unrecognized target', () => {
+  const first = renderHook(() => useWorkspaceTabs('resume', true));
+  act(() => {
+    first.result.current.open(doc);
+    first.result.current.open(code);
+    first.result.current.select(doc.key);
+    first.result.current.hide();
+  });
+  first.unmount();
+  const second = renderHook(() => useWorkspaceTabs('resume', true));
+  expect(second.result.current.active).toBeNull();
+  expect(second.result.current.resumeKey).toBe(doc.key);
+  act(() => second.result.current.close(doc.key));
+  expect(second.result.current.resumeKey).toBe(code.key);
+  expect(second.result.current.active).toBeNull();
+});
+
+it('replaces the launch chooser with a resource tab, persists only its descriptor and deduplicates reopening', () => {
+  const hook = renderHook(() => useWorkspaceTabs('account:interaction', true));
+  act(() => hook.result.current.openTool('browser'));
+  const tab: SessionTab = {
+    kind: 'interaction-resource',
+    key: 'interaction:resource',
+    title: '浏览器',
+    resourceId: 'resource',
+    resourceKind: 'browser'
+  };
+  act(() => hook.result.current.open(tab));
+  expect(hook.result.current.tabs).toEqual([tab]);
+  act(() => hook.result.current.open(tab));
+  expect(hook.result.current.tabs).toEqual([tab]);
+  hook.unmount();
+  const restored = renderHook(() => useWorkspaceTabs('account:interaction', true));
+  expect(restored.result.current.tabs).toEqual([tab]);
+  expect(localStorage.getItem(workspaceLayoutKey('account:interaction'))).not.toMatch(
+    /controllerToken|ticketRef|dataRef/
+  );
 });

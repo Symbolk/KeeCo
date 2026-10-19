@@ -1,0 +1,71 @@
+import type { ReactNode } from 'react';
+import type { DocxBlock } from '../../shared/api/office';
+import { wordTextStyle } from './OfficeWordStyle';
+
+export type WordImage = NonNullable<DocxBlock['images']>[number];
+
+/** Images occupy their native text offsets; they are not appended to a page
+ * after the fact or flattened into editable text. No imported HTML is used.
+ */
+export function OfficeWordContent({
+  block,
+  renderImage
+}: {
+  block: DocxBlock;
+  renderImage?: (image: WordImage, index: number) => ReactNode;
+}) {
+  const text = [...(block.text ?? '')];
+  if (!text.length && !block.images?.length) return <>{String.fromCodePoint(160)}</>;
+  const cuts = new Set([0, text.length]);
+  let offset = 0;
+  const runs = (block.runs?.map((run) => run.text).join('') === block.text
+    ? block.runs
+    : undefined) ?? [{ text: block.text ?? '', format: {} }];
+  const styles = runs.map((run) => {
+    const start = offset;
+    offset += [...run.text].length;
+    cuts.add(start);
+    cuts.add(offset);
+    return { start, end: offset, format: run.format, link: run.link };
+  });
+  const images = (block.images ?? []).map((image, index) => ({
+    image,
+    index,
+    offset: Math.max(0, Math.min(text.length, image.textOffset))
+  }));
+  for (const image of images) cuts.add(image.offset);
+  const points = [...cuts].sort((a, b) => a - b);
+  return (
+    <>
+      {points.map((point, index) => {
+        const end = points[index + 1] ?? point;
+        const style = styles.find((run) => run.start <= point && run.end > point);
+        return (
+          <span key={point}>
+            {images
+              .filter((image) => image.offset === point)
+              .map(({ image, index }) => (
+                <span key={index} className="office-word-inline-image">
+                  {renderImage?.(image, index) ?? (
+                    <span role="status">此处包含原件图片，请下载查看。</span>
+                  )}
+                </span>
+              ))}
+            {end > point ? (
+              <span
+                className={style?.link ? 'office-word-hyperlink' : undefined}
+                title={style?.link}
+                style={wordTextStyle({
+                  ...(block.textBaseFormat ?? block.format),
+                  ...style?.format
+                })}
+              >
+                {text.slice(point, end).join('')}
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
+    </>
+  );
+}

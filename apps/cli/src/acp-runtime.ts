@@ -45,7 +45,7 @@ import { SecretsBox } from '@keeco/secrets';
 import { Context, type Fiber } from '@keeco/cordis';
 import { createPgRateWindows } from '@keeco/quota';
 import { PgUsageOutboxStore, PgUsageStore } from '@keeco/usage';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore } from '@keeco/plugins/builtin/sessions';
 import {
   PgModelCatalogStore,
   ProviderCredentialResolver,
@@ -343,9 +343,18 @@ export async function createAcpCliRuntime(
           ),
           bootstrap: harness,
           ledger: acpLedger,
-          ...(acpToolApprovals ? {
-            approvals: { port: acpToolApprovals, policy: createPgRunToolApprovalPolicy(stores.pool) }
-          } : {})
+          ...(acpToolApprovals
+            ? {
+                approvals: {
+                  port: acpToolApprovals,
+                  policy: createPgRunToolApprovalPolicy(
+                    stores.pool,
+                    undefined,
+                    harness.capabilityCatalog.list
+                  )
+                }
+              }
+            : {})
         })
       : null;
   // P11/V95 — governed model cascade, worker parity: with a pool and a
@@ -405,7 +414,8 @@ export async function createAcpCliRuntime(
       policy: modelPolicy,
       credentials: catalogCredentials,
       fallbackPrincipal: acpModelPrincipal,
-      resolveDefaultIdentifier: (store, principal) => resolveDefaultIdentifier(store, principal, modelPolicy),
+      resolveDefaultIdentifier: (store, principal) =>
+        resolveDefaultIdentifier(store, principal, modelPolicy),
       quotaGuard: budgetHost.quota,
       usageMeter: budgetHost.meter,
       traceSink: null,
@@ -472,7 +482,7 @@ export async function createAcpCliRuntime(
   const runService = new AgentRunService({
     store: stores.runStore,
     targets: assembleExecutionTargets({
-      ...(acpBudget?.host.quota.scheduler ? {scheduler: acpBudget.host.quota.scheduler} : {}),
+      ...(acpBudget?.host.quota.scheduler ? { scheduler: acpBudget.host.quota.scheduler } : {}),
       // P11/V95: the governed cascade above — never the direct YAML factory
       // (modelClientFromConfig stays exported for catalog-less dev
       // assembly and tests, but serving runs no longer bypass the catalog).

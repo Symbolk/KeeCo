@@ -9,12 +9,14 @@
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as OfficePreview from '../../shared/agent/OfficePreview';
 import RunTree, { CallActivity } from './RunTree';
 import type { SessionItemView } from './types';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 const callItem = (payload: unknown): SessionItemView => ({
@@ -37,13 +39,70 @@ const pendingPayload = {
 };
 
 describe('RunTree approval affordance', () => {
+  it('opens a native Office result with the document identity from its actual receipt', () => {
+    const openOfficePreview = vi.fn();
+    const existing = OfficePreview.useOfficePreview;
+    vi.spyOn(OfficePreview, 'useOfficePreview').mockImplementation(() => ({
+      ...existing(),
+      officeWorkspaceAvailable: true,
+      openOfficePreview
+    }));
+    const documentId = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
+    render(
+      <RunTree
+        item={callItem({
+          tool: 'office.create',
+          status: 'succeeded',
+          receipt: {
+            output: {
+              isError: false,
+              content: [],
+              value: {
+                documentId,
+                sourceName: '验收矩阵.docx',
+                version: 1
+              }
+            }
+          }
+        })}
+      />
+    );
+    fireEvent.click(screen.getByRole('link', { name: '验收矩阵.docx' }));
+    expect(openOfficePreview).toHaveBeenCalledExactlyOnceWith({
+      documentId,
+      name: '验收矩阵.docx'
+    });
+    expect(screen.queryByText(documentId)).toBeNull();
+  });
+  it('keeps enterprise marks on actual tools without duplicating them on the generic model step', () => {
+    const { rerender } = render(
+      <RunTree
+        item={callItem({ tool: 'model.generate', status: 'failed', enterpriseProvided: true })}
+      />
+    );
+    expect(screen.queryByRole('img', { name: '企业资源' })).toBeNull();
+    rerender(
+      <RunTree
+        item={callItem({ tool: 'web.search', status: 'succeeded', enterpriseProvided: true })}
+      />
+    );
+    expect(screen.getByRole('img', { name: '企业资源' })).toBeTruthy();
+  });
   it('opens only a report confirmed by a succeeded report tool receipt', () => {
     const id = '01a12aeb-24bb-714e-bd14-44d8b520e74a';
-    const item = callItem({ tool: 'report.html', status: 'succeeded', receipt: { output: { saved: true, artifactId: id, title: '行业报告' } } });
+    const item = callItem({
+      tool: 'report.html',
+      status: 'succeeded',
+      receipt: { output: { saved: true, artifactId: id, title: '行业报告' } }
+    });
     const { rerender } = render(<RunTree item={item} />);
-    expect(screen.getByRole('link', { name: '行业报告' }).getAttribute('href')).toBe(`/api/v1/reports/${id}/preview`);
-    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe(`/api/v1/reports/${id}/download`);
-    rerender(<RunTree item={callItem({ ...item.payload as object, status: 'failed' })} />);
+    expect(screen.getByRole('link', { name: '行业报告' }).getAttribute('href')).toBe(
+      `/api/v1/reports/${id}/preview`
+    );
+    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe(
+      `/api/v1/reports/${id}/download`
+    );
+    rerender(<RunTree item={callItem({ ...(item.payload as object), status: 'failed' })} />);
     expect(screen.queryByRole('link', { name: '行业报告' })).toBeNull();
   });
   it('names the exact Office approval target using a successful receipt from the same session', () => {

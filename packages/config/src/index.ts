@@ -86,9 +86,42 @@ const s3Connection = (defaultPrefix: string) =>
     timeoutMs: z.number().int().min(1_000).max(120_000).default(30_000)
   });
 
+/** Knowledge-base retrieval engine (P16). Shared with the builtin knowledge
+ *  plugin so the module validates the same shape the host config declares.
+ *  null at the call site = the knowledge surface is degraded: every
+ *  engine-dependent call answers knowledge_engine_unavailable while repository
+ *  reads keep working. 'embedded' indexes into PostgreSQL; 'ragflow' delegates
+ *  to an external RAGFlow deployment; 'fake' is a deterministic in-memory
+ *  engine for local flow testing. */
+export const knowledgeConfigSchema = z
+  .strictObject({
+    engine: z.enum(['embedded', 'ragflow', 'fake']).default('embedded'),
+    /** RAGFlow connection settings; required when engine is 'ragflow'. The
+     *  API key is infrastructure configuration and belongs in gitignored
+     *  local YAML only. */
+    ragflow: z
+      .strictObject({
+        baseUrl: z
+          .string()
+          .url()
+          .refine((v) => /^https?:\/\//.test(v)),
+        apiKey: z.string().default(''),
+        timeoutMs: z.number().int().min(1_000).max(120_000).default(30_000)
+      })
+      .nullable()
+      .default(null)
+  })
+  .refine((value) => value.engine !== 'ragflow' || value.ragflow !== null, {
+    message: 'knowledge.ragflow is required when knowledge.engine is ragflow'
+  });
+
 export const configSchema = z.strictObject({
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
   evaluation: z.strictObject({ skillsbench: z.unknown().optional() }).optional(),
+  /** Deployment environment for role behavior that must differ in production
+   * (e.g. online plugin-configuration persistence). Services read this from
+   * YAML — never from NODE_ENV. */
+  environment: z.enum(['development', 'production']).optional(),
   /** Persistent encrypted online Cordis settings, shared by all service roles.
    * Only deployment configuration can set this path. */
   pluginConfigurationFile: z.string().refine(isAbsolute).optional(),
@@ -130,9 +163,16 @@ export const configSchema = z.strictObject({
         .default(['127.0.0.1', '::1'])
     })
     .prefault({}),
-  persistentMountLimits: z.array(z.strictObject({
-    directory: z.string().min(1), maxBytes: z.number().int().positive(), maxInodes: z.number().int().positive()
-  })).max(16).default([]),
+  persistentMountLimits: z
+    .array(
+      z.strictObject({
+        directory: z.string().min(1),
+        maxBytes: z.number().int().positive(),
+        maxInodes: z.number().int().positive()
+      })
+    )
+    .max(16)
+    .default([]),
   logging: z
     .strictObject({ level: z.enum(['silent', 'error', 'warn', 'info', 'debug']).default('info') })
     .prefault({}),
@@ -353,6 +393,216 @@ export const configSchema = z.strictObject({
       commandTimeoutMs: z.number().int().min(1_000).max(600_000).default(180_000),
       /** Captured stdout/stderr per stream before honest head+tail truncation. */
       commandOutputBytes: z.number().int().min(4_096).max(1_048_576).default(65_536)
+    })
+    .nullable()
+    .default(null),
+  /** Browser-use capability (plugin-system WP07): an explicit operator opt-in
+   *  that mounts the PlaywrightProvider in this process. null or absent = the
+   *  interaction stack stays composed but provider-less — executor/view answers
+   *  refuse with provider_missing instead of pretending (same fail-closed
+   *  posture as projects). Composing also requires the database + artifacts +
+   *  identity planes, because media admission and authority resolve through
+   *  them; configuring the section without those stays provider-less. */
+  browserUse: z
+    .strictObject({
+      /** Root for per-resource Chromium profiles and download staging. */
+      launchRoot: z.string().trim().min(1).max(1024),
+      headless: z.boolean().default(true),
+      viewport: z
+        .strictObject({
+          width: z.number().int().min(320).max(3840),
+          height: z.number().int().min(240).max(2160)
+        })
+        .nullable()
+        .default(null),
+      /** Explicit dev-service ports the egress policy may admit on loopback
+       *  (§10.1). Hosts are loopback literals; the egress policy re-checks. */
+      devServices: z
+        .array(
+          z.strictObject({
+            host: z.enum(['127.0.0.1', 'localhost', '::1']),
+            port: z.number().int().min(1).max(65535),
+            label: z.string().trim().min(1).max(128)
+          })
+        )
+        .max(16)
+        .default([]),
+      /** Agent lease TTL for browser resources (WP03 lease semantics). */
+      leaseTtlMs: z.number().int().min(10_000).max(3_600_000).default(300_000),
+      /** Browser close grace before context destruction. */
+      closeTimeoutMs: z.number().int().min(1_000).max(60_000).default(5_000),
+      /**
+       * Periodic recovery sweep interval (WP12 step 5): lease expiry + undetermined
+       * operation reconciliation + orphan resource reap. 0 disables the sweep
+       * (boot pass included). The sweep runs only when this browserUse section
+       * is configured — it owns the resources the sweep reaps.
+       */
+      recoverySweepIntervalMs: z.number().int().min(0).max(3_600_000).default(60_000),
+      /**
+       * Grace after a resource's last control-plane activity (lease end or
+       * status transition) before an orphaned ready/active resource is reaped.
+       * Default 10 min ≈ two default lease TTLs past any legitimate holder —
+       * conservative engineering default, not a product TTL decision; the
+       * retained-`unknown`-receipt question stays a separate product call.
+       */
+      orphanGraceMs: z.number().int().min(60_000).max(86_400_000).default(600_000),
+      /**
+       * WP13 step 5 delegation gate: whether long-task owner notifications
+       * (takeover needed, resource quarantined) are sent at all. Composition-
+       * level delegation only — a per-account preference plane is a separate
+       * product decision, deliberately not encoded here.
+       */
+      ownerNotifications: z.boolean().default(true),
+      /**
+       * WP12 step 5 capacity limit: maximum interaction resources per node in
+       * a provider-occupying status (provisioning/ready/active/draining/
+       * quarantined) — launch and attach both count, quarantined rows too (a
+       * leaked session must block new work, not buy capacity). The open
+       * boundary refuses with `capacity_exceeded` beyond it. Default 8 is a
+       * conservative engineering default for a local-driver node, not a
+       * product capacity decision; the check is advisory under racing opens
+       * until WP08 remote nodes bring per-node serialization.
+       */
+      maxLiveResourcesPerNode: z.number().int().min(1).max(64).default(8),
+      /**
+       * Host-registered CDP attach endpoints (§10.3, WP09): the ONLY attach
+       * targets the driver will ever connect to. Models and clients quote the
+       * ref, never a URL — an unregistered ref is an honest refusal. The
+       * operator registering an endpoint vouches for that browser; attached
+       * sessions are not egress-filtered (context-level routing would hijack
+       * the user's own tabs in the shared context).
+       */
+      attachEndpoints: z
+        .array(
+          z.strictObject({
+            ref: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+            url: z
+              .string()
+              .url()
+              .max(2_048)
+              .refine(
+                (value) => /^https?:|^wss?:/.test(value),
+                'attach endpoint must be an http(s)/ws(s) URL'
+              )
+          })
+        )
+        .max(16)
+        .default([]),
+      /** Node identity this process reports for resource ownership/dedupe. */
+      nodeId: z.string().trim().min(1).max(128).default('local'),
+      authorityDomain: z.string().trim().min(1).max(128).default('keeco-local')
+    })
+    .nullable()
+    .default(null),
+  /** Computer-use capability (WP08 minimal vertical): an explicit operator
+   *  opt-in that mounts the CuaProvider (pinned cua-driver binary, CLI
+   *  transport) in this process. null or absent = no computer provider is
+   * composed and the computer.* tools answer provider_missing instead of
+   *  pretending (fail-closed, same posture as browserUse). The binary must be
+   *  the manifest-pinned, digest-verified installation from
+   *  scripts/interaction/driver-manifest.json — the composition root verifies
+   *  before composing. macOS TCC grants (Accessibility + Screen Recording for
+   *  the driver binary) are a separate user action; a missing grant surfaces
+   *  honestly through the provider's availabilityReason, never as a fake
+   *  capability list. */
+  computerUse: z
+    .strictObject({
+      /** Absolute path to the pinned cua-driver binary. */
+      driverBinary: z.string().trim().min(1).max(1024),
+      /** Private socket of the KeeComputerUse app-owned daemon. */
+      driverSocket: z.string().trim().min(1).max(1024).nullable().default(null),
+      /** Manifest-pinned driver version; must satisfy providerVersionSchema. */
+      driverVersion: z
+        .string()
+        .regex(
+          /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?$/
+        ),
+      /**
+       * REQUIRED digest pin (§8): sha256 of the on-disk binary, lowercase hex.
+       * The composition root hashes driverBinary at boot and refuses to
+       * compose the whole computer family on any mismatch — a config that
+       * enables computerUse without a pin fails closed (strict schema), the
+       * same posture as the sandbox executable list. scripts/interaction/
+       * driver-manifest.json records the provenance chain (upstream tarball
+       * digest → extracted binary digest); THIS field is the runtime trust
+       * anchor.
+       */
+      driverSha256: z.string().regex(/^[0-9a-f]{64}$/),
+      /** Per-CLI-call wall budget (every driver call is a short-lived child). */
+      driverTimeoutMs: z.number().int().min(1_000).max(600_000).default(60_000),
+      /** Agent lease TTL for computer resources (WP03 lease semantics). */
+      leaseTtlMs: z.number().int().min(10_000).max(3_600_000).default(300_000),
+      /**
+       * Capacity limit: maximum computer resources per node in a
+       * provider-occupying status — quarantined rows count too (a leaked app
+       * must block new work). Same vocabulary as browserUse.
+       */
+      maxLiveResourcesPerNode: z.number().int().min(1).max(64).default(8),
+      /** Node identity this process reports for resource ownership/dedupe. */
+      nodeId: z.string().trim().min(1).max(128).default('local'),
+      authorityDomain: z.string().trim().min(1).max(128).default('keeco-local')
+    })
+    .nullable()
+    .default(null),
+  /** Remote interaction NODE process (WP10/WP11 remote-provider slice): the
+   *  surface `npm run cli -- interaction-node pair|serve` consumes. This is
+   *  the NODE machine's own declaration — which control plane to dial, where
+   *  its credential and journal live, and how to launch local browsers. The
+   *  process is deliberately database-free: pairing state, accounts and
+   *  resources all stay control-plane side; the node's only durable truth is
+   *  its FileNodeJournal. null or absent = the CLI commands refuse honestly
+   *  (operator-declared surface, same posture as browserUse/computerUse). */
+  interactionNode: z
+    .strictObject({
+      /** Control-plane origin (http/https) — WS and broker URLs derive from it. */
+      apiOrigin: z
+        .string()
+        .trim()
+        .url()
+        .max(2048)
+        .refine((value) => /^https?:\/\//.test(value), 'apiOrigin must be http(s)://'),
+      /** Credential file written by `pair` (mode 0600) and read by `serve`. */
+      credentialFile: z.string().trim().min(1).max(1024),
+      /** FileNodeJournal JSONL path — the node's dedupe/crash-recovery truth. */
+      journalFile: z.string().trim().min(1).max(1024),
+      /** Root for per-resource Chromium profiles and download staging. */
+      launchRoot: z.string().trim().min(1).max(1024),
+      headless: z.boolean().default(true),
+      viewport: z
+        .strictObject({
+          width: z.number().int().min(320).max(3840),
+          height: z.number().int().min(240).max(2160)
+        })
+        .nullable()
+        .default(null),
+      /** Browser close grace before context destruction. */
+      closeTimeoutMs: z.number().int().min(1_000).max(60_000).default(5_000),
+      /** Reconnect backoff after a dropped link (grows to the max, resets on success). */
+      reconnectInitialMs: z.number().int().min(250).max(60_000).default(1_000),
+      reconnectMaxMs: z.number().int().min(1_000).max(600_000).default(30_000),
+      /**
+       * Periodic provider-capabilities re-push while connected (the cache
+       * control-plane side carries a TTL; 0 = push only right after connect).
+       */
+      capabilitiesPushIntervalMs: z.number().int().min(0).max(3_600_000).default(60_000),
+      /**
+       * Loopback dev services THIS node's browser egress may admit (§10.1).
+       * The control plane's own browserUse.devServices never travel to remote
+       * nodes — a node is a separate machine and trust domain, so its operator
+       * declares which loopback endpoints its own Chromium may reach. Absent =
+       * every loopback navigation refuses with loopback_unmapped, exactly like
+       * a control-plane launch without mappings.
+       */
+      devServices: z
+        .array(
+          z.strictObject({
+            host: z.enum(['127.0.0.1', 'localhost', '::1']),
+            port: z.number().int().min(1).max(65535),
+            label: z.string().trim().min(1).max(128)
+          })
+        )
+        .max(16)
+        .default([])
     })
     .nullable()
     .default(null),
@@ -626,34 +876,8 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  /** Knowledge-base retrieval engine (P16). null = the knowledge surface is
-   *  degraded: every engine-dependent call answers knowledge_engine_unavailable
-   *  while repository reads keep working. 'embedded' indexes into PostgreSQL;
-   *  'ragflow' delegates to an external RAGFlow deployment; 'fake' is a
-   *  deterministic in-memory engine for local flow testing. */
-  knowledge: z
-    .strictObject({
-      engine: z.enum(['embedded', 'ragflow', 'fake']).default('embedded'),
-      /** RAGFlow connection settings; required when engine is 'ragflow'. The
-       *  API key is infrastructure configuration and belongs in gitignored
-       *  local YAML only. */
-      ragflow: z
-        .strictObject({
-          baseUrl: z
-            .string()
-            .url()
-            .refine((v) => /^https?:\/\//.test(v)),
-          apiKey: z.string().default(''),
-          timeoutMs: z.number().int().min(1_000).max(120_000).default(30_000)
-        })
-        .nullable()
-        .default(null)
-    })
-    .refine((value) => value.engine !== 'ragflow' || value.ragflow !== null, {
-      message: 'knowledge.ragflow is required when knowledge.engine is ragflow'
-    })
-    .nullable()
-    .default(null),
+  /** Knowledge-base retrieval engine (P16). See knowledgeConfigSchema. */
+  knowledge: knowledgeConfigSchema.nullable().default(null),
   /** Platform-level authorization posture for governed workflow capability
    *  nodes (legacy UCP/DAP enforcement mode). Process-level, not persisted;
    *  operators may flip it at runtime via POST /api/v1/workflows/authorization-mode. */
@@ -789,6 +1013,22 @@ export const configSchema = z.strictObject({
        * upstream instead of the built client bundle. */
       ui: z
         .strictObject({
+          /** Explicit loopback aliases for local development (for example Nginx). */
+          additionalOrigins: z
+            .array(
+              z
+                .string()
+                .url()
+                .refine((value) => {
+                  const url = new URL(value);
+                  return (
+                    ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
+                    url.protocol === 'http:' &&
+                    url.origin === value
+                  );
+                }, 'Development aliases must be exact loopback HTTP origins')
+            )
+            .default([]),
           upstream: z
             .string()
             .refine(
@@ -817,6 +1057,57 @@ export const configSchema = z.strictObject({
         timeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
         maxTokens: z.number().int().positive().optional()
       })
+    })
+    .nullable()
+    .default(null),
+  /** Personal local runtime data root (edge-cloud T02/T03; interfaces.md §1).
+   *  Absent/null = this config does not describe a personal-local entry — the
+   *  host entry (not this schema) supplies ~/.keeco or an Electron private
+   *  directory explicitly. Must be absolute: a relative value could silently
+   *  land the authority database inside a working directory. */
+  personal: z
+    .strictObject({
+      dataRoot: z
+        .string()
+        .trim()
+        .min(1)
+        .max(1024)
+        .refine(isAbsolute, 'personal.dataRoot must be an absolute path'),
+      /**
+       * A2 admission for the product entry (A05 Finding F channel, 2026-10-18):
+       * `true` opts this host into the run ledger + delegation + initiator
+       * compositions (local-entry's main() reads it; the argv stays frozen).
+       * Absent keeps A1 — programmatic callers keep the explicit
+       * startPersonalLocal option as their own authority and never read this.
+       */
+      admissionRuns: z.boolean().optional(),
+      /**
+       * Outbound delegation cloud origin (A04 request 13 second half,
+       * 2026-10-18): the base this host's delegation initiator dials for
+       * `cloud:<tenantId>` target scopes. An ORIGIN only — scheme://host
+       * [:port]; no path, query, or credentials — pure infrastructure
+       * placement (which cloud this host belongs to), never a business
+       * credential (those live in the identity pairing domain). Absent ⇒
+       * cloud scopes stay honestly unrouted: orders hold durably in the
+       * outbox and R01 reconcile retries once an origin is configured.
+       */
+      cloudOrigin: z
+        .string()
+        .trim()
+        .max(2048)
+        .refine((value) => {
+          // URL.parse never throws — malformed input is reported as null.
+          const parsed = URL.parse(value);
+          if (parsed === null) return false;
+          return (
+            (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            (parsed.pathname === '/' || parsed.pathname === '') &&
+            parsed.search === '' &&
+            parsed.username === '' &&
+            parsed.password === ''
+          );
+        }, 'personal.cloudOrigin must be an http(s) origin (scheme://host[:port]; no path, query, or credentials)')
+        .optional()
     })
     .nullable()
     .default(null)

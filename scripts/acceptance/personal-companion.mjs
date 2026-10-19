@@ -1,5 +1,11 @@
 import { SecretsBox } from '@keeco/secrets';
-import { PgModelCatalogStore, ProviderCredentialResolver, TenantScopeModelAccessPolicy, createNativeModelCall, resolveAuthorizedModel } from '@keeco/model-gateway';
+import {
+  PgModelCatalogStore,
+  ProviderCredentialResolver,
+  TenantScopeModelAccessPolicy,
+  createNativeModelCall,
+  resolveAuthorizedModel
+} from '@keeco/model-gateway';
 import { verifyRealCompanion } from './personal-companion-real.mjs';
 import { PgIdentityStore } from '@keeco/identity';
 // Isolated conversation + model/tool protocol acceptance. Never writes to the daily database.
@@ -17,11 +23,27 @@ import { PgPersonalCompanion } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
 const realIndex = process.argv.indexOf('--real-model');
 const realModel = realIndex < 0 ? undefined : process.argv[realIndex + 1];
-if (realIndex >= 0 && (!realModel || realModel.startsWith('--'))) throw Error('--real-model requires an exact configured shared model ID');
-if (realModel && process.argv.some(arg => ['--browser', '--discovery-browser', '--personalized-browser', '--greeting', '--memory-following', '--ordinary-memory'].includes(arg))) throw Error('Real companion acceptance runs separately and always cleans up');
+if (realIndex >= 0 && (!realModel || realModel.startsWith('--')))
+  throw Error('--real-model requires an exact configured shared model ID');
+if (
+  realModel &&
+  process.argv.some((arg) =>
+    [
+      '--browser',
+      '--discovery-browser',
+      '--personalized-browser',
+      '--greeting',
+      '--memory-following',
+      '--ordinary-memory'
+    ].includes(arg)
+  )
+)
+  throw Error('Real companion acceptance runs separately and always cleans up');
 // UI-only replay of a captured real-model question; never used by --real-model.
 const discoveryBrowser = process.argv.includes('--discovery-browser');
-const discoveryCapture = discoveryBrowser ? JSON.parse(readFileSync('.local/personal-companion-discovery-real.json', 'utf8')).rounds[0] : null;
+const discoveryCapture = discoveryBrowser
+  ? JSON.parse(readFileSync('.local/personal-companion-discovery-real.json', 'utf8')).rounds[0]
+  : null;
 let discoveryPublished = false;
 let sourcePool, liveCall;
 const sourcePrincipal = { tenantId: 'local', userId: newEntityId() };
@@ -31,7 +53,8 @@ let realFailure;
 const personalizedBrowser = process.argv.includes('--personalized-browser');
 const browser = process.argv.includes('--browser') || personalizedBrowser || discoveryBrowser;
 const following = process.argv.includes('--memory-following');
-const greeting = process.argv.includes('--greeting') || discoveryBrowser;
+const questionChain = process.argv.includes('--question-chain');
+const greeting = process.argv.includes('--greeting') || discoveryBrowser || questionChain;
 let greetingCheck;
 const ordinaryMemory = process.argv.includes('--ordinary-memory');
 let followingCheck;
@@ -47,42 +70,103 @@ let app,
   readRequested = false;
 const model = createServer((request, response) => {
   void (async () => {
-    if (request.headers.authorization !== 'Bearer ' + proxyToken || request.url !== '/v1/chat/completions') {
-      response.writeHead(403); response.end(); return;
+    if (
+      request.headers.authorization !== 'Bearer ' + proxyToken ||
+      request.url !== '/v1/chat/completions'
+    ) {
+      response.writeHead(403);
+      response.end();
+      return;
     }
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
-    if (++calls > (realModel ? (process.argv.includes('--work') ? 60 : 36) : ordinaryMemory ? 30 : 16)) throw Error('Isolated model budget exceeded');
+    if (
+      ++calls > (realModel ? (process.argv.includes('--work') ? 60 : 36) : ordinaryMemory ? 30 : 16)
+    )
+      throw Error('Isolated model budget exceeded');
     if (liveCall) {
-      if (Buffer.concat(chunks).byteLength > 512_000) throw Error('Real model input budget exceeded');
-      const references = body.messages.flatMap(message => {
-        const contents = typeof message.content === 'string' ? [message.content] : (message.content ?? []).filter(part => part.type === 'text').map(part => part.text);
-        return contents.flatMap(text => text.split('\n\n').flatMap(part => {
-          try { const value = JSON.parse(part); return value.kind === 'reference' && value.source === 'keeco.core-memory' ? [JSON.parse(value.content)] : []; } catch { return []; }
-        }));
+      if (Buffer.concat(chunks).byteLength > 512_000)
+        throw Error('Real model input budget exceeded');
+      const references = body.messages.flatMap((message) => {
+        const contents =
+          typeof message.content === 'string'
+            ? [message.content]
+            : (message.content ?? [])
+                .filter((part) => part.type === 'text')
+                .map((part) => part.text);
+        return contents.flatMap((text) =>
+          text.split('\n\n').flatMap((part) => {
+            try {
+              const value = JSON.parse(part);
+              return value.kind === 'reference' && value.source === 'keeco.core-memory'
+                ? [JSON.parse(value.content)]
+                : [];
+            } catch {
+              return [];
+            }
+          })
+        );
       });
-      realRequests.push({ number: calls, memory: references.flatMap(ref => ref.materials.map(item => ({ scope: item.source.resourceType, text: item.text }))) });
+      realRequests.push({
+        number: calls,
+        memory: references.flatMap((ref) =>
+          ref.materials.map((item) => ({ scope: item.source.resourceType, text: item.text }))
+        )
+      });
       const cancellation = new globalThis.AbortController();
-      response.once('close', () => { if (!response.writableFinished) cancellation.abort(); });
-      const result = await liveCall({ ...sourcePrincipal, modelIdentifier: realModel, request: {
-        protocol: 'openai.chat', operation: 'inference', body: { ...body, model: realModel, max_tokens: process.argv.includes('--work') ? 8192 : 2048 },
-        signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(process.argv.includes('--work') ? 240_000 : 90_000)])
-      } });
-      response.writeHead(result.status, { 'content-type': result.headers['content-type'] ?? 'application/json' });
+      response.once('close', () => {
+        if (!response.writableFinished) cancellation.abort();
+      });
+      const result = await liveCall({
+        ...sourcePrincipal,
+        modelIdentifier: realModel,
+        request: {
+          protocol: 'openai.chat',
+          operation: 'inference',
+          body: {
+            ...body,
+            model: realModel,
+            max_tokens: process.argv.includes('--work') ? 8192 : 2048
+          },
+          signal: globalThis.AbortSignal.any([
+            cancellation.signal,
+            globalThis.AbortSignal.timeout(process.argv.includes('--work') ? 240_000 : 90_000)
+          ])
+        }
+      });
+      response.writeHead(result.status, {
+        'content-type': result.headers['content-type'] ?? 'application/json'
+      });
       for await (const chunk of result.body) response.write(chunk);
-      response.end(); return;
+      response.end();
+      return;
     }
     const tools = body.tools?.map((entry) => entry.function) ?? [];
     let tool, args;
-    const text = discoveryCapture ? discoveryCapture.output : greeting ? '最近的配合有什么想调整的吗？' : targetBody ? `我已记住：${targetBody}。` : '已忘记这个偏好，我们可以继续聊。';
+    const text = discoveryCapture
+      ? discoveryCapture.output
+      : greeting
+        ? '最近的配合有什么想调整的吗？'
+        : targetBody
+          ? `我已记住：${targetBody}。`
+          : '已忘记这个偏好，我们可以继续聊。';
     if (greeting) {
       await greetingCheck?.(body);
       tool = tools.find((entry) => entry.description?.startsWith('Finalize this request'));
       if (tool) args = { status: 'completed', summary: text };
-      if (discoveryBrowser && !discoveryPublished && tools.some(entry => entry.description?.startsWith('Offer one purposeful'))) {
-        tool = tools.find(entry => entry.description?.startsWith('Offer one purposeful'));
-        const captured = discoveryCapture.tools.find(entry => entry.capability_id === 'session.prompt').input;
+      if (
+        (discoveryBrowser || questionChain) &&
+        !discoveryPublished &&
+        tools.some((entry) => entry.description?.startsWith('Offer one purposeful'))
+      ) {
+        tool = tools.find((entry) => entry.description?.startsWith('Offer one purposeful'));
+        const captured = discoveryCapture?.tools.find(
+          (entry) => entry.capability_id === 'session.prompt'
+        ).input ?? {
+          question: '最近有什么想推进的事？',
+          choices: ['推进一个项目', '学习新东西', '先随便聊聊']
+        };
         args = { question: captured.question, choices: captured.choices };
         discoveryPublished = true;
       }
@@ -190,7 +274,10 @@ async function close() {
         if (pool) await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       } finally {
         await pool?.end();
-        if (sourcePool) { await sourcePool.query('ROLLBACK'); await sourcePool.end(); }
+        if (sourcePool) {
+          await sourcePool.query('ROLLBACK');
+          await sourcePool.end();
+        }
         model.closeAllConnections();
         if (model.listening) await new Promise((done) => model.close(done));
         rmSync(directory, { recursive: true, force: true });
@@ -214,10 +301,24 @@ try {
     await sourcePool.query('BEGIN READ ONLY');
     const store = new PgModelCatalogStore(sourcePool);
     const policy = new TenantScopeModelAccessPolicy(store);
-    const binding = await resolveAuthorizedModel(store, policy, sourcePrincipal, realModel, 'openai.chat');
-    if (binding.model.ownerUserId !== null || binding.provider.ownerUserId !== null || binding.provider.spendLimitMicros !== null)
+    const binding = await resolveAuthorizedModel(
+      store,
+      policy,
+      sourcePrincipal,
+      realModel,
+      'openai.chat'
+    );
+    if (
+      binding.model.ownerUserId !== null ||
+      binding.provider.ownerUserId !== null ||
+      binding.provider.spendLimitMicros !== null
+    )
       throw Error('Only authorized uncapped shared models are supported');
-    liveCall = createNativeModelCall({ store, policy, credentials: new ProviderCredentialResolver(new SecretsBox(source.secrets)) });
+    liveCall = createNativeModelCall({
+      store,
+      policy,
+      credentials: new ProviderCredentialResolver(new SecretsBox(source.secrets))
+    });
   }
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw Error('Dedicated TEST database required');
@@ -276,18 +377,33 @@ try {
   ).data;
   if (personalizedBrowser) {
     const { companion } = await request('POST', '/api/v1/personal-companion', {});
-    const user = (await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email])).rows[0];
+    const user = (
+      await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email])
+    ).rows[0];
     const previous = new Date(Date.now() - 3 * 86_400_000);
-    await new PgPersonalCompanion(pool, 'default').visit({ tenantId: user.tenant_id, userId: user.id }, 'Asia/Shanghai', previous);
+    await new PgPersonalCompanion(pool, 'default').visit(
+      { tenantId: user.tenant_id, userId: user.id },
+      'Asia/Shanghai',
+      previous
+    );
     const text = '我想调整一起工作的节奏，先把产品首版做好。';
-    await pool.query(`INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,kind,content,status,created_at)
+    await pool.query(
+      `INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,kind,content,status,created_at)
       VALUES($1,$2,$3,1,'human',$4,'advance',$5,'processed',$6)`,
-      [newEntityId(), companion.sessionId, user.tenant_id, user.id, { text }, previous]);
+      [newEntityId(), companion.sessionId, user.tenant_id, user.id, { text }, previous]
+    );
     const itemId = newEntityId();
-    await pool.query(`INSERT INTO session_items(id,session_id,tenant_id,kind,audience,through_seq,payload)
-      VALUES($1,$2,$3,'user_message','members',1,$4)`, [itemId, companion.sessionId, user.tenant_id, { text }]);
-    await request('POST', '/api/v1/highlights', { scope: { kind: 'session', sessionId: companion.sessionId },
-      type: 'decision', title: '产品首版的推进节奏', source: { kind: 'session_item', sessionId: companion.sessionId, itemId } });
+    await pool.query(
+      `INSERT INTO session_items(id,session_id,tenant_id,kind,audience,through_seq,payload)
+      VALUES($1,$2,$3,'user_message','members',1,$4)`,
+      [itemId, companion.sessionId, user.tenant_id, { text }]
+    );
+    await request('POST', '/api/v1/highlights', {
+      scope: { kind: 'session', sessionId: companion.sessionId },
+      type: 'decision',
+      title: '产品首版的推进节奏',
+      source: { kind: 'session_item', sessionId: companion.sessionId, itemId }
+    });
   }
   await app.listen({ host: '127.0.0.1', port: browser ? 4324 : 0 });
   if (browser)
@@ -300,7 +416,21 @@ try {
       })
     );
   else if (realModel) {
-    await verifyRealCompanion({ request, pool, modelId: catalog.id, realModel, realRequests, failure: () => realFailure, continuation: process.argv.includes('--continuation'), discovery: process.argv.includes('--discovery'), work: process.argv.includes('--work'), resumeWork: process.argv.includes('--resume-work') });
+    await verifyRealCompanion({
+      request,
+      pool,
+      modelId: catalog.id,
+      realModel,
+      realRequests,
+      failure: () => realFailure,
+      continuation: process.argv.includes('--continuation'),
+      discovery: process.argv.includes('--discovery'),
+      work: process.argv.includes('--work'),
+      resumeWork: process.argv.includes('--resume-work')
+    });
+    await close();
+  } else if (questionChain) {
+    await verifyQuestionChain(request);
     await close();
   } else if (greeting) {
     await verifyGreeting(request);
@@ -436,8 +566,18 @@ async function verifyFollowing(request, modelId) {
     await pool.query("SELECT id FROM identity_users WHERE email='companion-browser@example.test'")
   ).rows[0];
   const platformUserId = newEntityId();
-  await new PgIdentityStore(pool).createUser({ id: platformUserId, tenantId: '', email: 'platform-memory-follow@example.test', displayName: 'Platform', roles: ['system_admin'], passwordHash: 'unusable:test-platform' });
-  await pool.query(`UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`, [platformUserId, user.id]);
+  await new PgIdentityStore(pool).createUser({
+    id: platformUserId,
+    tenantId: '',
+    email: 'platform-memory-follow@example.test',
+    displayName: 'Platform',
+    roles: ['system_admin'],
+    passwordHash: 'unusable:test-platform'
+  });
+  await pool.query(
+    `UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`,
+    [platformUserId, user.id]
+  );
   const scopes = (await request('GET', '/api/v1/memory/scopes')).scopes;
   const personal = scopes.find((scope) => scope.kind === 'personal');
   const global = scopes.find((scope) => scope.kind === 'global');
@@ -804,54 +944,184 @@ async function verifyGreeting(request) {
   let expected = '# 我\n\n先说结论，简短交流。';
   async function save(commandId) {
     await request('POST', '/api/v1/memory/document', {
-      scope: { kind: personal.kind, id: personal.id }, commandId,
-      memory: { text: expected }, enabled: true
+      scope: { kind: personal.kind, id: personal.id },
+      commandId,
+      memory: { text: expected },
+      enabled: true
     });
   }
   await save('greeting-memory-first');
   let observed = 0;
   greetingCheck = async (body) => {
     const contents = JSON.stringify(body.messages);
-    if (!contents.includes('系统主动问候触发') || !contents.includes('keeco.personal-companion.v1') ||
-        !contents.includes(expected.split('\n').at(-1)))
-      throw Error('Greeting context missing: ' + JSON.stringify({ trigger: contents.includes('系统主动问候触发'), companion: contents.includes('keeco.personal-companion.v1'), memory: contents.includes(expected.split('\n').at(-1)) }));
-    if (body.tools?.some((tool) => tool.function.description?.startsWith('Update the existing Markdown')))
+    if (
+      !contents.includes('系统主动问候触发') ||
+      !contents.includes('keeco.personal-companion.v1') ||
+      !contents.includes(expected.split('\n').at(-1))
+    )
+      throw Error(
+        'Greeting context missing: ' +
+          JSON.stringify({
+            trigger: contents.includes('系统主动问候触发'),
+            companion: contents.includes('keeco.personal-companion.v1'),
+            memory: contents.includes(expected.split('\n').at(-1))
+          })
+      );
+    if (
+      body.tools?.some((tool) =>
+        tool.function.description?.startsWith('Update the existing Markdown')
+      )
+    )
       throw Error('Greeting unexpectedly received memory mutation tools');
     observed++;
   };
   async function settle(inputId) {
     for (let i = 0; i < 120; i++) {
-      const row = (await pool.query("SELECT status,failure,input,binding FROM agent_runs WHERE idempotency_key=$1", ['session-input:' + inputId])).rows[0];
+      const row = (
+        await pool.query(
+          'SELECT status,failure,input,binding FROM agent_runs WHERE idempotency_key=$1',
+          ['session-input:' + inputId]
+        )
+      ).rows[0];
       if (row?.status === 'succeeded') {
-        if (row.input.principal.subject.kind !== 'user' || !row.input.principal.accountAuthentication)
+        if (
+          row.input.principal.subject.kind !== 'user' ||
+          !row.input.principal.accountAuthentication
+        )
           throw Error('Missing account identity on greeting');
         return;
       }
-      if (row && ['failed', 'canceled'].includes(row.status)) throw Error(JSON.stringify(row.failure));
+      if (row && ['failed', 'canceled'].includes(row.status))
+        throw Error(JSON.stringify(row.failure));
       await new Promise((done) => setTimeout(done, 250));
     }
-    throw Error('Greeting did not settle: ' + JSON.stringify((await pool.query('SELECT status,failure FROM agent_runs')).rows));
+    throw Error(
+      'Greeting did not settle: ' +
+        JSON.stringify((await pool.query('SELECT status,failure FROM agent_runs')).rows)
+    );
   }
-  const visits = await Promise.all([1,2,3].map(() => request('POST', '/api/v1/personal-companion/visit', {timeZone: 'Asia/Shanghai'})));
-  if (new Set(visits.map((visit) => visit.inputId)).size !== 1) throw Error('Duplicate greeting inputs');
+  const visits = await Promise.all(
+    [1, 2, 3].map(() =>
+      request('POST', '/api/v1/personal-companion/visit', { timeZone: 'Asia/Shanghai' })
+    )
+  );
+  if (new Set(visits.map((visit) => visit.inputId)).size !== 1)
+    throw Error('Duplicate greeting inputs');
   await settle(visits[0].inputId);
-  const first = (await pool.query('SELECT actor_type,authority_ceiling FROM session_inputs WHERE id=$1', [visits[0].inputId])).rows[0];
-  if (first.actor_type !== 'service' || first.authority_ceiling.trigger !== 'companion-greeting') throw Error('Greeting impersonated user');
+  const first = (
+    await pool.query('SELECT actor_type,authority_ceiling FROM session_inputs WHERE id=$1', [
+      visits[0].inputId
+    ])
+  ).rows[0];
+  if (first.actor_type !== 'service' || first.authority_ceiling.trigger !== 'companion-greeting')
+    throw Error('Greeting impersonated user');
   const page = await request('GET', '/api/v1/sessions/' + companion.sessionId + '/items');
   const messages = page.items.filter((item) => item.kind === 'agent_message');
-  if (!messages.some((item) => JSON.stringify(item.payload).includes('最近的配合'))) throw Error('No normal assistant message');
-  const repeated = await request('POST', '/api/v1/personal-companion/visit', {timeZone: 'Asia/Shanghai'});
-  if (repeated.inputId !== visits[0].inputId || observed !== 1) throw Error('Repeat visit invoked model');
+  if (!messages.some((item) => JSON.stringify(item.payload).includes('最近的配合')))
+    throw Error('No normal assistant message');
+  const repeated = await request('POST', '/api/v1/personal-companion/visit', {
+    timeZone: 'Asia/Shanghai'
+  });
+  if (repeated.inputId !== visits[0].inputId || observed !== 1)
+    throw Error('Repeat visit invoked model');
   expected = '# 我\n\n喜欢简短交流，可以聊聊最近的阅读。';
   await save('greeting-memory-latest');
   // Advance only the isolated fixture's last visit, then use the real endpoint again.
-  await pool.query("UPDATE session_events SET occurred_at=occurred_at-interval '1 day' WHERE session_id=$1 AND type='personal-companion.greeting-requested'", [companion.sessionId]);
-  const next = await request('POST', '/api/v1/personal-companion/visit', {timeZone: 'Asia/Shanghai'});
+  await pool.query(
+    "UPDATE session_events SET occurred_at=occurred_at-interval '1 day' WHERE session_id=$1 AND type='personal-companion.greeting-requested'",
+    [companion.sessionId]
+  );
+  const next = await request('POST', '/api/v1/personal-companion/visit', {
+    timeZone: 'Asia/Shanghai'
+  });
   await settle(next.inputId);
-  if (next.inputId === repeated.inputId || observed !== 2) throw Error('Next-day greeting did not run');
-  if ((await pool.query('SELECT 1 FROM memory_commands')).rowCount !== 2) throw Error('Greeting unexpectedly wrote memory');
-  const report = { passed: true, deterministicProtocol: true, verifiedModelRounds: observed,
-    concurrentDeduplication: true, nextDayLatestMemory: true, normalAssistantMessages: true };
-  writeFileSync('.local/companion-greeting-acceptance.json', JSON.stringify(report, null, 2) + '\n');
+  if (next.inputId === repeated.inputId || observed !== 2)
+    throw Error('Next-day greeting did not run');
+  if ((await pool.query('SELECT 1 FROM memory_commands')).rowCount !== 2)
+    throw Error('Greeting unexpectedly wrote memory');
+  const report = {
+    passed: true,
+    deterministicProtocol: true,
+    verifiedModelRounds: observed,
+    concurrentDeduplication: true,
+    nextDayLatestMemory: true,
+    normalAssistantMessages: true
+  };
+  writeFileSync(
+    '.local/companion-greeting-acceptance.json',
+    JSON.stringify(report, null, 2) + '\n'
+  );
+  console.log(JSON.stringify(report));
+}
+
+async function verifyQuestionChain(request) {
+  const { companion } = await request('POST', '/api/v1/personal-companion', {});
+  const visit = await request('POST', '/api/v1/personal-companion/visit', {
+    timeZone: 'Asia/Shanghai'
+  });
+  async function settled(inputId) {
+    for (let i = 0; i < 180; i++) {
+      const run = (
+        await pool.query('SELECT * FROM agent_runs WHERE idempotency_key=$1', [
+          'session-input:' + inputId
+        ])
+      ).rows[0];
+      if (run?.status === 'succeeded') return run;
+      if (run && ['failed', 'canceled'].includes(run.status))
+        throw Error(JSON.stringify(run.failure));
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    throw Error('Question chain did not settle');
+  }
+  const original = await settled(visit.inputId);
+  const questions = (
+    await pool.query('SELECT * FROM session_questions WHERE session_id=$1', [companion.sessionId])
+  ).rows;
+  if (
+    questions.length !== 1 ||
+    questions[0].response_mode !== 'respond' ||
+    !/^[0-9a-f-]{14}7/.test(questions[0].question_id)
+  )
+    throw Error(
+      'Greeting did not create one UUID v7 Session question: ' + JSON.stringify(questions)
+    );
+  const question = questions[0];
+  const payload = { answers: [{ questionId: question.question_id, answer: '学习新东西' }] };
+  const url = '/api/v1/genui/sessions/' + companion.sessionId + '/questions/answers';
+  await request('POST', url, payload);
+  await request('POST', url, payload);
+  const saved = (
+    await pool.query('SELECT * FROM session_questions WHERE question_id=$1', [question.question_id])
+  ).rows[0];
+  if (saved.status !== 'answered' || !saved.follow_up_input_id)
+    throw Error('Answer was not continued');
+  const next = await settled(saved.follow_up_input_id);
+  if (
+    next.id === original.id ||
+    next.input.principal.subject.id !== original.input.principal.subject.id ||
+    !next.binding.tools.some((tool) => tool.capability === 'memory.write') ||
+    next.binding.tools.some((tool) =>
+      ['session.question', 'automation.create', 'session.office'].includes(tool.capability)
+    )
+  )
+    throw Error('Prompt response did not resolve the authorized H2H conversation binding');
+  const inputs = (
+    await pool.query('SELECT id FROM session_inputs WHERE session_id=$1', [companion.sessionId])
+  ).rows;
+  if (inputs.length !== 2) throw Error('Repeated answer duplicated input');
+  if ((await pool.query('SELECT 1 FROM session_surfaces')).rowCount !== 0)
+    throw Error('Prompt bypassed the question owner');
+  const report = {
+    passed: true,
+    deterministicProtocol: true,
+    sessionId: companion.sessionId,
+    promptOwner: 'Session',
+    questionId: question.question_id,
+    answerReplayDeduplicated: true,
+    sourceIdentityPreserved: true,
+    greetingRestrictionReleased: true,
+    h2hRestrictionPreserved: true
+  };
+  writeFileSync('.local/unified-question-chain-acceptance.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 }

@@ -22,6 +22,9 @@ export declare const KNOWN_VIOLATIONS: ReadonlyArray<{
   reason: string;
 }>;
 
-export declare function runBoundaryCheck(rootDir: string): Promise<BoundaryResult>;
+export declare function runBoundaryCheck(
+  rootDir: string,
+  options?: { checkKnownViolations?: boolean }
+): Promise<BoundaryResult>;
 
 export declare function renderViolation(violation: BoundaryViolation): string;

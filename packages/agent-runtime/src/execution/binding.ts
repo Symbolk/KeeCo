@@ -22,7 +22,7 @@ export type {
 } from '@keeco/agent-protocol';
 export { modelSemanticDigest } from '@keeco/agent-protocol';
 import { createHash } from 'node:crypto';
-import { newEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
 import type { RunBudget } from '@keeco/contracts';
 import {
@@ -54,6 +54,7 @@ export const GRAPH_BINDING_SCHEMA_VERSION = 'execution-binding/v2';
 export const GRAPH_BINDING_COMPILER_VERSION = 'execution-binding-compiler/v2';
 
 export const PRINCIPAL_SOURCES: readonly PrincipalSource[] = [
+  'http-device',
   'http-session',
   'ws-session',
   'trusted-local',
@@ -356,8 +357,8 @@ export interface BoundWorkflowTask {
  */
 export interface BoundConnectorTool {
   readonly connectorId: string;
-  readonly authorizationId: string;
-  readonly ownerUserId: string;
+  readonly connectionId: string;
+  readonly ownerAccountId: string;
   readonly visibility: 'personal' | 'organization';
   readonly accountLabel: string;
   readonly grantedOperations: readonly string[];
@@ -393,7 +394,11 @@ export interface ExecutionBinding {
 export interface BoundSessionPlugin {
   /** Installed modules retain an exact generation reference; credentials and
    * installation configuration stay with that trusted runtime. */
-  readonly native?: { readonly installationId: string; readonly generationId: string; readonly entryId: string };
+  readonly native?: {
+    readonly installationId: string;
+    readonly generationId: string;
+    readonly entryId: string;
+  };
   readonly selection: import('@keeco/contracts').SessionPluginSelection;
   readonly version: string;
   readonly entry: { readonly id: string; readonly name: string; readonly config?: unknown };
@@ -556,13 +561,30 @@ export function buildExecutionBinding(
     );
   }
   if (principal.accountAuthentication) {
-    if (principal.subject.kind !== 'user' || principal.machine || principal.delegatedBy ||
-        !['http-session', 'ws-session', 'automation'].includes(principal.source) ||
-        principal.accountAuthentication.kind !== 'account-session')
+    const proof = principal.accountAuthentication;
+    if (
+      principal.subject.kind !== 'user' ||
+      principal.machine ||
+      principal.delegatedBy ||
+      (proof.kind === 'account-session'
+        ? !['http-session', 'ws-session', 'automation'].includes(principal.source)
+        : proof.kind !== 'device-resource' || principal.source !== 'http-device')
+    )
       throw new Error('execution binding: invalid account authentication provenance');
-    assertOpaqueString(principal.accountAuthentication.accountId, 'account.accountId', 1, 200);
-    assertOpaqueString(principal.accountAuthentication.sessionId, 'account.sessionId', 1, 200);
+    assertOpaqueString(proof.accountId, 'account.accountId', 1, 200);
+    if (proof.kind === 'account-session')
+      assertOpaqueString(proof.sessionId, 'account.sessionId', 1, 200);
+    else {
+      assertOpaqueString(proof.deviceId, 'account.deviceId', 1, 200);
+      if (!Number.isSafeInteger(proof.generation) || proof.generation < 1)
+        throw new Error('execution binding: invalid device credential generation');
+    }
   }
+  if (
+    principal.source === 'http-device' &&
+    principal.accountAuthentication?.kind !== 'device-resource'
+  )
+    throw new Error('execution binding: device resource proof required');
   // Machine provenance consistency (C3): a machine-channel principal MUST
   // carry its non-secret authorization facts (source alone would dodge
   // credential/scope revalidation), they must name the SAME channel, and
@@ -607,9 +629,11 @@ export function buildExecutionBinding(
     assertOpaqueString(model.identifier, 'model.identifier', 1, 256);
     assertRowId(model.providerId, 'model.providerId');
     if (model.modelCatalogId === null && model.routeId === null) {
-      if (!model.identifier.includes('/')) throw new Error('execution binding: personal provider address required');
+      if (!model.identifier.includes('/'))
+        throw new Error('execution binding: personal provider address required');
     } else {
-      if (model.modelCatalogId === null || model.routeId === null) throw new Error('execution binding: inconsistent catalog identity');
+      if (model.modelCatalogId === null || model.routeId === null)
+        throw new Error('execution binding: inconsistent catalog identity');
       assertRowId(model.modelCatalogId, 'model.modelCatalogId');
       assertRowId(model.routeId, 'model.routeId');
     }
@@ -691,12 +715,13 @@ export function buildExecutionBinding(
           'execution binding: tool.connector.connectorId must be a lowercase identifier'
         );
       if (
-        !/^(?:ca-)?[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-          connector.authorizationId
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          connector.connectionId
         )
       )
-        throw new Error('execution binding: tool.connector.authorizationId must be a UUID v7');
-      assertOpaqueString(connector.ownerUserId, 'tool.connector.ownerUserId', 1, 128);
+        throw new Error('execution binding: tool.connector.connectionId must be a UUID v7');
+      if (!isEntityId(connector.ownerAccountId))
+        throw new Error('execution binding: tool.connector.ownerAccountId must be a UUID v7');
       if (connector.visibility !== 'personal' && connector.visibility !== 'organization')
         throw new Error(
           'execution binding: tool.connector.visibility must be personal|organization'
@@ -791,7 +816,8 @@ export function buildExecutionBinding(
     ...(source.graph !== undefined ? { graph: source.graph } : {}),
     tools: source.tools,
     ...(source.pluginComposition !== undefined
-      ? { pluginComposition: source.pluginComposition } : {}),
+      ? { pluginComposition: source.pluginComposition }
+      : {}),
     skills: source.skills,
     budget,
     targetRequirements: source.targetRequirements,
@@ -841,7 +867,9 @@ export function invocationOf(
     generation: attempt.generation,
     bindingDigest: binding?.closureDigest ?? null,
     principal: {
-      ...(binding?.principal.accountAuthentication ? { accountAuthentication: binding.principal.accountAuthentication } : {}),
+      ...(binding?.principal.accountAuthentication
+        ? { accountAuthentication: binding.principal.accountAuthentication }
+        : {}),
       tenantId: binding?.principal.tenantId ?? claim.run.tenantId,
       workspaceId: binding?.principal.workspaceId ?? claim.run.workspaceId,
       subjectId: binding?.principal.subject.id ?? 'unbound',

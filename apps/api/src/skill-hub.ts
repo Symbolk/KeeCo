@@ -6,7 +6,7 @@ import {
   type HubAcquisitionRecord,
   type SkillHubAcquisitionService,
   type SkillHubClient
-} from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
 
 /**
  * Skill Hub REST surface (§7.3 of the 2026-10-01 handoff). These are NEW

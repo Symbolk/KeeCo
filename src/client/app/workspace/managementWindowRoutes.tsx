@@ -1,13 +1,27 @@
+import { ManagementCredentialBoundary } from '../../shared/auth/ManagementCredentialBoundary';
 import { lazy } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { RequireAnyPermission, RequirePermission } from '@keeco/shared/auth/core';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { centerPageRoutes, tenantPageRoutes } from '../../admin/routes';
 import ManagementAppShell from './ManagementAppShell';
+import { ManagementSurfaceBoundary } from '../../shared/auth/productSurface';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import type { ManagementScope } from '../../shared/menu/types';
 
 function ManagementWindowGate({ scope }: { scope: ManagementScope }) {
+  return scope === 'personal' ? (
+    <ManagementWindowContent scope={scope} />
+  ) : (
+    <ManagementSurfaceBoundary>
+      <ManagementCredentialBoundary scope={scope}>
+        <ManagementWindowContent scope={scope} />
+      </ManagementCredentialBoundary>
+    </ManagementSurfaceBoundary>
+  );
+}
+
+function ManagementWindowContent({ scope }: { scope: ManagementScope }) {
   const preview = useDesktopWindow()?.catalogPreview === true;
   // In UX only the menu shell is public. The shell checks the real page permission
   // before mounting Outlet, so unauthorized business components never run.
@@ -70,7 +84,10 @@ export const managementWindowRoutes: RouteObject[] = [
       { path: 'materials', element: <Navigate to="/memory/personal" replace /> },
       { path: 'experiences', element: <Navigate to="/memory/personal" replace /> },
       { path: 'api-keys', element: <ProfilePage /> },
-      { path: 'devices', element: <ProfilePage /> }
+      { path: 'devices', element: <ProfilePage /> },
+      { path: 'connections', element: <ProfilePage /> },
+      { path: 'delegations', element: <ProfilePage /> },
+      { path: 'exit', element: <ProfilePage /> }
     ]
   }
 ];

@@ -1,3 +1,5 @@
+import { managementCookie } from './helpers/account-world.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -12,10 +14,10 @@ import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
-// WRITTEN, NOT RUN (未运行) — B06 static PostgreSQL suite: the independent
+// Isolated PostgreSQL integration: the independent
 // worker mirrors the installed-MCP owner's live catalog into its OWN harness
 // generation through the disposable registration surface
-// (ExecutionWorkerOptions.registerDisposableTools), so approved MCP tools are
+// (ExecutionWorkerOptions.registerCapabilityTools), so approved MCP tools are
 // model-visible on the process that actually dispatches runs — while their
 // native execute stays sealed-dispatch-only. Cross-process revocation lands
 // as a durable `releasing` fence immediately and the worker's advertisement
@@ -42,7 +44,7 @@ async function approveAndEnable(
   app: Awaited<ReturnType<typeof buildApp>>,
   peerUrl: string,
   packageKey: string
-): Promise<{ installationId: string; expectedRevision: number }> {
+): Promise<{ installationId: string; expectedRevision: number; tenantId: string }> {
   const registration = await app.app.inject({
     method: 'POST',
     url: '/api/v1/auth/register',
@@ -52,7 +54,18 @@ async function approveAndEnable(
   const rawCookie = registration.headers['set-cookie'];
   const cookie = (Array.isArray(rawCookie) ? rawCookie[0] : rawCookie)?.split(';')[0];
   if (!cookie) throw new Error('Registration did not create a session');
-  const headers = { cookie };
+  const team = await app.app.inject({
+    method: 'POST',
+    url: '/api/v1/team-spaces',
+    headers: { cookie },
+    payload: { name: 'MCP test organization' }
+  });
+  expect(team.statusCode, team.body).toBe(201);
+  const tenantId = team.json().id as string;
+  const headers = {
+    cookie: await managementCookie(app.app, cookie, PASSWORD, tenantId),
+    'x-keeco-credential-audience': 'management'
+  };
   const imported = await app.app.inject({
     method: 'POST',
     url: '/api/v1/standard-plugins/imports',
@@ -113,7 +126,7 @@ async function approveAndEnable(
   });
   expect(enabled.statusCode, enabled.body).toBe(200);
   expect(enabled.json().observedState).toBe('active');
-  return { installationId: installation.id, expectedRevision: 1 };
+  return { installationId: installation.id, expectedRevision: 1, tenantId };
 }
 
 /** Compose the worker with the disposable registration surface recorded. */
@@ -125,7 +138,7 @@ async function composeRecordingWorker(
     context: new Context(),
     config,
     mountOffice: cordisOfficeMount(),
-    registerDisposableTools: (definitions) => {
+    registerCapabilityTools: (definitions) => {
       recorder.definitions = [...recorder.definitions, ...definitions];
       recorder.registered.push(...definitions.map((definition) => definition.name));
       const names = definitions.map((definition) => definition.name);
@@ -136,12 +149,12 @@ async function composeRecordingWorker(
   });
 }
 
-describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', () => {
+describePg('worker MCP tool sync through registerCapabilityTools (PostgreSQL)', () => {
   it('makes approved MCP tools model-visible on the worker and retracts them on shutdown', async () => {
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `worker_mcp_sync_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => undefined);
     const artifactDir = mkdtempSync(resolve(tmpdir(), 'keeco-worker-mcp-sync-'));
     const peer = await loopbackPeer();
@@ -157,7 +170,8 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
       const config = configSchema.parse({
         database,
         artifacts: { directory: artifactDir },
-        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
+        identity: { cookieName: `test_${schema}` },
+        secrets: { masterKey: randomBytes(32).toString('base64') },
         logging: { level: 'silent' }
       });
       app = await buildApp(config);
@@ -170,7 +184,7 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
 
       // The sync started at compose (binding not yet resumed → nothing), then
       // its first poll after the resume registers the approved tools.
-      await waitFor(() => recorder.registered.length > 0, 20_000);
+      await waitFor(() => recorder.registered.some((name) => name.startsWith('mcp.')), 20_000);
       expect(recorder.registered).toContain('mcp.worker-mcp-sync.mcp:remote.echo');
       expect(recorder.registered).toContain('mcp.worker-mcp-sync.mcp:remote.whoami');
       // Model-visible but sealed-dispatch-only: the native execute refuses —
@@ -178,14 +192,19 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
       // B05; refusal code native_run_context_required since the C10 mapping).
       const echo = recorder.definitions.find((definition) => definition.name.endsWith('.echo'));
       if (!echo) throw new Error('echo tool definition was not registered');
-      await expect(echo.execute({}, {} as never)).rejects.toThrow(/native_run_context_required/);
+      await expect(
+        echo.execute({}, {
+          name: echo.name,
+          callId: 'unbound-call',
+          signal: new AbortController().signal
+        } as never)
+      ).rejects.toThrow(/native_run_context_required/);
 
       // Shutdown retracts every registration before the owner suspends.
       await worker.close();
       worker = undefined;
-      expect(recorder.disposed.flat()).toEqual(
-        expect.arrayContaining(['mcp.worker-mcp-sync.mcp:remote.echo'])
-      );
+      expect(recorder.disposed.flat()).toEqual(expect.arrayContaining(recorder.registered));
+      expect(recorder.registered).toContain('agent.capabilities');
       const states = await pool.query<{ state: string }>(
         "SELECT facts->>'state' AS state FROM mcp_installed_bindings"
       );
@@ -195,7 +214,7 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
       await worker?.close();
       await app?.app.close();
       await peer.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(artifactDir, { recursive: true, force: true });
     }
@@ -205,7 +224,7 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `worker_mcp_revoke_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => undefined);
     const artifactDir = mkdtempSync(resolve(tmpdir(), 'keeco-worker-mcp-revoke-'));
     const peer = await loopbackPeer();
@@ -221,11 +240,12 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
       const config = configSchema.parse({
         database,
         artifacts: { directory: artifactDir },
-        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
+        identity: { cookieName: `test_${schema}` },
+        secrets: { masterKey: randomBytes(32).toString('base64') },
         logging: { level: 'silent' }
       });
       app = await buildApp(config);
-      const { installationId, expectedRevision } = await approveAndEnable(
+      const { installationId, expectedRevision, tenantId } = await approveAndEnable(
         app,
         peer.url,
         'worker-mcp-revoke'
@@ -238,7 +258,7 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
 
       worker = await composeRecordingWorker(config, recorder);
       await worker.runOnce();
-      await waitFor(() => recorder.registered.length > 0, 20_000);
+      await waitFor(() => recorder.registered.some((name) => name.startsWith('mcp.')), 20_000);
       expect(recorder.disposed).toHaveLength(0);
 
       // Revocation arrives through a SECOND API process while the worker
@@ -257,7 +277,10 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
       const revoked = await app.app.inject({
         method: 'POST',
         url: '/api/v1/mcp/approvals/revoke',
-        headers: { cookie },
+        headers: {
+          cookie: await managementCookie(app.app, cookie, PASSWORD, tenantId),
+          'x-keeco-credential-audience': 'management'
+        },
         payload: {
           installationId,
           componentId: 'mcp:remote',
@@ -283,7 +306,7 @@ describePg('worker MCP tool sync through registerDisposableTools (PostgreSQL)', 
       await worker?.close();
       await app?.app.close();
       await peer.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(artifactDir, { recursive: true, force: true });
     }

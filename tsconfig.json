@@ -2,16 +2,46 @@
   "files": [],
   "references": [
     {
-      "path": "packages/development-runtime/creator-runtime"
+      "path": "./packages/plugins/src/builtin/computer/cua"
     },
     {
-      "path": "packages/development-runtime/agent-creator"
+      "path": "./packages/plugins/src/builtin/computer/service"
     },
     {
-      "path": "packages/development-runtime/skill-creator"
+      "path": "./packages/plugins/src/builtin/authoring/creator-runtime"
     },
     {
-      "path": "packages/ids"
+      "path": "./packages/plugins/src/builtin/authoring/agent-creator"
+    },
+    {
+      "path": "./packages/plugins/src/builtin/authoring/skill-creator"
+    },
+    {
+      "path": "./packages/ids"
+    },
+    {
+      "path": "./packages/interaction-contracts"
+    },
+    {
+      "path": "./packages/interaction-runtime"
+    },
+    {
+      "path": "./packages/interaction-client"
+    },
+    {
+      "path": "./packages/interaction-view"
+    },
+    {
+      "path": "./packages/interaction-node"
+    },
+    {
+      "path": "./packages/plugins/src/builtin/browser/playwright"
+    },
+    {
+      "path": "./packages/plugins/src/builtin/browser/mcp"
+    },
+    {
+      "path": "./packages/plugins/src/builtin/browser/service"
     },
     {
       "path": "./packages/traces"
@@ -23,154 +53,166 @@
       "path": "./packages/agent-context"
     },
     {
-      "path": "./packages/agent-platform"
+      "path": "./packages/plugins/src/builtin/agents/platform"
     },
     {
-      "path": "apps/api"
+      "path": "./apps/api"
     },
     {
-      "path": "apps/cli"
+      "path": "./apps/cli"
     },
     {
-      "path": "packages/agent-runtime"
+      "path": "./apps/device-host"
     },
     {
-      "path": "packages/artifacts"
+      "path": "./apps/desktop"
     },
     {
-      "path": "packages/asr"
+      "path": "./apps/mobile"
     },
     {
-      "path": "packages/channels"
+      "path": "./packages/agent-runtime"
     },
     {
-      "path": "packages/credentials"
+      "path": "./packages/artifacts"
     },
     {
-      "path": "packages/config"
+      "path": "./packages/asr"
     },
     {
-      "path": "packages/contracts"
+      "path": "./packages/channels"
     },
     {
-      "path": "packages/document"
+      "path": "packages/plugins/src/builtin/credentials/service"
     },
     {
-      "path": "packages/identity"
+      "path": "./packages/config"
     },
     {
-      "path": "packages/imports"
+      "path": "./packages/contracts"
     },
     {
-      "path": "packages/knowledge"
+      "path": "./packages/document"
     },
     {
-      "path": "packages/legacy-history"
+      "path": "./packages/identity"
     },
     {
-      "path": "packages/memory"
+      "path": "./packages/imports"
     },
     {
-      "path": "packages/highlights"
+      "path": "./packages/plugins/src/builtin/knowledge/engine"
     },
     {
-      "path": "packages/model-gateway"
+      "path": "./packages/legacy-history"
     },
     {
-      "path": "packages/monitor"
+      "path": "./packages/plugins/src/builtin/memory/engine"
     },
     {
-      "path": "packages/notifications"
+      "path": "./packages/highlights"
     },
     {
-      "path": "packages/plugin-platform"
+      "path": "./packages/model-gateway"
     },
     {
-      "path": "packages/plugins"
+      "path": "./packages/monitor"
     },
     {
-      "path": "packages/quota"
+      "path": "./packages/notifications"
     },
     {
-      "path": "packages/redis"
+      "path": "./packages/plugin-platform"
     },
     {
-      "path": "packages/session"
+      "path": "./packages/plugins"
     },
     {
-      "path": "packages/secrets"
+      "path": "./packages/quota"
     },
     {
-      "path": "packages/skills"
+      "path": "./packages/redis"
     },
     {
-      "path": "packages/storage"
+      "path": "./packages/plugins/src/builtin/sessions/service"
     },
     {
-      "path": "packages/usage"
+      "path": "./packages/secrets"
     },
     {
-      "path": "packages/office-kernel"
+      "path": "./packages/plugins/src/builtin/skills/service"
     },
     {
-      "path": "packages/branding"
+      "path": "./packages/storage"
     },
     {
-      "path": "packages/tags"
+      "path": "./packages/usage"
     },
     {
-      "path": "packages/protocol-a2a"
+      "path": "./packages/plugins/src/builtin/office/kernel"
     },
     {
-      "path": "packages/protocol-mcp"
+      "path": "./packages/branding"
     },
     {
-      "path": "packages/office"
+      "path": "./packages/tags"
     },
     {
-      "path": "packages/websearch"
+      "path": "./packages/protocol-a2a"
+    },
+    {
+      "path": "./packages/protocol-mcp"
+    },
+    {
+      "path": "./packages/plugins/src/builtin/office/service"
+    },
+    {
+      "path": "./packages/plugins/src/builtin/websearch/service"
     },
     {
       "path": "./packages/conversion"
     },
     {
-      "path": "packages/automation"
+      "path": "./packages/plugins/src/builtin/automation/scheduler"
     },
     {
-      "path": "packages/harness"
+      "path": "./packages/harness"
     },
     {
-      "path": "packages/cosmokit"
+      "path": "./packages/cosmokit"
     },
     {
-      "path": "packages/schemastery"
+      "path": "./packages/schemastery"
     },
     {
-      "path": "packages/cordis"
+      "path": "./packages/cordis"
     },
     {
-      "path": "packages/cordis-plugin-loader"
+      "path": "./packages/cordis-plugin-loader"
     },
     {
-      "path": "packages/cordis-plugin-include"
+      "path": "./packages/cordis-plugin-include"
     },
     {
-      "path": "packages/agent-protocol"
+      "path": "./packages/agent-protocol"
     },
     {
-      "path": "packages/model-adapters"
+      "path": "./packages/model-adapters"
     },
     {
-      "path": "packages/development-runtime/optimization-runtime"
+      "path": "./packages/plugins/src/builtin/authoring/optimization-runtime"
     },
     {
-      "path": "packages/development-runtime/skill-optimizer"
+      "path": "./packages/plugins/src/builtin/authoring/skill-optimizer"
     },
     {
-      "path": "packages/development-runtime/agent-optimizer"
+      "path": "./packages/plugins/src/builtin/authoring/agent-optimizer"
     },
     {
-      "path": "packages/development-runtime/authoring-guidance"
+      "path": "./packages/plugins/src/builtin/authoring/authoring-guidance"
+    },
+    {
+      "path": "packages/plugins/src/builtin/connections/service"
     }
   ]
 }

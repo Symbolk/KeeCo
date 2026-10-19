@@ -24,7 +24,8 @@ export async function completeProviderTurn(input: {
   consumeSse?: (
     frames: AsyncIterable<{ event: string; data: string }>,
     onDelta?: (delta: ModelStreamDelta) => void,
-    wireBody?: Record<string, unknown>
+    wireBody?: Record<string, unknown>,
+    onMediaProgress?: () => void
   ) => Promise<ProviderTurn>;
 }): Promise<ProviderTurn> {
   const wire = compileProviderRequest(input);
@@ -88,8 +89,7 @@ export async function completeProviderTurn(input: {
       (usage) => {
         seenUsage = mergeUsage(seenUsage, usage);
       },
-      input.protocol,
-      posted.touch
+      input.protocol
     );
     return await input.consumeSse(
       frames,
@@ -104,7 +104,8 @@ export async function completeProviderTurn(input: {
           posted.touch();
         input.request.onDelta?.(delta);
       },
-      wire.body
+      wire.body,
+      posted.touch
     );
   } catch (error) {
     if (error instanceof ProviderHttpError) {
@@ -121,12 +122,12 @@ export async function completeProviderTurn(input: {
 async function* annotateUsage(
   frames: AsyncIterable<{ event: string; data: string }>,
   observe: (usage: ProviderUsage) => void,
-  protocol: string,
-  touch: () => void
+  protocol: string
 ): AsyncGenerator<{ event: string; data: string }> {
   for await (const frame of frames) {
-    // Media chunks carry no text delta but still represent upstream progress.
-    touch();
+    // Usage/keepalive/malformed frames are not generation progress. Text and
+    // tool deltas refresh the deadline above; media adapters explicitly report
+    // accepted media chunks through onMediaProgress.
     const parsed = parseJsonData(frame.data);
     const usage = parsed ? extractLooseUsage(parsed, protocol) : undefined;
     if (usage) observe(usage);

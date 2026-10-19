@@ -1,3 +1,4 @@
+import { FileError } from '@keeco/plugins/builtin/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -65,14 +66,7 @@ const visibleSources = (trashReady: boolean) =>
         SELECT 1 FROM file_catalog_trash t WHERE t.tenant_id=$1 AND t.owner_user_id=$2
           AND t.source_kind=s.kind AND t.source_id=s.id))`
     : fileSources;
-export class FileError extends Error {
-  constructor(
-    readonly status: number,
-    message: string
-  ) {
-    super(message);
-  }
-}
+export { FileError } from '@keeco/plugins/builtin/files';
 
 export class PgFileCatalog {
   constructor(private readonly pool: Pick<Pool, 'query'>) {}
@@ -253,13 +247,16 @@ export class PgFileCatalog {
 export function registerFileRoutes(
   app: FastifyInstance,
   options: {
-    catalog: PgFileCatalog | null;
+    catalog: Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'> | null;
     resolveActor: (request: FastifyRequest) => Actor | Promise<Actor>;
   }
 ) {
   const execute = async (
     request: FastifyRequest,
-    action: (catalog: PgFileCatalog, actor: Actor) => Promise<unknown>
+    action: (
+      catalog: Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'>,
+      actor: Actor
+    ) => Promise<unknown>
   ) => {
     const actor = await options.resolveActor(request);
     if (!options.catalog) throw new FileError(503, '文件存储尚未配置');

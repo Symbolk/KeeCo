@@ -50,6 +50,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
   }
   private records = new Map<string, ArtifactRecord>();
   private idempotency = new Map<string, string>();
+  private publicationKeys = new Map<string, string>();
 
   async insert(
     record: ArtifactRecord,
@@ -60,6 +61,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
       const existingId = this.idempotency.get(key);
       if (existingId !== undefined) return null;
       this.idempotency.set(key, record.id);
+      this.publicationKeys.set(record.id, idempotencyKey);
     }
     this.records.set(record.id, clone(record));
     return clone(record);
@@ -79,6 +81,11 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     const id = this.idempotency.get(JSON.stringify([tenantId, key]));
     const record = id === undefined ? undefined : this.records.get(id);
     return record ? clone(record) : null;
+  }
+  async readPublicationKey(tenantId: string, id: string): Promise<string | null> {
+    return this.records.get(id)?.tenantId === tenantId
+      ? (this.publicationKeys.get(id) ?? null)
+      : null;
   }
 
   async findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null> {
@@ -149,6 +156,18 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
         (record) =>
           record.blobKey !== null && (record.status === 'failed' || record.status === 'deleted')
       )
+      .slice(0, limit)
+      .map(clone);
+  }
+
+  async scanByStatus(
+    status: ArtifactRecord['status'],
+    limit: number,
+    afterId = ''
+  ): Promise<ArtifactRecord[]> {
+    return [...this.records.values()]
+      .filter((record) => record.status === status && record.id > afterId)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .slice(0, limit)
       .map(clone);
   }

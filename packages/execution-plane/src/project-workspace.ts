@@ -20,7 +20,7 @@ import {
   readOwnedProject,
   recordProjectWorkspaceState,
   type ProjectActor
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 import { projectFilePathSchema } from '@keeco/contracts';
 import {
   cleanupProjectSandboxes,
@@ -177,9 +177,12 @@ export function validateCommandArgv(
   return { ok: true, argv: command as string[] };
 }
 
-/** Whitelisted environment: workspace paths plus what tools need to run at all. */
+/** Whitelisted environment: workspace paths plus what tools need to run at
+ * all. Nothing is forwarded from the host process implicitly — host facts are
+ * service configuration (YAML), and explicit per-command variables are merged
+ * by the caller via options.env. */
 export function buildCommandEnv(workspaceHome: string, workspaceTmp: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
+  return {
     PATH: '/usr/local/bin:/usr/bin:/bin',
     LANG: 'C.UTF-8',
     TERM: 'dumb',
@@ -192,13 +195,6 @@ export function buildCommandEnv(workspaceHome: string, workspaceTmp: string): No
     GIT_CONFIG_KEY_0: 'safe.directory',
     GIT_CONFIG_VALUE_0: '/workspace'
   };
-  if (process.env.TZ) env.TZ = process.env.TZ;
-  if (process.platform === 'win32') {
-    for (const key of ['SystemRoot', 'SystemDrive', 'ComSpec', 'windir', 'PATHEXT'] as const)
-      if (process.env[key]) env[key] = process.env[key];
-    env.USERPROFILE = workspaceHome;
-  }
-  return env;
 }
 
 function killTree(childPid: number, signal: 'SIGTERM' | 'SIGKILL'): void {

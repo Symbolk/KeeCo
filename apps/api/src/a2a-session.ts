@@ -4,7 +4,7 @@ import {
   SessionRunProjection,
   type SessionAdmissionStore,
   type SessionStore
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 /**
  * US11 inbound peer-protocol entry (migration map §2): every durably accepted

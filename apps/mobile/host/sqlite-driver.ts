@@ -1,0 +1,373 @@
+/**
+ * Portable SQLite driver bridge for mobile / restricted-device hosts
+ * (E 批 / EC-07, A05 host side).
+ *
+ * `@keeco/storage` freezes `SqliteDriverPort` (A02, eleventh slice) and a
+ * 13-check conformance suite. This class implements that port over a host's
+ * native synchronous binding (`sqlite-binding.ts`) and mirrors the desktop
+ * Node transport's semantics statement for statement, so the same identity /
+ * session / delegation adapters run unchanged on a phone:
+ *
+ * - one command queue: query/transaction calls execute strictly in call order
+ *   (the desktop worker thread supplies the same serialization);
+ * - `transaction` is ONE `BEGIN IMMEDIATE` … `COMMIT` batch; any failure rolls
+ *   the whole batch back and rejects with a taxonomy code;
+ * - `expectRows` guards compare read row counts and write change counts;
+ * - integer reads above ±(2^53 − 1) are refused, never rounded (R22) — the
+ *   binding must reject them with `sqlite_integer_out_of_range`;
+ * - `migrate` keeps the same per-domain version + statement-checksum
+ *   bookkeeping as the desktop transport (portable SHA-256, same digests);
+ * - `coordinate` is an in-process mutex per key, never a transaction;
+ * - `close` drains `beforeClose` barriers first; a failed barrier rejects the
+ *   close with `sqlite_dependents_not_drained` and leaves the driver usable.
+ *
+ * Deliberate differences from the desktop transport, stated rather than
+ * simulated:
+ *
+ * - Execution is synchronous inside the host's binding; long queries block
+ *   the calling thread. Hosts that cannot accept that must run the bridge on
+ *   a dedicated thread and keep this object on it.
+ * - There is no worker-side pre-migration snapshot. `beforeMigrate` lets the
+ *   host take its own (platform backup, verified copy) before a migration
+ *   applies; without it, migration durability is whatever the host provides.
+ * - Cross-process exclusion is the host's `exclusive` claim; the bridge
+ *   enforces in-process single ownership only.
+ */
+
+import {
+  SqliteOwnerError,
+  classifySqliteFailure,
+  isSqliteOwnerErrorCode,
+  type SqliteDriverPort,
+  type SqliteDriverResult,
+  type SqliteDriverStatement,
+  type SqliteDriverValue
+} from '@keeco/storage/driver';
+import type { MobileSqliteBinding, MobileSqliteRow, MobileSqliteValue } from './sqlite-binding.js';
+import { sha256Hex } from './sqlite-sha256.js';
+
+const MAX_RESULT_ROWS = 10_000;
+const MAX_RESULT_BYTES = 16 * 1024 * 1024;
+const MAX_REQUEST_STATEMENTS = 1000;
+const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+const MAX_QUEUE_DEPTH = 128;
+
+const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
+
+export interface MobileSqliteDriverOptions {
+  /**
+   * Host copy of the database taken before a domain migration applies
+   * (desktop parity would take an online backup; platforms differ). Called
+   * inside the migration's coordination key, so it cannot interleave with a
+   * second migration of the same domain.
+   */
+  beforeMigrate?: (facts: { domain: string; version: number; path: string }) => Promise<void>;
+}
+
+export class MobileSqliteDriver implements SqliteDriverPort {
+  readonly path: string;
+  private closed = false;
+  private closing = false;
+  private closeRequested: Promise<void> | undefined;
+  private readonly barriers = new Set<() => Promise<void>>();
+  private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly options: MobileSqliteDriverOptions;
+  private pending = 0;
+  private coordinationCount = 0;
+  private tail: Promise<unknown> = Promise.resolve();
+
+  private constructor(
+    private readonly binding: MobileSqliteBinding,
+    options: MobileSqliteDriverOptions
+  ) {
+    this.path = binding.path;
+    this.options = options;
+  }
+
+  /**
+   * Opens the host binding as the domain owner. Fails closed with a taxonomy
+   * code when the host cannot claim exclusive ownership or the file carries a
+   * future schema; the binding is released on any failed open.
+   */
+  static open(
+    binding: MobileSqliteBinding,
+    options: MobileSqliteDriverOptions = {}
+  ): MobileSqliteDriver {
+    if (typeof binding.path !== 'string' || binding.path.length === 0) {
+      throw new SqliteOwnerError(
+        'sqlite_open_failed',
+        'mobile binding must report the database path'
+      );
+    }
+    if (binding.exclusive !== true) {
+      throw new SqliteOwnerError(
+        'sqlite_owner_locked',
+        `${binding.path} is not claimed as exclusively owned by this host`
+      );
+    }
+    const driver = new MobileSqliteDriver(binding, options);
+    try {
+      driver.bootstrap();
+    } catch (error) {
+      driver.releaseBinding();
+      throw driver.typedFailure(error, 'open');
+    }
+    return driver;
+  }
+
+  private bootstrap(): void {
+    const version = Number(
+      this.binding.execute('PRAGMA user_version', []).rows[0]?.['user_version'] ?? 0
+    );
+    if (version > 1) throw new SqliteOwnerError('sqlite_schema_newer_than_runtime');
+    this.binding.executeScript(
+      'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA wal_autocheckpoint=1000'
+    );
+    if (version === 0) this.binding.executeScript('PRAGMA user_version=1');
+    this.binding.executeScript(
+      'CREATE TABLE IF NOT EXISTS keeco_schema_versions (domain TEXT PRIMARY KEY, version INTEGER NOT NULL)'
+    );
+    this.binding.executeScript(
+      'CREATE TABLE IF NOT EXISTS keeco_domain_migrations (domain TEXT NOT NULL, version INTEGER NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(domain,version))'
+    );
+  }
+
+  query(sql: string, params: readonly SqliteDriverValue[] = []): Promise<SqliteDriverResult> {
+    return this.enqueue(() => {
+      const statements: SqliteDriverStatement[] = [{ sql, params }];
+      this.assertRequestLimits(statements);
+      return this.executeStatements(statements, false)[0]!;
+    });
+  }
+
+  transaction(statements: readonly SqliteDriverStatement[]): Promise<SqliteDriverResult[]> {
+    const copy = [...statements];
+    return this.enqueue(() => {
+      this.assertRequestLimits(copy);
+      return this.executeStatements(copy, true);
+    });
+  }
+
+  async migrate(
+    domain: string,
+    version: number,
+    statements: readonly SqliteDriverStatement[]
+  ): Promise<void> {
+    await this.coordinate(`schema:${domain}`, async () => {
+      const previous = Number(
+        (await this.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
+          .rows[0]?.['version'] ?? 0
+      );
+      const checksum = sha256Hex(JSON.stringify(statements));
+      const recorded = (
+        await this.query(
+          'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?',
+          [domain, version]
+        )
+      ).rows[0];
+      if (previous === version && (recorded === undefined || recorded['checksum'] !== checksum)) {
+        throw new SqliteOwnerError('sqlite_migration_checksum_mismatch');
+      }
+      if (previous > version) {
+        throw new SqliteOwnerError('sqlite_domain_schema_newer_than_runtime');
+      }
+      if (previous === version) return;
+      if (version !== previous + 1) {
+        throw new SqliteOwnerError('sqlite_domain_migration_gap');
+      }
+      await this.options.beforeMigrate?.({ domain, version, path: this.path });
+      await this.transaction([
+        ...statements,
+        {
+          sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
+          params: [domain, version, checksum]
+        },
+        {
+          sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
+          params: [domain, version]
+        }
+      ]);
+    });
+  }
+
+  async coordinate<T>(key: string, work: () => Promise<T>): Promise<T> {
+    if (this.closed || this.closing) throw new SqliteOwnerError('sqlite_owner_closed');
+    if (this.coordinationCount >= MAX_QUEUE_DEPTH) {
+      throw new SqliteOwnerError('sqlite_queue_full');
+    }
+    this.coordinationCount += 1;
+    const previous = this.locks.get(key) ?? Promise.resolve();
+    const pending = previous
+      .catch(() => undefined)
+      .then(() => {
+        if (this.closed || this.closing) throw new SqliteOwnerError('sqlite_owner_closed');
+        return work();
+      });
+    this.locks.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      this.coordinationCount -= 1;
+      if (this.locks.get(key) === pending) this.locks.delete(key);
+    }
+  }
+
+  beforeClose(drain: () => Promise<void>): () => void {
+    if (this.closed || this.closeRequested !== undefined) {
+      throw new SqliteOwnerError('sqlite_owner_closed');
+    }
+    this.barriers.add(drain);
+    return () => {
+      this.barriers.delete(drain);
+    };
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closeRequested ??= (async () => {
+      const results = await Promise.allSettled([...this.barriers].map((drain) => drain()));
+      const failed = results.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      );
+      if (failed.length > 0) {
+        throw new SqliteOwnerError(
+          'sqlite_dependents_not_drained',
+          failed
+            .map((result) =>
+              result.reason instanceof Error ? result.reason.message : String(result.reason)
+            )
+            .join(' · ')
+        );
+      }
+      this.closing = true;
+      await this.tail.catch(() => undefined);
+      try {
+        this.binding.executeScript('PRAGMA wal_checkpoint(TRUNCATE)');
+      } finally {
+        this.releaseBinding();
+        this.closed = true;
+      }
+    })().catch((error: unknown) => {
+      this.closeRequested = undefined;
+      throw error;
+    });
+    return this.closeRequested;
+  }
+
+  private enqueue<T>(work: () => T): Promise<T> {
+    if (this.closed || this.closing) {
+      return Promise.reject(new SqliteOwnerError('sqlite_owner_closed'));
+    }
+    if (this.pending >= MAX_QUEUE_DEPTH) {
+      return Promise.reject(new SqliteOwnerError('sqlite_queue_full'));
+    }
+    this.pending += 1;
+    const next = this.tail.then(() => {
+      if (this.closed || this.closing) throw new SqliteOwnerError('sqlite_owner_closed');
+      return work();
+    });
+    this.tail = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next.finally(() => {
+      this.pending -= 1;
+    });
+  }
+
+  private executeStatements(
+    statements: readonly SqliteDriverStatement[],
+    transactional: boolean
+  ): SqliteDriverResult[] {
+    if (transactional) this.binding.executeScript('BEGIN IMMEDIATE');
+    try {
+      const results = statements.map((statement) => this.executeStatement(statement));
+      if (transactional) this.binding.executeScript('COMMIT');
+      return results;
+    } catch (error) {
+      if (transactional) {
+        try {
+          this.binding.executeScript('ROLLBACK');
+        } catch {
+          // Preserve the original failure; the rollback outcome is secondary.
+        }
+      }
+      throw this.typedFailure(error, 'query');
+    }
+  }
+
+  private executeStatement(statement: SqliteDriverStatement): SqliteDriverResult {
+    if (typeof statement.sql !== 'string' || statement.sql.trim().length === 0) {
+      throw new SqliteOwnerError('sqlite_query_failed', 'statement sql must be a non-empty string');
+    }
+    if (statement.script === true) {
+      if ((statement.params?.length ?? 0) > 0 || statement.expectRows !== undefined) {
+        throw new SqliteOwnerError('sqlite_script_parameters_forbidden');
+      }
+      this.binding.executeScript(statement.sql);
+      return { rows: [], changes: 0 };
+    }
+    const outcome = this.binding.execute(statement.sql, statement.params ?? []);
+    if (outcome.read) {
+      this.assertResultLimits(outcome.rows);
+      if (statement.expectRows !== undefined && outcome.rows.length !== statement.expectRows) {
+        throw new SqliteOwnerError('sqlite_compare_and_swap_failed');
+      }
+      return { rows: outcome.rows, changes: 0 };
+    }
+    if (statement.expectRows !== undefined && outcome.changes !== statement.expectRows) {
+      throw new SqliteOwnerError('sqlite_compare_and_swap_failed');
+    }
+    return { rows: [], changes: outcome.changes };
+  }
+
+  private assertRequestLimits(statements: readonly SqliteDriverStatement[]): void {
+    if (statements.length > MAX_REQUEST_STATEMENTS) {
+      throw new SqliteOwnerError('sqlite_request_limit');
+    }
+    if (utf8Length(JSON.stringify(statements)) > MAX_REQUEST_BYTES) {
+      throw new SqliteOwnerError('sqlite_request_limit');
+    }
+  }
+
+  private assertResultLimits(rows: readonly MobileSqliteRow[]): void {
+    if (rows.length > MAX_RESULT_ROWS) throw new SqliteOwnerError('sqlite_result_limit');
+    let bytes = 0;
+    for (const row of rows) {
+      bytes += utf8Length(JSON.stringify(row));
+      if (bytes > MAX_RESULT_BYTES) throw new SqliteOwnerError('sqlite_result_limit');
+    }
+  }
+
+  private typedFailure(error: unknown, context: 'open' | 'query'): SqliteOwnerError {
+    if (error instanceof SqliteOwnerError) return error;
+    const record =
+      typeof error === 'object' && error !== null
+        ? (error as { code?: unknown; message?: unknown })
+        : {};
+    if (typeof record.code === 'string' && isSqliteOwnerErrorCode(record.code)) {
+      return new SqliteOwnerError(
+        record.code,
+        typeof record.message === 'string' ? record.message : record.code
+      );
+    }
+    const message = typeof record.message === 'string' ? record.message : String(error);
+    if (isSqliteOwnerErrorCode(message)) return new SqliteOwnerError(message);
+    return new SqliteOwnerError(classifySqliteFailure(error, context), message);
+  }
+
+  private releaseBinding(): void {
+    try {
+      this.binding.close();
+    } catch {
+      // A native handle may already be released; close must stay idempotent.
+    }
+  }
+}
+
+/** Narrow helper for hosts that pass values from untyped native APIs. */
+export const isMobileSqliteValue = (value: unknown): value is MobileSqliteValue =>
+  value === null ||
+  typeof value === 'string' ||
+  typeof value === 'number' ||
+  value instanceof Uint8Array;

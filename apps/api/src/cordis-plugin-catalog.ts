@@ -17,14 +17,15 @@ export interface CordisPluginDocument {
     sourceNamespace: string;
     publisher: string;
     publisherOrigin: 'first-party' | 'third-party';
-    distributionSource: 'bundled' | 'enterprise';
+    distributionSource: 'bundled' | 'enterprise' | 'community';
   };
   release:
     | null
     | (Omit<NonNullable<BundledPluginDocument['release']>, 'sourceNamespace'> & {
         sourceNamespace: string;
       });
-  context: BundledPluginDocument['context'] & {
+  context: Omit<BundledPluginDocument['context'], 'kind'> & {
+    kind: 'enterprise' | 'public';
     configuration?: 'required' | 'optional';
     admission?: 'session_available' | 'session_unavailable' | 'platform_service';
   };
@@ -64,6 +65,13 @@ export async function cordisPluginCatalog(options: {
   pool: Pool;
   configurationRequired?: ReadonlySet<string>;
 }): Promise<readonly CordisPluginDocument[]> {
+  const enterpriseProvided =
+    (
+      await options.pool.query(
+        "SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'",
+        [options.tenantId]
+      )
+    ).rows.length > 0;
   const documents: CordisPluginDocument[] = options.platform.map((document) => ({
     ...document,
     documentationFiles: bundledPluginDocumentation(document.product.packageKey),
@@ -152,7 +160,8 @@ export async function cordisPluginCatalog(options: {
           : `${pkg.packageKey}.${entry.id}`;
       const native: CordisPluginDocument = {
         ...(pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
-          ? { documentationFiles: bundledPluginDocumentation('text-tools') } : {}),
+          ? { documentationFiles: bundledPluginDocumentation('text-tools') }
+          : {}),
         native: {
           installationId: installation.id,
           packageId: pkg.id,
@@ -184,7 +193,7 @@ export async function cordisPluginCatalog(options: {
             pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
               ? 'first-party'
               : 'third-party',
-          distributionSource: 'enterprise',
+          distributionSource: enterpriseProvided ? 'enterprise' : 'community',
           delivery: 'builtin-static',
           sceneTags: ['Cordis', '原生插件'],
           contracts: ['cordis.service']
@@ -205,7 +214,7 @@ export async function cordisPluginCatalog(options: {
             }
           : null,
         context: {
-          kind: 'enterprise',
+          kind: enterpriseProvided ? 'enterprise' : 'public',
           installation: 'installed',
           health: loaded ? 'available' : 'unavailable',
           configuration: 'optional'
@@ -241,8 +250,9 @@ export async function cordisPluginCatalog(options: {
         packageKey: `harness.${id}`,
         name,
         summary,
-        documentation: bundledPluginDocumentation(`harness.${id}`)[0]?.content
-          ?? `## ${name}\n\n${summary}\n\n当前运行条目尚未提供独立的配置说明，请核对其所属插件的随包文档。`,
+        documentation:
+          bundledPluginDocumentation(`harness.${id}`)[0]?.content ??
+          `## ${name}\n\n${summary}\n\n当前运行条目尚未提供独立的配置说明，请核对其所属插件的随包文档。`,
         publisher: 'KeeCo',
         publisherOrigin: 'first-party',
         distributionSource: 'bundled',

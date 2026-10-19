@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { newEntityId, isEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Pool } from 'pg';
@@ -8,13 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgDocumentStore } from '../../packages/document/src/pg.js';
 import type { DocumentStore } from '../../packages/document/src/store.js';
 import type { DocumentActor } from '../../packages/document/src/types.js';
-import { OfficeService } from '../../packages/office/src/service.js';
+import { OfficeService } from '../../packages/plugins/src/builtin/office/service/src/service.js';
 import type {
   AttachmentsPort,
   OfficeInvocationContext
-} from '../../packages/office/src/service.js';
-import type { ReviewScope } from '../../packages/office/src/review-scope.js';
-import { ComputeHost } from '../../packages/office/src/worker-host.js';
+} from '../../packages/plugins/src/builtin/office/service/src/service.js';
+import type { ReviewScope } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
+import { ComputeHost } from '../../packages/plugins/src/builtin/office/service/src/worker-host.js';
 
 /**
  * P14-5b — Office service over the PostgreSQL Document authority with the
@@ -57,6 +58,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
     store = new PgDocumentStore(pool);
     computeHost = new ComputeHost();
     const files = new Map<string, { name: string; content: Uint8Array }>();
+    const publications = new Map<string, string>();
     attachments = {
       files,
       async read(owner, id) {
@@ -65,7 +67,9 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
         if (!found) throw new Error('office: attachment not found');
         return { name: found.name, content: found.content };
       },
-      async publish(_owner, id, name, content) {
+      async publish(_owner, publicationKey, name, content) {
+        const id = publications.get(publicationKey) ?? newEntityId();
+        publications.set(publicationKey, id);
         files.set(id, { name, content });
         return { id, name };
       }
@@ -103,7 +107,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
       { title: 'PG 权威契约', theme: 'business' },
       'pg-create-1'
     )) as { documentId: string; version: number; digest: string };
-    expect(created.documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(isEntityId(created.documentId)).toBe(true);
     expect(created.version).toBe(1);
     expect(created.digest).toMatch(/^[0-9a-f]{64}$/);
     documentId = created.documentId;
@@ -190,7 +194,12 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
   it('propose keeps the current version; confirm commits real note bytes', async () => {
     const proposed = (await invoke(
       'propose',
-      { documentId, commands: [{ type: 'setNotes', slideId, text: 'PG 确认后的备注' }] },
+      {
+        documentId,
+        baseVersion: version,
+        baseDigest: digest,
+        commands: [{ type: 'setNotes', slideId, text: 'PG 确认后的备注' }]
+      },
       'pg-propose-1'
     )) as { proposalId: string; proposalDigest: string; status: string; candidate: unknown };
     expect(proposed.status).toBe('pending');
@@ -219,11 +228,20 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
   it('transact commits a command batch and undo restores content as a new version', async () => {
     const saved = (await invoke(
       'transact',
-      { documentId, commands: [{ type: 'insertSlide', clientRef: 'pg-page', title: '事务页' }] },
+      {
+        documentId,
+        baseVersion: version,
+        baseDigest: digest,
+        commands: [{ type: 'insertSlide', clientRef: 'pg-page', title: '事务页' }]
+      },
       'pg-tx-1'
     )) as { version: number; digest: string };
     expect(saved.version).toBe(version + 1);
-    const undone = (await invoke('undo', { documentId, targetVersion: version }, 'pg-undo-1')) as {
+    const undone = (await invoke(
+      'undo',
+      { documentId, targetVersion: version, baseVersion: saved.version, baseDigest: saved.digest },
+      'pg-undo-1'
+    )) as {
       version: number;
       restoredVersion: number;
       digest: string;
@@ -318,7 +336,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
       { documentId, targetVersion: view.version },
       'pg-export-1'
     )) as { attachmentId: string; contentDigest: string; sizeBytes: number };
-    expect(exported.attachmentId).toMatch(/^office-export-[0-9a-f]{40}$/);
+    expect(isEntityId(exported.attachmentId)).toBe(true);
     expect(exported.contentDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(exported.sizeBytes).toBeGreaterThan(0);
     const bytes = attachments.files.get(exported.attachmentId);
@@ -361,7 +379,12 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
       ).rejects.toMatchObject({ code: 'review_scope_denied' });
     const saved = (await call(
       'transact',
-      { documentId, commands: [{ type: 'setNotes', slideId: scopedSlide, text: 'PG 范围内' }] },
+      {
+        documentId,
+        baseVersion: inspect.version,
+        baseDigest: inspect.digest,
+        commands: [{ type: 'setNotes', slideId: scopedSlide, text: 'PG 范围内' }]
+      },
       'pg-scope-in'
     )) as { version: number };
     expect(saved.version).toBe(inspect.version + 1);

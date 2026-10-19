@@ -71,4 +71,22 @@ export {
   type PgSessionPersistenceOptions
 } from './session-persistence.js';
 
-export { SqliteSessionPersistence, createSqliteSessionPersistencePlugin } from './sqlite-session-persistence.js';
+export {
+  SqliteSessionPersistence,
+  createSqliteSessionPersistencePlugin
+} from './sqlite-session-persistence.js';
+// A04 edge-cloud B batch: local run-ledger + tool-approval ports over the
+// same SQLite database. sqliteRunCoordinateKey is the single coordinate-key
+// literal shared with agent-runtime — never fork it.
+export {
+  SqliteRunLedgerPort,
+  sqliteRunCoordinateKey,
+  type SqliteRunLedgerOptions
+} from './run-ledger-sqlite.js';
+export {
+  SqliteRunToolApprovalPort,
+  type SqliteRunToolApprovalOptions
+} from './run-tool-approvals-sqlite.js';
+
+export * from './human-decisions-sqlite.js';
+export * from './human-decisions-pg.js';

@@ -336,3 +336,60 @@ it('surfaces native chart data changes for proposal review', () => {
   expect(changes).toHaveLength(1);
   expect(changes[0]?.after).toContain('收入：20、28');
 });
+
+it('locates an existing native PDF annotation, but not a newly proposed or missing note', () => {
+  const before: OfficeInspectResult = {
+    kind: 'pdf',
+    pages: [
+      {
+        page: 2,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: [
+          {
+            annotationId: 'note:stable',
+            objectNumber: 10,
+            type: 'Text',
+            text: '原批注',
+            rect: [10, 10, 20, 20],
+            editable: true
+          }
+        ]
+      }
+    ]
+  };
+  const after = structuredClone(before);
+  after.pages![0]!.annotations[0]!.text = '新批注';
+  expect(officeProposalChangeTarget('pdf-note:2:note:stable', before)).toEqual({
+    page: 2,
+    annotationId: 'note:stable'
+  });
+  expect(officeProposalChangeTarget('pdf-note:1:note:stable', before)).toBeUndefined();
+  expect(officeProposalChangeTarget('pdf-note:2:new', before)).toBeUndefined();
+  const navigate = vi.fn();
+  const mounted = render(
+    <OfficeProposalChanges
+      before={before}
+      after={after}
+      stale={false}
+      activeChangeKey="pdf-note:2:note:stable"
+      onNavigate={navigate}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '定位到第 2 页 · 批注' }));
+  expect(navigate).toHaveBeenCalledWith('pdf-note:2:note:stable');
+  expect(screen.getByText('已定位')).toBeTruthy();
+  mounted.rerender(
+    <OfficeProposalChanges
+      before={before}
+      after={after}
+      stale
+      activeChangeKey="pdf-note:2:note:stable"
+      onNavigate={navigate}
+    />
+  );
+  expect(screen.queryByText('已定位')).toBeNull();
+  expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
+});

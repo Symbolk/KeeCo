@@ -1,62 +1,17 @@
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import {
-  IdentityService,
-  InMemoryIdentityStore,
-  LoginThrottle,
-  PgIdentityStore,
-  PgRoleDirectoryStore,
-  REGISTRATION_ERRORS
-} from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
-
-/**
- * D8 self-service registration (target design): the default ToC posture.
- * Endpoint-level coverage runs on the in-memory store (no-database profile);
- * the atomicity, directory-sync and login-resolution invariants run against
- * real PostgreSQL.
- */
+import { hashPassword, PgRoleDirectoryStore, REGISTRATION_ERRORS } from '@keeco/identity';
+import { accountWorld, accountCookie } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-
-const databaseConfig = resolve('.local/test-database.yaml');
-const describePg = existsSync(databaseConfig) ? describe : describe.skip;
-
-function makeIdentity(store: InMemoryIdentityStore | PgIdentityStore): IdentityService {
-  return new IdentityService({
-    store,
-    tenantId: 'local',
-    sessionTtlMs: 8 * 3_600_000,
-    rememberMeTtlMs: 30 * 86_400_000,
-    throttle: new LoginThrottle({ maxAttempts: 3, lockoutMs: 900_000 })
-  });
-}
-
-async function appWithIdentity(identity: IdentityService): Promise<FastifyInstance> {
-  const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), { identity });
-  cleanup.push(() => built.app.close());
-  return built.app;
-}
-
-function sessionCookie(response: { headers: Record<string, unknown> }): string {
-  const header = response.headers['set-cookie'];
-  const value = Array.isArray(header) ? header[0] : header;
-  expect(typeof value).toBe('string');
-  return value as string;
-}
-
-describe('self-service registration endpoint (in-memory)', () => {
+const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+describePg('self-service registration endpoint (account authority)', () => {
   it('registers and lands directly: 201, session cookie, tenant_admin candidate', async () => {
-    const server = await appWithIdentity(makeIdentity(new InMemoryIdentityStore()));
+    const server = (await accountWorld(cleanup)).app;
     const response = await server.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
@@ -71,8 +26,8 @@ describe('self-service registration endpoint (in-memory)', () => {
       { tenantId: body.tenantId, tenantName: body.tenantId, role: 'tenant_admin', surface: 'app' }
     ]);
     // The session must be live immediately — register and land.
-    const cookie = sessionCookie(response);
-    expect(cookie).toContain('HttpOnly');
+    const cookie = accountCookie(response);
+    expect(String(response.headers['set-cookie'])).toContain('HttpOnly');
     const me = await server.inject({ url: '/api/v1/me', headers: { cookie } });
     expect(me.statusCode).toBe(200);
     expect(me.json().email).toBe('new@example.com');
@@ -80,7 +35,7 @@ describe('self-service registration endpoint (in-memory)', () => {
   });
 
   it('answers 409 for a duplicate personal email and 400 for invalid shapes', async () => {
-    const server = await appWithIdentity(makeIdentity(new InMemoryIdentityStore()));
+    const server = (await accountWorld(cleanup)).app;
     const first = await server.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
@@ -109,9 +64,8 @@ describe('self-service registration endpoint (in-memory)', () => {
     expect(badEmail.statusCode).toBe(400);
   });
 
-  it('resolves a personal account at login through the email fallback', async () => {
-    const identity = makeIdentity(new InMemoryIdentityStore());
-    const server = await appWithIdentity(identity);
+  it('resolves the same unified account at login', async () => {
+    const { app: server } = await accountWorld(cleanup);
     const registered = await server.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
@@ -132,125 +86,115 @@ describe('self-service registration endpoint (in-memory)', () => {
 });
 
 describePg('self-service registration (PostgreSQL)', () => {
-  async function makePgWorld(): Promise<{ pool: Pool; store: PgIdentityStore }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const schema = `identity_register_${randomBytes(8).toString('hex')}`;
-    const pool = createPool({ ...fileConfig.database, schema }, () => {});
-    cleanup.push(async () => {
-      try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      } finally {
-        await pool.end();
-      }
-    });
-    await migrate(pool, resolve('migrations'), schema);
-    return { pool, store: new PgIdentityStore(pool) };
-  }
-
-  it('lands the atomic unit: personal tenant + tenant_admin binding + projection', async () => {
-    const { pool, store } = await makePgWorld();
-    const identity = makeIdentity(store);
-    const runId = randomBytes(4).toString('hex');
-    const email = `reg-${runId}@d8.example`;
-
-    const result = await identity.registerPersonalAccount({
-      email,
+  it('atomically creates one account, its owner and the directory permissions', async () => {
+    const { pool, accounts, store } = await accountWorld(cleanup);
+    const result = await accounts.register({
+      email: 'registered@example.test',
       password: 'register-password-1',
       ip: null,
       userAgent: null
     });
-    if (!result.ok) throw new Error(`registration failed: ${result.code}`);
-    expect(result.user.tenantId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(result.user.roles).toEqual(['tenant_admin']);
-
-    const tenant = await pool.query<{ kind: string; status: string }>(
-      'SELECT kind, status FROM identity_tenants WHERE id = $1',
-      [result.user.tenantId]
-    );
+    const authentication = result.login.principal.authentication;
+    expect(authentication.accountId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    const ownerId = await accounts.ensureOwnerContext(authentication);
+    const owner = await store.getUser(ownerId);
+    expect(owner).toMatchObject({ tenantId: result.tenantId, roles: ['tenant_admin'] });
+    const tenant = await pool.query('SELECT kind,status FROM identity_tenants WHERE id=$1', [
+      result.tenantId
+    ]);
     expect(tenant.rows[0]).toMatchObject({ kind: 'personal', status: 'active' });
-
-    const bindings = await pool.query<{ code: string }>(
-      `SELECT r.code FROM identity_user_roles ur
-       JOIN identity_roles r ON r.id = ur.role_id
-       WHERE ur.user_id = $1`,
-      [result.user.id]
+    const bindings = await pool.query(
+      'SELECT r.code FROM identity_user_roles ur JOIN identity_roles r ON r.id=ur.role_id WHERE ur.user_id=$1',
+      [ownerId]
     );
     expect(bindings.rows.map((row) => row.code)).toEqual(['tenant_admin']);
-
-    // Round-23 directory sync: the very first authorize on the personal
-    // tenant is decidable (anchor exists), never deny(unknown_tenant).
     const directory = new PgRoleDirectoryStore(pool);
-    expect(await directory.getTenantStatus(result.user.tenantId)).toBe('active');
-    const permissions = await directory.effectivePermissions(result.user.tenantId, result.user.id);
-    expect(permissions.length).toBeGreaterThan(0);
-
-    // The minted session resolves — register and land.
-    const principal = await identity.resolveSession(result.sessionToken);
-    expect(principal?.user.id).toBe(result.user.id);
+    expect(await directory.getTenantStatus(result.tenantId)).toBe('active');
+    expect((await directory.effectivePermissions(result.tenantId, ownerId)).length).toBeGreaterThan(
+      0
+    );
+    expect((await accounts.resolve(result.login.token))?.authentication.accountId).toBe(
+      authentication.accountId
+    );
+    expect(
+      (
+        await pool.query('SELECT account_id FROM identity_account_memberships WHERE user_id=$1', [
+          ownerId
+        ])
+      ).rows[0].account_id
+    ).toBe(authentication.accountId);
   });
 
-  it('enforces one personal account per email, including concurrent attempts', async () => {
-    const { store } = await makePgWorld();
-    const identity = makeIdentity(store);
-    const runId = randomBytes(4).toString('hex');
-    const email = `race-${runId}@d8.example`;
+  it('enforces one account per email under concurrent registration', async () => {
+    const { accounts, pool } = await accountWorld(cleanup);
+    const input = {
+      email: 'race@example.test',
+      password: 'register-password-1',
+      ip: null,
+      userAgent: null
+    };
+    const outcomes = await Promise.allSettled([accounts.register(input), accounts.register(input)]);
+    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const rejected = outcomes.find((result) => result.status === 'rejected');
+    expect(rejected).toMatchObject({
+      reason: { code: REGISTRATION_ERRORS.emailAlreadyRegistered }
+    });
+    expect(
+      (
+        await pool.query(
+          'SELECT count(*)::int n FROM identity_account_credentials WHERE email=$1',
+          [input.email]
+        )
+      ).rows[0].n
+    ).toBe(1);
+  });
 
-    const [a, b] = await Promise.all([
-      identity.registerPersonalAccount({
-        email,
-        password: 'register-password-1',
-        ip: null,
-        userAgent: null
-      }),
-      identity.registerPersonalAccount({
-        email,
-        password: 'register-password-1',
+  it('does not treat an organization member password as account authentication or silently link by email', async () => {
+    const { accounts, pool } = await accountWorld(cleanup);
+    const member = { id: newEntityId(), email: 'member@example.test' };
+    const tenantId = newEntityId();
+    await pool.query(
+      "INSERT INTO identity_tenants(id,name,status) VALUES($1,'Organization','active')",
+      [tenantId]
+    );
+    // A directory projection imported before account claiming may still carry
+    // a historical hash. It must never become an independent login authority.
+    await pool.query(
+      `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+      VALUES($1,$2,$3,'Organization member','active','["member"]',$4,now(),now())`,
+      [member.id, tenantId, member.email, await hashPassword('org-password-1')]
+    );
+    expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(0);
+    const registered = await accounts.register({
+      email: member.email,
+      password: 'personal-password-1',
+      ip: null,
+      userAgent: null
+    });
+    expect(
+      await accounts.login({
+        email: member.email,
+        password: 'org-password-1',
         ip: null,
         userAgent: null
       })
-    ]);
-    const outcomes = [a, b].map((result) => (result.ok ? 'ok' : result.code)).sort();
-    expect(outcomes).toEqual(['ok', REGISTRATION_ERRORS.emailAlreadyRegistered].sort());
-  });
-
-  it('does not block on the same email in the configured tenant (D10), and each password resolves its own account', async () => {
-    const { store } = await makePgWorld();
-    const identity = makeIdentity(store);
-    const runId = randomBytes(4).toString('hex');
-    const email = `dual-${runId}@d8.example`;
-
-    // The organization/configured-tenant account with the same email exists first.
-    await identity.createUser({
-      email,
-      displayName: 'Org User',
-      password: 'org-password-1',
-      roles: ['member']
-    });
-    const registered = await identity.registerPersonalAccount({
-      email,
+    ).toBeNull();
+    const login = await accounts.login({
+      email: member.email,
       password: 'personal-password-1',
       ip: null,
       userAgent: null
     });
-    expect(registered.ok).toBe(true);
-
-    // Each credential resolves its own account; an organization row with the
-    // same email must not suppress the personal password.
-    const login = await identity.login({
-      email,
-      password: 'org-password-1',
-      ip: null,
-      userAgent: null
-    });
-    expect(login.ok).toBe(true);
-    if (login.ok) expect(login.user.tenantId).toBe('local');
-    const personalLogin = await identity.login({
-      email,
-      password: 'personal-password-1',
-      ip: null,
-      userAgent: null
-    });
-    expect(personalLogin.ok).toBe(true);
+    expect(login?.principal.authentication.accountId).toBe(
+      registered.login.principal.authentication.accountId
+    );
+    expect(
+      (
+        await pool.query(
+          'SELECT count(*)::int n FROM identity_account_memberships WHERE user_id=$1',
+          [member.id]
+        )
+      ).rows[0].n
+    ).toBe(0);
   });
 });

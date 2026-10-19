@@ -81,6 +81,25 @@ describe('deriveSessionTitle', () => {
 });
 
 describe('SessionTitles', () => {
+  it('preserves an authorized management title against later automatic summaries', async () => {
+    const { store, titles, sessionId } = await started('原始问题');
+    const current = (await store.getSession(scope, sessionId))!;
+    expect(
+      await titles.rename(scope, owner, sessionId, {
+        title: '授权后整理的会话名称',
+        source: 'delegated',
+        expectedRevision: current.revision,
+        eventId: 'management-title'
+      })
+    ).toMatchObject({ outcome: 'renamed', session: { titleSource: 'delegated' } });
+    expect(
+      await titles.rename(scope, owner, sessionId, {
+        title: '自动摘要',
+        source: 'auto',
+        eventId: 'auto-title'
+      })
+    ).toMatchObject({ outcome: 'kept', reason: 'chosen_by_person' });
+  });
   it('repairs a missing announcement after a title commit and refuses model requested overrides', async () => {
     const { store, titles, sessionId, renamedEvents } = await started('原始问题');
     const append = vi

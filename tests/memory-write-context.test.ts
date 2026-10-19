@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { memoryWriteContributor } from '@keeco/execution-plane';
+import { memoryWriteContributor } from '@keeco/plugins/builtin/memory';
 import type { MemoryWritePolicySource } from '@keeco/memory';
 
 const request = {

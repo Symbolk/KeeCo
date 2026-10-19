@@ -73,7 +73,7 @@
   width: 100%;
 }
 .os-desktop:is(.os-ios, .os-android) .os-session-compose {
-  padding: 24px 0 0;
+  padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -95,48 +95,10 @@
 .os-desktop:is(.os-ios, .os-android) .os-home-composer {
   margin: 0;
 }
-.os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-home-composer {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  padding: 12px;
-  min-height: 148px;
-  border: 1px solid var(--os-line);
-  border-radius: var(--os-radius);
-  background: var(--os-inner);
-  box-shadow: 0 4px 16px #18233105;
-}
-.os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-composer__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-composer__actions {
-  gap: 2px;
-}
-.os-desktop:is(.os-ios, .os-android) .os-home-composer textarea {
-  min-height: 76px !important;
-  max-height: min(180px, 25dvh);
-  font-size: 16px;
-  padding: 4px;
-}
 html:is([data-system-style='ios'], [data-system-style='android'])
   .agent-home-composer
   textarea::placeholder {
   color: var(--app-muted, #787c85);
-}
-.os-desktop:is(.os-ios, .os-android)
-  .os-home-composer
-  :is(
-    .agent-home-circle-action,
-    .agent-home-send,
-    .agent-home-permission,
-    .agent-home-model-config
-  ) {
-  min-width: 44px;
-  width: 44px;
-  height: 44px;
 }
 .os-desktop:is(.os-ios, .os-android) .os-capabilities {
   display: grid;
@@ -312,7 +274,7 @@ html:is([data-system-style='ios'], [data-system-style='android'])
   overflow: hidden;
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-wrap {
-  padding: 8px 12px 12px;
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
 }
 html:is([data-system-style='ios'], [data-system-style='android'])
   .sess-conversation:not([data-start='true'])
@@ -326,20 +288,6 @@ html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer
 }
 html:is([data-system-style='ios'], [data-system-style='android'])
   .sess-composer
-  .agent-home-composer {
-  display: flex;
-  flex-direction: column;
-  padding: 10px;
-  gap: 4px;
-  min-height: 108px;
-  border-radius: 20px;
-  box-shadow: 0 2px 12px #18233106;
-}
-html[data-system-style='android'] .sess-composer .agent-home-composer {
-  border-radius: 16px;
-}
-html:is([data-system-style='ios'], [data-system-style='android'])
-  .sess-composer
   .agent-home-composer-host.is-attached
   .agent-home-composer {
   border-top-left-radius: 0;
@@ -350,23 +298,6 @@ html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer
 }
 html[data-system-style='android'] .sess-composer .sess-dock {
   border-radius: 16px 16px 0 0;
-}
-html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer textarea {
-  font-size: 16px;
-  max-height: min(140px, 22dvh);
-  padding: 3px 4px;
-}
-html:is([data-system-style='ios'], [data-system-style='android'])
-  .sess-composer
-  :is(
-    .agent-home-circle-action,
-    .agent-home-send,
-    .agent-home-permission,
-    .agent-home-model-config
-  ) {
-  min-width: 44px;
-  width: 44px;
-  height: 44px;
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-context {
   padding-inline: 12px;
@@ -401,20 +332,11 @@ html:is([data-system-style='ios'], [data-system-style='android']) .sess-icon-but
   border-color: var(--os-line);
 }
 @media (max-height: 520px) {
-  .os-desktop:is(.os-ios, .os-android) .os-session-compose {
-    padding-top: 8px;
-  }
   .os-desktop:is(.os-ios, .os-android) .os-session-compose-heading {
     margin-bottom: 12px;
   }
   .os-desktop:is(.os-ios, .os-android) .os-capabilities {
     display: none;
-  }
-  .os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-home-composer {
-    min-height: 128px;
-  }
-  .os-desktop:is(.os-ios, .os-android) .os-home-composer textarea {
-    min-height: 52px !important;
   }
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .workspace-applications-modal {

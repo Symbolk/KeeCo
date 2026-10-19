@@ -2,16 +2,28 @@ import { createContext, useContext, useMemo, useState } from 'react';
 
 /** Browser recovery copies, never file versions or a second filesystem. */
 export const EditorDraftScope = createContext<string | undefined>(undefined);
+/** A live first-send UI handoff. It never grants document or Agent permissions. */
+export interface EditorScopeContinuation {
+  from: string;
+  to: string;
+  key: string;
+}
+export const EditorDraftContinuation = createContext<EditorScopeContinuation | undefined>(
+  undefined
+);
 const prefix = 'keeco:editor-draft:v1:';
 export function editorDraftKey(scope: string, resource: string) {
   return `${prefix}${JSON.stringify([scope, resource])}`;
 }
 export function useEditorDraft<T>() {
   const scope = useContext(EditorDraftScope);
+  const continuation = useContext(EditorDraftContinuation);
   const [error, setError] = useState('');
   const store = useMemo(
     () => ({
       enabled: Boolean(scope),
+      scope,
+      continuationFrom: continuation && continuation.to === scope ? continuation.from : undefined,
       read(resource: string): T | undefined {
         if (!scope) return undefined;
         const raw = localStorage.getItem(editorDraftKey(scope, resource));
@@ -42,7 +54,7 @@ export function useEditorDraft<T>() {
         }
       }
     }),
-    [scope]
+    [scope, continuation]
   );
   return { store, error };
 }

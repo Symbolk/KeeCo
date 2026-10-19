@@ -1,0 +1,86 @@
+# KeeCo desktop packaging plan (A05).
+#
+# This configuration is real but NOT self-sufficient: the `staging/` inputs are
+# produced by the release staging step (A01 owns build-script integration):
+#
+#   staging/node/            official Node 24.18.0 runtime for the target OS/arch
+#                            (bin/node or node.exe), SHA-256 pinned in the release manifest
+#   staging/backend/         backend workspace install (`npm ci --omit=dev` scoped to
+#                            apps/api + apps/cli + packages) with dist/, migrations/,
+#                            native modules rebuilt for the bundled Node ABI
+#
+# Electron main/preload never contain business code; the backend runs as the
+# bundled Node process, matching `node:sqlite` and the existing worker/toolchain.
+# Do not trim disabled runtime capabilities out of the artifact.
+
+appId: com.keeco.desktop
+productName: KeeCo
+copyright: Copyright © KeeCo
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - resources/config.desktop.yaml
+  - package.json
+  - '!**/*.map'
+
+extraResources:
+  # Same-origin web client served by the managed backend.
+  - from: ../../dist/client
+    to: dist/client
+  # Backend runtime, installed production-only and rebuilt for the bundled Node.
+  - from: staging/backend
+    to: backend
+  # Official Node 24 runtime, never Electron's embedded Node.
+  - from: staging/node
+    to: node
+  # Template used on first run; the data root itself is never packaged.
+  - from: resources/config.desktop.yaml
+    to: config.desktop.yaml
+
+asar: true
+compression: normal
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Signing identity comes from the release environment; unsigned local builds
+  # are for development only and are reported as unverified by verify-package.
+  # identity: "$KEE_CO_MAC_IDENTITY" is resolved by electron-builder from env.
+  notarize: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  # Code signing certificate is an external dependency; without it the
+  # verifier reports `signature_blocked` instead of pretending to pass.
+  forceCodeSigning: false
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Office
+  maintainer: KeeCo
+
+# Update feeds are intentionally unconfigured: a real channel requires a signed
+# metadata host and a release key. `verify-package.mjs` reports
+# `update_channel_not_configured` until both exist; update failure must leave
+# the current installation runnable (documented in README).
+publish: null

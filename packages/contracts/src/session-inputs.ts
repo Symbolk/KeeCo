@@ -51,6 +51,24 @@ export type AgentSessionDebugReference = z.infer<typeof agentSessionDebugReferen
 export const sessionInputKindSchema = z.enum(['advance', 'steer', 'queue', 'context']);
 export type SessionInputKind = z.infer<typeof sessionInputKindSchema>;
 
+/**
+ * Target annotation on a steer input (WP09 §10.3 step 4, design §12.3): a
+ * human element mark bound to the interaction observation it was made in —
+ * source observation id + surface revision, plus the frame transform
+ * revision when a capture backs the picker. The interaction face proves
+ * freshness at record time; here this is the sealed wire shape the Session
+ * boundary re-validates.
+ */
+export const sessionTargetAnnotationSchema = z.strictObject({
+  resourceId: z.string().min(1).max(128),
+  targetRef: z.string().min(1).max(200),
+  observationId: z.string().min(1).max(128),
+  revision: z.number().int().min(1),
+  transformRevision: z.number().int().min(1).optional(),
+  note: z.string().max(2000).optional()
+});
+export type SessionTargetAnnotation = z.infer<typeof sessionTargetAnnotationSchema>;
+
 export const sessionSubmissionRequestSchema = z
   .strictObject({
     /** Server-issued idempotency credential (from POST /api/v1/session-drafts). */
@@ -123,7 +141,20 @@ export const sessionSubmissionRequestSchema = z
     content: z
       .union([
         z.array(sessionContentBlockSchema).min(1),
-        z.strictObject({ text: z.string().min(1) })
+        // Steer content object: text plus optional target annotations. Text
+        // may be empty only when annotations carry the input — the Session
+        // boundary refuses a steer with neither (steer_content_invalid).
+        // Length is deliberately uncapped: input length belongs to the model
+        // provider (session-input-no-length-limit), presence does not.
+        z
+          .strictObject({
+            text: z.string().optional(),
+            annotations: z.array(sessionTargetAnnotationSchema).max(16).optional()
+          })
+          .refine(
+            (content) => Boolean(content.text?.trim()) || (content.annotations?.length ?? 0) > 0,
+            { message: '补充内容需要文本或目标标注。' }
+          )
       ])
       .optional(),
     /** Real uploaded, currently readable attachment version ids. */

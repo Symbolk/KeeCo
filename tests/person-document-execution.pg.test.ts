@@ -1,3 +1,5 @@
+import { managementCookie } from './helpers/account-world.js';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { approvedOfficeAgent, installOffice } from './helpers/office-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -7,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Context, type Fiber } from '@keeco/cordis';
-import { CollaborationService, PgCollaborationStore } from './helpers/retired-collaboration/index.js';
+
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
@@ -22,7 +24,7 @@ import {
   composeExecutionWorker,
   createAgentRunSessionExecutionPort
 } from '@keeco/execution-plane';
-import { createOfficePlugin, type OfficeHost } from '@keeco/office';
+import { createOfficePlugin, type OfficeHost } from '@keeco/plugins/builtin/office';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -33,7 +35,7 @@ describePg('personal and shared Document execution through production assemblies
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `person_document_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
     const directory = await mkdtemp(join(tmpdir(), 'keeco-person-document-'));
     const requests: Record<string, unknown>[] = [];
@@ -47,18 +49,50 @@ describePg('personal and shared Document execution through production assemblies
       let body = '';
       for await (const chunk of request) body += String(chunk);
       const parsed = JSON.parse(body) as {
-        messages: { role: string }[];
+        messages: { role: string; tool_call_id?: string }[];
         tools?: { function: { name: string } }[];
       };
       requests.push(parsed);
-      const currentTurn = parsed.messages.slice(1 + parsed.messages.findLastIndex((message) => message.role === 'user'));
-      const hasResult = currentTurn.some((message) => message.role === 'tool');
+      if (!parsed.tools?.length) {
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({
+            id: 'title-protocol-fixture',
+            object: 'chat.completion',
+            model: 'fixture',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: 'Research document' },
+                finish_reason: 'stop'
+              }
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 }
+          })
+        );
+        return;
+      }
+      const currentTurn = parsed.messages.slice(
+        1 + parsed.messages.findLastIndex((message) => message.role === 'user')
+      );
+      const hasResult = currentTurn.some(
+        (message) => message.role === 'tool' && message.tool_call_id === 'office-tool-call'
+      );
       const tool =
-        parsed.tools?.find((entry) => entry.function.name === COLLABORATION_OFFICE_CAPABILITY)
-          ?.function.name ?? parsed.tools?.[0]?.function.name;
+        parsed.tools?.find((entry) =>
+          [COLLABORATION_OFFICE_CAPABILITY, 'session_office'].includes(entry.function.name)
+        )?.function.name ??
+        parsed.tools?.find(
+          (entry) =>
+            /office/i.test(entry.function.name) && !/capabilities/i.test(entry.function.name)
+        )?.function.name;
       const finishTool = parsed.tools?.find((entry) =>
         ['agent.finish', 'agent_finish'].includes(entry.function.name)
       )?.function.name;
+      const discovery = parsed.tools?.find((entry) =>
+        ['agent_capabilities', 'agent.capabilities'].includes(entry.function.name)
+      )?.function.name;
+      const shouldDiscover = !tool && discovery !== undefined;
       const shouldFinish = hasResult && finishTool !== undefined;
       const message =
         hasResult && !shouldFinish
@@ -68,17 +102,23 @@ describePg('personal and shared Document execution through production assemblies
               content: null,
               tool_calls: [
                 {
-                  id: shouldFinish ? 'finish-tool-call' : 'office-tool-call',
+                  id: shouldDiscover
+                    ? 'discover-tool-call'
+                    : shouldFinish
+                      ? 'finish-tool-call'
+                      : 'office-tool-call',
                   type: 'function',
                   function: {
-                    name: shouldFinish ? finishTool : tool,
+                    name: shouldDiscover ? discovery : shouldFinish ? finishTool : tool,
                     arguments: JSON.stringify(
-                      shouldFinish
-                        ? {
-                            status: 'completed',
-                            summary: 'Document created from the observed tool result.'
-                          }
-                        : officeOperation
+                      shouldDiscover
+                        ? { names: ['session.office', 'agent.finish'] }
+                        : shouldFinish
+                          ? {
+                              status: 'completed',
+                              summary: 'Document created from the observed tool result.'
+                            }
+                          : officeOperation
                     )
                   }
                 }
@@ -105,6 +145,7 @@ describePg('personal and shared Document execution through production assemblies
       database,
       logging: { level: 'silent' },
       artifacts: { directory },
+      identity: { cookieName: `keeco_${schema}` },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
     });
     let built: Awaited<ReturnType<typeof buildApp>> | undefined;
@@ -135,12 +176,22 @@ describePg('personal and shared Document execution through production assemblies
       }
       const person = await register('person');
       const colleague = await register('colleague');
-      async function model(contextId: string, shared: boolean) {
-        const headers = { cookie: person.cookie, 'x-keeco-context': contextId };
+      async function model(resourceTenantId: string, shared: boolean) {
+        const headers = shared
+          ? {
+              cookie: await managementCookie(
+                app,
+                person.cookie,
+                'personal-password-123',
+                resourceTenantId
+              ),
+              'x-keeco-credential-audience': 'management'
+            }
+          : { cookie: person.cookie };
         const scope = shared ? 'platform' : 'own';
         const connection = await app.inject({
           method: 'POST',
-          url: `/api/v1/model-providers?scope=${scope}`,
+          url: `/api/v1/model-providers?scope=${scope}${shared ? `&resourceTenantId=${resourceTenantId}` : ''}`,
           headers,
           payload: {
             providerKey: 'office-model',
@@ -152,16 +203,17 @@ describePg('personal and shared Document execution through production assemblies
         expect(connection.statusCode, connection.body).toBe(201);
         const created = await app.inject({
           method: 'POST',
-          url: `/api/v1/models?scope=${scope}`,
+          url: `/api/v1/models?scope=${scope}${shared ? `&resourceTenantId=${resourceTenantId}` : ''}`,
           headers,
           payload: {
             providerId: connection.json().data.id,
-            modelId: 'office-model',
+            modelId: shared ? 'shared-office-model' : 'office-model',
             upstreamModelId: 'fixture',
             displayName: 'Office model'
           }
         });
         expect(created.statusCode, created.body).toBe(201);
+        if (shared) return; // Enterprise resources do not overwrite the person's default.
         expect(
           (
             await app.inject({
@@ -177,40 +229,57 @@ describePg('personal and shared Document execution through production assemblies
         ).toBe(200);
       }
       await model(person.id, false);
-      // US11 slice (c): the transitional CollaborationService lane can no
-      // longer authorize the native Office capability — its context reader
-      // retired with the outer aggregate, so a context-free inner run fails
-      // the sealed-lane fence BY DESIGN. The native document-creation proofs
-      // therefore drive the production path end to end: ONE unified Session
-      // minted through the translated legacy REST face, one admitted input
-      // through the runs face, and the app's own pump converging the
-      // session-bound run whose Office call authorizes through the session
-      // roster (run.session_id + an active human member).
-      const minted = await app.inject({
-        method: 'POST',
-        url: '/api/v1/collaborations',
-        headers: { cookie: person.cookie },
-        payload: { kind: 'group', purpose: 'general', title: 'Research', ownerId: person.id }
+      const capabilityResponse = await app.inject({
+        url: '/api/v1/account/capability-authorizations',
+        headers: { cookie: person.cookie }
       });
-      expect(minted.statusCode, minted.body).toBe(201);
-      const nativeHandle = minted.json().collaboration.collaborationId as string;
-      const nativeSubmitted = await app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${nativeHandle}/runs`,
-        headers: { cookie: person.cookie },
-        payload: { requestKey: 'office-native', prompt: 'Create a document in this collaboration' }
-      });
-      expect(nativeSubmitted.statusCode, nativeSubmitted.body).toBe(202);
-      expect(nativeSubmitted.json()).toMatchObject({ outcome: 'submitted' });
-      const nativeSessionId = (
-        await pool.query<{ session_id: string }>(
-          `SELECT session_id FROM session_aliases
-           WHERE tenant_id=$1 AND source_kind='collaboration' AND source_id=$2`,
-          [person.tenantId, nativeHandle]
-        )
-      ).rows[0]!.session_id;
-      // Session-created documents are scoped effects: create is waived even
-      // under always_ask. Human edits below invalidate that waiver for changes.
+      for (const id of [
+        'agent.capabilities',
+        'agent.finish',
+        'session.office',
+        'office.create',
+        'office.inspect',
+        'office.transact',
+        'office.export'
+      ]) {
+        const capability = capabilityResponse
+          .json()
+          .capabilities.find((row: { id: string }) => row.id === id);
+        expect(capability?.registered, id).toBe(true);
+        const enabled = await app.inject({
+          method: 'POST',
+          url: '/api/v1/account/capability-settings',
+          headers: { cookie: person.cookie },
+          payload: { capability: id, enabled: true, revision: capability.settingsRevision }
+        });
+        expect(enabled.statusCode, enabled.body).toBe(200);
+      }
+      const submitSession = async (text: string, sessionId?: string) => {
+        const draft = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session-drafts',
+          headers: { cookie: person.cookie },
+          payload: {}
+        });
+        expect(draft.statusCode, draft.body).toBeLessThan(300);
+        const submitted = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session-inputs',
+          headers: { cookie: person.cookie },
+          payload: {
+            submissionToken: draft.json().submissionToken,
+            kind: 'advance',
+            text,
+            modelId: 'office-model',
+            ...(sessionId ? { sessionId } : {})
+          }
+        });
+        expect(submitted.statusCode, submitted.body).toBeLessThan(300);
+        return submitted.json().sessionId as string;
+      };
+      const nativeSessionId = await submitSession('Create a document in this session');
+      // The account capability grant authorizes this session tool. Later edits
+      // still require the current document version and digest.
       const nativeRunId = (
         await pool.query<{ id: string }>(
           'SELECT id FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
@@ -228,7 +297,21 @@ describePg('personal and shared Document execution through production assemblies
             ).rows[0].count,
           { timeout: 30000 }
         )
-        .toBe(1);
+        .toBe(1)
+        .catch(async (cause: unknown) => {
+          throw new Error(
+            JSON.stringify({
+              calls: (await pool.query('SELECT capability_id,status,error,result FROM agent_calls'))
+                .rows,
+              tools: requests.map((request) =>
+                (request.tools as { function: { name: string } }[] | undefined)?.map(
+                  (tool) => tool.function.name
+                )
+              )
+            }),
+            { cause }
+          );
+        });
       // The document lands mid-run; the run itself settles a beat later.
       await expect
         .poll(
@@ -306,11 +389,12 @@ describePg('personal and shared Document execution through production assemblies
         await pool.query<{
           id: string;
           kind: string;
+          capability_id: string;
           task_id: string;
           generation: string;
           round: string;
         }>(
-          `SELECT id,kind,task_id,generation,input->>'round' AS round
+          `SELECT id,kind,capability_id,task_id,generation,input->>'round' AS round
            FROM agent_calls
            WHERE run_id IN (SELECT id FROM agent_runs WHERE session_id=$1)
              AND kind IN ('model','tool')
@@ -320,10 +404,15 @@ describePg('personal and shared Document execution through production assemblies
       ).rows;
       // One ledger task carries the whole exchange: the model round that
       // triggers Office, its receipt, and the explicit completion round.
-      expect(correlation.map((row) => row.kind)).toEqual(['model', 'tool', 'model', 'tool']);
+      expect(correlation.filter((row) => row.kind === 'model')).toHaveLength(3);
+      expect(
+        correlation
+          .filter((row) => row.kind === 'tool')
+          .map((row) => row.capability_id)
+          .sort()
+      ).toEqual(['agent.capabilities', 'agent.finish', 'session.office']);
       expect(new Set(correlation.map((row) => row.task_id)).size).toBe(1);
       expect(new Set(correlation.map((row) => row.generation)).size).toBe(1);
-      expect(Number(correlation[1]?.round)).toBe(Number(correlation[0]?.round) + 1);
       expect(
         (
           await pool.query<{ body: string }>(
@@ -336,7 +425,7 @@ describePg('personal and shared Document execution through production assemblies
           .map((row) => row.body)
           .join('\n')
       ).not.toContain('protocol-fixture-key');
-      // The native Collaboration path has already succeeded before any Agent
+      // The native session path has already succeeded before any Agent
       // publication or tenant Agent-plugin installation exists.
       await installOffice(pool, person.tenantId);
       const alpha = await approvedOfficeAgent(pool, person.tenantId, person.id, 'personal-alpha');
@@ -398,8 +487,8 @@ describePg('personal and shared Document execution through production assemblies
         ).statusCode
       ).toBe(404);
 
-      // The next modification targets the human's latest revision, so the
-      // original AI create receipt must no longer waive approval.
+      // Continue from the human's latest revision. The explicit account grant
+      // remains the permission decision; the tool still pins version and digest.
       officeOperation = {
         operation: 'transact',
         arguments: {
@@ -409,54 +498,13 @@ describePg('personal and shared Document execution through production assemblies
           commands: [{ type: 'setNotes', slideId, text: 'Approved continuation after human edit' }]
         }
       };
-      const changed = await app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${nativeHandle}/runs`,
-        headers: { cookie: person.cookie },
-        payload: {
-          requestKey: 'modify-human-revision',
-          prompt: 'Update the notes on the human-edited document'
-        }
-      });
-      expect(changed.statusCode, changed.body).toBe(202);
+      await submitSession('Update the notes on the human-edited document', nativeSessionId);
       const changeRunId = (
         await pool.query<{ id: string }>(
           'SELECT id FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
           [nativeSessionId]
         )
       ).rows[0]!.id;
-      const approvals = async () =>
-        ((
-          await app.inject({
-            url: `/api/v1/runs/${changeRunId}/approvals`,
-            headers: { cookie: person.cookie }
-          })
-        ).json().approvals ?? []) as {
-          callId: string;
-          requestDigest: string;
-          actionable: boolean;
-        }[];
-      await expect
-        .poll(async () => (await approvals()).find((approval) => approval.actionable), {
-          timeout: 30000
-        })
-        .toBeTruthy();
-      expect(
-        (
-          await pool.query(
-            'SELECT max(version)::int AS version FROM document_revisions WHERE tenant_id=$1 AND document_id=$2',
-            [person.tenantId, documentId]
-          )
-        ).rows[0].version
-      ).toBe(2);
-      const pendingChange = (await approvals()).find((approval) => approval.actionable)!;
-      const decision = await app.inject({
-        method: 'POST',
-        url: `/api/v1/runs/${changeRunId}/approvals/${pendingChange.callId}`,
-        headers: { cookie: person.cookie },
-        payload: { decision: 'approved', requestDigest: pendingChange.requestDigest }
-      });
-      expect(decision.statusCode, decision.body).toBe(200);
       await expect
         .poll(
           async () =>
@@ -465,6 +513,15 @@ describePg('personal and shared Document execution through production assemblies
           { timeout: 30000 }
         )
         .toBe('succeeded');
+      const authorizedEdit = await pool.query(
+        'SELECT status,approval FROM agent_calls WHERE run_id=$1 AND capability_id=$2',
+        [changeRunId, COLLABORATION_OFFICE_CAPABILITY]
+      );
+      expect(authorizedEdit.rows).toHaveLength(1);
+      expect(authorizedEdit.rows[0]).toMatchObject({
+        status: 'succeeded',
+        approval: { status: 'approved', decidedBy: 'policy:persistent-grant' }
+      });
       officeOperation = createOperation;
 
       const team = (
@@ -501,7 +558,7 @@ describePg('personal and shared Document execution through production assemblies
           })
         ).statusCode
       ).toBe(200);
-      await model(team.contextId, true);
+      await model(team.id, true);
       await installOffice(pool, team.id);
       const sharedAgent = await approvedOfficeAgent(pool, team.id, team.contextId, 'shared-office');
       await app.close();
@@ -534,7 +591,12 @@ describePg('personal and shared Document execution through production assemblies
       });
       const submit = async (key: string, tenantId: string, id: string, agent: typeof alpha) => {
         const result = await worker!.service.submit(
-          { idempotencyKey: key, prompt: 'Create a document' },
+          {
+            idempotencyKey: key,
+            prompt: 'Create a document',
+            approvalMode: 'full_access',
+            modelPreference: tenantId === person.tenantId ? 'office-model' : 'shared-office-model'
+          },
           { principal: principal(tenantId, id), agent }
         );
         expect(result.outcome, JSON.stringify(result)).toBe('created');
@@ -558,40 +620,6 @@ describePg('personal and shared Document execution through production assemblies
         { principal: principal(person.tenantId, person.id) }
       );
       expect(nativePreflight.outcome, JSON.stringify(nativePreflight)).toBe('resolved');
-      // US11 slice (c): the transitional lane above no longer executes Office
-      // (its inner runs carry no collaboration context, so the sealed-lane
-      // fence refuses them). Its remaining authority pin is the plugin-plan
-      // gate: unreviewed provider closures never become runnable tools through
-      // the direct port (the retired v1 route refused them as
-      // PLUGIN_PLAN_REQUIRED).
-      const collaborationId = `colb_doc_${randomBytes(6).toString('hex')}`;
-      await new PgCollaborationStore(pool).createCollaboration({
-        collaborationId,
-        kind: 'group',
-        purpose: 'general',
-        title: 'Research',
-        ownerId: person.id,
-        tenantId: person.tenantId,
-        workspaceId: config.runtime.workspaceId,
-        now: new Date()
-      });
-      const workerCollaboration = new CollaborationService({
-        store: new PgCollaborationStore(pool),
-        runs: worker.service,
-        runLedger: ledger,
-        scope: { tenantId: person.tenantId, workspaceId: config.runtime.workspaceId },
-        nativeTools: [COLLABORATION_OFFICE_CAPABILITY]
-      });
-      expect(
-        await workerCollaboration.submitRun({
-          collaborationId,
-          requestKey: 'office-agent-plan',
-          prompt: 'Create a document',
-          agents: [alpha.agentId],
-          agentPlugins: [{ agentId: alpha.agentId, plugins: [] }],
-          principal: { subjectKind: 'user', subjectId: person.id, source: 'http-session' }
-        })
-      ).toMatchObject({ outcome: 'rejected-plugin-plan' });
       // The worker-side native proof drives a unified Session through the
       // SAME production composition the CLI worker entry mounts
       // (createAgentRunSessionExecutionPort over this worker's own
@@ -611,16 +639,6 @@ describePg('personal and shared Document execution through production assemblies
         }),
         kick: () => undefined
       });
-      const { session: workerSession } = await sessionStore.ensureSessionByAlias({
-        tenantId: person.tenantId,
-        workspaceId: config.runtime.workspaceId,
-        sourceKind: 'collaboration',
-        sourceId: `colb_doc_${randomBytes(6).toString('hex')}`,
-        ownerType: 'human',
-        ownerId: person.id,
-        title: 'Research',
-        now: new Date()
-      });
       const workerDraft = await sessions.createDraft(person.tenantId, {
         type: 'human',
         id: person.id
@@ -630,12 +648,13 @@ describePg('personal and shared Document execution through production assemblies
         { type: 'human', id: person.id },
         {
           submissionToken: workerDraft.submissionToken,
-          sessionId: workerSession.id,
           kind: 'advance',
           text: 'Create an Office document from the independent worker'
         }
       );
       expect(workerSubmitted).toMatchObject({ ok: true });
+      if (!workerSubmitted.ok) throw new Error('Worker session refused');
+      const workerSession = { id: workerSubmitted.sessionId };
       const workerRunId = (
         await pool.query<{ id: string }>(
           'SELECT id FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
@@ -707,27 +726,54 @@ describePg('personal and shared Document execution through production assemblies
         alpha
       );
       expect((await settle(personalRun)).status).toBe('succeeded');
+      for (const tenantId of [person.tenantId, team.id]) {
+        const completedCalls = (
+          await pool.query(
+            "SELECT count(*)::int AS n FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.tenant_id=$1 AND c.kind='model' AND c.status='succeeded'",
+            [tenantId]
+          )
+        ).rows[0].n;
+        expect(completedCalls).toBeGreaterThan(0);
+        // Session title generation is also metered, but is not an Agent ledger call.
+        const receipts = (
+          await pool.query<{ request_id: string; model_id: string; funding_kind: string }>(
+            'SELECT request_id,model_id,funding_kind FROM usage_events WHERE tenant_id=$1',
+            [tenantId]
+          )
+        ).rows;
+        expect(receipts.filter((row) => row.request_id.startsWith('attempt:'))).toHaveLength(
+          completedCalls
+        );
+        expect(
+          receipts.every(
+            (row) =>
+              row.model_id === (tenantId === team.id ? 'shared-office-model' : 'office-model') &&
+              row.funding_kind === (tenantId === team.id ? 'enterprise' : 'account')
+          )
+        ).toBe(true);
+        const traces = (
+          await pool.query<{ request_id: string }>(
+            "SELECT request_id FROM request_traces WHERE tenant_id=$1 AND status='succeeded'",
+            [tenantId]
+          )
+        ).rows;
+        expect(traces.map((row) => row.request_id).sort()).toEqual(
+          receipts.map((row) => row.request_id).sort()
+        );
+      }
+      expect((await pool.query('SELECT count(*)::int AS n FROM usage_events')).rows[0].n).toBe(
+        requests.length
+      );
       expect(
         (
-          await pool.query('SELECT count(*)::int AS count FROM usage_events WHERE tenant_id=$1', [
-            person.tenantId
-          ])
-        ).rows[0].count
-      ).toBe(8);
-      expect(
-        (
-          await pool.query('SELECT count(*)::int AS count FROM usage_events WHERE tenant_id=$1', [
-            team.id
-          ])
-        ).rows[0].count
-      ).toBe(2);
-      expect(
-        (
-          await pool.query('SELECT count(*)::int AS count FROM request_traces WHERE tenant_id=$1', [
-            team.id
-          ])
-        ).rows[0].count
-      ).toBe(2);
+          await pool.query(
+            "SELECT count(*)::int AS n FROM usage_events WHERE request_id NOT LIKE 'attempt:%'"
+          )
+        ).rows[0].n
+      ).toBe(
+        requests.filter((request) => !(request.tools as unknown[] | undefined)?.length).length
+      );
+
       expect(
         (
           await pool.query(
@@ -760,7 +806,7 @@ describePg('personal and shared Document execution through production assemblies
       await new Promise<void>((done, reject) =>
         provider.close((error) => (error ? reject(error) : done()))
       );
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

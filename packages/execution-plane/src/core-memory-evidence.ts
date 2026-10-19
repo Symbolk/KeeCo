@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
-import { parseResourceMemoryMaterials } from '@keeco/memory';
+import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory';
 import {
   readAgentMemory,
   type AgentMemoryContexts,
   type AgentMemorySource
-} from './agent-memory-context.js';
+} from '@keeco/plugins/builtin/memory';
 import type { RunEvidenceAuthorizer } from './run-evidence.js';
 
 /** Old receipts are evidence, not grants to read a previous audience or revision. */

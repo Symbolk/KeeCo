@@ -106,6 +106,8 @@ export interface AuthorityAccountView {
 export interface AccountAuthority {
   /** Account row or null; throws when the authority itself fails. */
   userById(userId: string): Promise<AuthorityAccountView | null>;
+  /** Live transport authority for device-origin runs, including tool-only steps. */
+  resourceProofActive?(principal: ExecutionPrincipal): Promise<boolean>;
 }
 
 /**
@@ -305,6 +307,7 @@ export class ModelAuthorityError extends Error {
 
 /** The non-secret semantics of one authorized model resolution. */
 export interface ResolvedModelView {
+  readonly enterpriseProvided?: boolean;
   readonly protocolCapabilities?: unknown;
   readonly modelCatalogId: string | null;
   readonly routeId: string | null;
@@ -504,7 +507,7 @@ export interface ExecutionBindingAuthorityDeps {
   }>;
   /**
    * T6: server-owned connector authorization resolver (structural — the
-   * composition adapts the credential seam's ConnectorAuthorizationService
+   * composition adapts the credential seam's ConnectionsService
    * without a package dependency). Turns the submitter's selected external-
    * account authorizations into sealed connector tool pins: references and
    * consent bounds only, credentials never leave the seam. Absent = connector
@@ -1255,6 +1258,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     }
     if (!this.deps.account)
       return refuse('missing_service', 'identity authority unavailable; run refused (fail closed)');
+    if (
+      principal.source === 'http-device' ||
+      principal.accountAuthentication?.kind === 'device-resource'
+    ) {
+      if (
+        principal.source !== 'http-device' ||
+        principal.accountAuthentication?.kind !== 'device-resource'
+      )
+        return refuse('credential_revoked', 'device resource provenance is invalid');
+      try {
+        if (!(await this.deps.account.resourceProofActive?.(principal)))
+          return refuse(
+            'credential_revoked',
+            'device authorization or resource membership has been revoked'
+          );
+      } catch {
+        return refuse('missing_service', 'device resource authority unavailable');
+      }
+    }
     let account: AuthorityAccountView | null;
     try {
       account = await this.deps.account.userById(principal.subject.id);
@@ -2190,6 +2212,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         model: {
           ...fact,
           semanticDigest: modelSemanticDigest(fact),
+          ...(view.enterpriseProvided === true ? { enterpriseProvided: true } : {}),
           ...(profile
             ? {
                 parameterProfileDigest: parameterProfileDigest(profile)!,
@@ -2312,7 +2335,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     selections: readonly SessionPluginSelection[],
     defaults: readonly BoundTool[]
   ) {
-    if (!selections.length) return { ok: true as const, tools: [...defaults], composition: undefined };
+    if (!selections.length)
+      return { ok: true as const, tools: [...defaults], composition: undefined };
     if (!this.deps.sessionPlugins && !this.deps.sessionComposition)
       return refuse('missing_service', 'Cordis session plugin resolver unavailable');
     try {
@@ -2341,11 +2365,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (binding.pluginComposition?.length) {
       try {
         if (!this.deps.sessionComposition) throw new Error('missing Cordis composition authority');
-        const current = await this.deps.sessionComposition(
-          binding.principal, [...new Map(binding.pluginComposition.map(entry =>
-            [JSON.stringify(entry.selection), entry.selection])).values()]
-        );
-        if (!current.composition.length) throw new Error('Cordis composition is no longer available');
+        const current = await this.deps.sessionComposition(binding.principal, [
+          ...new Map(
+            binding.pluginComposition.map((entry) => [
+              JSON.stringify(entry.selection),
+              entry.selection
+            ])
+          ).values()
+        ]);
+        if (!current.composition.length)
+          throw new Error('Cordis composition is no longer available');
       } catch {
         return refuse('plugin_operation_revoked', 'Cordis session composition unavailable');
       }

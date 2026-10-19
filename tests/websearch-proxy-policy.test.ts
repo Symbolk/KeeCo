@@ -39,14 +39,15 @@ describe('portable web proxy routing', () => {
     expect(webProxyForUrl(https, { proxyMode: 'proxy', proxyUrl })).toBe(proxyUrl);
   });
 
-  it('applies deployment and environment bypass rules to explicit proxies', () => {
+  it('only deployment bypass rules apply to explicit proxies; env no_proxy never overrides them', () => {
     vi.stubEnv('NO_PROXY', 'public.example');
+    vi.stubEnv('no_proxy', 'lower.example');
     const options = { proxyUrl, noProxy: 'other.example' };
-    expect(webProxyForUrl(https, options)).toBeUndefined();
+    // The operator-configured proxy is authoritative; ambient environment
+    // variables are not a bypass channel over it (YAML config only).
+    expect(webProxyForUrl(https, options)).toBe(proxyUrl);
     expect(webProxyForUrl(new URL('https://other.example/'), options)).toBeUndefined();
     expect(webProxyForUrl(new URL('https://external.example/'), options)).toBe(proxyUrl);
-    vi.stubEnv('no_proxy', 'lower.example');
-    expect(webProxyForUrl(https, options)).toBe(proxyUrl);
   });
 
   it.each([

@@ -2,6 +2,11 @@ name: keeco
 services:
   postgres:
     image: postgres:17-alpine
+    # S16 lagging-watermark proof (A03 §8): cloudSyncHorizon asserts at boot
+    # that this server enforces a finite transaction_timeout <= the declared
+    # 60s horizon — PG 17's default is disabled (0), which would fail-close
+    # the cloud sync face at startup.
+    command: ['postgres', '-c', 'transaction_timeout=60s']
     environment:
       # Official image initialization only; platform configuration remains YAML.
       POSTGRES_DB: keeco

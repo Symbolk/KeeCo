@@ -249,7 +249,12 @@ export function registerNativeTools(
     { register(definition: ToolDefinition): () => void } | undefined;
   if (!tools) throw new Error('generation has no live tool runtime for native tools');
   const disposers: (() => void)[] = [];
-  for (const definition of definitions) disposers.push(tools.register(definition));
+  try {
+    for (const definition of definitions) disposers.push(tools.register(definition));
+  } catch (error) {
+    for (const dispose of disposers.reverse()) dispose();
+    throw error;
+  }
   return () => {
     for (const dispose of disposers.splice(0)) dispose();
   };

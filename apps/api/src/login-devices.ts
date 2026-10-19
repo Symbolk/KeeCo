@@ -16,21 +16,28 @@ declare module 'fastify' {
 export function loginDeviceMetadata(request: FastifyRequest) {
   return {
     deviceKey: request.loginDeviceKey ?? undefined,
-    ip: request.loginDeviceIp,
+    ip: request.loginDeviceIp ?? null,
     userAgent: request.headers['user-agent'] ?? null
   };
 }
-/** Device transport is shared by all auth methods and all WebSocket connections. */
-export function registerLoginDevices(
+export interface LoginDeviceHooks {
+  /**
+   * Fired after a successful block of a hardware-keyed device (key_hash
+   * non-null — historical placeholders are never paired, so nothing links).
+   * Composition revokes the paired node credentials keyed to the device
+   * here. Best-effort: the block is already durable, a failure logs and
+   * never undoes it — the same contract onPaired applies in reverse.
+   */
+  readonly onDeviceBlocked?: (input: { accountId: string; deviceKeyHash: string }) => Promise<void>;
+}
+
+/** Recognition proof transport shared by PostgreSQL and the local SQLite host.
+ * Persistence and device policy remain with each host's identity owner. */
+export function registerLoginDeviceTransport(
   app: FastifyInstance,
-  pool: Pool,
   cookie: { name: string; secure: boolean; trustedProxyAddresses?: readonly string[] }
-) {
-  const devices = new LoginDeviceService(pool);
+): void {
   const deviceCookie = `${cookie.name}_device`;
-  const sockets = new Map<Duplex, { token: string; id: string }>();
-  let stopped = false;
-  let sweep: Promise<void> | null = null;
   app.decorateRequest('loginDeviceKey', null);
   app.decorateRequest('loginDeviceClaimed', false);
   app.decorateRequest('loginDeviceIp', null);
@@ -65,6 +72,20 @@ export function registerLoginDevices(
     }
     return payload;
   });
+}
+
+/** Device transport is shared by all auth methods and all WebSocket connections. */
+export function registerLoginDevices(
+  app: FastifyInstance,
+  pool: Pool,
+  cookie: { name: string; secure: boolean; trustedProxyAddresses?: readonly string[] },
+  hooks?: LoginDeviceHooks
+) {
+  const devices = new LoginDeviceService(pool);
+  const sockets = new Map<Duplex, { token: string; id: string }>();
+  let stopped = false;
+  let sweep: Promise<void> | null = null;
+  registerLoginDeviceTransport(app, cookie);
   app.addHook('preHandler', async (request) => {
     if (!request.sessionPrincipal && !request.accountPrincipal) return;
     const token = readSessionToken(request.headers.cookie, cookie.name);
@@ -102,7 +123,22 @@ export function registerLoginDevices(
     )
       return reply.code(400).send({ error: '请选择有效的设备操作。', code: 'invalid_request' });
     const token = readSessionToken(request.headers.cookie, cookie.name) ?? '';
-    await devices.change(token, id, body.action as 'primary' | 'block' | 'allow');
+    const changed = await devices.change(token, id, body.action as 'primary' | 'block' | 'allow');
+    // A blocked device's PAIRED node credentials die with it, in-request:
+    // the 200 already means the command path is closed. Only blocks fire,
+    // only hardware-keyed rows (placeholders never pair), and a linkage
+    // failure logs without undoing the durable block.
+    if (body.action === 'block' && changed.deviceKeyHash && hooks?.onDeviceBlocked) {
+      await hooks
+        .onDeviceBlocked({ accountId: changed.accountId, deviceKeyHash: changed.deviceKeyHash })
+        .catch((error: unknown) => {
+          app.log.warn(
+            `paired-node revocation after blocking device ${id} failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        });
+    }
     // A sweep started before the transaction may have observed the old state.
     await sweep;
     await revalidate();

@@ -1,0 +1,79 @@
+/**
+ * Sandboxed preload bridge.
+ *
+ * This file is intentionally CommonJS (`.cjs`): Electron requires CommonJS
+ * preload scripts while `sandbox: true`, and ESM preloads are not available in
+ * the sandboxed renderer. The build copies it next to `main.js`; it is not
+ * compiled by tsc.
+ *
+ * The bridge is deliberately tiny: status reads, native menu navigation, a data-root picker, revealing
+ * the data root, and file-selection tokens. There is no generic IPC, no shell,
+ * no path access and no fetch proxy.
+ */
+'use strict';
+
+// The sandboxed preload has no module loader: CommonJS `require` is the only
+// way to reach `electron`, and the `require` free variable is the sandbox's
+// own, not Node's. Both rules are therefore disabled for this one line.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef
+const { contextBridge, ipcRenderer } = require('electron');
+
+const CHANNELS = Object.freeze({
+  getStatus: 'keeco-host:get-status',
+  getPerformance: 'keeco-host:get-performance',
+  statusChanged: 'keeco-host:status-changed',
+  navigate: 'keeco-host:navigate',
+  menuReady: 'keeco-host:menu-ready',
+  chooseDataRoot: 'keeco-host:choose-data-root',
+  revealDataRoot: 'keeco-host:reveal-data-root',
+  pickFiles: 'keeco-host:pick-files'
+});
+
+function sanitizePickOptions(options) {
+  if (options === null || typeof options !== 'object') return {};
+  const result = {};
+  if (typeof options.multiple === 'boolean') result.multiple = options.multiple;
+  if (Array.isArray(options.accept)) {
+    result.accept = options.accept
+      .filter((entry) => typeof entry === 'string' && /^[A-Za-z0-9]{1,10}$/.test(entry))
+      .slice(0, 16);
+  }
+  return result;
+}
+
+const api = {
+  version: 1,
+  onNavigate: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, path) => {
+      if (typeof path === 'string') listener(path);
+    };
+    ipcRenderer.on(CHANNELS.navigate, wrapped);
+    ipcRenderer.send(CHANNELS.menuReady, true);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.navigate, wrapped);
+      ipcRenderer.send(CHANNELS.menuReady, false);
+    };
+  },
+  getPerformance: () => ipcRenderer.invoke(CHANNELS.getPerformance),
+  getStatus: () => ipcRenderer.invoke(CHANNELS.getStatus),
+  onStatus: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, status) => {
+      try {
+        listener(status);
+      } catch {
+        // Renderer listener failures must not break the host bridge.
+      }
+    };
+    ipcRenderer.on(CHANNELS.statusChanged, wrapped);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.statusChanged, wrapped);
+    };
+  },
+  chooseDataRoot: () => ipcRenderer.invoke(CHANNELS.chooseDataRoot),
+  revealDataRoot: () => ipcRenderer.invoke(CHANNELS.revealDataRoot),
+  pickFiles: (options) => ipcRenderer.invoke(CHANNELS.pickFiles, sanitizePickOptions(options))
+};
+
+contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));

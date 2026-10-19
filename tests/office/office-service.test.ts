@@ -1,16 +1,24 @@
 import { describe, expect, test, afterAll } from 'vitest';
 import { InMemoryDocumentStore } from '../../packages/document/src/memory.js';
+import { officeDocumentId, documentDigest } from '@keeco/document';
+import {
+  parseInvocation,
+  requestDigest
+} from '../../packages/plugins/src/builtin/office/service/src/arguments.js';
 import { type DocumentActor } from '../../packages/document/src/types.js';
-import { OfficeService } from '../../packages/office/src/service.js';
+import { OfficeService } from '../../packages/plugins/src/builtin/office/service/src/service.js';
 import type {
   AttachmentsPort,
   OfficeInvocationContext
-} from '../../packages/office/src/service.js';
-import type { ReviewScope } from '../../packages/office/src/review-scope.js';
-import { ComputeHost } from '../../packages/office/src/worker-host.js';
-import { createPresentation } from '../../packages/office-kernel/src/create.js';
-import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+} from '../../packages/plugins/src/builtin/office/service/src/service.js';
+import type { ReviewScope } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
+import { ComputeHost } from '../../packages/plugins/src/builtin/office/service/src/worker-host.js';
+import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
 import { PNG } from 'pngjs';
+import { deflateRawSync } from 'node:zlib';
+import { parseZip, writeZip } from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
+import { newEntityId, isEntityId } from '@keeco/ids';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
 const other: DocumentActor = { tenantId: 'tenant', userId: 'mallory' };
@@ -23,6 +31,7 @@ afterAll(async () => {
 function memoryAttachments(): AttachmentsPort & { published: Map<string, Uint8Array> } {
   const files = new Map<string, { name: string; content: Uint8Array }>();
   const published = new Map<string, Uint8Array>();
+  const publications = new Map<string, string>();
   return {
     published,
     async read(_actor, id) {
@@ -30,7 +39,10 @@ function memoryAttachments(): AttachmentsPort & { published: Map<string, Uint8Ar
       if (!file) throw new Error('office: attachment not found');
       return { name: file.name, content: file.content };
     },
-    async publish(_actor, id, name, content) {
+    async publish(_actor, publicationKey, name, content) {
+      const id = publications.get(publicationKey) ?? newEntityId();
+      publications.set(publicationKey, id);
+      files.set(publicationKey, { name, content });
       files.set(id, { name, content });
       published.set(id, content);
       return { id, name };
@@ -38,12 +50,12 @@ function memoryAttachments(): AttachmentsPort & { published: Map<string, Uint8Ar
   };
 }
 
-function makeService(): {
+function makeService(existingStore?: InMemoryDocumentStore): {
   service: OfficeService;
   store: InMemoryDocumentStore;
   attachments: ReturnType<typeof memoryAttachments>;
 } {
-  const store = new InMemoryDocumentStore();
+  const store = existingStore ?? new InMemoryDocumentStore();
   const attachments = memoryAttachments();
   const computeHost = new ComputeHost();
   const service = new OfficeService({
@@ -96,9 +108,85 @@ async function createdDeck(): Promise<{
 }
 
 describe('16 operations over the Document authority', () => {
-  test('create derives an owner-scoped id, version 1 and capability markers', async () => {
+  test('renders a pinned historical revision without replacing or relabeling the current document', async () => {
+    const context = await createdDeck();
+    const slideId = await firstSlideId(context);
+    const old = (await context.service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ documentId: context.documentId, slideId, targetVersion: 1 }),
+      ''
+    )) as { version: number; digest: string; metadata: { svg: string } };
+    const saved = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: 1,
+        baseDigest: context.digest,
+        commands: [{ type: 'setNotes', slideId, text: '当前版本的备注' }]
+      }),
+      'snapshot-new-head'
+    )) as { version: number; digest: string };
+    expect(saved.version).toBe(2);
+    const snapshot = (await context.service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ documentId: context.documentId, slideId, targetVersion: 1 }),
+      ''
+    )) as typeof old;
+    expect(snapshot).toMatchObject({ version: 1, digest: context.digest });
+    expect(snapshot.metadata.svg).toBe(old.metadata.svg);
+    expect(
+      await context.service.invoke(
+        actor,
+        'inspect',
+        JSON.stringify({ documentId: context.documentId }),
+        ''
+      )
+    ).toMatchObject({ version: saved.version, digest: saved.digest });
+    await expect(
+      context.service.invoke(
+        other,
+        'render',
+        JSON.stringify({ documentId: context.documentId, slideId, targetVersion: 1 }),
+        ''
+      )
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      context.service.invokeWithReviews(
+        humanContext({ callId: 'snapshot-scope' }),
+        [
+          {
+            documentId: context.documentId,
+            version: saved.version,
+            digest: saved.digest,
+            format: 'pptx',
+            slideId
+          }
+        ],
+        'render',
+        JSON.stringify({ documentId: context.documentId, slideId, targetVersion: 1 }),
+        ''
+      )
+    ).rejects.toMatchObject({ code: 'review_scope_denied' });
+    expect(() =>
+      parseInvocation(
+        'render',
+        JSON.stringify({
+          documentId: context.documentId,
+          targetVersion: 1,
+          theme: 'business',
+          baseVersion: 2,
+          baseDigest: saved.digest,
+          slideId
+        })
+      )
+    ).toThrow();
+  });
+  test('create allocates a UUIDv7, version 1 and capability markers', async () => {
     const { service, documentId, version, digest } = await createdDeck();
-    expect(documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(isEntityId(documentId)).toBe(true);
     expect(version).toBe(1);
     expect(digest).toBeTypeOf('string');
     const caps = (await service.invoke(actor, 'capabilities', '{}', '')) as {
@@ -156,6 +244,92 @@ describe('16 operations over the Document authority', () => {
     ).rejects.toMatchObject({ code: 'idempotency_conflict' });
   });
 
+  test('replays a pre-migration create receipt and preserves its old document ID after remount', async () => {
+    const context = makeService();
+    const key = 'historical-create';
+    const body = JSON.stringify({ title: '历史文档', theme: 'business' });
+    const id = officeDocumentId(actor, key);
+    const content = Buffer.from(createPresentation('历史文档'));
+    const receipt = {
+      documentId: id,
+      version: 1,
+      digest: documentDigest(content),
+      format: 'pptx',
+      sourceName: '历史文档.pptx'
+    };
+    await context.store.transact(
+      actor,
+      id,
+      key,
+      requestDigest('create', parseInvocation('create', body).args),
+      async (tx) => {
+        await tx.commit({
+          id,
+          version: 1,
+          content,
+          digest: receipt.digest,
+          format: 'pptx',
+          sourceName: receipt.sourceName
+        });
+        return receipt;
+      }
+    );
+    expect(await context.service.invoke(actor, 'create', body, key)).toEqual(receipt);
+    const remounted = makeService(context.store);
+    expect(await remounted.service.invoke(actor, 'create', body, key)).toEqual(receipt);
+    await expect(
+      remounted.service.invoke(actor, 'create', JSON.stringify({ title: '不同输入' }), key)
+    ).rejects.toMatchObject({ code: 'idempotency_conflict' });
+    expect((await context.store.readDocument(actor, id, 0)).content).toEqual(content);
+  });
+
+  test('reopens a historical attachment document without reimporting over human changes', async () => {
+    const context = makeService();
+    const attachmentId = 'historical-attachment';
+    await context.attachments.publish(
+      actor,
+      attachmentId,
+      '历史.pptx',
+      createPresentation('原始附件')
+    );
+    const id = officeDocumentId(actor, `attachment:${attachmentId}`);
+    const content = Buffer.from(createPresentation('人工已经修改的内容'));
+    await context.store.insertRevision(actor, {
+      id,
+      version: 1,
+      content,
+      digest: documentDigest(content),
+      format: 'pptx',
+      sourceName: '历史.pptx'
+    });
+    const body = JSON.stringify({ attachmentId });
+    const opened = await context.service.invoke(actor, 'open', body, 'reopen-old');
+    expect(opened).toMatchObject({ documentId: id, version: 1, digest: documentDigest(content) });
+    expect(JSON.stringify(opened)).toContain('人工已经修改的内容');
+    context.attachments.read = async () => {
+      throw new Error('Attachment access revoked');
+    };
+    await expect(context.service.invoke(actor, 'open', body, 'reopen-old')).rejects.toThrow(
+      'access revoked'
+    );
+  });
+
+  test('a new create keeps its UUID across plugin remount and request replay', async () => {
+    const first = await createdDeck();
+    const remounted = makeService(first.store);
+    const replay = await remounted.service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title: '季度总结', theme: 'business' }),
+      'create-1'
+    );
+    expect(replay).toMatchObject({
+      documentId: first.documentId,
+      version: 1,
+      digest: first.digest
+    });
+  });
+
   test('open imports an authorized attachment once and replays without re-import', async () => {
     const context = makeService();
     await context.attachments.publish(actor, 'att-1', 'deck.pptx', deckBytes());
@@ -204,7 +378,7 @@ describe('16 operations over the Document authority', () => {
     expect(render.metadata.svg).toMatch(/<svg/);
     expect(render.metadata.slideId).toBe(slideId);
     expect(render.preview.mediaType).toBe('image/svg+xml');
-    expect(render.preview.attachmentId).toMatch(/^document-preview-[0-9a-f]{40}$/);
+    expect(isEntityId(render.preview.attachmentId)).toBe(true);
     expect(render.preview.sizeBytes).toBe(Buffer.byteLength(render.metadata.svg, 'utf8'));
     expect(context.attachments.published.get(render.preview.attachmentId)?.length).toBe(
       render.preview.sizeBytes
@@ -267,7 +441,7 @@ describe('16 operations over the Document authority', () => {
       }),
       'propose-1'
     )) as { proposalId: string; proposalDigest: string };
-    expect(proposed.proposalId).toBeTruthy();
+    expect(isEntityId(proposed.proposalId)).toBe(true);
     expect(
       (await context.service.invoke(
         actor,
@@ -358,11 +532,16 @@ describe('16 operations over the Document authority', () => {
         commands: JSON.stringify([{ type: 'setNotes', slideId, text: '撤销我' }])
       }),
       'tx-undo'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     const undone = (await context.service.invoke(
       actor,
       'undo',
-      JSON.stringify({ documentId: context.documentId, targetVersion: context.version }),
+      JSON.stringify({
+        documentId: context.documentId,
+        targetVersion: context.version,
+        baseVersion: saved.version,
+        baseDigest: saved.digest
+      }),
       'undo-1'
     )) as { version: number; restoredVersion: number };
     expect(undone.version).toBe(saved.version + 1);
@@ -385,7 +564,7 @@ describe('16 operations over the Document authority', () => {
       JSON.stringify({ documentId: context.documentId, targetVersion: context.version }),
       'export-1'
     )) as { attachmentId: string; contentDigest: string };
-    expect(exported.attachmentId).toMatch(/^office-export-/);
+    expect(isEntityId(exported.attachmentId)).toBe(true);
     expect(exported.contentDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     await expect(
       context.service.invoke(
@@ -620,6 +799,165 @@ describe('installation authorization and actor boundaries', () => {
 });
 
 describe('Word operations over the Document authority', () => {
+  test('requires the exact saved Word baseline for text and format changes and replays a lost receipt', async () => {
+    const { service, store } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({
+        format: 'docx',
+        title: 'Concurrent Word',
+        theme: 'blank'
+      }),
+      'cas-word-create'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string }> };
+    };
+    const blockId = created.metadata.blocks[0]!.blockId;
+    const input = {
+      documentId: created.documentId,
+      baseVersion: created.version,
+      baseDigest: created.digest,
+      commands: [{ type: 'setTextBody', blockId, text: 'Human latest' }]
+    };
+    const saved = await service.invoke(actor, 'transact', JSON.stringify(input), 'human-cas');
+    expect(await service.invoke(actor, 'transact', JSON.stringify(input), 'human-cas')).toEqual(
+      saved
+    );
+    for (const commands of [
+      [{ type: 'setTextBody', blockId, text: 'Old Agent write' }],
+      [{ type: 'setRunStyle', blockId, bold: true }]
+    ]) {
+      await expect(
+        service.invoke(
+          actor,
+          'transact',
+          JSON.stringify({ ...input, commands }),
+          `stale-${commands[0]!.type}`
+        )
+      ).rejects.toMatchObject({ code: 'version_conflict' });
+    }
+    await expect(
+      service.invoke(
+        actor,
+        'transact',
+        JSON.stringify({ documentId: created.documentId, commands: input.commands }),
+        'missing-word-base'
+      )
+    ).rejects.toMatchObject({ code: 'version_conflict' });
+    expect((await store.readDocument(actor, created.documentId, 0)).version).toBe(2);
+  });
+
+  test('recovers the report argument failures and saves complete sections with revision receipts', async () => {
+    const { service, store, attachments } = makeService();
+    await expect(
+      service.invoke(
+        actor,
+        'create',
+        JSON.stringify({
+          title: 'Memory report',
+          format: 'docx',
+          plan: {
+            kind: 'docx',
+            title: 'Memory report',
+            blocks: [{ type: 'table', rows: 5, columns: 3 }]
+          }
+        }),
+        'invalid-table'
+      )
+    ).rejects.toThrow('string cells');
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({
+        title: 'Memory report',
+        format: 'docx'
+      }),
+      'report-title'
+    )) as { documentId: string; version: number; digest: string };
+    const plan = {
+      kind: 'docx',
+      title: 'Memory report',
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph', style: 'Heading1', text: '1. Concepts' },
+        {
+          type: 'table',
+          rows: [
+            ['Type', 'Purpose'],
+            ['Episodic', 'Evidence']
+          ]
+        }
+      ]
+    };
+    const baseline = {
+      documentId: created.documentId,
+      baseVersion: created.version,
+      baseDigest: created.digest
+    };
+    await expect(
+      service.invoke(
+        actor,
+        'compose',
+        JSON.stringify({ ...baseline, replaceExisting: true, plan }),
+        'invalid-compose'
+      )
+    ).rejects.toThrow('accept only');
+    const saved = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({ ...baseline, plan }),
+      'first-section'
+    )) as typeof created;
+    const resumed = makeService(store).service;
+    const input = {
+      documentId: created.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      commands: [
+        { type: 'insertParagraph', style: 'Heading1', text: '2. Evaluation' },
+        { type: 'insertParagraph', text: 'Verify source attribution, updates and deletion.' }
+      ]
+    };
+    const final = (await resumed.invoke(
+      actor,
+      'transact',
+      JSON.stringify(input),
+      'second-section'
+    )) as typeof created;
+    expect(
+      await resumed.invoke(actor, 'transact', JSON.stringify(input), 'second-section')
+    ).toMatchObject({ version: final.version });
+    const inspected = (await resumed.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as { metadata: { blocks: Array<{ text?: string }> } };
+    const text = inspected.metadata.blocks.map((b) => b.text).filter(Boolean);
+    expect(text).toEqual([
+      'Memory report',
+      '1. Concepts',
+      'Type',
+      'Purpose',
+      'Episodic',
+      'Evidence',
+      '2. Evaluation',
+      'Verify source attribution, updates and deletion.'
+    ]);
+    expect(final.version).toBe(3);
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId }),
+      'report-export'
+    )) as { attachmentId: string };
+    expect(attachments.published.get(exported.attachmentId)?.length).toBeGreaterThan(1000);
+  });
+
   test('creates, edits, searches, composes, renders and exports a Word document', async () => {
     const { service, attachments } = makeService();
     const created = (await service.invoke(
@@ -640,10 +978,12 @@ describe('Word operations over the Document authority', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
-        commands: [{ type: 'setTextBody', blockId: id, text: 'Edited Word' }]
+        commands: [{ type: 'setTextBody', blockId: id, text: 'Edited Word' }],
+        baseVersion: created.version,
+        baseDigest: created.digest
       }),
       'word-edit'
-    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    )) as { version: number; digest: string; metadata: { blocks: Array<{ text: string }> } };
     expect(saved.version).toBe(2);
     expect(saved.metadata.blocks[0]?.text).toBe('Edited Word');
     const searched = (await service.invoke(
@@ -667,7 +1007,9 @@ describe('Word operations over the Document authority', () => {
           title: 'Final',
           replaceExisting: true,
           blocks: [{ type: 'paragraph', text: 'Approved text' }]
-        }
+        },
+        baseVersion: saved.version,
+        baseDigest: saved.digest
       }),
       'word-compose'
     )) as { metadata: { blocks: Array<{ text: string }> } };
@@ -720,6 +1062,8 @@ describe('Word operations over the Document authority', () => {
         'propose',
         JSON.stringify({
           documentId: opened.documentId,
+          baseVersion: opened.version,
+          baseDigest: opened.digest,
           commands: [{ type: 'setPageLayout', pageLayout: { pageSize: 'Letter' } }]
         }),
         'word-scope-denied'
@@ -730,6 +1074,8 @@ describe('Word operations over the Document authority', () => {
       'propose',
       JSON.stringify({
         documentId: opened.documentId,
+        baseVersion: opened.version,
+        baseDigest: opened.digest,
         commands: [{ type: 'setTextBody', blockId, text: 'Reviewed Word' }]
       }),
       'word-scope-propose'
@@ -764,6 +1110,8 @@ describe('Word operations over the Document authority', () => {
       'propose',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [
           { type: 'setTextBody', blockId, text: 'First accepted' },
           { type: 'setParagraphStyle', blockId, align: 'center' }
@@ -812,6 +1160,63 @@ describe('Word operations over the Document authority', () => {
 });
 
 describe('sealed human review scopes', () => {
+  test('validates compressed imported PPTX selections in the bounded worker before saving', async () => {
+    const context = makeService();
+    const archive = parseZip(createPresentation('压缩附件'));
+    archive.entries = archive.entries.map((entry) => {
+      const compressed = deflateRawSync(entry.compressedData);
+      const header = entry.localRecord.slice(0, 30 + entry.nameBytes.length);
+      const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+      view.setUint16(8, 8, true);
+      view.setUint32(18, compressed.length, true);
+      const localRecord = new Uint8Array(header.length + compressed.length);
+      localRecord.set(header);
+      localRecord.set(compressed, header.length);
+      return {
+        ...entry,
+        compressionMethod: 8,
+        compressedSize: compressed.length,
+        compressedData: compressed,
+        localRecord
+      };
+    });
+    const attachmentId = newEntityId();
+    await context.attachments.publish(actor, attachmentId, '压缩附件.pptx', writeZip(archive));
+    const imported = (await context.service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId }),
+      'import-compressed'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: { slides: { slideId: string }[] };
+    };
+    const slideId = imported.metadata.slides[0]!.slideId;
+    const saved = (await scopedCall(
+      context.service,
+      [
+        {
+          documentId: imported.documentId,
+          version: imported.version,
+          digest: imported.digest,
+          format: 'pptx',
+          slideId
+        }
+      ],
+      'transact',
+      {
+        documentId: imported.documentId,
+        baseVersion: imported.version,
+        baseDigest: imported.digest,
+        commands: [{ type: 'setNotes', slideId, text: '范围内已保存' }]
+      },
+      'compressed-scope'
+    )) as { version: number };
+    expect(saved.version).toBe(imported.version + 1);
+  });
+
   async function deckWithTwoSlides(): Promise<{
     service: OfficeService;
     documentId: string;
@@ -895,6 +1300,8 @@ describe('sealed human review scopes', () => {
         'transact',
         {
           documentId: context.documentId,
+          baseVersion: context.version,
+          baseDigest: context.digest,
           commands: [{ type: 'setNotes', slideId: context.slideIds[1], text: '越权' }]
         },
         'scope-out'
@@ -907,6 +1314,8 @@ describe('sealed human review scopes', () => {
       'transact',
       {
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId: context.slideIds[0], text: '范围内' }]
       },
       'scope-in'
@@ -929,6 +1338,8 @@ describe('sealed human review scopes', () => {
       'propose',
       {
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId: context.slideIds[0], text: '提案备注' }]
       },
       'scope-propose'
@@ -1012,6 +1423,8 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'propose',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId, text: '人类批准的备注' }]
       }),
       'approve-propose'
@@ -1060,6 +1473,8 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'propose',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId, text: '模型提案' }]
       }),
       'model-propose'
@@ -1082,6 +1497,8 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'propose',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [
           { type: 'setNotes', slideId, text: '第一条' },
           { type: 'setNotes', slideId, text: '第二条' }
@@ -1104,7 +1521,7 @@ describe('propose/confirm approval semantics on real bytes', () => {
     )) as { status: string; continuationProposalId: string; version: number };
     expect(partial.status).toBe('partially_committed');
     expect(partial.version).toBe(context.version + 1);
-    expect(partial.continuationProposalId).toBeTruthy();
+    expect(isEntityId(partial.continuationProposalId)).toBe(true);
     const after = await inspectView(context);
     expect(after.metadata.slides[0]!.notes ?? '').toContain('第二条');
     expect(after.metadata.slides[0]!.notes ?? '').not.toContain('第一条');
@@ -1127,6 +1544,8 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'propose',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'setNotes', slideId, text: '合并提案' }]
       }),
       'merge-propose'
@@ -1137,6 +1556,8 @@ describe('propose/confirm approval semantics on real bytes', () => {
       'transact',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'insertSlide', clientRef: 'later', title: '后到的页' }]
       }),
       'merge-transact'
@@ -1161,6 +1582,72 @@ describe('propose/confirm approval semantics on real bytes', () => {
 });
 
 describe('CAS version conflicts and idempotent receipt replay', () => {
+  test.each(['docx', 'xlsx', 'pptx'] as const)(
+    '%s refuses missing and stale save baselines without losing the newer human revision',
+    async (format) => {
+      const { service } = makeService();
+      const created = (await service.invoke(
+        actor,
+        'create',
+        JSON.stringify({ format, title: '版本保护' }),
+        `cas-create-${format}`
+      )) as { documentId: string; version: number; digest: string };
+      const commands =
+        format === 'docx'
+          ? [{ type: 'insertParagraph', text: '已保存的人工作业' }]
+          : format === 'xlsx'
+            ? [{ type: 'setTableCell', sheetId: 's1', cell: 'B2', value: '已保存的人工作业' }]
+            : [{ type: 'insertSlide', clientRef: 'human-page', title: '已保存的人工作业' }];
+      for (const operation of ['transact', 'propose', 'undo']) {
+        await expect(
+          service.invoke(
+            actor,
+            operation,
+            JSON.stringify({
+              documentId: created.documentId,
+              ...(operation === 'undo' ? {} : { commands })
+            }),
+            `missing-${operation}`
+          )
+        ).rejects.toMatchObject({ code: 'version_conflict' });
+      }
+      const body = JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands
+      });
+      const saved = await service.invoke(actor, 'transact', body, 'human-save');
+      expect(saved).toMatchObject({ version: 2 });
+      // A lost response must replay its committed receipt, even with an old baseline.
+      expect(await service.invoke(actor, 'transact', body, 'human-save')).toEqual(saved);
+      await expect(
+        service.invoke(actor, 'transact', body, 'stale-agent-save')
+      ).rejects.toMatchObject({ code: 'version_conflict' });
+      await expect(
+        service.invoke(
+          actor,
+          'undo',
+          JSON.stringify({
+            documentId: created.documentId,
+            baseVersion: created.version,
+            baseDigest: created.digest
+          }),
+          'stale-undo'
+        )
+      ).rejects.toMatchObject({ code: 'version_conflict' });
+      const reopened = await service.invoke(
+        actor,
+        'inspect',
+        JSON.stringify({
+          documentId: created.documentId
+        }),
+        ''
+      );
+      expect(reopened).toMatchObject({ version: 2, digest: (saved as { digest: string }).digest });
+    }
+  );
+
   test('a theme transact with a stale base is a version_conflict and never commits', async () => {
     const context = await createdDeck();
     await expect(
@@ -1204,6 +1691,8 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
     const slideId = await firstSlideId(context);
     const body = JSON.stringify({
       documentId: context.documentId,
+      baseVersion: context.version,
+      baseDigest: context.digest,
       commands: [{ type: 'setNotes', slideId, text: '只改一次' }]
     });
     const first = (await context.service.invoke(actor, 'transact', body, 'replay-1')) as {
@@ -1223,6 +1712,8 @@ describe('CAS version conflicts and idempotent receipt replay', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: context.version,
+          baseDigest: context.digest,
           commands: [{ type: 'setNotes', slideId, text: '别的输入' }]
         }),
         'replay-1'
@@ -1282,10 +1773,12 @@ describe('input budgets and authorized image assets', () => {
       'transact',
       JSON.stringify({
         documentId: context.documentId,
+        baseVersion: context.version,
+        baseDigest: context.digest,
         commands: [{ type: 'insertImage', slideId, clientRef: 'hero', assetId: 'img-good' }]
       }),
       'img-good'
-    )) as { version: number };
+    )) as { version: number; digest: string };
     expect(saved.version).toBe(context.version + 1);
     // Corrupt IDAT CRC: the worker's full decode rejects before any commit.
     await expect(
@@ -1294,6 +1787,8 @@ describe('input budgets and authorized image assets', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
           commands: [{ type: 'insertImage', slideId, clientRef: 'hero2', assetId: 'img-bad' }]
         }),
         'img-bad'
@@ -1306,6 +1801,8 @@ describe('input budgets and authorized image assets', () => {
         'transact',
         JSON.stringify({
           documentId: context.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
           commands: [{ type: 'insertImage', slideId, clientRef: 'hero3', assetId: 'img-missing' }]
         }),
         'img-missing'

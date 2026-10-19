@@ -1,0 +1,2987 @@
+import { registerSessionPluginRoutes } from './session-plugins.js';
+import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
+import { withSessionExecutions } from './cordis-plugin-views.js';
+import {
+  resolveSessionPluginComposition,
+  resolveSealedSessionModule
+} from './cordis-session-binding.js';
+import { sessionPluginComposition } from '@keeco/execution-plane';
+import { createLocalPerformanceReader } from './local-performance.js';
+import { LocalConnectedModels } from './local-connected-models.js';
+import { registerHumanDecisionRoutes } from './human-decisions.js';
+import { SqliteHumanDecisions } from '@keeco/plugin-platform';
+import { fileBuiltinTools } from '@keeco/plugins/builtin/files';
+import { mountLocalInteraction } from './local-interaction.js';
+import { officeBuiltinTools } from '@keeco/plugins/builtin/office';
+import { mountLocalDocumentFiles } from './local-document-files.js';
+import { mountLocalBuiltinTools } from './local-builtin-tools.js';
+import { registerRunRoutes } from './runs.js';
+import { localSessionOfficeTool } from './local-session-office.js';
+import { registerLocalProductRoutes, LOCAL_UNAVAILABLE_FEATURES } from './local-product-routes.js';
+import { registerRuntimeModeRoutes, nativeRuntimeModeReadiness } from './runtime-modes.js';
+import { registerProjectRoutes } from './projects.js';
+import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
+import {
+  WorkManagement,
+  SqliteWorkManagementReader,
+  workManagementToolsFor
+} from '@keeco/plugins/builtin/work-management';
+import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
+import {
+  CapabilityPermissions,
+  SqliteCapabilityPermissionStorage,
+  NativeAgentTools,
+  createRunToolApprovalPolicy
+} from '@keeco/execution-plane';
+import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { registerModelCatalogRoutes } from './model-catalog.js';
+import {
+  ModelCatalogService,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy
+} from '@keeco/model-gateway';
+import { registerSessionEventRoutes } from './session-events.js';
+import { hydrateSessionItems } from './session-item-hydration.js';
+import { SessionEventReader, SessionItemProjection } from '@keeco/plugins/builtin/sessions';
+import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
+import { ModuleResolver } from '@keeco/harness';
+import {
+  boundModelToAgentOptions,
+  catalogInvocationResolver,
+  catalogRouteRegistration,
+  createPersonalLocalModelClient,
+  modelAuthorityOf
+} from '@keeco/execution-plane';
+import {
+  createConnectionsPlugin,
+  createHttpRequestConnectorPlugin
+} from '@keeco/plugins/builtin/connections';
+import { createDeviceConnectorPlugin } from '@keeco/plugins/builtin/connections/devices';
+import { createCredentialsPlugin, SqliteCredentialStore } from '@keeco/plugins/builtin/credentials';
+import { registerConnectorRoutes } from './connectors.js';
+import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+import { existsSync } from 'node:fs';
+import process from 'node:process';
+import { configPath, loadConfig, type AppConfig } from '@keeco/config';
+import {
+  ensurePersonalDataLayout,
+  measurePersonalDataCapacity,
+  resolvePersonalDataRoot,
+  PERSONAL_DATA_CAPACITY_WARN_BYTES,
+  PERSONAL_DATA_CAPACITY_WARN_RATIO,
+  type PersonalDataLayout
+} from '@keeco/storage/local';
+import {
+  AccountClaimAuthorizer,
+  SqliteAccountClaimWrites,
+  DeviceSubjectAuthorizer,
+  IdentityAuthorizationService,
+  SqliteAccountClaimProofs,
+  SqliteAccountIdentityStore,
+  SqliteAccountMergeStore,
+  SqliteAuthorityCeilingSource,
+  SqliteCatalogAccountResolver,
+  SqliteDeviceAuthorizationStore,
+  SqliteDeviceTrustStore,
+  SqliteHandoffGovernance,
+  SqliteIdentityAuditWriter,
+  SqliteIdentityStore,
+  SqliteIdentityTransactor,
+  SqliteMaterialPolicy,
+  SqliteRoleDirectoryStore,
+  verifyPersistentIdentityCapability,
+  DeviceTrustError,
+  type AuthorityCeilingFacts,
+  type DeviceEndpointPort
+} from '@keeco/identity';
+import {
+  SqliteClaimPreferencePort,
+  ProviderCredentialResolver,
+  createMeteredModelClient
+} from '@keeco/model-gateway';
+import type { CatalogAccountResolver, ModelCatalogStore } from '@keeco/model-gateway';
+import {
+  ArtifactService,
+  FsBlobStore,
+  MaterialTransfer,
+  SqliteArtifactMetaStore,
+  SqliteArtifactReferenceIndex,
+  type ArtifactReferenceRetainer
+} from '@keeco/artifacts';
+import {
+  AgentRunOrchestrator,
+  createAgentRunSessionExecutionPort,
+  createPersonalLocalBridgedRunRouter,
+  createPersonalLocalExecutionPump,
+  createPersonalLocalModelTarget,
+  createPersonalLocalSessionLoop,
+  createPersonalLocalSessionPreviewPort,
+  createPersonalLocalSubmissionResolver,
+  createSqliteRunFactsPort,
+  recordSessionDecisions,
+  governedModelRequestId,
+  SessionResourceArtifactRetainer,
+  type PersonalLocalBridgedRunRouter,
+  type PersonalLocalModelTargetOptions
+} from '@keeco/execution-plane';
+import { computeCostMicros, resolvePricingAt } from '@keeco/usage';
+import type {
+  ExecutionTarget,
+  RunRecord,
+  RunScope,
+  SubmissionResolver
+} from '@keeco/agent-runtime';
+import {
+  SqliteCompositionPublicationStore,
+  type PersonalLocalModelCatalogServices,
+  type PersonalLocalRunLedgerServices
+} from '@keeco/plugins';
+import { SessionPreviewHub } from '@keeco/plugins/builtin/sessions';
+import { SqliteRunLedgerPort, createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
+import { SqliteBudgetReservations } from '@keeco/quota';
+import type { SqliteDatabase } from '@keeco/storage/local';
+import {
+  AccountClaimExecutor,
+  DelegationBudgetReconciler,
+  DelegationBudgetRecovery,
+  RemoteDelegationInitiator,
+  RemoteDelegationService,
+  SqliteAccountClaimStore,
+  SqliteDelegationInboxStore,
+  SqliteDelegationOutboxStore,
+  SqliteDelegationUsageStore,
+  SqliteHandoffStore,
+  SqliteSessionResourceStore,
+  SqliteSyncStateStore,
+  SyncAccountClaimPort,
+  SyncService,
+  buildSyncDomains,
+  createSyncRuntime,
+  sqliteTimeParam,
+  createDelegationActualBillRecorder,
+  settleDelegationBudgetActual,
+  type DelegationActualBillRecorder,
+  type DelegationBudgetLedgerPort,
+  type DelegationModelBillPort,
+  type RemoteDelegationExecutionPort,
+  type SessionExecutionPort,
+  type SyncResourceKind,
+  type SyncSelection,
+  type SyncStatusViewer
+} from '@keeco/session';
+import type { LocalRuntimeCapability, LocalRuntimeStatus } from '@keeco/contracts';
+import { createIdentityClaimView } from './identity-claim-view.js';
+import {
+  SecretsAccess,
+  SecretsError,
+  TrustedHostIdentity,
+  nodeSecretsCrypto,
+  type HostMasterKeyProvider,
+  type SecretsCrypto
+} from '@keeco/secrets';
+import { createLocalPlatformRuntime, type PlatformRuntime } from './runtime.js';
+import {
+  createLocalHttpApp,
+  mountLocalArtifactRoutes,
+  mountLocalSessionRoutes,
+  type LocalActor
+} from './app-core.js';
+import { registerSyncTransportRoutes } from './sync-transport.js';
+import { registerRemoteAccountClaimRoutes } from './remote-account-claim.js';
+import { registerConnectionTransportRoutes } from './connection-transport.js';
+import {
+  SecretsAccessOutboundSealer,
+  registerOutboundEnrollmentRoutes
+} from './outbound-enrollment.js';
+import {
+  createDelegationTargetResolver,
+  registerDelegationTransportRoutes,
+  type DelegationTargetDirectory
+} from './delegation-transport.js';
+import { registerDelegationViewRoutes } from './delegation-view.js';
+import { readSessionToken } from './session-auth.js';
+import { createHostKeyProviderFromArgv } from './host-key-provider.js';
+import { LocalMaintenanceSweep } from './local-maintenance.js';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+/**
+ * Personal-local entrypoint (edge-cloud stage A, interfaces.md §6–§7).
+ *
+ * Thin by contract: it resolves the data layout, starts ONE composition
+ * (platform + personal-local rows over the single SQLite owner), opens the
+ * A02 identity store and the A03 data adapters that composition exposes, and
+ * mounts the shared app-core HTTP base. It never imports app.ts, never builds
+ * a PG-shaped service, and never fakes a capability: every domain the A1 slice
+ * does not carry is reported `unavailable` with the reason that unlocks it.
+ *
+ * A2 swaps the run ports inside the composition (personal-local options) and
+ * widens the mounted routes; this file's shape stays.
+ */
+
+export interface PersonalLocalRuntime {
+  readonly app: FastifyInstance;
+  readonly runtime: PlatformRuntime;
+  readonly layout: PersonalDataLayout;
+  readonly accounts: SqliteAccountIdentityStore;
+  readonly publications: SqliteCompositionPublicationStore;
+  /**
+   * EC-05 selective sync / authority handoff / account claim (§9.1) plus the
+   * C-batch transport routes mounted below. The assembly is the frozen part;
+   * `syncStatus` is the A05 read-only view over the same stores.
+   */
+  readonly sync: SyncService;
+  readonly syncStatus: SyncStatusViewer;
+  /** Claim plan store (A03 sync domain `account-claim` v1) + executor. */
+  readonly claims: SqliteAccountClaimStore;
+  /**
+   * First-cloud-claim decision faces (A02 slices 16/28, identity half): the
+   * proof verifier and the one-call claim driver, composed over the SAME
+   * merge ledger the connection transport exposes (`accountMerge`) — one
+   * receipted merge chain, never two. The route-level three-call assembly
+   * (§10 recipe: verifySameHuman → planAccountClaim → authorizeClaim) mounts
+   * when A03's ClaimPreferencePort names the survivor; composing now fixes
+   * the exact instances that slice consumes.
+   */
+  readonly claimProofs: SqliteAccountClaimProofs;
+  readonly claimAuthorizer: AccountClaimAuthorizer;
+  /**
+   * A2 run ledger (present only under `admissionRuns`): the agent-runtime
+   * domain over this owner, the real binding/admission ports' table base, and
+   * the delegation execution seam. Acceptance drives run transitions through
+   * `store` exactly like the ledger's own suites — the host adds no second
+   * driver this slice.
+   */
+  readonly runs?: PersonalLocalRunLedgerServices;
+  /**
+   * EC-05a single-material transfer (§9.1): ArtifactService as the byte sink
+   * (idempotency + digest contract), the reference index as retention, and
+   * A02's SqliteMaterialPolicy as the source-authority gate (personal→
+   * fixed-copy, organization→deny). Composed from the three real owners —
+   * session-transfer/handoff consumers (A03/A04) call this service; nothing
+   * here invents one.
+   */
+  readonly materials: MaterialTransfer;
+  /**
+   * Desktop host vault channel + secrets access (A05 startup protocol): the
+   * --host-control argv provider, opened when the desktop supervisor launched
+   * this process, plus A02's fail-closed facade over it. Absent on bare CLI
+   * runs — the capability row then reports the domain honestly unavailable.
+   * Later slices bind EXACTLY these instances: the A2 model slice pulls
+   * `await secrets.box()` for ProviderCredentialResolver; A02's rotation slice
+   * drives `hostKey.rotate` through the same channel. The ring is verified at
+   * boot (fail-closed), and per-operation reads still fail closed on a keychain
+   * that locks afterwards — this handle is the composition point, not a cache.
+   */
+  readonly hostKey?: LocalHostKeyChannel;
+  readonly secrets?: SecretsAccess;
+  /**
+   * Trusted host identity (A02 slice 14's port, composed at this root
+   * 2026-10-18): the deterministic hostId (`h1_`+64hex, derived from the
+   * active master key — allocation is idempotent, no registry) and the
+   * witness possession-proof primitives, over the SAME key ring `secrets`
+   * reads. Lazy per call, rebuilt when a rotation changes the active keyId;
+   * reads fail closed with the typed SecretsError codes. Absent on bare CLI
+   * runs exactly like hostKey/secrets — a host without a key channel has no
+   * identity. The hostId is an identifier, not a credential: presenting it
+   * grants nothing, holding the key is proven by a witness.
+   */
+  readonly hostIdentity?: ProviderBackedHostIdentity;
+  /**
+   * EC-06a target side (§9.6), mounted only when the host provides the real
+   * execution port (A04's AgentRun binding over this host's run ledger).
+   * Absent ⇒ the transport routes are not mounted at all — never a fake
+   * accept-and-reject surface.
+   */
+  readonly delegationTarget?: {
+    readonly service: RemoteDelegationService;
+    readonly inbox: SqliteDelegationInboxStore;
+    /**
+     * R16/R24 budget seam (A04 round 12): the ledger this host verifies
+     * referenced orders against, plus the initiator-side recovery over the
+     * SAME instance (one ledger, no second). The periodic two-beat
+     * (recover + collectOrphans) joins the initiator slice's timer.
+     */
+    readonly budget: DelegationBudgetLedgerPort;
+    readonly budgetRecovery: DelegationBudgetRecovery;
+    stopRecovery(): void;
+  };
+  /**
+   * Initiator composition root (A04 request 13 second half, user 03:53
+   * priority): the durable delegation initiator over the SAME outbox the
+   * target block owns — one seq allocator, one order ledger, the recovery
+   * below is its crash window's convergence. LAZY singleton: the
+   * `initiatorScope` label needs the singleton tenant, which exists only
+   * after first bootstrap — before that the accessor answers null (no
+   * tenant, no initiator, no orders; a driver calling earlier gets an
+   * honest null, never a placeholder scope). Who drives `delegate()` is
+   * the session-execution slice's call — this root only fixes the
+   * instances that slice binds.
+   */
+  readonly delegationInitiator?: () => Promise<{
+    readonly initiator: RemoteDelegationInitiator;
+    readonly initiatorScope: string;
+    readonly tenantId: string;
+  } | null>;
+  /**
+   * A04 request-18 bridge composition (2026-10-18): the orchestrator over
+   * this host's own harness bootstrap + SqliteRunLedgerPort, the run router
+   * that claims sealed/bridge runs onto the bridge loop, and the host's
+   * SINGLE preview hub — its publish side is the orchestrator's preview
+   * port; the session read side consumes the same instance, never a second
+   * channel. Absent on an A1 host (no run ledger). With no generation
+   * mounted every run routes 'legacy'/'unrouted' honestly — the sealed-
+   * publication mount is the composition slice, tracked separately.
+   */
+  readonly bridge?: {
+    readonly orchestrator: AgentRunOrchestrator;
+    readonly router: PersonalLocalBridgedRunRouter;
+    readonly previewHub: SessionPreviewHub;
+  };
+  /**
+   * S23 maintenance sweep: the composition that produces verified same-disk
+   * snapshots, retains them, and reports the measured recovery point through
+   * `GET /api/v1/system/local-runtime`. Exposed so acceptance can trigger a
+   * pass deterministically (`sweepNow`) instead of waiting the 6h cadence;
+   * `facts()` is the same snapshot the status route reads.
+   */
+  readonly maintenance: LocalMaintenanceSweep;
+  /** Actual loopback port after listen (dynamic unless configured). */
+  readonly port: number;
+  close(): Promise<void>;
+}
+
+function assertPersonalLocalConfig(config: AppConfig): void {
+  if (!config.personal)
+    throw new Error(
+      'personal.dataRoot is required: this config does not describe a personal-local entry'
+    );
+  if (config.identity.mode !== 'local-default')
+    throw new Error("identity.mode must be 'local-default' for the personal-local entry");
+  if (!config.identity.localOrigin)
+    throw new Error('identity.localOrigin is required for the local-default boundary');
+}
+
+/**
+ * The singleton actor of a personal-local host. One documented cross-domain
+ * read (registered interfaces.md §10): the host has exactly one default
+ * account whose owner user is the actor; cached once it exists. Before the
+ * first bootstrap there is no actor and every business route answers 401.
+ */
+function createLocalActorResolver(
+  query: Pick<SqliteDatabase, 'query'>
+): () => Promise<LocalActor | null> {
+  return async () => {
+    const result = await query.query(
+      `SELECT u.id,u.tenant_id,a.id AS account_id FROM identity_local_defaults d
+       JOIN identity_accounts a ON a.id=d.account_id AND a.status='active'
+       JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
+       WHERE d.singleton=1`,
+      []
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    // The singleton pointer, not creation order among accounts, is authoritative.
+    return {
+      tenantId: String(row['tenant_id']),
+      userId: String(row['id']),
+      accountId: String(row['account_id'])
+    };
+  };
+}
+
+function localCapabilities(
+  admissionRuns: boolean,
+  secretsBootState: 'available' | 'not-configured',
+  modelsBound: boolean,
+  maintenance: { state: 'available' } | { state: 'unavailable'; reason: string }
+): LocalRuntimeCapability[] {
+  return [
+    { domain: 'identity', state: 'available' },
+    { domain: 'sessions', state: 'available' },
+    { domain: 'artifacts', state: 'available' },
+    // A2 model-target binding (user priority ④, 2026-10-18): `available`
+    // means the composition resolved BOTH the host vault and the run ledger,
+    // so the ledger's model calls dispatch through the catalog target — the
+    // same boot-snapshot contract as the secrets row below. A keychain that
+    // locks LATER fails closed per generate (the target re-resolves the
+    // sealed credential on every call, never caching a token), and an empty
+    // catalog refuses with the typed 'No authorized default model' — the row
+    // describes composition, never a promise that any model is configured.
+    // Without the vault the sealed credentials have no box to resolve
+    // through; without admissionRuns there is no ledger to bind a target to.
+    ...(modelsBound
+      ? [{ domain: 'models', state: 'available' } as const]
+      : [
+          {
+            domain: 'models',
+            state: 'unavailable',
+            reason: admissionRuns ? 'host-control-not-configured' : 'a2-slice-routes'
+          } as const
+        ]),
+    // Boot-verified snapshot: `available` means the host vault channel
+    // resolved a key ring during startup (first boot created it); a keychain
+    // that locks LATER still fail-closes per secrets operation — this row
+    // describes the startup contract, never a promise of runtime liveness.
+    ...(secretsBootState === 'available'
+      ? [{ domain: 'secrets', state: 'available' } as const]
+      : [
+          {
+            domain: 'secrets',
+            state: 'unavailable',
+            reason: 'host-control-not-configured'
+          } as const
+        ]),
+    // A2 (admissionRuns): submissions land in the REAL ledger — the honest
+    // claim is that execution is owned and durable here, while model-target
+    // binding (later slice) still bounds how far a run can progress.
+    ...(admissionRuns
+      ? [{ domain: 'execution', state: 'available' } as const]
+      : [
+          {
+            domain: 'execution',
+            state: 'unavailable',
+            reason: 'execution_service_conflict'
+          } as const
+        ]),
+    ...(admissionRuns
+      ? [{ domain: 'approvals', state: 'available' } as const]
+      : [{ domain: 'approvals', state: 'unavailable', reason: 'execution-pending' } as const]),
+    ...(modelsBound
+      ? [{ domain: 'composition', state: 'available' } as const]
+      : [
+          { domain: 'composition', state: 'unavailable', reason: 'a2-publication-binding' } as const
+        ]),
+    { domain: 'connectivity', state: 'available' },
+    // S23: `available` means the sweep driver is running and its last pass
+    // did not fail. It never promises that a recovery point exists — the
+    // `maintenance` facts carry `lastRecoveryPointAt: null` honestly.
+    { domain: 'maintenance', ...maintenance }
+  ];
+}
+
+/**
+ * The structural slice of the desktop host vault channel this entry consumes:
+ * A02's neutral port plus the channel close. A05's HostKeyProvider satisfies
+ * it without a cast (their own frozen claim), and tests fake it freely — the
+ * class's private fields must not leak into the composition contract.
+ */
+export type LocalHostKeyChannel = HostMasterKeyProvider & { close(): Promise<void> };
+
+export interface PersonalLocalOptions {
+  /**
+   * Desktop host vault channel (A05 startup protocol): the provider built
+   * from the --host-control/--host-control-handshake argv. Present ⇒ the boot
+   * resolves the key ring through A02's fail-closed SecretsAccess — a broken
+   * or locked vault aborts startup instead of degrading to a dev key, and a
+   * first boot creates the key exactly once (host is the only writer).
+   * Absent (bare CLI / CI) ⇒ the historical behavior, with the capability
+   * row reporting the domain honestly unavailable.
+   */
+  readonly hostKey?: LocalHostKeyChannel;
+  /**
+   * P1 outbound enrollment wire tuning (2026-10-18): the routes that drive a
+   * pairing consume/credential rotate at a TARGET host. The fetch is
+   * injectable for the same reason every transport in this entry is — the
+   * acceptance scripts pin origin/redirect behaviour without patching
+   * globals. Defaults: global fetch, 15s per call, `redirect: 'error'`.
+   */
+  readonly outboundEnrollment?: {
+    readonly fetchImpl?: typeof fetch;
+    readonly timeoutMs?: number;
+  };
+  /**
+   * UI static root override (A05 desktop protocol): the packaged host's own
+   * <resources>/dist/client. Wins over the repo-relative default probe —
+   * a packaged Electron bundle's renderer lives wherever its packager put
+   * it, never at ../../dist/client from the compiled entry. Omitted ⇒ the
+   * probe decides (built client if present, JSON-only otherwise); the
+   * desktop launcher reports desktop_renderer_missing when NEITHER exists,
+   * rather than serving an invented shell.
+   */
+  readonly staticRoot?: string;
+  /**
+   * EC-05b explicit subscription selection (S09, interfaces.md §9.1): the
+   * exact resources this single-subscription host projects. Omitted kinds
+   * stay unconstrained ("everything the principal can read"); `[]` selects
+   * nothing. The choice authority is the host's user surface (A05 renders
+   * it; project→workspace resolution happens there) — this entry only
+   * forwards a decision already made. Changing a selection folds into the
+   * domain's projection generation, so previously minted cursors are
+   * invalidated and a fresh snapshot is required (by design, never a silent
+   * re-use). Adapters refuse dimensions they cannot express (fail-closed).
+   */
+  readonly syncSelection?: Partial<Record<SyncResourceKind, SyncSelection>>;
+  /**
+   * A2 switch (A04 request 9, rounds 5/10/11 — the "组合换装"): mounts the
+   * agent-runtime run ledger over this owner (real binding/admission ports,
+   * `SqliteRunStore` schema with the one-live-root index) and composes the
+   * delegation execution seam over it. With `delegationTarget` not given, the
+   * target side then mounts with the REAL execution port — still one switch,
+   * no fake surface: a host that stays A1 (default) keeps the honest
+   * no-ledger refusals and a delegation-less 404. Model-target binding is a
+   * later slice: submitted runs are durable ledger facts, pending until a
+   * driver acts — never a fabricated result.
+   */
+  readonly admissionRuns?: boolean;
+  /**
+   * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
+   * remote delegation orders over `/api/v1/delegation-orders`. The execution
+   * port is the host's real run-ledger binding (A04's
+   * `createAgentRunDelegationExecution` over the composed AgentRunService) —
+   * injected here precisely because A04 owns that composition diff; this
+   * entry never fabricates one. `recoveryIntervalMs` schedules the
+   * target-side periodic recover/converge pass (crash-window convergence is
+   * the TARGET's duty); omitted ⇒ no timer, the host drives `service.recover`
+   * itself. Until the 03b authorized-connection layer lands, the principal
+   * resolver is the local session — remote initiators cannot reach it yet,
+   * and the mount says so by staying host-injected.
+   */
+  readonly delegationTarget?: {
+    readonly execution: RemoteDelegationExecutionPort;
+    readonly retentionMs?: number;
+    readonly recoveryIntervalMs?: number;
+    /**
+     * R16/R24 budget ledger (A04 round 12): injected by hosts that own a
+     * shared ledger (the Pg target wires PgBudgetReservations). Omitted ⇒
+     * this SQLite composition inserts A03's SqliteBudgetReservations over
+     * the same owner database — directly, no adapter (the port is
+     * structural over A03's reservation surfaces).
+     */
+    readonly budget?: DelegationBudgetLedgerPort;
+  };
+  /**
+   * Initiator-side routing (A04 request 13 second half): the target
+   * directory consulted PER DISPATCH, so endpoint moves and credential
+   * rotation land on the next order — routing always follows the durable
+   * row's targetScope, never a table captured at startup. No durable
+   * delegation-targets store exists yet (the §9.6 connection domain is
+   * the natural backing once it exposes endpoints); hosts inject the
+   * directory they know. Absent ⇒ every target answers 'unreachable':
+   * orders still land durably in the outbox and R01 reconcile retries
+   * them once a directory exists — never a guessed default endpoint.
+   */
+  readonly delegationInitiator?: {
+    readonly directory: DelegationTargetDirectory;
+    /**
+     * 03b trusted outbound credentials (user inspection 2026-10-18): the
+     * per-target credential source this host holds enrollments for,
+     * consulted LIVE per call — a rotated key lands on the next request, a
+     * revoked or absent enrollment refuses LOCALLY with the typed
+     * `delegation_credential_unavailable` (never 'unreachable', never a
+     * doomed wire round trip). The host-level source (A02 slice: consume-path
+     * enrollment persistence, rotation, revocation, local deletion) slots
+     * here; absent keeps the documented credential-less composition — the
+     * target's fail-closed judge decides — for same-process setups.
+     */
+    readonly credentials?: OutboundDelegationCredentialSource;
+    /**
+     * Enrollment endpoints (A04 ruling (b)): learned baseUrl for cloud
+     * scopes, tenant-matched, preferred over static `personal.cloudOrigin`.
+     * A02's enrollment store serves this and `credentials` from one record.
+     */
+    readonly enrollmentEndpoints?: OutboundEnrollmentEndpointSource;
+    /** R15 renewal cap, enforced initiator-side (capped renewals never wire). */
+    readonly renewalPolicy?: {
+      readonly maxRenewals?: number;
+      readonly maxLifetimeMs?: number;
+    };
+    readonly fetchImpl?: typeof fetch;
+    /** Per-request transport timeout (default 30s). */
+    readonly timeoutMs?: number;
+  };
+}
+
+/**
+ * The host's own delegation target directory (A04 request 13 second half —
+ * the A02 endpoint registry consumed at composition). The routing rule, kept
+ * here so it is pinnable without booting the whole host:
+ *
+ * - `device:<id>` → DeviceEndpointPort over the owner DB. endpointOf's total
+ *   null contract (unpaired, blocked, every credential generation past its
+ *   offline hard deadline, nothing learned) IS the unrouted verdict — never
+ *   a guess. The tenant is the host's singleton tenant: the registry lives
+ *   on this owner DB, so every device it knows belongs to it, and the
+ *   transport's tenant scope-check (delegation_scope_mismatch) requires the
+ *   endpoint tenant to equal the delegation row's own tenant.
+ * - `cloud:<tenantId>` → the configured cloud origin (infrastructure YAML
+ *   only, never a business credential). Absent config ⇒ honestly unrouted.
+ *   The cloud's own credential kind arrives with the authorized-connection
+ *   layer; a `credentials` source that knows no cloud enrollment refuses
+ *   that scope locally rather than sending a doomed request.
+ * - `local:<tenantId>` and anything unrecognized → unrouted. A local target
+ *   is a local owner, never an HTTP hop; R01 reconcile holds the durable
+ *   facts and retries later.
+ *
+ * Credentials (03b, user inspection 2026-10-18): when a `credentials` source
+ * is composed, every routed endpoint carries the per-call provider — an
+ * enrollment's live key rides as `Authorization: Bearer <deviceKey>` (the
+ * target's deviceSubjects judge is the sole authority), and a scope with no
+ * enrollment refuses LOCALLY with the typed
+ * `delegation_credential_unavailable` instead of burning a wire round trip
+ * to hear the 401 we already know is coming. Absent source keeps the
+ * documented credential-less composition (same-process setups; the target's
+ * fail-closed judge decides) — never a bypass.
+ */
+export interface HostDelegationDirectoryDeps {
+  /** The endpoint registry this host already opened (its owner DB). */
+  readonly endpoints: Pick<DeviceEndpointPort, 'endpointOf'>;
+  /**
+   * The host's singleton tenant, or null before first bootstrap — an actor
+   * that does not exist yet honestly routes nowhere.
+   */
+  readonly resolveTenant: () => Promise<string | null>;
+  /** Infrastructure YAML `personal.cloudOrigin`; absent ⇒ cloud scopes stay unrouted. */
+  readonly cloudOrigin?: string;
+  /**
+   * 03b outbound enrollments: the per-target credentials this host HOLDS
+   * (issued by each target at pairing-consume). Live per call by contract.
+   */
+  readonly credentials?: OutboundDelegationCredentialSource;
+  /**
+   * Enrollment endpoints for cloud scopes (A04 ruling (b)): learned baseUrl
+   * with a tenant match beats `cloudOrigin`; mismatched or absent falls to
+   * config — never a cross-tenant endpoint or credential.
+   */
+  readonly enrollmentEndpoints?: OutboundEnrollmentEndpointSource;
+}
+
+/**
+ * The host's trusted outbound credential source (03b): the durable record of
+ * "which deviceKey THIS host holds toward which target", as granted by that
+ * target's pairing flow. Structural on purpose — A02's enrollment store (the
+ * consume-path persistence twin) satisfies it without an import edge, and
+ * tests compose real consume facts over it while that twin lands.
+ *
+ * Three answers, three honest meanings:
+ * - `ok` — the enrolled key rides the next request as the Bearer credential.
+ * - `unavailable` — an enrollment exists (or the store is unreadable) but no
+ *   usable key: the transport refuses locally with the typed
+ *   `delegation_credential_unavailable`, never 'unreachable' (connectivity
+ *   is not the problem) and never a keyless request that would only collect
+ *   the target's 401.
+ * - `null` — no enrollment known for this scope at all: the endpoint
+ *   resolves WITHOUT a credential (credential-less composition; the target's
+ *   fail-closed judge decides) — reserved for topology the host deliberately
+ *   does not enroll toward, never a silent fallback for a store failure.
+ */
+export interface OutboundDelegationCredentialSource {
+  credentialFor(
+    targetScope: string
+  ): Promise<
+    | { readonly kind: 'ok'; readonly deviceKey: string }
+    | { readonly kind: 'unavailable'; readonly reason: string }
+    | null
+  >;
+}
+
+/**
+ * The endpoint half of the same enrollments (A04 ruling on the executionScope
+ * vocabulary, interfaces §10 eighth batch addendum): for a cloud scope the
+ * LEARNED baseUrl of a tenant-matched outbound enrollment takes precedence
+ * over static config `personal.cloudOrigin` — enrollment changes how this
+ * host ARRIVES and how it AUTHENTICATES, never the scope's identity, so the
+ * scope spelling stays `cloud:<tenantId>` (no `target:`/`peer:` kinds).
+ * Credential attachment is orthogonal to kind: any routed endpoint may carry
+ * a per-call provider when the credential source knows the scope.
+ */
+export interface OutboundEnrollmentEndpointSource {
+  endpointFor(
+    targetScope: string
+  ): Promise<{ readonly baseUrl: string; readonly tenantId: string } | null>;
+}
+
+export function createHostDelegationDirectory(
+  deps: HostDelegationDirectoryDeps
+): DelegationTargetDirectory {
+  const deviceScopePrefix = 'device:';
+  const cloudScopePrefix = 'cloud:';
+  const source = deps.credentials;
+  return {
+    async resolve(targetScope) {
+      /**
+       * Live per call: the transport asks before EVERY request, so rotation
+       * lands on the next call and revocation refuses before bytes leave.
+       * A null (no enrollment for this scope) maps to the typed local
+       * refusal — a real remote target would only answer 401, and the
+       * reason string is the honest, cheaper fact.
+       */
+      const credential =
+        source === undefined
+          ? undefined
+          : {
+              credential: async () =>
+                (await source.credentialFor(targetScope)) ?? {
+                  kind: 'unavailable' as const,
+                  reason: 'no outbound enrollment toward this target'
+                }
+            };
+      if (targetScope.startsWith(deviceScopePrefix)) {
+        const enrolled = await deps.enrollmentEndpoints?.endpointFor(targetScope);
+        if (enrolled) return { ...enrolled, ...(credential ? { credential } : {}) };
+        const tenantId = await deps.resolveTenant();
+        if (tenantId === null) return null; // pre-bootstrap: no tenant, honestly unrouted
+        const endpoint = await deps.endpoints.endpointOf(
+          targetScope.slice(deviceScopePrefix.length)
+        );
+        return endpoint === null
+          ? null
+          : { baseUrl: endpoint.baseUrl, tenantId, ...(credential ? { credential } : {}) };
+      }
+      if (targetScope.startsWith(cloudScopePrefix)) {
+        // A04 ruling (b): outbound enrollment (tenant-matched) > config
+        // cloudOrigin > null. A tenant-mismatched enrollment is not this
+        // scope's enrollment — fall to config, never route or credential
+        // across tenants (outbound-side twin of delegation_scope_mismatch).
+        const scopeTenantId = targetScope.slice(cloudScopePrefix.length);
+        // An empty tenant is not a cloud scope: `cloud:` names no tenant, so
+        // there is nothing to route or authenticate toward. Never fall back to
+        // the configured origin for it (the empty-tenant defect E-DIR pinned).
+        if (scopeTenantId.length === 0) return null;
+        let baseUrl: string | undefined;
+        let registrationTenantId: string | undefined;
+        if (deps.enrollmentEndpoints !== undefined) {
+          const enrolled = await deps.enrollmentEndpoints.endpointFor(targetScope);
+          if (enrolled !== null) {
+            registrationTenantId = enrolled.tenantId;
+            if (enrolled.tenantId === scopeTenantId) {
+              baseUrl = enrolled.baseUrl;
+            }
+          }
+        }
+        if (baseUrl === undefined) baseUrl = deps.cloudOrigin;
+        if (baseUrl === undefined) return null;
+        // A registration that names ANOTHER tenant is never credential-carried
+        // (defense in depth, 2026-10-18 A04's defensive observation): the write
+        // path already refuses to persist such a row (outbound-enrollment
+        // enforces targetTenantId === scope tenant), so this only guards
+        // migrated/externally written rows — but a mismatched row's key must
+        // never ride a config-routed request toward `cloudOrigin` (a different
+        // deployment could receive a credential it should not see). The target
+        // would refuse with delegation_scope_mismatch anyway; withholding the
+        // key keeps the refusal free of any bytes. `undefined` (no enrollment
+        // row / no endpoint port) keeps the provider: the closure answers
+        // `unavailable` locally when the source knows nothing.
+        const tenantMatched =
+          registrationTenantId === undefined || registrationTenantId === scopeTenantId;
+        return {
+          baseUrl,
+          tenantId: scopeTenantId,
+          ...(credential && tenantMatched ? { credential } : {})
+        };
+      }
+      return null;
+    }
+  };
+}
+
+/**
+ * Trusted host identity at the composition root (A02 slice 14's frozen port,
+ * wired 2026-10-18 — the three-chain audit's real gap: the port existed with
+ * zero composition consumers). The hostId and witness primitives read the
+ * SAME host master-key ring `secrets` (SecretsAccess) reads — active slot
+ * plus the rotation window's retired slots — so identity and encryption
+ * always agree on which key is active.
+ *
+ * Lazy per call and cached by active keyId: a rotation that changes the
+ * active slot rebuilds the identity on the next call (new key ⇒ new hostId,
+ * deterministic derivation, no registry), and historical() keeps the retired
+ * identities queryable through the window. Fail-closed exactly like
+ * SecretsAccess: a provider that is not 'available' surfaces the typed
+ * SecretsError — a host without its key has no identity, never a temporary
+ * one.
+ */
+export interface ProviderBackedHostIdentity {
+  /** The frozen port instance over the provider's CURRENT keyring. */
+  resolve(): Promise<TrustedHostIdentity>;
+  /** The active hostId only — an identifier for logs/status, never key material. */
+  hostId(): Promise<string>;
+}
+
+export interface ProviderBackedHostIdentityOptions {
+  /** Platform crypto capability; defaults to the Node barrel's installed default. */
+  readonly crypto?: SecretsCrypto;
+}
+
+export function createProviderBackedHostIdentity(
+  provider: HostMasterKeyProvider,
+  options: ProviderBackedHostIdentityOptions = {}
+): ProviderBackedHostIdentity {
+  const crypto = options.crypto ?? nodeSecretsCrypto;
+  let cache: { keyId: string; identity: TrustedHostIdentity } | undefined;
+  const resolve = async (): Promise<TrustedHostIdentity> => {
+    const state = await provider.state();
+    if (state !== 'available') {
+      const code =
+        state === 'locked'
+          ? 'secret_key_locked'
+          : state === 'missing'
+            ? 'secret_key_missing'
+            : 'secret_key_unsupported';
+      throw new SecretsError(
+        code,
+        `Host master key provider '${provider.id ?? 'host-master-key'}' is ${state}`
+      );
+    }
+    const active = await provider.current();
+    if (cache && cache.keyId === active.keyId) return cache.identity;
+    // Keyring widening mirrors SecretsAccess.box(): retired slots join
+    // previousMasterKeys so historical() identities stay queryable — the
+    // encoded options handed to TrustedHostIdentity are the same shape the
+    // box consumes, deduped by keyId (the port re-screens every material's
+    // length and fail-closes on anything but 32 bytes).
+    const retiredEncoded: string[] = [];
+    const seen = new Set([active.keyId]);
+    if (provider.retiredKeyIds) {
+      for (const keyId of await provider.retiredKeyIds()) {
+        if (seen.has(keyId)) continue;
+        const material = await provider.historical(keyId);
+        if (!material) continue;
+        seen.add(keyId);
+        retiredEncoded.push(crypto.base64Encode(material.key));
+      }
+    }
+    const identity = new TrustedHostIdentity(
+      {
+        masterKey: crypto.base64Encode(active.key),
+        previousMasterKeys: retiredEncoded
+      },
+      crypto
+    );
+    cache = { keyId: active.keyId, identity };
+    return identity;
+  };
+  return {
+    resolve,
+    async hostId() {
+      return (await resolve()).current().hostId;
+    }
+  };
+}
+
+/**
+ * A04 request 17 (R21 账单桥, composed 2026-10-18): the composition-level
+ * bridge between the personal-local model lane and the delegation usage
+ * ledger — the one layer above both model-gateway and the sessions domain,
+ * exactly where delegation-usage-actual's frozen seams declared it must
+ * live. Two duties, both keyed on durable facts only:
+ *
+ * - `wrap` (threaded into createPersonalLocalModelTarget): every settled
+ *   model call first meters through model-gateway's createMeteredModelClient
+ *   (governedModelRequestId = the attempt's durable key), then the metered
+ *   event is correlated — invocation.runId → inbox.findOrderByRun — and only
+ *   a DELEGATED run with a sealed budgetReference produces an actual-bill
+ *   fact. Unpriced ⇒ no fact (the seam's own honesty rule); own-session runs
+ *   and reference-less orders meter nothing into the delegation ledger.
+ * - `convergeBudgetActuals`: the terminal true-up beat over PENDING
+ *   reservations. When the order's run reached a terminal state, the
+ *   reservation settles with the REAL total read back from the usage ledger
+ *   (settleDelegationBudgetActual — never caller numbers); when no actual
+ *   fact ever arrived, the conservative end proof charges the FULL amount
+ *   instead of guessing zero. Non-terminal runs are never touched (R16: no
+ *   release on time alone).
+ */
+export interface PersonalLocalDelegationBillingOptions {
+  readonly inbox: Pick<SqliteDelegationInboxStore, 'findOrderByRun' | 'getOrder'>;
+  readonly usage: Pick<SqliteDelegationUsageStore, 'record' | 'adjustmentFor'>;
+  readonly budget: DelegationBudgetLedgerPort;
+  readonly budgetRecovery: Pick<
+    DelegationBudgetRecovery,
+    'collectOrphans' | 'settleOnEndProof' | 'orphanBasis'
+  >;
+  /** Run-ledger read; A1 hosts answer null forever (every face no-ops). */
+  readonly runs: { getRun(runId: string): Promise<RunRecord | null> };
+  /** Live catalog accessor, resolved per call — absent ⇒ unpriced. */
+  readonly catalog: () => ModelCatalogStore | null;
+  readonly onError?: (message: string) => void;
+}
+
+export interface PersonalLocalDelegationBilling {
+  /** The wrap handed to createPersonalLocalModelTarget (composition seam). */
+  readonly wrap: NonNullable<PersonalLocalModelTargetOptions['wrap']>;
+  /** Terminal true-up pass over pending reservations (idempotent). */
+  convergeBudgetActuals(tenantId: string): Promise<void>;
+}
+
+export function createPersonalLocalDelegationBilling(
+  options: PersonalLocalDelegationBillingOptions
+): PersonalLocalDelegationBilling {
+  // Per-tenant bill recorder: DelegationModelBillPort's subject carries no
+  // tenant, so the composition closes it over the catalog read at bill time.
+  const recorders = new Map<string, DelegationActualBillRecorder>();
+  const billFor = (tenantId: string): DelegationActualBillRecorder => {
+    const memo = recorders.get(tenantId);
+    if (memo) return memo;
+    const pricing: DelegationModelBillPort = {
+      costMicrosFor: async (subject, counts) => {
+        const catalog = options.catalog();
+        if (!catalog) return null;
+        const matches = await catalog.findModelsByIdentifier(tenantId, subject.modelId);
+        const costs = await Promise.all(
+          matches.map(async (model) =>
+            computeCostMicros(resolvePricingAt(model.pricing, subject.at), {
+              ...counts,
+              totalTokens: counts.totalTokens ?? counts.promptTokens + counts.completionTokens
+            })
+          )
+        );
+        const first = costs.find((cost) => cost !== null);
+        if (first === undefined) return null;
+        // Divergent pricing under one identifier (legacy ids colliding) is
+        // an integrity anomaly: stand UNPRICED — no fact — never pick a
+        // winner between money numbers.
+        const agree = costs.every(
+          (cost) =>
+            cost === null || (cost.currency === first.currency && cost.micros === first.micros)
+        );
+        return agree ? first.micros : null;
+      }
+    };
+    const recorder = createDelegationActualBillRecorder({ usage: options.usage, pricing });
+    recorders.set(tenantId, recorder);
+    return recorder;
+  };
+
+  return {
+    wrap: (inner, binding, _principal, request) => {
+      const invocation = request.invocation;
+      // Without the trusted invocation facts there is nothing to correlate a
+      // bill to — return the client untouched, exactly as the seam rules.
+      if (!invocation) return inner;
+      return createMeteredModelClient(
+        inner,
+        {
+          record: async (event) => {
+            // A zero-usage FAILED/CANCELLED/TRUNCATED/REFUSED event reports
+            // "consumption unknown", not "consumption zero": billing it
+            // would assert a 0-cost fact over a guess and let it override
+            // the conservative settlement. Succeeded calls — and failures
+            // that DID burn tokens — bill their real counts.
+            if (
+              event.status !== 'succeeded' &&
+              event.usage.promptTokens === 0 &&
+              event.usage.completionTokens === 0 &&
+              event.usage.totalTokens === 0
+            ) {
+              return;
+            }
+            // Correlation: the run the ledger owns → the order that created
+            // it. Null = own-session run (nothing to bill); a null
+            // budgetReference = no sealed association (port needs a string).
+            const order = await options.inbox.findOrderByRun(event.tenantId, invocation.runId);
+            if (order === null || order.budgetReference === null) return;
+            const outcome = await billFor(event.tenantId).recordCallBill({
+              association: {
+                tenantId: event.tenantId,
+                budgetReference: order.budgetReference,
+                orderKey: order.orderKey
+              },
+              requestId: event.requestId,
+              subject: { modelId: event.modelId, at: new Date() },
+              counts: {
+                promptTokens: event.usage.promptTokens,
+                completionTokens: event.usage.completionTokens,
+                totalTokens: event.usage.totalTokens
+              }
+            });
+            if (outcome.outcome === 'conflict') {
+              options.onError?.(
+                `delegation bill conflict for request ${event.requestId} under ${order.budgetReference}`
+              );
+            }
+          }
+        },
+        {
+          tenantId: invocation.principal.tenantId,
+          requestId: governedModelRequestId(request),
+          modelCatalogId: binding.model.id,
+          modelId: binding.model.modelId,
+          routeId: binding.route.id,
+          providerId: binding.provider.id,
+          protocol: binding.route.protocol
+        },
+        { onError: options.onError }
+      );
+    },
+    async convergeBudgetActuals(tenantId) {
+      const orphans = await options.budgetRecovery.collectOrphans(50);
+      for (const report of orphans) {
+        // This pass serves the host's own tenant only — other tenants'
+        // reservations stay pending for their own hosts' passes.
+        if (report.tenantId !== tenantId) continue;
+        // requestId carries the order key the reservation was asserted
+        // under; null ⇒ nothing to correlate — report only, never release.
+        if (report.requestId === null) continue;
+        const order = await options.inbox.getOrder(tenantId, report.requestId);
+        if (order === null || order.runId === null) continue;
+        const run = await options.runs.getRun(order.runId);
+        if (run === null) continue;
+        // Live runs are untouchable here (R16). Terminal runs get their
+        // true-up — this beat is idempotent, so a crash mid-pass just
+        // re-runs it on the next beat.
+        if (run.status !== 'succeeded' && run.status !== 'failed' && run.status !== 'canceled') {
+          continue;
+        }
+        // Bills land under the order's SEALED reference; settleDelegation-
+        // BudgetActual queries facts and settles the ledger under the SAME
+        // string, so it is only usable when the sealed reference IS the
+        // reservation id (the derived-reference discipline). A divergent
+        // sealed reference goes straight to the conservative proof — its
+        // real bills stay recorded as the auditable adjustment.
+        const actual =
+          order.budgetReference === report.reservationId
+            ? await settleDelegationBudgetActual(options.budget, options.usage, {
+                tenantId,
+                budgetReference: report.reservationId
+              })
+            : { settled: false as const, actualCents: 0, reason: 'divergent-reference' as const };
+        if (actual.settled) continue;
+        // No real bill ever arrived: the conservative end proof charges the
+        // FULL reserved amount — the basis line names exactly why.
+        await options.budgetRecovery.settleOnEndProof(tenantId, {
+          orderKey: order.orderKey,
+          budgetReference: report.reservationId,
+          amountCents: report.amount,
+          basis: options.budgetRecovery.orphanBasis(
+            report,
+            actual.reason === 'no-actual-facts'
+              ? 'run-terminal-no-actual-facts'
+              : 'run-terminal-divergent-budget-reference'
+          ),
+          reservationId: report.reservationId
+        });
+      }
+    }
+  };
+}
+
+export async function startPersonalLocal(
+  config: AppConfig,
+  options: PersonalLocalOptions = {}
+): Promise<PersonalLocalRuntime> {
+  assertPersonalLocalConfig(config);
+  const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
+  await ensurePersonalDataLayout(layout);
+  const capacity = await measurePersonalDataCapacity(layout.root);
+  if (
+    capacity.freeBytes < PERSONAL_DATA_CAPACITY_WARN_BYTES ||
+    (capacity.totalBytes > 0 &&
+      capacity.freeBytes / capacity.totalBytes < PERSONAL_DATA_CAPACITY_WARN_RATIO)
+  ) {
+    // §1 preflight: warn thresholds are advisory; local data use is never
+    // blocked on them, and the warning names the fact, not a guess.
+    console.warn(
+      `[personal-local] low disk at ${layout.root}: ${capacity.freeBytes} bytes free of ${capacity.totalBytes}`
+    );
+  }
+
+  // Desktop host vault (A05 startup protocol, wired 2026-10-18): resolve the
+  // master-key ring BEFORE any composition or harness starts, so a broken,
+  // locked or unavailable vault aborts boot with the typed code and nothing
+  // half-composed is left behind. SecretsAccess is A02's fail-closed facade —
+  // box() creates the key exactly once on first boot (host is the only
+  // writer); the same instance serves every later consumer, and per-operation
+  // reads keep failing closed if the keychain locks afterwards. A bare CLI
+  // launch passes no provider and keeps the historical argv-free behavior.
+  const hostKey = options.hostKey ?? null;
+  const secrets = hostKey === null ? null : new SecretsAccess(hostKey);
+  if (secrets !== null) await secrets.box();
+  // Same channel, same key ring: the trusted host identity reads the provider
+  // exactly like SecretsAccess above (the boot-time box() call already proved
+  // the ring available), so identity and encryption can never disagree on
+  // which key is active. Absent channel ⇒ absent identity, honestly.
+  const hostIdentity = hostKey === null ? null : createProviderBackedHostIdentity(hostKey);
+  const secretsBootState: 'available' | 'not-configured' =
+    secrets !== null ? 'available' : 'not-configured';
+
+  // A02 identity-backed account resolution for personal model preferences
+  // (EC-05): opened lazily over the owner database — the catalog store only
+  // consults the resolver per operation (savePreference/getPreference),
+  // never during composition build, so referencing `database` (bound right
+  // after the runtime starts) is safe by execution order.
+  let catalogResolver: SqliteCatalogAccountResolver | null = null;
+  const catalogAccounts: CatalogAccountResolver = {
+    resolveAccountId: async (tenantId, userId) => {
+      catalogResolver ??= await SqliteCatalogAccountResolver.open(database);
+      return catalogResolver.resolveAccountId(tenantId, userId);
+    }
+  };
+
+  // A2 run-scope bridge: the ledger's AgentRunService needs the singleton
+  // actor's tenant, but the actor resolver is created further down (and the
+  // actor itself exists only after first bootstrap). The holder starts
+  // null-safe — every submit honestly refuses missing_service until the real
+  // resolver is installed and an actor exists.
+  const actorResolution: { resolve: () => Promise<LocalActor | null> } = {
+    resolve: async () => null
+  };
+  // Same holder pattern for the model catalog services (A03's stores mount
+  // inside the composition; this entry reads them only lazily, on the same
+  // first-submission path that needs an actor — by which time the runtime
+  // below has long since provided them).
+  const catalogServices: { get: () => PersonalLocalModelCatalogServices | null } = {
+    get: () => null
+  };
+  // B04 parity for the desktop host (A03 ruling request, 2026-10-18): the
+  // catalog's provider-change hook. The governed route set is owned by the A2
+  // bridge block below — it composes the client lazily from the singleton
+  // actor, which does not exist until first bootstrap — so the hook is a
+  // holder that block fills (`local-entry`'s usual lazy pattern). Every
+  // application swaps the WHOLE catalog route set via updateCatalogRoutes:
+  // a per-provider add would leave a deleted provider's route serving.
+  const catalogRouteRefresh: { refresh: (() => void) | null } = { refresh: null };
+  // A2 model-target binding (user priority ④, 2026-10-18): the ledger's
+  // ExecutionTarget over the host's OWN SQLite catalog — dispatch re-resolves
+  // model→route→provider→baseUrl+sealed credential per generate, so rotation
+  // is absorbed and there is never a cached token or an echo fallback. The
+  // accessor is LAZY (called exactly once, on the first submission that also
+  // resolves the actor): a transiently unreadable keychain throws through —
+  // the agent does not cache on a throw, the next submit retries — while a
+  // still-absent actor keeps the service uncomposed and every submit refused
+  // missing_service. Absent entirely (no vault channel, or an A1 host) ⇒ the
+  // option is undefined and the composition stays targetless: model-call
+  // intents stay pending in the durable ledger, never a fabricated result.
+  const modelTarget =
+    secrets === null || options.admissionRuns !== true
+      ? undefined
+      : async () => {
+          const actor = await actorResolution.resolve();
+          if (!actor) return null;
+          const services = catalogServices.get();
+          if (!services) return null;
+          return createPersonalLocalModelTarget({
+            store: services.catalog,
+            composeClient: (local) => connectedModels.client(local),
+            credentials: new ProviderCredentialResolver(await secrets.box()),
+            principal: { tenantId: actor.tenantId, userId: actor.userId },
+            // A04 request 17: the billing wrap fills in with the delegation
+            // composition below (same holder pattern as submissionWake) —
+            // until then model calls run unmetered into the delegation
+            // ledger, exactly as before the seam existed.
+            ...(delegationBilling.billing === undefined
+              ? {}
+              : { wrap: delegationBilling.billing.wrap })
+          });
+        };
+  // A04 request 15a (A2 session execution lane, 2026-10-18): the submission
+  // resolver for the SAME AgentRunService the target above joins — a real
+  // ExecutionBindingAuthority over this host's own facts. Same-source
+  // discipline as the target: the SAME SQLite catalog, and a credential
+  // resolver over the SAME `secrets.box()` ring the dispatch client reads
+  // (rotation between submission and dispatch is absorbed by design — never
+  // cached into a binding); account liveness reads the identity directory's
+  // getUser (a missing or non-active account refuses; this host never
+  // invents an alive principal). The plugin hands the factory the exact
+  // target instance it mounted, so a binding can never seal a capability
+  // this host cannot execute. Undefined exactly when modelTarget is — the
+  // service stays resolver-less (trusted-local profile), and hosts with a
+  // model slice but an empty catalog now refuse model submissions AT ACCEPT
+  // (model_unavailable) instead of converging a failure receipt at dispatch:
+  // both honest, the former stricter (A04 二十二轮 behavior note).
+  let identityDirectory: SqliteIdentityStore | undefined;
+  const submissionResolver =
+    modelTarget === undefined || secrets === null
+      ? undefined
+      : async ({
+          target,
+          scope
+        }: {
+          readonly target: ExecutionTarget;
+          readonly scope: RunScope;
+        }): Promise<SubmissionResolver | null> => {
+          const services = catalogServices.get();
+          if (!services) return null;
+          // Same lazy-open discipline as catalogAccounts above: reads happen
+          // per resolution, never during composition build (the owner
+          // database is bound long before the first submission can occur).
+          identityDirectory ??= await SqliteIdentityStore.open(database);
+          return createPersonalLocalSubmissionResolver({
+            catalog: services.catalog,
+            credentials: new ProviderCredentialResolver(await secrets.box()),
+            modelAuthority: connectedModels.authority(
+              modelAuthorityOf(
+                services.catalog,
+                new TenantScopeModelAccessPolicy(services.catalog, async (principal) => [
+                  principal
+                ]),
+                new ProviderCredentialResolver(await secrets.box())
+              ),
+              services.catalog
+            ),
+            identity: identityDirectory,
+            targets: [target, ...(localTools ? [localTools] : [])],
+            sessionComposition: (principal, selections) =>
+              resolveSessionPluginComposition(
+                null,
+                localTools ? [localTools] : [],
+                principal,
+                selections,
+                readLocalCordisCatalog,
+                runtime.composition
+              ),
+            scope
+          });
+        };
+  // A04 request 17 holder: the delegation block fills this once its stores
+  // exist; the wrap above reads it lazily on first target resolution.
+  const delegationBilling: { billing?: PersonalLocalDelegationBilling } = {};
+  // A04 request 18 wake holder: filled after the pump and the bridge exist
+  // (both compose later than the runtime options below) — until then a
+  // durable admit simply waits the pump interval, same as before the seam.
+  const submissionWake: { wake?: (runId: string) => void } = {};
+  const runtime = await createLocalPlatformRuntime({
+    sqliteFilename: layout.databaseFile,
+    monitorCapacity: config.monitor.capacity,
+    ownerId: 'local',
+    // A03's catalog/revision stores are mounted now (data layer ready); their
+    // HTTP routes join with the A2 slice — reported honestly below.
+    modelCatalog: true,
+    catalogAccounts,
+    ...(options.admissionRuns === true
+      ? {
+          admissionRuns: true,
+          harnessExecution: secrets !== null,
+          delegationPrincipal: async () => {
+            const actor = await actorResolution.resolve();
+            return actor
+              ? {
+                  tenantId: actor.tenantId,
+                  workspaceId: config.runtime.workspaceId,
+                  subject: { kind: 'user' as const, id: actor.userId },
+                  source: 'trusted-local' as const,
+                  delegatedBy: null
+                }
+              : null;
+          },
+          runScope: async () => {
+            const actor = await actorResolution.resolve();
+            if (!actor) return null;
+            return { tenantId: actor.tenantId, workspaceId: config.runtime.workspaceId };
+          },
+          ...(modelTarget === undefined ? {} : { modelTarget }),
+          ...(submissionResolver === undefined ? {} : { submissionResolver }),
+          onSubmitted: (runId: string) => submissionWake.wake?.(runId)
+        }
+      : {})
+  });
+  const database = runtime.context.sqliteDatabase;
+  // S23 backup sweep (A01 composition, 2026-10-18): verified same-disk
+  // snapshots of THIS owner database into `<dataRoot>/backups/`, with a
+  // bounded retention set and a measured recovery point. A restart scans the
+  // existing pairs BEFORE it produces a new one, so the reported point is the
+  // real file time rather than "just backed up". Boot never blocks on it and
+  // a failing backup domain never aborts local use (H25): the pass is
+  // detached and its typed failure shows up in the capability row and
+  // `maintenance.lastError`. The manual trigger for S23 lives on the returned
+  // object (`maintenance.sweepNow()`), not on a CLI flag.
+  const maintenance = new LocalMaintenanceSweep({
+    database,
+    backupsDir: layout.backupsDir,
+    onError: (error) => {
+      const code =
+        error instanceof Error && typeof (error as Error & { code?: unknown }).code === 'string'
+          ? String((error as Error & { code?: unknown }).code)
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      console.warn(`[personal-local] backup sweep failed: ${code}`);
+    }
+  });
+  await maintenance.start();
+  const sessions = runtime.context.personalLocalSessions;
+  catalogServices.get = () => runtime.context.personalLocalModelCatalog ?? null;
+  // F01 (§28.2), the SQLite twin of app.ts's pool-gated attach: the
+  // production session-persistence backend goes on the bootstrap BEFORE the
+  // first generation can mount (useSessionPersistence refuses after one
+  // exists, by design) — this host mounts none yet, so the window is exactly
+  // the designed one, and the day the composition slice mounts a default
+  // generation its bridged sessions persist through the same owner database.
+  // Attached unconditionally: the SQLite owner always exists here, and with
+  // no generation the plugin is simply dormant (A1 hosts included).
+  runtime.harness.useSessionPersistence(createSqliteSessionPersistencePlugin(database));
+
+  // EC-03a startup gate (A02 persistent-capability): ask the identity
+  // authority whether it can actually own its domain on this owner —
+  // migrations current + one transactional write/read probe — before any
+  // serving surface exists. The check itself never throws; this entry
+  // aborts boot on a !ok result instead of serving without identity.
+  const identityCapability = await verifyPersistentIdentityCapability(database);
+  if (!identityCapability.ok)
+    throw new Error(identityCapability.detail ?? identityCapability.reason);
+
+  const accounts = await SqliteAccountIdentityStore.open(database, {
+    sessionTtlMs: config.identity.sessionTtlMs,
+    rememberMeTtlMs: config.identity.rememberMeTtlMs
+  });
+
+  const meta = new SqliteArtifactMetaStore(database);
+  await meta.initialize();
+  const references = new SqliteArtifactReferenceIndex(database);
+  await references.initialize();
+  // Byte retention consults BOTH sources (A03 §3 wiring): the reference
+  // index's pins AND live session-resource links — either one keeps bytes
+  // alive through a GC/reconcile pass. The retainer is structural, so the
+  // OR composition stays a plain object, no second index.
+  const sessionResources = new SqliteSessionResourceStore(database);
+  await sessionResources.initialize();
+  const sessionRetainer = new SessionResourceArtifactRetainer(sessionResources);
+  const artifactRetainer: ArtifactReferenceRetainer = {
+    retained: async (fact) =>
+      (await references.retained(fact)) || (await sessionRetainer.retained(fact))
+  };
+  const artifacts = new ArtifactService(
+    meta,
+    new FsBlobStore(layout.objectsDir),
+    undefined,
+    undefined,
+    artifactRetainer
+  );
+  // EC-05a composition root (§9.1): policy over the identity owner, bytes and
+  // retention over the artifact owner — one MaterialTransfer, no second sink.
+  const materialPolicy = await SqliteMaterialPolicy.open(database);
+  const materials = new MaterialTransfer(artifacts, references, materialPolicy);
+
+  const publications = new SqliteCompositionPublicationStore(database);
+  await publications.initialize();
+
+  // EC-05 assembly (interfaces.md §9.1, A01 is the sole compositor): the
+  // durable sync state, the handoff records and the claim plans each own
+  // exactly their registered migration domain; domains read business rows
+  // only through the injected dialect-agnostic query fn. document/memory are
+  // not mounted on this host, so they are NOT registered — pulling them is an
+  // explicit error, never a silent empty stream. `createSyncRuntime` (A03)
+  // wraps the SAME stores into the service + read-only status viewer; the
+  // page/ack engine is a second stateless instance over the same state store
+  // (§9.2): every durable fact stays single-writer in SyncStateStore.
+  const syncState = new SqliteSyncStateStore(database);
+  await syncState.initialize();
+  const handoffs = new SqliteHandoffStore(database);
+  await handoffs.initialize();
+  const claims = new SqliteAccountClaimStore(database);
+  await claims.initialize();
+  const sqlitePlaceholder = (): string => '?';
+  const syncQuery = async (sql: string, params: readonly (string | number | null)[]) =>
+    (await database.query(sql, [...params])).rows;
+  // S16 lagging window, desktop proof (A03 §8 premise 2 wiring): this host
+  // has ONE synchronous SQLite writer, so commit-to-stamp distance is 0, and
+  // the in-process Date.now — the same clock the desktop stores stamp with —
+  // is the authority (openSqliteSyncRuntime's documented default, stated here
+  // because this entry wires its domains directly). Kinds name exactly the
+  // three domains this host serves; memory stays unregistered (no
+  // visibleScopes authority), so pulling it is an explicit refusal.
+  const domains = buildSyncDomains({
+    query: syncQuery,
+    placeholder: sqlitePlaceholder,
+    kinds: ['session', 'artifact', 'model-config'],
+    ...(options.syncSelection === undefined ? {} : { selection: options.syncSelection }),
+    clock: () => Promise.resolve(Date.now()),
+    maxTransactionDurationMs: 0,
+    timeParam: sqliteTimeParam
+  });
+  // A02's identity governance now guards every handoff ACTIVATION on this
+  // host (EC-05c: personal tenants may move their own authority; organization
+  // tenants are refused `enterprise_authority`; unknown/suspended fail
+  // closed) — re-verified per activation, never cached.
+  const handoffGovernance = await SqliteHandoffGovernance.open(database);
+  const syncRuntime = createSyncRuntime({
+    state: syncState,
+    handoff: handoffs,
+    domains,
+    governance: handoffGovernance
+  });
+  // Claim preference port (A03 §9 dual implementation, wired 2026-10-18):
+  // the same owner database's account-keyed preference row, read and moved
+  // directly — `move-preference` steps now execute for real; a target row
+  // that already exists keeps the move honest (false ⇒ receipt, no overwrite).
+  const claimPreferences = new SqliteClaimPreferencePort(database);
+  const claimExecutor = new AccountClaimExecutor(
+    claims,
+    new SyncAccountClaimPort(syncState, claimPreferences)
+  );
+
+  const status = (): LocalRuntimeStatus => ({
+    mode: 'personal-local',
+    stage: options.admissionRuns && modelTarget ? 'execution' : 'data',
+    capabilities: localCapabilities(
+      options.admissionRuns === true,
+      secretsBootState,
+      modelTarget !== undefined,
+      maintenance.capability()
+    ),
+    maintenance: maintenance.facts()
+  });
+
+  // B-batch connection transport (§9.3): pairing invitations, device
+  // credential rotation/status, connection leases and account merges all run
+  // on the identity owner database. The ports are the sole trust authority —
+  // the token reader only PRESENTS what the caller brought (Authorization
+  // header first, the local session cookie second); it never validates.
+  //
+  // P1 repair (2026-10-18): outbound enrollments are sealed at rest by the
+  // SAME host keyring `secrets` resolved above (A02's frozen
+  // OutboundCredentialSealer port). A host without a vault passes no sealer
+  // and the outbound write/read faces refuse honestly with
+  // OUTBOUND_SECRETS_UNAVAILABLE — there is deliberately no plaintext or
+  // dev-key fallback; only the endpoint facts stay readable.
+  const outboundSealer = secrets === null ? undefined : new SecretsAccessOutboundSealer(secrets);
+  const deviceTrust = await SqliteDeviceTrustStore.open(database, {
+    ...(outboundSealer === undefined ? {} : { outboundSealer })
+  });
+  const connectedModels = new LocalConnectedModels({
+    links: new SqliteAccountConnections(database, outboundSealer),
+    credentials: deviceTrust,
+    actor: () => actorResolution.resolve(),
+    ...(options.outboundEnrollment?.fetchImpl
+      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+      : {})
+  });
+  const accountMerge = await SqliteAccountMergeStore.open(database, async (token) => {
+    const principal = await accounts.resolve(token);
+    return principal ? { accountId: principal.authentication.accountId } : null;
+  });
+  // First-cloud-claim decision faces over the SAME owner database and the
+  // SAME merge ledger above — the authorizer reuses both instances rather
+  // than minting parallel proofs/merge chains beside them. The §10 three-call
+  // chain is wired in the sync transport's claims option: the authorizer
+  // drives the merge on /execute (claimControl), and the proofs face joins
+  // /plan when A02 lands the principal-bound verifySameHumanForPrincipal
+  // (until then /plan refuses `account_claim_unproven`, fail-closed — a
+  // client self-attestation never plans).
+  const claimProofs = await SqliteAccountClaimProofs.open(database, { accounts });
+  const claimWrites = new SqliteAccountClaimWrites(database);
+  await claimWrites.recoverLocalDefault(accountMerge);
+  // Finish reference receipts only after identity's durable history proves
+  // this exact claim. Merely previewed plans never authorize startup writes.
+  const recoveryActor = await createLocalActorResolver(database)();
+  if (recoveryActor?.accountId) {
+    for (const plan of await claims.plansForAccount(
+      recoveryActor.tenantId,
+      recoveryActor.accountId
+    )) {
+      const claimed = await accountMerge.resolveAccountId(plan.from.accountId);
+      if (
+        claimed?.accountId !== recoveryActor.accountId ||
+        plan.to.accountId !== claimed.accountId ||
+        plan.from.principal.id !== recoveryActor.userId ||
+        plan.to.principal.id !== recoveryActor.userId
+      )
+        continue;
+      const result = await claimExecutor.execute(plan);
+      if (result.status !== 'completed') throw new Error('claim_reference_recovery_incomplete');
+    }
+  }
+  const claimAuthorizer = await AccountClaimAuthorizer.open(database, {
+    accounts,
+    merge: accountMerge,
+    proofs: claimProofs,
+    writes: claimWrites
+  });
+  // §9.7 IdentityClaimState gatherer: the ONE projection now lives in
+  // `identity-claim-view.ts` (A02 R48 ruling) and both hosts mount the same
+  // factory — this entry supplies its SQLite facts, app.ts its PG facts. The
+  // holder (not the later resolver const) is read per request, same pattern
+  // as the run-scope bridge above.
+  const identityClaimView = createIdentityClaimView({
+    actor: () => actorResolution.resolve(),
+    receivedClaim: async (accountId) =>
+      (
+        await database.query(
+          'SELECT 1 FROM identity_account_id_history WHERE new_account_id=? LIMIT 1',
+          [accountId]
+        )
+      ).rows.length > 0,
+    accountMerge,
+    claims
+  });
+
+  const resolveActor = createLocalActorResolver(database);
+  actorResolution.resolve = resolveActor;
+  const credentialStore = secrets
+    ? await SqliteCredentialStore.open(database, await secrets.box())
+    : null;
+  if (credentialStore)
+    await runtime.composition.mount({
+      name: '@keeco/plugins/builtin/credentials',
+      plugin: createCredentialsPlugin(credentialStore)
+    });
+  await runtime.composition.mount({
+    name: '@keeco/plugins/builtin/connections',
+    plugin: createConnectionsPlugin({
+      ...(credentialStore ? {} : { store: null }),
+      resolveAccountId: async (tenantId, userId) => {
+        const result = await database.query(
+          `SELECT a.id FROM identity_accounts a
+          JOIN identity_users u ON u.id=a.owner_user_id
+          WHERE a.status='active' AND u.status='active' AND u.id=? AND u.tenant_id=?`,
+          [userId, tenantId]
+        );
+        return result.rows.length === 1 ? String(result.rows[0]!['id']) : null;
+      }
+    })
+  });
+  await runtime.composition.mount({
+    name: '@keeco/plugins/builtin/connections/devices',
+    plugin: createDeviceConnectorPlugin(
+      deviceTrust,
+      async (token) => (await accounts.resolve(token))?.authentication.accountId ?? null
+    )
+  });
+  if (credentialStore)
+    await runtime.composition.mount({
+      name: '@keeco/plugins/builtin/connections/http-request',
+      plugin: createHttpRequestConnectorPlugin()
+    });
+  const connections = runtime.context.connections.service;
+  const readConnectionToken = (request: FastifyRequest): string | null => {
+    const header = request.headers.authorization;
+    return typeof header === 'string' && header.startsWith('Bearer ')
+      ? header.slice('Bearer '.length)
+      : readSessionToken(request.headers.cookie, config.identity.cookieName);
+  };
+  // UI static root (A05 desktop protocol): an injected packaged-host root
+  // wins; otherwise BOTH layouts the entry can serve are probed, packaged
+  // first — the tighter relationship. Compiled to
+  // <resources>/backend/apps/api/dist in a packaged host, four levels up is
+  // <resources> and the electron-builder extraResources drop lands exactly
+  // <resources>/dist/client. Compiled to <repo>/apps/api/dist in a bare
+  // repo, four levels up overshoots into the repo's PARENT, so the bare
+  // form is three levels up: <repo>/dist/client (build:client's output —
+  // A05 2026-10-18 static finding: probing only the packaged depth left a
+  // built bare-repo host JSON-only and the desktop dev renderer probe
+  // failing `desktop_renderer_missing` despite a built client). Neither
+  // candidate carrying an index.html keeps the host honestly JSON-only.
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
+  const staticRootCandidates = [
+    resolvePath(moduleDir, '../../../../dist/client'),
+    resolvePath(moduleDir, '../../../dist/client')
+  ];
+  const staticRoot =
+    options.staticRoot ??
+    staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
+  const app = createLocalHttpApp({
+    loggingLevel: config.logging.level,
+    host: '127.0.0.1',
+    origin: config.identity.localOrigin!,
+    cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },
+    status,
+    accounts,
+    resolveActor,
+    ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
+    ...(staticRoot === undefined ? {} : { staticRoot })
+  });
+  const readPerformance = createLocalPerformanceReader(layout);
+  app.get('/api/v1/system/local-performance', async (request, reply) => {
+    if (!request.localActor?.accountId) return reply.code(401).send();
+    return readPerformance();
+  });
+  registerLocalProductRoutes(app, {
+    accounts,
+    monitor: runtime.monitor,
+    cookieName: config.identity.cookieName
+  });
+  // P1 repair (A02 request 3, 2026-10-18): the one-shot legacy-plaintext
+  // sweep over the outbound registry. Idempotent and per-row CAS-guarded
+  // (sealed rows are never rewritten, a crash mid-run converges on the next
+  // boot), audited one row at a time, and it deletes nothing: the plaintext
+  // is replaced by the authenticated ciphertext of the SAME secret. Failures
+  // do not abort the host — the affected rows keep refusing
+  // OUTBOUND_CREDENTIAL_UNSEALED until a later boot seals them, which is the
+  // honest state, never a plaintext read.
+  if (outboundSealer !== undefined) {
+    try {
+      const sealedLegacy = await deviceTrust.sealLegacyOutboundCredentials();
+      if (sealedLegacy.sealed > 0)
+        app.log.info(
+          { sealed: sealedLegacy.sealed, alreadySealed: sealedLegacy.alreadySealed },
+          'outbound credentials sealed under the active host key'
+        );
+    } catch (error) {
+      app.log.warn({ err: error }, 'outbound credential sealing migration deferred');
+    }
+  }
+  // A2 execution pump (user priority ④, 2026-10-18): the single-flight pass
+  // that makes the bound ledger LIVE without the cloud's HTTP submission
+  // loop — recover (crash-window replay) then dispatchReady (claim ready
+  // runs and hand their model-call intents to the bound target), one pass at
+  // a time, fault-isolated per phase. The service wraps the LAZY agent:
+  // before first bootstrap agent() answers null and the pass counts zero —
+  // honest idling, never a fabricated dispatch. The timer unrefs so a bare
+  // CLI host still exits; the immediate kick converges restart recovery
+  // without waiting a full interval. No session-scheduler lane yet — this
+  // host's submissions go through admission synchronously.
+  let executionPump: ReturnType<typeof createPersonalLocalExecutionPump> | undefined;
+  if (options.admissionRuns === true && runtime.context.personalLocalRuns) {
+    const runs = runtime.context.personalLocalRuns;
+    executionPump = createPersonalLocalExecutionPump({
+      service: {
+        recover: async (limit) => {
+          const agent = await runs.agent();
+          return agent === null ? 0 : agent.recover(limit);
+        },
+        dispatchReady: async (limit) => {
+          const agent = await runs.agent();
+          return agent === null ? 0 : agent.dispatchReady(limit);
+        }
+      },
+      onError: (error, phase) =>
+        app.log.warn(error, `personal-local execution pump ${phase} pass failed`)
+    });
+    // Start only after tool owners and the bridge are mounted below.
+    // Early recovery would cache a model-only submission authority on restart.
+  }
+  // Shared tool owners, account authorization, and harness execution all use
+  // this SQLite owner. Only dependencies actually mounted here are advertised.
+  const projects = await SqliteProjects.open(database);
+
+  let localTools: NativeAgentTools | undefined;
+  let sessionDocuments: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['documents'] | undefined;
+  let localPermissions: CapabilityPermissions | undefined;
+  if (runtime.context.personalLocalRuns) {
+    const runs = runtime.context.personalLocalRuns;
+    localPermissions = new CapabilityPermissions(
+      await SqliteCapabilityPermissionStorage.open(database, runs.store),
+      runtime.harness.capabilityCatalog.list
+    );
+    const localBuiltins = await mountLocalBuiltinTools({
+      db: database,
+      context: runtime.context,
+      runs: runs.store,
+      permissions: localPermissions,
+      artifacts,
+      config,
+      root: layout.root
+    });
+    const localDocuments = await mountLocalDocumentFiles({
+      app,
+      context: runtime.context,
+      composition: runtime.composition,
+      db: database,
+      documents: localBuiltins.documents,
+      artifacts
+    });
+    sessionDocuments = localBuiltins.documents;
+    mountLocalInteraction(
+      app,
+      localBuiltins,
+      config.runtime.workspaceId,
+      async (token) => accounts.resolve(token),
+      config.identity.cookieName
+    );
+    registerProjectRoutes(
+      app,
+      { projects, files: localBuiltins.files, materials: localBuiltins.materials },
+      undefined,
+      async (actor, id) => {
+        try {
+          return await localBuiltins.documents.readDocument(actor, id, 0);
+        } catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === 'document_not_found')
+            return null;
+          throw error;
+        }
+      }
+    );
+    const management = new WorkManagement({
+      documents: localBuiltins.documents,
+      permissions: localPermissions,
+      services: {
+        projects,
+        materials: localBuiltins.materials,
+        sessions: sessions.store,
+        questions: sessions.delegations,
+        admission: sessions.admission,
+        reader: new SqliteWorkManagementReader(database)
+      },
+      reconcileMessages: async (scope, sessionId) => {
+        await sessionMessages?.reconcile(scope, sessionId);
+      }
+    });
+    const managementTools = ['project', 'session'].flatMap((domain) =>
+      workManagementToolsFor(domain as 'project' | 'session', () => management)
+    );
+    localTools = new NativeAgentTools({
+      store: runs.store,
+      permissions: localPermissions,
+      coreToolIds: ['agent.capabilities', 'agent.plan', 'agent.finish'],
+      contributions: [
+        ...managementTools,
+        ...localBuiltins.tools,
+        ...officeBuiltinTools(runtime.context.office),
+        localSessionOfficeTool(database, localDocuments.invoke),
+        ...fileBuiltinTools(localDocuments.catalog)
+      ]
+    });
+    await localTools.mountOwners(runtime.context);
+    localTools.registerCapabilities({
+      register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
+      runFor: async (input) => {
+        input.signal.throwIfAborted();
+        if (!input.runtimeSessionId) throw new Error('native_run_context_required');
+        const mapping = (
+          await database.query(
+            'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?',
+            [input.runtimeSessionId]
+          )
+        ).rows[0];
+        const run = mapping ? await runs.store.getRun(String(mapping.run_id)) : null;
+        if (!run?.binding || run.status !== 'running')
+          throw new Error('native_run_context_required');
+        if (run.input.sessionContext && !(await runs.store.revalidateSessionRun?.(run.id))?.ok)
+          throw new Error('session_authorization_revoked');
+        return run;
+      }
+    });
+    registerCapabilityPermissionRoutes(app, localPermissions, async () => false);
+    app.addHook('onClose', async () => {
+      await localTools?.close();
+      await localDocuments.close();
+      await localBuiltins.close();
+    });
+  }
+  if (!runtime.context.personalLocalRuns) registerProjectRoutes(app, { projects });
+  const readLocalCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
+    const owner = await resolveActor();
+    if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
+      throw new Error('local_plugin_actor_mismatch');
+    const documents = bundledPluginCatalog(runtime.composition.snapshot()).map((document) => ({
+      ...document,
+      context: { ...document.context, kind: 'public' as const }
+    }));
+    const capabilities = documents
+      .flatMap((document) => document.sessionModule?.capabilities ?? [])
+      .flatMap((id) => {
+        const capability = localTools?.describeCapability(id);
+        return capability ? [capability] : [];
+      });
+    return withSessionExecutions(documents, [], capabilities);
+  };
+  registerSessionPluginRoutes(app, {
+    catalog: null,
+    cordis: readLocalCordisCatalog,
+    workspaceId: config.runtime.workspaceId,
+    resolveActor: (request) => request.localActor,
+    compose: async (actor, selections) => {
+      const result = await resolveSessionPluginComposition(
+        null,
+        localTools ? [localTools] : [],
+        {
+          tenantId: actor.tenantId,
+          workspaceId: config.runtime.workspaceId,
+          subject: { kind: 'user', id: actor.userId },
+          source: 'trusted-local',
+          delegatedBy: null
+        },
+        selections,
+        readLocalCordisCatalog,
+        runtime.composition
+      );
+      return {
+        entries: result.composition.map((row) => ({
+          ...row.entry,
+          inject: row.inject,
+          provide: row.provide
+        }))
+      };
+    }
+  });
+  let bridge:
+    | {
+        readonly orchestrator: AgentRunOrchestrator;
+        readonly router: PersonalLocalBridgedRunRouter;
+        readonly previewHub: SessionPreviewHub;
+      }
+    | undefined;
+  if (options.admissionRuns === true && runtime.context.personalLocalRuns) {
+    const runs = runtime.context.personalLocalRuns;
+    const sqliteRunLedger = new SqliteRunLedgerPort(database);
+    const humanDecisions = new SqliteHumanDecisions(database, runs.store);
+    await humanDecisions.initialize();
+    runtime.harness.registerDecisionProvider(humanDecisions.provider);
+    if (secrets !== null) {
+      // The process capability registry supplies the Cordis-owned builtins.
+      // Session persistence and the model gateway share the same local owner.
+      await runtime.harness.mount({
+        role: 'api',
+        ownerId: 'local',
+        publicationId: runtime.compositionRevisionId,
+        entries: [],
+        moduleResolver: new ModuleResolver({ mode: 'release' })
+      });
+    }
+    const governedProviders = new Set<string>();
+    const invocation = catalogInvocationResolver({
+      ledger: sqliteRunLedger,
+      runs: {
+        loadRunBinding: async (id) => {
+          const run = await runs.store.getRun(id);
+          return run
+            ? { tenantId: run.tenantId, workspaceId: run.workspaceId, binding: run.binding }
+            : null;
+        }
+      }
+    });
+    // ONE route-application path for the desktop host: the catalog-change
+    // hook AND the lazy first-use resolution both replace the whole governed
+    // route set (app.ts B04 parity), so a provider deleted from the catalog
+    // has its route retracted rather than left serving. The client is rebuilt
+    // per application: a catalog write happens outside the actor's call
+    // stack, and per-generate credentials are resolved from the store anyway.
+    const applyCatalogRoutes = async (): Promise<void> => {
+      const services = catalogServices.get();
+      const actor = await actorResolution.resolve();
+      if (!services || !actor || !secrets) return;
+      const providers = await services.catalog.listProviders(actor.tenantId);
+      const client = createPersonalLocalModelClient({
+        store: services.catalog,
+        composeClient: (local) => connectedModels.client(local),
+        credentials: new ProviderCredentialResolver(await secrets.box()),
+        principal: { tenantId: actor.tenantId, userId: actor.userId },
+        ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+      });
+      const connected = await connectedModels.list(actor);
+      const registration = catalogRouteRegistration(providers, client, invocation);
+      const routes = { ...registration.routes };
+      for (const { connection, resource, identifier } of connected) {
+        const key = `catalog:${connection.id}`;
+        routes[key] = {
+          name: resource.source.name,
+          modelNames: { ...routes[key]?.modelNames, [identifier]: resource.name }
+        };
+      }
+      runtime.harness.updateCatalogRoutes({ ...registration, routes });
+      governedProviders.clear();
+      for (const provider of providers) governedProviders.add(provider.id);
+      for (const { connection } of connected) governedProviders.add(connection.id);
+    };
+    catalogRouteRefresh.refresh = () => {
+      void applyCatalogRoutes().catch((error: unknown) => {
+        // A failed refresh keeps the previous route set serving (R03.6);
+        // the next catalog change retries.
+        app.log.warn(error, 'personal-local catalog route refresh failed');
+      });
+    };
+    // US06 previews (A04 二十七轮): ONE hub — the publish side is the
+    // orchestrator's preview port below; the session read side (A05 desktop
+    // lane) consumes this same instance. Single process, so the plain hub
+    // suffices (the API lane's Redis-relay subclass is cross-process only).
+    const previewHub = new SessionPreviewHub();
+    const orchestrator = new AgentRunOrchestrator({
+      bootstrap: runtime.harness,
+      ledger: sqliteRunLedger,
+      sessionPlugins: (binding) =>
+        sessionPluginComposition(
+          binding,
+          localTools ? [localTools] : [],
+          async (input) => {
+            input.signal.throwIfAborted();
+            if (!input.runtimeSessionId) throw new Error('native_run_context_required');
+            const mapping = (
+              await database.query(
+                'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?',
+                [input.runtimeSessionId]
+              )
+            ).rows[0];
+            const run = mapping ? await runs.store.getRun(String(mapping.run_id)) : null;
+            if (!run?.binding || run.status !== 'running')
+              throw new Error('native_run_context_required');
+            if (run.input.sessionContext && !(await runs.store.revalidateSessionRun?.(run.id))?.ok)
+              throw new Error('session_authorization_revoked');
+            return run;
+          },
+          async (entry) => {
+            const registration = await resolveSealedSessionModule(entry, runtime.composition, null);
+            const documents = await readLocalCordisCatalog({
+              tenantId: binding.principal.tenantId,
+              userId: binding.principal.subject.id
+            });
+            const current = documents.find(
+              (document) => document.sessionModule?.entryId === entry.entry.id
+            );
+            if (current?.sessionExecution?.version !== entry.version)
+              throw new Error('Sealed Cordis module is unavailable');
+            return registration;
+          }
+        ),
+      decisionSetup: (agent, runId) => humanDecisions.setup(agent, runId),
+      decisionIdle: async (agent, runId) => {
+        await humanDecisions.sync(agent);
+        const run = await runs.store.getRun(runId);
+        if (run) await recordSessionDecisions(sessions.store, run, agent);
+      },
+      ...(localPermissions
+        ? {
+            approvals: {
+              port: new SqliteRunToolApprovalPort(database),
+              policy: createRunToolApprovalPolicy(
+                runs.store,
+                { waiver: async () => null },
+                localPermissions
+              )
+            }
+          }
+        : {}),
+      preview: createPersonalLocalSessionPreviewPort({ hub: previewHub, runs: runs.store })
+    });
+    const router = createPersonalLocalBridgedRunRouter({
+      orchestrator,
+      waitingForDecision: (runId) => humanDecisions.waiting(runId),
+      ledger: sqliteRunLedger,
+      runs: runs.store,
+      // F01.5 adoption scan: ONLY the ledger's bridge-recoverable face —
+      // listActiveRunIds deliberately hides sealed runs from the legacy loop,
+      // which is exactly the set adoption exists to re-find.
+      scanRecoverable: (limit) => sqliteRunLedger.scanBridgeRecoverableRunIds({ limit }),
+      generation: () => runtime.harness.activeGeneration ?? null,
+      agentOptionsOf: async (binding) => {
+        const services = catalogServices.get();
+        const actor = await actorResolution.resolve();
+        if (!services || !actor || !secrets || !binding.model) return null;
+        const providerId = binding.model.providerId;
+        if (!governedProviders.has(providerId)) {
+          // Same whole-set application as the catalog hook — and the same
+          // honest answer when the provider has since been deleted: null, so
+          // the run stays unrouteable instead of dispatching into no route.
+          await applyCatalogRoutes();
+          if (!governedProviders.has(providerId)) return null;
+        }
+        return boundModelToAgentOptions(binding.model, services.catalog, actor.tenantId);
+      },
+      onRoute: (runId, outcome, note) => {
+        const line = `personal-local bridge route ${runId}: ${outcome}${note === undefined ? '' : ` (${note})`}`;
+        if (outcome === 'refused') app.log.warn(line);
+        else app.log.info(line);
+      }
+    });
+    // F01.5 restart adoption, ONCE at startup: re-loads every durable fact
+    // per nominee before any side effect (the scan itself starts nothing).
+    // Hosts without a vault still leave nominees unrouted; no legacy fallback.
+    registerHumanDecisionRoutes(app, {
+      decisions: humanDecisions,
+      actorOf: (request) =>
+        request.localActor?.accountId
+          ? {
+              accountId: request.localActor.accountId,
+              tenantId: request.localActor.tenantId,
+              userId: request.localActor.userId
+            }
+          : null,
+      wake: (runId) => router.route(runId)
+    });
+    await router.adopt();
+    bridge = { orchestrator, router, previewHub };
+  }
+  executionPump?.start();
+  executionPump?.kick();
+  // The wake seam the delegation execution has carried since A2, now filled:
+  // a durable admit (created or duplicate) kicks the legacy pump AND routes
+  // through the bridge — the router's verdict decides which loop owns the
+  // run; route() itself never throws into the admit path (failures log and
+  // converge via the pump passes and the next-start adoption scan).
+  submissionWake.wake = (runId: string) => {
+    executionPump?.kick();
+    if (bridge !== undefined) {
+      void bridge.router.route(runId).catch((error: unknown) => {
+        app.log.warn(error, `personal-local bridge route after submit failed for ${runId}`);
+      });
+    }
+  };
+  // E-CEIL (A02 slice 34): the identity domain is the single authority for
+  // the actor's ceiling facts. The port is async while the shared session
+  // routes resolve their actor synchronously by contract — so this entry
+  // resolves typed facts per request in a preHandler (URL-scoped to the
+  // session surface; other mounts are untouched) and hands them over through
+  // the provider. A typed refusal — inactive account or tenant, unknown
+  // subject — fail-closes the request as 403 with the refusal code, never a
+  // silent fallback to the hand-built shape.
+  const authorityCeilingSource = await SqliteAuthorityCeilingSource.open(database);
+  const authorityFacts = new WeakMap<
+    object,
+    { ok: true; facts: AuthorityCeilingFacts } | { ok: false; code: string; message: string }
+  >();
+  app.addHook('preHandler', async (request) => {
+    const pathname = request.url.split('?')[0] ?? request.url;
+    if (
+      !/^\/api\/v1\/(sessions(?:\/|$)|session-drafts(?:\/|$)|session-inputs(?:\/|$)|session-submissions(?:\/|$))/.test(
+        pathname
+      )
+    )
+      return;
+    const actor = request.localActor;
+    if (!actor?.accountId) return; // no actor ⇒ the routes' own 401 answers
+    const outcome = await authorityCeilingSource.ceiling({
+      subject: { kind: 'account', accountId: actor.accountId },
+      workspaceId: config.runtime.workspaceId
+    });
+    authorityFacts.set(
+      request,
+      outcome.ok
+        ? { ok: true, facts: outcome.facts }
+        : { ok: false, code: outcome.code, message: outcome.message }
+    );
+  });
+  // A04 request 15b/15c (A2 session execution lane, 2026-10-18): the real
+  // SessionExecutionPort over the ledger's AgentRunService plus the session
+  // loop (SessionAdvance + SessionScheduler driven as the pump's schedule
+  // phase) that claims queued inputs — one pass owns the lane: claim →
+  // submit run → recover → dispatch the intents. The service the port wraps
+  // materializes only after first bootstrap (the run scope needs the
+  // singleton actor's tenant) while these routes mount exactly once at boot,
+  // so the mounted port is a thin deferral over the frozen
+  // SessionExecutionPort surface: the first call with an existing actor
+  // builds the real port over the real service (agent() constructs on
+  // demand) and every method forwards 1:1; before that each refuses
+  // missing_service — the delegation seam's own lazyService vocabulary, and
+  // unreachable in practice because a session route only answers for an
+  // authenticated local actor, whose existence is exactly what agent()
+  // needs. An A1 host (no ledger) mounts neither port nor loop: the
+  // unavailable twin keeps its structured refusals, unchanged. The loop and
+  // the earlier execution pump both pass over the SAME atomic ledger —
+  // claims CAS, so redundant beats never double-execute; the loop owns the
+  // session cadence, the pump keeps the delegation lane's.
+  const runsLedger = runtime.context.personalLocalRuns;
+  const messageLedger = new SqliteRunLedgerPort(database);
+  const sessionMessages = runsLedger
+    ? new SessionModelMessages(
+        new SqliteSessionMessageEvidenceSource(database, runsLedger.store),
+        messageLedger,
+        sessions.store
+      )
+    : undefined;
+  registerSessionEventRoutes(app, {
+    store: sessions.store,
+    reader: new SessionEventReader({ store: sessions.store }),
+    projection: new SessionItemProjection({ store: sessions.store }),
+    hub: bridge?.previewHub ?? new SessionPreviewHub(),
+    resolveActor: (request) => request.localActor,
+    ...(sessionMessages
+      ? { reconcileMessages: (scope, sessionId) => sessionMessages.reconcile(scope, sessionId) }
+      : {}),
+    ...(runsLedger
+      ? {
+          hydrateItems: (scope, items) =>
+            hydrateSessionItems(scope, items, {
+              runs: runsLedger.store,
+              ledger: messageLedger,
+              admission: sessions.admission,
+              resources: { getSurface: async () => null },
+              runBelongsToSession: async (runId, sessionId) => {
+                const run = await runsLedger.store.getRun(runId);
+                return (
+                  run?.tenantId === scope.tenantId &&
+                  run.sessionId === sessionId &&
+                  run.runRole !== 'child'
+                );
+              }
+            })
+        }
+      : {})
+  });
+  if (runsLedger) {
+    const agent = async () => {
+      const service = await runsLedger.agent();
+      if (!service)
+        throw Object.assign(new Error('execution_service_unavailable'), { statusCode: 503 });
+      return service;
+    };
+    registerRunRoutes(app, {
+      service: {
+        submit: async (...args) => (await agent()).submit(...args),
+        cancel: async (...args) => (await agent()).cancel(...args),
+        rewind: async (...args) => (await agent()).rewind(...args)
+      },
+      store: runsLedger.store,
+      scope: { tenantId: '', workspaceId: config.runtime.workspaceId },
+      monitor: runtime.monitor,
+      principalOf: (request) =>
+        request.localActor
+          ? {
+              tenantId: request.localActor.tenantId,
+              workspaceId: config.runtime.workspaceId,
+              subject: { kind: 'user', id: request.localActor.userId },
+              source: 'http-session',
+              delegatedBy: null,
+              ...(request.accountPrincipal?.authentication
+                ? { accountAuthentication: request.accountPrincipal.authentication }
+                : {})
+            }
+          : null,
+      kickExecution: () => {
+        executionPump?.kick();
+        sessionLoop?.kick();
+      },
+      routeRun: async (run) => (await bridge?.router.route(run.id)) ?? 'unrouted',
+      ...(bridge ? { cancelBridgedRun: (id) => bridge.orchestrator.cancelBridgedRun(id) } : {}),
+      bridgedApprovals: new SqliteRunToolApprovalPort(database),
+      ...(localPermissions ? { capabilityPermissions: localPermissions } : {})
+    });
+  }
+  let sessionLoop: ReturnType<typeof createPersonalLocalSessionLoop> | undefined;
+  const sessionKick = (): void => {
+    sessionLoop?.kick();
+  };
+  const lazySessionExecution: SessionExecutionPort | undefined =
+    runsLedger === undefined
+      ? undefined
+      : (() => {
+          let real: ReturnType<typeof createAgentRunSessionExecutionPort> | undefined;
+          const portOf = async (): Promise<ReturnType<
+            typeof createAgentRunSessionExecutionPort
+          > | null> => {
+            if (real !== undefined) return real;
+            const agent = await runsLedger.agent();
+            // Pre-bootstrap: refuse now and retry on the NEXT call — no
+            // caching a null (the actor session auth proves is what
+            // agent() needs to construct).
+            if (agent === null) return null;
+            real = createAgentRunSessionExecutionPort({
+              runs: agent,
+              runStore: runsLedger.store,
+              workspaceId: config.runtime.workspaceId,
+              // Seal exactly the tools provided by the mounted plugin owners.
+              nativeTools: localTools?.capabilities ?? [],
+              session: {
+                store: sessions.store,
+                admission: sessions.admission,
+                ...(sessionDocuments ? { documents: sessionDocuments } : {})
+              },
+              ...(sessionMessages ? { messages: sessionMessages } : {})
+            });
+            return real;
+          };
+          return {
+            async preflight(input: Parameters<SessionExecutionPort['preflight']>[0]) {
+              const port = await portOf();
+              return port === null
+                ? { ok: false, reason: 'missing_service' }
+                : port.preflight(input);
+            },
+            async submitRun(input: Parameters<SessionExecutionPort['submitRun']>[0]) {
+              const port = await portOf();
+              if (port === null) return { outcome: 'refused', reason: 'missing_service' };
+              const outcome = await port.submitRun(input);
+              if (outcome.outcome === 'created' || outcome.outcome === 'duplicate') {
+                submissionWake.wake?.(outcome.runId);
+              }
+              return outcome;
+            },
+            async cancelRun(tenantId: string, runId: string) {
+              const port = await portOf();
+              return port === null ? false : port.cancelRun(tenantId, runId);
+            },
+            // Optional members of the frozen interface: the real port
+            // implements both, and an absent one would forward as an honest
+            // refusal/null rather than crash the wrapper.
+            async revalidateRun(tenantId: string, runId: string) {
+              const port = await portOf();
+              return (
+                port?.revalidateRun?.(tenantId, runId) ?? {
+                  ok: false,
+                  reason: port === null ? 'missing_service' : 'revalidate_unavailable'
+                }
+              );
+            },
+            async runStatus(tenantId: string, runId: string) {
+              const port = await portOf();
+              return port?.runStatus?.(tenantId, runId) ?? null;
+            }
+          };
+        })();
+  const sessionService = mountLocalSessionRoutes(app, {
+    projects,
+    store: sessions.store,
+    admission: sessions.admission,
+    workspaceId: config.runtime.workspaceId,
+    ...(lazySessionExecution === undefined ? {} : { execution: lazySessionExecution }),
+    ...(runsLedger === undefined ? {} : { kick: sessionKick }),
+    authorityCeiling: {
+      factsOf: (request) =>
+        authorityFacts.get(request) ?? {
+          ok: false,
+          code: 'authority_subject_unknown',
+          message: 'authority facts unresolved for this request'
+        }
+    }
+  });
+  if (runsLedger !== undefined) {
+    sessionLoop = createPersonalLocalSessionLoop({
+      runs: {
+        recover: async (limit) => {
+          const agent = await runsLedger.agent();
+          return agent === null ? 0 : agent.recover(limit);
+        },
+        dispatchReady: async (limit) => {
+          const agent = await runsLedger.agent();
+          return agent === null ? 0 : agent.dispatchReady(limit);
+        }
+      },
+      service: sessionService,
+      admission: sessions.admission,
+      store: sessions.store,
+      // T11 run facts over the same SQLite owner (the sessions-delegation
+      // projection passthrough rides the same store the routes read).
+      runFacts: createSqliteRunFactsPort({
+        runs: runsLedger.store,
+        ledger: new SqliteRunLedgerPort(database)
+      }),
+      delegations: sessions.delegations,
+      onSessionError: (sessionId, err) =>
+        app.log.warn({ err, sessionId }, 'personal-local session advance failed'),
+      onError: (error, phase) =>
+        app.log.warn(error, `personal-local session loop ${phase} pass failed`)
+    });
+    sessionLoop.start();
+  }
+  mountLocalArtifactRoutes(app, { service: artifacts });
+  // /me (A05 desktop request): the frozen frontend's AuthContext probes
+  // /api/center/v1/me (authApi.me) right after login; without it a logged-in
+  // local-default session still renders as signed-out. Same principal as
+  // every other local surface — the singleton actor — with the identity
+  // domain's own user row supplying the presentation facts. The alias pair
+  // mirrors the cloud's meHandler exactly (one handler, two spellings); no
+  // self/center semantics live in the path.
+  const meHandler = async (request: FastifyRequest, reply: FastifyReply) => {
+    const actor = request.localActor;
+    if (!actor?.accountId) {
+      return reply.code(401).send({
+        error: { code: 'AUTHENTICATION_REQUIRED', message: '需要登录。', requestId: request.id }
+      });
+    }
+    const user = (
+      await database.query(
+        'SELECT email, display_name, status, roles FROM identity_users WHERE id=?',
+        [actor.userId]
+      )
+    ).rows[0];
+    if (!user) {
+      // The account vouches via the ceiling, but the user row is the display
+      // authority — a missing row is an authentication fact, not a 500.
+      return reply.code(401).send({
+        error: { code: 'AUTHENTICATION_REQUIRED', message: '需要登录。', requestId: request.id }
+      });
+    }
+    let roles: string[] = [];
+    try {
+      const parsed = JSON.parse(String(user['roles'] ?? '[]')) as unknown;
+      if (Array.isArray(parsed)) roles = parsed.filter((r): r is string => typeof r === 'string');
+    } catch {
+      // A malformed denormalized roles column renders as no roles — the
+      // identity domain's own writers keep it valid; display never throws.
+    }
+    return {
+      id: actor.userId,
+      accountId: actor.accountId,
+      tenantId: actor.tenantId,
+      email: String(user['email']),
+      displayName: String(user['display_name']),
+      status: String(user['status']),
+      roles,
+      productSurface: 'application' as const,
+      unavailableFeatures: LOCAL_UNAVAILABLE_FEATURES
+    };
+  };
+  app.get('/api/v1/me', meHandler);
+  app.get('/api/center/v1/me', meHandler);
+  if (secrets) {
+    const catalog = runtime.context.personalLocalModelCatalog.catalog;
+    const credentials = new ProviderCredentialResolver(await secrets.box());
+    const modelService = new ModelCatalogService(
+      catalog,
+      credentials,
+      new ProviderProbe({ store: catalog, credentials }),
+      new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]),
+      // B04 parity: a provider change hot-swaps the governed route set for
+      // subsequent dispatches (in-flight requests keep the registration
+      // they resolved, C08.12). The holder is unfilled on hosts without the
+      // A2 bridge — the catalog then serves reads/writes only, as before.
+      () => catalogRouteRefresh.refresh?.()
+    );
+    registerRuntimeModeRoutes(app, {
+      resolveActor: (request) => request.localActor,
+      resolveReadiness: async (actor) =>
+        nativeRuntimeModeReadiness(
+          (Boolean(localTools) &&
+            (
+              await modelService.listModelsForUser(
+                { ...actor, admin: false },
+                'execution',
+                'language'
+              )
+            ).length > 0) ||
+            (await connectedModels.list(actor)).length > 0
+        )
+    });
+    registerModelCatalogRoutes(app, {
+      service: modelService,
+      connected: {
+        list: (actor) => connectedModels.views({ tenantId: actor.tenantId, userId: actor.userId! }),
+        defaultView: (actor) => connectedModels.defaultView(actor, modelService, catalog),
+        saveDefault: (actor, identifier) => connectedModels.saveDefault(actor, identifier, catalog)
+      },
+      resolveActor: (request) => {
+        const actor = request.localActor;
+        if (!actor) throw new Error('Model catalog requires a local account');
+        return { tenantId: actor.tenantId, userId: actor.userId, admin: false };
+      }
+    });
+  } else {
+    registerRuntimeModeRoutes(app, {
+      resolveActor: (request) => request.localActor,
+      resolveReadiness: () => nativeRuntimeModeReadiness(false)
+    });
+  }
+  registerConnectorRoutes(app, {
+    connections,
+    resolveActor: (request) => request.localActor,
+    readToken: readConnectionToken
+  });
+  registerConnectionTransportRoutes(app, {
+    connections,
+    accountMerge,
+    // §9.7 read view: always present in this composition — the gatherer owns
+    // the honest split (terminal claimed derivable; everything else the typed
+    // 503 until A03's unfinished-plan read lands).
+    identityClaim: { view: identityClaimView },
+    readToken: readConnectionToken
+  });
+  // P1 production outbound enrollment (2026-10-18): the WRITE half of the
+  // same durable registry the delegation dispatch reads. Session-gated by
+  // app-core (no public exemption); the credential facts — generation,
+  // expiry, target tenant — are the target's pairing answer, never the
+  // caller's claims. A missing sealer surfaces here as the store's typed
+  // OUTBOUND_SECRETS_UNAVAILABLE after a successful remote consume, reported
+  // with `remoteConsumed: true` (see outbound-enrollment.ts).
+  registerOutboundEnrollmentRoutes(app, {
+    credentials: deviceTrust,
+    localOrigin: config.identity.localOrigin!,
+    ...(options.outboundEnrollment?.fetchImpl === undefined
+      ? {}
+      : { fetchImpl: options.outboundEnrollment.fetchImpl }),
+    ...(options.outboundEnrollment?.timeoutMs === undefined
+      ? {}
+      : { timeoutMs: options.outboundEnrollment.timeoutMs })
+  });
+  registerLocalAccountConnection(app, {
+    links: new SqliteAccountConnections(database, outboundSealer),
+    credentials: deviceTrust,
+    actor: (request) => request.localActor ?? null,
+    coordinate: (work) => database.coordinate('account-connection', work),
+    ...(options.outboundEnrollment?.fetchImpl
+      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+      : {})
+  });
+  registerLocalAccountResources(app, {
+    links: new SqliteAccountConnections(database, outboundSealer),
+    credentials: deviceTrust,
+    actor: (request) => request.localActor ?? null,
+    ...(options.outboundEnrollment?.fetchImpl
+      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+      : {})
+  });
+  // C-batch transport surface (§9.2): the local-default session cookie names
+  registerRemoteAccountClaimRoutes(app, {
+    credentials: deviceTrust,
+    accounts,
+    authorizer: claimAuthorizer,
+    merge: accountMerge,
+    claims,
+    executor: claimExecutor,
+    state: syncState,
+    preferences: claimPreferences,
+    readToken: readConnectionToken,
+    actor: (request) => request.localActor ?? null,
+    ...(options.outboundEnrollment?.fetchImpl === undefined
+      ? {}
+      : { fetchImpl: options.outboundEnrollment.fetchImpl })
+  });
+  // C-batch transport surface (§9.2): the local-default session cookie names
+  // the caller; every scope-bearing body must agree with that principal.
+  registerSyncTransportRoutes(app, {
+    service: syncRuntime.service,
+    handoffStore: handoffs,
+    status: syncRuntime.status,
+    claims: {
+      serverControlled: true,
+      store: claims,
+      executor: claimExecutor,
+      // §10 chain, desktop half: A02's principal-bound proof face (SQLite
+      // twin) gates /plan server-side — the body flag is overwritten by its
+      // verdict; the authorizer drives the merge on /execute (claimControl).
+      proofs: claimProofs,
+      authorizer: claimAuthorizer,
+      // Server-side supersede-intent enumeration (A03 second audit): the
+      // same SqliteSyncStateStore the service reads, principal filter
+      // included — a client-under-reported intent list never plans.
+      intents: syncState
+    },
+    resolvePrincipal: (request) => {
+      const actor = request.localActor;
+      if (!actor) throw new Error('Sync transport reached without a local session');
+      return {
+        tenantId: actor.tenantId,
+        principal: { type: 'user', id: actor.userId },
+        // E-CEIL: the actor's default account — present once bootstrapped,
+        // and the claim routes bind `from` to it (same-tenant callers
+        // cannot plan over someone else's account).
+        ...(actor.accountId === undefined ? {} : { accountId: actor.accountId })
+      };
+    }
+  });
+
+  // EC-06a target side (§9.6): durable inbox over the owner database ('delegations'
+  // SQLite domain v1 — initialize after the composition's sessions v2 DDL),
+  // A04's facade above it, routes only when the host injected the real
+  // execution port. The recovery pass converges crash windows; its errors are
+  // logged and never take the host down.
+  let delegationTarget: PersonalLocalRuntime['delegationTarget'];
+  let delegationInitiator: PersonalLocalRuntime['delegationInitiator'];
+  let delegationAuthorization: IdentityAuthorizationService | null = null;
+  // A2 self-composition: an explicitly injected delegationTarget still wins
+  // (scripted hosts, the composition contract's override face); the REAL
+  // execution seam only fills the default when the run ledger is mounted.
+  const delegationOptions =
+    options.delegationTarget ??
+    (options.admissionRuns === true && runtime.context.personalLocalRuns
+      ? { execution: runtime.context.personalLocalRuns.execution }
+      : undefined);
+  if (delegationOptions) {
+    const inbox = new SqliteDelegationInboxStore(database);
+    await inbox.initialize();
+    // R16/R24 budget seam (A04 round 12): injected ledger wins; otherwise the
+    // SQLite composition inserts A03's SqliteBudgetReservations over the SAME
+    // owner database (its own 'resource-budgets' v1 domain, idempotent) —
+    // never an adapter wrapper, the port is structural.
+    let budget: DelegationBudgetLedgerPort;
+    if (delegationOptions.budget) {
+      budget = delegationOptions.budget;
+    } else {
+      const localBudget = new SqliteBudgetReservations(database);
+      await localBudget.initialize();
+      budget = localBudget;
+    }
+    const service = new RemoteDelegationService({
+      inbox,
+      execution: delegationOptions.execution,
+      budget,
+      ...(delegationOptions.retentionMs === undefined
+        ? {}
+        : { retentionMs: delegationOptions.retentionMs })
+    });
+    // 06b/R21 usage ledger + conservative-settlement reconciler, and the
+    // initiator-side recovery over the SAME budget instance. Composed here so
+    // the initiator slice (resolver + lazy initiator, below) reuses exactly
+    // this recovery — no second ledger gets minted beside it. The 'delegations'
+    // domain migrates strictly +1, so the outbox v2 store initializes between
+    // the inbox (v1, above) and the usage ledger (v3).
+    const outbox = new SqliteDelegationOutboxStore(database);
+    await outbox.initialize();
+    const usage = new SqliteDelegationUsageStore(database);
+    await usage.initialize();
+    const budgetRecovery = new DelegationBudgetRecovery({
+      budget,
+      reconciler: new DelegationBudgetReconciler({ usage })
+    });
+    // A04 request 17 (R21 账单桥): the billing composition over exactly
+    // these stores — one wrap (threaded into the model target above), one
+    // terminal true-up beat. The run-ledger read rides the SAME ledger the
+    // admission mounted; an injected-target A1 host keeps the honest no-op
+    // (getRun answers null forever, nothing is ever billed or released).
+    delegationBilling.billing = createPersonalLocalDelegationBilling({
+      inbox,
+      usage,
+      budget,
+      budgetRecovery,
+      runs:
+        runtime.context.personalLocalRuns === undefined
+          ? { getRun: async () => null }
+          : {
+              getRun: (runId) => runtime.context.personalLocalRuns!.store.getRun(runId)
+            },
+      catalog: () => catalogServices.get()?.catalog ?? null,
+      onError: (message) => app.log.warn(message)
+    });
+    // 03b device-credential judge (§9.6 amendment): the SAME identity owner
+    // answers "which tenant does this credential speak for, and may it work
+    // here" — resolve credential → owner user → workspace.access verdict
+    // (A02's DeviceSubjectAuthorizer over the seeded directory; B0 member
+    // baseline). Denials stay typed all the way to the route's 403.
+    const deviceCredentials = await SqliteDeviceAuthorizationStore.open(database);
+    const directoryUsers = await SqliteIdentityStore.open(database);
+    const authorization = new IdentityAuthorizationService({
+      operationProfile: 'use-only',
+      users: directoryUsers,
+      directory: new SqliteRoleDirectoryStore(database),
+      transactor: new SqliteIdentityTransactor(database),
+      audit: new SqliteIdentityAuditWriter()
+    });
+    delegationAuthorization = authorization;
+    const deviceSubjects = new DeviceSubjectAuthorizer({
+      devices: deviceCredentials,
+      authorization
+    });
+    registerDelegationTransportRoutes(app, {
+      service,
+      deviceSubjects: {
+        judge: async ({ deviceKey, tenantId }) => {
+          const principal = await deviceCredentials.resolveDevicePrincipal({ deviceKey });
+          if (!principal) return { allowed: false, reason: 'unknown_credential' };
+          if (!principal.ownerUserId) return { allowed: false, reason: 'no_owner_user' };
+          const owner = await directoryUsers.getUser(principal.ownerUserId);
+          if (!owner) return { allowed: false, reason: 'no_owner_user' };
+          const scopeTenantId = tenantId ?? owner.tenantId;
+          const decision = await deviceSubjects.authorize({
+            deviceKey,
+            scope: { kind: 'tenant', tenantId: scopeTenantId },
+            permission: 'workspace.access'
+          });
+          return decision.allowed
+            ? { allowed: true, reason: 'allowed', tenantId: scopeTenantId }
+            : { allowed: false, reason: decision.reason };
+        }
+      },
+      resolvePrincipal: (request) => {
+        const actor = request.localActor;
+        if (!actor) throw new Error('Delegation transport reached without a local session');
+        return { tenantId: actor.tenantId };
+      }
+    });
+    // A05 read-only view faces (§9.2): the joined delegation rows (sessions
+    // record + initiator-side outbox facts, null where no outbox row exists)
+    // and the per-reference budget summary — display facts only; this route
+    // pair derives nothing, holds no second state and cannot release or
+    // reserve anything. Mounted inside the delegation composition because
+    // its stores live here (outbox/usage above, the sessions-domain
+    // delegation store from the composition context).
+    registerDelegationViewRoutes(app, {
+      readDeps: {
+        delegations: sessions.delegations,
+        outbox
+      },
+      usage,
+      resolvePrincipal: (request) => {
+        const actor = request.localActor;
+        if (!actor) throw new Error('Delegation view reached without a local session');
+        return { tenantId: actor.tenantId };
+      }
+    });
+    // Initiator slice (A04 request 13 second half): the durable delegation
+    // initiator over the SAME outbox this block owns — one per-scope seq
+    // allocator, one order ledger, and the two-beat recovery below is its
+    // crash window's convergence (no second ledger minted beside them).
+    // Routing is the injected directory consulted per dispatch; absent ⇒ the
+    // host's OWN real directory below. The initiator itself composes lazily:
+    // initiatorScope labels THIS node inside the tenant (`local:<tenantId>`),
+    // and the singleton tenant exists only after first bootstrap.
+    //
+    // The real directory (A04 request 13 second half, the A02 endpoint
+    // registry consumed): `device:<id>` resolves through DeviceEndpointPort
+    // over the SAME deviceTrust this host already opened — endpointOf's
+    // total null contract (unpaired, blocked, every credential generation
+    // past its offline hard deadline) IS the unrouted verdict, never a guess
+    // — and the tenant is this host's singleton tenant, because the registry
+    // lives on this owner DB so every device it knows belongs to it.
+    // `cloud:<tenantId>` resolves to the configured cloud origin
+    // (infrastructure YAML only, never a business credential); absent config
+    // ⇒ honestly unrouted. `local:<tenantId>` is never an HTTP hop — the
+    // target is a local owner like this one — so it answers unrouted and R01
+    // reconcile holds the durable facts. Credentials (03b, user inspection
+    // 2026-10-18): the injected `credentials` source rides every routed
+    // endpoint live per call — an enrolled key attaches the Bearer the
+    // target's deviceSubjects judge is the sole authority over; a scope
+    // without an enrollment refuses locally with the typed
+    // `delegation_credential_unavailable` instead of a doomed wire round
+    // trip. The durable source of that enrollment is now the SAME deviceTrust
+    // store this host already opened (A02's 03b slice implements
+    // OutboundCredentialPort): its three-answer read feeds every routed scope
+    // live per call, and its endpoint face feeds cloud-scope routing — one
+    // per-target record, two read faces, never a second registry. An injected
+    // source (E-OCRED lane tests) overrides per seam, never both halves of
+    // the durable row.
+    const targetDirectory: DelegationTargetDirectory =
+      options.delegationInitiator?.directory ??
+      createHostDelegationDirectory({
+        endpoints: deviceTrust,
+        resolveTenant: async () => (await actorResolution.resolve())?.tenantId ?? null,
+        ...(config.personal?.cloudOrigin === undefined
+          ? {}
+          : { cloudOrigin: config.personal.cloudOrigin }),
+        ...(options.delegationInitiator?.credentials === undefined
+          ? {
+              credentials: {
+                // Direct pass-through: the store's ok answer already carries
+                // deviceKey, its unavailable answer is the expired-deadline
+                // refusal judged on floored time inside the store, and null
+                // (nothing registered toward this target) maps to the typed
+                // local refusal in the factory below.
+                credentialFor: async (targetScope: string) => {
+                  try {
+                    return await deviceTrust.outboundCredentialOf(targetScope);
+                  } catch (error) {
+                    // A sealed row that cannot be opened (no vault, legacy
+                    // plaintext, tampered ciphertext) is an UNUSABLE
+                    // enrollment, not a routing gap: answer `unavailable`
+                    // with the typed code so the transport refuses locally
+                    // as `delegation_credential_unavailable` — never
+                    // 'unreachable', never a keyless request. Unexpected
+                    // failures still propagate.
+                    if (error instanceof DeviceTrustError)
+                      return { kind: 'unavailable' as const, reason: error.code };
+                    throw error;
+                  }
+                }
+              }
+            }
+          : { credentials: options.delegationInitiator.credentials }),
+        ...(options.delegationInitiator?.enrollmentEndpoints === undefined
+          ? {
+              enrollmentEndpoints: {
+                endpointFor: (targetScope: string) => deviceTrust.endpointFor(targetScope)
+              }
+            }
+          : { enrollmentEndpoints: options.delegationInitiator.enrollmentEndpoints })
+      });
+    const transportResolver = createDelegationTargetResolver(targetDirectory, {
+      resolveSourceTenant: async () => (await actorResolution.resolve())?.tenantId ?? null,
+      ...(options.delegationInitiator?.fetchImpl === undefined
+        ? {}
+        : { fetchImpl: options.delegationInitiator.fetchImpl }),
+      ...(options.delegationInitiator?.timeoutMs === undefined
+        ? {}
+        : { timeoutMs: options.delegationInitiator.timeoutMs })
+    });
+    let initiatorMemo: NonNullable<
+      Awaited<ReturnType<NonNullable<PersonalLocalRuntime['delegationInitiator']>>>
+    > | null = null;
+    const resolveDelegationInitiator = async () => {
+      if (initiatorMemo) return initiatorMemo;
+      const actor = await resolveActor();
+      if (!actor) return null;
+      const initiatorScope = `local:${actor.tenantId}`;
+      initiatorMemo = {
+        initiator: new RemoteDelegationInitiator({
+          delegations: sessions.delegations,
+          outbox,
+          transport: transportResolver,
+          initiatorScope,
+          ...(options.delegationInitiator?.renewalPolicy === undefined
+            ? {}
+            : { renewalPolicy: options.delegationInitiator.renewalPolicy }),
+          // W5-RECONCILE durable "why" (gate 附则 #7-E, option B): the driver
+          // below appends ONE notice per (order, reason) to the session's OWN
+          // event stream. `appendEvents` is idempotent per (source.kind,
+          // source.eventId), so a repeated pass — or a restart — converges on
+          // the already-recorded row instead of growing the log. A sink
+          // failure is swallowed by design (the row outcome is the truth):
+          // `reconcile()` still returns the typed outcome, and a missing sink
+          // never rewrites a refusal into a fabricated fact.
+          reconcileFailures: async (record) => {
+            await sessions.store.appendEvents({ tenantId: actor.tenantId }, record.sessionId, [
+              {
+                eventId: record.eventId,
+                type:
+                  record.outcome === 'refused'
+                    ? 'delegation.reconcile_refused'
+                    : 'delegation.reconcile_local_failure',
+                source: { kind: 'delegation', id: record.orderKey, eventId: record.eventId },
+                actor: { type: 'service', id: 'delegation' },
+                // One stable timeline row per recorded reason (projection
+                // folds an unmapped type as `notice`). Child work never
+                // writes main history, so this notice is the only line a
+                // refused remote order contributes.
+                itemId: `notice:${record.eventId}`,
+                audience: 'members',
+                payload: {
+                  orderKey: record.orderKey,
+                  targetScope: record.targetScope,
+                  outcome: record.outcome,
+                  reason: record.reason,
+                  observedAt: record.observedAt
+                },
+                occurredAt: new Date(record.observedAt)
+              }
+            ]);
+          },
+          // F-A residual 2, option (c) (A01 ruling 2026-10-18): a pending
+          // order stuck under a DETERMINISTIC refusal past the grace window
+          // records ONE durable stall notice per episode. The eventId embeds
+          // the episode's `firstRefusedAt`, so the probe window's forget step
+          // never mints a second row for the same stall, and `appendEvents`'
+          // per-(source.kind, source.eventId) idempotency absorbs restarts.
+          // A sink failure is swallowed by the driver (the row outcome is the
+          // truth, `still_pending` stands).
+          pendingStalls: async (record) => {
+            await sessions.store.appendEvents({ tenantId: actor.tenantId }, record.sessionId, [
+              {
+                eventId: record.eventId,
+                type: 'delegation.pending_stall',
+                source: { kind: 'delegation', id: record.orderKey, eventId: record.eventId },
+                actor: { type: 'service', id: 'delegation' },
+                itemId: `notice:${record.eventId}`,
+                audience: 'members',
+                payload: {
+                  orderKey: record.orderKey,
+                  targetScope: record.targetScope,
+                  reason: record.reason,
+                  firstRefusedAt: record.firstRefusedAt,
+                  observedAt: record.observedAt,
+                  attempts: record.attempts
+                },
+                occurredAt: new Date(record.observedAt)
+              }
+            ]);
+          }
+        }),
+        initiatorScope,
+        tenantId: actor.tenantId
+      };
+      return initiatorMemo;
+    };
+    // A04 request (W5-N2/W5-RECONCILE): `.reconcile(` had NO production
+    // caller — the initiator was built and exposed but never driven, so an
+    // order sent durably and not yet admitted stayed pending forever. One
+    // pass per beat, on the SAME single recovery timer.
+    //
+    // F-B (round 58, A01 ruling): the enumeration reads the delegations
+    // store's outbound scan — sessions holding delegations THIS node sent
+    // (non-local execution scope, state pending/dispatched) — never the
+    // `listOpenDelegations` read seam. That seam is tenant-wide and serves
+    // the A05 views; it neither filters by execution scope nor pages, so
+    // using it here enumerated local sessions (whose rows reconcile then
+    // skipped) and could starve newer ones behind older history. The scan is
+    // keyset-paged by session id: one bounded page per beat, the cursor
+    // advances while pages are full and restarts from the head on a short
+    // page, so every outbound session is eventually visited without ever
+    // loading the whole set. A per-session throw is isolated to that session
+    // (the durable sink above still records per-row outcomes); the outbox is
+    // per-node, so this pass can never drive another host's orders, and the
+    // store's own seq locks keep concurrent passes convergent.
+    //
+    // The initiator memo below is built for THIS host's singleton tenant, so
+    // only rows of that tenant are driven. (The scan itself is not
+    // tenant-keyed; a multi-tenant host would need a tenant-scoped scan
+    // rather than reaching across scopes here.)
+    let outboundScanCursor: string | undefined;
+    const RECONCILE_SESSION_PAGE = 50;
+    const RECONCILE_ORDER_LIMIT = 50;
+    const reconcileRemoteOrders = async (tenantId: string): Promise<void> => {
+      const resolved = await resolveDelegationInitiator();
+      if (!resolved) return;
+      const page = await sessions.delegations.scanSessionsWithOutboundDelegations(
+        RECONCILE_SESSION_PAGE,
+        outboundScanCursor
+      );
+      outboundScanCursor =
+        page.length === RECONCILE_SESSION_PAGE ? page[page.length - 1]!.sessionId : undefined;
+      for (const target of page) {
+        if (target.tenantId !== tenantId) continue;
+        try {
+          await resolved.initiator.reconcile({ tenantId }, target.sessionId, RECONCILE_ORDER_LIMIT);
+        } catch (error) {
+          // One session's store/transport failure must not stop the beat for
+          // its siblings; the next pass retries it from the same enumeration.
+          app.log.warn(
+            { sessionId: target.sessionId, err: error },
+            'delegation reconcile pass failed for one session'
+          );
+        }
+      }
+    };
+    let recoveryTimer: ReturnType<typeof setInterval> | null = null;
+    if (delegationOptions.recoveryIntervalMs !== undefined) {
+      recoveryTimer = setInterval(() => {
+        // The passes are scoped to THIS host's singleton tenant — resolved,
+        // not assumed; before first bootstrap there is no tenant and nothing
+        // to do. fenceAndRecover (R09 old-owner convergence) is the second
+        // beat: a deliberate no-op while the authority fence stays unwired on
+        // this standalone A2 host (A04 round 13: outside any handoff
+        // topology, construction IS authority) — it activates together with
+        // the paired authorityFence+selfAuthority wiring.
+        void resolveActor()
+          .then(async (actor) => {
+            if (!actor) return;
+            await service.recover(actor.tenantId, 50);
+            await service.fenceAndRecover(actor.tenantId, 50);
+            // A04 request 17: the terminal true-up rides the same beat —
+            // pending reservations whose runs ended settle with their real
+            // (or conservatively full) totals on every pass.
+            await delegationBilling.billing!.convergeBudgetActuals(actor.tenantId);
+            // W5-N2/W5-RECONCILE: converge orders this host SENT that the
+            // target has not admitted yet (R01-safe re-send by the same key
+            // and digest). Last on the beat so a transport stall can never
+            // delay the target-side recover/fence passes above.
+            await reconcileRemoteOrders(actor.tenantId);
+          })
+          .catch((error) => app.log.warn(error, 'delegation recovery pass failed'));
+      }, delegationOptions.recoveryIntervalMs);
+      recoveryTimer.unref?.();
+    }
+    // A04 request 17: one true-up pass at boot, independent of the timer —
+    // a restart holding a terminal run with a still-pending reservation
+    // converges immediately instead of waiting the first interval. Only the
+    // billing pass (recover stays on its designed timer); pre-bootstrap
+    // there is no actor yet, and the pass is the same honest no-op.
+    // W5-RECONCILE rides the same startup beat for the SENT side: a restart
+    // re-drives orders that were never admitted instead of leaving them
+    // pending until the first interval.
+    void resolveActor()
+      .then(async (actor) => {
+        if (!actor) return;
+        await delegationBilling.billing!.convergeBudgetActuals(actor.tenantId);
+        await reconcileRemoteOrders(actor.tenantId);
+      })
+      .catch((error) => app.log.warn(error, 'delegation startup pass failed'));
+    delegationTarget = {
+      service,
+      inbox,
+      budget,
+      budgetRecovery,
+      stopRecovery() {
+        if (recoveryTimer) clearInterval(recoveryTimer);
+        recoveryTimer = null;
+      }
+    };
+    delegationInitiator = resolveDelegationInitiator;
+  }
+
+  // Listener port (A05 desktop startup protocol, frozen 2026-10-18): the host
+  // allocates a loopback port, writes it into the config as BOTH
+  // server.port and identity.localOrigin (same value), and probes
+  // /health/ready on it. The local entry honors an EXPLICIT origin port
+  // only — an origin without a port (or none at all) keeps the historical
+  // ephemeral bind, because the schema's server.port default (4310) is the
+  // CLOUD gateway's port and a bare local host must never squat it.
+  const originPort = (() => {
+    const origin = config.identity?.localOrigin;
+    if (!origin) return 0;
+    const parsed = URL.parse(origin);
+    if (!parsed) throw new Error('Invalid local origin URL');
+    return parsed.port === '' ? 0 : Number(parsed.port);
+  })();
+  if (originPort !== 0 && config.server?.port !== undefined && config.server.port !== originPort) {
+    await app.close();
+    throw new Error(
+      `local_origin_port_mismatch: identity.localOrigin port ${originPort} and server.port ${config.server.port} disagree — the local host refuses to serve one origin while advertising another`
+    );
+  }
+  await app.listen({ host: '127.0.0.1', port: originPort });
+  const address = app.server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  if (originPort !== 0 && port !== originPort) {
+    // Belt-and-braces: listen() either binds the exact requested port or
+    // throws — anything else here means the socket layer lied to us.
+    await app.close();
+    throw new Error(
+      `local_origin_port_mismatch: bound port ${port} differs from the configured origin port ${originPort}`
+    );
+  }
+  app.log.info({ port, dataRoot: layout.root }, 'personal-local runtime listening');
+
+  let closing: Promise<void> | undefined;
+  return {
+    app,
+    runtime,
+    layout,
+    accounts,
+    publications,
+    sync: syncRuntime.service,
+    syncStatus: syncRuntime.status,
+    claims,
+    claimProofs,
+    claimAuthorizer,
+    ...(runtime.context.personalLocalRuns === undefined
+      ? {}
+      : { runs: runtime.context.personalLocalRuns }),
+    ...(bridge === undefined ? {} : { bridge }),
+    materials,
+    maintenance,
+    ...(hostKey === null ? {} : { hostKey }),
+    ...(secrets === null ? {} : { secrets }),
+    ...(hostIdentity === null ? {} : { hostIdentity }),
+    ...(delegationTarget === undefined ? {} : { delegationTarget }),
+    ...(delegationInitiator === undefined ? {} : { delegationInitiator }),
+    port,
+    close() {
+      closing ??= (async () => {
+        // Pump first: stop claiming new dispatch passes and wait out the one
+        // in flight before anything else closes (a pass already talking to a
+        // model settles into the durable ledger either way). The session loop
+        // stops on the same discipline — its schedule phase claims queued
+        // inputs, so it stands down before HTTP closes. Then HTTP (stopping
+        // the recovery timer with it), composition second, harness bootstrap
+        // LAST (B01 order). The delegation authorization gate closes only
+        // after the app stopped admitting requests, then drains the
+        // judgments already in flight.
+        if (executionPump !== undefined) await executionPump.stop();
+        if (sessionLoop !== undefined) await sessionLoop.stop();
+        delegationTarget?.stopRecovery();
+        // The sweep writes through the owner database, so it stands down
+        // before the runtime closes it — a pass in flight is waited out, and
+        // its half-written pair can never outlive the process.
+        await maintenance.stop();
+        await app.close();
+        if (delegationAuthorization !== null) {
+          delegationAuthorization.close();
+          await delegationAuthorization.drain();
+        }
+        // Bridge disposal between HTTP and the composition (B01 order): the
+        // orchestrator waits out in-flight starts, disposes bridged runs and
+        // detaches the generation's durable-dispatch listener (R01.5) — all
+        // BEFORE the harness bootstrap closes last. The router itself holds
+        // no resources; the hub is plain in-memory state.
+        if (bridge !== undefined) await bridge.orchestrator.dispose();
+        await runtime.close();
+        // Host vault channel LAST: composition and harness close first (B01
+        // order), then the UDS channel to the desktop supervisor goes away —
+        // nothing below it can still need a key.
+        if (hostKey !== null) await hostKey.close().catch(() => undefined);
+      })();
+      return closing;
+    }
+  };
+}
+
+/**
+ * Process entry: `node dist/local-entry.js [--config file]
+ * [--host-control <sock> --host-control-handshake <nonce>]` (A05 desktop
+ * protocol). The host-control pair is all-or-nothing: a lone flag throws the
+ * typed incomplete error, and a configured-but-broken vault aborts startup
+ * inside startPersonalLocal — this entry never runs a desktop host that
+ * pretends its secrets exist.
+ */
+export async function main(args: readonly string[] = process.argv.slice(2)): Promise<void> {
+  const config = await loadConfig(configPath([...args]));
+  const hostKey = createHostKeyProviderFromArgv([...args]);
+  // A05 Finding F channel (2026-10-18): the product entry opts into the run
+  // ledger through CONFIG, keeping the frozen argv untouched. Programmatic
+  // callers stay on the explicit startPersonalLocal option as their own
+  // authority and never read this field; absent keeps A1 exactly as before.
+  const local = await startPersonalLocal(config, {
+    ...(hostKey === null ? {} : { hostKey }),
+    admissionRuns: config.personal?.admissionRuns ?? false
+  });
+  const shutdown = (signal: string) => {
+    process.off('SIGINT', onSigint);
+    process.off('SIGTERM', onSigterm);
+    void local
+      .close()
+      .catch((error) => {
+        console.error('[personal-local] shutdown failed', error);
+        process.exitCode = 1;
+      })
+      .finally(() => process.stdout.write(`${signal} shutdown complete\n`));
+  };
+  const onSigint = () => shutdown('SIGINT');
+  const onSigterm = () => shutdown('SIGTERM');
+  process.on('SIGINT', onSigint);
+  process.on('SIGTERM', onSigterm);
+}
+
+// Execute only when run directly (Electron Main / CLI), never on import.
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
+  void main().catch((error) => {
+    console.error('[personal-local] startup failed', error);
+    process.exit(1);
+  });
+}
+import { registerLocalAccountConnection } from './local-account-connection.js';
+import { registerLocalAccountResources } from './local-account-resources.js';
+import { SqliteAccountConnections } from '@keeco/identity';

@@ -60,13 +60,8 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
 );
 it('renders existing PDF bytes through the shared canvas engine with contextual page controls', async () => {
   const failure = vi.fn();
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({
-      ok: true,
-      arrayBuffer: async () => new TextEncoder().encode('%PDF-existing').buffer
-    }))
-  );
+  const fetchAgain = vi.fn().mockRejectedValue(new Error('Blob URL fetch unavailable'));
+  vi.stubGlobal('fetch', fetchAgain);
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -99,7 +94,7 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
       name="document.pdf"
       mediaType="application/pdf"
       sizeBytes={20}
-      loadBlob={vi.fn().mockResolvedValue(new Blob(['%PDF-existing']))}
+      loadBlob={vi.fn().mockResolvedValue(new NodeBlob(['%PDF-existing']))}
       onFailure={failure}
     />
   );
@@ -117,6 +112,8 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
   );
   expect(screen.queryByRole('button', { name: 'PDF 下一页' })).toBeNull();
   expect(failure).not.toHaveBeenCalled();
+  expect(fetchAgain).not.toHaveBeenCalled();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
   mounted.unmount();
   expect(pdfEngine.destroy).toHaveBeenCalled();
 });

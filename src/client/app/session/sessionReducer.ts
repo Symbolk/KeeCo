@@ -34,12 +34,12 @@ export interface SessionPreviewState {
   chunks: Record<number, string>;
   chunkKinds?: Record<number, 'text' | 'reasoning' | 'tool'>;
   /** A tool call whose arguments are still being written, with its name. */
-  tool?: { name?: string };
+  tool?: { name?: string | undefined };
 }
 
 export interface SessionViewState {
   status: 'idle' | 'loading' | 'ready' | 'error';
-  error?: string;
+  error?: string | undefined;
   session: SessionView | null;
   role: string | null;
   /** Server-admitted inputs (queue/steer/advance) — admission facts only. */
@@ -57,7 +57,7 @@ export interface SessionViewState {
   policyRevision: number;
   connection: SessionConnectionState;
   needsResync: boolean;
-  resyncReason?: string;
+  resyncReason?: string | undefined;
 }
 
 export const initialSessionViewState: SessionViewState = {

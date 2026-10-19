@@ -1,6 +1,10 @@
 import type { PoolClient } from 'pg';
 import { readResourceIdentity, type AccountAuthentication } from '@keeco/identity';
-import { CoreMemoryError, type MemoryScopeAccess, type MemoryScopeAuthority } from '@keeco/memory';
+import {
+  CoreMemoryError,
+  type MemoryScopeAccess,
+  type MemoryScopeAuthority
+} from '@keeco/plugins/builtin/memory';
 
 /** Constructed only from verified HTTP credentials or a sealed execution principal. */
 export interface ScopedMemoryActor {

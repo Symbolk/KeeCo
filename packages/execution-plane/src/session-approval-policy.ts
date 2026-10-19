@@ -1,7 +1,11 @@
+import { PgRunStore } from '@keeco/agent-runtime';
+import { CapabilityPermissions, permissionSource } from './capability-permissions.js';
+import type { SystemCapabilitySource } from './system-capability-catalog.js';
 import type { Pool } from 'pg';
 import type { ToolApprovalPolicy } from '@keeco/agent-runtime';
-import { isMutation } from '@keeco/office';
-import { isOfficeOperation } from './office.js';
+import { isMutation } from '@keeco/plugins/builtin/office';
+import { isOfficeOperation } from '@keeco/plugins/builtin/office';
+import { authorizeSessionOffice } from './collaboration-office.js';
 
 /** Session bookkeeping and conversation surfaces: nothing outside the session changes. */
 const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
@@ -38,6 +42,13 @@ const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set(['confirm']);
 const SESSION_ENTRY_OPERATIONS: ReadonlySet<string> = new Set(['create', 'open']);
 
 export interface SessionApprovalPolicyOptions {
+  selectedEditAuthorized?(input: {
+    runId: string;
+    tenantId: string;
+    documentId: string;
+    baseVersion: unknown;
+    baseDigest: unknown;
+  }): Promise<boolean>;
   /** Host-owned plugin contributions for private session drafts and their
    * candidate tests. This must never include publication or external writes. */
   sessionOwnedTools?: () => readonly string[];
@@ -59,7 +70,7 @@ export function createSessionApprovalPolicy(
   options: SessionApprovalPolicyOptions
 ): ToolApprovalPolicy {
   return {
-    async waiver({ runId, tenantId, capabilityId, arguments: args }) {
+    async waiver({ runId, tenantId, capabilityId, arguments: args, mode }) {
       if (SESSION_INTERNAL_TOOLS.has(capabilityId)) return 'session-owned';
       if (options.sessionOwnedTools?.().includes(capabilityId)) return 'session-owned';
       if (!OFFICE_TOOLS.includes(capabilityId)) return null;
@@ -73,6 +84,19 @@ export function createSessionApprovalPolicy(
           ? (inner as Record<string, unknown>)['documentId']
           : undefined;
       if (typeof documentId !== 'string' || documentId === '') return null;
+      if (operation === 'transact' && mode === 'on_demand' && options.selectedEditAuthorized) {
+        const controls = inner as Record<string, unknown>;
+        if (
+          await options.selectedEditAuthorized({
+            runId,
+            tenantId,
+            documentId,
+            baseVersion: controls['baseVersion'],
+            baseDigest: controls['baseDigest']
+          })
+        )
+          return 'session-owned';
+      }
       return (await options.createdInSession({ runId, tenantId, documentId }))
         ? 'session-owned'
         : null;
@@ -82,10 +106,38 @@ export function createSessionApprovalPolicy(
 
 export function createPgSessionApprovalPolicy(
   pool: Pool,
-  sessionOwnedTools?: () => readonly string[]
+  sessionOwnedTools?: () => readonly string[],
+  catalog?: SystemCapabilitySource
 ): ToolApprovalPolicy {
-  return createSessionApprovalPolicy({
+  const base = createSessionApprovalPolicy({
     ...(sessionOwnedTools ? { sessionOwnedTools } : {}),
+    async selectedEditAuthorized({ runId, tenantId, documentId, baseVersion, baseDigest }) {
+      const run = await pool.query<{ workspace_id: string; subject_id: string }>(
+        `SELECT workspace_id, binding->'principal'->'subject'->>'id' AS subject_id
+         FROM agent_runs WHERE id=$1 AND tenant_id=$2
+         AND binding->'principal'->'subject'->>'kind'='user'`,
+        [runId, tenantId]
+      );
+      const row = run.rows[0];
+      if (!row) return false;
+      const scopes = await authorizeSessionOffice(pool, {
+        runId,
+        principal: {
+          tenantId,
+          workspaceId: row.workspace_id,
+          subjectId: row.subject_id,
+          subjectKind: 'user'
+        }
+      });
+      const matching = scopes?.filter((scope) => scope.documentId === documentId) ?? [];
+      return (
+        matching.length > 0 &&
+        matching.every(
+          (scope) =>
+            scope.intent === 'edit' && scope.version === baseVersion && scope.digest === baseDigest
+        )
+      );
+    },
     async createdInSession({ runId, tenantId, documentId }) {
       const found = await pool.query(
         `WITH latest AS (
@@ -118,4 +170,22 @@ export function createPgSessionApprovalPolicy(
       return found.rowCount !== null && found.rowCount > 0;
     }
   });
+  const permissions = new CapabilityPermissions(pool, catalog);
+  const store = new PgRunStore(pool);
+  return {
+    async waiver(input) {
+      const definition = permissions.definition(input.capabilityId);
+      if (definition) {
+        const run = await store.getRun(input.runId);
+        if (!run || run.tenantId !== input.tenantId || !run.input.principal)
+          return 'authorization-required';
+        const offer = await permissions.offer(run, definition.id, input.arguments);
+        if (!offer) return 'authorization-denied';
+        if (await permissions.allows(permissionSource(run.input.principal), offer, run))
+          return 'persistent-grant';
+        return 'authorization-denied';
+      }
+      return base.waiver(input);
+    }
+  };
 }

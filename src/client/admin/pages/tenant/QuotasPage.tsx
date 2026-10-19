@@ -53,7 +53,7 @@ interface QuotaForm {
 }
 
 interface PolicyForm {
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId?: string;
   tokenLimit?: number;
   costLimitYuan?: number;
@@ -65,7 +65,7 @@ interface PolicyForm {
 }
 
 interface ActionForm {
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId?: string;
   action: string;
   detail?: string;
@@ -111,7 +111,7 @@ export default function QuotasPage() {
       message.error(
         values.subjectType === 'team'
           ? '团队配额策略需要填写团队 ID'
-          : '用户配额策略需要填写用户 ID'
+          : '用户配额策略需要填写统一账号 ID'
       );
       return;
     }
@@ -139,7 +139,7 @@ export default function QuotasPage() {
       message.error(
         values.subjectType === 'team'
           ? '团队处置动作需要填写团队 ID'
-          : '用户处置动作需要填写用户 ID'
+          : '用户处置动作需要填写统一账号 ID'
       );
       return;
     }
@@ -417,7 +417,7 @@ export default function QuotasPage() {
                     className="quota-policy-guidance"
                     type="info"
                     title="费用额度与 Provider RPM/TPM 独立"
-                    description="这里保留租户、团队或用户策略的高级入口；保存策略会写入当前有效额度。团队同步或用户个性化额度策略谁最后保存，谁就是当前生效额度。Provider RPM/TPM 在供应商页面单独配置，填 0 表示不限速。"
+                    description="企业、团队和账号额度共同约束当前企业资源的消费。账号额度按费用来源持续累计，更换成员记录不会重置用量。Provider RPM/TPM 在供应商页面单独配置，填 0 表示不限速。"
                   />
                   <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <Form.Item name="subjectType" label="对象类型">
@@ -425,7 +425,7 @@ export default function QuotasPage() {
                         options={[
                           { value: 'tenant', label: subjectTypeLabel('tenant') },
                           { value: 'team', label: subjectTypeLabel('team') },
-                          { value: 'user', label: subjectTypeLabel('user') }
+                          { value: 'account', label: '账号' }
                         ]}
                       />
                     </Form.Item>
@@ -433,8 +433,8 @@ export default function QuotasPage() {
                       name="subjectId"
                       label="对象 ID"
                       extra={
-                        effectivePolicySubjectType === 'user'
-                          ? '用户策略必填用户 ID，可从成员页复制。'
+                        effectivePolicySubjectType === 'account'
+                          ? '账号策略必填统一账号 ID；该账号须为当前企业的有效成员。'
                           : effectivePolicySubjectType === 'team'
                             ? '团队策略必填团队 ID，可从团队页复制。'
                             : '租户策略可留空，默认当前租户。'
@@ -442,8 +442,8 @@ export default function QuotasPage() {
                     >
                       <Input
                         placeholder={
-                          effectivePolicySubjectType === 'user'
-                            ? '填写用户 ID'
+                          effectivePolicySubjectType === 'account'
+                            ? '填写统一账号 ID'
                             : effectivePolicySubjectType === 'team'
                               ? '填写团队 ID'
                               : '默认当前租户'
@@ -544,7 +544,7 @@ export default function QuotasPage() {
                         options={[
                           { value: 'tenant', label: subjectTypeLabel('tenant') },
                           { value: 'team', label: subjectTypeLabel('team') },
-                          { value: 'user', label: subjectTypeLabel('user') }
+                          { value: 'account', label: '账号' }
                         ]}
                       />
                     </Form.Item>
@@ -552,8 +552,8 @@ export default function QuotasPage() {
                       name="subjectId"
                       label="对象 ID"
                       extra={
-                        effectiveActionSubjectType === 'user'
-                          ? '用户处置动作必填用户 ID。'
+                        effectiveActionSubjectType === 'account'
+                          ? '账号处置动作必填统一账号 ID。'
                           : effectiveActionSubjectType === 'team'
                             ? '团队处置动作必填团队 ID。'
                             : '租户处置动作可留空，默认当前租户。'
@@ -561,8 +561,8 @@ export default function QuotasPage() {
                     >
                       <Input
                         placeholder={
-                          effectiveActionSubjectType === 'user'
-                            ? '填写用户 ID'
+                          effectiveActionSubjectType === 'account'
+                            ? '填写统一账号 ID'
                             : effectiveActionSubjectType === 'team'
                               ? '填写团队 ID'
                               : '默认当前租户'
@@ -779,8 +779,10 @@ function subjectTypeLabel(value?: string): string {
       return '租户';
     case 'team':
       return '团队';
+    case 'account':
+      return '账号';
     case 'user':
-      return '用户';
+      return '历史成员';
     default:
       return value || '未知对象';
   }

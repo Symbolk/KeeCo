@@ -5,8 +5,13 @@ import { summarize } from './memory.js';
 import type { UsageEventInput, UsageEventRecord, UsageRange, UsageTotals } from './types.js';
 import { decimalToPicos, formatPicos } from './money.js';
 import { MonthlyBudgetService, MonthlyBudgetError } from './monthly-budget.js';
+import { PgMonthlyReconciliation } from './reconciliation.js';
 
 interface Row {
+  account_id: string | null;
+  funding_kind: 'enterprise' | 'account' | null;
+  funding_owner_id: string | null;
+  billing_mode: 'platform' | 'provider-direct' | 'legacy';
   id: string;
   tenant_id: string;
   request_id: string;
@@ -34,6 +39,12 @@ function toRecord(row: Row): UsageEventRecord {
     tenantId: row.tenant_id,
     requestId: row.request_id,
     subjectUserId: row.subject_user_id,
+    accountId: row.account_id,
+    fundingSource:
+      row.funding_kind && row.funding_owner_id
+        ? { kind: row.funding_kind, ownerId: row.funding_owner_id }
+        : null,
+    billingMode: row.billing_mode,
     modelCatalogId: row.model_catalog_id,
     modelId: row.model_id,
     routeId: row.route_id,
@@ -76,9 +87,11 @@ function rangeClause(range?: UsageRange): { sql: string; params: string[] } {
  */
 export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
   readonly monthlyBudget: MonthlyBudgetService;
+  readonly reconciliation: PgMonthlyReconciliation;
   constructor(private readonly pool: Pool) {
     super(pool);
     this.monthlyBudget = new MonthlyBudgetService(pool);
+    this.reconciliation = new PgMonthlyReconciliation(pool);
   }
 
   async record(input: UsageEventInput): Promise<{ outcome: 'recorded' | 'duplicate' }> {
@@ -96,10 +109,47 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
       ]);
       const reservation = (
         await client.query(
-          'SELECT id FROM monthly_quota_reservations WHERE tenant_id=$1 AND request_id=$2',
+          'SELECT * FROM monthly_quota_reservations WHERE tenant_id=$1 AND request_id=$2',
           [input.tenantId, input.requestId]
         )
       ).rows[0];
+      // A late receipt belongs to the original account/source even after departure.
+      const subject = (
+        await client.query(
+          `SELECT s.account_id,t.kind FROM billing_account_subjects s JOIN identity_tenants t ON t.id=s.tenant_id
+         WHERE s.user_id=$2 AND s.tenant_id=$1`,
+          [input.tenantId, input.subjectUserId ?? null]
+        )
+      ).rows[0];
+      const accountId = reservation?.account_id ?? subject?.account_id ?? null;
+      let fundingKind =
+        reservation?.funding_kind ??
+        (subject ? (subject.kind === 'personal' ? 'account' : 'enterprise') : null);
+      let fundingOwnerId =
+        reservation?.funding_owner_id ??
+        (subject ? (subject.kind === 'personal' ? subject.account_id : input.tenantId) : null);
+      const billingMode = reservation ? 'platform' : (input.billingMode ?? 'legacy');
+      if (input.billingMode === 'provider-direct') {
+        const provider = (
+          await client.query(
+            `SELECT s.account_id FROM model_providers p JOIN billing_account_subjects s
+           ON s.user_id=p.owner_user_id AND s.tenant_id=p.tenant_id
+           WHERE p.id=$1 AND p.tenant_id=$2`,
+            [input.providerId ?? null, input.tenantId]
+          )
+        ).rows[0];
+        if (reservation || amount !== null || !provider || provider.account_id !== accountId)
+          throw new MonthlyBudgetError('billing_source_conflict', 409);
+        fundingKind = 'account';
+        fundingOwnerId = accountId;
+      }
+      if (
+        (input.accountId != null && input.accountId !== accountId) ||
+        (input.fundingSource != null &&
+          (input.fundingSource.kind !== fundingKind ||
+            input.fundingSource.ownerId !== fundingOwnerId))
+      )
+        throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
       if (reservation) {
         const previous = (
           await client.query<Row>(
@@ -126,6 +176,14 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
                 previous.completion_tokens !== input.usage.completionTokens)
             )
               throw new MonthlyBudgetError('billing_receipt_conflict', 409);
+            await this.monthlyBudget.settleReceiptInTransaction(client, {
+              tenantId: input.tenantId,
+              requestId: input.requestId,
+              userId: previous.subject_user_id,
+              currency: previous.currency,
+              tokens: BigInt(previous.total_tokens),
+              cost: previous.cost_decimal
+            });
             await client.query('COMMIT');
             return { outcome: 'duplicate' };
           }
@@ -135,8 +193,8 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
         `INSERT INTO usage_events (id, tenant_id, request_id, subject_user_id,
          model_catalog_id, model_id, route_id, provider_id, protocol, status,
          error_code, prompt_tokens, completion_tokens, total_tokens,
-         cost_micros, currency, cost_decimal, usage_detail)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         cost_micros, currency, cost_decimal, usage_detail,account_id,funding_kind,funding_owner_id,billing_mode)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,$21,$22,$23)
        ON CONFLICT (tenant_id, request_id) DO UPDATE SET
          status=EXCLUDED.status,error_code=EXCLUDED.error_code,prompt_tokens=EXCLUDED.prompt_tokens,
          completion_tokens=EXCLUDED.completion_tokens,total_tokens=EXCLUDED.total_tokens,
@@ -164,7 +222,11 @@ export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
           input.currency ?? null,
           amount === null ? null : formatPicos(amount),
           JSON.stringify(input.usage),
-          Boolean(reservation)
+          Boolean(reservation),
+          accountId,
+          fundingKind,
+          fundingOwnerId,
+          billingMode
         ]
       );
       await this.monthlyBudget.settleReceiptInTransaction(client, {

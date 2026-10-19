@@ -1,11 +1,15 @@
 import { createInterface } from 'node:readline';
-import type { IdentityService } from '@keeco/identity';
+import type { IdentityService, AccountIdentityService } from '@keeco/identity';
 
 /**
  * Bootstrap user management against the configured database. Credentials live
  * only in PostgreSQL — never in YAML, logs or command output.
  */
-export async function usersCommand(args: string[], service: IdentityService): Promise<void> {
+export async function usersCommand(
+  args: string[],
+  service: IdentityService,
+  accounts: AccountIdentityService
+): Promise<void> {
   const [action, ...rest] = args;
   if (action === 'list') {
     const users = await service.listUsers();
@@ -50,9 +54,10 @@ export async function usersCommand(args: string[], service: IdentityService): Pr
       );
     }
     const password = flags.get('password') ?? (await promptPassword());
-    const result = await service.resetPassword({ email, newPassword: password });
-    if (!result.ok) throw new Error(`Reset failed: ${result.message}`);
-    console.log(`password reset for ${email} (${result.userId}); all sessions revoked`);
+    if (!flags.has('password') && (await promptPassword('Confirm password: ')) !== password)
+      throw new Error('Passwords do not match; nothing changed');
+    const result = await accounts.resetPasswordByOperator(email, password);
+    console.log(`password reset for ${email} (${result.accountId}); all sessions revoked`);
     return;
   }
   throw new Error(
@@ -74,7 +79,9 @@ function parseFlags(args: string[]): Map<string, string> {
 }
 
 /** Read a password without echoing it to the terminal. */
-function promptPassword(): Promise<string> {
+function promptPassword(prompt = 'Password: '): Promise<string> {
+  if (!process.stdin.isTTY)
+    return Promise.reject(new Error('Open an interactive terminal to enter a password'));
   return new Promise((resolve, reject) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     const writable = rl as unknown as { _writeToOutput?: (chunk: string) => void };
@@ -82,11 +89,11 @@ function promptPassword(): Promise<string> {
     if (writable._writeToOutput && original) {
       writable._writeToOutput = (chunk: string) => {
         // Echo nothing for typed characters; keep the prompt itself visible.
-        if (!chunk.startsWith('Password:')) return;
+        if (!chunk.startsWith(prompt)) return;
         original(chunk);
       };
     }
-    rl.question('Password: ', (answer) => {
+    rl.question(prompt, (answer) => {
       rl.close();
       process.stdout.write('\n');
       if (!answer) reject(new Error('Password must not be empty'));

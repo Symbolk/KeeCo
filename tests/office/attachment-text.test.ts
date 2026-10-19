@@ -2,12 +2,9 @@
 import { Context } from '@keeco/cordis';
 import { describe, expect, it } from 'vitest';
 import { DocumentError, InMemoryDocumentStore } from '@keeco/document';
-import {
-  attachmentTextFromInspection,
-  createOfficePlugin,
-  type AttachmentsPort
-} from '@keeco/office';
-import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { attachmentTextFromInspection, type AttachmentsPort } from '@keeco/office';
+import { createOfficePlugin } from '@keeco/plugins/builtin/office';
+import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
 
 describe('attachment extraction using the existing Office host', () => {
   it('preserves attachment text beyond the former 200,000 character limit', () => {

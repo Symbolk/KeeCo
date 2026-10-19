@@ -79,6 +79,8 @@ export interface DesktopMenuGroup {
 
 /** 权限聚合的输入身份。 */
 export interface MenuAccessContext {
+  /** Explicit presentation capability from the product boundary, never from roles. */
+  managementEnabled?: boolean;
   signedIn: boolean;
   roles: string[];
   /** 当前工作区（控制台）租户；platform / personal 应用不使用它。 */

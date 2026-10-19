@@ -141,9 +141,9 @@ describe('resource permission registry', () => {
   });
 
   it('combined catalogs merge without touching the frozen legacy constants', () => {
-    expect(combinedPermissionDefinitions()).toHaveLength(54);
-    // 0052 widening + 0055 a2a.manage: 43 legacy + 11 resource codes for system_admin.
-    expect(combinedRolePermissionGrants().system_admin).toHaveLength(54);
+    expect(combinedPermissionDefinitions()).toHaveLength(55);
+    // 0052 widening + 0055 a2a.manage: 44 base (including capability.policy.manage) + 11 resource codes for system_admin.
+    expect(combinedRolePermissionGrants().system_admin).toHaveLength(55);
     expect(combinedRolePermissionGrants().member).toEqual([
       'workspace.access',
       'usage.view_self',
@@ -155,7 +155,7 @@ describe('resource permission registry', () => {
       ...ROLE_PERMISSION_GRANTS.license_admin!
     ]);
     // The frozen constants themselves are untouched by the merge.
-    expect(PERMISSION_DEFINITIONS).toHaveLength(43);
+    expect(PERMISSION_DEFINITIONS).toHaveLength(44);
     // 0052: member gains workspace.access (D2 widening).
     expect(ROLE_PERMISSION_GRANTS.member).toEqual([
       'workspace.access',
@@ -216,7 +216,7 @@ function makeUserStack(withExtension: boolean): UserStack {
 describe('memory directory seed extension', () => {
   it('default constructor stays legacy-only (the pin-test contract)', async () => {
     const stack = makeUserStack(false);
-    expect(await stack.directory.listPermissions()).toHaveLength(43);
+    expect(await stack.directory.listPermissions()).toHaveLength(44);
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({
@@ -229,7 +229,7 @@ describe('memory directory seed extension', () => {
 
   it('the extension layers the resource codes on top (deployment order, memory twin)', async () => {
     const stack = makeUserStack(true);
-    expect(await stack.directory.listPermissions()).toHaveLength(54);
+    expect(await stack.directory.listPermissions()).toHaveLength(55);
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({

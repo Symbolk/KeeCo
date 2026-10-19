@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { executeNativeModel, inspectRequest, type NativeReceipt } from '@keeco/model-adapters';
 import { modelRouteCreateSchema } from '@keeco/model-gateway';
+import { MonthlyBudgetError } from '@keeco/usage';
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -22,6 +23,84 @@ async function serve(handler: (req: IncomingMessage, res: ServerResponse) => voi
 }
 
 describe('native operation transport', () => {
+  it('preserves quota rejection code/status without sending or reporting provider failure', async () => {
+    let calls = 0;
+    const baseUrl = await serve((_request, response) => {
+      calls++;
+      response.end('{}');
+    });
+    const receipts: NativeReceipt[] = [];
+    await expect(
+      executeNativeModel({
+        binding: { protocol: 'openai.chat', model: 'synthetic', baseUrl, apiKey: 'synthetic' },
+        request: { protocol: 'openai.chat', body: {} },
+        beforeDispatch: async () => {
+          throw new MonthlyBudgetError('monthly_quota_exceeded');
+        },
+        onSettled: async (receipt) => {
+          receipts.push(receipt);
+        }
+      })
+    ).rejects.toMatchObject({ code: 'monthly_quota_exceeded', httpStatus: 402 });
+    expect(calls).toBe(0);
+    expect(receipts).toEqual([
+      expect.objectContaining({
+        dispatched: false,
+        statusCode: 402,
+        errorCode: 'monthly_quota_exceeded'
+      })
+    ]);
+  });
+
+  it('captures the provider request ID on HTTP failures before settlement', async () => {
+    const baseUrl = await serve((_request, response) => {
+      response.writeHead(400, { 'x-request-id': 'supplier-request' });
+      response.end('{}');
+    });
+    const observations: string[] = [];
+    await expect(
+      executeNativeModel({
+        binding: { protocol: 'openai.chat', model: 'synthetic', baseUrl, apiKey: 'synthetic' },
+        request: { protocol: 'openai.chat', body: {} },
+        beforeDispatch: async () => {},
+        onResponse: async (requestId) => {
+          observations.push(requestId);
+        },
+        onSettled: async (receipt) => {
+          expect(observations).toEqual(['supplier-request']);
+          expect(receipt).toMatchObject({
+            dispatched: true,
+            upstreamRequestId: 'supplier-request',
+            statusCode: 400
+          });
+          expect(receipt.usage).toBeUndefined();
+        }
+      })
+    ).rejects.toMatchObject({ code: 'provider_http_error' });
+  });
+
+  it('does not settle provisional Anthropic input usage as a final receipt on cancellation', async () => {
+    const baseUrl = await serve((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(
+        'data: {"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":0}}}\n\n'
+      );
+    });
+    const receipts: NativeReceipt[] = [];
+    const result = await executeNativeModel({
+      binding: { protocol: 'anthropic.messages', model: 'synthetic', baseUrl, apiKey: 'synthetic' },
+      request: { protocol: 'anthropic.messages', body: { stream: true } },
+      beforeDispatch: async () => {},
+      onSettled: async (receipt) => {
+        receipts.push(receipt);
+      }
+    });
+    const reader = result.body.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]!.usage).toBeUndefined();
+  });
   it('preserves mixed content, tools and unknown fields, streams bytes before completion, meters once', async () => {
     let captured: unknown;
     let first!: () => void;

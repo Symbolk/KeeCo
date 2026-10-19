@@ -2,6 +2,9 @@ import type { DriverTranscriptEntry, ModelResponse } from './messages.js';
 import { assertContextPackInput, assertContextPackInvocation } from './context-pack.js';
 import type { InvocationContext } from './invocation.js';
 
+/** Absolute generation budget, separate from idle timeout and input preparation. */
+export const MODEL_EXECUTION_TIMEOUT_MS = 15 * 60_000;
+
 /**
  * A tool as offered to the model: capability id plus, when the trusted
  * capability registry declares them, a description and JSON schema. The

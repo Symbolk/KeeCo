@@ -1,6 +1,7 @@
 import type { RoleCode } from '../domain';
 
 export type Permission =
+  | 'capability.policy.manage'
   | 'tenant.manage'
   | 'license.manage'
   | 'workspace.access'
@@ -42,6 +43,7 @@ export type Permission =
  */
 export const rolePermissions: Record<RoleCode, Permission[]> = {
   system_admin: [
+    'capability.policy.manage',
     'tenant.manage',
     'license.manage',
     'workspace.access',
@@ -90,6 +92,7 @@ export const rolePermissions: Record<RoleCode, Permission[]> = {
   ],
   platform_auditor: ['audit.view', 'platform.audit.view'],
   tenant_admin: [
+    'capability.policy.manage',
     'workspace.access',
     'team.manage',
     'api.manage',

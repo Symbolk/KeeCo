@@ -1,3 +1,4 @@
+import { accountAuthority } from './helpers/account-world.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -7,7 +8,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
 import type { Pool } from 'pg';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { IdentityService, InMemoryIdentityStore } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
 import { configSchema } from '@keeco/config';
 import {
@@ -214,8 +215,11 @@ interface StackOptions {
 }
 
 interface Stack {
-  identity: IdentityService;
-  identityStore: InMemoryIdentityStore;
+  identity: Awaited<ReturnType<typeof accountAuthority>>['accounts'];
+  resolveSession: Awaited<ReturnType<typeof accountAuthority>>['guard']['resolve'];
+  identityStore: Awaited<ReturnType<typeof accountAuthority>>['store'];
+  suspendAccount: () => Promise<void>;
+  expireSession: () => Promise<void>;
   userId: string;
   sessionToken: string;
   sessionId: string;
@@ -265,31 +269,30 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
   const pool = new CannedPool();
   const compat = new CollaborationCompat({ store, pool: pool as unknown as Pool, sessions });
 
-  const identityStore = new InMemoryIdentityStore();
-  const identity = new IdentityService({
+  const {
+    identity,
+    accounts,
     store: identityStore,
-    tenantId: SCOPE.tenantId,
-    sessionTtlMs: options.sessionTtlMs ?? 60_000,
-    rememberMeTtlMs: 3_600_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
-  });
+    participation,
+    pool: accountPool
+  } = await accountAuthority(cleanup, SCOPE.tenantId, options.sessionTtlMs);
   const user = await identity.createUser({
     email: 'ws-session@example.com',
     displayName: 'WS Session User',
     password: PASSWORD
   });
-  const login = await identity.login({
+  const login = await accounts.login({
     email: 'ws-session@example.com',
     password: PASSWORD,
     ip: '127.0.0.1',
     userAgent: 'vitest'
   });
-  if (!login.ok) throw new Error('test login failed');
-  const sessionToken = login.sessionToken;
+  if (!login) throw new Error('test login failed');
+  const sessionToken = login.token;
 
   const guard = options.trustedLocal
     ? null
-    : createSessionGuard({ identity, cookieName: COOKIE_NAME });
+    : createSessionGuard({ identity, accounts, participation, cookieName: COOKIE_NAME });
 
   const app: FastifyInstance = Fastify({ logger: false });
   // Production pattern: the ws plugin routes off a private dispatch server;
@@ -320,7 +323,7 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
           sessionRevalidation: {
             validate:
               options.validate ??
-              ((token: string) => identity.resolveSession(token).then((live) => live !== null)),
+              ((token: string) => guard!.resolve(token).then((live) => live !== null)),
             ...(options.intervalMs !== undefined ? { intervalMs: options.intervalMs } : {}),
             ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
           }
@@ -362,11 +365,28 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
   app.server.on('upgrade', onUpgrade);
 
   const stack: Stack = {
-    identity,
+    identity: accounts,
+    resolveSession: createSessionGuard({
+      identity,
+      accounts,
+      participation,
+      cookieName: COOKIE_NAME
+    }).resolve,
     identityStore,
+    expireSession: async () => {
+      await accountPool.query(
+        "UPDATE identity_account_sessions SET expires_at=now() - interval '1 second' WHERE id=$1",
+        [login.principal.session.id]
+      );
+    },
+    suspendAccount: async () => {
+      await accountPool.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [
+        login.principal.authentication.accountId
+      ]);
+    },
     userId: user.id,
     sessionToken,
-    sessionId: login.session.id,
+    sessionId: login.principal.session.id,
     compat,
     store,
     port,
@@ -420,6 +440,8 @@ function connect(url: string, protocol: string, cookie?: string): TestSocket {
   const socket = new WebSocket(url, protocol, {
     ...(cookie ? { headers: { cookie } } : {})
   });
+  // Refused HTTP upgrades emit error before close; close remains the assertion.
+  socket.on('error', () => undefined);
   const frames: unknown[] = [];
   const waiters: ((frame: unknown) => void)[] = [];
   socket.on('message', (raw: unknown) => {
@@ -575,35 +597,33 @@ describe('collaboration ws session lifetime revocation', () => {
       ip: '127.0.0.1',
       userAgent: 'vitest'
     });
-    if (!second.ok) throw new Error('second login failed');
-    const other = connect(
-      stack.url(RUNTIME_PATH),
-      RUNTIME_PROTOCOL,
-      stack.cookieFor(second.sessionToken)
-    );
+    if (!second) throw new Error('second login failed');
+    const other = connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL, stack.cookieFor(second.token));
     await other.next(); // connection.ready
     // Changing the password from session A revokes every other live session.
-    await stack.identity.changePassword({
-      userId: stack.userId,
-      sessionId: stack.sessionId,
-      currentPassword: PASSWORD,
-      newPassword: 'a-different-passphrase-42'
-    });
+    const principal = await stack.identity.resolve(stack.sessionToken);
+    if (!principal) throw new Error('Expected current account authentication');
+    await stack.identity.changePassword(
+      principal.authentication,
+      PASSWORD,
+      'a-different-passphrase-42'
+    );
     const closed = await Promise.race([other.closed, sleep(2_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1008, reason: 'session revoked' });
   });
 
   it('closes a socket whose session TTL expired', async () => {
-    const stack = await makeStack({ sessionTtlMs: 150, intervalMs: 40, timeoutMs: 500 });
+    const stack = await makeStack({ intervalMs: 40, timeoutMs: 500 });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
+    await stack.expireSession();
     const closed = await Promise.race([socket.closed, sleep(2_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1008, reason: 'session revoked' });
   });
 
-  it('closes a socket whose account was suspended', async () => {
+  it('closes a socket whose account was disabled', async () => {
     const stack = await makeStack({ intervalMs: 30, timeoutMs: 500 });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-    await stack.identityStore.setUserStatus(stack.userId, 'suspended', new Date().toISOString());
+    await stack.suspendAccount();
     const closed = await Promise.race([socket.closed, sleep(2_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1008, reason: 'session revoked' });
   });
@@ -652,7 +672,7 @@ describe('collaboration ws session lifetime revocation', () => {
           firstStarted.resolve();
           return firstVerdict.promise;
         }
-        return !revoked && (await stack.identity.resolveSession(token)) !== null;
+        return !revoked && (await stack.resolveSession(token)) !== null;
       }
     });
     const { handle } = await stack.mint({ title: 'stale check' });
@@ -954,10 +974,7 @@ describe('production wiring (buildApp)', () => {
   it('refuses the legacy WS upgrade outright on the no-database profile', async () => {
     const identity = new IdentityService({
       store: new InMemoryIdentityStore(),
-      tenantId: SCOPE.tenantId,
-      sessionTtlMs: 60_000,
-      rememberMeTtlMs: 3_600_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+      tenantId: SCOPE.tenantId
     });
     await identity.createUser({
       email: 'wiring@example.com',
@@ -978,11 +995,9 @@ describe('production wiring (buildApp)', () => {
       url: '/api/v1/auth/login',
       payload: { email: 'wiring@example.com', password: PASSWORD }
     });
-    expect(loginResponse.statusCode).toBe(200);
-    const cookie = loginResponse.cookies
-      .map((cookie) => `${cookie.name}=${cookie.value}`)
-      .join('; ');
-    expect(cookie).toContain(COOKIE_NAME);
+    expect(loginResponse.statusCode).toBe(401);
+    expect(loginResponse.cookies).toEqual([]);
+    const cookie = `${COOKIE_NAME}=unissued-token`;
 
     // US11 slice (b): the WS registration is pool-gated on the compat layer,
     // and the no-database profile composes none — so the upgrade must be

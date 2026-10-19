@@ -1,7 +1,8 @@
 import {
   nativeGatewayInference,
   registerNativeMediaRoutes,
-  type NativeGatewayOptions
+  type NativeGatewayOptions,
+  type NativeGatewayActor
 } from './gateway-native.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
@@ -44,6 +45,7 @@ export interface SelfGatewayRouteOptions extends NativeGatewayOptions {
     | ((input: {
         tenantId: string;
         userId: string;
+        accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
         modelIdentifier: string;
         generate: { transcript: unknown[]; tools: unknown[]; stream: boolean };
       }) => Promise<{
@@ -54,9 +56,10 @@ export interface SelfGatewayRouteOptions extends NativeGatewayOptions {
   /** Authorized model identifiers for the tenant (from the model catalog). */
   listAuthorizedModels: (
     tenantId: string,
-    userId?: string
+    userId?: string,
+    accountAuthentication?: import('@keeco/identity').ResourceAuthentication
   ) => Promise<Array<{ id: string; name: string }>>;
-  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  resolveActor: (request: FastifyRequest) => NativeGatewayActor | null;
 }
 
 export function registerSelfGatewayRoutes(
@@ -68,7 +71,7 @@ export function registerSelfGatewayRoutes(
   const requireActor = async (
     request: FastifyRequest,
     reply: FastifyReply
-  ): Promise<{ tenantId: string; userId: string } | null> => {
+  ): Promise<NativeGatewayActor | null> => {
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
@@ -226,7 +229,11 @@ export function registerSelfGatewayRoutes(
   app.get('/api/self/v1/gateway/models', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const models = await listAuthorizedModels(actor.tenantId, actor.userId);
+    const models = await listAuthorizedModels(
+      actor.tenantId,
+      actor.userId,
+      actor.accountAuthentication
+    );
     return reply.send({
       object: 'list',
       data: models.map((m) => ({
@@ -314,6 +321,9 @@ export function registerSelfGatewayRoutes(
         const response = await modelCall({
           tenantId: actor.tenantId,
           userId: actor.userId,
+          ...(actor.accountAuthentication
+            ? { accountAuthentication: actor.accountAuthentication }
+            : {}),
           modelIdentifier: model,
           generate: { transcript, tools: [], stream: false }
         });

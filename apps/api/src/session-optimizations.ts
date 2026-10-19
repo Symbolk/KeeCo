@@ -8,7 +8,7 @@ import {
   OptimizationError,
   type OptimizationActor
 } from '@keeco/optimization-runtime';
-import { suiteInputSchema } from '@keeco/skills';
+import { suiteInputSchema } from '@keeco/plugins/builtin/skills';
 import type { createPersonalOptimizationServices } from '@keeco/execution-plane';
 const userMessages: Record<string, string> = {
   optimization_isolated_executor_required:

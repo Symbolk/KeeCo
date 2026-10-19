@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { isEntityId } from '@keeco/ids';
 import { describe, expect, it } from 'vitest';
 import {
   DocumentError,
@@ -175,6 +176,24 @@ describe('HostTokenSigner issue/resolve', () => {
 });
 
 describe('decodeGrants', () => {
+  it('round-trips PDF character ranges and rejects mixed text/page-note grants', () => {
+    const wire = {
+      documentId: 'pdf',
+      version: 1,
+      digest: 'a'.repeat(64),
+      format: 'pdf',
+      page: 2,
+      startCharacter: 0,
+      endCharacter: 4
+    };
+    expect(decodeGrants([JSON.stringify(wire)])[0]).toMatchObject(wire);
+    for (const invalid of [
+      { ...wire, page: 0 },
+      { ...wire, annotationId: '1R' },
+      { ...wire, startCharacter: 5 }
+    ])
+      expect(() => decodeGrants([JSON.stringify(invalid)])).toThrow(DocumentError);
+  });
   const grantJson = JSON.stringify({
     documentId: 'doc-1',
     version: 2,
@@ -274,6 +293,37 @@ describe('invocationScope derivation', () => {
 });
 
 describe('issueInvocation with a document store', () => {
+  it('allocates a durable UUIDv7 for creation and preserves it after signer remount', async () => {
+    const store = new InMemoryDocumentStore();
+    const request = baseRequest({ operation: 'create', arguments: '{}' });
+    const firstSigner = new HostTokenSigner(KEY, 60_000, { store });
+    const first = firstSigner.resolveHostToken(await firstSigner.issueInvocation(request));
+    expect(isEntityId(first.invocation.documentId)).toBe(true);
+    const remounted = new HostTokenSigner(KEY, 60_000, { store });
+    expect(
+      remounted.resolveHostToken(await remounted.issueInvocation(request)).invocation.documentId
+    ).toBe(first.invocation.documentId);
+    await expect(new HostTokenSigner(KEY, 60_000).issueInvocation(request)).rejects.toThrow(
+      /requires the document authority/
+    );
+  });
+  it('uses the trusted attachment mapping for canonical and historical import entries', async () => {
+    const store = new InMemoryDocumentStore();
+    const signer = new HostTokenSigner(KEY, 60_000, {
+      store,
+      resolveAttachmentIdentity: async () => ({
+        importKey: 'old-upload-alias',
+        artifactId: 'canonical-artifact'
+      })
+    });
+    const open = async (attachmentId: string) =>
+      signer.resolveHostToken(
+        await signer.issueInvocation(
+          baseRequest({ operation: 'open', arguments: JSON.stringify({ attachmentId }) })
+        )
+      ).invocation.documentId;
+    expect(await open('old-upload-alias')).toBe(await open('canonical-artifact'));
+  });
   async function storeWithDocument(content = 'hello') {
     const store = new InMemoryDocumentStore();
     const documentId = officeDocumentId(actor, 'idem-1');

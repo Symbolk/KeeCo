@@ -33,6 +33,7 @@ export interface ModelPrincipal {
 export interface ModelAccessPolicy {
   /** Live resource subjects. Membership adds capabilities without changing the caller. */
   subjects?(principal: ModelPrincipal): Promise<readonly ModelPrincipal[]>;
+  isEnterpriseResource?(model: ModelRecord): Promise<boolean>;
   canUse(principal: ModelPrincipal, model: ModelRecord): Promise<boolean>;
 }
 
@@ -46,8 +47,17 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
     private readonly store: ModelCatalogStore,
     private readonly resolveSubjects?: (
       principal: ModelPrincipal
-    ) => Promise<readonly ModelPrincipal[]>
+    ) => Promise<readonly ModelPrincipal[]>,
+    private readonly enterpriseResource?: (model: ModelRecord) => Promise<boolean>,
+    private readonly consentAllowed?: (
+      principal: ModelPrincipal,
+      model: ModelRecord
+    ) => Promise<boolean>
   ) {}
+
+  isEnterpriseResource(model: ModelRecord): Promise<boolean> {
+    return this.enterpriseResource?.(model) ?? Promise.resolve(false);
+  }
 
   subjects(principal: ModelPrincipal): Promise<readonly ModelPrincipal[]> {
     return this.resolveSubjects ? this.resolveSubjects(principal) : Promise.resolve([principal]);
@@ -58,6 +68,7 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
       (subject) => subject.tenantId === model.tenantId
     );
     if (!subjects.length) return false;
+    if (this.consentAllowed && !(await this.consentAllowed(principal, model))) return false;
     if (model.ownerUserId === null) return true;
     if (subjects.some((subject) => subject.userId === model.ownerUserId)) return true;
     const grants = await this.store.listGrants(model.tenantId);
@@ -455,7 +466,8 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           // Messages requires a request output allowance even when a personal
           // endpoint exposes no model metadata. This is not model capacity.
           ...('kind' in binding && binding.route.protocol === 'anthropic.messages'
-            ? { requestedOutputTokens: 8192 } : {}),
+            ? { requestedOutputTokens: 8192 }
+            : {}),
           protocol: binding.route.protocol,
           baseUrl: binding.provider.baseUrl,
           model: binding.route.upstreamModelId,

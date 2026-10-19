@@ -1,0 +1,52 @@
+{
+  "date": "2026-10-17",
+  "localHead": "be623cfd7c2236cd5097035f4591b29a49d86811",
+  "localDirtyInReviewedSet": ["packages/harness/src/runtime/tools.ts"],
+  "upstreamCommit": "1517a4dbca0a2789ff1d41ba439600f8547d23fa",
+  "adoptionCommit": "477b4f420553e8a52c2fbccc464d7561b239c443",
+  "files": {
+    "packages/harness/src/packages.ts": "34c5cae861359f45160c45e826d36ebf4d12fa377da06b726f1e538a9bc01208",
+    "packages/harness/src/host.ts": "199479220d8c68f1c181179d29d9dffb5229bfd25accf86ec06fbd2f986ab95f",
+    "packages/harness/src/profile.ts": "91d4a1e4a5c02a9767dbae0740bd0672ea033ae1680b32ba8069cf54d1cb6a42",
+    "packages/harness/src/runtime/tools.ts": "4c0f3f5c5bfb79e9cd3ed3257ffe70ba10fa0d83f39f21b730a7ef371ea44441",
+    "packages/harness/src/runtime/session.ts": "9444931cbb03696ee87be51bb6a5439675c746e4f22780fc5942d7e60046d63f",
+    "packages/harness/src/runtime/context.ts": "d6752dfd49f82a4f7196ff4ba303d292020ad1ac6c2cead6bb247e3dcc0fa31a",
+    "packages/harness/src/runtime/scope.ts": "8776bd82a87baddc406f2f5cd3dd4490b47e00c5fbe9fa7c233081fd0549154e",
+    "packages/plugin-platform/src/harness-port.ts": "237dab31031a6ab4839982b340ad4807ebfc92a1ef8eda62c7002b2669b77d72",
+    "apps/api/src/cordis-native-management.ts": "0968f81bbc5615a9e0013703db016c4e8ab18adfa8aea8a3b1cf68140c9590a8"
+  },
+  "publishedArtifact": {
+    "name": "@deepseek-ai/dsh-tool-todo",
+    "version": "0.2.1-alpha.5",
+    "dependencies": {
+      "@deepseek-ai/schemastery": "~3.18.5-alpha.2",
+      "zod": "4.4.3"
+    },
+    "peerDependencies": {
+      "@deepseek-ai/dsh-agent": "0.2.1-alpha.5",
+      "@deepseek-ai/dsh-session": "0.2.1-alpha.5",
+      "@deepseek-ai/dsh-session-projection": "0.2.1-alpha.5",
+      "@deepseek-ai/dsh-tools": "0.2.1-alpha.5",
+      "@deepseek-ai/cordis": "~4.0.5-alpha.2"
+    },
+    "exports": {
+      ".": {
+        "types": "./lib/types/index.d.ts",
+        "default": "./lib/index.js"
+      },
+      "./client": {
+        "types": "./lib/types/client.d.ts",
+        "default": "./lib/types/client.js"
+      },
+      "./src/*": "./src/*",
+      "./package.json": "./package.json",
+      "./locale/*.json": "./locale/*.json"
+    },
+    "integrity": "sha512-6qXElOxC1xUq2YEHvc16UfwhUTg5u5l5dhS5G0cRdJ7dtSlLXj/U3bGMwitaelnhSkTmuu1RLexepRPol90HCA==",
+    "integrityVerified": true,
+    "source": "https://registry.npmjs.org/@deepseek-ai/dsh-tool-todo/-/dsh-tool-todo-0.2.1-alpha.5.tgz",
+    "executed": false,
+    "imports": ["@deepseek-ai/schemastery", "zod", "@deepseek-ai/dsh-tools"],
+    "usesZodProjection": true
+  }
+}

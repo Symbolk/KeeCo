@@ -7,22 +7,24 @@ import { skillCreatorContribution } from '@keeco/skill-creator';
 import {
   NativeAgentTools,
   buildWorkerCapabilityRegistrations,
-  creatorNativeTools,
-  creatorSessionOwnedTools,
   createSessionApprovalPolicy
 } from '@keeco/execution-plane';
+import { agentCreatorTools } from '@keeco/plugins/builtin/agents';
+import { skillCreatorTools } from '@keeco/plugins/builtin/skills';
+import { creatorSessionOwnedTools } from '@keeco/plugins/builtin/authoring';
 
 function creators() {
   const registry = new CreatorRegistry();
   registry.register(agentCreatorContribution());
   registry.register(skillCreatorContribution());
-  const tools = creatorNativeTools({
+  const options = {
     registry,
     service: () => {
       throw Error('not dispatched');
     },
     catalog: async () => ({})
-  });
+  };
+  const tools = [...agentCreatorTools(options), ...skillCreatorTools(options)];
   return { registry, tools };
 }
 
@@ -30,7 +32,7 @@ describe('Creator contributions in an owner-mounted worker', () => {
   it('binds both creators into the existing target and reads its updated sealed inventory', async () => {
     const registrations = buildWorkerCapabilityRegistrations({
       pool: {} as never,
-      config: {} as never,
+      config: { websearch: { defaultProvider: 'none' } } as never,
       databaseConfig: { schema: 'keeco' } as never,
       windows: {} as never,
       log: () => {}
@@ -48,7 +50,7 @@ describe('Creator contributions in an owner-mounted worker', () => {
       }).nativeTools!;
       const { registry, tools } = creators();
       expect(owner.capabilities).not.toContain('agent_creator_create');
-      owner.contribute(tools);
+      await owner.contribute(tools);
       expect(owner.target).toBe(mounted.target);
       expect(owner.capabilities).toEqual(
         expect.arrayContaining(creatorSessionOwnedTools(registry))
@@ -64,7 +66,9 @@ describe('Creator contributions in an owner-mounted worker', () => {
       expect(
         owner.target.describeCapability?.('agent_creator_read')?.executionTimeoutMs
       ).toBeUndefined();
-      expect(() => owner.contribute(tools)).toThrow('native_tool_contributions_already_bound');
+      await expect(owner.contribute(tools)).rejects.toThrow(
+        'native_tool_contributions_already_bound'
+      );
     } finally {
       await fiber.dispose();
     }

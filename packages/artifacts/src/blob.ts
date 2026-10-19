@@ -59,6 +59,18 @@ export interface ArtifactBlobStore {
   listBlobs(): Promise<string[]>;
   scanStaging(): AsyncIterableIterator<string>;
   scanBlobs(): AsyncIterableIterator<string>;
+  /**
+   * Optional metadata-only presence probe for reconciliation. Absent means the
+   * adapter cannot answer without opening bytes; callers then fall back to
+   * openRead() and treat a failed open as absent.
+   */
+  blobInfo?(blobKey: string): Promise<{ sizeBytes: number } | null>;
+  /**
+   * Optional re-inspection of a staged upload (digest + size) without
+   * committing it, so an interrupted upload whose bytes survived can be
+   * completed by recovery instead of being discarded.
+   */
+  inspectStaging?(stagingId: string): Promise<StagingResult | null>;
 }
 
 export interface StagingResult {
@@ -260,6 +272,35 @@ export class FsBlobStore implements ArtifactBlobStore {
     await rm(this.confine(blobKey), { force: true });
   }
 
+  async blobInfo(blobKey: string): Promise<{ sizeBytes: number } | null> {
+    try {
+      const info = await stat(this.confine(blobKey));
+      return info.isFile() ? { sizeBytes: info.size } : null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  async inspectStaging(stagingId: string): Promise<StagingResult | null> {
+    const path = this.confine(stagingKeyForId(stagingId));
+    let info;
+    try {
+      info = await stat(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+    if (!info.isFile()) return null;
+    const hash = createHash('sha256');
+    let sizeBytes = 0;
+    for await (const chunk of createReadStream(path)) {
+      hash.update(chunk as Buffer);
+      sizeBytes += (chunk as Buffer).byteLength;
+    }
+    return { digestHex: hash.digest('hex'), sizeBytes };
+  }
+
   async discardStaging(stagingId: string): Promise<void> {
     await rm(this.confine(stagingKeyForId(stagingId)), { force: true });
   }
@@ -381,6 +422,20 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
 
   async deleteBlob(blobKey: string): Promise<void> {
     this.blobs.delete(blobKey);
+  }
+
+  async blobInfo(blobKey: string): Promise<{ sizeBytes: number } | null> {
+    const bytes = this.blobs.get(blobKey);
+    return bytes ? { sizeBytes: bytes.byteLength } : null;
+  }
+
+  async inspectStaging(stagingId: string): Promise<StagingResult | null> {
+    const bytes = this.staging.get(stagingId);
+    if (!bytes) return null;
+    return {
+      digestHex: createHash('sha256').update(bytes).digest('hex'),
+      sizeBytes: bytes.byteLength
+    };
   }
 
   async discardStaging(stagingId: string): Promise<void> {

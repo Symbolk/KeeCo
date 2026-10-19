@@ -1,0 +1,124 @@
+.profile-delegations {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+.profile-delegations-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.profile-delegations-heading h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--app-heading, #203336);
+}
+.profile-delegations-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.profile-delegations-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--app-muted, #64748b);
+}
+.profile-delegations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.profile-delegation {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--app-border, rgba(15, 23, 42, 0.08));
+  border-radius: 12px;
+  background: var(--app-surface, #fff);
+}
+.profile-delegation-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--app-muted, #64748b);
+}
+.profile-delegation-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.profile-delegation-body strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-heading, #203336);
+}
+.profile-delegation-body small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--app-muted, #64748b);
+  overflow-wrap: anywhere;
+}
+.profile-delegation-side {
+  margin-left: auto;
+  flex: none;
+}
+.profile-delegations-budget {
+  padding: 14px 16px;
+  border: 1px solid var(--app-border, rgba(15, 23, 42, 0.08));
+  border-radius: 12px;
+  background: var(--app-surface, #fff);
+}
+.profile-delegations-budget > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.profile-delegations-budget h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-heading, #203336);
+}
+.profile-delegations-budget-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--app-muted, #64748b);
+}
+.profile-delegations-budget-line strong {
+  color: var(--app-heading, #203336);
+}
+.profile-delegations-budget-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.profile-delegations-budget-numbers div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.profile-delegations-budget-numbers dt {
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+}
+.profile-delegations-budget-numbers dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-heading, #203336);
+}

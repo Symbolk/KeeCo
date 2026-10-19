@@ -1,6 +1,6 @@
 import { classifyAbort, ProviderHttpError } from './errors.js';
 import type { AdapterGenerateRequest } from './types.js';
-import { validateModelDispatch } from '@keeco/agent-protocol';
+import { MODEL_EXECUTION_TIMEOUT_MS, validateModelDispatch } from '@keeco/agent-protocol';
 
 const VERSION_SEGMENT = /\/v\d+[a-z]*$/i;
 
@@ -17,7 +17,7 @@ export function versionedBase(baseUrl: string, fallback = '/v1'): string {
 export function combineSignals(
   timeoutMs: number,
   caller?: AbortSignal,
-  maxDurationMs = Math.max(timeoutMs, 15 * 60_000)
+  maxDurationMs = Math.max(timeoutMs, MODEL_EXECUTION_TIMEOUT_MS)
 ): { signal: AbortSignal; timeout: AbortSignal; touch: () => void; clear: () => void } {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;

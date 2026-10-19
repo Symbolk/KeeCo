@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
+import { isEntityId } from '@keeco/ids';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
-  DocumentError,
   InMemoryDocumentStore,
   type DocumentActor,
-  type DocumentAttachment,
   type DocumentAttachments
 } from '@keeco/document';
-import { ComputeHost, OfficeService, createOfficePlugin } from '@keeco/office';
+import { ComputeHost, OfficeService } from '@keeco/office';
+import { createOfficePlugin } from '@keeco/plugins/builtin/office';
 import { Context } from '@keeco/cordis';
-import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
 import {
   registerAgentAttachmentRoutes,
   type AgentAttachmentRouteOptions
@@ -42,23 +44,8 @@ const PRINCIPAL = {
 } as unknown as SessionPrincipal;
 
 function memoryDocumentAttachments(): DocumentAttachments {
-  const files = new Map<string, DocumentAttachment>();
-  const key = (actor: DocumentActor, id: string): string =>
-    `${actor.tenantId}:${actor.userId}:${id}`;
-  return {
-    async read(actor, id) {
-      const file = files.get(key(actor, id));
-      if (!file) throw new DocumentError('document_not_found', 'document: not found');
-      return file;
-    },
-    async publish(actor, attachment) {
-      files.set(key(actor, attachment.id), {
-        ...attachment,
-        content: Buffer.from(attachment.content)
-      });
-      return { ...attachment, content: Buffer.alloc(0) };
-    }
-  };
+  const meta = new InMemoryArtifactMetaStore();
+  return new DocumentHostAttachments(new ArtifactService(meta, new InMemoryBlobStore()), meta);
 }
 
 async function officeApp(
@@ -110,6 +97,32 @@ const AUTHED = { 'x-test-principal': 'yes' } as const;
 const OFFICE = `/api/self/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
 
 describe('office HTTP plugin-tool invoker', () => {
+  it('opens a legacy attachment alias and its canonical artifact UUID as one saved document', async () => {
+    const attachments = memoryDocumentAttachments();
+    const bytes = new DocxFormatEngine().create('同一份原件', '').document;
+    const actor = { tenantId: 'tenant-1', userId: 'user-1' };
+    const published = await attachments.publish(actor, {
+      id: 'legacy-import-alias',
+      name: '同一份.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      content: Buffer.from(bytes)
+    });
+    expect(isEntityId(published.artifactId)).toBe(true);
+    const app = await officeApp(attachments);
+    const open = (attachmentId: string, key: string) =>
+      app.inject({
+        method: 'POST',
+        url: `${OFFICE}/tools/open`,
+        headers: { ...AUTHED, 'idempotency-key': key },
+        payload: { input: { attachmentId } }
+      });
+    const first = await open('legacy-import-alias', 'open-legacy');
+    expect(first.statusCode, first.body).toBe(200);
+    const second = await open(published.artifactId!, 'open-canonical');
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().documentId).toBe(first.json().documentId);
+    expect(isEntityId(second.json().documentId)).toBe(true);
+  });
   it('preserves a committed Document response when derived resource projection fails', async () => {
     const revision = vi.fn(async () => {
       throw new Error('catalog temporarily unavailable');
@@ -200,7 +213,7 @@ describe('office HTTP plugin-tool invoker', () => {
       digest: string;
       format: string;
     };
-    expect(createdBody.documentId).toMatch(/^office-[0-9a-f]{40}$/);
+    expect(isEntityId(createdBody.documentId)).toBe(true);
     expect(createdBody.version).toBe(1);
     expect(createdBody.format).toBe('pptx');
 
@@ -277,6 +290,8 @@ describe('office HTTP plugin-tool invoker', () => {
     expect(created.statusCode).toBe(200);
     const word = created.json() as {
       documentId: string;
+      version: number;
+      digest: string;
       result: { inspect: { blocks: Array<{ blockId: string; text: string }> } };
     };
     expect(word.result.inspect.blocks[0]?.text).toBe('HTTP Word');
@@ -288,6 +303,8 @@ describe('office HTTP plugin-tool invoker', () => {
       payload: {
         input: {
           documentId: word.documentId,
+          baseVersion: word.version,
+          baseDigest: word.digest,
           commands: [{ type: 'setTextBody', blockId, text: 'Edited HTTP Word' }]
         }
       }
@@ -325,7 +342,7 @@ describe('office HTTP plugin-tool invoker', () => {
     });
     expect(exported.statusCode).toBe(200);
     const receipt = exported.json() as { attachmentId: string; name: string };
-    expect(receipt.attachmentId).toMatch(/^office-export-[0-9a-f]{40}$/);
+    expect(isEntityId(receipt.attachmentId)).toBe(true);
     expect(receipt.name).toBe('HTTP Word Export.docx');
     const download = await app.inject({
       method: 'GET',
@@ -379,7 +396,7 @@ describe('office HTTP plugin-tool invoker', () => {
     };
     const preview = body.result?.preview;
     expect(preview?.mediaType).toBe('image/svg+xml');
-    expect(preview?.attachmentId).toMatch(/^document-preview-[0-9a-f]{40}$/);
+    expect(isEntityId(preview?.attachmentId)).toBe(true);
     expect(preview?.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(typeof preview?.sizeBytes).toBe('number');
     expect((preview?.sizeBytes ?? 0) > 0).toBe(true);
@@ -504,8 +521,16 @@ describe('agent attachment text window (G5 pinned reads)', () => {
     expect(pinned.statusCode, pinned.body).toBe(200);
     const pins = pinned.json() as { contentDigest: string; parseDigest: string };
 
-    // Republishing the same id simulates changed content underneath the pin.
-    await seed(files, 'atch-window-2', 'text/plain', Buffer.from('replaced body', 'utf8'));
+    // Production publications are immutable. Inject a corrupted read explicitly
+    // to verify the HTTP pin still refuses unexpected storage changes.
+    await expect(
+      seed(files, 'atch-window-2', 'text/plain', Buffer.from('replaced body', 'utf8'))
+    ).rejects.toThrow(/different content/);
+    const read = files.read.bind(files);
+    vi.spyOn(files, 'read').mockImplementation(async (actor, id) => ({
+      ...(await read(actor, id)),
+      content: Buffer.from('replaced body', 'utf8')
+    }));
     const stale = await app.inject({
       method: 'GET',
       url: windowUrl('atch-window-2', pins, 0, 20000),

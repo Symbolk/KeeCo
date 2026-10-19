@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
+import { hasManagementSurface } from '../../shared/auth/productSurface';
 import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
 
@@ -174,6 +175,7 @@ function WorkspaceSearchPanel({
     if (category !== 'all' && category !== 'other') return [];
     const needle = query.trim().toLowerCase();
     const accessContext = {
+      managementEnabled: hasManagementSurface(user),
       signedIn,
       roles: user?.roles ?? [],
       tenantId: user?.tenantId

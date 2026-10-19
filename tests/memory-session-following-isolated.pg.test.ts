@@ -1,3 +1,4 @@
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { PgIdentityStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -13,12 +14,11 @@ import type { AgentReferenceRequest } from '@keeco/agent-runtime';
 import type { MemoryScopeView } from '@keeco/contracts';
 import { parseResourceMemoryMaterials } from '@keeco/memory';
 import {
-  agentMemoryContributor,
-  memoryWriteContributor,
   personalCompanionContributor,
   PgCoreMemoryProvider,
   registerReferenceComposer
 } from '@keeco/execution-plane';
+import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
 import { renderContextSections, type SystemPrompt } from '@keeco/harness/runtime/context';
 import { PgSessionStore } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
@@ -30,7 +30,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const config = await loadConfig('.local/test-database.yaml');
     const schema = 'memory_follow_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-memory-follow-'));
-    const database = { ...config.database!, schema };
+    if (!config.database) throw new Error('Independent TEST database required');
+    const database = boundedTestDatabase(config.database, schema);
     const pool = createPool(database, () => {}, 'keeco-local');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let host: Awaited<ReturnType<typeof preparedGeneration>>['host'] | undefined;
@@ -76,10 +77,17 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).rows[0]!;
       const platformUserId = newEntityId();
       await new PgIdentityStore(pool).createUser({
-        id: platformUserId, tenantId: '', email: 'platform@example.test', displayName: 'Platform',
-        roles: ['system_admin'], passwordHash: 'unusable:test-platform'
+        id: platformUserId,
+        tenantId: '',
+        email: 'platform@example.test',
+        displayName: 'Platform',
+        roles: ['system_admin'],
+        passwordHash: 'unusable:test-platform'
       });
-      await pool.query(`UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`, [platformUserId, owner.id]);
+      await pool.query(
+        `UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`,
+        [platformUserId, owner.id]
+      );
       const companion = (await request('POST', '/api/v1/personal-companion', {})).companion;
       await request('POST', '/api/v1/team-spaces', { name: '隔离测试团队' });
       const team = (
@@ -177,9 +185,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           expected: ['agent', 'global', 'personal', 'team']
         }
       ];
-      const accountSession = (await pool.query<{ id: string; account_id: string }>(
-        `SELECT s.id,s.account_id FROM identity_account_sessions s JOIN identity_accounts a ON a.id=s.account_id WHERE a.owner_user_id=$1 AND s.revoked_at IS NULL`, [owner.id]
-      )).rows[0]!;
+      const accountSession = (
+        await pool.query<{ id: string; account_id: string }>(
+          `SELECT s.id,s.account_id FROM identity_account_sessions s JOIN identity_accounts a ON a.id=s.account_id WHERE a.owner_user_id=$1 AND s.revoked_at IS NULL`,
+          [owner.id]
+        )
+      ).rows[0]!;
       const requests: AgentReferenceRequest[] = [];
       for (const destination of destinations) {
         const runId = newEntityId();
@@ -188,7 +199,11 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           workspaceId: 'default',
           subject: { kind: 'user' as const, id: destination.user.id },
           source: 'http-session' as const,
-          accountAuthentication: { kind: 'account-session' as const, accountId: accountSession.account_id, sessionId: accountSession.id },
+          accountAuthentication: {
+            kind: 'account-session' as const,
+            accountId: accountSession.account_id,
+            sessionId: accountSession.id
+          },
           delegatedBy: null
         };
         await pool.query(
@@ -282,9 +297,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       });
       for (const [index, destination] of destinations.entries()) {
         const policy = await provider.writePolicy(destinationOf(index));
-        expect(policy.scopes.map((scope) => scope.kind).sort()).toEqual(
-          destination.expected
-        );
+        expect(policy.scopes.map((scope) => scope.kind).sort()).toEqual(destination.expected);
         for (const scope of policy.scopes) {
           expect(scope.enabled).toBe(true);
           const text = `# ${scope.kind}\n\n保留已有约定。\n新确认的约定。`;
@@ -344,12 +357,22 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         provider.command(ordinaryDestination, { ...input, intent: 'explicit' }, 'disabled-edit')
       ).rejects.toThrow('memory_document_disabled');
       await write(personalScope, autoText);
-      await expect(provider.command(destinationOf(3), input, 'team-personal')).resolves.toMatchObject({ replayed: false });
+      await expect(
+        provider.command(destinationOf(3), input, 'team-personal')
+      ).resolves.toMatchObject({ replayed: false });
       // The account proof is essential: an organization-only credential cannot
       // read or write the independent account's personal document.
-      await pool.query(`UPDATE agent_runs SET input=jsonb_set(input,'{principal}',(input->'principal')-'accountAuthentication'),binding=jsonb_set(binding,'{principal}',(binding->'principal')-'accountAuthentication') WHERE id=$1`, [requests[3]!.runId]);
-      await expect(provider.command(destinationOf(3), input, 'member-only-personal')).rejects.toThrow('memory_write_destination_denied');
-      await pool.query(`UPDATE agent_runs SET input=jsonb_set(input,'{principal,accountAuthentication}',$2::jsonb),binding=jsonb_set(binding,'{principal,accountAuthentication}',$2::jsonb) WHERE id=$1`, [requests[3]!.runId, JSON.stringify(requests[3]!.principal!.accountAuthentication)]);
+      await pool.query(
+        `UPDATE agent_runs SET input=jsonb_set(input,'{principal}',(input->'principal')-'accountAuthentication'),binding=jsonb_set(binding,'{principal}',(binding->'principal')-'accountAuthentication') WHERE id=$1`,
+        [requests[3]!.runId]
+      );
+      await expect(
+        provider.command(destinationOf(3), input, 'member-only-personal')
+      ).rejects.toThrow('memory_write_destination_denied');
+      await pool.query(
+        `UPDATE agent_runs SET input=jsonb_set(input,'{principal,accountAuthentication}',$2::jsonb),binding=jsonb_set(binding,'{principal,accountAuthentication}',$2::jsonb) WHERE id=$1`,
+        [requests[3]!.runId, JSON.stringify(requests[3]!.principal!.accountAuthentication)]
+      );
       await expect(
         provider.command({ ...ordinaryDestination, delegated: true }, input, 'delegated')
       ).rejects.toThrow('memory_write_destination_denied');
@@ -425,15 +448,3 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
   },
   60000
 );
-
-async function dropTestSchema(pool: import('pg').Pool, schema: string) {
-  // Concurrent isolated-schema cleanup can contend on PostgreSQL catalog rows.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
-      break;
-    } catch (error) {
-      if ((error as { code?: string }).code !== '40P01' || attempt >= 2) throw error;
-    }
-  }
-}

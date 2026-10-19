@@ -31,7 +31,7 @@ export interface ConversionPortAuthorities {
   /** Artifacts plane for owner-checked attachment sources. */
   artifacts?: ArtifactService | null;
   /** Matter domain for experience snapshots. */
-  matter?: MatterHistoryReader | null;
+  matter?: Pick<MatterHistoryReader, 'get' | 'memory' | 'events'> | null;
   /** Agent lifecycle (verified installation chain) for construction resolution. */
   agentLifecycle?: AgentLifecycleService | null;
   /** Installed agent id pinned as the construction agent; required for the

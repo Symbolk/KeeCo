@@ -12,6 +12,7 @@ export function OfficeSuiteToolbar({
   zoomable = true,
   presentation = false,
   compact = false,
+  section = 'all',
   children
 }: {
   session: OfficeSession;
@@ -22,6 +23,7 @@ export function OfficeSuiteToolbar({
   zoomable?: boolean;
   presentation?: boolean;
   compact?: boolean;
+  section?: 'all' | 'status' | 'history' | 'view';
   children?: ReactNode;
 }) {
   const [autoSave, setAutoSave] = useState(true);
@@ -33,18 +35,26 @@ export function OfficeSuiteToolbar({
     session.sourceRebasePending
   );
   useEffect(() => {
-    if (!autoSave || !session.dirty || session.recovered || locked || session.error) return;
+    if (
+      !['all', 'status'].includes(section) ||
+      !autoSave ||
+      !session.dirty ||
+      session.recovered ||
+      locked ||
+      session.error
+    )
+      return;
     const timer = window.setTimeout(() => void session.save(), 1200);
     return () => window.clearTimeout(timer);
-  }, [autoSave, session.staged, session.dirty, session.recovered, locked, session.error]);
+  }, [section, autoSave, session.staged, session.dirty, session.recovered, locked, session.error]);
   const saveStatus = session.uncertain
     ? '待确认保存结果'
     : session.conflict
       ? '存在冲突，草稿已保留'
-      : session.error
-        ? '文档操作失败，草稿已保留'
-        : session.awaitingRefresh
-          ? '已保存，正在刷新'
+      : session.awaitingRefresh
+        ? '已保存，正在刷新'
+        : session.error
+          ? '文档操作失败，草稿已保留'
           : session.sourceRebasePending
             ? '正在同步本地修改…'
             : session.busy === 'transact'
@@ -58,30 +68,36 @@ export function OfficeSuiteToolbar({
     <div
       className={`office-suite-toolbar${presentation ? ' is-presentation' : ''}`}
       aria-label="办公文档快捷工具"
+      role="group"
+      data-section={section}
     >
-      <TextButton
-        autoInsertSpace={false}
-        htmlType="button"
-        aria-label="撤销"
-        title="撤销 · Ctrl/⌘ Z"
-        disabled={locked || !session.canUndo}
-        onClick={() => void session.undo()}
-        type="text"
-      >
-        <Undo2 size={15} />
-      </TextButton>
-      <TextButton
-        autoInsertSpace={false}
-        htmlType="button"
-        aria-label="重做"
-        title="重做 · Ctrl/⌘ Shift Z"
-        disabled={locked || !session.canRedo}
-        onClick={() => void session.redo()}
-        type="text"
-      >
-        <Redo2 size={15} />
-      </TextButton>
-      {!compact ? (
+      {section === 'all' || section === 'history' ? (
+        <>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label="撤销"
+            size="small"
+            icon={<Undo2 size={15} />}
+            title="撤销 · Ctrl/⌘ Z"
+            disabled={locked || !session.canUndo}
+            onClick={() => void session.undo()}
+            type="text"
+          />
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label="重做"
+            size="small"
+            icon={<Redo2 size={15} />}
+            title="重做 · Ctrl/⌘ Shift Z"
+            disabled={locked || !session.canRedo}
+            onClick={() => void session.redo()}
+            type="text"
+          />
+        </>
+      ) : null}
+      {!compact && (section === 'all' || section === 'status') ? (
         <TextButton
           autoInsertSpace={false}
           htmlType="button"
@@ -114,11 +130,13 @@ export function OfficeSuiteToolbar({
           )}
         </TextButton>
       ) : null}
-      <span className="office-save-status" role="status" aria-live="polite">
-        {saveStatus}
-      </span>
+      {section === 'all' || section === 'status' ? (
+        <span className="office-save-status" role="status" aria-live="polite">
+          {saveStatus}
+        </span>
+      ) : null}
       {!compact ? children : null}
-      {zoomable && !compact ? (
+      {zoomable && !compact && (section === 'all' || section === 'view') ? (
         <label
           className="office-zoom-control"
           title={`文档缩放 · ${fitWidth ? '适应宽度' : `${zoom}%`}`}
@@ -126,6 +144,8 @@ export function OfficeSuiteToolbar({
           <ZoomIn size={15} aria-hidden />
           <AntSelect
             aria-label="文档缩放"
+            size="small"
+            variant="borderless"
             value={String(fitWidth ? 'fit' : zoom)}
             onChange={(selectedValue) => {
               if (selectedValue === 'fit') onFitWidth?.();

@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import type { ChannelCredentialsReader, ChannelCredentialsView } from '@keeco/channels';
-import { apiProfile, platformProfile } from '../packages/plugins/src/profile.js';
+import { apiProfile, platformProfile } from '../packages/plugins/src/composition/profiles/index.js';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import { unavailableBundledChannels } from '../apps/api/src/bundled-plugin-readiness.js';
 import { registerPluginMarketCatalog } from '../apps/api/src/plugin-market-catalog.js';
@@ -25,7 +25,7 @@ describe('bundled plugin market routes', () => {
     try {
       const keys: string[] = [];
       let cursor: string | undefined;
-      for (let page = 0; page < 12; page += 1) {
+      for (let page = 0; page <= Math.ceil(bundledPluginCatalog(rows).length / 3); page += 1) {
         const url = `/api/v1/plugin-market/catalog?pageSize=3${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
         const response = await app.inject({ url });
         expect(response.statusCode).toBe(200);
@@ -39,6 +39,7 @@ describe('bundled plugin market routes', () => {
         if (!cursor) break;
       }
       expect(keys).toHaveLength(bundledPluginCatalog(rows).length);
+      expect(cursor).toBeUndefined();
       expect(new Set(keys).size).toBe(keys.length);
       const detail = await app.inject({
         url: '/api/v1/plugin-market/catalog/entry?sourceNamespace=bundled&packageKey=office'

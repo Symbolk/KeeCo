@@ -1,0 +1,35 @@
+{
+  "observationId": "0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81",
+  "resourceId": "0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192",
+  "activationId": "0192f6a1-2b3c-7d4e-ab3d-5e6f7a81923a",
+  "generation": 2,
+  "capturedAt": "2026-10-14T09:05:00.000Z",
+  "revision": 3,
+  "targetRef": "window:com.example.editor/0",
+  "parts": [
+    {
+      "mode": "ax",
+      "windowRef": "window:0x12ab",
+      "appRef": "app:com.example.editor",
+      "nodes": [
+        {
+          "ref": "ax:doc-title",
+          "axRole": "statictext",
+          "label": "季度报告.txt",
+          "parentRef": "ax:win-root"
+        },
+        {
+          "ref": "ax:field-search",
+          "axRole": "searchfield",
+          "label": "搜索",
+          "valuePreview": "收入",
+          "supportedActions": ["activate", "set_text"],
+          "parentRef": "ax:toolbar",
+          "box": { "x": 16, "y": 44, "width": 220, "height": 28 }
+        }
+      ],
+      "truncated": false
+    }
+  ],
+  "truncated": false
+}

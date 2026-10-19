@@ -1,3 +1,4 @@
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { ReactNode } from 'react';
 import { Button, type TabsProps } from '@keeco/components/basic';
 import { Plug } from 'lucide-react';
@@ -70,7 +71,15 @@ export function PluginProductDetail({
       backLabel={backLabel}
       facts={[
         { label: '发布者', value: product.publisher },
-        { label: '来源', value: sourceLabels[product.distributionSource] },
+        {
+          label: '来源',
+          value: (
+            <>
+              {sourceLabels[product.distributionSource]}{' '}
+              <EnterpriseResourceMark enterprise={product.distributionSource === 'enterprise'} />
+            </>
+          )
+        },
         { label: '交付', value: deliveryLabels[product.delivery] },
         {
           label: '版本',

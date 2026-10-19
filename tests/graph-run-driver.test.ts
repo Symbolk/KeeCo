@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,6 +22,7 @@ import {
   type RunStore,
   type ExecutionPrincipal,
   type ToolCapability,
+  type ModelContentPart,
   prepareToolInput,
   type ModelClient
 } from '@keeco/agent-runtime';
@@ -108,7 +110,7 @@ for (const backend of ['memory', 'pg'] as const) {
       const pool = createPool(database, () => {});
       cleanup.push(async () => {
         try {
-          await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
         }
@@ -682,6 +684,108 @@ for (const backend of ['memory', 'pg'] as const) {
       }
     );
 
+    it('delivers steer attachment parts and proves adoption by parts identity', async () => {
+      const f = multiCallFixture();
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const original = f.model.generate.bind(f.model);
+      const parts: ModelContentPart[] = [
+        {
+          type: 'image',
+          source: {
+            kind: 'attachment',
+            attachmentId: 'att_graph',
+            mediaType: 'image/png',
+            byteSize: 8,
+            digest: 'sha256:att_graph'
+          },
+          name: 'att_graph.png'
+        }
+      ];
+      const supplement = {
+        inputId: 'steer-with-parts',
+        text: '看这张截图再收尾',
+        parts
+      };
+      const model: ModelClient = {
+        id: 'steer-parts-fixture',
+        async generate(request) {
+          if (
+            request.transcript.some(
+              (entry) => entry.role === 'user' && entry.content === supplement.text
+            )
+          )
+            return { content: 'Fixture final with attachment supplement.', toolCalls: [] };
+          entered.resolve();
+          await release.promise;
+          return original(request);
+        }
+      };
+      const api = service(f.port, store, model, f.tools);
+      const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+      const sampling = api.dispatchAll(1);
+      await entered.promise;
+      const restarted = service(f.port, fresh, model, f.tools);
+      try {
+        // Receipts from both workers converge on one row carrying the parts.
+        const receipts = await Promise.all([
+          api.steerInput(run.id, supplement),
+          restarted.steerInput(run.id, supplement)
+        ]);
+        expect(receipts.every((receipt) => receipt.outcome === 'appended')).toBe(true);
+        const current = (await fresh.getRun(run.id))!;
+        expect((current.driverState as GraphDriverState).steers).toEqual([
+          expect.objectContaining({ inputId: supplement.inputId, text: supplement.text, parts })
+        ]);
+      } finally {
+        release.resolve();
+      }
+      await sampling;
+      await Promise.all([api.recover(), restarted.recover()]);
+      await restarted.dispatchAll();
+      const completed = (await fresh.getRun(run.id))!;
+      expect(completed.status).toBe('succeeded');
+      const calls = await fresh.listCalls(run.id);
+      expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+      // The delivered model call carries the parts twice-over: on the steer
+      // receipt and as a multimodal transcript message.
+      expect(calls[2]!.input.steerInputs).toEqual([supplement]);
+      expect(calls[2]!.input.transcript).toContainEqual({
+        role: 'user',
+        content: supplement.text,
+        contentParts: parts
+      });
+      expect(adoptedGraphSteerInputIds(completed, calls)).toEqual([supplement.inputId]);
+      // Parts dropped from the receipt → not delivered as accepted.
+      const noReceiptParts = structuredClone(calls);
+      (noReceiptParts[2]!.input.steerInputs as { parts?: unknown }[])[0]!.parts = undefined;
+      expect(adoptedGraphSteerInputIds(completed, noReceiptParts)).toEqual([]);
+      // Parts dropped from the transcript message → not delivered as accepted.
+      const noTranscriptParts = structuredClone(calls);
+      const message = (noTranscriptParts[2]!.input.transcript as { contentParts?: unknown }[]).find(
+        (entry) => entry.contentParts !== undefined
+      )!;
+      message.contentParts = undefined;
+      expect(adoptedGraphSteerInputIds(completed, noTranscriptParts)).toEqual([]);
+      // Replay dedupes on the exact parts; any divergence conflicts.
+      expect(await restarted.steerInput(run.id, supplement)).toMatchObject({ outcome: 'appended' });
+      expect(await restarted.steerInput(run.id, { ...supplement, parts: [] })).toMatchObject({
+        outcome: 'steer_conflict'
+      });
+      await expect(
+        restarted.steerInput(run.id, {
+          ...supplement,
+          parts: [
+            {
+              type: 'image',
+              source: { kind: 'url', url: 'https://test.invalid/x.png', mediaType: 'image/png' }
+            }
+          ] as unknown as ModelContentPart[]
+        })
+      ).rejects.toThrow('steer_parts_invalid');
+      expect(f.effects()).toBe(1);
+    });
+
     it.each([false, true])(
       'refuses supplements to a fixed workflow, including after recovery (parallel: %s)',
       async (parallel) => {
@@ -800,6 +904,7 @@ for (const backend of ['memory', 'pg'] as const) {
           idempotencyKey: randomBytes(8).toString('hex'),
           prompt,
           tools,
+          approvalMode: 'full_access',
           budget: { maxCalls, maxAttemptsPerCall: maxAttempts, runDeadlineMs: 60_000 }
         },
         withPrincipal ? { principal } : undefined

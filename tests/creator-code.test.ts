@@ -55,6 +55,53 @@ async function packageFile(root: string, name: string, source: string, dependenc
 }
 
 describe('Creator retained executable closures', () => {
+  it('recovers from a failed legacy upload receipt and reuses the verified retry on restart', async () => {
+    const f = await fixture();
+    const contribution: CreatorContribution = {
+      pin: {
+        plugin: '@keeco/agent-creator',
+        version: '0.1.0',
+        digest: creatorDigest('retry-fixture'),
+        configDigest: creatorDigest({})
+      },
+      commands: [],
+      capabilities: []
+    };
+    await packageFile(
+      f.root,
+      'agent-creator',
+      `export function agentCreatorContribution() { return ${JSON.stringify(contribution)}; }`
+    );
+    const { firstPartyClosure } = await import('@keeco/plugins');
+    const [code] = await firstPartyClosure(f.root, [contribution.pin.plugin]);
+    const meta = new InMemoryArtifactMetaStore();
+    const blobs = new InMemoryBlobStore();
+    const artifacts = new ArtifactService(meta, blobs);
+    vi.spyOn(blobs, 'commit').mockRejectedValueOnce(new Error('interrupted publication'));
+    const key = `creator-code:${code!.digest}`;
+    await expect(
+      artifacts.put({
+        tenantId: f.options.tenantId,
+        createdBy: f.options.createdBy,
+        name: 'creator-code',
+        mediaType: 'application/octet-stream',
+        idempotencyKey: key,
+        expectedDigest: code!.digest,
+        content: (async function* () {
+          yield code!.bytes;
+        })()
+      })
+    ).rejects.toThrow('interrupted publication');
+    const failed = await meta.findByIdempotencyKey(f.options.tenantId, key);
+    expect(failed?.status).toBe('failed');
+    const options = { ...f.options, artifacts };
+    const recovered = await new CreatorCodeArchive(options).retain(contribution);
+    expect(recovered.pin.code!.artifacts[0]!.artifactId).not.toBe(failed!.id);
+    const restarted = await new CreatorCodeArchive(options).retain(contribution);
+    expect(restarted.pin).toEqual(recovered.pin);
+    expect((await meta.get(f.options.tenantId, failed!.id))?.status).toBe('failed');
+  });
+
   it('resumes an old task through archived strategy and domain after a fresh registry loads a new installation', async () => {
     const f = await fixture();
     const metadata: CreatorContribution = {
@@ -248,7 +295,7 @@ it('retains the actual Skill files with code and loads their instructions from t
   ]) {
     const code = await firstPartyCode(root, `@keeco/${name}`);
     const files = decodeCodeArchive(code.bytes);
-    const skillPath = `packages/development-runtime/${name}/skills/${name === 'authoring-guidance' ? 'authoring-requirements' : name}/SKILL.md`;
+    const skillPath = `packages/plugins/src/builtin/authoring/${name}/skills/${name === 'authoring-guidance' ? 'authoring-requirements' : name}/SKILL.md`;
     const skill = files.find((file) => file.path === skillPath);
     expect(skill?.bytes.toString('utf8')).toBe(await readFile(join(root, skillPath), 'utf8'));
   }

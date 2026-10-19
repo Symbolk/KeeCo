@@ -1,0 +1,31 @@
+{
+  "observationId": "0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81",
+  "resourceId": "0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192",
+  "activationId": "0192f6a1-2b3c-7d4e-ab3d-5e6f7a81923a",
+  "generation": 1,
+  "capturedAt": "2026-10-14T09:00:00.000Z",
+  "revision": 12,
+  "targetRef": "tab:0",
+  "parts": [
+    {
+      "mode": "image",
+      "attachmentRef": "0192f6a1-2b3c-7d4e-ac7b-923a4b5c6d7e",
+      "frameRef": "frame:main-viewport-7",
+      "mimeType": "image/bmp",
+      "byteSize": 102400,
+      "widthPx": 1280,
+      "heightPx": 800,
+      "transform": {
+        "transformRevision": 4,
+        "origin": { "x": 0, "y": 0 },
+        "scale": 1,
+        "rotation": "0",
+        "capturedWidthPx": 1280,
+        "capturedHeightPx": 800,
+        "logicalWidth": 1280,
+        "logicalHeight": 800
+      }
+    }
+  ],
+  "truncated": false
+}

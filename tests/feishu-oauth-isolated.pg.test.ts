@@ -29,10 +29,7 @@ run('Feishu authorization bound to a browser and original subject', () => {
       const tenantId = newEntityId();
       const identity = new IdentityService({
         store: new PgIdentityStore(pool),
-        tenantId,
-        sessionTtlMs: 60000,
-        rememberMeTtlMs: 120000,
-        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 1000 })
+        tenantId
       });
       const accounts = new AccountIdentityService(pool, {
         sessionTtlMs: 60000,
@@ -155,16 +152,16 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect(sessionCookie).toContain('Secure');
       expect(sessionCookie).toContain('Max-Age=120');
       const token = sessionCookie.split(';')[0]!.slice(cookieName.length + 1);
-      const principal = await identity.resolveSession(token);
-      expect(principal?.user.id).toBe(user.id);
-      expect(principal?.user.passwordChangeRequired).toBe(false);
+      const principal = await accounts.resolve(token);
+      expect(principal?.authentication.kind).toBe('account-session');
+      expect(await accounts.ownerContext(principal!.authentication)).toBe(user.id);
       expect(
         (
           await pool.query('SELECT password_change_required FROM identity_users WHERE id=$1', [
             user.id
           ])
         ).rows[0].password_change_required
-      ).toBe(false);
+      ).toBe(true);
       expect((await callback(first)).statusCode).toBe(400);
       expect(network).toBe(2);
       const changed = await start();
@@ -312,7 +309,7 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect(
         (await pool.query('SELECT count(*)::int n FROM identity_sessions WHERE revoked_at IS NULL'))
           .rows[0].n
-      ).toBe(1);
+      ).toBe(0);
     } finally {
       await app.close();
       try {

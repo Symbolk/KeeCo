@@ -16,6 +16,8 @@ import {
 } from '../api/office';
 import { useEditorDraft } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
+import { officeFailureMessage } from './officeFailureMessage';
+import { stageWordCommands, wordSegmentCommand } from './officeWordEditing';
 
 export interface OfficeSource {
   attachmentId?: string;
@@ -44,6 +46,11 @@ function canStageDuringSave(
 ): boolean {
   const types = (allowed: string[]) => commands.every((command) => allowed.includes(command.type));
   if (format === 'docx') {
+    if (key.startsWith('word-selection-input:')) return types(['replaceParagraphRange']);
+    if (key.startsWith('word-typing:'))
+      return types(['setTextBody', 'setTextSegment', 'setRunStyle']);
+    if (key.startsWith('word-segment:'))
+      return Boolean(wordSegmentCommand(key, '')) && types(['setTextSegment']);
     if (key.startsWith('block:')) return types(['setTextBody']);
     if (key.startsWith('format:')) return types(['setParagraphStyle']);
     if (key.startsWith('run:')) return types(['setRunStyle']);
@@ -81,6 +88,9 @@ export function useOfficeSession(source: OfficeSource) {
   const [recovered, setRecovered] = useState(false);
   const recoveryReady = useRef(false);
   const recoveryOwner = useRef(store);
+  const recoveryPredecessor = useRef<
+    { store: typeof store; resource: string; targetScope: string | undefined } | undefined
+  >(undefined);
   const recoverySourceWindow = useRef<OfficeDocument | undefined>(undefined);
   const [document, setDocument] = useState<OfficeDocument>();
   const [staged, setStaged] = useState<Record<string, OfficeCommand[]>>({});
@@ -90,6 +100,8 @@ export function useOfficeSession(source: OfficeSource) {
   const draftFuture = useRef<Draft[]>([]);
   const undoVersions = useRef<number[]>([]);
   const redoVersions = useRef<number[]>([]);
+  const localHistoryHead = useRef<number | undefined>(undefined);
+  const redoHistoryHead = useRef<number | undefined>(undefined);
   const [, refreshHistory] = useState(0);
   draft.current = { staged, values };
   const [proposals, setProposals] = useState<OfficeProposalSummary[]>([]);
@@ -124,7 +136,7 @@ export function useOfficeSession(source: OfficeSource) {
     const baseline = current.current;
     if (!recoveryReady.current || recoveryOwner.current !== store || !baseline) return false;
     const hasDraft = Object.values(draft.current.staged).some((commands) => commands.length);
-    return store.write(
+    const saved = store.write(
       `office:${baseline.documentId}`,
       hasDraft || pending.current || acknowledged.current
         ? {
@@ -139,6 +151,15 @@ export function useOfficeSession(source: OfficeSource) {
           }
         : undefined
     );
+    const previous = recoveryPredecessor.current;
+    if (
+      saved &&
+      previous &&
+      previous.targetScope === store.scope &&
+      previous.store.write(previous.resource)
+    )
+      recoveryPredecessor.current = undefined;
+    return saved;
   }, [store]);
   useEffect(() => {
     persistDraft();
@@ -222,7 +243,28 @@ export function useOfficeSession(source: OfficeSource) {
   );
 
   useEffect(() => {
+    const id = source.documentId || source.attachmentId || '';
+    if (
+      store !== recoveryOwner.current &&
+      store.continuationFrom &&
+      store.continuationFrom === recoveryOwner.current.scope &&
+      recoveryReady.current &&
+      current.current &&
+      openIdentity.current.id === id
+    ) {
+      // Admission changed the workspace owner, not this editing session. Keep
+      // the DOM, undo history and in-flight receipt while rebinding recovery.
+      recoveryPredecessor.current = {
+        store: recoveryOwner.current,
+        resource: `office:${current.current.documentId}`,
+        targetScope: store.scope
+      };
+      recoveryOwner.current = store;
+      persistDraft();
+      return;
+    }
     const requestGeneration = ++generation.current;
+    recoveryPredecessor.current = undefined;
     recoveryReady.current = false;
     setRecovered(false);
     undoVersions.current = [];
@@ -231,7 +273,6 @@ export function useOfficeSession(source: OfficeSource) {
     let active = true;
     setLoading(true);
     setError('');
-    const id = source.documentId || source.attachmentId || '';
     if (openIdentity.current.id !== id)
       openIdentity.current = { id, key: createClientCorrelationToken() };
     void (async () => {
@@ -299,8 +340,7 @@ export function useOfficeSession(source: OfficeSource) {
       persistDraft();
     })()
       .catch((reason) => {
-        if (active)
-          setError(reason instanceof Error ? reason.message : '暂时无法打开文档，请重试。');
+        if (active) setError(officeFailureMessage(reason));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -410,11 +450,13 @@ export function useOfficeSession(source: OfficeSource) {
     // is being saved. That is still a new edit relative to the in-flight revision.
     const effectiveCommands =
       editingDuringSave && !commands.length && typeof value === 'string'
-        ? key.startsWith('block:')
-          ? [{ type: 'setTextBody' as const, blockId: key.slice('block:'.length), text: value }]
-          : key.startsWith('cell:')
-            ? [cellValueCommand(key, value)]
-            : commands
+        ? key.startsWith('word-segment:')
+          ? [wordSegmentCommand(key, value)!]
+          : key.startsWith('block:')
+            ? [{ type: 'setTextBody' as const, blockId: key.slice('block:'.length), text: value }]
+            : key.startsWith('cell:')
+              ? [cellValueCommand(key, value)]
+              : commands
         : commands;
     const wasDirty = Object.values(draft.current.staged).some((items) => items.length > 0);
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
@@ -423,7 +465,15 @@ export function useOfficeSession(source: OfficeSource) {
     const ordered = { ...draft.current.staged };
     delete ordered[key];
     const next = {
-      staged: { ...ordered, [key]: effectiveCommands },
+      staged:
+        current.current?.format === 'docx'
+          ? stageWordCommands(
+              draft.current.staged,
+              key,
+              effectiveCommands,
+              typeof value === 'string' ? value : undefined
+            )
+          : { ...ordered, [key]: effectiveCommands },
       values: {
         ...draft.current.values,
         ...(typeof value === 'string' ? { [key]: value } : (value ?? {}))
@@ -443,7 +493,15 @@ export function useOfficeSession(source: OfficeSource) {
     setStaged(next.staged);
     setValues(next.values);
     if (editingDuringSave) {
-      inFlightEdits.current.staged[key] = effectiveCommands;
+      inFlightEdits.current.staged =
+        current.current?.format === 'docx'
+          ? stageWordCommands(
+              inFlightEdits.current.staged,
+              key,
+              effectiveCommands,
+              typeof value === 'string' ? value : undefined
+            )
+          : { ...inFlightEdits.current.staged, [key]: effectiveCommands };
       if (typeof value === 'string') inFlightEdits.current.values[key] = value;
       else if (value) Object.assign(inFlightEdits.current.values, value);
     }
@@ -612,6 +670,8 @@ export function useOfficeSession(source: OfficeSource) {
         ) {
           undoVersions.current = [...undoVersions.current.slice(-49), priorVersion];
           redoVersions.current = [];
+          localHistoryHead.current = result.version;
+          redoHistoryHead.current = undefined;
         }
         acknowledged.current = result;
         persistDraft();
@@ -662,9 +722,7 @@ export function useOfficeSession(source: OfficeSource) {
           ? '这处内容存在相互冲突的修改，草稿已保留。请核对这处内容。'
           : ambiguous
             ? '暂未能确认保存结果，修改已保留。恢复连接后可继续确认。'
-            : reason instanceof Error
-              ? `${reason.message}；未保存草稿已保留。`
-              : '操作失败，本地修改已保留。'
+            : `${officeFailureMessage(reason)}；未保存草稿已保留。`
       );
       return false;
     } finally {
@@ -686,17 +744,19 @@ export function useOfficeSession(source: OfficeSource) {
       return Promise.resolve(false);
     if (pending.current) return execute(pending.current);
     if (dirty && operation !== 'transact') {
-      const sourceBaseline = isSourceDocumentFormat(document.format)
-        ? (stagedSourceBaseline.current ?? { version: document.version, digest: document.digest })
-        : undefined;
+      const savedBaseline = current.current;
+      if (!savedBaseline || savedBaseline.documentId !== document.documentId) return false;
+      const sourceBaseline = stagedSourceBaseline.current ?? {
+        version: savedBaseline.version,
+        digest: savedBaseline.digest
+      };
       const saved = await execute({
         operation: 'transact',
         input: {
           documentId: document.documentId,
           commands: Object.values(staged).flat(),
-          ...(sourceBaseline
-            ? { baseVersion: sourceBaseline.version, baseDigest: sourceBaseline.digest }
-            : {})
+          baseVersion: sourceBaseline.version,
+          baseDigest: sourceBaseline.digest
         },
         key: createClientCorrelationToken()
       });
@@ -724,7 +784,7 @@ export function useOfficeSession(source: OfficeSource) {
         documentId: document.documentId,
         ...(operation === 'export' ? { targetVersion: baseline.version } : {}),
         ...extra,
-        ...(operation === 'transact' && sourceBaseline
+        ...(['transact', 'propose', 'compose', 'undo', 'confirm'].includes(operation)
           ? { baseVersion: sourceBaseline.version, baseDigest: sourceBaseline.digest }
           : {})
       },
@@ -801,11 +861,17 @@ export function useOfficeSession(source: OfficeSource) {
     }
     const before = current.current;
     if (!before || before.version < 2) return false;
-    const target = undoVersions.current.at(-1);
+    // A newer Agent/other-client revision is the latest operation. Never
+    // jump back across it using an older local undo stack.
+    const ownHead = localHistoryHead.current === before.version;
+    const target = ownHead ? undoVersions.current.at(-1) : before.version - 1;
     const saved = await run('undo', target === undefined ? {} : { targetVersion: target });
     if (saved) {
-      undoVersions.current.pop();
+      if (ownHead) undoVersions.current.pop();
+      else undoVersions.current = [];
       redoVersions.current.push(before.version);
+      localHistoryHead.current = current.current?.version;
+      redoHistoryHead.current = current.current?.version;
       refreshHistory((value) => value + 1);
     }
     return saved;
@@ -822,10 +888,17 @@ export function useOfficeSession(source: OfficeSource) {
     const target = redoVersions.current.at(-1);
     const before = current.current;
     if (target === undefined || !before) return false;
+    if (redoHistoryHead.current !== before.version) {
+      redoVersions.current = [];
+      refreshHistory((value) => value + 1);
+      return false;
+    }
     const saved = await run('undo', { targetVersion: target });
     if (saved) {
       redoVersions.current.pop();
       undoVersions.current.push(before.version);
+      localHistoryHead.current = current.current?.version;
+      redoHistoryHead.current = current.current?.version;
       refreshHistory((value) => value + 1);
     }
     return saved;
@@ -855,7 +928,9 @@ export function useOfficeSession(source: OfficeSource) {
     undo,
     redo,
     canUndo: dirty || Boolean(document && document.version >= 2),
-    canRedo: draftFuture.current.length > 0 || redoVersions.current.length > 0,
+    canRedo:
+      draftFuture.current.length > 0 ||
+      (redoVersions.current.length > 0 && redoHistoryHead.current === document?.version),
     apply,
     run,
     refresh,
@@ -863,6 +938,13 @@ export function useOfficeSession(source: OfficeSource) {
     keepDraft,
     reload: () => setRetry((value) => value + 1),
     save: () => run('transact'),
+    prepareAgentReference: async () => {
+      if (!(await run('transact'))) return undefined;
+      // Read the synchronous accepted view, never the pre-save render closure.
+      if (dirtyRef.current || requestLock.current || pending.current || acknowledged.current)
+        return undefined;
+      return current.current;
+    },
     retryPending: () => (pending.current ? execute(pending.current) : Promise.resolve(false)),
     canLeave: () =>
       !requestLock.current &&

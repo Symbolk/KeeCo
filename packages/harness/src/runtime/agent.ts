@@ -1113,7 +1113,8 @@ export interface ResumeAgentOptions {
   /** Trusted host recovery after scoped setup, before publication or synthetic
    * interrupted-turn closers. May append proven results to the owned session;
    * must not drive the loop. Wake requests remain parked until resumePending.
-   * Failure leaves the persisted tail unrepaired. */
+   * Decision checkpoints can persist a proven repair suffix and decision intent
+   * before invoking a provider; failure retains those facts for the next recovery. */
   readonly recover?: (agent: Agent, signal: AbortSignal) => Promise<void>;
 }
 

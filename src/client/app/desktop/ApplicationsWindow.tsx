@@ -1,6 +1,7 @@
 import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
+import { hasManagementSurface } from '../../shared/auth/productSurface';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Pin, PinOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -81,6 +82,7 @@ export default function ApplicationsWindow() {
 
   const accountKey = menuAccountKey(user);
   const accessContext: MenuAccessContext = {
+    managementEnabled: hasManagementSurface(user),
     signedIn: Boolean(user),
     roles: user?.roles ?? [],
     tenantId: user?.tenantId
@@ -93,7 +95,9 @@ export default function ApplicationsWindow() {
 
   const sections = useMemo<LauncherSection[]>(() => {
     const management = catalogPreview
-      ? menuApplications
+      ? menuApplications.filter(
+          (application) => application.scope === 'personal' || accessContext.managementEnabled
+        )
       : visibleApplications(menuApplications, accessContext).map((application) => ({
           ...application,
           pages: visiblePages(application, accessContext)

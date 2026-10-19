@@ -1,7 +1,5 @@
 export * from './adapters.js';
 export * from './connector-target.js';
-export * from './http-request-connector.js';
-export * from './agent-memory-context.js';
 export * from './project-context.js';
 export * from './project-file-tools.js';
 export * from './project-workspace.js';
@@ -9,8 +7,7 @@ export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
 export * from './project-tools.js';
 export * from './session-continuation-tools.js';
-export * from './session-automation-tools.js';
-export * from './automation-creator-tools.js';
+export * from './current-location-context.js';
 export * from './core-memory-evidence.js';
 export * from './core-memory-input.js';
 export * from './task-working-context.js';
@@ -19,13 +16,20 @@ export * from './agent-run-plugin.js';
 export * from './native-agent-tools.js';
 export * from './worker.js';
 export * from './model-governance.js';
+export * from './personal-local-execution.js';
+// A04 二十二轮: personal-local session lane — submission resolver over the
+// host's own facts + the scheduler-driven loop behind the same pump.
+export * from './personal-local-session-execution.js';
+// A04 E 批: personal-local harness bridge router — the API's inline run-routing
+// shape collected as the third derivation (claim/deliver/settle + adoption).
+export * from './personal-local-bridge.js';
 export * from './model-operation-governance.js';
 export * from './model-media.js';
 export * from './attachment-understanding.js';
 export * from './session-attachment-reader.js';
 export * from './session-model-operations.js';
-export * from './office.js';
 export * from './collaboration-office.js';
+export { documentReviewScope } from './session-document-context.js';
 export * from './session-approval-policy.js';
 export * from './harness/approval.js';
 export * from './document-attachments.js';
@@ -39,7 +43,15 @@ export * from './budget-plugin.js';
 // Unified session integration (US04): convergence pass + pump lane over the
 // existing ledgers — no new authority.
 export * from './session-advance.js';
+export * from './session-decisions.js';
+// A04 T11: SQLite RunFactsPort (personal-local profile); SkillMetadataPort /
+// PgPoolLike / createPgSkillMetadataSource flow through session-advance above.
+export * from './session-run-facts-sqlite.js';
+// A04 exit facts (CloudExitService composition, §10): live/declared run counts
+// over RunStore.countActiveRunsBySession — read-only facts, never an authority.
+export * from './session-exit-facts.js';
 export * from './session-messages.js';
+export * from './session-messages-sqlite.js';
 export * from './session-evidence.js';
 export * from './office-history-context.js';
 export * from './office-run-evidence.js';
@@ -51,6 +63,7 @@ export * from './session-title-generation.js';
 export * from './session-resource-context.js';
 export * from './session-artifacts.js';
 export * from './session-scheduler.js';
+export * from './session-capability-gate.js';
 export * from './session-resource-authority.js';
 export * from './session-run-port.js';
 export * from './session-auto-compaction.js';
@@ -75,18 +88,26 @@ export {
 
 export * from './sandbox-plugin.js';
 
-export * from './creator-tools.js';
 export * from './creator-candidate-tests.js';
 
 export * from './creator-platform.js';
 export * from './creator-code.js';
 export * from './optimization-platform.js';
-export * from './optimization-tools.js';
 export * from './optimization-code.js';
 export * from './personal-companion-context.js';
 
-export { memoryWriteContributor } from './memory-write-context.js';
-export * from './research-tools.js';
-export * from './research-report.js';
-
 export { createSkillEvaluationComposition } from './skill-evaluation.js';
+
+export * from './session-entry.js';
+export * from './capability-permissions.js';
+
+export * from './system-capability-catalog.js';
+export * from './builtin-mcp.js';
+
+export {
+  capabilityPlugins,
+  builtinCapabilityProvider,
+  type CapabilityPlugin
+} from './capability-plugins.js';
+
+export * from './capability-permissions-sqlite.js';

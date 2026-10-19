@@ -1,0 +1,429 @@
+/* 交互控制面（WP06）：画面元数据、步骤条、目标选择与控制按钮。 */
+.sess-interaction-view {
+  margin: 12px 0;
+  padding: 12px 16px;
+  background: var(--sess-bg-muted, #f7f6fa);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sess-interaction-view:focus-visible {
+  outline: 2px solid var(--sess-border-active, #8a7fd6);
+}
+.sess-ix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sess-ix-status {
+  margin: 0;
+  font-weight: 500;
+}
+.sess-ix-lane {
+  color: var(--sess-text-muted, #746e80);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ix-steps {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ix-steps li {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--sess-text-muted, #746e80);
+  background: transparent;
+}
+.ix-steps li[data-state='current'] {
+  color: inherit;
+  font-weight: 600;
+  background: var(--sess-bg-active, #ece9f7);
+}
+.ix-steps li[data-state='done'] {
+  color: inherit;
+  text-decoration: none;
+}
+.sess-ix-frame {
+  margin: 10px 0;
+}
+.sess-ix-frame-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--sess-border, #e3e0ec);
+  cursor: pointer;
+}
+.sess-ix-frame dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+}
+.sess-ix-frame dt {
+  color: var(--sess-text-muted, #746e80);
+}
+.sess-ix-frame dd {
+  margin: 0;
+}
+.sess-ix-empty {
+  margin: 4px 0;
+  color: var(--sess-text-muted, #746e80);
+}
+.ix-target-picker .ix-targets {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.ix-target-picker .ix-targets label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.ix-target-picker .ix-target-role {
+  color: var(--sess-text-muted, #746e80);
+  font-size: 12px;
+}
+.ix-image-mode {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 0;
+}
+.ix-image-hint {
+  color: var(--sess-text-muted, #746e80);
+  font-size: 12px;
+}
+.ix-outcome {
+  margin-left: 8px;
+}
+.ix-resource-list {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.ix-resource-list li + li {
+  border-top: 1px solid var(--sess-border, #e3e0ec);
+}
+.ix-resource-list button {
+  width: 100%;
+  justify-content: flex-start;
+}
+.ix-resource-time {
+  margin-left: auto;
+  color: var(--sess-text-muted, #746e80);
+  font-size: 12px;
+}
+.sess-ix-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.sess-ix-deliveries {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--sess-border, #e3e0ec);
+}
+.sess-ix-deliveries li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+.sess-ix-notice {
+  margin: 8px 0 0;
+  color: var(--sess-text-muted, #746e80);
+}
+.sess-ix-error {
+  margin: 8px 0 0;
+  color: var(--sess-danger, #b3261e);
+}
+
+/* A resource occupies one workspace tab. The live picture is the main surface. */
+.sess-interaction-workspace {
+  margin: 0;
+  padding: 12px 16px;
+  min-height: 100%;
+  border-radius: 0;
+  background: var(--sess-bg, var(--color-bg-container, #fff));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sess-interaction-workspace .sess-ix-frame {
+  flex: 1;
+  min-height: 220px;
+  margin: 0;
+}
+.sess-interaction-workspace .sess-ix-frame-img {
+  width: auto;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 4px;
+}
+.sess-interaction-workspace .sess-ix-actions {
+  order: -1;
+  margin: 0;
+}
+.sess-interaction-workspace .ix-steps {
+  margin: 0;
+}
+.sess-ix-diagnostics,
+.sess-ix-tools {
+  color: var(--sess-text-muted, #746e80);
+}
+.sess-ix-diagnostics summary,
+.sess-ix-tools summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.sess-interaction-workspace .sess-ix-deliveries:has(.sess-ix-empty) {
+  display: none;
+}
+
+.sess-ix-launch {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 16px;
+  max-width: 680px;
+}
+.sess-ix-launch h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.sess-ix-launch p {
+  margin: 0;
+  opacity: 0.7;
+}
+.sess-ix-launch label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sess-ix-launch input,
+.sess-ix-launch select,
+.sess-ix-address input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border-color, #8885);
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.sess-ix-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 12px;
+}
+.sess-ix-address input {
+  flex: 1;
+}
+
+/* Resource tabs have native app/browser chrome, never the diagnostic panel. */
+.ix-surface {
+  height: 100%;
+  min-height: 100%;
+  padding: 0;
+  gap: 0;
+  position: relative;
+  background: var(--sess-bg, #fff);
+  overflow: hidden;
+}
+.ix-surface-chrome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--sess-border, #e9e9ed);
+}
+.ix-browser-location {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  background: var(--sess-bg-muted, #f6f6f8);
+  border-radius: 8px;
+  padding: 5px 10px;
+  color: var(--sess-text-muted, #707078);
+}
+.ix-browser-location input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--sess-text, #30323a);
+  line-height: 24px;
+}
+.ix-browser-location:focus-within {
+  outline: 2px solid var(--sess-border-active, #9b8be0);
+  outline-offset: -1px;
+}
+.ix-surface-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: auto;
+}
+.ix-surface .sess-ix-frame-img {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  max-width: 100%;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  object-fit: contain;
+}
+.ix-surface-computer .ix-surface-chrome {
+  position: absolute;
+  inset: 6px 6px auto auto;
+  border: 0;
+  z-index: 2;
+  min-height: 34px;
+  border-radius: 8px;
+  background: var(--sess-bg, #fff);
+  padding: 0 4px;
+}
+.ix-surface-computer .ix-surface-canvas {
+  align-items: center;
+  padding: 16px;
+  background: var(--sess-bg-muted, #f6f6f8);
+}
+.ix-surface-computer .sess-ix-frame-img {
+  width: auto;
+  max-height: 100%;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.ix-surface-keyboard {
+  position: absolute;
+  left: 40%;
+  top: 35%;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  resize: none;
+  padding: 0;
+  border: 0;
+}
+.ix-surface-placeholder {
+  margin: auto;
+  color: var(--sess-text-muted, #707078);
+  font-size: 13px;
+}
+.ix-surface-error {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--sess-bg, #fff);
+  border-radius: 8px;
+  color: var(--color-error, #b84141);
+  font-size: 12px;
+}
+
+.ix-browser-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 55vh;
+  padding: 40px 24px;
+  color: var(--sess-text-muted, #727782);
+}
+.ix-browser-start h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0 0 8px;
+  color: var(--sess-text, #30323a);
+}
+.ix-start-address {
+  display: flex;
+  align-items: center;
+  width: min(100%, 520px);
+  background: var(--sess-bg-muted, #f6f6f8);
+  border-radius: 12px;
+  padding: 6px 8px 6px 16px;
+}
+.ix-start-address:focus-within {
+  outline: 2px solid var(--sess-border-active, #9b8be0);
+}
+.ix-start-address input,
+.ix-app-search input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  flex: 1;
+  min-width: 0;
+  line-height: 32px;
+}
+.ix-computer-start {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px 24px;
+}
+.ix-computer-start h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0 0 20px;
+}
+.ix-app-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--sess-bg-muted, #f6f6f8);
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+.ix-app-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 2px 8px;
+  margin-top: 18px;
+}
+.ix-app-list button {
+  justify-content: flex-start;
+  min-height: 40px;
+  overflow: hidden;
+}
+.ix-app-list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ix-browser-navigation {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}

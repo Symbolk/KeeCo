@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DocumentAttachments } from '@keeco/document';
-import type { OfficeHost } from '@keeco/office';
+import type { OfficeHost } from '@keeco/plugins/builtin/office';
 import type { RunRecord } from '@keeco/agent-runtime';
 
 export function createSessionAttachmentReader(

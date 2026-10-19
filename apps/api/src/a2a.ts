@@ -1,7 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import type { Plugin } from '@keeco/cordis';
-import type { IdentityService } from '@keeco/identity';
-import type { AgentLifecycleService } from '@keeco/agent-platform';
+import type { SessionGuard } from './session-auth.js';
+import type { AgentLifecycleService } from '@keeco/plugins/builtin/agents';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
 import { principalOfMachineCredential } from '@keeco/agent-runtime';
 import { SecretsBox } from '@keeco/secrets';
@@ -91,7 +91,7 @@ export interface A2ARuntimeScope {
 
 export interface A2AProductionDeps {
   /** REQUIRED: real identity service (session resolution). */
-  readonly identity: IdentityService;
+  readonly identity: { resolveSession: SessionGuard['resolve'] };
   /** REQUIRED: real agent lifecycle (installations → pinned releases). */
   readonly lifecycle: AgentLifecycleService;
   /** REQUIRED: the real run ledger service (E01-resolved submissions). */
@@ -341,7 +341,7 @@ export function a2aMachineExecutionPrincipalMint(
  * is compared as the FULL subject (kind+id+tenant+workspace).
  */
 export function deploymentA2AAuthorization(deps: {
-  readonly identity: IdentityService;
+  readonly identity: { resolveSession: SessionGuard['resolve'] };
   readonly peerApprovals: A2APeerApprovalStore;
   readonly lifecycle: AgentLifecycleService;
   readonly scope: A2ARuntimeScope;
@@ -476,7 +476,7 @@ export function deploymentA2AAuthorization(deps: {
           // accepting submissions on its next request, not at cache expiry.
           try {
             const resolved = await lifecycle.resolveInstalledConfig({
-            allowGraph: true,
+              allowGraph: true,
               tenantId: scope.tenantId,
               agentId: operation.agentKey
             });

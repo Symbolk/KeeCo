@@ -26,6 +26,7 @@ export function isPageAccessible(
   application: DesktopMenuApplication,
   context: MenuAccessContext
 ): boolean {
+  if (application.scope !== 'personal' && context.managementEnabled !== true) return false;
   if (!context.signedIn) return false;
   if (application.requiresTenant && !context.tenantId) return false;
   if (!holdsAny(context.roles, application.entrancePermissions)) return false;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -36,6 +36,60 @@ function documentFixture(): Uint8Array {
 }
 
 describe('Word format computation', () => {
+  test('keeps composed headings with their body and enables paragraph widow control', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.compose(engine.create('Report', 'blank').document, {
+      kind: 'docx',
+      title: 'Report',
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph', style: 'Heading1', text: 'Research' },
+        { type: 'paragraph', text: 'Body' }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain(
+      '<w:pStyle w:val="Heading1"/><w:keepNext/><w:keepLines/><w:widowControl/>'
+    );
+    expect(xml).toContain('<w:pPr><w:widowControl/></w:pPr>');
+  });
+
+  test('writes real list numbering and preserves it across paragraph text edits', () => {
+    const engine = new DocxFormatEngine();
+    const created = engine.compose(engine.create('List sample', 'blank').document, {
+      kind: 'docx',
+      title: 'List sample',
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph', text: 'Bring a book', style: 'ListBullet' },
+        { type: 'paragraph', text: 'Bring a pen', style: 'ListBullet' },
+        { type: 'paragraph', text: 'First', style: 'ListNumber' },
+        { type: 'paragraph', text: 'Second', style: 'ListNumber' }
+      ]
+    });
+    const blocks = created.metadata['blocks'] as Array<{
+      blockId: string;
+      text: string;
+      list?: { label: string };
+    }>;
+    expect(blocks.slice(1).map((block) => block.list?.label)).toEqual(['•', '•', '1.', '2.']);
+    const packageBefore = new OoxmlPackage(created.document);
+    expect(packageBefore.names()).toContain('word/numbering.xml');
+    const edited = engine.apply(created.document, [
+      { type: 'setTextBody', blockId: blocks[1]!.blockId, text: 'Bring two books' }
+    ]);
+    const packageAfter = new OoxmlPackage(edited.document);
+    expect(packageAfter.part('word/numbering.xml')).toEqual(
+      packageBefore.part('word/numbering.xml')
+    );
+    expect((edited.metadata['blocks'] as typeof blocks)[1]).toMatchObject({
+      text: 'Bring two books',
+      list: { label: '•' }
+    });
+  });
+
   test('inspects original paragraphs, table cells, layout and title without rewriting the package', () => {
     const source = documentFixture();
     const result = new DocxFormatEngine().inspect(source);

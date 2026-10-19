@@ -6,9 +6,12 @@ import {
   inspectDocument,
   openDocument,
   verifyUnmodifiedExport
-} from '../../packages/office-kernel/src/document.js';
-import { utf8Decode } from '../../packages/office-kernel/src/bytes.js';
-import { parseZip, rawCompressedEqual } from '../../packages/office-kernel/src/zip.js';
+} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+import { utf8Decode } from '../../packages/plugins/src/builtin/office/kernel/src/bytes.js';
+import {
+  parseZip,
+  rawCompressedEqual
+} from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
 import { c1Presentation, titleElementId } from './fixtures.js';
 import { testHost } from './host.js';
 

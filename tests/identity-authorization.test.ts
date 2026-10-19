@@ -89,6 +89,129 @@ function makeStack(depsOver: Partial<IdentityAuthorizationDeps> = {}): Stack {
 
 const tenantScope = (tenantId = TENANT): AuthorizationScope => ({ kind: 'tenant', tenantId });
 
+describe('use-only operation ceiling', () => {
+  it('still accepts an explicit session resource grant for an active scoped subject', async () => {
+    const stack = makeStack({
+      operationProfile: 'use-only',
+      sessionResources: {
+        sessionRole: async () => 'owner',
+        grantedCodes: async () => new Set(['usage.view_self'])
+      }
+    });
+    await stack.seedUser('reader', []);
+    const query = { subjectId: 'reader', scope: tenantScope(), permission: 'usage.view_self' };
+    expect(await stack.service.authorize(query)).toMatchObject({ reason: 'not_granted' });
+    expect(await stack.service.authorizeWithSession({ ...query, sessionId: 'session' })).toEqual({
+      allowed: true,
+      reason: 'allow'
+    });
+  });
+
+  it('preserves personal usage while refusing administrator operations', async () => {
+    const stack = makeStack({ operationProfile: 'use-only' });
+    await stack.seedUser('admin', ['tenant_admin']);
+    for (const permission of ['usage.view_self', 'workflow.author', 'workspace.access'])
+      expect(
+        await stack.service.authorize({ subjectId: 'admin', scope: tenantScope(), permission })
+      ).toEqual({ allowed: true, reason: 'allow' });
+    for (const permission of [
+      'usage.view_all',
+      'quota.manage',
+      'user.create',
+      'agent.manage',
+      'new.operation'
+    ])
+      expect(
+        await stack.service.authorize({ subjectId: 'admin', scope: tenantScope(), permission })
+      ).toEqual({ allowed: false, reason: 'operation_not_available' });
+    const effective = await stack.service.effectiveFor('admin', tenantScope());
+    expect(effective.roles).toEqual([]);
+    expect(effective.permissions).toContain('usage.view_self');
+    expect(effective.permissions).not.toContain('quota.manage');
+  });
+
+  it('refuses service subjects and direct role governance at the same boundary', async () => {
+    const stack = makeStack({ operationProfile: 'use-only' });
+    await stack.seedUser('admin', ['tenant_admin']);
+    expect(
+      await stack.service.authorize({
+        subjectKind: 'service',
+        subjectId: 'service',
+        scope: tenantScope(),
+        permission: 'quota.manage'
+      })
+    ).toEqual({ allowed: false, reason: 'operation_not_available' });
+    const actor = { userId: 'admin', tenantId: TENANT };
+    await expect(stack.service.listRoleCatalog(actor)).rejects.toMatchObject({
+      code: 'operation_not_available'
+    });
+    await expect(stack.service.listPermissionCatalog(actor)).rejects.toMatchObject({
+      code: 'operation_not_available'
+    });
+    await expect(stack.service.effectiveForUser(actor, 'member')).rejects.toMatchObject({
+      code: 'operation_not_available'
+    });
+    await expect(
+      stack.service.replaceUserRoles({
+        actor,
+        tenantId: TENANT,
+        userId: 'member',
+        roles: ['tenant_admin']
+      })
+    ).rejects.toMatchObject({ code: 'operation_not_available' });
+  });
+
+  it('does not let a session role override the operation ceiling or invalid subject', async () => {
+    let sessionReads = 0;
+    const stack = makeStack({
+      operationProfile: 'use-only',
+      sessionResources: {
+        sessionRole: async () => {
+          sessionReads++;
+          return 'owner';
+        },
+        grantedCodes: async () => new Set(['quota.manage', 'usage.view_self'])
+      }
+    });
+    await stack.seedUser('admin', ['tenant_admin']);
+    expect(
+      await stack.service.authorizeWithSession({
+        subjectId: 'admin',
+        scope: tenantScope(),
+        permission: 'quota.manage',
+        sessionId: 'session'
+      })
+    ).toMatchObject({ allowed: false, reason: 'operation_not_available' });
+    expect(
+      await stack.service.authorizeWithSession({
+        subjectId: 'missing',
+        scope: tenantScope(),
+        permission: 'usage.view_self',
+        sessionId: 'session'
+      })
+    ).toMatchObject({ allowed: false, reason: 'unknown_subject' });
+    await stack.seedUser('sleepy', ['tenant_admin']);
+    await stack.users.setUserStatus('sleepy', 'suspended', FIXED_NOW.toISOString());
+    expect(
+      await stack.service.authorizeWithSession({
+        subjectId: 'sleepy',
+        scope: tenantScope(),
+        permission: 'usage.view_self',
+        sessionId: 'session'
+      })
+    ).toMatchObject({ allowed: false, reason: 'subject_inactive' });
+    expect(
+      await stack.service.authorizeWithSession({
+        subjectId: 'admin',
+        scope: tenantScope('other-tenant'),
+        permission: 'usage.view_self',
+        sessionId: 'session'
+      })
+    ).toMatchObject({ allowed: false, reason: 'scope_mismatch' });
+    expect(sessionReads).toBe(0);
+  });
+});
+
 describe('authorize() decision taxonomy', () => {
   it('allows exactly what the directory grants', async () => {
     const stack = makeStack();
@@ -559,9 +682,16 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
     });
     // D3 presentation layering (2026-09-22): the matrix view for tenant
     // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
-    // platform.*) — 43 - 12 = 31 rows. Judgment is unchanged; this is the
+    // platform.*) — 44 - 12 = 32 rows. Judgment is unchanged; this is the
     // catalog VIEW. Row shape keeps the legacy split-domain semantics.
-    expect(body.permissionMatrix).toHaveLength(31);
+    // Enterprise delegation policy is a governance permission added after
+    // the original 31-row catalog, and must remain visible on the Web.
+    expect(body.permissionMatrix).toHaveLength(32);
+    expect(
+      body.permissionMatrix.some(
+        (row: { permissionCode: string }) => row.permissionCode === 'capability.policy.manage'
+      )
+    ).toBe(true);
     expect(
       body.permissionMatrix.find(
         (row: { permissionCode: string }) => row.permissionCode === 'platform.catalog.manage'

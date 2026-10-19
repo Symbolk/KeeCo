@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -36,6 +37,12 @@ run('monthly quota administration on an isolated real ledger', () => {
         VALUES ($1,$2,'quota@example.test','Quota','active','[]','!',now(),now())`,
           [id, owner]
         );
+      const account = newEntityId();
+      await pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);
+      await pool.query(
+        'INSERT INTO identity_account_memberships(user_id,tenant_id,account_id) VALUES($1,$2,$3)',
+        [user, tenant, account]
+      );
       await pool.query(
         `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
         VALUES ($1,1000,100,100,10.000000000001)`,
@@ -62,6 +69,10 @@ run('monthly quota administration on an isolated real ledger', () => {
         temporaryAllowanceTokens: 5
       };
       expect((await post('/api/v1/quota/policies/upsert', policy)).statusCode).toBe(403);
+      expect((await app.inject('/api/v1/quota/reconciliation')).statusCode).toBe(403);
+      expect(
+        (await post(`/api/v1/quota/reconciliation/${newEntityId()}/retry`, {})).statusCode
+      ).toBe(403);
       manage = true;
       expect(
         (await post('/api/v1/quota/policies/upsert', { ...policy, subjectId: outsider })).statusCode
@@ -72,6 +83,7 @@ run('monthly quota administration on an isolated real ledger', () => {
       const applied = await post('/api/v1/quota/policies/upsert', policy);
       expect(applied.statusCode, applied.body).toBe(200);
       expect(applied.json()).toMatchObject({ tokenLimit: 20, costLimit: '1.000000000001' });
+      expect(applied.json()).toMatchObject({ subjectType: 'account', subjectId: account });
       expect((await pool.query('SELECT count(*)::int n FROM quota_policies')).rows[0].n).toBe(0);
       const budget = new MonthlyBudgetService(pool);
       const hold = await budget.reserve({
@@ -82,6 +94,38 @@ run('monthly quota administration on an isolated real ledger', () => {
         estimatedCost: '0.5',
         currency: 'CNY'
       });
+      await pool.query(
+        "UPDATE monthly_quota_reservations SET reconciliation_state='manual',reconciliation_error='usage_lookup_not_found' WHERE id=$1",
+        [hold.id]
+      );
+      const reconciliation = await app.inject('/api/v1/quota/reconciliation');
+      expect(reconciliation.statusCode).toBe(200);
+      expect(reconciliation.json().items).toEqual([
+        expect.objectContaining({ id: hold.id, reconciliation_state: 'manual' })
+      ]);
+      expect(reconciliation.json().summary).toEqual([
+        expect.objectContaining({
+          reconciliation_state: 'manual',
+          count: 1,
+          reserved_cost: '0.500000000000'
+        })
+      ]);
+      expect(
+        (await post(`/api/v1/quota/reconciliation/${newEntityId()}/retry`, {})).statusCode
+      ).toBe(404);
+      expect((await post(`/api/v1/quota/reconciliation/${hold.id}/retry`, {})).statusCode).toBe(
+        200
+      );
+      expect((await post(`/api/v1/quota/reconciliation/${hold.id}/retry`, {})).statusCode).toBe(
+        409
+      );
+      expect(
+        (
+          await pool.query(
+            "SELECT payload FROM identity_audit_log WHERE action='monthly_quota.reconciliation.retry'"
+          )
+        ).rows[0].payload
+      ).toEqual({ previousError: 'usage_lookup_not_found' });
       await expect(
         budget.reserve({
           tenantId: tenant,
@@ -100,18 +144,28 @@ run('monthly quota administration on an isolated real ledger', () => {
       };
       expect((await post('/api/v1/quota/usage/reset', reset)).statusCode).toBe(409);
       await budget.settle(tenant, hold.id, { tokens: 20n, cost: '0.123456789012' });
+      const risks = await app.inject('/api/v1/quota/risks');
+      expect(risks.statusCode, risks.body).toBe(200);
+      expect(risks.json().data).toContainEqual(
+        expect.objectContaining({
+          subjectType: 'account',
+          subjectId: account,
+          usedTokens: 20,
+          triggeredLevel: 80
+        })
+      );
       const month = billingPeriod(new Date(), 1).key;
       const ledger = async () =>
         (
           await pool.query(
-            "SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND month=$3",
-            [tenant, user, month]
+            "SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type='account' AND subject_id=$2 AND month=$3",
+            [tenant, account, month]
           )
         ).rows[0];
       expect((await ledger()).used_cost).toBe('0.123456789012');
       const changed = await post('/api/v1/quota/policies/upsert', {
-        subjectType: 'user',
-        subjectId: user,
+        subjectType: 'account',
+        subjectId: account,
         tokenLimit: 200
       });
       expect(changed.statusCode, changed.body).toBe(200);
@@ -172,7 +226,7 @@ run('monthly quota administration on an isolated real ledger', () => {
     } finally {
       await app.close();
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

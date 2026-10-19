@@ -40,6 +40,7 @@ import type {
   DispatchClaim,
   DriverPatch,
   EventsPage,
+  ExtendRunBudgetResult,
   RecoveryAction,
   RewindResult,
   RunEventRow,
@@ -344,6 +345,16 @@ export class InMemoryRunStore implements RunStore {
     ).length;
   }
 
+  async countActiveRunsBySession(tenantId: string, sessionId: string): Promise<number> {
+    // Exit facts: live runs bound to one session, tenant-scoped.
+    return [...this.runs.values()].filter(
+      (run) =>
+        run.tenantId === tenantId &&
+        run.sessionId === sessionId &&
+        ['pending', 'running', 'canceling'].includes(run.status)
+    ).length;
+  }
+
   async getTask(taskId: string): Promise<TaskRecord | null> {
     const task = this.tasks.get(taskId);
     return task ? clone(task) : null;
@@ -604,15 +615,26 @@ export class InMemoryRunStore implements RunStore {
       if (!(await this.revalidateSessionRun(input.runId)).ok)
         return { outcome: 'rejected', reason: 'stale' };
       if (result.outcome === 'duplicate') return result;
-      run!.approvalPolicy = { mode: result.mode, revision: result.revision,
-        updatedAt: input.now.toISOString(), updatedBy: input.principal.subject.id };
+      run!.approvalPolicy = {
+        mode: result.mode,
+        revision: result.revision,
+        updatedAt: input.now.toISOString(),
+        updatedBy: input.principal.subject.id
+      };
       run!.driverVersion += 1;
       run!.updatedAt = input.now;
       for (const call of this.calls.values()) {
         if (call.runId !== run!.id || !reconcileCallApproval(run!, call, input.now)) continue;
-        call.deadlineAt = graphDeadlineAfterApproval(run!, call, input.now, [...this.calls.values()]);
+        call.deadlineAt = graphDeadlineAfterApproval(run!, call, input.now, [
+          ...this.calls.values()
+        ]);
         call.updatedAt = input.now;
-        this.emit(run!.id, 'call.approval_decided', { callId: call.id, ...call.approval }, input.now);
+        this.emit(
+          run!.id,
+          'call.approval_decided',
+          { callId: call.id, ...call.approval },
+          input.now
+        );
       }
       this.emit(run!.id, 'run.approval_mode_changed', { ...run!.approvalPolicy }, input.now);
       return result;
@@ -993,6 +1015,40 @@ export class InMemoryRunStore implements RunStore {
       run.updatedAt = now;
       this.emit(runId, 'run.canceled', {}, now);
       return { outcome: 'canceled', run: clone(run) } satisfies CancelResult;
+    });
+  }
+
+  async extendRunBudget(
+    runId: string,
+    minRunDeadlineMs: number,
+    now: Date
+  ): Promise<ExtendRunBudgetResult> {
+    if (!Number.isFinite(minRunDeadlineMs) || minRunDeadlineMs <= 0) {
+      throw new TypeError('extendRunBudget: minRunDeadlineMs must be a positive finite number');
+    }
+    return this.transaction(() => {
+      const run = this.runs.get(runId);
+      if (!run)
+        return { outcome: 'rejected', reason: 'run-missing' } satisfies ExtendRunBudgetResult;
+      if (['succeeded', 'failed', 'canceled'].includes(run.status))
+        return { outcome: 'rejected', reason: 'terminal' } satisfies ExtendRunBudgetResult;
+      const current = run.budget.runDeadlineMs ?? null;
+      // Monotonic ensure, mirroring the SQLite twin: unbounded stays unbounded,
+      // a larger enforced value stays, only a raise writes — and it mutates the
+      // ENFORCED budget, never input (idempotency digest untouched). Version
+      // races are impossible here (single-threaded transaction), but the
+      // driver_version bump and same-transaction event still apply.
+      if (current === null || current >= minRunDeadlineMs) {
+        return { outcome: 'extended', runDeadlineMs: current } satisfies ExtendRunBudgetResult;
+      }
+      run.driverVersion++;
+      run.budget = { ...run.budget, runDeadlineMs: minRunDeadlineMs };
+      run.updatedAt = now;
+      this.emit(runId, 'run.budget_extended', { from: current, to: minRunDeadlineMs }, now);
+      return {
+        outcome: 'extended',
+        runDeadlineMs: minRunDeadlineMs
+      } satisfies ExtendRunBudgetResult;
     });
   }
 

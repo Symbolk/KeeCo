@@ -1,10 +1,10 @@
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { executionReceiptSchema, type ExecutionReceipt } from '@keeco/contracts';
-import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -82,7 +82,8 @@ async function driveToExternalToolCall(
     {
       idempotencyKey: 'extunk-0001',
       prompt: 'send the wire',
-      tools: ['test.side-effects']
+      tools: ['test.side-effects'],
+      approvalMode: 'full_access'
     },
     { principal: null }
   );
@@ -328,27 +329,13 @@ describe('external-unknown contract mapping', () => {
 externalUnknownContract('in-memory', async () => ({ store: new InMemoryRunStore() }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
+const databaseCleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of databaseCleanup.splice(0).reverse()) await close();
+});
 if (existsSync(databaseConfig)) {
-  externalUnknownContract(
-    'PostgreSQL',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
-      return { store: new PgRunStore(pool), pool };
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
-      try {
-        await pool.query(
-          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-        );
-      } finally {
-        await pool.end();
-      }
-    }
-  );
+  externalUnknownContract('PostgreSQL', async () => {
+    const world = await accountWorld(databaseCleanup, 'external_receipts');
+    return { store: new PgRunStore(world.pool), pool: world.pool };
+  });
 }

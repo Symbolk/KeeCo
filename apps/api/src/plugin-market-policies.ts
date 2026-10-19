@@ -1,4 +1,4 @@
-import type { AgentPlatformStore } from '@keeco/agent-platform';
+import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { digestOf, marketFail, sha256Hex } from './plugin-market-shared.js';
 

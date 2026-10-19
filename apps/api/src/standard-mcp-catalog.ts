@@ -10,7 +10,7 @@ import {
   type PluginBinder,
   type PluginBinding,
   type PluginCatalog
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import type { StandardPluginStore } from '@keeco/plugin-platform';
 import { digest, standardMcpPluginKey, type InstalledMcpStore } from '@keeco/protocol-mcp';
 

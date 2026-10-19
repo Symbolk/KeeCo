@@ -1,0 +1,6 @@
+{
+  "code": "tool_failed",
+  "message": "generic failure",
+  "recovery": "retry",
+  "retryable": true
+}

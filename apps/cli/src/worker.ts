@@ -1,7 +1,11 @@
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
-import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
-import { createGenuiActionHandlers } from '@keeco/genui';
+import {
+  createGenuiPlugin,
+  PgGenuiStore,
+  type GenuiSurfacePort
+} from '@keeco/plugins/builtin/interactions';
+import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
 import { Context, type Fiber } from '@keeco/cordis';
@@ -30,11 +34,14 @@ import {
   createDebugRunQuota,
   createSessionKnowledgePort,
   createInstallationLifecycleSurface,
+  createCapabilityGatedAdmission,
   scanBridgeRecoverableRuns,
   type RunFacts,
   type SteerDeliveryOutcome,
   type SteerDeliveryPort
 } from '@keeco/execution-plane';
+import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/builtin/browser';
+import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/builtin/computer';
 import {
   isDriverState,
   LiveExecutorRegistry,
@@ -57,7 +64,7 @@ import {
   SessionService,
   SessionTitles,
   firstInputTextOf
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 import { catalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
@@ -98,13 +105,7 @@ import {
   runPublishedExecutionWorker
 } from './published-worker.js';
 import { trustedWorkerModules } from './trusted-worker-modules.js';
-import {
-  KnowledgeService,
-  PgKnowledgeRepository,
-  EmbeddedKnowledgeEngine,
-  RagflowKnowledgeEngine,
-  FakeKnowledgeEngine
-} from '@keeco/knowledge';
+import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
 
 type Disposable = { dispose(): Promise<unknown> };
 
@@ -410,9 +411,18 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           ),
           bootstrap: harness,
           ledger: workerRunLedger,
-          ...(workerToolApprovals ? {
-            approvals: { port: workerToolApprovals, policy: createPgRunToolApprovalPolicy(bootstrapPool!) }
-          } : {})
+          ...(workerToolApprovals
+            ? {
+                approvals: {
+                  port: workerToolApprovals,
+                  policy: createPgRunToolApprovalPolicy(
+                    bootstrapPool!,
+                    undefined,
+                    harness.capabilityCatalog.list
+                  )
+                }
+              }
+            : {})
         })
       : null;
   /**
@@ -453,6 +463,11 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           : null;
       const sessionArtifacts = attachmentBlobs
         ? new ArtifactService(attachmentMeta, attachmentBlobs)
+        : null;
+      // Owner-scoped attachment reads shared by the run-request path and
+      // steer supplements (WP09 §10.3 step 4) below.
+      const documentAttachments = sessionArtifacts
+        ? new DocumentHostAttachments(sessionArtifacts, attachmentMeta)
         : null;
       const resources = new SessionResources({
         store,
@@ -533,18 +548,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         ...(config.knowledge
           ? {
               knowledge: createSessionKnowledgePort(
-                new KnowledgeService(
-                  new PgKnowledgeRepository(bootstrapPool),
-                  config.knowledge.engine === 'embedded'
-                    ? new EmbeddedKnowledgeEngine(bootstrapPool)
-                    : config.knowledge.engine === 'ragflow'
-                      ? new RagflowKnowledgeEngine({
-                          baseUrl: config.knowledge.ragflow!.baseUrl,
-                          apiKey: config.knowledge.ragflow!.apiKey,
-                          timeoutMs: config.knowledge.ragflow!.timeoutMs
-                        })
-                      : new FakeKnowledgeEngine()
-                )
+                createKnowledgeService(bootstrapPool, config.knowledge)
               )
             }
           : {}),
@@ -553,9 +557,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           admission,
           documents: lane.documents,
           resources,
-          attachments: sessionArtifacts
-            ? new DocumentHostAttachments(sessionArtifacts, attachmentMeta)
-            : null,
+          attachments: documentAttachments,
           ...(lane.office
             ? {
                 understandAttachment: (actor, id) => lane.office!.understandAttachment(actor, id),
@@ -643,6 +645,48 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           };
         }
       };
+      // Capability ownership (2026-10-16): browser-use resources are
+      // process-local to the API ("一 resource 一 browser process"), and this
+      // worker's dispatch loops already leave capability-mismatched runs
+      // pending (runToolsServableLocally). The session lane needs the same
+      // boundary — a worker-advanced browser session would seal child runs
+      // from THIS process's tool face and the model would silently never see
+      // the browser tools. Only the advance lane gets the gated admission;
+      // delivery, control and queue operations keep the raw admission, so
+      // inputs recorded here still converge on a capable process.
+      const capabilityGatedAdmission = createCapabilityGatedAdmission({
+        admission,
+        mainlineFacts: async (scope, sessionId) => {
+          const session = await store.getSession(scope, sessionId);
+          if (!session?.mainRunId) return null;
+          return runFactsPort.getRun(scope.tenantId, session.mainRunId);
+        },
+        // First turns (no mainline bound): the deployment's intended face is
+        // the API's default session surface. This mirrors app.ts's composition
+        // condition there (config.browserUse && artifacts && identity —
+        // identity tracks the pool, artifacts track pool + a configured blob
+        // backend, which config.artifacts' refine already guarantees). When
+        // the deployment seals browser.* into first-turn faces, this worker
+        // cannot; refusing converges the session on the API instead of
+        // silently sealing a permanently browser-less face. Keep this
+        // predicate in sync with the app.ts nativeTools condition.
+        firstTurnCapabilities: () => [
+          ...(config.browserUse && config.artifacts && bootstrapPool
+            ? BROWSER_TOOL_WHITELIST.map((tool) => tool.id)
+            : []),
+          // WP08 mirror of the app.ts face gate: the deployment seals
+          // computer.* into first-turn faces whenever the section is on (the
+          // API verifies the pinned driver before sealing — a fact this
+          // process cannot observe). The honest unknown is refusal +
+          // convergence on the API, never advancing a first turn whose face
+          // this worker cannot serve: the cua driver and its resources are
+          // API-process-local, so no predicate here could serve them either.
+          ...(config.computerUse && config.artifacts
+            ? COMPUTER_TOOL_WHITELIST.map((tool) => tool.id)
+            : [])
+        ],
+        canServeCapabilities: lane.canServeCapabilities
+      });
       const observeFailure = (name: string, sessionId: string, error: unknown): void => {
         console.error(
           JSON.stringify({
@@ -746,10 +790,10 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           })
         }),
         scheduler: new SessionScheduler({
-          admission,
+          admission: capabilityGatedAdmission,
           advance: new SessionAdvance({
             service: sessions,
-            admission,
+            admission: capabilityGatedAdmission,
             store,
             runs: runFactsPort,
             artifacts: new PgSessionArtifacts(
@@ -759,6 +803,30 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             ),
             delegations: store,
             ...(steerPort ? { steer: steerPort } : {}),
+            // WP09 §10.3 step 4: owner-scoped attachment reads for steer
+            // 附图 — same ports as the run-request path above. Absent (no
+            // artifact plane) ⇒ steers with attachments keep their deferred
+            // evidence (honest no-op).
+            ...(documentAttachments
+              ? {
+                  steerAttachments: {
+                    read: (actor: import('@keeco/document').DocumentActor, id: string) =>
+                      documentAttachments.read(actor, id),
+                    ...(lane.office
+                      ? {
+                          understand: (
+                            actor: import('@keeco/document').DocumentActor,
+                            id: string
+                          ) => lane.office!.understandAttachment(actor, id),
+                          extractText: (
+                            actor: import('@keeco/document').DocumentActor,
+                            id: string
+                          ) => lane.office!.extractAttachmentText(actor, id)
+                        }
+                      : {})
+                  }
+                }
+              : {}),
             // G1 convergence: re-drive multi-agent fan-outs lost to a crash
             // between run submit and delegation create (deterministic ids).
             fanoutAgents: (scope, sessionId) => delegations.fanoutAgentSelections(scope, sessionId),
@@ -1194,7 +1262,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             connectTimeoutMs: config.redis.connectTimeoutMs
           })),
           Object.assign(createRateLimiter(rateRedis, new RedisNamespace(config.redis.keyPrefix)), {
-            scheduler: createPgRateWindows(bootstrapPool).scheduler!, reservations: createPgRateWindows(bootstrapPool).reservations!
+            scheduler: createPgRateWindows(bootstrapPool).scheduler!,
+            reservations: createPgRateWindows(bootstrapPool).reservations!
           }))
         : createPgRateWindows(bootstrapPool);
       const capabilityRegistrations = buildWorkerCapabilityRegistrations(
@@ -1234,9 +1303,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           mountOffice,
           onObservation,
           registerModelRoutes: registerWorkerModelRoutes,
-          registerNativeTools: (definitions) => harness.registerNativeToolDefinitions(definitions),
-          registerDisposableTools: (definitions) =>
-            harness.registerNativeToolDefinitions(definitions),
+          capabilityCatalog: harness.capabilityCatalog.list,
+          registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
           registerContext: (entries) => harness.registerContextEntries(entries),
           ...(workerRunOrchestrator
             ? { bridgedRunIds: () => workerRunOrchestrator.bridgedRunIds() }
@@ -1307,9 +1375,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         mountOffice,
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
-        registerNativeTools: (definitions) => harness.registerNativeToolDefinitions(definitions),
-        registerDisposableTools: (definitions) =>
-          harness.registerNativeToolDefinitions(definitions),
+        capabilityCatalog: harness.capabilityCatalog.list,
+        registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
         registerContext: (entries) => harness.registerContextEntries(entries),
         ...(workerRunOrchestrator
           ? { bridgedRunIds: () => workerRunOrchestrator.bridgedRunIds() }
@@ -1342,9 +1409,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         mountOffice,
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
-        registerNativeTools: (definitions) => harness.registerNativeToolDefinitions(definitions),
-        registerDisposableTools: (definitions) =>
-          harness.registerNativeToolDefinitions(definitions),
+        capabilityCatalog: harness.capabilityCatalog.list,
+        registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
         registerContext: (entries) => harness.registerContextEntries(entries),
         ...(workerRunOrchestrator
           ? { bridgedRunIds: () => workerRunOrchestrator.bridgedRunIds() }

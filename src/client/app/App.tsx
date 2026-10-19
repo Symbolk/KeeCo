@@ -34,7 +34,8 @@ import {
 } from '@keeco/components/basic';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useNavigate } from 'react-router-dom';
+import { readHostBridge } from '../shared/host/hostBridge';
 import { useSystemAppearance } from '../shared/systemAppearance/useSystemAppearance';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
@@ -140,6 +141,14 @@ function useSystemPrefersDark() {
 
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
+  const navigate = useNavigate();
+  useEffect(
+    () =>
+      readHostBridge()?.onNavigate?.((path) => {
+        void navigate(path);
+      }),
+    [navigate]
+  );
   const { style: systemStyle } = useSystemAppearance();
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());

@@ -32,26 +32,46 @@ const manifest = (name: string, deps: Record<string, string> = {}) =>
   `${JSON.stringify({ name, dependencies: deps }, null, 2)}\n`;
 
 async function rendered(root: string): Promise<string[]> {
-  const result: BoundaryResult = await runBoundaryCheck(root);
+  const result: BoundaryResult = await runBoundaryCheck(root, { checkKnownViolations: false });
   return result.violations.map((v) => `${v.file}:${v.line}: ${v.rule}: ${v.message}`);
 }
 
 describe('boundary guard regressions', () => {
   it('keeps grouped development packages in the workspace dependency boundary', async () => {
     const root = await fixture('development-runtime', {
-      'packages/development-runtime/agent-creator/package.json': manifest('@keeco/agent-creator', {
-        '@keeco/api': '0.1.0'
-      }),
-      'packages/development-runtime/agent-creator/src/index.ts': "import '@keeco/api';",
+      'packages/plugins/src/builtin/authoring/agent-creator/package.json': manifest(
+        '@keeco/agent-creator',
+        {
+          '@keeco/api': '0.1.0'
+        }
+      ),
+      'packages/plugins/src/builtin/authoring/agent-creator/src/index.ts': "import '@keeco/api';",
       'apps/api/package.json': manifest('@keeco/api'),
       'apps/api/src/index.ts': 'export {};'
     });
-    expect((await runBoundaryCheck(root)).violations).toContainEqual(
+    expect(
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
+    ).toContainEqual(
       expect.objectContaining({
         rule: 'pkg-imports-app',
-        file: 'packages/development-runtime/agent-creator/src/index.ts'
+        file: 'packages/plugins/src/builtin/authoring/agent-creator/src/index.ts'
       })
     );
+  });
+  it('keeps memory isolated from the execution engine after moving its implementation into builtin', async () => {
+    const root = await fixture('builtin-memory-boundary', {
+      'packages/plugins/package.json': manifest('@keeco/plugins', { '@keeco/memory': '0.1.0' }),
+      'packages/plugins/src/builtin/memory/engine/package.json': manifest('@keeco/memory', {
+        '@keeco/agent-runtime': '0.1.0'
+      }),
+      'packages/plugins/src/builtin/memory/engine/src/index.ts':
+        "import '../../../../../../agent-runtime/src/index.js';",
+      'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
+      'packages/agent-runtime/src/index.ts': 'export {};'
+    });
+    expect(
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
+    ).toContainEqual(expect.objectContaining({ rule: 'agent-component-separation' }));
   });
   it.each([
     'export const next = () => crypto.randomUUID();',
@@ -64,9 +84,9 @@ describe('boundary guard regressions', () => {
     const root = await fixture('client-uuid', {
       'src/client/app/main.ts': source
     });
-    expect((await runBoundaryCheck(root)).violations).toContainEqual(
-      expect.objectContaining({ rule: 'client-uuid' })
-    );
+    expect(
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
+    ).toContainEqual(expect.objectContaining({ rule: 'client-uuid' }));
   });
   it('checks UUID generators in transitive helpers but allows tests and request tokens', async () => {
     const root = await fixture('client-uuid-closure', {
@@ -76,9 +96,9 @@ describe('boundary guard regressions', () => {
         'export const token = () => crypto.getRandomValues(new Uint8Array(16));',
       'src/client/app/identity.test.ts': 'export const fixture = crypto.randomUUID();'
     });
-    const violations = (await runBoundaryCheck(root)).violations.filter(
-      (v) => v.rule === 'client-uuid'
-    );
+    const violations = (
+      await runBoundaryCheck(root, { checkKnownViolations: false })
+    ).violations.filter((v) => v.rule === 'client-uuid');
     expect(violations.map((v) => v.file)).toEqual(['src/client/helpers/identity.ts']);
   });
   it.each(['import', 'import type', 'export type'])(
@@ -93,9 +113,9 @@ describe('boundary guard regressions', () => {
         'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
         'packages/agent-runtime/src/index.ts': 'export interface RuntimeFact { id: string }'
       });
-      expect((await runBoundaryCheck(root)).violations).toContainEqual(
-        expect.objectContaining({ rule: 'agent-component-separation' })
-      );
+      expect(
+        (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
+      ).toContainEqual(expect.objectContaining({ rule: 'agent-component-separation' }));
     }
   );
   it('permits components to share neutral model/context contracts without importing the engine', async () => {
@@ -110,7 +130,7 @@ describe('boundary guard regressions', () => {
       'packages/agent-protocol/src/index.ts': 'export interface ModelClient { id: string }'
     });
     expect(
-      (await runBoundaryCheck(root)).violations.filter(
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations.filter(
         (v) => v.rule === 'agent-component-separation'
       )
     ).toEqual([]);
@@ -127,7 +147,7 @@ describe('boundary guard regressions', () => {
       'src/client/app/session/presentation.css': '.assistant-message { color: red; }',
       'src/client/app/session/mode.ts': 'export const identity = { mode: "assistant" };'
     });
-    const result = await runBoundaryCheck(root);
+    const result = await runBoundaryCheck(root, { checkKnownViolations: false });
     for (const file of [
       'packages/product/src/owner.ts',
       'apps/api/src/writer.ts',
@@ -146,19 +166,21 @@ describe('boundary guard regressions', () => {
   it('preserves standard model roles and explicit immutable migration sources', async () => {
     const root = await fixture('session-protocol-history', {
       'packages/model/src/protocol.ts': 'export interface AssistantMessage { role: "assistant" }',
-      'packages/session/src/history.ts':
+      'packages/plugins/src/builtin/sessions/service/src/history.ts':
         'export const sourceKinds = ["assistant"]; export const sql = "SELECT id FROM assistant_inputs";',
       'src/client/app/session/draft.ts':
         'const oldKey = "keeco.assistant.draft"; export const currentKey = "keeco.session.draft";'
     });
     expect(
-      (await runBoundaryCheck(root)).violations.filter((entry) => entry.rule === 'session-identity')
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations.filter(
+        (entry) => entry.rule === 'session-identity'
+      )
     ).toEqual([]);
   });
 
   it('prevents abandoned work-item writers and product surfaces from returning', async () => {
     const root = await fixture('retired-work-items', {
-      'packages/session/src/work.ts':
+      'packages/plugins/src/builtin/sessions/service/src/work.ts':
         'export const sql = "INSERT INTO session_work_items (id) VALUES ($1)";',
       'apps/api/src/work.ts': 'export function registerCollaborationWorkRoutes() {}',
       'apps/api/src/legacy-work.ts':
@@ -169,15 +191,15 @@ describe('boundary guard regressions', () => {
       'packages/execution-plane/src/work.ts':
         'export const sql = "UPDATE collaboration_work SET record=$1";'
     });
-    const violations = (await runBoundaryCheck(root)).violations.filter(
-      (v) => v.rule === 'retired-work-items'
-    );
+    const violations = (
+      await runBoundaryCheck(root, { checkKnownViolations: false })
+    ).violations.filter((v) => v.rule === 'retired-work-items');
     expect(violations.map((v) => v.file).sort()).toEqual([
       'apps/api/src/legacy-work.ts',
       'apps/api/src/relative-work.ts',
       'apps/api/src/work.ts',
       'packages/execution-plane/src/work.ts',
-      'packages/session/src/work.ts',
+      'packages/plugins/src/builtin/sessions/service/src/work.ts',
       'src/client/app/work.ts'
     ]);
   });
@@ -190,7 +212,7 @@ describe('boundary guard regressions', () => {
       'tests/helpers/retired-matter/service.ts': 'export const historical=true;'
     });
     expect(
-      (await runBoundaryCheck(root)).violations
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations
         .filter((v) => v.rule === 'retired-work-items')
         .map((v) => v.file)
         .sort()
@@ -203,11 +225,14 @@ describe('boundary guard regressions', () => {
         'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
       'packages/identity/src/purge.ts':
         'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',
-      'packages/session/src/history.ts': 'export const sql = "SELECT id FROM session_work_items";',
+      'packages/plugins/src/builtin/sessions/service/src/history.ts':
+        'export const sql = "SELECT id FROM session_work_items";',
       'migrations/0164_unified_sessions.sql': 'CREATE TABLE session_work_items (id text);'
     });
     expect(
-      (await runBoundaryCheck(root)).violations.filter((v) => v.rule === 'retired-work-items')
+      (await runBoundaryCheck(root, { checkKnownViolations: false })).violations.filter(
+        (v) => v.rule === 'retired-work-items'
+      )
     ).toEqual([]);
   });
 
@@ -244,7 +269,7 @@ describe('boundary guard regressions', () => {
         'packages/contracts/package.json': manifest('@keeco/contracts', { 'zod-a2ui': identity }),
         'packages/contracts/src/session-a2ui.ts': "import { z } from 'zod-a2ui'; export { z };"
       });
-      const result = await runBoundaryCheck(root);
+      const result = await runBoundaryCheck(root, { checkKnownViolations: false });
       expect(result.violations.map((entry) => entry.rule)).toEqual(
         expect.arrayContaining(['contracts-browser', 'manifest-closure'])
       );
@@ -258,7 +283,7 @@ describe('boundary guard regressions', () => {
       }),
       'packages/contracts/src/session-a2ui.ts': "export * from 'zod-a2ui/v4';"
     });
-    expect((await runBoundaryCheck(root)).violations).toEqual([
+    expect((await runBoundaryCheck(root, { checkKnownViolations: false })).violations).toEqual([
       expect.objectContaining({ rule: 'contracts-browser' })
     ]);
   });

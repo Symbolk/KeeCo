@@ -8,6 +8,7 @@ import {
   QueryState,
   Space,
   Tag,
+  Tabs,
   Typography
 } from '@keeco/components/basic';
 import { ProFormText, ProFormTextArea } from '@keeco/components/advanced/ProControls';
@@ -25,6 +26,8 @@ import { ProPageContainer } from '@keeco/components/advanced';
 import { useAdminRouteQuery } from '../../routing';
 import '../settings/SettingsPage.css';
 import { ModalForm } from '@keeco/components/advanced/OverlayForms';
+import EnterpriseAccessSettings from './EnterpriseAccessSettings';
+import './EnterpriseIntegration.css';
 
 const providerOrder: EnterpriseAuthProvider[] = ['feishu', 'dingtalk', 'wecom'];
 
@@ -51,41 +54,67 @@ export default function EnterpriseIntegrationPage() {
 
   return (
     <ProPageContainer surface="admin" className="tenant-enterprise-integration-page">
-      {!tenantEnabled && <Alert type="info" showIcon title={t('settings.tenantScopeRequired')} />}
-      <QueryState
-        isLoading={query.isLoading}
-        error={query.error}
-        data={query.data}
-        isEmpty={() => false}
-        onRetry={() => query.refetch()}
-        emptyDescription={t('settings.enterprise.noConfig')}
-      >
-        {(settings) => {
-          const byProvider = Object.fromEntries(
-            settings.map((setting) => [setting.provider, setting])
-          ) as Partial<Record<EnterpriseAuthProvider, EnterpriseAuthSettings>>;
+      <div className="enterprise-integration-page">
+        <header className="enterprise-integration-page-header">
+          <h1>企业集成</h1>
+          <p>管理成员如何接入企业资源，以及企业身份与登录方式。</p>
+        </header>
+        {!tenantEnabled && <Alert type="info" showIcon title={t('settings.tenantScopeRequired')} />}
+        <Tabs
+          defaultActiveKey="access"
+          items={[
+            {
+              key: 'access',
+              label: '应用接入',
+              children: tenantId ? (
+                <EnterpriseAccessSettings tenantId={tenantId} canManage={canManage} />
+              ) : null
+            },
+            {
+              key: 'identity',
+              label: '身份与登录',
+              children: (
+                <QueryState
+                  isLoading={query.isLoading}
+                  error={query.error}
+                  data={query.data}
+                  isEmpty={() => false}
+                  onRetry={() => query.refetch()}
+                  emptyDescription={t('settings.enterprise.noConfig')}
+                >
+                  {(settings) => {
+                    const byProvider = Object.fromEntries(
+                      settings.map((setting) => [setting.provider, setting])
+                    ) as Partial<Record<EnterpriseAuthProvider, EnterpriseAuthSettings>>;
 
-          return (
-            <div className="settings-stack">
-              <Card title={t('settings.enterprise.channelsTitle')}>
-                <List
-                  dataSource={providerOrder}
-                  renderItem={(provider) => (
-                    <ProviderBindingRow
-                      key={provider}
-                      provider={provider}
-                      setting={byProvider[provider] ?? createEmptyProviderSetting(provider)}
-                      canManage={canManage}
-                      onEdit={() => setEditingProvider(provider)}
-                    />
-                  )}
-                />
-              </Card>
-              <EmailDomainsCard canManage={canManage} />
-            </div>
-          );
-        }}
-      </QueryState>
+                    return (
+                      <div className="settings-stack">
+                        <Card title={t('settings.enterprise.channelsTitle')}>
+                          <List
+                            dataSource={providerOrder}
+                            renderItem={(provider) => (
+                              <ProviderBindingRow
+                                key={provider}
+                                provider={provider}
+                                setting={
+                                  byProvider[provider] ?? createEmptyProviderSetting(provider)
+                                }
+                                canManage={canManage}
+                                onEdit={() => setEditingProvider(provider)}
+                              />
+                            )}
+                          />
+                        </Card>
+                        <EmailDomainsCard canManage={canManage} />
+                      </div>
+                    );
+                  }}
+                </QueryState>
+              )
+            }
+          ]}
+        />
+      </div>
 
       {editingSetting && editingMeta ? (
         <ModalForm<{ corpId?: string }>

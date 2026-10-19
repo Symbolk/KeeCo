@@ -419,6 +419,7 @@ describe('oci studio projection', () => {
             revisionId: 'rev-1',
             revisionDigest: DIGEST_B,
             channel: 'stable' as const,
+            audience: 'personal',
             releaseNotes: '',
             rolloutConstraints: [],
             releaseDigest: DIGEST_A,

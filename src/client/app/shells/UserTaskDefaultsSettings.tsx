@@ -1,5 +1,9 @@
+import { LocalPerformanceSettings } from './LocalPerformanceSettings';
+import { DecisionSettings } from './DecisionSettings';
 import { ChoiceCard } from '@keeco/components/basic/ChoiceCard';
+import CapabilityAuthorizationPage from '../permissions/CapabilityAuthorizationPage';
 import { AgentFullAccessConfirmation } from '@keeco/components/advanced/AgentFullAccessConfirmation';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { authApi } from '@keeco/shared/api';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
@@ -87,6 +91,9 @@ const settingsSelectPopup = {
 };
 
 const settingsSectionIds = new Set([
+  'decisions',
+  'performance',
+  'authorizations',
   'appearance',
   'preferences',
   'voice',
@@ -135,6 +142,7 @@ export function UserTaskDefaultsSettingsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const settingsNavHost = useAppFrame()?.settingsNavHost;
+  const unifiedNavigation = useDesktopWindow()?.navigationProvided;
   const { status, logout, user } = useAuth();
   const signedIn = status === 'authenticated';
   const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
@@ -218,8 +226,16 @@ export function UserTaskDefaultsSettingsPage() {
           onSectionChange={handleSectionChange}
           searchPlaceholder={t('settings.common.searchPlaceholder')}
           emptyLabel={t('settings.common.noMatches')}
-          navHost={settingsNavHost}
+          navHost={unifiedNavigation ? undefined : settingsNavHost}
           sections={[
+            {
+              id: 'authorizations',
+              label: '能力与授权',
+              description: '管理授予智能体的系统能力、文件与命令权限。',
+              icon: <Shield size={16} />,
+              keywords: ['权限', '授权', '知识库', '通讯录'],
+              content: <CapabilityAuthorizationPage />
+            },
             {
               id: 'appearance',
               label: t('settings.tabs.appearance'),
@@ -392,6 +408,22 @@ export function UserTaskDefaultsSettingsPage() {
               )
             },
             {
+              id: 'decisions',
+              label: '决策',
+              description: '设置各决策点的处理方式。',
+              icon: <ListOrdered size={16} />,
+              keywords: ['决策', '完成', '恢复'],
+              content: <DecisionSettings />
+            },
+            {
+              id: 'performance',
+              label: '性能与存储',
+              description: '查看本机运行与空间占用。',
+              icon: <Zap size={16} />,
+              keywords: ['CPU', '内存', '存储', '性能', '磁盘'],
+              content: <LocalPerformanceSettings />
+            },
+            {
               id: 'voice',
               hideSectionTitle: !signedIn,
               label: '语音输入',
@@ -559,10 +591,8 @@ function AccountSettingsPanel({ onLogout }: { onLogout: () => void }) {
         </div>
         <dl className="settings-account-details">
           <div>
-            <dt>角色</dt>
-            <dd>
-              {loginMethods.data?.localDefault ? '本地个人账号' : formatRoleSummary(user?.roles)}
-            </dd>
+            <dt>使用方式</dt>
+            <dd>{loginMethods.data?.localDefault ? '本地使用' : '已连接账号'}</dd>
           </div>
           <div>
             <dt>账号 ID</dt>
@@ -722,18 +752,4 @@ function SignedOutSettingsHint({ label }: { label: string }) {
       </Button>
     </div>
   );
-}
-
-function formatRoleSummary(roles: string[] | undefined): string {
-  if (!roles?.length) return '成员';
-  const labels: Record<string, string> = {
-    member: '成员',
-    employee: '成员',
-    tenant_admin: '租户管理员',
-    tenantAdmin: '租户管理员',
-    system_admin: '系统管理员',
-    systemAdmin: '系统管理员',
-    platform_operator: '平台运营'
-  };
-  return roles.map((role) => labels[role] ?? role).join(' / ');
 }

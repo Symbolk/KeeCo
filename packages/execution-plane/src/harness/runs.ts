@@ -20,6 +20,7 @@
  */
 
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
+import { bindMcpTools } from './mcp-tool-selection.js';
 import { nativePlanProgressRefusal } from './plan-progress.js';
 import type { RunToolApprovalPolicy } from './approval.js';
 import {
@@ -72,6 +73,7 @@ import {
   adapterFailureCause
 } from '@keeco/harness/runtime/models';
 import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
+import { resumeHumanLoopDecision } from '@keeco/harness';
 import type {
   AcceptRunInputResult,
   DispatchReceipt,
@@ -362,7 +364,10 @@ export class AgentRunBridge {
     preview?: SessionPreviewPort,
     private readonly sessionPlugins?: (
       binding: import('@keeco/agent-runtime').ExecutionBinding
-    ) => readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>
+    ) =>
+      | readonly import('@keeco/cordis').Plugin[]
+      | Promise<readonly import('@keeco/cordis').Plugin[]>,
+    private readonly decisionSetup?: (agent: Agent, runId: string) => Promise<void>
   ) {
     this.detachDispatch = attachDurableDispatch(
       generation.internalContext(),
@@ -379,11 +384,13 @@ export class AgentRunBridge {
     // context — the same registry every agent's ToolRuntime resolves
     // `ctx.get('approval')` against — and unregisters with the bridge, so no
     // approval service outlives its generation.
-    this.detachApproval = approvals
-      ? generation
-          .internalContext()
-          .provide('approval', new BridgeApprovalService(this.holds, approvals))
-      : null;
+    if (approvals) {
+      const context = generation.internalContext();
+      this.detachApproval = context.provide(
+        'approval',
+        new BridgeApprovalService(this.holds, approvals)
+      );
+    } else this.detachApproval = null;
   }
 
   /**
@@ -482,13 +489,15 @@ export class AgentRunBridge {
     // cleanup has actually completed — nothing is dropped from a registry
     // first and its cleanup error swallowed after.
     let handle: AgentHandle | undefined;
+    let humanRecovery: { restored: ReadonlySet<string>; waiting: boolean } | undefined;
     try {
       const registry = this.generation.internalContext().get('agents') as AgentRegistry | undefined;
       if (!registry) throw new Error('generation has no live agent registry');
       // R01.2: run-scoped composition (skills) installs through the
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
-      const setup = async (agentCtx: Context): Promise<void> => {
+      const setup = async (agentCtx: Context, agent: Agent): Promise<void> => {
+        await this.decisionSetup?.(agent, input.ownership.runId);
         if (this.approvals) {
           agentCtx.tools.guard(() =>
             typeof agentCtx.get('approval')?.check === 'function'
@@ -497,11 +506,20 @@ export class AgentRunBridge {
           );
         }
         if (input.executionBinding) {
-          const adapters = await this.sessionPlugins?.(input.executionBinding) ?? [];
-          if ((input.executionBinding.pluginComposition?.length || input.executionBinding.tools.some((tool) => tool.cordis)) && !adapters.length)
+          const adapters = (await this.sessionPlugins?.(input.executionBinding)) ?? [];
+          if (
+            (input.executionBinding.pluginComposition?.length ||
+              input.executionBinding.tools.some((tool) => tool.cordis)) &&
+            !adapters.length
+          )
             throw new Error('session_plugin_loader_unavailable');
           for (const adapter of adapters) await agentCtx.plugin(adapter);
         }
+        bindMcpTools(
+          agentCtx.tools,
+          input.executionBinding,
+          this.generation.internalContext().tools.definitions()
+        );
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
         const projectTools = (schemas: ToolSchema[]): ToolSchema[] => {
@@ -667,11 +685,28 @@ export class AgentRunBridge {
             agentOptions: input.agentOptions,
             ...(input.parentAgent !== undefined ? { parentAgent: input.parentAgent } : {}),
             setup,
-            ...(this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
+            ...(this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1' ||
+            this.generation.hasService('decision')
               ? {
                   recover: async (agent: Agent, signal: AbortSignal) => {
                     let events = agent.session.workingEvents();
                     if (!foldInputProcessing(events).unresolved.size) return;
+                    const human = await resumeHumanLoopDecision(
+                      agent,
+                      AbortSignal.any([signal, hold.abort.signal])
+                    );
+                    if (human) {
+                      humanRecovery = {
+                        restored:
+                          human.continuing || human.waiting
+                            ? foldInputProcessing(events).unresolved
+                            : new Set(),
+                        waiting: human.waiting
+                      };
+                      return;
+                    }
+                    if (this.ledger.toolReceiptRecoveryProtocol !== 'native-tool-receipt-v1')
+                      return;
                     const inputs = await this.ledger.loadRunInputs(ownership.runId);
                     const calls = await this.ledger.loadCorrelations(ownership.runId);
                     if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
@@ -712,8 +747,8 @@ export class AgentRunBridge {
                       calls,
                       this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1'
                     );
-                    if (!plan || (!plan.pending.length && !plan.contexts.length && !plan.concluded))
-                      return;
+                    // Even fully consumed tool receipts may still await a failure decision.
+                    if (!plan) return;
                     hold.toolRecovery = {
                       allowed: new Set(
                         plan.pending.flatMap((pending) =>
@@ -792,6 +827,7 @@ export class AgentRunBridge {
           ? nativeTurnRecoveryPlan(ownership, recoveryEvents, persisted, recoveryCalls)
           : undefined;
       const recoverable =
+        humanRecovery?.restored ??
         turnRecovery?.restored ??
         (toolRecovery?.pending.length === 0 ? toolRecovery.restored : recovery.restored);
       hold.inputSuccessor = recovery.continuedFrom;
@@ -810,6 +846,7 @@ export class AgentRunBridge {
           );
       }
       for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
+        if (humanRecovery?.waiting) continue;
         if (proof.completed.has(pending.inputId)) {
           await this.ledger.acknowledgeInputProcessed({
             runId: ownership.runId,
@@ -832,9 +869,10 @@ export class AgentRunBridge {
             { deferWake: true, restoreClaim: recoverable.has(pending.inputId) }
           );
       }
-      ownedHandle.agent.resumePending({
-        recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row))
-      });
+      if (!humanRecovery?.waiting)
+        ownedHandle.agent.resumePending({
+          recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row))
+        });
       return {
         agent: ownedHandle.agent,
         ownership,
@@ -1314,14 +1352,19 @@ export class BridgeApprovalService implements ApprovalService {
     // Recovery consumes a proven receipt; the around-dispatch boundary uses
     // replayOnly and cannot execute a body on this path.
     if (hold.toolRecovery?.allowed.has(`tool:${exec.callId}`)) return { kind: 'allow' };
-    if (!this.approvals.policy)
-      return { kind: 'deny', reason: 'approval_policy_unavailable' };
+    if (!this.approvals.policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
     const args = exec.arguments;
     if (!args || typeof args !== 'object' || Array.isArray(args))
       return { kind: 'deny', reason: 'approval_arguments_invalid' };
     return this.approvals.policy({
       runId: hold.ownership.runId,
       tenantId: hold.ownership.tenantId,
+      toolName: exec.name,
+      toolArguments: args as Record<string, unknown>,
+      toolSchema: facts.parameters,
+      ...(facts.executionPin?.operation !== undefined
+        ? { toolOperation: facts.executionPin.operation }
+        : {}),
       ...(facts.executionPin ? { capabilityId: facts.executionPin.capability } : {}),
       arguments: {
         ...args,
@@ -1366,7 +1409,9 @@ export class BridgeApprovalService implements ApprovalService {
       argumentsDigest,
       argumentsJson,
       reason: input.reason ?? null,
-      ...(input.policyRevision !== undefined ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect } : {}),
+      ...(input.policyRevision !== undefined
+        ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
+        : {}),
       writerFence: hold.ownership.writerFence,
       expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
     });

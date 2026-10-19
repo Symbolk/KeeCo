@@ -34,7 +34,16 @@ function fixture(dropSkillInstructions = false) {
     tenantId: 'tenant',
     workspaceId: 'workspace',
     idempotencyKey: 'workflow:fixture',
-    binding: { graph: {}, tools: [tool], skills: [], targetRequirements: { deploymentTarget: 'platform', networkPolicy: 'isolated', sandboxProvider: null } },
+    binding: {
+      graph: {},
+      tools: [tool],
+      skills: [],
+      targetRequirements: {
+        deploymentTarget: 'platform',
+        networkPolicy: 'isolated',
+        sandboxProvider: null
+      }
+    },
     input: {
       tools: [],
       sessionContext: { sections: [{ role: 'agent', text: 'previous real answer' }] }
@@ -134,9 +143,20 @@ function fixture(dropSkillInstructions = false) {
 describe('production graph AgentStep port', () => {
   it('adapts scheduled natural language to the published input schema without relaxing structured callers', async () => {
     const plan = {
-      digest: 'sealed-plan', definition: {
+      digest: 'sealed-plan',
+      definition: {
         interface: { inputSchemaRef: '#/schemas/request' },
-        graph: { schemas: [{ name: 'request', schema: { type: 'object', properties: [{ name: 'question', schema: { type: 'string' } }] } }] }
+        graph: {
+          schemas: [
+            {
+              name: 'request',
+              schema: {
+                type: 'object',
+                properties: [{ name: 'question', schema: { type: 'string' } }]
+              }
+            }
+          ]
+        }
       }
     };
     const port = new WorkflowGraphExecutionPort({
@@ -144,12 +164,26 @@ describe('production graph AgentStep port', () => {
       agentPins: { resolveInstalledRelease: async () => ({ graph: { plan } }) } as never
     });
     const run = {
-      idempotencyKey: 'automation:occurrence', tenantId: 'tenant',
-      binding: { agent: { agentId: 'installed' }, graph: { planDigest: 'sealed-plan' }, tools: [], principal: { source: 'automation' } },
+      idempotencyKey: 'automation:occurrence',
+      tenantId: 'tenant',
+      binding: {
+        agent: { agentId: 'installed' },
+        graph: { planDigest: 'sealed-plan' },
+        tools: [],
+        principal: { source: 'automation' }
+      },
       input: { prompt: '请整理过去七天的 Agent 进展' }
     } as unknown as RunRecord;
-    expect((await port.load(run))?.input).toEqual(parseGraphValue(JSON.stringify({ question: run.input.prompt })));
-    const structured = { ...run, binding: { ...run.binding!, principal: { ...run.binding!.principal, source: 'http-session' as const } } };
+    expect((await port.load(run))?.input).toEqual(
+      parseGraphValue(JSON.stringify({ question: run.input.prompt }))
+    );
+    const structured = {
+      ...run,
+      binding: {
+        ...run.binding!,
+        principal: { ...run.binding!.principal, source: 'http-session' as const }
+      }
+    };
     await expect(port.load(structured)).rejects.toThrow('not a valid graph input');
     structured.input = { ...run.input, prompt: '{"question":"structured request"}' };
     expect((await port.load(structured))?.input).toEqual(parseGraphValue(structured.input.prompt));
@@ -222,6 +256,106 @@ describe('production graph AgentStep port', () => {
       kind: 'ready',
       outcome: 'failed',
       code: 'graph_receipt_invalid'
+    });
+  });
+
+  it('carries steer attachment parts through the assembled model input and refuses a receipt that drops them', async () => {
+    const f = fixture();
+    const parts = [
+      {
+        type: 'image',
+        source: {
+          kind: 'attachment',
+          attachmentId: 'att_workflow',
+          mediaType: 'image/png',
+          byteSize: 8,
+          digest: 'sha256:att_workflow'
+        },
+        name: 'att_workflow.png'
+      }
+    ] as never;
+    const supplement = { inputId: 's-parts', text: '看这张标注截图。', parts };
+    f.run.driverState = {
+      version: GRAPH_DRIVER_VERSION,
+      steers: [{ ...supplement, requestKey: f.request.key, ready: true }]
+    } as never;
+    const answer = f.call(0, 'model', { round: 0 }, { content: 'First answer', toolCalls: [] });
+    const next = await f.port.advance(f.request, f.run, [answer]);
+    expect(next).toMatchObject({
+      kind: 'call',
+      call: {
+        input: {
+          steerInputs: [supplement]
+        }
+      }
+    });
+    if (!next || next.kind !== 'call') throw new Error('expected model call');
+    expect(next.call.input.transcript).toContainEqual({
+      role: 'user',
+      content: supplement.text,
+      contentParts: parts
+    });
+    const final = f.call(1, 'model', next.call.input, {
+      content: 'Marked target handled.',
+      toolCalls: []
+    });
+    expect(await f.port.advance(f.request, f.run, [answer, final])).toMatchObject({
+      kind: 'ready',
+      outcome: 'succeeded'
+    });
+    // A receipt that kept the text but dropped the parts diverges from the
+    // accepted supplement — the reducer refuses it as tampered evidence.
+    const dropped = f.call(1, 'model', structuredClone(next.call.input), {
+      content: 'Marked target handled.',
+      toolCalls: []
+    });
+    (dropped.input.steerInputs as { parts?: unknown }[])[0]!.parts = undefined;
+    expect(await f.port.advance(f.request, f.run, [answer, dropped])).toMatchObject({
+      kind: 'ready',
+      outcome: 'failed',
+      code: 'graph_receipt_invalid'
+    });
+  });
+
+  it('refuses to claim adoption when context assembly keeps the supplement text but drops its parts', async () => {
+    const f = fixture();
+    const parts = [
+      {
+        type: 'image',
+        source: {
+          kind: 'attachment',
+          attachmentId: 'att_context',
+          mediaType: 'image/png',
+          byteSize: 8,
+          digest: 'sha256:att_context'
+        },
+        name: 'att_context.png'
+      }
+    ] as never;
+    f.run.driverState = {
+      version: GRAPH_DRIVER_VERSION,
+      steers: [
+        { inputId: 's-ctx', text: '看这张截图。', parts, requestKey: f.request.key, ready: true }
+      ]
+    } as never;
+    const answer = f.call(0, 'model', { round: 0 }, { content: 'First answer', toolCalls: [] });
+    const prepare = f.service.prepareGraphAgentModel.bind(f.service);
+    vi.spyOn(f.service, 'prepareGraphAgentModel').mockImplementation(async (...args) => {
+      const input = await prepare(...args);
+      return input
+        ? {
+            ...input,
+            transcript: (input.transcript as { contentParts?: unknown }[]).map((entry) => {
+              const { contentParts: _dropped, ...rest } = entry;
+              return rest;
+            })
+          }
+        : undefined;
+    });
+    expect(await f.port.advance(f.request, f.run, [answer])).toMatchObject({
+      kind: 'ready',
+      outcome: 'failed',
+      code: 'graph_steer_context_unavailable'
     });
   });
 

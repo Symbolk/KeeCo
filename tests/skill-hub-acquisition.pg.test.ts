@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -16,7 +17,7 @@ import {
   type SkillHubClient,
   type SkillPublicationService
 } from '@keeco/skills';
-import { zipFromParts } from '../packages/office-kernel/src/zip.js';
+import { zipFromParts } from '../packages/plugins/src/builtin/office/kernel/src/zip.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -34,7 +35,7 @@ async function fixture() {
   const pool = createPool({ ...config.database, schema, maxConnections: 4 }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }

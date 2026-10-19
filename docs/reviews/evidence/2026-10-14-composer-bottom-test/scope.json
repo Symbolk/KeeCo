@@ -1,0 +1,31 @@
+{
+  "baseline": "53115647",
+  "commit": "ae065de237f81146170fc2c362908feb8f36bc0e",
+  "branch": "codex/composer-bottom-test-release",
+  "files": [
+    "src/client/app/desktop/DesktopHome.css",
+    "src/client/app/desktop/DesktopHome.test.tsx",
+    "src/client/app/desktop/DesktopHome.tsx",
+    "src/client/app/pages/PlatformAgentRuntime.test.tsx",
+    "src/client/app/pages/PlatformAgentRuntime.tsx",
+    "src/client/app/session/SessionComposerAdapter.test.tsx",
+    "src/client/app/session/SessionComposerAdapter.tsx",
+    "src/client/app/session/session.css",
+    "src/client/components/advanced/AgentConversationLayout.css",
+    "src/client/components/advanced/AgentConversationLayout.tsx",
+    "src/client/components/advanced/AgentInputComposer.css",
+    "src/client/components/advanced/AgentInputComposer.mobile.test.tsx",
+    "src/client/components/advanced/AgentInputComposer.test.tsx",
+    "src/client/components/advanced/AgentInputComposer.tsx",
+    "src/client/components/advanced/DesktopWorkspace.css",
+    "src/client/components/advanced/index.ts",
+    "src/client/components/advanced/styles/presets/app/desktop/DesktopHome.css",
+    "src/client/components/mobile/MobileWorkspace.css"
+  ],
+  "migrationChanges": [],
+  "backendChanges": [],
+  "typecheck": "passed",
+  "componentTests": 180,
+  "viewportTests": 3,
+  "publicCutover": "pending-database-choice"
+}

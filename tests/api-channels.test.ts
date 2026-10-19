@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { accountWorld, managementCookie } from './helpers/account-world.js';
+
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { configSchema } from '@keeco/config';
+
 import {
   ChannelError,
   ChannelHostTokenSigner,
@@ -16,8 +17,7 @@ import {
   type ChannelHostClaims,
   type InboundMessage
 } from '@keeco/channels';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -81,47 +81,22 @@ async function appWith(options: BuildOptions = {}, channels = false): Promise<Fa
 const databaseConfigPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfigPath) ? describe : describe.skip;
 
-let pgDatabase: DatabaseConfig | null = null;
-async function pgDatabaseOnce(): Promise<DatabaseConfig> {
-  if (pgDatabase) return pgDatabase;
-  const fileConfig = await loadConfig(databaseConfigPath);
-  if (!fileConfig.database) throw new Error('Integration database is not configured');
-  const setup = createPool(fileConfig.database, () => {});
-  try {
-    await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-  } finally {
-    await setup.end();
-  }
-  pgDatabase = fileConfig.database;
-  return pgDatabase;
-}
-
 async function appWithPgIdentity(options: BuildOptions = {}, roles: string[] = ['member']) {
-  const database = await pgDatabaseOnce();
-  const identityStore = new InMemoryIdentityStore();
-  const identity = new IdentityService({
-    store: identityStore,
-    tenantId: 'local',
-    sessionTtlMs: 8 * 3_600_000,
-    rememberMeTtlMs: 30 * 86_400_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-  });
-  const email = `channel-${randomBytes(4).toString('hex')}@example.com`;
+  const { app, config, identity, accounts } = await accountWorld(cleanup, 'channels', {}, options);
+  const email = 'channel@example.com';
   await identity.createUser({ email, displayName: 'Member', password: 'member-password-1', roles });
-  await mirrorDirectorySubjects(database, identityStore, 'local');
-  const built = await buildApp(configSchema.parse({ logging: { level: 'silent' }, database }), {
-    ...options,
-    identity
-  });
-  cleanup.push(() => built.app.close());
-  const login = await identity.login({
+  const login = await accounts.login({
     email,
     password: 'member-password-1',
     ip: null,
     userAgent: null
   });
-  if (!login.ok) throw new Error('test login failed');
-  return { server: built.app, cookie: `keeco_session=${login.sessionToken}` };
+  if (!login) throw new Error('test login failed');
+  const use = `${config.identity.cookieName}=${login.token}`;
+  const cookie = roles.some((role) => role === 'tenant_admin' || role === 'system_admin')
+    ? await managementCookie(app, use, 'member-password-1', 'local')
+    : use;
+  return { server: app, cookie };
 }
 
 const stubDecoder = (behave: (body: Buffer) => Promise<ChannelDecodeOutcome>): ChannelAdapter => ({
@@ -355,7 +330,7 @@ describePg('bot-link route admin guard (PostgreSQL directory)', () => {
     const admin = await appWithPgIdentity({}, ['tenant_admin']);
     const unwired = await admin.server.inject({
       url: '/api/center/v1/integrations/feishu/bot-link',
-      headers: { cookie: admin.cookie }
+      headers: { cookie: admin.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(unwired.statusCode).toBe(503);
     expect(unwired.json()).toMatchObject({ error: { code: 'channel_bot_link_unavailable' } });
@@ -375,7 +350,11 @@ describePg('bot-link route admin guard (PostgreSQL directory)', () => {
     );
     const linked = await wired.server.inject({
       url: '/api/center/v1/integrations/feishu/bot-link',
-      headers: { cookie: wired.cookie, host: 'deck.example.com' }
+      headers: {
+        cookie: wired.cookie,
+        'x-keeco-credential-audience': 'management',
+        host: 'deck.example.com'
+      }
     });
     expect(linked.statusCode).toBe(200);
     expect(linked.json()).toMatchObject({ appId: 'cli_1', botOpenId: '' });

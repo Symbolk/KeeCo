@@ -7,6 +7,10 @@
   min-height: 38px;
   text-align: left;
 }
+.resource-sidebar .keeco-button.ant-btn {
+  justify-content: flex-start;
+  text-align: left;
+}
 .resource-sidebar button svg {
   flex-shrink: 0;
 }
@@ -49,7 +53,7 @@
   .resource-explorer:not(.is-compact) .resource-sidebar button :is(span, small) {
     display: none;
   }
-  .resource-explorer:not(.is-compact) .resource-sidebar button {
+  .resource-explorer:not(.is-compact) .resource-sidebar .keeco-button.ant-btn {
     justify-content: center;
   }
 }

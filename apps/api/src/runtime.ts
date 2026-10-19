@@ -9,10 +9,14 @@ import {
   apiBundle,
   monitorRegistration,
   openComposition,
+  personalLocalBundle,
+  personalLocalRegistrations,
   platformBundle,
   resolveProfile,
   type Composition,
+  type CompositionBundle,
   type CompositionPatch,
+  type PersonalLocalPluginOptions,
   type ResolvedProfile
 } from '@keeco/plugins';
 
@@ -37,30 +41,38 @@ export interface PlatformRuntime {
   close(): Promise<void>;
 }
 
+interface PlatformRuntimeStart {
+  readonly bundles: readonly CompositionBundle[];
+  /** Trusted modules mounted after the foundation trio, in mount order. */
+  readonly extraModules: readonly { name: string; plugin: Plugin }[];
+  /** Entry ids of the extra modules, for reverse-order disposal. */
+  readonly extraFiberIds: readonly string[];
+  readonly monitorCapacity: number;
+  readonly contextConfig: unknown;
+  readonly patches: readonly CompositionPatch[];
+  readonly ownerId: string;
+}
+
 /**
  * Application composition root: owns the official Cordis Context, mounts platform
  * plugins and coordinates shutdown. Deliberately lives in the app entry, not a package.
  */
-export async function createPlatformRuntime(
-  monitorCapacity: number,
-  contextConfig: unknown = {},
-  patches: readonly CompositionPatch[] = [],
-  ownerId = 'api'
-): Promise<PlatformRuntime> {
+async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<PlatformRuntime> {
   const context = new Context();
-  const harness = new HarnessBootstrap({ role: 'api', ownerId });
+  const harness = new HarnessBootstrap({ role: 'api', ownerId: start.ownerId });
   let monitorFiber: Fiber | undefined;
   let agentContextFiber: Fiber | undefined;
   let foundationFiber: Fiber | undefined;
+  const extraFibers: Fiber[] = [];
   let composition: Composition | undefined;
   try {
     const profile = resolveProfile(
-      [platformBundle, apiBundle],
+      start.bundles,
       {
         '@keeco/cordis': cordisManifest.version,
         '@keeco/cordis-plugin-loader': loaderManifest.version
       },
-      patches
+      start.patches
     );
     composition = openComposition(context, profile.entries);
     let released = false;
@@ -93,12 +105,18 @@ export async function createPlatformRuntime(
     foundation.session = { plugin: { ...foundation } };
     const fibers = await composition.mountAll([
       { name: '@keeco/foundation', plugin: foundation },
-      agentContextRegistration(contextConfig),
-      monitorRegistration(monitorCapacity)
+      agentContextRegistration(start.contextConfig),
+      monitorRegistration(start.monitorCapacity),
+      ...start.extraModules
     ]);
     foundationFiber = fibers.get('keeco-foundation');
     monitorFiber = fibers.get('keeco-monitor');
     agentContextFiber = fibers.get('keeco-agent-context');
+    for (const id of start.extraFiberIds) {
+      const fiber = fibers.get(id);
+      if (!fiber) throw new Error(`Platform runtime module ${id} did not mount`);
+      extraFibers.push(fiber);
+    }
     const monitor = context.monitor;
     const agentContext = context.agentContext;
     let closing: Promise<void> | undefined;
@@ -131,6 +149,9 @@ export async function createPlatformRuntime(
           if (!agentContext.released)
             failures.push(new Error('Agent context service release was not acknowledged'));
           await release(() => monitorFiber!.dispose());
+          // Reverse mount order: domain adapters before the storage owner,
+          // so the single SQLite database closes after its borrowers.
+          for (const fiber of [...extraFibers].reverse()) await release(() => fiber.dispose());
           await release(() => composition!.dispose());
           // The harness closes LAST: every business composition above may hold
           // a lease on its generation until this point (B01 close order).
@@ -141,7 +162,7 @@ export async function createPlatformRuntime(
       }
     };
   } catch (error) {
-    const started = [foundationFiber, agentContextFiber, monitorFiber].filter(
+    const started = [foundationFiber, agentContextFiber, monitorFiber, ...extraFibers].filter(
       (fiber) => fiber !== undefined
     );
     const releaseFailures: unknown[] = [];
@@ -175,4 +196,79 @@ export async function createPlatformRuntime(
       );
     throw error;
   }
+}
+
+/** The PostgreSQL API entrypoint's runtime: platform + api profile rows. */
+export async function createPlatformRuntime(
+  monitorCapacity: number,
+  contextConfig: unknown = {},
+  patches: readonly CompositionPatch[] = [],
+  ownerId = 'api'
+): Promise<PlatformRuntime> {
+  return startPlatformRuntime({
+    bundles: [platformBundle, apiBundle],
+    extraModules: [],
+    extraFiberIds: [],
+    monitorCapacity,
+    contextConfig,
+    patches,
+    ownerId
+  });
+}
+
+export interface LocalPlatformRuntimeOptions extends PersonalLocalPluginOptions {
+  readonly monitorCapacity: number;
+  /** dataRoot database file; the composition opens it exactly once (interfaces.md §2). */
+  readonly sqliteFilename: string;
+  /** Harness bootstrap owner identity; defaults to 'local'. */
+  readonly ownerId?: string;
+  readonly contextConfig?: unknown;
+  readonly patches?: readonly CompositionPatch[];
+}
+
+/**
+ * The personal-local entrypoint's runtime (edge-cloud stage A): the same
+ * composition mechanism with the platform rows plus the personal-local data
+ * slice over the single SQLite owner. One process carries both logical
+ * owner roles locally; no second runtime abstraction is created.
+ */
+export async function createLocalPlatformRuntime(
+  options: LocalPlatformRuntimeOptions
+): Promise<PlatformRuntime> {
+  const registrations = personalLocalRegistrations(options.sqliteFilename, options);
+  return startPlatformRuntime({
+    bundles: [
+      platformBundle,
+      {
+        ...personalLocalBundle,
+        entries: [
+          ...personalLocalBundle.entries.flatMap((entry) =>
+            options.admissionRuns === true && entry.id === 'personal-local-sessions'
+              ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, { ...entry }]
+              : [{ ...entry }]
+          ),
+          ...(options.admissionRuns === true
+            ? [{ id: 'keeco-office', name: '@keeco/plugins/builtin/office' }]
+            : [])
+        ]
+      }
+    ],
+    extraModules: registrations.map((registration) => ({
+      name: registration.name,
+      plugin: registration.plugin
+    })),
+    extraFiberIds: registrations.map((registration) =>
+      registration.name === '@keeco/storage-sqlite'
+        ? 'personal-local-storage'
+        : registration.name === '@keeco/personal-local-sessions'
+          ? 'personal-local-sessions'
+          : registration.name === '@keeco/personal-local-runs'
+            ? 'personal-local-runs'
+            : 'personal-local-model-catalog'
+    ),
+    monitorCapacity: options.monitorCapacity,
+    contextConfig: options.contextConfig ?? {},
+    patches: options.patches ?? [],
+    ownerId: options.ownerId ?? 'local'
+  });
 }

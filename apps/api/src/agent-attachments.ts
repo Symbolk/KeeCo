@@ -23,7 +23,7 @@ export interface AgentAttachmentRouteOptions {
   extractAttachmentText?: (
     actor: DocumentActor,
     id: string
-  ) => Promise<import('@keeco/office').AttachmentTextExtraction>;
+  ) => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -61,7 +61,7 @@ function isTextual(mediaType: string): boolean {
 
 function attachmentView(
   attachment: DocumentAttachment,
-  extracted?: import('@keeco/office').AttachmentTextExtraction | { error: string }
+  extracted?: import('@keeco/plugins/builtin/office').AttachmentTextExtraction | { error: string }
 ): Record<string, unknown> {
   const content = attachment.content;
   const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
@@ -102,7 +102,7 @@ function textWindow(
   attachment: DocumentAttachment,
   offset: number,
   limit: number,
-  parsed?: import('@keeco/office').AttachmentTextExtraction
+  parsed?: import('@keeco/plugins/builtin/office').AttachmentTextExtraction
 ): Record<string, unknown> {
   const text = isTextual(attachment.mediaType)
     ? attachment.content.toString('utf8')
@@ -248,7 +248,7 @@ export function registerAgentAttachmentRoutes(
     if (attachment === null) {
       return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
     }
-    let parsed: import('@keeco/office').AttachmentTextExtraction | undefined;
+    let parsed: import('@keeco/plugins/builtin/office').AttachmentTextExtraction | undefined;
     if (!isTextual(attachment.mediaType) && options.extractAttachmentText) {
       try {
         parsed = await options.extractAttachmentText(actor, attachment.id);

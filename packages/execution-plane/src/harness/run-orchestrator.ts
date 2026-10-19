@@ -31,9 +31,18 @@ import {
   type SessionPreviewPort
 } from './runs.js';
 import type { RunLedgerPort } from '@keeco/harness';
-import { isRunInputAccepted, isRunInputProcessed } from '@keeco/harness';
+import { isRunInputAccepted, isRunInputProcessed, waitingHumanDecision } from '@keeco/harness';
 
 export interface RunOrchestratorOptions {
+  readonly decisionSetup?: (
+    agent: import('@keeco/harness/runtime/agent').Agent,
+    runId: string
+  ) => Promise<void>;
+  readonly decisionIdle?: (
+    agent: import('@keeco/harness/runtime/agent').Agent,
+    runId: string
+  ) => Promise<void>;
+
   readonly executionSlots?: ExecutionCapacity;
   readonly sessionPlugins?: (
     binding: import('@keeco/agent-runtime').ExecutionBinding
@@ -63,6 +72,7 @@ export interface RunOrchestratorOptions {
  */
 export interface SettlementContext {
   readonly writerFence: string;
+  readonly controlFailure?: string;
 }
 
 /**
@@ -280,7 +290,26 @@ export class AgentRunOrchestrator {
     try {
       // F03: the immutable claim-time fence — settlement verifies the hold
       // before projecting any terminal status (writer-lost blocks).
-      await armed.callback(runId, { writerFence: armed.run.ownership.writerFence });
+      await this.options.decisionIdle?.(armed.run.agent, runId);
+      if (waitingHumanDecision(armed.run.agent)) {
+        await this.release(runId);
+        return;
+      }
+      const end = armed.run.agent.session
+        .workingEvents()
+        .findLast(
+          (event) =>
+            event.type === 'decision/settled' ||
+            (event.type === 'turn/end' && ['completed', 'error'].includes(event.data.reason.kind))
+        );
+      await armed.callback(runId, {
+        writerFence: armed.run.ownership.writerFence,
+        ...(end?.type === 'turn/end' && end.data.reason.kind === 'error'
+          ? { controlFailure: end.data.reason.error.message }
+          : end?.type === 'decision/settled' && end.data.outcome === 'error'
+            ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
+            : {})
+      });
     } catch (error) {
       if (attempt + 1 >= MAX_SETTLEMENT_ATTEMPTS) {
         this.recordSettlementFailure(runId, error, attempt + 1);
@@ -442,7 +471,8 @@ export class AgentRunOrchestrator {
         this.options.ledger,
         this.options.approvals,
         this.options.preview,
-        this.options.sessionPlugins
+        this.options.sessionPlugins,
+        this.options.decisionSetup
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

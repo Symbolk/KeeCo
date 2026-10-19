@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import type { RunBudget } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
@@ -635,6 +636,8 @@ function runStoreContract(
         input: {},
         idempotencyKey: `${unknown.id}:u`,
         sideEffect: 'external-unknown',
+        // Recovery exercises an already authorized external operation.
+        approvalWaiver: 'persistent-grant',
         deadlineAt: null,
         now: T0
       });
@@ -729,23 +732,46 @@ function runStoreContract(
 runStoreContract('in-memory', async () => new InMemoryRunStore());
 
 const databaseConfig = resolve('.local/test-database.yaml');
+const runtimeSchema = `runtime_contract_${randomBytes(8).toString('hex')}`;
+const runtimePools: Pool[] = [];
+const isolatedPool: typeof createPool = (config, onError) => {
+  const pool = createPool({ ...config, schema: runtimeSchema }, onError);
+  runtimePools.push(pool);
+  return pool;
+};
+beforeAll(async () => {
+  if (!existsSync(databaseConfig)) return;
+  const config = await loadConfig(databaseConfig);
+  const pool = isolatedPool(config.database!, () => {});
+  await migrate(pool, resolve('migrations'), runtimeSchema);
+}, 60000);
+afterAll(async () => {
+  if (!existsSync(databaseConfig)) return;
+  const config = await loadConfig(databaseConfig);
+  const pool = isolatedPool(config.database!, () => {});
+  try {
+    await pool.query(`DROP SCHEMA IF EXISTS "${runtimeSchema}" CASCADE`);
+  } finally {
+    await Promise.all(runtimePools.map((p) => p.end().catch(() => undefined)));
+  }
+});
 if (existsSync(databaseConfig)) {
   runStoreContract(
     'PostgreSQL',
     async () => {
       const config = await loadConfig(databaseConfig);
       if (!config.database) throw new Error('Integration database is not configured');
-      const pool: Pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
+      const pool: Pool = isolatedPool(config.database, () => {});
+      await migrate(pool, resolve('migrations'), runtimeSchema);
       return new PgRunStore(pool);
     },
     async () => {
       const config = await loadConfig(databaseConfig);
       if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+      const pool = isolatedPool(config.database, () => {});
       try {
         await pool.query(
-          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
+          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records CASCADE'
         );
       } finally {
         await pool.end();
@@ -758,9 +784,9 @@ describe.skipIf(!existsSync(databaseConfig))('PostgreSQL transactional integrity
   it('rolls back the whole ledger write when one part fails', async () => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
-    const pool = createPool(config.database, () => {});
+    const pool = isolatedPool(config.database, () => {});
     try {
-      await migrate(pool, resolve('migrations'));
+      await migrate(pool, resolve('migrations'), runtimeSchema);
       const store = new PgRunStore(pool);
       const run = await seedRun(store, { id: 'run_tx' });
       // Pre-insert a colliding call id to force the insert to fail after the run row lock.

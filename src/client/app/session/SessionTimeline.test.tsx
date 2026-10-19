@@ -453,6 +453,43 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
+  it('shows recorded recovery in the existing process without claiming an unknown model error is temporary', () => {
+    const items = [
+      item('input1', 'user_message', { text: '分析这份需求', inputSeq: 1 }),
+      item('model1', 'call', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        tool: 'model.generate',
+        status: 'failed',
+        enterpriseProvided: true
+      }),
+      item('decision1', 'notice', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        lastEventType: 'decision.recorded',
+        decision: {
+          point: 'agent.failure.recover',
+          providerKind: 'rule',
+          choice: 'propagate',
+          status: 'applied'
+        }
+      }),
+      item('run1', 'notice', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        lastEventType: 'run.settled',
+        modelMessageProjection: true,
+        status: 'failed',
+        failure: { code: 'connected_model_unavailable', message: 'connected_model_unavailable' }
+      })
+    ];
+    render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
+    const recovery = screen.getByText('失败恢复 · 自动 · 结束并保留失败结果');
+    expect(recovery.closest('.sess-turn')).toBeTruthy();
+    expect(screen.getByText('模型请求失败。')).toBeTruthy();
+    expect(screen.queryByText(/暂时无法响应|稍后重新发送|自动决策 ·/)).toBeNull();
+  });
+
   it('keeps an actual timeout visible after a partial model reply without altering the reply', () => {
     const partial = item('message:r1:c1', 'agent_message', {
       runId: 'r1',
@@ -1106,19 +1143,10 @@ describe('SessionTimeline rounds and branching', () => {
   });
 
   it('places the favorite action with reply tools instead of a separate message row', () => {
-    const onMark = vi.fn();
-    render(
-      <SessionTimeline
-        state={settledRound()}
-        draft={false}
-        onSurfaceApplied={vi.fn()}
-        onMarkHighlight={onMark}
-      />
-    );
+    render(<SessionTimeline state={settledRound()} draft={false} onSurfaceApplied={vi.fn()} />);
     const toolbar = screen.getByRole('group', { name: '回复操作' });
     expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
-    fireEvent.click(within(toolbar).getByRole('button', { name: '添加到收藏夹' }));
-    expect(onMark).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agent_message' }));
+    expect(screen.queryByRole('button', { name: '添加到收藏夹' })).toBeNull();
     expect(
       document.querySelector('.sess-message[data-role="agent"] .sess-message-actions')
     ).toBeNull();

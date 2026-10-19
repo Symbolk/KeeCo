@@ -41,7 +41,7 @@ describe('Cordis composition profiles', () => {
     const disabled = composeProfile(officeScopeProfile, [{ id: 'keeco-office', disabled: true }]);
     const composition = openComposition(new Context(), disabled);
     await expect(
-      composition.mount({ name: '@keeco/office', plugin: plugin('keeco-office') })
+      composition.mount({ name: '@keeco/plugins/builtin/office', plugin: plugin('keeco-office') })
     ).rejects.toThrow('disabled');
     await composition.dispose();
     expect(composeProfile(disabled, [{ id: 'keeco-office', disabled: null }])[0]?.disabled).toBe(
@@ -57,7 +57,10 @@ describe('Cordis composition profiles', () => {
       expect(new Set(profile.map((entry) => entry.id)).size).toBe(profile.length);
       expect(new Set(profile.map((entry) => entry.name)).size).toBe(profile.length);
     }
-    expect(apiProfile.map((entry) => entry.name)).toContain('@keeco/office');
+    expect(apiProfile.map((entry) => entry.name)).toContain('@keeco/plugins/builtin/office');
+    expect(apiProfile.map((entry) => entry.name)).toContain(
+      '@keeco/plugins/builtin/connections/devices'
+    );
     expect(workerProfile.map((entry) => entry.id)).toEqual(['keeco-automation', 'keeco-office']);
   });
 
@@ -81,7 +84,7 @@ describe('Cordis composition profiles', () => {
     const composition = openComposition(ctx, officeScopeProfile);
     await expect(
       composition.mount({
-        name: '@keeco/office',
+        name: '@keeco/plugins/builtin/office',
         plugin: {
           name: 'keeco-office',
           apply() {
@@ -157,7 +160,7 @@ describe('Cordis composition profiles', () => {
     const ctx = new Context();
     const composition = openComposition(ctx, officeScopeProfile);
     const fiber = await composition.mount({
-      name: '@keeco/office',
+      name: '@keeco/plugins/builtin/office',
       plugin: plugin('someone-else')
     });
     expect(fiber.name).toBe('someone-else');
@@ -169,7 +172,7 @@ describe('Cordis composition profiles', () => {
     const ctx = new Context();
     const composition = openComposition(ctx, workerProfile);
     const office = await composition.mount({
-      name: '@keeco/office',
+      name: '@keeco/plugins/builtin/office',
       plugin: plugin('keeco-office')
     });
     const automation = await composition.mount({
@@ -190,7 +193,7 @@ describe('Cordis composition profiles', () => {
     const child = openComposition(scope, officeScopeProfile);
     let childApplied = false;
     await child.mount({
-      name: '@keeco/office',
+      name: '@keeco/plugins/builtin/office',
       plugin: {
         name: 'keeco-office',
         apply() {

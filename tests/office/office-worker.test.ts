@@ -1,6 +1,6 @@
 import { describe, expect, test, afterAll } from 'vitest';
-import { ComputeHost } from '../../packages/office/src/worker-host.js';
-import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { ComputeHost } from '../../packages/plugins/src/builtin/office/service/src/worker-host.js';
+import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
 import { zipFromParts } from '@keeco/office-kernel';
 
 const hosts: ComputeHost[] = [];

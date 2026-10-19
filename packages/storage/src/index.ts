@@ -7,8 +7,40 @@ export {
   SqliteDatabase,
   type SqliteStatement,
   type SqliteResult,
-  type SqliteValue
+  type SqliteValue,
+  type SqliteBackupManifest
 } from './sqlite.js';
+export {
+  SqliteOwnerError,
+  isSqliteOwnerErrorCode,
+  classifySqliteFailure,
+  type SqliteOwnerErrorCode
+} from './sqlite-errors.js';
+// Portable local SQLite driver port + conformance suite (E 批/EC-07 M1-M2):
+// the platform seam a mobile/restricted-device host implements over its
+// native SQLite binding — Node worker transport stays the desktop authority.
+export {
+  assertSqliteDriverShape,
+  type SqliteDriverPort,
+  type SqliteDriverResult,
+  type SqliteDriverStatement,
+  type SqliteDriverValue
+} from './driver.js';
+export {
+  sqliteDriverConformanceChecks,
+  type SqliteDriverConformanceCheck,
+  type SqliteDriverFactory,
+  type SqliteDriverHandle
+} from './driver-conformance.js';
+export {
+  resolvePersonalDataRoot,
+  ensurePersonalDataLayout,
+  measurePersonalDataCapacity,
+  PERSONAL_DATA_CAPACITY_WARN_RATIO,
+  PERSONAL_DATA_CAPACITY_WARN_BYTES,
+  type PersonalDataLayout,
+  type PersonalDataCapacity
+} from './dataroot.js';
 import type { DatabaseConfig } from '@keeco/config';
 
 export {
@@ -212,8 +244,9 @@ export async function migrate(
     // Reviewed additive hotfixes may ship before an unrelated pending branch.
     // Their checksums are still mandatory; they do not advance the sequential
     // migration frontier. Only use this marker for independent additive DDL.
-    const independent = (name: string) => byName.get(name)?.sql.startsWith('-- keeco-independent-migration\n') === true;
-    const lastApplied = applied.rows.filter(row => !independent(row.name)).at(-1)?.name;
+    const independent = (name: string) =>
+      byName.get(name)?.sql.startsWith('-- keeco-independent-migration\n') === true;
+    const lastApplied = applied.rows.filter((row) => !independent(row.name)).at(-1)?.name;
     const head = applied.rows.at(-1)?.name;
     if (throughVersion !== undefined && head && head.slice(0, 4) > throughVersion)
       throw new Error('Migration head is newer than the requested throughVersion');

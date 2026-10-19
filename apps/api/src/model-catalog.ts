@@ -26,6 +26,17 @@ import {
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
   revisions?: ModelPublicationRevisionService | null;
+  /** Personal host resource federation; management catalog remains local. */
+  connected?: {
+    list(actor: CatalogActor): Promise<ModelView[]>;
+    defaultView(actor: CatalogActor): Promise<{
+      defaultModelId: string;
+      effectiveModelId: string | null;
+      displayName: string | null;
+      available: boolean;
+    }>;
+    saveDefault(actor: CatalogActor, identifier: string): Promise<void>;
+  };
   /**
    * Actor resolution is P01/P00 territory (session/token identity → tenant +
    * user + admin bit). Injected here so this file only trusts what the real
@@ -490,7 +501,9 @@ export function registerModelCatalogRoutes(
     const body = request.body as { modelCatalogId?: unknown } | null;
     if (typeof body?.modelCatalogId !== 'string' || !body.modelCatalogId)
       return reply.code(400).send({ error: { code: 'modelhub_invalid_request' } });
-    return handle(request, reply, () => service.setCatalogDefault(who, body.modelCatalogId as string));
+    return handle(request, reply, () =>
+      service.setCatalogDefault(who, body.modelCatalogId as string)
+    );
   });
 
   // ---- /api/v1/models (tenant admin, platform catalog) ----
@@ -714,6 +727,8 @@ export function registerModelCatalogRoutes(
           ? query['operation']
           : 'language';
       const rows = await service.listModelsForUser(who, view, operation);
+      if (options.connected && view === 'execution' && operation === 'language')
+        rows.push(...(await options.connected.list(who)));
       return envelope<ModelView>(rows, query);
     });
   };
@@ -754,15 +769,25 @@ export function registerModelCatalogRoutes(
   // Account default; legacy runtime preference routes below are compatibility aliases.
   app.get('/api/self/v1/models/default', async (request, reply) => {
     const who = await actor(request);
-    return handle(request, reply, () => service.defaultPreferenceView(who));
+    return handle(request, reply, () =>
+      options.connected ? options.connected.defaultView(who) : service.defaultPreferenceView(who)
+    );
   });
   app.post('/api/self/v1/models/default', async (request, reply) => {
     const who = await actor(request);
     const body = parseBody(preferenceUpdateSchema.omit({ modelScope: true }), request, reply);
     if (!body) return reply;
     return handle(request, reply, async () => {
-      await service.savePreference(who, { defaultModelId: body.defaultModelId, modelScope: 'personal' });
-      return service.defaultPreferenceView(who);
+      if (options.connected && body.defaultModelId.startsWith('connected/'))
+        await options.connected.saveDefault(who, body.defaultModelId);
+      else
+        await service.savePreference(who, {
+          defaultModelId: body.defaultModelId,
+          modelScope: 'personal'
+        });
+      return options.connected
+        ? options.connected.defaultView(who)
+        : service.defaultPreferenceView(who);
     });
   });
 

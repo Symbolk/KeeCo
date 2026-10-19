@@ -18,7 +18,7 @@ import {
   readAgentMemory,
   type AgentMemoryContexts,
   type AgentMemorySource
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/builtin/memory';
 
 const principal: ExecutionPrincipal = {
   tenantId: 'tenant',

@@ -134,10 +134,11 @@ function makeOrdinaryLoop(script: {
           ? [
               {
                 id: 'session.office',
+                description: 'Write the document',
                 version: '1.0.0',
                 sideEffect: 'idempotent' as const,
                 inputSchema: { type: 'object' },
-                run: (input: Record<string, unknown>) => script.tool!(input)
+                run: async (input: Record<string, unknown>) => await script.tool!(input)
               }
             ]
           : []
@@ -242,7 +243,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     });
     const submitted = await ordinary.service.submit(
       { idempotencyKey: 'h2-ordinary-first', prompt: 'first request', tools: ['session.office'] },
-      { principal: PRINCIPAL, sessionContext: FIRST_INPUT }
+      { principal: PRINCIPAL, sessionContext: FIRST_INPUT, approvalMode: 'full_access' }
     );
     if (submitted.outcome !== 'created') throw new Error('ordinary submission failed');
     const run1Id = submitted.run.id;
@@ -284,7 +285,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     });
 
     const table = new FixtureSessionTable();
-    const ledger = new MemoryRunLedger({ table });
+    const ledger: MemoryRunLedger = new MemoryRunLedger({ table });
     const nativeRunId = 'swap-native-2';
     ledger.seedRun(nativeRunId);
     const nativeRun = structuredClone(f.run);
@@ -425,7 +426,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       agentContextConfigSchema.parse({ strategy: 'full' })
     );
     const table = new FixtureSessionTable();
-    const ledger = new MemoryRunLedger({ table });
+    const ledger: MemoryRunLedger = new MemoryRunLedger({ table });
     const nativeRunId = 'swap-native-1';
     ledger.seedRun(nativeRunId);
     const nativeRun = structuredClone(f.run);
@@ -620,7 +621,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     });
     const submitted = await ordinary.service.submit(
       { idempotencyKey: 'h3-midtool-cancel', prompt: 'gated request', tools: ['session.office'] },
-      { principal: PRINCIPAL, sessionContext: FIRST_INPUT }
+      { principal: PRINCIPAL, sessionContext: FIRST_INPUT, approvalMode: 'full_access' }
     );
     if (submitted.outcome !== 'created') throw new Error('submission failed');
     const runId = submitted.run.id;
@@ -628,11 +629,8 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     // Wait for the TOOL call to be dispatched — the model call dispatches
     // first, and canceling before the tool round even exists would test a
     // different boundary than the mid-tool window.
-    await waitFor(
-      async () =>
-        (await ordinary.store.listCalls(runId, ['dispatched'])).some(
-          (call) => call.kind === 'tool'
-        )
+    await waitFor(async () =>
+      (await ordinary.store.listCalls(runId, ['dispatched'])).some((call) => call.kind === 'tool')
     );
 
     const cancel = await ordinary.service.cancel(runId);
@@ -671,7 +669,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
     });
     const submitted = await service.submit(
       { idempotencyKey: 'h3-late-receipt', prompt: 'late receipt run', tools: [] },
-      { principal: PRINCIPAL, sessionContext: FIRST_INPUT }
+      { principal: PRINCIPAL, sessionContext: FIRST_INPUT, approvalMode: 'full_access' }
     );
     if (submitted.outcome !== 'created') throw new Error('submission failed');
     const runId = submitted.run.id;
@@ -724,7 +722,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
   it('stops a native bridged run on cancel: fence released, durable facts kept (H-3)', async () => {
     const f = await evidenceFixture();
     const table = new FixtureSessionTable();
-    const ledger = new MemoryRunLedger({
+    const ledger: MemoryRunLedger = new MemoryRunLedger({
       table,
       runStatusOf: (runId: string) => ledger.runFacts(runId)?.status
     });

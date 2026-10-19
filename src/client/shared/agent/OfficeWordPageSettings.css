@@ -1,0 +1,129 @@
+.office-page-settings {
+  font-size: 12px;
+  color: var(--app-text, #303641);
+}
+.office-page-settings-tabs {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 24px;
+}
+.office-page-settings-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 20px;
+  min-height: 360px;
+}
+.office-page-settings-controls {
+  min-width: 0;
+}
+.office-page-settings-controls fieldset {
+  margin: 0 0 24px;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.office-page-settings-controls legend {
+  color: var(--app-text-muted, #858b96);
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.office-page-settings-measure {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.office-page-settings-measure label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.office-page-settings-measure label > span {
+  flex: 0 0 28px;
+  text-align: right;
+}
+.office-page-settings-measure .ant-input-number {
+  min-width: 0;
+  width: 100%;
+}
+.office-page-settings-measure > .ant-select {
+  flex: 0 0 62px;
+}
+.office-page-settings-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.office-page-settings-select > span {
+  flex: 0 0 auto;
+}
+.office-page-settings-select .ant-select {
+  flex: 1;
+  min-width: 0;
+}
+.office-page-settings-controls .ant-checkbox-wrapper {
+  display: flex;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.office-page-settings-edge-label {
+  margin: 16px 0 12px;
+}
+.office-page-settings-orientations {
+  display: flex;
+  gap: 10px;
+}
+.office-page-settings-orientations .ant-btn {
+  height: auto;
+  min-height: 72px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.office-page-settings-orientations .ant-btn[aria-pressed='true'] {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+.office-page-settings-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: start;
+  height: 240px;
+  background: var(--app-surface-secondary, #f7f9fc);
+  padding: 24px;
+}
+.office-page-settings-preview svg {
+  width: 100%;
+  max-height: 190px;
+  overflow: visible;
+}
+.office-page-settings-scope {
+  max-width: 240px;
+  margin-top: 20px;
+}
+.office-page-settings-notice {
+  color: var(--app-text-muted, #858b96);
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+@media (max-width: 480px) {
+  .office-page-settings-body {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 12px;
+  }
+  .office-page-settings-preview {
+    height: 150px;
+  }
+  .office-page-settings-preview svg {
+    width: auto;
+    max-width: 100%;
+    max-height: 120px;
+  }
+}

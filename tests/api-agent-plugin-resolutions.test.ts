@@ -1,10 +1,9 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -14,7 +13,7 @@ import {
   newPluginProviderRevision,
   type AgentPlatformStore
 } from '@keeco/agent-platform';
-import { buildApp } from '../apps/api/src/app.js';
+
 import { registerAgentPluginResolutionRoutes } from '../apps/api/src/agent-plugin-resolutions.js';
 
 /**
@@ -240,40 +239,26 @@ describePg('plugin resolution wiring (PostgreSQL buildApp)', () => {
     server: FastifyInstance;
     cookie: () => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api');
+    const built = { app };
     await identity.createUser({
       email: 'viewer@example.com',
       displayName: 'Viewer',
       password: 'viewer-password-1',
       roles: ['tenant_admin']
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     return {
       server: built.app,
       cookie: async () => {
-        const login = await identity.login({
+        const login = await accounts.login({
           email: 'viewer@example.com',
           password: 'viewer-password-1',
           ip: null,
           userAgent: null
         });
-        if (!login.ok) throw new Error('test login failed');
-        return `${config.identity.cookieName}=${login.sessionToken}`;
+        if (!login) throw new Error('test login failed');
+        return `${config.identity.cookieName}=${login.token}`;
       }
     };
   }
@@ -292,7 +277,7 @@ describePg('plugin resolution wiring (PostgreSQL buildApp)', () => {
     expect(get.statusCode).toBe(401);
   });
 
-  it('answers the bounded 503 for package selections and 404 for unknown candidates', async () => {
+  it('refuses candidate management when no owned agent is resolved', async () => {
     const { server, cookie } = await appWithIdentity();
     const session = await cookie();
     const missing = await server.inject({
@@ -301,6 +286,7 @@ describePg('plugin resolution wiring (PostgreSQL buildApp)', () => {
       headers: { cookie: session },
       payload: { selections: [] }
     });
-    expect(missing.statusCode).toBe(404);
+    expect(missing.statusCode, missing.body).toBe(403);
+    expect(missing.json().error.code).toBe('plugin_resolution_forbidden');
   });
 });

@@ -10,7 +10,7 @@ import {
   type ResourceMemoryProvider,
   type ResourceMemoryRequest,
   type ResourceMemoryMaterials
-} from '@keeco/memory';
+} from '@keeco/plugins/builtin/memory';
 import { PgMemoryScopeAuthority, type ScopedMemoryActor } from './scoped-memory-authority.js';
 
 /** The same records used by the editor, returned as untrusted reference material.
@@ -41,24 +41,31 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     const scope = candidates.length === 1 ? candidates[0]! : null;
     if (!scope) throw new Error('memory_write_destination_denied');
     if (!scope.enabled && !input.forget) throw new Error('memory_document_disabled');
-    if (input.intent === 'preference' && input.forget)
-      throw new Error('explicit_forget_required');
+    if (input.intent === 'preference' && input.forget) throw new Error('explicit_forget_required');
     const actor = await this.actorFor(request);
     const target = { kind: scope.kind, id: scope.id };
     if (input.forget) {
-      return this.core.forget(actor, { scope: target, commandId }, request.sessionId ? { sessionId: request.sessionId } : {});
+      return this.core.forget(
+        actor,
+        { scope: target, commandId },
+        request.sessionId ? { sessionId: request.sessionId } : {}
+      );
     }
     if (input.text === undefined) throw new Error('memory_text_required');
     const existing = await this.core.document(actor, target);
     // Disabled text is absent from model context; edit or enable it in the editor.
     if (!existing.enabled) throw new Error('memory_document_disabled');
-    return this.core.saveDocument(actor, {
-      scope: target,
-      commandId,
-      memory: { text: input.text },
-      enabled: existing.enabled,
-      private: existing.private
-    }, request.sessionId ? { sessionId: request.sessionId } : {});
+    return this.core.saveDocument(
+      actor,
+      {
+        scope: target,
+        commandId,
+        memory: { text: input.text },
+        enabled: existing.enabled,
+        private: existing.private
+      },
+      request.sessionId ? { sessionId: request.sessionId } : {}
+    );
   }
 
   async writePolicy(request: ResourceMemoryRequest): Promise<MemoryWritePolicy> {
@@ -93,19 +100,25 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
 
   private async actorFor(request: ResourceMemoryRequest): Promise<ScopedMemoryActor> {
     if (request.runId && !request.delegated) {
-      const row = (await this.pool.query<{ proof: AccountAuthentication | null }>(
-        `SELECT input#>'{principal,accountAuthentication}' AS proof FROM agent_runs
+      const row = (
+        await this.pool.query<{ proof: AccountAuthentication | null }>(
+          `SELECT input#>'{principal,accountAuthentication}' AS proof FROM agent_runs
          WHERE id=$1 AND tenant_id=$2 AND input#>>'{principal,subject,id}'=$3
            AND input#>>'{principal,subject,kind}'='user'
            AND input#>>'{principal,source}' IN ('http-session','ws-session')
            AND input#>>'{principal,delegatedBy}' IS NULL AND input->>'context' IS NULL
            AND input->'principal'=binding->'principal'
            AND session_id IS NOT DISTINCT FROM $4::text AND status='running'`,
-        [request.runId, request.tenantId, request.userId, request.sessionId]
-      )).rows[0];
+          [request.runId, request.tenantId, request.userId, request.sessionId]
+        )
+      ).rows[0];
       if (row?.proof) {
-        const source = { account: row.proof, user: { id: request.userId, tenantId: request.tenantId } };
-        if (!(await readResourceIdentity(this.pool, source))) throw new Error('memory_destination_denied');
+        const source = {
+          account: row.proof,
+          user: { id: request.userId, tenantId: request.tenantId }
+        };
+        if (!(await readResourceIdentity(this.pool, source)))
+          throw new Error('memory_destination_denied');
         return source;
       }
     }
@@ -226,8 +239,9 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
   async readMaterials(request: ResourceMemoryRequest): Promise<ResourceMemoryMaterials> {
     const { actor, scopes, privateTask } = await this.destination(request);
     const materials: ResourceMemoryMaterials['materials'][number][] = [];
-    for (const scope of scopes) {
-      const current = await this.core.current(actor, scope);
+    const currentRecords = await this.core.currentMany(actor, scopes);
+    for (const [index, scope] of scopes.entries()) {
+      const current = currentRecords[index];
       for (const record of current ? [current] : []) {
         if (
           !record.enabled ||

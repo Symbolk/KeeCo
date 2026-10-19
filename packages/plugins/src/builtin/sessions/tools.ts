@@ -1,0 +1,814 @@
+import { z } from 'zod';
+import type {
+  RunHistorySource,
+  RunRecord,
+  RunToolEvidence,
+  SessionToolEvidence,
+  ToolCapability
+} from '@keeco/agent-runtime';
+import {
+  historyContentDigest,
+  legacyToolEvidence,
+  nativeToolEvidence,
+  runDeadlineAt
+} from '@keeco/agent-runtime';
+import { sessionSurfaceSchema, intentSuggestionSchema } from '@keeco/contracts';
+import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
+import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
+import type { EmbeddingRequest, EmbeddingResponse } from '@keeco/model-gateway';
+import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
+import { sessionToolContext } from '../tool-context.js';
+import type { BuiltinToolContribution } from '../types.js';
+import { searchToolCatalog } from './discovery.js';
+
+/**
+ * `agent.*` and `session.*`: the seventeen operations of the session runtime.
+ * Identity, permissions, results and retries stay ledger-owned; the module
+ * only declares the model-facing surface and delegates through host ports.
+ */
+
+export interface SessionMediaRequest {
+  model: string;
+  protocol:
+    | 'openai.images.generations'
+    | 'openai.images.edits'
+    | 'openai.images.variations'
+    | 'openai.audio.speech'
+    | 'openai.audio.transcriptions'
+    | 'openai.audio.translations'
+    | 'cohere.rerank';
+  parameters: Record<string, unknown>;
+  files?: Array<{
+    field: 'file' | 'image' | 'image[]' | 'mask';
+    attachmentId: string;
+    digest: string;
+    mediaType: string;
+  }>;
+}
+
+export interface SessionAttachmentRequest {
+  attachmentId: string;
+  digest: string;
+  mode: 'structure' | 'pages';
+  target?: Record<string, unknown>;
+  fromPage?: number;
+  count?: number;
+}
+
+/** The run ledger surface `agent.plan` and `agent.result` read. */
+export interface SessionLedgerPort {
+  listCalls(
+    runId: string,
+    statuses?: string[],
+    filter?: unknown
+  ): Promise<
+    Array<{
+      id: string;
+      kind: string;
+      capabilityId: string;
+      input: Record<string, unknown>;
+      result: Record<string, unknown> | null;
+      createdAt: Date;
+    }>
+  >;
+  listNativeToolResults?(runId: string): Promise<
+    Array<{
+      callId: string;
+      tool: string;
+      arguments: Record<string, unknown>;
+      value: unknown;
+      recordedAt: Date;
+    }>
+  >;
+  readToolEvidence?(runId: string, callId: string): Promise<RunToolEvidence | null>;
+}
+
+export interface SessionRuntimeHost {
+  genui: GenuiService;
+  intentRouter?: IntentRouterService;
+  delegations: SessionDelegation;
+  resources: SessionResources;
+  titles?: Pick<SessionTitles, 'rename'>;
+  media?(
+    run: RunRecord,
+    request: SessionMediaRequest,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>>;
+  embeddings?(run: RunRecord, model: string, request: EmbeddingRequest): Promise<EmbeddingResponse>;
+  attachments?(
+    run: RunRecord,
+    input: SessionAttachmentRequest,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>>;
+  evidence?: {
+    read(
+      run: RunHistorySource,
+      reference: string,
+      digest: string,
+      signal?: AbortSignal
+    ): Promise<SessionToolEvidence>;
+  };
+}
+
+/** The capability catalogue `agent.capabilities` searches. */
+export interface CapabilityCatalogPort {
+  describeCapability(id: string): ToolCapability | null;
+}
+
+const empty = z.strictObject({});
+
+function contextOf(
+  resolve: () => SessionRuntimeHost | null,
+  run: RunRecord,
+  dispatch?: { readonly callId: string }
+) {
+  const ctx = sessionToolContext(run, dispatch);
+  const owners = resolve();
+  if (!owners) throw new Error('session_tool_context_required');
+  return { owners, ctx };
+}
+
+/**
+ * `session.prompt`, `intent.suggest`, `session.continuation`, the model and
+ * attachment reads, evidence and resource access, and the title entry.
+ * `interactions` is spliced at its historical position in the list.
+ */
+export function sessionRuntimeTools(options: {
+  resolve: () => SessionRuntimeHost | null;
+  interactions: BuiltinToolContribution[];
+}): BuiltinToolContribution[] {
+  const { resolve } = options;
+  const publishPrompt: BuiltinToolContribution['run'] = async (input, run, _signal, dispatch) => {
+    const { owners, ctx } = contextOf(resolve, run, dispatch);
+    const result = await owners.genui.interactions.ask(ctx.scope, ctx.actor, ctx.sessionId, {
+      sourceKey: ctx.key,
+      question: input['question'] as string,
+      options: input['choices'] as string[],
+      askedByRun: run.id,
+      blocking: 'none',
+      responseMode: 'respond'
+    });
+    return {
+      questionId: result.question.questionId,
+      question: result.question.question,
+      published: true,
+      replyGuidance:
+        'The question is visible. Greet naturally or continue the topic briefly; do not repeat the question or announce a card. Wait for the human response before learning preferences.'
+    };
+  };
+  const publishSuggestion: BuiltinToolContribution['run'] = async (
+    input,
+    run,
+    _signal,
+    dispatch
+  ) => {
+    const { owners, ctx } = contextOf(resolve, run, dispatch);
+    if (!owners.intentRouter) throw new Error('intent_router_unavailable');
+    const suggestion = await owners.intentRouter.suggest(
+      { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+      ctx.sessionId,
+      ctx.callId,
+      input,
+      run.input.sessionContext!.sourceInputSeq
+    );
+    const published = await owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+      surfaceId: ctx.callId,
+      sourceCallId: ctx.callId,
+      rendererKey: 'intent.suggestion.v1',
+      components: [{ component: 'intent_suggestion', suggestionId: suggestion.id }]
+    });
+    if (published.outcome === 'refused') throw new Error(published.message);
+    return {
+      suggestionId: suggestion.id,
+      candidates: suggestion.candidates,
+      published: true,
+      note: '建议已展示，尚未创建、跳转或发送。用户点击后才执行；没有匹配项时请澄清。不要另造链接或声称已经开始工作。'
+    };
+  };
+  return [
+    {
+      id: 'session.prompt',
+      sideEffect: 'idempotent',
+      description:
+        'Offer one purposeful question through the shared Session question ledger. Learn something that will concretely improve future assistance: work or creative direction, a current goal, an interest the user wants to pursue, or habits and preferences affecting collaboration. Before asking, consider how the answer changes a future task, depth, format or pace. Do not collect generic personal facts or hobby lists merely to fill a profile. With little context, start from what the user is working on or wants to move forward. Life interests are valid agent-use scenarios too. Use proactively, including a first greeting. Generate one question and 2–5 concise contextual options; free text and skip are automatic. Do not ask known or declined questions, request unnecessary sensitive data, or issue successive cards after every answer. Publishing does not save memory; only the user response can inform later memory judgment. After success, speak naturally without announcing card creation or repeating the question.',
+      schema: z.strictObject({
+        question: z.string().trim().min(3).max(160),
+        choices: z.array(z.string().trim().min(1).max(40)).min(2).max(5)
+      }),
+      run: publishPrompt
+    },
+    {
+      id: 'intent.suggest',
+      sideEffect: 'idempotent',
+      description: INTENT_GUIDANCE,
+      schema: intentSuggestionSchema,
+      run: publishSuggestion
+    },
+    {
+      id: 'session.continuation',
+      sideEffect: 'idempotent',
+      description:
+        'Compatibility entry for existing bindings. Prefer intent.suggest. Search authorized conversations and publish a clickable suggestion; never create or navigate automatically.',
+      schema: z.strictObject({
+        query: z.string().trim().min(1).max(120),
+        summary: z.string().trim().min(1).max(2000)
+      }),
+      async run(input, run, signal, dispatch) {
+        return publishSuggestion(
+          { kind: 'open_session', query: input['query'], summary: input['summary'] },
+          run,
+          signal,
+          dispatch
+        );
+      }
+    },
+    {
+      id: 'session.model.media',
+      sideEffect: 'external-unknown',
+      description:
+        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, or rerank. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
+      schema: z.strictObject({
+        model: z.string().min(1),
+        protocol: z.enum([
+          'openai.images.generations',
+          'openai.images.edits',
+          'openai.images.variations',
+          'openai.audio.speech',
+          'openai.audio.transcriptions',
+          'openai.audio.translations',
+          'cohere.rerank'
+        ]),
+        parameters: z.record(z.string(), z.unknown()),
+        files: z
+          .array(
+            z.strictObject({
+              field: z.enum(['file', 'image', 'image[]', 'mask']),
+              attachmentId: z.string().min(1),
+              digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+              mediaType: z.string().min(1)
+            })
+          )
+          .optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = contextOf(resolve, run, dispatch);
+        if (!owners.media) throw new Error('media_gateway_unavailable');
+        return owners.media(run, input as unknown as SessionMediaRequest, signal);
+      }
+    },
+    {
+      id: 'session.model.embed',
+      sideEffect: 'none',
+      description:
+        'Generate embeddings with an explicitly selected, authorized embedding model for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
+      schema: z.strictObject({
+        model: z.string().min(1),
+        input: z.union([
+          z.string().min(1),
+          z.array(z.string().min(1)).min(1),
+          z.array(z.number().int().nonnegative()).min(1),
+          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1)
+        ]),
+        dimensions: z.number().int().positive().optional(),
+        encodingFormat: z.enum(['float', 'base64']).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = contextOf(resolve, run, dispatch);
+        if (!owners.embeddings) throw new Error('embedding_gateway_unavailable');
+        const { model, ...request } = input as unknown as { model: string } & EmbeddingRequest;
+        return {
+          ...(await owners.embeddings(run, model, { ...request, ...(signal ? { signal } : {}) }))
+        };
+      }
+    },
+    {
+      id: 'session.attachment.read',
+      sideEffect: 'none',
+      description:
+        'Read an authorized attachment at its exact content digest. structure returns Document/Office blocks, cells, page scope and coverage. pages renders one to four PDF pages as images for visual reading of scans, layout and charts; nextPage identifies remaining pages. Use original attachmentId/contentDigest from the supplied attachment. Does not edit the document.',
+      schema: z.strictObject({
+        attachmentId: z.string().min(1),
+        digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        mode: z.enum(['structure', 'pages']).default('structure'),
+        target: z.record(z.string(), z.unknown()).optional(),
+        fromPage: z.number().int().min(1).optional(),
+        count: z.number().int().min(1).max(4).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = contextOf(resolve, run, dispatch);
+        if (!owners.attachments) throw new Error('attachment_reader_unavailable');
+        return owners.attachments(run, input as unknown as SessionAttachmentRequest, signal);
+      }
+    },
+    {
+      id: 'session.evidence.read',
+      sideEffect: 'none',
+      description:
+        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Optional offset/maxCharacters select a UTF-16 range; omit them to read the complete selected part.',
+      schema: z.strictObject({
+        reference: z.string().min(1),
+        part: z.enum(['receipt', 'arguments']).default('receipt'),
+        contentDigest: z
+          .string()
+          .regex(/^sha256:[a-f0-9]{64}$/)
+          .optional(),
+        digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+        maxCharacters: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = contextOf(resolve, run, dispatch);
+        if (!owners.evidence) throw new Error('session_evidence_unavailable');
+        const evidence = await owners.evidence.read(
+          run,
+          String(input['reference']),
+          String(input['digest']),
+          signal
+        );
+        const part = input['part'] as 'receipt' | 'arguments';
+        const original = part === 'arguments' ? evidence.arguments : evidence.content;
+        const contentDigest = historyContentDigest(original);
+        if (input['contentDigest'] !== undefined && input['contentDigest'] !== contentDigest)
+          throw new Error('session_evidence_part_digest_mismatch');
+        const offset = input['offset'] as number;
+        const maximum = input['maxCharacters'] as number | undefined;
+        const content = original.slice(
+          offset,
+          maximum === undefined ? undefined : offset + maximum
+        );
+        return {
+          reference: evidence.reference,
+          digest: evidence.digest,
+          part,
+          contentDigest,
+          content,
+          offset,
+          offsetUnit: 'utf16-code-units',
+          totalCharacters: original.length,
+          nextOffset: offset + content.length < original.length ? offset + content.length : null
+        };
+      }
+    },
+    ...options.interactions,
+    {
+      id: 'session.delegate',
+      sideEffect: 'idempotent',
+      description:
+        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally.',
+      schema: z.strictObject({
+        task: z.string().min(1).max(20_000),
+        context: z.record(z.string(), z.unknown()).optional(),
+        resourceKeys: z.array(z.string().min(1).max(200)).max(32).optional(),
+        // Opaque by contract: the tool forwards the string unchanged and never
+        // interprets the vocabulary or proves the target exists — resolving a
+        // target belongs to the delegating host's directory. Omitted = local.
+        target: z.string().min(1).max(200).optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        // W5-N2: a remote order must carry a sealed hard deadline. Inherit
+        // THIS run's own deadline — the same bound local child budgets already
+        // get (`planChildBudget` uses min(parent, requested)). Never invent
+        // one: an unbounded run forwards none, and the service refuses the
+        // remote order truthfully. No model-facing deadline field: the child
+        // can never outlive the run that delegated it.
+        const target = input['target'] as string | undefined;
+        const targetDeadlineMs = target === undefined ? null : runDeadlineAt(run);
+        const result = await owners.delegations.delegate(ctx.scope, ctx.actor, ctx.sessionId, {
+          delegationId: `delegation:${ctx.key}`,
+          parentRunId: run.id,
+          taskPrompt: input['task'] as string,
+          resultSchema: { type: 'string' },
+          ...(input['context']
+            ? { contextInputs: input['context'] as Record<string, unknown> }
+            : {}),
+          ...(input['resourceKeys'] ? { resourceKeys: input['resourceKeys'] as string[] } : {}),
+          // W5-N2: pass the caller's target through untouched. Omission keeps
+          // the existing local call shape byte-for-byte.
+          ...(target === undefined ? {} : { targetScope: target }),
+          ...(targetDeadlineMs === null ? {} : { targetDeadlineMs })
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return {
+          delegationId: result.delegation.id,
+          state: result.delegation.state,
+          childRunId: result.delegation.childRunId
+        };
+      }
+    },
+    {
+      id: 'session.delegations',
+      description:
+        'Read your child task states and committed results. Pending or unknown results are never treated as complete.',
+      schema: empty,
+      async run(_input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const records = await owners.delegations.listForActor(ctx.scope, ctx.actor, ctx.sessionId);
+        return {
+          delegations: (records ?? [])
+            .filter((record) => record.parentRunId === run.id)
+            .map((record) => ({
+              id: record.id,
+              state: record.state,
+              result: record.result,
+              resultValid: record.resultValid,
+              failure: record.failure
+            }))
+        };
+      }
+    },
+    {
+      id: 'session.surface.publish',
+      sideEffect: 'idempotent',
+      description:
+        sessionA2uiToolGuidance +
+        'Publish a real structured interface in the conversation. For standard A2UI v0.9 use rendererKey "a2ui.v0.9" and components [{"component":"a2ui","jsonl":"..."}]. jsonl contains the original newline-separated A2UI messages: createSurface with catalogId https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json, then updateComponents with an id:"root" component, and optional updateDataModel. Every message includes version:"v0.9". Use the official basic catalog (Text, Row, Column, Card, Tabs, TextField, Button, etc.), not HTML or invented components. Example messages: {"version":"v0.9","createSurface":{"surfaceId":"summary","catalogId":"https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}} then {"version":"v0.9","updateComponents":{"surfaceId":"summary","components":[{"id":"root","component":"Text","text":"Actual content"}]}}. Components are a flat list: Column.children and Row.children are arrays of component ID strings, never nested component objects. TextField requires label and value; initialValue is not supported. Initialize bound values with updateDataModel. Button requires child pointing to a separate Text component, not label. Form example updateComponents.components: [{"id":"root","component":"Column","children":["entry","send"]},{"id":"entry","component":"TextField","label":"Message","value":{"path":"/message"}},{"id":"caption","component":"Text","text":"Send"},{"id":"send","component":"Button","child":"caption","action":{"event":{"name":"session.input","context":{"text":{"path":"/message"}}}}}]. Follow with {"version":"v0.9","updateDataModel":{"surfaceId":"summary","path":"/","value":{"message":"Initial text"}}}. Button action.event.name must match an admitted actions[].actionKey. session.input admits context {text:string} and submits that exact text to this conversation; use actions:[{actionKey:"session.input",label:"Send",ttlMs:900000}] when needed. Data binding uses {path:"/field"}. For charts use the KeeCo extension catalog urn:keeco:a2ui:catalog:session:v1 in createSurface. It includes the same basic components plus Chart; Chart is an application extension using the standard A2UI protocol, not a built-in basic component. Chart properties: type bar/line/pie/doughnut, optional title string, chartData array of {label:string,value:number} (max 1000), or chartData:{path:"/rows"} followed by updateDataModel with the actual rows. Example root: {"id":"root","component":"Chart","type":"bar","title":"Counts","chartData":{"path":"/rows"}}. Initialize /rows with [{"label":"A","value":2},{"label":"B","value":5}] only if those values were supplied. Negative values cannot be plotted as pie/doughnut. Arbitrary chart options and drillDown are unsupported. Legacy chart components support chartKind line/bar/pie with named series of numeric {x,y} points; these are project components, not A2UI basic catalog components. Publish only actual requested data; never invent measurements or claim a surface was saved before this tool succeeds.',
+      schema: z.strictObject({
+        rendererKey: z.string().min(1).max(200),
+        components: sessionSurfaceSchema.shape.components,
+        actions: z
+          .array(
+            z.strictObject({
+              actionKey: z.string().min(1).max(200),
+              label: z.string().min(1).max(100),
+              ttlMs: z.number().int().min(1000).max(900_000)
+            })
+          )
+          .max(16)
+          .optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const result = await owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          surfaceId: ctx.callId,
+          sourceCallId: ctx.callId,
+          rendererKey: input['rendererKey'] as string,
+          components: input['components'] as Parameters<GenuiService['publish']>[3]['components'],
+          ...(input['actions']
+            ? { actions: input['actions'] as { actionKey: string; label: string; ttlMs: number }[] }
+            : {})
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { surfaceId: result.surface.surfaceId, dataRevision: result.surface.dataRevision };
+      }
+    },
+    {
+      id: 'session.resource.read',
+      description:
+        'Read a fixed resource version linked to this conversation. Text is paginated; binary Office content returns metadata and an exact next document read when available. Use that documentId and targetVersion with session.office inspect; do not read the current head or import another copy. Never infer content from a filename.',
+      schema: z.strictObject({
+        resourceId: z.string().min(1).max(200),
+        versionRef: z.string().min(1).max(200),
+        offset: z.number().int().min(0).max(64_000_000).optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const resourceId = input['resourceId'] as string;
+        const versionRef = input['versionRef'] as string;
+        const value = await owners.resources.read(
+          ctx.scope,
+          ctx.actor,
+          ctx.sessionId,
+          resourceId,
+          versionRef
+        );
+        if (!value) throw new Error('resource_not_authorized');
+        const binary = {
+          resourceId,
+          versionRef,
+          digest: value.digest,
+          contentLength: value.bytes.length,
+          format: 'binary',
+          requiresDocumentTool: true,
+          ...(value.documentId && value.documentVersion
+            ? {
+                next: {
+                  tool: 'session.office',
+                  input: {
+                    operation: 'inspect',
+                    arguments: {
+                      documentId: value.documentId,
+                      targetVersion: value.documentVersion
+                    }
+                  }
+                }
+              }
+            : {})
+        };
+        let text: string;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(value.bytes);
+        } catch {
+          return binary;
+        }
+        // eslint-disable-next-line no-control-regex -- binary sniffing is the point
+        if (/[\u0000-\u0008\u000e-\u001f]/u.test(text)) return binary;
+        const offset = (input['offset'] as number | undefined) ?? 0;
+        return {
+          resourceId,
+          versionRef,
+          digest: value.digest,
+          format: 'text',
+          offset,
+          text: text.slice(offset, offset + 20_000),
+          totalCharacters: text.length,
+          nextOffset: offset + 20_000 < text.length ? offset + 20_000 : null
+        };
+      }
+    },
+    {
+      id: 'session.resource.link',
+      sideEffect: 'idempotent',
+      description:
+        'Bind an existing readable fixed resource version to this conversation. Bytes and version ids must already exist in the document or artifact owner.',
+      schema: z.strictObject({
+        resourceId: z.string().min(1).max(200),
+        versionRef: z.string().min(1).max(200),
+        relation: z.enum(['working_set', 'artifact_delivery'])
+      }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const result = await owners.resources.link(ctx.scope, ctx.actor, ctx.sessionId, {
+          linkId: `resource:${ctx.key}`,
+          resourceId: input['resourceId'] as string,
+          versionRef: input['versionRef'] as string,
+          relation: input['relation'] as 'working_set' | 'artifact_delivery',
+          sourceRef: `call:${ctx.callId}`,
+          audience: 'members',
+          sourceInputSeq: run.input.sessionContext!.sourceInputSeq,
+          ...(run.input.sessionContext!.answeringInputSeq
+            ? { answeringInputSeq: run.input.sessionContext!.answeringInputSeq }
+            : {})
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { link: result.link };
+      }
+    },
+    {
+      id: 'session.title',
+      sideEffect: 'idempotent',
+      description:
+        'Automatic-title compatibility tool for this conversation. For an authorized rename request, prefer session.update with the current session ID and revision. This compatibility entry never overrides a human-chosen or delegated title, even with mode requested. Ordinary conversations are titled automatically, so do not call it without a relevant title task. Write in the user’s language; call at most once per request and continue with the actual work.',
+      schema: z.strictObject({
+        title: z.string().min(1).max(200),
+        mode: z.enum(['auto', 'requested'])
+      }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        if (!owners.titles) throw new Error('session_title_unavailable');
+        const result = await owners.titles.rename(ctx.scope, ctx.actor, ctx.sessionId, {
+          title: input['title'] as string,
+          // A model-supplied mode is not evidence of a user rename request.
+          source: 'auto',
+          eventId: ctx.key
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return {
+          applied: result.outcome === 'renamed',
+          title: result.session.title,
+          ...(result.outcome === 'kept' ? { reason: result.reason } : {}),
+          ...(result.outcome === 'revision_conflict' ? { reason: 'changed_concurrently' } : {})
+        };
+      }
+    }
+  ];
+}
+
+/** `agent.capabilities`, `agent.plan`, `agent.finish`, `agent.result`. */
+export function agentRuntimeTools(options: {
+  store: SessionLedgerPort;
+  catalog: CapabilityCatalogPort;
+  /** Lazy: the host resolves the authorizer at call time, never at wiring time. */
+  officeRunEvidence?: () => {
+    authorize(run: RunRecord, evidence: RunToolEvidence, signal?: AbortSignal): Promise<void>;
+  } | null;
+  memoryEvidence?: (
+    run: RunRecord,
+    evidence: RunToolEvidence,
+    signal?: AbortSignal
+  ) => Promise<void>;
+}): BuiltinToolContribution[] {
+  const { store } = options;
+  return [
+    {
+      id: 'agent.capabilities',
+      description:
+        'Search approved tools by Chinese or English purpose keywords in names, descriptions and parameters using query, or discover exact tool names using names. Matching full definitions become available on the next model turn; no separate load call is needed. Search for the capabilities needed for the task together. No arguments lists the approved names and versions without loading all definitions. Ordinary conversation needs no tools. Discovery covers KeeCo built-in capabilities and installed plugins through the same tool registry. Choose operations by the task, not by whether they are built-in or supplied by a plugin. If a plugin is enabled, updated or withdrawn during a task, discover its current operations again before retrying an unavailable tool. Do not ask users to remove and reselect a plugin to refresh its version. When multiple installations expose the same operation, KeeCo selects the instance and parameters from the current task binding and user authority. Do not supply an installation ID in business arguments or switch instances to bypass a denial; started tasks retain their binding. Discovery does not execute work or grant permission. An allowed operation still obeys resource access and plugin installation restrictions; do not try another tool to bypass a denial.',
+      schema: z
+        .strictObject({
+          query: z.string().trim().min(1).max(500).optional(),
+          names: z.array(z.string().min(1)).min(1).max(20).optional(),
+          limit: z.number().int().min(1).max(20).optional()
+        })
+        .refine((input) => !(input.query && input.names), {
+          message: 'Use query or names, not both.'
+        }),
+      async run(input, run, _signal, dispatch) {
+        if (input['query'] || input['names']) {
+          const allowed = new Set(run.binding!.tools.map((tool) => tool.capability));
+          const catalog = (
+            dispatch?.toolCatalog ??
+            run.binding!.tools.map((tool) => {
+              const definition = options.catalog.describeCapability(tool.capability);
+              return {
+                id: tool.capability,
+                description: definition?.description ?? JSON.stringify(tool.display ?? {}),
+                ...(definition?.inputSchema ? { inputSchema: definition.inputSchema } : {})
+              };
+            })
+          ).filter((tool) => allowed.has(tool.id));
+          return searchToolCatalog(catalog, {
+            ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
+            ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),
+            ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
+          });
+        }
+        return {
+          tools: run.binding!.tools.map(({ capability, capabilityVersion }) => ({
+            id: capability,
+            version: capabilityVersion
+          }))
+        };
+      }
+    },
+    {
+      id: 'agent.plan',
+      description:
+        "Record progress for the current request. If the user continues earlier work, reuse its verified progress from history; an unrelated request needs its own plan. If the user explicitly narrows this turn or defers earlier work, keep only the currently requested work in this run's plan and preserve deferred work in the final reply as future work, never as completed steps. Do not treat user-deferred work as a blocker to the current request. Batch plan updates with independent work calls in the same response instead of using a separate planning round. Mark a step in_progress when starting it and completed only after observing its successful result, never alongside the work being claimed complete. Keep at most one step in_progress. Review after every work batch and include an explicit update before or alongside the next batch, keeping the same active step when it still needs work. Advance steps promptly rather than closing the whole plan only at the end. Omit steps to read this run's latest plan only when it is absent from context. Plans survive process restarts in this run.",
+      schema: z.strictObject({
+        steps: z
+          .array(
+            z.strictObject({
+              text: z.string().min(1).max(1000),
+              status: z.enum(['pending', 'in_progress', 'completed'])
+            })
+          )
+          .min(1)
+          .max(50)
+          .refine((steps) => steps.filter((step) => step.status === 'in_progress').length <= 1, {
+            message: 'Work through one in_progress plan step at a time.'
+          })
+          .optional()
+      }),
+      async run(input, run) {
+        if (input['steps']) return { steps: input['steps'] };
+        const native = ((await store.listNativeToolResults?.(run.id)) ?? []).find(
+          (call) => call.tool === 'agent.plan' && Array.isArray(call.arguments['steps'])
+        );
+        if (native && native.value && typeof native.value === 'object' && 'steps' in native.value)
+          return { steps: native.value.steps };
+        const calls = (await store.listCalls(run.id, ['succeeded'])).filter(
+          (call) => call.capabilityId === 'agent.plan' && call.result?.['steps']
+        );
+        calls.sort(
+          (a, b) =>
+            Number(b.input['round']) - Number(a.input['round']) ||
+            b.createdAt.getTime() - a.createdAt.getTime() ||
+            b.id.localeCompare(a.id)
+        );
+        return { steps: calls[0]?.result?.['steps'] ?? [] };
+      }
+    },
+    {
+      id: 'agent.finish',
+      description:
+        "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. Ordinary chat and simple answers without a plan may end directly without this tool. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.",
+      schema: z.strictObject({
+        status: z.enum(['completed', 'blocked']),
+        summary: z.string().min(1),
+        completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional()
+      }),
+      async run(input, run) {
+        const state = run.driverState as {
+          plan?: { text: string; status: string }[];
+          pendingTools?: { name: string; arguments?: string }[];
+        } | null;
+        if (
+          state?.pendingTools &&
+          (state.pendingTools.filter((tool) => tool.name === 'agent.finish').length !== 1 ||
+            state.pendingTools.filter((tool) => tool.name === 'agent.plan').length > 1 ||
+            state.pendingTools.some((tool) => !['agent.finish', 'agent.plan'].includes(tool.name)))
+        )
+          throw new Error(
+            'Observe work results before finalizing; only a final plan update may share this round.'
+          );
+        let currentPlan = state?.plan;
+        const finalPlan = state?.pendingTools?.find((tool) => tool.name === 'agent.plan');
+        if (finalPlan) {
+          const parsed = JSON.parse(finalPlan.arguments ?? '{}') as { steps?: unknown };
+          if (
+            !Array.isArray(parsed.steps) ||
+            parsed.steps.length === 0 ||
+            !parsed.steps.every(
+              (step) => step && typeof step.text === 'string' && step.status === 'completed'
+            )
+          )
+            throw new Error(
+              'A plan update sharing the finalization round must record verified completed steps.'
+            );
+          currentPlan = parsed.steps as { text: string; status: string }[];
+        }
+        const indexes = input['completedStepIndexes'] as number[] | undefined;
+        if (
+          indexes?.length &&
+          (input['status'] !== 'completed' ||
+            !currentPlan ||
+            indexes.some((index) => index >= currentPlan!.length))
+        )
+          throw new Error(
+            'completedStepIndexes must reference verified steps in the current plan.'
+          );
+        const steps = currentPlan?.map((step, index) =>
+          indexes?.includes(index) ? { ...step, status: 'completed' } : step
+        );
+        if (input['status'] === 'completed' && steps?.some((step) => step.status !== 'completed'))
+          throw new Error(
+            'Complete and verify the remaining plan steps before finalizing. If the user explicitly deferred those steps, update the plan to the current requested scope and preserve the deferred work in your final reply without marking it completed. Otherwise use blocked for concrete unresolved work.'
+          );
+        return {
+          status: input['status'],
+          summary: input['summary'],
+          ...(indexes?.length ? { steps } : {})
+        };
+      }
+    },
+    {
+      id: 'agent.result',
+      description:
+        'Read a complete successful tool result or its recorded arguments in this run. callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for the current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. Optional offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
+      schema: z.strictObject({
+        callId: z.string().min(1),
+        part: z.enum(['result', 'arguments']).default('result'),
+        expectedDigest: z
+          .string()
+          .regex(/^sha256:[a-f0-9]{64}$/)
+          .optional(),
+        offset: z.number().int().nonnegative().default(0),
+        maxCharacters: z.number().int().positive().optional()
+      }),
+      async run(input, run, signal) {
+        signal?.throwIfAborted();
+        const callId = input['callId'] as string;
+        const evidence = store.readToolEvidence
+          ? await store.readToolEvidence(run.id, callId)
+          : await (async () => {
+              // Compatibility for older storage adapters. They do not expose
+              // whether native arguments were actually recorded; never invent {}.
+              const native = (await store.listNativeToolResults?.(run.id)) ?? [];
+              const found =
+                native.find((call) => call.callId === callId) ??
+                native.find((call) => call.callId === `tool:${callId}`);
+              if (found)
+                return nativeToolEvidence({
+                  callId: found.callId,
+                  tool: found.tool,
+                  value: found.value
+                });
+              const call = (await store.listCalls(run.id, ['succeeded'])).find(
+                (row) => row.id === callId && row.kind === 'tool'
+              );
+              return call ? legacyToolEvidence(call) : null;
+            })();
+        signal?.throwIfAborted();
+        if (!evidence) throw new Error('tool_result_not_found');
+        // Readback receipts are copies, not independent source grants. In
+        // particular they must not replay Office content after revocation.
+        if (['agent.result', 'session.evidence.read'].includes(evidence.tool))
+          throw new Error('tool_evidence_read_original_source');
+        if (evidence.tool === 'session.office') {
+          const authorizer = options.officeRunEvidence?.();
+          if (!authorizer) throw new Error('office_run_evidence_unavailable');
+          await authorizer.authorize(run, evidence, signal);
+          signal?.throwIfAborted();
+        }
+        if (evidence.tool === 'memory.read') {
+          if (!options.memoryEvidence) throw new Error('core_memory_evidence_unavailable');
+          await options.memoryEvidence(run, evidence, signal);
+          signal?.throwIfAborted();
+        }
+        const part = input['part'] as 'result' | 'arguments';
+        const material = evidence[part];
+        if (!material) throw new Error('tool_arguments_unavailable');
+        const text = material.content;
+        const contentDigest = historyContentDigest(text);
+        if (input['expectedDigest'] !== undefined && input['expectedDigest'] !== contentDigest)
+          throw new Error('tool_evidence_digest_mismatch');
+        const offset = input['offset'] as number;
+        const maximum = input['maxCharacters'] as number | undefined;
+        const content = text.slice(offset, maximum === undefined ? undefined : offset + maximum);
+        return {
+          callId: evidence.callId,
+          tool: evidence.tool,
+          part,
+          contentDigest,
+          encoding: material.encoding,
+          rangeUnit: 'utf16-code-units',
+          offset,
+          content,
+          totalCharacters: text.length,
+          nextOffset: offset + content.length < text.length ? offset + content.length : null
+        };
+      }
+    }
+  ];
+}

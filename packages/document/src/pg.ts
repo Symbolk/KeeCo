@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import {
   DocumentError,
@@ -18,7 +19,8 @@ import {
   type DocumentRevisionMetadata,
   type ProposalStatus
 } from './types.js';
-import type { DocumentStore, DocumentTransaction } from './store.js';
+import type { DocumentStore, DocumentTransaction, DocumentIdentityAlias } from './store.js';
+import { identityAliases, existingIdentity } from './identity-aliases.js';
 
 /**
  * PostgreSQL document store (P14 batch 1), ported from the legacy Go
@@ -298,6 +300,45 @@ export class PgDocumentStore implements DocumentStore {
       EXISTS(SELECT tenant_id, owner_user_id, document_id, version, content, content_digest, format, source_name FROM document_revisions WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, proposal_id, base_version, proposal_digest, content, metadata, status FROM document_proposals WHERE false),
       EXISTS(SELECT tenant_id, owner_user_id, document_id, request_key, request_digest, response FROM document_receipts WHERE false)`);
+    await this.pool.query(
+      'SELECT tenant_id, owner_user_id, alias_digest, document_id FROM document_identity_bindings WHERE false'
+    );
+  }
+
+  async resolveIdentity(
+    actor: DocumentActor,
+    aliasDigest: string,
+    legacyDocumentId: string,
+    aliases: readonly DocumentIdentityAlias[] = []
+  ): Promise<string> {
+    if (!validActor(actor) || !validDocumentDigest(aliasDigest) || !validId(legacyDocumentId))
+      throw new DocumentError('document_invalid', 'document: invalid identity binding');
+    actor = { ...actor };
+    const entries = identityAliases({ aliasDigest, legacyDocumentId }, aliases);
+    return this.withinTransaction(async (client) => {
+      for (const entry of entries)
+        await client.query('SELECT pg_advisory_xact_lock($1)', [
+          lockKey(actor, `document-identity:${entry.aliasDigest}`)
+        ]);
+      const parameters = [actor.tenantId, actor.userId, entries.map((entry) => entry.aliasDigest)];
+      const existing = await client.query<{ document_id: string }>(
+        'SELECT document_id FROM document_identity_bindings WHERE tenant_id=$1 AND owner_user_id=$2 AND alias_digest=ANY($3::text[])',
+        parameters
+      );
+      const historical = await client.query<{ document_id: string }>(
+        'SELECT DISTINCT document_id FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=ANY($3::text[])',
+        [actor.tenantId, actor.userId, entries.map((entry) => entry.legacyDocumentId)]
+      );
+      const id =
+        existingIdentity([...existing.rows, ...historical.rows].map((row) => row.document_id)) ??
+        newEntityId();
+      for (const entry of entries)
+        await client.query(
+          'INSERT INTO document_identity_bindings (tenant_id,owner_user_id,alias_digest,document_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+          [actor.tenantId, actor.userId, entry.aliasDigest, id]
+        );
+      return id;
+    });
   }
 
   private async withinTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

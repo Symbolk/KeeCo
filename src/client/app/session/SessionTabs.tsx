@@ -1,56 +1,57 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Bookmark, Files, FileDiff, Split, Target, Users } from 'lucide-react';
-import { sessionToolNames, type SessionTool } from './useSessionTabs';
+import { Button } from '@keeco/components/basic';
+import { FileDiff, FolderOpen, Globe, Monitor, Split, Target, Users } from 'lucide-react';
+import { type SessionTool } from './useSessionTabs';
 import './SessionTabs.css';
 
-const toolIcons = {
-  artifacts: Files,
-  changes: FileDiff,
-  highlights: Bookmark,
-  goals: Target,
-  participants: Users,
-  fork: Split
-};
-export { WorkspaceNewTabButton as SessionNewTabButton } from '../workspace/WorkspaceNewTabButton';
-
+/** Shortcuts only: resources are loaded in their own tabs after the user opens them. */
 export function SessionTabStart({
   hasSession,
   personalCompanion,
-  onOpen
+  onOpen,
+  onOpenFile
 }: {
   hasSession: boolean;
   personalCompanion?: boolean;
   onOpen: (tool: SessionTool) => void;
+  onOpenFile: () => void;
 }) {
-  const tools: SessionTool[] = hasSession
-    ? [
-        'artifacts',
-        'changes',
-        'highlights',
-        'goals',
-        'fork',
-        ...(!personalCompanion ? ['participants' as const] : [])
-      ]
-    : ['artifacts', 'changes'];
   return (
-    <div className="sess-tab-start">
-      <span className="sess-tab-start-mark">
-        <Files size={26} />
-      </span>
-      <h2>与对话一起工作</h2>
-      <p>在标签页中查看文件、核对产物，随时回到对话继续协作。</p>
-      <div className="sess-tab-tools">
-        {tools.map((tool) => {
-          const Icon = toolIcons[tool];
-          return (
-            <ControlButton htmlType="button" key={tool} onClick={() => onOpen(tool)}>
-              <Icon size={18} />
-              <span>{sessionToolNames[tool]}</span>
-            </ControlButton>
-          );
-        })}
-      </div>
-    </div>
+    <section className="sess-tab-start" aria-label="标签页首页">
+      <nav className="sess-tab-start-content" aria-label="工具快捷入口">
+        <div className="sess-tab-start-grid">
+          <Button type="text" onClick={() => onOpen('changes')}>
+            <FileDiff size={18} aria-hidden />
+            <span>变更</span>
+          </Button>
+          <Button type="text" onClick={() => onOpen('browser')}>
+            <Globe size={18} aria-hidden />
+            <span>浏览器</span>
+          </Button>
+          <Button type="text" onClick={onOpenFile}>
+            <FolderOpen size={18} aria-hidden />
+            <span>打开文档</span>
+          </Button>
+          <Button type="text" onClick={() => onOpen('computer')}>
+            <Monitor size={18} aria-hidden />
+            <span>电脑操作</span>
+          </Button>
+          <Button type="text" disabled={!hasSession} onClick={() => onOpen('goals')}>
+            <Target size={18} aria-hidden />
+            <span>目标与续行</span>
+          </Button>
+          <Button type="text" disabled={!hasSession} onClick={() => onOpen('fork')}>
+            <Split size={18} aria-hidden />
+            <span>会话分支</span>
+          </Button>
+          {!personalCompanion ? (
+            <Button type="text" disabled={!hasSession} onClick={() => onOpen('participants')}>
+              <Users size={18} aria-hidden />
+              <span>参与与权限</span>
+            </Button>
+          ) : null}
+        </div>
+      </nav>
+    </section>
   );
 }
 

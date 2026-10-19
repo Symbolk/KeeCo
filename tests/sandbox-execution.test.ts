@@ -1,3 +1,4 @@
+import type { ExecutionCommand } from '@keeco/contracts';
 // WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
 //
 // T5 Sandbox 真实执行目标 — coverage of the sandbox execution lane:
@@ -36,7 +37,6 @@ import {
   ExecutionBindingAuthority,
   InMemoryRunStore,
   LocalTrustedTarget,
-  type ExecutionCommand,
   type ExecutionTarget,
   type GraphConfigurationView,
   type ModelClient,
@@ -183,9 +183,9 @@ describe('sandbox execution lane target (T5)', () => {
       // follow-up call on the SAME target still answers.
       const follow = await target.execute(makeCommand('sbx.echo', { text: 'after-cancel' }));
       expect(follow.outcome).toBe('succeeded');
-      expect(
-        ((follow.output as { value?: Record<string, unknown> }).value ?? {}).text
-      ).toBe('after-cancel');
+      expect(((follow.output as { value?: Record<string, unknown> }).value ?? {}).text).toBe(
+        'after-cancel'
+      );
     } finally {
       await target.close();
     }
@@ -409,16 +409,14 @@ function laneFixture(options?: { withoutSandboxTarget?: boolean }): LaneFixture 
     targets
   });
   const store = new InMemoryRunStore();
-  const graphPort = new WorkflowGraphExecutionPort({
+  const graphPort: WorkflowGraphExecutionPort = new WorkflowGraphExecutionPort({
     pool: {} as unknown as Pool,
     agentPins: null,
     agentDebug: { resolve: resolveView },
     prepareAgentModel: (...args) =>
-      service.prepareGraphAgentModel(
-        ...(args as Parameters<typeof service.prepareGraphAgentModel>)
-      )
+      service.prepareGraphAgentModel(...(args as Parameters<typeof service.prepareGraphAgentModel>))
   });
-  const service = new AgentRunService({
+  const service: AgentRunService = new AgentRunService({
     store,
     scope: { tenantId: graphPrincipal.tenantId, workspaceId: graphPrincipal.workspaceId },
     authority: 'sandbox-unit',
@@ -461,7 +459,8 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
     try {
       // Explicit tool selection (the direct-service submission channel).
       const submitted = await f.submit(['sbx.echo']);
-      if (submitted.outcome !== 'created') throw new Error(`created expected: ${submitted.outcome}`);
+      if (submitted.outcome !== 'created')
+        throw new Error(`created expected: ${submitted.outcome}`);
       await f.service.dispatchAll();
       const run = await f.store.getRun(submitted.run.id);
       expect(run?.status).toBe('succeeded');
@@ -486,9 +485,9 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
       // The model transport flowed THROUGH the lane (delegation), never a
       // local target: the witness client was never consulted.
       expect(f.fallbackModelCalls()).toBe(0);
-      expect(f.laneExecuted.filter((command) => command.capabilityId === 'model.generate')).toHaveLength(
-        2
-      );
+      expect(
+        f.laneExecuted.filter((command) => command.capabilityId === 'model.generate')
+      ).toHaveLength(2);
       // A local decoy that could serve the capability never executed.
       expect(f.decoyExecuted).toHaveLength(0);
       // The sealed capability reached the model as an offered tool.
@@ -508,7 +507,9 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
       // nothing executes anywhere (无可用沙箱 → 明确拒绝).
       const submitted = await f.submit();
       expect(submitted.outcome).toBe('refused');
-      expect(f.laneExecuted.filter((command) => command.capabilityId !== 'model.generate')).toHaveLength(0);
+      expect(
+        f.laneExecuted.filter((command) => command.capabilityId !== 'model.generate')
+      ).toHaveLength(0);
       expect(f.decoyExecuted).toHaveLength(0);
       expect(f.fallbackModelCalls()).toBe(0);
     } finally {
@@ -525,7 +526,8 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
       // tool surface (operator-composed sandbox tools), and the run executes
       // exactly like the explicit-selection case.
       const submitted = await f.submit();
-      if (submitted.outcome !== 'created') throw new Error(`created expected: ${submitted.outcome}`);
+      if (submitted.outcome !== 'created')
+        throw new Error(`created expected: ${submitted.outcome}`);
       await f.service.dispatchAll();
       const run = await f.store.getRun(submitted.run.id);
       expect(run?.status).toBe('succeeded');
@@ -554,7 +556,8 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
     const f = laneFixture();
     try {
       const submitted = await f.submit(['sbx.echo'], 'on_demand');
-      if (submitted.outcome !== 'created') throw new Error(`created expected: ${submitted.outcome}`);
+      if (submitted.outcome !== 'created')
+        throw new Error(`created expected: ${submitted.outcome}`);
       await f.service.dispatchAll();
       const call = (await f.store.listCalls(submitted.run.id)).find((row) => row.kind === 'tool');
       if (!call) throw new Error('tool intent expected');
@@ -564,7 +567,9 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
         approval: { status: 'pending' }
       });
       // No lane execution happened — and no host fallback either.
-      expect(f.laneExecuted.filter((command) => command.capabilityId !== 'model.generate')).toHaveLength(0);
+      expect(
+        f.laneExecuted.filter((command) => command.capabilityId !== 'model.generate')
+      ).toHaveLength(0);
       expect(f.decoyExecuted).toHaveLength(0);
       expect(f.fallbackModelCalls()).toBe(0);
       const decided = await f.store.decideApproval({
@@ -585,7 +590,9 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
       );
       expect(settled?.status).toBe('succeeded');
       // Exactly one lane execution — the approved one, on the real child.
-      expect(f.laneExecuted.filter((command) => command.capabilityId === 'sbx.echo')).toHaveLength(1);
+      expect(f.laneExecuted.filter((command) => command.capabilityId === 'sbx.echo')).toHaveLength(
+        1
+      );
       expect(f.laneExecuted.some((command) => command.capabilityId === 'sbx.echo')).toBe(true);
       expect(f.decoyExecuted).toHaveLength(0);
       expect(f.fallbackModelCalls()).toBe(0);

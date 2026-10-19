@@ -94,7 +94,7 @@ function assetMetadataDto(meta: AssetMetadata) {
   };
 }
 
-function profileDto(profile: Profile) {
+export function profileDto(profile: Profile) {
   const assets: Record<string, ReturnType<typeof assetMetadataDto>> = {};
   for (const slot of ASSET_SLOTS) {
     const meta = profile.assets[slot];

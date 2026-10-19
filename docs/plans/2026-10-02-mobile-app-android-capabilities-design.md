@@ -1,5 +1,7 @@
 # 手机 App 与 Android 应用操作：增量设计草案
 
+> **2026-10-14 统一范围：** 当前端云关系、统一账号、节点职责和 M0/M1/M2 移动阶段以[平台中立总设计](2026-10-14-edge-cloud-collaboration-design.md)及[能力/验收矩阵](2026-10-14-edge-cloud-collaboration-delivery.md)为准。本文 Android 原生能力与渠道讨论是具体适配专题，不规定全平台技术栈/首发顺序；“个人/工作空间”展示不再采用。手机独立 Agent 能力按阶段验证，旧纯对话限制不作为永久上限。
+
 日期：2026-10-02。状态：讨论草案；未实施、未做真机验证，不改变现行规格的完成状态。
 
 已确认场景：首期面向**个人手机，国内渠道或官网安装**。具体商店、目标机型和首批第三方应用尚未确定。本文提出手机产品及 Android 能力的扩展方向，不表示国内所有渠道允许相同自动化，也不构成对原有前端的改版指令。
@@ -12,7 +14,7 @@
 
 当前[存储分层 §5](2026-10-01-local-storage-tiers-design.md)只允许手机独立纯对话，不调用工具、不运行 Agent 编排、不产生 Run。现有[多端宿主方案 §4.5—4.7](2026-09-23-cordis-device-network-design.md)覆盖系统权限与获准轻任务，但没有完整定义 Android 跨应用执行。新目标属于明确的范围扩展，不能仅靠新增一个插件就宣布现有方案已经覆盖。
 
-复用 [Session 设计](2026-09-29-harness-session-system-design.md)、[执行契约](../../runtime/HARNESS-EXECUTION-CONTRACTS.md)和[插件目录](../../KEECO-CORDIS-PLUGIN-CATALOG.md)。任务页是 Run、交互和成果的产品投影，不建立第二个任务权威；手机与 PC 共用业务语义，分别适配界面和系统能力。
+复用 [Session 设计](2026-09-29-harness-session-system-design.md)、[执行契约](../../runtime/HARNESS-EXECUTION-CONTRACTS.md)和插件目录（历史文档已清理：`KEECO-CORDIS-PLUGIN-CATALOG.md`）。任务页是 Run、交互和成果的产品投影，不建立第二个任务权威；手机与 PC 共用业务语义，分别适配界面和系统能力。
 
 ## 2. 手机应用如何呈现
 

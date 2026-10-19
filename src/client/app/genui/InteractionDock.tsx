@@ -1,4 +1,5 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { PersistentPermissionAction } from '../permissions/PersistentPermissionAction';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { Radio } from '@keeco/components/basic';
 import './InteractionCards.css';
@@ -26,7 +27,8 @@ interface InteractionDockProps {
   onAnswer: (answers: { item: SessionItemView; answer: string }[]) => void | Promise<void>;
   onDecideApproval: (
     request: ApprovalRequest,
-    decision: 'approved' | 'rejected'
+    decision: 'approved' | 'rejected' | 'remember',
+    offerDigest?: string
   ) => void | Promise<void>;
 }
 
@@ -111,7 +113,7 @@ function ApprovalPage({
   pager: JSX.Element | null;
   busy: boolean;
   error?: string;
-  onDecide: (decision: 'approved' | 'rejected') => void;
+  onDecide: (decision: 'approved' | 'rejected' | 'remember', offerDigest?: string) => void;
 }): JSX.Element {
   const Icon = toolIcon(request.category);
   return (
@@ -170,9 +172,16 @@ function ApprovalPage({
           disabled={busy}
           onClick={() => onDecide('approved')}
         >
-          批准
+          仅本次允许
         </ControlButton>
       </footer>
+      <PersistentPermissionAction
+        runId={request.runId}
+        callId={request.callId}
+        digest={request.requestDigest}
+        busy={busy}
+        onAllow={(offerDigest) => onDecide('remember', offerDigest)}
+      />
     </article>
   );
 }
@@ -185,6 +194,7 @@ function QuestionPage({
   draft,
   onDraftChange,
   onRespond,
+  onSkip,
   canSubmit,
   total,
   completed,
@@ -198,6 +208,7 @@ function QuestionPage({
   draft: string;
   onDraftChange: (draft: string) => void;
   onRespond: () => void;
+  onSkip: () => void;
   canSubmit: boolean;
   total: number;
   completed: number;
@@ -206,7 +217,12 @@ function QuestionPage({
 }): JSX.Element {
   const payload = (
     question.payload && typeof question.payload === 'object' ? question.payload : {}
-  ) as { question?: string; reason?: string; options?: string[] | null };
+  ) as {
+    question?: string;
+    reason?: string;
+    options?: string[] | null;
+    responseMode?: 'continue' | 'respond';
+  };
   const options = payload.options ?? [];
   const [other, setOther] = useState(false);
   const customAnswer = !options.includes(draft) ? draft : '';
@@ -296,8 +312,15 @@ function QuestionPage({
               ? '正在提交…'
               : total > 1
                 ? `还有 ${total - completed} 项待填写`
-                : '提交后继续当前任务'}
+                : payload.responseMode === 'respond'
+                  ? '提交后继续对话'
+                  : '提交后继续当前任务'}
         </span>
+        {payload.responseMode === 'respond' && total === 1 ? (
+          <ControlButton htmlType="button" disabled={busy || submitted} onClick={onSkip}>
+            先跳过
+          </ControlButton>
+        ) : null}
         {total > 1 && !canSubmit ? (
           <ControlButton
             htmlType="button"
@@ -356,16 +379,22 @@ export default function InteractionDock({
   const questionGroup =
     current.kind === 'question'
       ? questions.filter((item) => {
-          const payload = item.payload as { askedByRun?: string; sourceInputSeq?: number } | null;
+          const payload = item.payload as {
+            askedByRun?: string;
+            sourceInputSeq?: number;
+            responseMode?: string;
+          } | null;
           const active = current.item.payload as {
             askedByRun?: string;
             sourceInputSeq?: number;
+            responseMode?: string;
           } | null;
           return (
             item.itemId === current.item.itemId ||
             (!!active?.askedByRun &&
               payload?.askedByRun === active.askedByRun &&
-              payload?.sourceInputSeq === active.sourceInputSeq)
+              payload?.sourceInputSeq === active.sourceInputSeq &&
+              (payload?.responseMode ?? 'continue') === (active.responseMode ?? 'continue'))
           );
         })
       : [];
@@ -384,10 +413,13 @@ export default function InteractionDock({
           pager={pager}
           busy={!!pending[current.key]}
           error={errors[current.key]}
-          onDecide={(decision) =>
+          onDecide={(decision, offerDigest) =>
             void run(
               current.key,
-              () => onDecideApproval(current.request, decision),
+              () =>
+                offerDigest
+                  ? onDecideApproval(current.request, decision, offerDigest)
+                  : onDecideApproval(current.request, decision),
               '确认未送达，请重试。'
             )
           }
@@ -411,6 +443,22 @@ export default function InteractionDock({
           canSubmit={canSubmit}
           draft={drafts[current.key] ?? ''}
           onDraftChange={(draft) => setDrafts((prior) => ({ ...prior, [current.key]: draft }))}
+          onSkip={() =>
+            void run(
+              groupKey,
+              async () => {
+                if (submitted[groupKey]) return;
+                await onAnswer([
+                  {
+                    item: current.item,
+                    answer: '这次先跳过，不用追问，也不要把跳过当成我的长期偏好。'
+                  }
+                ]);
+                setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
+              },
+              '回应未发送，请重试。'
+            )
+          }
           onRespond={() =>
             void run(
               groupKey,

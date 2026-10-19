@@ -52,7 +52,11 @@ function statusOfError(error: unknown): { status: UsageStatus; errorCode: string
 
 export function createMeteredModelClient(
   inner: ModelClient,
-  meter: UsageRecorder,
+  meter: {
+    record(
+      input: Parameters<UsageRecorder['record']>[0]
+    ): Promise<Awaited<ReturnType<UsageRecorder['record']>> | void>;
+  },
   context: MeteredModelContext,
   options: MeteredModelOptions = {}
 ): ModelClient {

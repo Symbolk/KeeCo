@@ -49,6 +49,16 @@ import type { Volatile } from '@keeco/cosmokit';
 import z from '@keeco/schemastery';
 import { agentEvents, assembleContextFor } from './agent.js';
 import { nativeModelBoundary } from '../model-input.js';
+import {
+  AGENT_RECOVERY_DECISION,
+  DecisionBlockedError,
+  DecisionWaitingError,
+  decideLoopBoundary,
+  applyLoopDecision,
+  reviewAgentCompletion,
+  reviewAgentToolFailures
+} from './decision-loop.js';
+import type { DecisionRecord } from './decision.js';
 import type {
   Agent,
   AssistantStreamFrame,
@@ -1188,6 +1198,7 @@ export class ReactLoopAgent implements Agent {
   /** Process-local revision of assistant frames for this attached Session. */
   private assistantStreamRevision = 0;
   private assistantAttemptCounter = 0;
+  private stepConcludedByTool = false;
   private readonly systemPrompt: SystemPromptProjection;
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>();
@@ -1415,6 +1426,11 @@ export class ReactLoopAgent implements Agent {
     let turnEnds: TurnEndReason | null = null;
     let target: InboxTarget = 'next-turn';
     try {
+      try {
+        await this.loopCtx.get('decision')?.pin(this.session);
+      } catch (cause) {
+        throw new DecisionBlockedError(null, 'binding_not_durable', { cause });
+      }
       while (true) {
         signal.throwIfAborted();
         const step = phase.step + 1;
@@ -1446,6 +1462,13 @@ export class ReactLoopAgent implements Agent {
           await this.dispatch.serial('agent/turn-stopping', { turn, signal });
           signal.throwIfAborted();
         }
+        if (
+          turnEnds?.kind === 'completed' &&
+          !this.stepConcludedByTool &&
+          this.inbox.nextStep.length === 0
+        ) {
+          await reviewAgentCompletion(this, this.loopCtx, { turn, step }, signal);
+        }
         if (turnEnds && this.inbox.nextStep.length === 0) break;
         target = 'next-step';
       }
@@ -1459,15 +1482,17 @@ export class ReactLoopAgent implements Agent {
       // Every failure is structured: an `LlmError` keeps its facts, anything
       // else flattens to `errorChain` text under the `UNKNOWN` code.
       turnEnds =
-        error instanceof LlmDispatchBlockedError
-          ? { kind: 'blocked' }
-          : {
-              kind: 'error',
-              error:
-                error instanceof LlmError
-                  ? error.failure
-                  : { message: errorChain(error), code: 'UNKNOWN' }
-            };
+        error instanceof DecisionWaitingError
+          ? { kind: 'waiting-decision', decisionId: error.decisionId! }
+          : error instanceof LlmDispatchBlockedError
+            ? { kind: 'blocked' }
+            : {
+                kind: 'error',
+                error:
+                  error instanceof LlmError
+                    ? error.failure
+                    : { message: errorChain(error), code: 'UNKNOWN' }
+              };
       this.throwError(error);
     } finally {
       try {
@@ -1497,10 +1522,12 @@ export class ReactLoopAgent implements Agent {
     } = this.phase;
     signal.throwIfAborted();
 
+    this.stepConcludedByTool = false;
     let { assembly } = decision;
     let renderedPrompt = renderPrompt(assembly);
     let inputRefreshContinuation: object | undefined;
     let inputRefreshes = 0;
+    let recoveryAttempt = 0;
     let firstAttempt = true;
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, signal);
@@ -1629,6 +1656,30 @@ export class ReactLoopAgent implements Agent {
           }
           continue;
         }
+        if (!signal.aborted && !(error instanceof LlmDispatchBlockedError)) {
+          const recovery = await decideLoopBoundary(
+            this.loopCtx,
+            this.session,
+            {
+              point: AGENT_RECOVERY_DECISION,
+              turn,
+              step,
+              occurrence: `turn:${turn}:step:${step}:model-failure:${recoveryAttempt + 1}`,
+              state: {
+                source: 'model-stream',
+                failure: {
+                  code: error instanceof LlmError ? error.code : 'UNKNOWN',
+                  message:
+                    error instanceof Error ? error.message.slice(0, 2000) : 'Model stream failed'
+                }
+              },
+              candidates: ['propagate', 'block'],
+              fallback: 'propagate'
+            },
+            signal
+          );
+          await this.recordDecisionApplied(recovery.record, recovery.choice);
+        }
         throw error;
       }
       try {
@@ -1651,7 +1702,25 @@ export class ReactLoopAgent implements Agent {
             () => Promise.resolve<RequestErrorAction>(undefined)
           );
           signal.throwIfAborted();
-          if (action?.kind !== 'retry') {
+          const recovery = await decideLoopBoundary(
+            this.loopCtx,
+            this.session,
+            {
+              point: AGENT_RECOVERY_DECISION,
+              turn,
+              step,
+              occurrence: `turn:${turn}:step:${step}:model-failure:${++recoveryAttempt}`,
+              state: snapshotJsonValue({ source: 'model', failure: finish.failure })!,
+              // Host retry policy remains authoritative; a decision cannot introduce a forbidden retry.
+              candidates:
+                action?.kind === 'retry' ? ['retry', 'propagate', 'block'] : ['propagate', 'block'],
+              fallback: action?.kind === 'retry' ? 'retry' : 'propagate'
+            },
+            signal
+          );
+          signal.throwIfAborted();
+          await this.recordDecisionApplied(recovery.record, recovery.choice);
+          if (recovery.choice !== 'retry') {
             throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
           }
           continue;
@@ -1692,12 +1761,22 @@ export class ReactLoopAgent implements Agent {
           signal,
           (context) => this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
         );
+        signal.throwIfAborted();
+        this.stepConcludedByTool = concluded;
+        if (!concluded) await reviewAgentToolFailures(this, this.loopCtx, { turn, step }, signal);
         return concluded ? { kind: 'completed' } : null;
       } catch (error: unknown) {
         if (!live.ended) live.abandon();
         throw error;
       }
     }
+  }
+
+  private async recordDecisionApplied(
+    record: DecisionRecord | undefined,
+    choice: string
+  ): Promise<void> {
+    await applyLoopDecision(this.loopCtx, this.session, record, choice);
   }
 
   /** Resolve request config and bind its adapter before admitting model-visible input. */
@@ -2674,7 +2753,22 @@ export class AgentLoop extends Service implements AgentFactory {
           );
           setupCommit?.commit();
           if (recover) {
-            await raceAbort(recover(prepared.agent, prepared.signal), prepared.signal, id);
+            const decision = prepared.agent.ctx.get('decision');
+            const runRecovery = () => recover(prepared.agent, prepared.signal);
+            await raceAbort(
+              decision
+                ? decision.withRecoveryCheckpoint(
+                    session,
+                    async () => {
+                      await this.appendUnstoredSuffix(stored, session);
+                      await stored?.handle.flush();
+                    },
+                    runRecovery
+                  )
+                : runRecovery(),
+              prepared.signal,
+              id
+            );
             prepared.signal.throwIfAborted();
             for (const event of interruptedTurnClosers(session.workingEvents())) {
               if (event.type === 'tool/result')

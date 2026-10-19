@@ -1,7 +1,9 @@
 import { Context } from '@keeco/cordis';
+import { isEntityId } from '@keeco/ids';
 import { describe, expect, test, vi } from 'vitest';
 import { InMemoryDocumentStore, type DocumentActor } from '@keeco/document';
-import { createOfficePlugin, type AttachmentsPort } from '@keeco/office';
+import { type AttachmentsPort } from '@keeco/office';
+import { createOfficePlugin } from '@keeco/plugins/builtin/office';
 import type { PluginInstallationRecord, PluginPackageRecord } from '@keeco/plugin-platform';
 import { CordisPluginActivator } from '../../apps/api/src/plugin-activator.js';
 import {
@@ -89,7 +91,7 @@ describe('Cordis Office plugin', () => {
         'cordis-create'
       )) as { documentId: string; version: number; format: string };
       expect(created).toMatchObject({ version: 1, format: 'pptx' });
-      expect(created.documentId).toMatch(/^office-/u);
+      expect(isEntityId(created.documentId)).toBe(true);
     } finally {
       await fiber.dispose();
     }

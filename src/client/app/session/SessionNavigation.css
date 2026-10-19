@@ -38,14 +38,7 @@
     width 160ms ease-out,
     opacity 160ms ease-out;
 }
-.sess-navigation-dot {
-  width: 3px;
-  height: 3px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.85;
-}
+
 .sess-navigation-preview {
   position: absolute;
   left: 32px;

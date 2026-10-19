@@ -20,8 +20,14 @@ function input(sections: ContextSection[]): SessionAutoCompactionInput {
     snapshot: {
       sections,
       digest: 'source',
-      accounting: {}
-    } as SessionAutoCompactionInput['snapshot'],
+      accounting: {
+        inputs: { included: 0, droppedByBudget: 0 },
+        agent: { included: 0, droppedByBudget: 0 },
+        notices: 0,
+        summaries: 0,
+        compactedThroughSeq: 0
+      }
+    },
     principal: {
       tenantId: 'tenant',
       subject: { kind: 'user', id: 'user' }
@@ -99,6 +105,31 @@ describe('session automatic compaction', () => {
     ).rejects.toThrow('provider failed');
     expect(operations).toEqual(['lock', 'unlock', 'release']);
   });
+  it('skips compaction when the window cannot plan safely instead of refusing the input', async () => {
+    const call = vi.fn();
+    const tiny = async () => ({
+      modelId: 'catalog',
+      routeId: 'route',
+      protocol: 'openai.chat',
+      upstreamModelId: 'model',
+      contextWindowTokens: 4_096,
+      maxOutputTokens: 4_096
+    });
+    // run-14 lesson: a throw here becomes a TERMINAL refusal of the user's
+    // input, and retrying can never succeed — the history only grows.
+    expect(await createSessionAutoCompaction(call, tiny)(input(history()))).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+  });
+  it('skips compaction when the history exceeds the 64-chunk pass bound', async () => {
+    const call = vi.fn();
+    const huge = [
+      section(1, 'input', '创建智能体'),
+      section(2, 'notice', 'x'.repeat(600_000)),
+      section(3, 'input', '继续当前任务')
+    ];
+    expect(await createSessionAutoCompaction(call, capacity)(input(huge))).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+  });
   it('leaves small histories intact and preserves the latest complete turn in large histories', () => {
     expect(sessionCompactionPlan([section(1, 'input', '你好')], 32_768, '继续')).toBeNull();
     const plan = sessionCompactionPlan(history(), 32_768, '继续')!;
@@ -113,7 +144,9 @@ describe('session automatic compaction', () => {
   });
   it('includes inherited fork history and an existing summary at event zero', () => {
     const sections = [section(0, 'summary', '原有目标和失败事实'), ...history()];
-    expect(sessionCompactionPlan(sections, 32_768, '')!.covered[0]?.text).toBe('原有目标和失败事实');
+    expect(sessionCompactionPlan(sections, 32_768, '')!.covered[0]?.text).toBe(
+      '原有目标和失败事实'
+    );
   });
   it('chunks all historical text, pins the model and principal, and keeps summaries untrusted', async () => {
     const call = vi.fn(async () => ({

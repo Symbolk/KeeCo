@@ -520,6 +520,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
         throw new Error('Unexpected default lookup');
       },
       onQuota: async (binding) => {
+        if (!binding.model.id) throw new Error('Expected catalog model identity');
         seen.push(binding.model.id);
       }
     });
@@ -594,9 +595,11 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
       fallbackPrincipal: { tenantId: 't1', userId: 'worker-1' },
       resolveDefaultIdentifier: resolveDefault,
       onQuota: async (binding) => {
+        if (!binding.model.id) throw new Error('Expected catalog model identity');
         quotaBindings.push(binding.model.id);
       },
       wrap: (inner, binding) => {
+        if (!binding.model.id) throw new Error('Expected catalog model identity');
         wrappedBindings.push(binding.model.id);
         return inner;
       }

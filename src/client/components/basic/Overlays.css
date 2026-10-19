@@ -105,3 +105,19 @@
   flex: 1;
   height: auto;
 }
+
+/* Stable dialog capacity; shared shell owns viewport fitting and inner scrolling. */
+.keeco-overlay-fixed.ant-modal .ant-modal-container {
+  height: min(42rem, calc(100dvh - 48px));
+}
+.keeco-overlay-fixed.ant-modal .ant-modal-body {
+  flex: 1;
+}
+@media (max-width: 767px) {
+  .keeco-overlay-fixed.ant-modal .ant-modal-container {
+    height: min(
+      42rem,
+      calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)))
+    );
+  }
+}

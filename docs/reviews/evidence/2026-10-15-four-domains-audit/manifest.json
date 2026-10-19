@@ -1,0 +1,42 @@
+{
+  "capturedAt": "2026-10-14T17:09:49.221551+00:00",
+  "head": "498523edf12b0b2589cc003c22c78aaf923247c6",
+  "branch": "test",
+  "note": "Current mutable workspace including existing uncommitted edits. Hashes captured at audit close; not an immutable release certification.",
+  "sources": {
+    "apps/api/src/app.ts": "416f12036f94772659fd58f01f2a1ee8ac3377d6c0c384282bbbf38e2a4fc3fe",
+    "apps/api/src/gateway-native.ts": "86aa4e2e97538710da0ebb565ff2ea6abdfcd78adf17399f0968a36d35e7fee9",
+    "apps/api/src/self-gateway.ts": "30f54454bf0c48d962369b82aed5d40d4c01a513ec35e5e242dcabf94f6ebe19",
+    "apps/api/src/enterprise-auth.ts": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+    "apps/api/src/plugin-host.ts": "be8bff6b4b8cb88c065361bb97043db300c8fd5c58402e6e437953aa5e0cf368",
+    "apps/api/src/process-supervisor.ts": "60cc44b1eb6a7093b55028226b547b2467a6eaea78b01fabaa33d518b9260ef7",
+    "apps/api/src/local-default-auth.ts": "05c04736fab2de7006dade5b0c909cf6502dcf08f99ccb6cfa83bb058ae6c37b",
+    "packages/execution-plane/src/model-governance.ts": "7b9db2602168cf3eb74c196dfdfc829a6fdcecf64b89020b21509fd66e94708d",
+    "packages/execution-plane/src/worker.ts": "f84079922616a4f6ebae99deed00851a9ea03081887bc271089d4782b5919816",
+    "packages/execution-plane/src/native-agent-tools.ts": "c817a6f8a05d5e6eb53a6eecc9247851faa62cc1b32368fcd67487c2aae551b1",
+    "packages/execution-plane/src/creator-platform.ts": "9b61979ba8e2a34a523c9ac39a99229c4edbea0be92e7a4e589f0a4ede966268",
+    "packages/execution-plane/src/http-request-connector.ts": "442d2bea8885939c5e08cb7358e0700bbc8246e21bfd4bd230776cd28bbbc339",
+    "packages/execution-plane/src/session-run-port.ts": "9e4a868ba3ba598b9ba22e501104ef75435b21933bde307a6223cb64471c486a",
+    "packages/conversion/src/adapters/index.ts": "65cfb1229aaef89fed2d281e73f54942fb9359cafe3d754017d7fe2d2d63ec05",
+    "packages/conversion/src/service.ts": "25661c0bf26f2e2d45c76b6d3540d19eb6df64d3628aa775c445960fa9403d05",
+    "packages/conversion/src/adapters/skills-native.ts": "9c9eb2a67ca878ece4da154dfec70ac42da2d29bce8d5775f9c5dd84104e3b84",
+    "packages/conversion/src/adapters/agent-platform-construction.ts": "b6147f9e3f417a4a6e5d9d4a6be4e84c6707f76760c61805fd860d6d7f34e314",
+    "packages/credentials/src/connectors.ts": "6157e2e95c5deac3d2b0d4de30e5bcc862136beb3af20a0009e547602f1e22a1",
+    "packages/session/src/delivery.ts": "e0b5e84b1e0957a39b913edae712dc713a6577da74f4ab604a17757c2452ff0a",
+    "packages/agent-runtime/src/execution/authority.ts": "79e306ecc5b232144e8b94d867e0548b7fe69b41b3048a1c91679491831d9b1d"
+  },
+  "buildServer": {
+    "passed": true,
+    "output": "\n> keeco@0.1.0 build:server\n> tsc -b packages/cordis-plugin-loader && tsc -b packages/cordis-plugin-include && tsc -b\n\n"
+  },
+  "runtimeProcesses": {
+    "api": {
+      "pid": 28642,
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo"
+    },
+    "vite": {
+      "pid": 69261,
+      "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo/src/client"
+    }
+  }
+}

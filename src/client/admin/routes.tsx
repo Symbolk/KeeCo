@@ -39,6 +39,7 @@ const WorkflowListPage = lazy(() => import('./pages/tenant/agents/WorkflowListPa
 const AgentObservabilityPage = lazy(() => import('./pages/tenant/agents/AgentObservabilityPage'));
 const PluginsPage = lazy(() => import('./pages/tenant/PluginsPage'));
 const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
+const CapabilityPolicyPage = lazy(() => import('./pages/tenant/CapabilityPolicyPage'));
 const WebSearchPolicyPage = lazy(() => import('./pages/tenant/WebSearchPolicyPage'));
 
 const UsagePage = lazy(() => import('./pages/tenant/UsagePage'));
@@ -50,6 +51,19 @@ const GatewayRequestsRedirect = lazy(() => import('./pages/tenant/GatewayRequest
 const GatewaySecurityPolicyPage = lazy(() => import('./pages/tenant/GatewaySecurityPolicyPage'));
 
 const EnterpriseIntegrationPage = lazy(() => import('./pages/tenant/EnterpriseIntegrationPage'));
+
+// WP12 步骤 5 运维页：交互资源（sandbox.read，与租户运维族同门）
+const InteractionOpsPage = lazy(() => import('./pages/tenant/InteractionOpsPage'));
+
+// Computer Use 权限引导页（slice ①：驱动 pin + TCC 活探测 + 授权指引）
+const ComputerUseGuidePage = lazy(() => import('./pages/tenant/ComputerUseGuidePage'));
+
+// 企业 attach 端点 / 企业共享设备（slice ②：A23 企业 overlay 配置页）
+const InteractionEndpointsPage = lazy(() => import('./pages/tenant/InteractionEndpointsPage'));
+const InteractionDevicesPage = lazy(() => import('./pages/tenant/InteractionDevicesPage'));
+
+// 节点配对引导页（slice ③：属主签发配对码 + 节点台账/凭据撤销）
+const NodePairingGuidePage = lazy(() => import('./pages/tenant/NodePairingGuidePage'));
 
 const SpeechRecognitionPage = lazy(() => import('./pages/tenant/SpeechRecognitionPage'));
 
@@ -139,6 +153,14 @@ export const centerPageRoutes: RouteObject[] = [
 ];
 
 export const tenantPageRoutes: RouteObject[] = [
+  {
+    path: 'capability-policies',
+    element: (
+      <RequirePermission perm="capability.policy.manage">
+        <CapabilityPolicyPage />
+      </RequirePermission>
+    )
+  },
   { index: true, element: <OverviewPage /> },
   { path: 'risks', element: <RestoredManagementCapabilityPage scope="tenant" path="risks" /> },
   { path: 'users', element: <UserManagementPage /> },
@@ -222,6 +244,25 @@ export const tenantPageRoutes: RouteObject[] = [
     path: 'runtime-events',
     element: <RestoredManagementCapabilityPage scope="tenant" path="runtime-events" />
   },
+  {
+    path: 'interaction-ops',
+    element: (
+      <RequireAnyPermission perms={['sandbox.read']}>
+        <InteractionOpsPage />
+      </RequireAnyPermission>
+    )
+  },
+  {
+    path: 'computer-use-guide',
+    element: (
+      <RequireAnyPermission perms={['sandbox.read']}>
+        <ComputerUseGuidePage />
+      </RequireAnyPermission>
+    )
+  },
+  { path: 'interaction-endpoints', element: <InteractionEndpointsPage /> },
+  { path: 'interaction-devices', element: <InteractionDevicesPage /> },
+  { path: 'node-pairing', element: <NodePairingGuidePage /> },
   {
     path: 'audit',
     element: (

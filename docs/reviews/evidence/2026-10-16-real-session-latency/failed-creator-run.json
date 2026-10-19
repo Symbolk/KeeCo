@@ -1,0 +1,13 @@
+{
+  "scenario": "Initial combined Agent + Skill run",
+  "schema": "creators_361a6bc9dfecf542",
+  "passed": false,
+  "agentCreationAndReuseSucceeded": true,
+  "skillCompleted": false,
+  "proxyRequestAttempts": 52,
+  "paidRequestLimit": 36,
+  "failures": ["upstream proxy exception", "real-model acceptance request limit exceeded"],
+  "stoppedByHarnessOwner": true,
+  "cleanupVerified": true,
+  "note": "Do not count this run as a pass. Subsequent independent Skill run passed. Raw diagnostic logs remain local."
+}

@@ -1,0 +1,202 @@
+import { createCallApproval, reconcileCallApproval } from '@keeco/agent-runtime';
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import {
+  SystemCapabilityCatalog,
+  callBuiltinMcp,
+  createBuiltinMcpServer,
+  createRunToolApprovalPolicy
+} from '@keeco/execution-plane';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+
+const tool = (name: string): ToolDefinition => ({
+  name,
+  description: name,
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+  executionPin: { capability: name },
+  sideEffect: 'none',
+  output: { schema: { type: 'object' }, render: () => [] },
+  execute: async () => ({})
+});
+describe('live unified system capability catalogue', () => {
+  it('covers real registrations, schema replacements, removal and unavailable providers without phantom executors', () => {
+    const catalog = new SystemCapabilityCatalog();
+    catalog.declareUnavailable(
+      [{ id: 'browser.open', description: 'Open', schema: {}, sideEffect: 'external-unknown' }],
+      'provider missing'
+    );
+    const remove = catalog.register([
+      tool('browser.open'),
+      tool('workflow-authoring.read'),
+      tool('agent_creator_create'),
+      tool('skill_creator_create')
+    ]);
+    expect(catalog.list()).toHaveLength(4);
+    expect(catalog.list().find((t) => t.id === 'browser.open')?.registered).toBe(true);
+    remove();
+    expect(catalog.list()).toMatchObject([
+      { id: 'browser.open', registered: false, unavailableReason: 'provider missing' }
+    ]);
+    const changed = {
+      ...tool('browser.open'),
+      parameters: { type: 'object', properties: { url: { type: 'string' } } }
+    };
+    catalog.register([changed]);
+    expect(catalog.list()[0]?.schema).toEqual(changed.parameters);
+  });
+  it('preserves operation identity and tenant visibility for installed MCP tools', () => {
+    const catalog = new SystemCapabilityCatalog();
+    catalog.register([
+      {
+        ...tool('mcp.pkg.component.search'),
+        executionPin: { capability: 'plugin.pkg', operation: 'search' },
+        catalogScope: { tenantId: 'enterprise-a' }
+      }
+    ]);
+    expect(catalog.list()[0]).toMatchObject({
+      id: 'mcp.pkg.component.search',
+      capability: 'plugin.pkg',
+      operation: 'search',
+      tenantId: 'enterprise-a'
+    });
+  });
+  it('rejects a stale trusted pin before any durable grant can authorize it', async () => {
+    const policy = createRunToolApprovalPolicy(
+      {
+        getRun: async () =>
+          ({
+            id: 'run',
+            tenantId: 'tenant',
+            status: 'running',
+            barrier: { active: false },
+            input: { approvalMode: 'full_access' }
+          }) as never
+      },
+      { waiver: async () => null },
+      {
+        definition: () =>
+          ({
+            ...tool('workflow-authoring.read'),
+            id: 'workflow-authoring.read',
+            title: 'read',
+            domain: '工作流',
+            delegated: false,
+            registered: true,
+            capability: 'workflow-authoring.read'
+          }) as never,
+        offer: vi.fn(),
+        allows: vi.fn()
+      }
+    );
+    expect(
+      await policy({
+        runId: 'run',
+        tenantId: 'tenant',
+        toolName: 'workflow-authoring.read',
+        capabilityId: 'spoofed',
+        arguments: {},
+        sideEffect: 'none',
+        signal: new AbortController().signal
+      })
+    ).toMatchObject({ kind: 'deny' });
+  });
+});
+
+describe('one builtin MCP contract', () => {
+  const definition = {
+    id: 'workflow-authoring.read',
+    description: 'Read a workflow',
+    schema: z.strictObject({ id: z.string() }),
+    run: async () => ({})
+  };
+  it('lists and calls through the same host-bound dispatch, rejecting actor injection', async () => {
+    const dispatch = vi.fn(async (_name, args) => ({ found: args.id }));
+    const server = createBuiltinMcpServer([definition], dispatch);
+    const client = new Client({ name: 'test', version: '1' });
+    const [local, remote] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(remote);
+      await client.connect(local);
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual([definition.id]);
+      expect(
+        (await client.callTool({ name: definition.id, arguments: { id: 'wf' } })).structuredContent
+      ).toEqual({ found: 'wf' });
+      expect(
+        (
+          await client.callTool({
+            name: definition.id,
+            arguments: { id: 'wf', actor: 'another-user' }
+          })
+        ).isError
+      ).toBe(true);
+      expect(dispatch).toHaveBeenCalledTimes(1);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+  it('same-process dispatch forwards cancellation and waits for the handler to stop', async () => {
+    const abort = new AbortController();
+    let stopped = false;
+    const call = callBuiltinMcp(
+      definition,
+      { id: 'wf' },
+      async (_name, _args, signal) => {
+        abort.abort(new Error('cancelled'));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        stopped = true;
+        signal.throwIfAborted();
+        return {};
+      },
+      abort.signal
+    );
+    await expect(call).rejects.toThrow();
+    expect(stopped).toBe(true);
+  });
+});
+
+it('explicit delegation stays pending when a legacy run switches to full access', () => {
+  const run = {
+    id: 'r',
+    tenantId: 't',
+    workspaceId: 'w',
+    leaseGeneration: 0,
+    input: { approvalMode: 'full_access' },
+    approvalPolicy: { mode: 'full_access', revision: 1, updatedBy: 'u' }
+  } as never;
+  const call = {
+    id: 'c',
+    kind: 'tool',
+    status: 'intended',
+    generation: 0,
+    input: {},
+    sideEffect: 'none',
+    createdAt: new Date()
+  } as never;
+  const approval = createCallApproval(run, call, 'authorization-required');
+  expect(approval).toMatchObject({ status: 'pending', requiresAuthorization: true });
+  const pending = { ...(call as object), approval } as never;
+  reconcileCallApproval(run, pending, new Date());
+  expect((pending as { approval: { status: string } }).approval.status).toBe('pending');
+});
+
+it('projects concise product copy without modifying model instructions or execution identity', () => {
+  const catalog = new SystemCapabilityCatalog();
+  const original = {
+    ...tool('agent.capabilities'),
+    description: 'Search approved tools by English keywords. INTERNAL MODEL INSTRUCTIONS'
+  };
+  catalog.register([original, tool('office.inspect'), tool('session.question')]);
+  const rows = catalog.list();
+  expect(rows.find((row) => row.id === 'agent.capabilities')).toMatchObject({
+    title: '发现可用工具',
+    capability: 'agent.capabilities'
+  });
+  expect(
+    rows.every((row) => /[\u4e00-\u9fff]/.test(row.title) && row.description.length < 150)
+  ).toBe(true);
+  expect(JSON.stringify(rows)).not.toContain('INTERNAL MODEL INSTRUCTIONS');
+  expect(original.description).toContain('INTERNAL MODEL INSTRUCTIONS');
+});

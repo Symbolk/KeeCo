@@ -1,3 +1,4 @@
+import { accountWorld } from './helpers/account-world.js';
 /**
  * R09 (§27.3): unified entry routing over the run's own sealed composition.
  *
@@ -10,11 +11,10 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { Pool } from 'pg';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
 import type { RunBudget } from '@keeco/contracts';
-import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+
 import {
   InMemoryRunStore,
   PgRunStore,
@@ -162,29 +162,15 @@ function refuseQueuedRunContract(
 refuseQueuedRunContract('in-memory', async () => new InMemoryRunStore());
 
 const databaseConfig = resolve('.local/test-database.yaml');
+const databaseCleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of databaseCleanup.splice(0).reverse()) await close();
+});
 if (existsSync(databaseConfig)) {
-  refuseQueuedRunContract(
-    'PostgreSQL',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool: Pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
-      return new PgRunStore(pool);
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
-      try {
-        await pool.query(
-          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-        );
-      } finally {
-        await pool.end();
-      }
-    }
-  );
+  refuseQueuedRunContract('PostgreSQL', async () => {
+    const world = await accountWorld(databaseCleanup, 'entry_routing');
+    return new PgRunStore(world.pool);
+  });
 }
 
 describe('R09 composition identity drives every router (R09.2/R09.4)', () => {

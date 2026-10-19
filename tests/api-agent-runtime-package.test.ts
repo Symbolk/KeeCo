@@ -1,12 +1,10 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { baselinePackageManifestYaml } from '@keeco/agent-platform';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -110,33 +108,8 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     cookie: () => Promise<string>;
     adminCookie: () => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-         agent_artifact_revisions, agent_candidate_sources,
-         agent_construction_step_evidence, agent_construction_resolution_items,
-         agent_construction_outputs, agent_construction_inputs,
-         agent_construction_runs, agent_source_snapshots,
-         agent_installations, agent_release_revocations, agent_releases,
-         agent_admission_decisions, agent_candidates, agent_revisions,
-         agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-      );
-    } finally {
-      await setup.end();
-    }
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'agent_api');
+    const built = { app };
     await identity.createUser({
       email: 'author@example.com',
       displayName: 'Author',
@@ -148,24 +121,22 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subjects into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     const loginCookie = async (email: string, password: string): Promise<string> => {
-      const login = await identity.login({ email, password, ip: null, userAgent: null });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      const login = await accounts.login({ email, password, ip: null, userAgent: null });
+      if (!login) throw new Error('test login failed');
+      return `${config.identity.cookieName}=${login.token}`;
     };
     return {
       server: built.app,
       cookie: () => loginCookie('author@example.com', 'author-password-1'),
-      adminCookie: () => loginCookie('admin@example.com', 'admin-password-1')
+      adminCookie: async () =>
+        managementCookie(
+          app,
+          await loginCookie('admin@example.com', 'admin-password-1'),
+          'admin-password-1',
+          'local'
+        )
     };
   }
 
@@ -214,10 +185,10 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const created = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/upsert?agentId=${agentId}`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { expectedVersion: 0, manifest: BASELINE_YAML }
     });
-    expect(created.statusCode).toBe(200);
+    expect(created.statusCode, created.body).toBe(200);
     const createdView = (created.json() as { data: Record<string, unknown> }).data;
     expect(createdView.version).toBe(1);
     expect(createdView.source).toBe('draft');
@@ -226,7 +197,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const stale = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/upsert?agentId=${agentId}`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { expectedVersion: 0, manifest: BASELINE_YAML }
     });
     expect(stale.statusCode).toBe(409);
@@ -238,7 +209,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const invalid = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/validation?agentId=${agentId}`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { manifest: BASELINE_YAML }
     });
     expect(invalid.statusCode).toBe(200);
@@ -252,7 +223,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const valid = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/validation?agentId=${agentId}`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { manifest: ADMISSIBLE_MANIFEST }
     });
     expect(valid.statusCode).toBe(200);
@@ -267,7 +238,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const upgraded = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/upsert?agentId=${agentId}`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { expectedVersion: 1, manifest: ADMISSIBLE_MANIFEST }
     });
     expect(upgraded.statusCode).toBe(200);
@@ -317,7 +288,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const fallback = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/compilation?agentId=${agentId}`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: {}
     });
     expect(fallback.statusCode).toBe(200);
@@ -326,7 +297,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const missing = await server.inject({
       method: 'POST',
       url: '/api/v1/agents/runtime-package-draft/compilation?agentId=nope',
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { manifest: ADMISSIBLE_MANIFEST }
     });
     expect(missing.statusCode).toBe(404);
@@ -343,7 +314,7 @@ describePg('runtime package draft wiring (PostgreSQL)', () => {
     const empty = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/runtime-package-draft/validation?agentId=nope`,
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: {}
     });
     // Unknown agent surfaces before the manifest check.

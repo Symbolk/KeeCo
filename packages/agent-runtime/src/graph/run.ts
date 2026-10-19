@@ -1,4 +1,10 @@
 import type { CallRecord, RunRecord } from '../domain/state.js';
+import {
+  assertSteerParts,
+  sameSteerParts,
+  type ModelContentPart,
+  type SteerSupplementPart
+} from '../domain/driver.js';
 import type { CreateCallInput, RunStore } from '../store/port.js';
 import {
   GraphDriver,
@@ -151,7 +157,7 @@ export class GraphRunDriver {
 
   async steerInput(
     runId: string,
-    input: { inputId: string; text: string }
+    input: { inputId: string; text: string; parts?: readonly ModelContentPart[] }
   ): Promise<
     | { outcome: 'appended'; runId: string }
     | {
@@ -165,6 +171,9 @@ export class GraphRunDriver {
     | { outcome: 'run_not_live'; status: string }
   > {
     const { store, execution, now } = this.options;
+    // WP09 §10.3 step 4 — same attachment-only subset as the legacy loop;
+    // the checkpoint's strict zod revalidates it on commit.
+    if (input.parts?.length) assertSteerParts(input.parts);
     for (let attempt = 0; attempt < 8; attempt++) {
       const run = await store.getRun(runId);
       if (!run) return { outcome: 'run_not_found' };
@@ -184,7 +193,7 @@ export class GraphRunDriver {
         );
       const prior = state.steers?.find((entry) => entry.inputId === input.inputId);
       if (prior)
-        return prior.text === input.text
+        return prior.text === input.text && sameSteerParts(prior.parts, input.parts)
           ? { outcome: 'appended', runId }
           : { outcome: 'steer_conflict' };
       if (!input.text) return { outcome: 'appended', runId };
@@ -198,7 +207,16 @@ export class GraphRunDriver {
       if (agents.length !== 1) return { outcome: 'run_not_driver' };
       state.steers = [
         ...(state.steers ?? []),
-        { ...input, requestKey: agents[0]!.key, ready: false }
+        {
+          // Keep the no-parts entry byte-identical to the pre-parts shape.
+          inputId: input.inputId,
+          text: input.text,
+          requestKey: agents[0]!.key,
+          ready: false,
+          ...(input.parts?.length
+            ? { parts: structuredClone([...input.parts]) as SteerSupplementPart[] }
+            : {})
+        }
       ];
       // Revalidate the complete checkpoint, including its byte budget.
       const next = driver.rebase(state, run.leaseGeneration);

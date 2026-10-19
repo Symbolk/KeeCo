@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import { Tag, Tabs, type TabsProps } from '@keeco/components/basic';
 import { MarketDetailBack } from './MarketDetailBack';
 import './marketDetail.css';
+import { EnterpriseResourceMark } from '../../basic/EnterpriseResourceMark';
 
 export function MarketDetailLayout({
   name,
+  enterpriseProvided,
   description,
   icon,
   status,
@@ -17,6 +19,7 @@ export function MarketDetailLayout({
   children
 }: {
   name: string;
+  enterpriseProvided?: boolean;
   description?: string;
   icon: ReactNode;
   status?: string;
@@ -40,6 +43,7 @@ export function MarketDetailLayout({
         <div className="market-skill-hero-copy">
           <div className="market-skill-hero-title">
             <h1>{name}</h1>
+            <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
             {status && (
               <Tag variant="filled" className="market-skill-status">
                 {status}

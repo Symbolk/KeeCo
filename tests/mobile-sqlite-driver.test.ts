@@ -1,0 +1,199 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, it } from 'vitest';
+import {
+  sqliteDriverConformanceChecks,
+  type SqliteDriverHandle,
+  type SqliteDriverPort
+} from '@keeco/storage';
+
+import type { MobileSqliteBinding } from '../apps/mobile/host/sqlite-binding.js';
+import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
+import { sha256Hex } from '../apps/mobile/host/sqlite-sha256.js';
+import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
+
+/**
+ * Mobile / restricted-device portable SQLite bridge (E 批 / EC-07, M1).
+ *
+ * The bridge is the host-side implementation of A02's frozen
+ * `SqliteDriverPort`; the assertions below are:
+ *
+ * 1. the SAME 13-check conformance suite A02 pins the desktop Node authority
+ *    against, run against the mobile bridge over a host binding;
+ * 2. digest parity with `node:crypto` (the desktop transport's checksum) so
+ *    migration bookkeeping means the same thing on both hosts;
+ * 3. the refusals the bridge adds on top of the port — non-exclusive hosts,
+ *    unsafe integer reads (R22), and the pre-migration host hook ordering.
+ *
+ * `NodeSqliteBinding` (`tests/helpers/mobile-sqlite-binding.ts`) is a TEST
+ * ADAPTER, not a product host: it implements the same synchronous binding
+ * contract a native shell adapter will. Sources only; nothing here runs during
+ * development.
+ */
+
+async function openMobileDriver(
+  options?: Parameters<typeof MobileSqliteDriver.open>[1]
+): Promise<SqliteDriverHandle & { driver: MobileSqliteDriver }> {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-mobile-driver-'));
+  const path = join(directory, 'keeco.sqlite3');
+  const binding = new NodeSqliteBinding(path, new DatabaseSync(path));
+  const driver = MobileSqliteDriver.open(binding, options);
+  // Compile-time proof: the mobile bridge satisfies the frozen port.
+  const port: SqliteDriverPort = driver;
+  return {
+    driver: port as MobileSqliteDriver,
+    async cleanup() {
+      try {
+        await driver.close();
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  };
+}
+
+const errorCode = async (work: () => Promise<unknown>): Promise<string> => {
+  let caught: unknown;
+  try {
+    await work();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeDefined();
+  return (caught as { code?: string }).code ?? 'missing-code';
+};
+
+describe('data: mobile sqlite driver conformance', () => {
+  for (const check of sqliteDriverConformanceChecks()) {
+    it(`${check.group}: ${check.name}`, async () => {
+      const handle = await openMobileDriver();
+      try {
+        await check.run(handle.driver);
+      } finally {
+        await handle.cleanup();
+      }
+    });
+  }
+});
+
+describe('data: mobile sqlite driver host refusals', () => {
+  it('refuses a host that cannot claim exclusive ownership', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-mobile-owner-'));
+    const path = join(directory, 'keeco.sqlite3');
+    const database = new DatabaseSync(path);
+    const binding = new NodeSqliteBinding(path, database);
+    Object.defineProperty(binding, 'exclusive', { value: false });
+    try {
+      let caught: unknown;
+      try {
+        MobileSqliteDriver.open(binding);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ code: 'sqlite_owner_locked' });
+    } finally {
+      database.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a binding without a database path', () => {
+    expect(() => MobileSqliteDriver.open({} as MobileSqliteBinding)).toThrow();
+  });
+
+  it('rejects unsafe integer reads instead of rounding (R22)', async () => {
+    const handle = await openMobileDriver();
+    try {
+      expect(await errorCode(() => handle.driver.query('SELECT 9223372036854775807 AS n'))).toBe(
+        'sqlite_integer_out_of_range'
+      );
+      // A failed guarded batch leaves nothing behind.
+      expect(
+        await errorCode(() =>
+          handle.driver.transaction([
+            { sql: 'CREATE TABLE r22_t(n INTEGER)' },
+            { sql: 'INSERT INTO r22_t(n) VALUES (1)' },
+            { sql: 'SELECT 9223372036854775807 AS n' }
+          ])
+        )
+      ).toBe('sqlite_integer_out_of_range');
+      const tables = await handle.driver.query(
+        "SELECT count(*) AS n FROM sqlite_master WHERE name='r22_t'"
+      );
+      expect(tables.rows[0]?.['n']).toBe(0);
+    } finally {
+      await handle.cleanup();
+    }
+  });
+});
+
+describe('data: mobile sqlite migration bookkeeping', () => {
+  it('produces the desktop transport’s SHA-256 digest for statement sets', () => {
+    const vectors = [
+      '',
+      'abc',
+      'a'.repeat(55),
+      'a'.repeat(56),
+      'a'.repeat(64),
+      '数据 · ünïcode · 📱',
+      JSON.stringify([
+        { sql: 'CREATE TABLE t(id TEXT PRIMARY KEY)', script: true },
+        { sql: 'INSERT INTO t(id) VALUES (?)', params: ['a'] }
+      ])
+    ];
+    for (const vector of vectors) {
+      const expected = createHash('sha256').update(vector).digest('hex');
+      expect(sha256Hex(vector)).toBe(expected);
+    }
+  });
+
+  it('records the same checksum the desktop transport would', async () => {
+    const handle = await openMobileDriver();
+    try {
+      const statements = [
+        { sql: 'CREATE TABLE conf_mig(id TEXT PRIMARY KEY)', script: true },
+        { sql: 'CREATE INDEX conf_mig_i ON conf_mig(id)', script: true }
+      ];
+      await handle.driver.migrate('conf_mobile', 1, statements);
+      const recorded = await handle.driver.query(
+        'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?',
+        ['conf_mobile', 1]
+      );
+      expect(recorded.rows[0]?.['checksum']).toBe(
+        createHash('sha256').update(JSON.stringify(statements)).digest('hex')
+      );
+      // Idempotent re-run: same version, same statements.
+      await handle.driver.migrate('conf_mobile', 1, statements);
+    } finally {
+      await handle.cleanup();
+    }
+  });
+
+  it('runs the host pre-migration hook before the version is written', async () => {
+    const seen: { domain: string; version: number; recorded: unknown }[] = [];
+    const holder: { current?: MobileSqliteDriver } = {};
+    const handle = await openMobileDriver({
+      beforeMigrate: async (facts) => {
+        const current = await holder.current!.query(
+          'SELECT version FROM keeco_schema_versions WHERE domain=?',
+          [facts.domain]
+        );
+        seen.push({ ...facts, recorded: current.rows[0]?.['version'] ?? null });
+      }
+    });
+    holder.current = handle.driver;
+    try {
+      await handle.driver.migrate('conf_hook', 1, [
+        { sql: 'CREATE TABLE conf_hook_t(id TEXT PRIMARY KEY)', script: true }
+      ]);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ domain: 'conf_hook', version: 1, recorded: null });
+    } finally {
+      await handle.cleanup();
+    }
+  });
+});

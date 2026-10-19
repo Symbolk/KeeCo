@@ -24,6 +24,8 @@ export interface RoleDefinition {
 }
 
 export interface PermissionDefinition {
+  /** Authoritative UUID for new catalog entries; old code IDs are compatibility-only. */
+  id?: string;
   code: string;
   name: string;
 }
@@ -85,6 +87,11 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
   // non-system grant exists.
   { code: 'platform.catalog.manage', name: 'Manage platform catalogs' },
   // 0096
+  {
+    id: '01a1482b-d783-72b8-9012-f7e88f209547',
+    code: 'capability.policy.manage',
+    name: 'Manage enterprise agent delegation policies'
+  },
   { code: 'websearch.manage', name: 'Manage WebSearch gateway policies' },
   // 0134
   { code: 'sandbox.read', name: 'Read sandbox desired/observed state' },
@@ -165,6 +172,7 @@ const L1_TEAM_OWNER = ['team.manage', 'usage.view_all'] as const;
  * infra codes stay tenant-side until the sandbox/agent admin surfaces land.)
  */
 const A0_TENANT_ADMINISTRATION = [
+  'capability.policy.manage',
   'user.create',
   'user.suspend',
   'user.delete',

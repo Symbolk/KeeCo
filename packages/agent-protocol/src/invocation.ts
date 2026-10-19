@@ -19,6 +19,7 @@ export type ModelParameterSelections = Readonly<Record<string, string | number |
  */
 export type PrincipalSource =
   | 'http-session'
+  | 'http-device'
   | 'ws-session'
   | 'trusted-local'
   | 'channel'
@@ -75,11 +76,18 @@ export interface BoundMachineAuthorization {
 }
 
 /** Non-secret server proof; domain owners revalidate the durable account session. */
-export interface AccountSessionProof {
-  readonly kind: 'account-session';
-  readonly accountId: string;
-  readonly sessionId: string;
-}
+export type AccountSessionProof =
+  | {
+      readonly kind: 'account-session';
+      readonly accountId: string;
+      readonly sessionId: string;
+    }
+  | {
+      readonly kind: 'device-resource';
+      readonly accountId: string;
+      readonly deviceId: string;
+      readonly generation: number;
+    };
 
 export interface ExecutionPrincipal {
   readonly accountAuthentication?: AccountSessionProof;
@@ -113,6 +121,8 @@ export interface ExecutionPrincipal {
  * key must not look like semantic drift.
  */
 export interface BoundModel {
+  /** Trusted provenance for presentation; authorization is still revalidated at dispatch. */
+  readonly enterpriseProvided?: boolean;
   readonly parameterProfileDigest?: string;
   readonly parameterProfileRevision?: string;
   readonly parameters?: ModelParameterSelections;

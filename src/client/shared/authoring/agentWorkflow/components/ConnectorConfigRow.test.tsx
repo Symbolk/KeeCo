@@ -17,16 +17,18 @@ vi.mock('@keeco/shared/api', () => ({
           connectors: [
             {
               connectorId: 'http-request',
+              kind: 'service',
               title: 'HTTP Request',
               operations: [{ id: 'get', title: '读取' }]
             }
           ]
         }
       : {
-          authorizations: [
+          connections: [
             {
-              authorizationId: accountId,
+              connectionId: accountId,
               connectorId: 'http-request',
+              kind: 'service',
               accountLabel: '研究资料',
               status: 'revoked',
               grantedOperations: ['get']
@@ -45,7 +47,7 @@ it('shows a revoked binding and removes only its reference from the draft', asyn
       sandbox: false
     }),
     connectorBindings: [
-      { connectorId: 'http-request', authorizationId: accountId, operations: ['get'] }
+      { connectorId: 'http-request', connectionId: accountId, operations: ['get'] }
     ]
   };
   function Editor() {
@@ -67,7 +69,7 @@ it('shows a revoked binding and removes only its reference from the draft', asyn
   expect(await screen.findByText('授权已失效，请重新选择')).toBeTruthy();
   expect(screen.getByText(/研究资料/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '移除连接器 http-request' }));
-    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认' }));
   expect(JSON.parse(screen.getByTestId('draft').textContent!).connectorBindings).toBeUndefined();
   expect(JSON.parse(screen.getByTestId('draft').textContent!).metadata.name).toBe('Review');
 });

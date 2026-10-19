@@ -1,4 +1,5 @@
 import { FileEditingTab, useDirtyFileTabs } from '../../shared/agent/FileEditingState';
+import { OfficeViewActive, OfficeViewRestoreFocus } from '../../shared/agent/officeViewState';
 import { useTabReorder } from './useTabReorder';
 import { tabCloseMenu, tabCloseTargets, type TabCloseAction } from './workspaceTabActions';
 import {
@@ -12,32 +13,39 @@ import {
 import { SplitHandle } from '@keeco/components/basic';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  Bookmark,
-  Files,
+  AppWindow,
+  Globe,
+  Monitor,
   FileDiff,
   FileText,
+  FileSpreadsheet,
+  FileType,
+  Presentation,
   GitBranch,
   Maximize2,
   Minimize2,
   Plus,
   Target,
   Users,
-  X
+  PanelRightClose
 } from 'lucide-react';
 import type { OfficePreviewResize } from '../../shared/agent/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
+import { workspaceTabFileType } from './workspaceTabFileType';
 
 const toolIcons = {
-  artifacts: Files,
   changes: FileDiff,
-  highlights: Bookmark,
   goals: Target,
   participants: Users,
-  fork: GitBranch
+  fork: GitBranch,
+  interaction: AppWindow,
+  browser: Globe,
+  computer: Monitor
 };
 export function WorkspaceTabs({
+  scopeToken,
   tabs,
   active,
   full,
@@ -50,12 +58,14 @@ export function WorkspaceTabs({
   onReorder,
   onHide,
   onNew,
+  onNewResource,
   onToggleFull,
   renderTab,
   documentPane,
   documentTabKey,
   hideLabel = '收起标签页'
 }: {
+  scopeToken?: object;
   tabs: SessionTab[];
   active: string | null;
   full: boolean;
@@ -68,6 +78,7 @@ export function WorkspaceTabs({
   onReorder?: (key: string, target: string, after: boolean) => void;
   onHide: () => void;
   onNew?: (full?: boolean) => void;
+  onNewResource?: (kind: 'browser' | 'computer') => void;
   onToggleFull?: () => void;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
@@ -77,43 +88,72 @@ export function WorkspaceTabs({
   const id = useId();
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
-  const sorting = useTabReorder(tabList, onReorder);
+  const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active));
   const [overflow, setOverflow] = useState(false);
-  const closing = useRef(false);
+  const closing = useRef<{ scopeToken?: object } | null>(null);
   const closedFocus = useRef<string | null>(null);
+  const keyboardSelection = useRef(0);
+  const [keyboardTarget, setKeyboardTarget] = useState<string>();
+  useEffect(() => {
+    closing.current = null;
+    closedFocus.current = null;
+    keyboardSelection.current += 1;
+    setKeyboardTarget(undefined);
+    return () => {
+      keyboardSelection.current += 1;
+    };
+  }, [scopeToken]);
   const tabKeys = tabs.map((tab) => tab.key).join('\n');
+  const canCreateTab = Boolean(onNew);
   useEffect(() => {
     const list = tabList.current;
     if (!list) return;
     const reveal = () => {
-      setOverflow(list.scrollWidth > list.clientWidth + 1);
-      list
-        .querySelector<HTMLElement>('[aria-selected="true"]')
-        ?.parentElement?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      // Measure capacity without the conditional menu, otherwise the menu's own
+      // width keeps the strip overflowed after the user widens the workspace.
+      const header = list.parentElement;
+      const menu = canCreateTab && header?.querySelector<HTMLElement>('[data-workspace-overflow]');
+      const releasedSpace = menu
+        ? menu.getBoundingClientRect().width +
+          (parseFloat(getComputedStyle(header!).columnGap) || 0)
+        : 0;
+      setOverflow(list.scrollWidth > list.clientWidth + releasedSpace + 1);
+      if (!sorting.draggingKey)
+        list
+          .querySelector<HTMLElement>('[aria-selected="true"]')
+          ?.parentElement?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     };
     reveal();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
     observer?.observe(list);
     return () => observer?.disconnect();
-  }, [active, full, resize?.width, tabKeys]);
+  }, [active, full, resize?.width, tabKeys, canCreateTab, sorting.draggingKey]);
   useEffect(() => {
     if (closedFocus.current && !tabs.some((tab) => tab.key === closedFocus.current)) {
-      tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+      // A delayed close must not steal focus from a different editor or the conversation.
+      if (
+        document.activeElement === document.body ||
+        tabList.current?.contains(document.activeElement)
+      )
+        tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
       closedFocus.current = null;
     }
   }, [tabs]);
   const close = async (key: string, action: TabCloseAction = 'close') => {
-    if (closing.current) return;
+    if (closing.current?.scopeToken === scopeToken && closing.current) return;
     const keys = tabCloseTargets(tabs, key, action);
     if (!keys.length) return;
-    closing.current = true;
-    if (active && keys.includes(active)) closedFocus.current = active;
-    else if (tabList.current?.contains(document.activeElement)) closedFocus.current = key;
+    const request = { scopeToken };
+    closing.current = request;
+    closedFocus.current = tabList.current?.contains(document.activeElement) ? key : null;
     try {
       if (onCloseMany) await onCloseMany(keys);
-      else for (const item of keys) if ((await onClose(item)) === false) break;
+      else
+        for (const item of keys) {
+          if (closing.current !== request || (await onClose(item)) === false) break;
+        }
     } finally {
-      closing.current = false;
+      if (closing.current === request) closing.current = null;
     }
   };
   const [documentActions, setDocumentActions] = useState<HTMLDivElement | null>(null);
@@ -121,6 +161,11 @@ export function WorkspaceTabs({
   const actionRefs = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
   const drag = useRef<{ x: number; width: number } | null>(null);
   const [resizing, setResizing] = useState(false);
+  const documentActive = Boolean(
+    active &&
+    active === documentTabKey &&
+    tabs.some((tab) => tab.key === active && tab.kind === 'document')
+  );
   useEffect(() => {
     drag.current = null;
     setResizing(false);
@@ -131,6 +176,7 @@ export function WorkspaceTabs({
       aria-label="会话协作标签页"
       hidden={!active}
       data-resizing={resizing}
+      onPointerDownCapture={() => setKeyboardTarget(undefined)}
       onKeyDown={(event) => {
         if (
           (event.metaKey || event.ctrlKey) &&
@@ -203,14 +249,29 @@ export function WorkspaceTabs({
         />
       ) : null}
       <EditorTabHeader>
-        <EditorTabList ref={tabList} aria-label="协作内容">
+        <EditorTabList
+          ref={tabList}
+          aria-label="协作内容"
+          data-dragging={Boolean(sorting.draggingKey)}
+        >
           {tabs.map((tab, index) => {
+            const fileType = workspaceTabFileType(tab);
             const Icon =
               tab.kind in toolIcons
                 ? toolIcons[tab.kind as SessionTool]
-                : tab.kind === 'start'
-                  ? Plus
-                  : FileText;
+                : tab.kind === 'interaction-resource'
+                  ? tab.resourceKind === 'browser'
+                    ? Globe
+                    : Monitor
+                  : tab.kind === 'start'
+                    ? Plus
+                    : fileType === 'sheet'
+                      ? FileSpreadsheet
+                      : fileType === 'slides'
+                        ? Presentation
+                        : fileType === 'pdf'
+                          ? FileType
+                          : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -236,6 +297,8 @@ export function WorkspaceTabs({
                   title={tab.title}
                   dirty={dirtyTabs.has(tab.key)}
                   data-tab-key={tab.key}
+                  data-dragging={sorting.draggingKey === tab.key || undefined}
+                  data-file-type={fileType}
                   data-drop={
                     sorting.indicator?.key === tab.key
                       ? sorting.indicator.after
@@ -284,8 +347,26 @@ export function WorkspaceTabs({
                                 : undefined;
                       if (next !== undefined) {
                         event.preventDefault();
-                        if ((await onSelect(tabs[next]!.key)) === false) return;
-                        document.getElementById(`${id}-tab-${next}`)?.focus();
+                        const origin = event.currentTarget;
+                        const targetKey = tabs[next]!.key;
+                        const request = ++keyboardSelection.current;
+                        setKeyboardTarget(targetKey);
+                        if ((await onSelect(targetKey)) === false) return;
+                        if (
+                          keyboardSelection.current !== request ||
+                          (document.activeElement !== origin &&
+                            !(!origin.isConnected && document.activeElement === document.body))
+                        )
+                          return;
+                        // Position can change while opening a document. Focus its identity,
+                        // and only while the user still owns this keyboard interaction.
+                        [
+                          ...(tabList.current?.querySelectorAll<HTMLElement>('[data-tab-key]') ??
+                            [])
+                        ]
+                          .find((element) => element.dataset.tabKey === targetKey)
+                          ?.querySelector<HTMLElement>('[role="tab"]')
+                          ?.focus();
                       }
                       if (event.key === 'Delete') {
                         event.preventDefault();
@@ -301,6 +382,8 @@ export function WorkspaceTabs({
         {(onNew || onOpen || overflow) && (
           <WorkspaceNewTabButton
             onNew={onNew}
+            onNewResource={onNewResource}
+            showMenu={overflow || !onNew || Boolean(onNewResource)}
             onOpen={onOpen}
             onReopen={onReopen}
             dirtyTabs={dirtyTabs}
@@ -311,6 +394,7 @@ export function WorkspaceTabs({
             onSelect={onSelect}
           />
         )}
+        <span className="workspace-tab-controls-spacer" aria-hidden />
         {onToggleFull && (
           <EditorTabAction
             htmlType="button"
@@ -327,11 +411,10 @@ export function WorkspaceTabs({
           title={hideLabel}
           onClick={onHide}
         >
-          <X size={17} />
+          <PanelRightClose size={17} />
         </EditorTabAction>
       </EditorTabHeader>
       <EditorActionBar
-        floating
         ref={setDocumentActions}
         role="toolbar"
         aria-label="文档操作"
@@ -357,7 +440,6 @@ export function WorkspaceTabs({
             });
           return (
             <EditorActionBar
-              floating
               key={tab.key}
               ref={actionRefs.current.get(tab.key)}
               role="toolbar"
@@ -396,7 +478,11 @@ export function WorkspaceTabs({
             : undefined
         }
       >
-        {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
+        <OfficeViewActive.Provider value={documentActive}>
+          <OfficeViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
+            {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
+          </OfficeViewRestoreFocus.Provider>
+        </OfficeViewActive.Provider>
       </div>
     </aside>
   );

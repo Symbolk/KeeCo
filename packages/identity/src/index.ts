@@ -1,3 +1,41 @@
+import { nodeIdentityCrypto } from './platform-crypto-node.js';
+export * from './enterprise-access.js';
+export {
+  readResourceAuthenticatedAccount,
+  type DeviceResourceAuthentication,
+  type ResourceAuthentication
+} from './resource-authentication.js';
+export {
+  ManagementSessionService,
+  ManagementSessionError,
+  type ManagementScope
+} from './management-sessions.js';
+export {
+  PERMISSION_OPERATIONS,
+  permissionOperationClass,
+  operationAvailable,
+  type OperationClass,
+  type OperationProfile
+} from './operation-policy.js';
+import { setDefaultIdentityCrypto } from './platform-crypto.js';
+
+// The Node barrel installs the reference identity crypto capability as the
+// process default, so the injectable faces (device authorization, device
+// trust) keep working with plain options on desktop; non-Node hosts register
+// their own bridge instead (E 批/EC-07 M1).
+setDefaultIdentityCrypto(nodeIdentityCrypto);
+
+export {
+  IdentityCryptoError,
+  assertIdentityCryptoShape,
+  setDefaultIdentityCrypto,
+  requireDefaultIdentityCrypto,
+  identityCryptoConformanceChecks,
+  IDENTITY_CRYPTO_MEMBERS,
+  type IdentityCryptoPort,
+  type IdentityCryptoConformanceCheck
+} from './platform-crypto.js';
+
 export {
   TeamSpaceService,
   TeamSpaceError,
@@ -97,11 +135,8 @@ export {
   IDENTITY_ERRORS,
   IdentityService,
   REGISTRATION_ERRORS,
-  type ChangePasswordResult,
   type IdentityServiceOptions,
-  type LoginResult,
-  type PurgeOwnAccountResult,
-  type RegisterPersonalAccountResult
+  type PurgeOwnAccountResult
 } from './service.js';
 // P01b: role/permission directory, effective-permission authority, governance.
 export {
@@ -206,6 +241,9 @@ export {
 export type { ServiceAccountStore } from './service-accounts/port.js';
 export { InMemoryServiceAccountStore } from './service-accounts/memory.js';
 export { PgServiceAccountStore } from './service-accounts/pg.js';
+// EC-03 local half of "resolve account/device/workload": the same store and
+// authority contract on the SQLite owner (staged directory batches).
+export { SqliteServiceAccountStore, serviceAccountAuthorityOf } from './service-accounts/sqlite.js';
 export { ServiceAccountService, type ServiceAccountDeps } from './service-accounts/service.js';
 export {
   ServiceAccountServiceHost,
@@ -223,7 +261,195 @@ export {
   type AccountPrincipal,
   type AccountLogin
 } from './account-identity.js';
-export { AccountIdentityHost, createAccountIdentityPlugin } from './account-identity-plugin.js';
+export {
+  AccountIdentityHost,
+  createAccountIdentityPlugin,
+  createLocalAccountIdentityPlugin
+} from './account-identity-plugin.js';
+// T04: neutral account use-case port + PG/SQLite adapters, local identity
+// authority (schema/store/directory) for the personal no-PostgreSQL entry.
+export { type AccountIdentityStorePort, type AccountUseCaseMetadata } from './account-store.js';
+export { PgAccountIdentityStore } from './account-store-pg.js';
+export {
+  SqliteAccountIdentityStore,
+  type SqliteAccountStoreOptions,
+  type SqliteOwnerDatabase,
+  type SqliteOwnerResult,
+  type SqliteOwnerStatement
+} from './account-store-sqlite.js';
+export {
+  IDENTITY_SQLITE_SCHEMA_VERSION,
+  applyIdentitySqliteMigrations,
+  identitySqliteSchema,
+  identitySqliteSchemaV2,
+  identitySqliteSchemaV3,
+  identitySqliteSchemaV4,
+  identitySqliteSchemaV5,
+  identitySqliteSchemaV6,
+  identitySqliteSchemaV7,
+  type IdentitySqliteStatement
+} from './sqlite-schema.js';
+// H14 shared trust clock: floored effective time for every identity deadline.
+export { effectiveTrustNow, trustFloorBump, type EffectiveTrustTime } from './trust-clock.js';
+// Cross-device authorization plane: device principals from presented
+// credentials + the offline authorization cache with a hard deadline.
+export {
+  type AuthorizationCacheLookup,
+  type AuthorizationCacheSeed,
+  type CachedAuthorizationDecision,
+  type DeviceAuthorizationPort,
+  type DeviceAuthorizationPrincipal,
+  type DeviceCredentialDenial
+} from './device-authorization.js';
+export {
+  SqliteDeviceAuthorizationStore,
+  type SqliteDeviceAuthorizationOptions
+} from './device-authorization-sqlite.js';
+// One-call device-subject authorization: EC-06a/I11 delegation gates judge
+// under the owner user behind the credential, never the channel itself.
+export {
+  DeviceSubjectAuthorizer,
+  type DeviceSubjectDecision,
+  type DeviceSubjectDeps,
+  type DeviceSubjectReason
+} from './device-subject.js';
+// EC-05 sync-plane ports identity owns (structurally compatible with A03's
+// consuming interfaces; A01 injects them at composition).
+export {
+  SqliteCatalogAccountResolver,
+  SqliteHandoffGovernance,
+  PgHandoffGovernance,
+  SqliteMaterialPolicy,
+  SqliteAccountClaimProofs,
+  PgAccountClaimProofs,
+  type AccountClaimPrincipalProofPort,
+  type AccountClaimProofPort,
+  type ClaimProofVerification,
+  type GovernanceAuthorityRef,
+  type GovernanceManifestSlice,
+  type HandoffGovernanceDecision,
+  type MaterialDisposition,
+  type MaterialPolicyReview,
+  type MaterialReviewDescriptor,
+  type PgIdentityQueryExecutor
+} from './sync-governance.js';
+// Trusted source for A03's SessionAcceptInput.authorityCeiling: identity
+// derives the authority facts from the authenticated subject (account /
+// bound device / service account) instead of six ad-hoc route objects.
+export {
+  SqliteAuthorityCeilingSource,
+  type AuthorityCeilingFacts,
+  type AuthorityCeilingInput,
+  type AuthorityCeilingOutcome,
+  type AuthorityCeilingPort,
+  type AuthorityCeilingRefusal,
+  type AuthoritySubjectRef,
+  type SqliteAuthorityCeilingOptions
+} from './authority-ceiling.js';
+export {
+  DeviceTrustError,
+  PAIRING_PURPOSES,
+  type DeviceConnectionView,
+  type DeviceCredentialRotated,
+  type DeviceCredentialStatus,
+  type DeviceEndpoint,
+  type DeviceEndpointPort,
+  type DeviceEndpointSource,
+  type DeviceTrustErrorCode,
+  type DeviceTrustPort,
+  type OutboundCredentialLookup,
+  type OutboundCredentialPort,
+  type OutboundCredentialRecordInput,
+  type OutboundCredentialRotateInput,
+  type OutboundCredentialSealer,
+  type OutboundEnrollmentEndpoint,
+  type OutboundResealResult,
+  type OutboundSealMigrationResult,
+  type OutboundTargetCredential,
+  type PairingConsumed,
+  type PairingInvitationIssued,
+  type PairingPurpose
+} from './device-trust.js';
+export { SqliteDeviceTrustStore, type SqliteDeviceTrustOptions } from './device-trust-sqlite.js';
+// W5-N1 / EC-06b cloud side: PostgreSQL twin of the device trust plane
+// (DeviceTrustPort + DeviceEndpointPort + DeviceAuthorizationPort +
+// OutboundCredentialPort). DDL is A01's migration (proposal: 0278).
+export { PgDeviceTrustStore, type PgDeviceTrustOptions } from './device-trust-pg.js';
+// Startup persistent-identity capability check (EC-03a delivery row: verify
+// the persistent capability instead of merely requiring a database object).
+export {
+  verifyPersistentIdentityCapability,
+  type PersistentIdentityCapability,
+  type PersistentIdentityCapabilityReason
+} from './persistent-capability.js';
+// EC-05c/EC-08: identity-owned exit policy facts — the A02 piece of A03's
+// CloudExitFactsPort (governance derived from tenant kind, never caller-set).
+export {
+  PgIdentityExitFacts,
+  SqliteIdentityExitFacts,
+  type ExitGovernance,
+  type IdentityExitFactsPort,
+  type TenantExitPolicy
+} from './exit-facts.js';
+export {
+  ACCOUNT_MERGE_STEPS,
+  AccountMergeError,
+  type AccountMergeErrorCode,
+  type AccountMergeExecution,
+  type AccountMergePlanView,
+  type AccountMergePort,
+  type AccountMergeProof,
+  type AccountMergeResolution,
+  type AccountMergeStatus,
+  type AccountMergeStep
+} from './account-merge.js';
+export { SqliteAccountMergeStore, type AccountMergeTokenResolver } from './account-merge-sqlite.js';
+// EC-05c cloud side (G5): PostgreSQL twin of the account merge port — same
+// judgment table, error codes, state machine and audit actions as SQLite;
+// row locks + CAS replace `coordinate`. DDL is A01's migration (0280).
+export { PgAccountMergeStore } from './account-merge-pg.js';
+// Claim write faces behind one port (ruling §二.3): the SQLite bodies moved
+// verbatim, plus the PG twin the cloud composition injects via
+// `AccountClaimAuthorizer.openWith`.
+export {
+  AccountClaimImportError,
+  PgAccountClaimWrites,
+  SqliteAccountClaimWrites,
+  type AccountClaimWritePort,
+  type ClaimedAccountImport
+} from './account-claim-writes.js';
+// Cloud claim material (EC-03b/G4): one-time short-TTL claim token issued to
+// the cloud account and consumed by the desktop over the 03b outbound
+// credential seam. DDL is A01's migration (0281).
+export {
+  ACCOUNT_CLAIM_MATERIAL_TTL_MS,
+  AccountClaimMaterialError,
+  PgAccountClaimMaterialStore,
+  type AccountClaimMaterial,
+  type AccountClaimMaterialConsumption,
+  type AccountClaimMaterialRefusalReason,
+  type AccountClaimMaterialStore,
+  type ConsumedAccountClaimMaterial
+} from './account-claim-material.js';
+// B-batch claim seam (five-agent doc: A02 设备绑定、认领、冲突证明与撤销):
+// the ONE identity-side call for a first-cloud-claim — verifySameHuman proofs
+// + sanity + identity merge driven to the chosen survivor, idempotent on
+// re-drive. A01 injects this as the AccountClaimExecutor behind the claim
+// route; A03 owns transport/preference and never re-decides identity.
+export {
+  AccountClaimAuthorizer,
+  type AccountClaimOutcome,
+  type AccountClaimRefusal,
+  type AccountClaimRequest,
+  type AccountClaimAuthorizerDeps
+} from './account-claim-authorizer.js';
+export { SqliteIdentityStore } from './sqlite.js';
+export {
+  SqliteIdentityAuditWriter,
+  SqliteIdentityTransactor,
+  SqliteRoleDirectoryStore,
+  type SqliteDirectoryTx
+} from './authorization-sqlite.js';
 export {
   AccountClosureError,
   type AccountClosureBlocker,
@@ -234,6 +460,25 @@ export {
   type AccountAuthentication,
   type IdentityAuthentication
 } from './account-authentication.js';
-export { readResourceIdentity, type ResourceIdentitySource, type ResourceIdentity, type ResourceIdentityMember } from './resource-identity.js';
+export {
+  readResourceIdentity,
+  enterpriseContextsOfAccount,
+  type ResourceIdentitySource,
+  type ResourceIdentity,
+  type ResourceIdentityMember,
+  type AccountEnterpriseContext
+} from './resource-identity.js';
 
-export { LoginDeviceService, LoginDeviceError, describeLoginDevice, type LoginDeviceView, type LoginDeviceMetadata } from './login-devices.js';
+export {
+  LoginDeviceService,
+  LoginDeviceError,
+  bindLoginDevice,
+  describeLoginDevice,
+  type LoginDeviceView,
+  type LoginDeviceMetadata,
+  type LoginDeviceChangeResult
+} from './login-devices.js';
+
+export { nodeIdentityCrypto };
+export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
+export { PgDeviceAccess } from './device-access-pg.js';

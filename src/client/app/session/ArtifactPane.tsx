@@ -2,7 +2,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — ArtifactPane: the session's files, preview first (US10;
  * UX §6.3). Within one conversation a file is shown as its latest result
- * only; a timeline card explicitly opens the revision delivered in its turn.
+ * only; an explicit version action opens the revision delivered in its turn.
  * Downloads go through the delivery-manifest content route — real bytes with
  * the pinned digest.
  */
@@ -40,6 +40,8 @@ export interface ArtifactReference {
 }
 
 interface ArtifactPaneProps {
+  /** Allows restored pinned tabs to read before their timeline page is loaded. */
+  sessionId?: string;
   artifacts: SessionItemView[];
   actionsContainer?: HTMLElement | null;
   browseOnly?: boolean;
@@ -61,7 +63,7 @@ interface ArtifactRow {
 }
 
 function ArtifactDetail({
-  row,
+  address,
   historical = false,
   actionsContainer,
   onBack,
@@ -69,7 +71,7 @@ function ArtifactDetail({
   onReference,
   onClose
 }: {
-  row: ArtifactRow;
+  address: { sessionId: string; resourceId?: string; versionRef?: string; state?: string };
   historical?: boolean;
   actionsContainer?: HTMLElement | null;
   onBack?: () => void;
@@ -77,8 +79,7 @@ function ArtifactDetail({
   onReference?: ArtifactPaneProps['onReference'];
   onClose?: () => void;
 }) {
-  const { resourceId, versionRef } = row.payload;
-  const sessionId = row.item.sessionId;
+  const { resourceId, versionRef, sessionId } = address;
   const { description, failed } = useResourceDescription(sessionId, resourceId, versionRef);
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
@@ -90,13 +91,17 @@ function ArtifactDetail({
   const heading = description ?? (failed ? undefined : known);
   const kind = artifactKind(heading?.name, heading?.mediaType);
   const name = heading?.name || '文件';
+  const pinnedOffice = Boolean(description?.documentVersion && OFFICE_KINDS.includes(kind));
   useEffect(() => {
-    if (heading?.name) onTitle?.(heading.name);
-  }, [heading?.name, onTitle]);
+    if (heading?.name)
+      onTitle?.(
+        pinnedOffice ? `${heading.name} · 快照 v${description?.documentVersion}` : heading.name
+      );
+  }, [heading?.name, onTitle, pinnedOffice, description?.documentVersion]);
   const meta = [
     heading ? artifactTypeLabel(kind) : undefined,
     heading ? formatByteSize(heading.contentLength) : undefined,
-    row.payload.state === 'stale' ? '待复核' : undefined
+    address.state === 'stale' ? '待复核' : undefined
   ].filter(Boolean);
   const actions = (
     <>
@@ -128,8 +133,8 @@ function ArtifactDetail({
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="继续修改"
-          title="引用这份文件继续修改"
+          aria-label={pinnedOffice ? '引用此版本' : '继续修改'}
+          title={pinnedOffice ? '引用这份固定版本' : '引用这份文件继续修改'}
           onClick={() => onReference({ resourceId, versionRef })}
         >
           <MessageSquarePlus size={16} />
@@ -203,7 +208,7 @@ function ArtifactDetail({
           </p>
         ) : (
           <ArtifactPreview
-            key={row.item.itemId}
+            key={`${resourceId}:${versionRef}`}
             sessionId={sessionId}
             resourceId={resourceId}
             versionRef={versionRef}
@@ -234,6 +239,7 @@ function ArtifactCloseButton({ onClose }: { onClose: () => void }) {
 }
 
 export default function ArtifactPane({
+  sessionId,
   artifacts,
   actionsContainer,
   browseOnly = false,
@@ -283,20 +289,25 @@ export default function ArtifactPane({
       ? { item: pinned, payload: pinned.payload as ArtifactRow['payload'] }
       : undefined
     : latestRow;
-  if (active?.versionRef && !activeRow)
+  const address = activeRow
+    ? { sessionId: activeRow.item.sessionId, ...activeRow.payload }
+    : active?.versionRef && sessionId
+      ? { sessionId, resourceId: active.resourceId, versionRef: active.versionRef }
+      : undefined;
+  if (active?.versionRef && !address)
     return (
       <section className="sess-artifacts" aria-label="文件">
         <p role="alert">所选文件当前不可读取，请重新加载会话。</p>
         {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
       </section>
     );
-  if (active && activeRow)
+  if (active && address)
     return (
       <ArtifactDetail
         actionsContainer={actionsContainer}
         onTitle={onTitle}
-        key={`${active.resourceId}:${activeRow.payload.versionRef}`}
-        row={activeRow}
+        key={`${active.resourceId}:${address.versionRef}`}
+        address={address}
         historical={!!active.versionRef && active.versionRef !== latestRow?.payload.versionRef}
         onBack={onBrowse ?? (files.length > 1 ? () => setOpenResource(null) : undefined)}
         onReference={onReference}

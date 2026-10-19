@@ -1,4 +1,8 @@
-import type { ExecutionCommand, ExecutionReceipt, SessionConnectorSelection } from '@keeco/contracts';
+import type {
+  ExecutionCommand,
+  ExecutionReceipt,
+  SessionConnectorSelection
+} from '@keeco/contracts';
 import type {
   BoundConnectorTool,
   BoundTool,
@@ -12,11 +16,12 @@ import type {
 import { toolUserArguments } from '@keeco/agent-runtime';
 import {
   CONNECTOR_OPERATION_DEFAULT_VERSION,
-  ConnectorAuthorizationError,
+  ConnectionError,
+  ConnectorInvokeError,
   type ConnectorAdapter,
-  type ConnectorAuthorizationService,
+  type ConnectionsService,
   type ConnectorOperation
-} from '@keeco/credentials';
+} from '@keeco/connections';
 
 /**
  * T6 连接器授权执行目标: the execution target behind every
@@ -76,17 +81,18 @@ export interface ConnectorToolTargetOptions {
    * entrypoints compose the target before (or independently of) the credential
    * composition, and absence must fail closed, never guess.
    */
-  authorizations: () => ConnectorAuthorizationService | null;
+  connections: () => ConnectionsService | null;
   /** Wall-clock bound for one adapter invocation. */
   invokeTimeoutMs?: number;
 }
 
 function connectorFailure(error: unknown): { code: string; message: string } {
-  if (error instanceof ConnectorAuthorizationError) return { code: error.code, message: error.message };
-  if (error instanceof ConnectorToolError) return { code: error.code, message: error.message };
+  if (error instanceof ConnectionError) return { code: error.code, message: error.message };
+  if (error instanceof ConnectorInvokeError || error instanceof ConnectorToolError)
+    return { code: error.code, message: error.message };
   return {
     code: 'connector_invocation_failed',
-    message: error instanceof Error ? error.message : 'Connector invocation failed'
+    message: 'External service request failed'
   };
 }
 
@@ -104,13 +110,13 @@ export class ConnectorToolTarget implements ExecutionTarget {
     if (this.closed) return false;
     const parsed = parseConnectorCapability(capabilityId);
     if (!parsed) return false;
-    return this.options.authorizations()?.adapterOf(parsed.connectorId) !== null;
+    return this.describeCapability(capabilityId) !== null;
   }
 
   describeCapability(capabilityId: string): ToolCapability | null {
     const parsed = parseConnectorCapability(capabilityId);
     if (!parsed) return null;
-    const adapter = this.options.authorizations()?.adapterOf(parsed.connectorId);
+    const adapter = this.options.connections()?.adapterOf(parsed.connectorId);
     if (!adapter) return null;
     const operation = adapter.operations.find((entry) => entry.id === parsed.operationId);
     if (!operation) return null;
@@ -149,13 +155,19 @@ export class ConnectorToolTarget implements ExecutionTarget {
       return {
         ...base,
         outcome: 'canceled',
-        error: { code: 'connector_canceled', message: 'connector call was canceled before dispatch' },
+        error: {
+          code: 'connector_canceled',
+          message: 'connector call was canceled before dispatch'
+        },
         effectReport: { sideEffect: 'none', completed: false }
       };
     try {
       const parsed = parseConnectorCapability(command.capabilityId);
       if (!parsed)
-        throw new ConnectorToolError('connector_unavailable', 'capability is not a connector operation');
+        throw new ConnectorToolError(
+          'connector_unavailable',
+          'capability is not a connector operation'
+        );
       const invocation = command.input['invocation'] as InvocationContext | undefined;
       if (
         !invocation ||
@@ -167,13 +179,13 @@ export class ConnectorToolTarget implements ExecutionTarget {
           'connector_invocation_invalid',
           'dispatch envelope does not match the claimed call'
         );
-      const authorizations = this.options.authorizations();
-      if (!authorizations)
+      const connections = this.options.connections();
+      if (!connections)
         throw new ConnectorToolError(
           'connector_unavailable',
           'connector authorization service unavailable; call refused (fail closed)'
         );
-      const adapter = authorizations.adapterOf(parsed.connectorId);
+      const adapter = connections.adapterOf(parsed.connectorId);
       if (!adapter)
         throw new ConnectorToolError(
           'connector_unknown',
@@ -215,9 +227,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
       );
       if (!call)
         throw new ConnectorToolError('connector_call_invalid', 'dispatched call not found');
-      const sealed = run.binding.tools.find(
-        (entry) => entry.capability === command.capabilityId
-      );
+      const sealed = run.binding.tools.find((entry) => entry.capability === command.capabilityId);
       if (!sealed?.connector)
         throw new ConnectorToolError(
           'connector_unsealed',
@@ -237,27 +247,15 @@ export class ConnectorToolTarget implements ExecutionTarget {
           'connector_user_required',
           'connector calls require a user-subject run (the authorizing account)'
         );
-      // LIVE revalidation — the revoke/expiry/scope propagation point. The
-      // sealed pin names WHAT was consented; this call proves it STILL holds.
-      await authorizations.authorizeUse(run.tenantId, principal.subject.id, {
-        connectorId: sealed.connector.connectorId,
-        authorizationId: sealed.connector.authorizationId,
-        operations: [parsed.operationId]
-      });
-      const input = toolUserArguments(call.input);
-      const credential = await authorizations.credentialOf(
+      // The connections plugin owns final permission validation, credential use and refresh.
+      const output = await connections.invoke(
         run.tenantId,
-        sealed.connector.authorizationId
-      );
-      const output = await this.invokeWithRefresh(
-        authorizations,
-        adapter,
+        principal.subject.id,
+        { ...sealed.connector, operations: sealed.connector.grantedOperations },
         parsed.operationId,
-        run.tenantId,
-        sealed.connector.authorizationId,
-        credential,
-        input,
-        runtime?.signal
+        toolUserArguments(call.input),
+        runtime?.signal ? { signal: runtime.signal } : {},
+        this.options.invokeTimeoutMs
       );
       const operation = adapter.operations.find((entry) => entry.id === parsed.operationId)!;
       return {
@@ -272,7 +270,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
       // unknown when the operation could have performed one.
       const operation = parseConnectorCapability(command.capabilityId);
       const adapter = operation
-        ? this.options.authorizations()?.adapterOf(operation.connectorId) ?? null
+        ? (this.options.connections()?.adapterOf(operation.connectorId) ?? null)
         : null;
       const effect =
         adapter && operation
@@ -294,78 +292,6 @@ export class ConnectorToolTarget implements ExecutionTarget {
       };
     }
   }
-
-  /**
-   * One invoke, plus exactly one refresh-retry when the adapter reports a
-   * refreshable token expiry. Everything else (including a failed refresh)
-   * settles as the terminal outcome it is.
-   */
-  private async invokeWithRefresh(
-    authorizations: ConnectorAuthorizationService,
-    adapter: ConnectorAdapter,
-    operationId: string,
-    tenantId: string,
-    authorizationId: string,
-    credential: unknown,
-    input: Record<string, unknown>,
-    signal?: AbortSignal
-  ): Promise<Record<string, unknown>> {
-    const invokeOnce = async (token: unknown) =>
-      this.withTimeout(adapter.invoke(operationId, token, input, signal ? { signal } : {}), signal);
-    try {
-      return await invokeOnce(credential);
-    } catch (error) {
-      if (!isRefreshableExpiry(error)) throw error;
-      const refreshed = await authorizations.refreshForInvoke(tenantId, authorizationId);
-      if (!refreshed.ok)
-        throw new ConnectorAuthorizationError(
-          'connector_expired',
-          'connector authorization expired and could not be refreshed'
-        );
-      return await invokeOnce(refreshed.credential);
-    }
-  }
-
-  /** Bounds one adapter invocation; cancel settles through the same signal. */
-  private withTimeout(
-    promise: Promise<Record<string, unknown>>,
-    signal?: AbortSignal
-  ): Promise<Record<string, unknown>> {
-    const timeoutMs = this.options.invokeTimeoutMs ?? 30_000;
-    return new Promise<Record<string, unknown>>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new ConnectorToolError('connector_timeout', `connector invocation timed out`)),
-        timeoutMs
-      );
-      signal?.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer);
-          reject(new ConnectorToolError('connector_canceled', 'connector invocation was canceled'));
-        },
-        { once: true }
-      );
-      promise.then(
-        (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        (error) => {
-          clearTimeout(timer);
-          reject(error);
-        }
-      );
-    });
-  }
-}
-
-function isRefreshableExpiry(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'tokenExpired' in error &&
-    (error as { tokenExpired?: unknown }).tokenExpired === true
-  );
 }
 
 /** Shared by the target and the app-side submission resolver (one shape). */
@@ -395,18 +321,18 @@ export function describeAdapterCapability(
  * authority answers `connector_unauthorized` at admission.
  */
 export async function resolveSessionConnectors(
-  authorizations: () => ConnectorAuthorizationService | null,
+  connections: () => ConnectionsService | null,
   principal: ExecutionPrincipal,
   selections: readonly SessionConnectorSelection[]
 ): Promise<readonly BoundTool[]> {
   if (principal.subject.kind !== 'user')
-    throw new ConnectorAuthorizationError(
+    throw new ConnectionError(
       'connector_unauthorized',
-      'connector authorizations are usable only by user principals'
+      'connector connections are usable only by user principals'
     );
-  const service = authorizations();
+  const service = connections();
   if (!service)
-    throw new ConnectorAuthorizationError(
+    throw new ConnectionError(
       'connector_unauthorized',
       'connector authorization service unavailable'
     );
@@ -415,21 +341,21 @@ export async function resolveSessionConnectors(
     const facts = await service.authorizeUse(principal.tenantId, principal.subject.id, selection);
     const adapter = service.adapterOf(facts.connectorId);
     if (!adapter)
-      throw new ConnectorAuthorizationError(
+      throw new ConnectionError(
         'connector_unknown',
         `connector ${facts.connectorId} is not composed on this runtime`
       );
     for (const operation of selection.operations) {
       const entry = adapter.operations.find((candidate) => candidate.id === operation);
       if (!entry)
-        throw new ConnectorAuthorizationError(
+        throw new ConnectionError(
           'connector_unknown',
           `connector ${facts.connectorId} does not expose operation ${operation}`
         );
       const pin: BoundConnectorTool = {
         connectorId: facts.connectorId,
-        authorizationId: facts.authorizationId,
-        ownerUserId: facts.ownerUserId,
+        connectionId: facts.connectionId,
+        ownerAccountId: facts.ownerAccountId,
         visibility: facts.visibility,
         accountLabel: facts.accountLabel,
         grantedOperations: [...facts.grantedOperations]

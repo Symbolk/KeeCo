@@ -214,6 +214,11 @@ const KNOWN_SESSION_EVENT_TYPES = new Set([
   'compaction/start',
   'compaction/summary',
   'deliverables/presented',
+  'decision/bound',
+  'decision/requested',
+  'decision/resolved',
+  'decision/applied',
+  'decision/settled',
   'developer/message',
   'feedback/message-delete',
   'feedback/message-put',
@@ -280,6 +285,7 @@ export interface TurnEndReasonMap {
   /** A cancellation request interrupted the live turn. */
   aborted: { kind: 'aborted'; reason: TurnEndCancelCause };
   blocked: { kind: 'blocked' };
+  'waiting-decision': { kind: 'waiting-decision'; decisionId: string };
   /**
    * The turn failed. `error` is always a structured failure: the `LlmError`
    * facts verbatim, or `{ message: errorChain(error), code: 'UNKNOWN' }`

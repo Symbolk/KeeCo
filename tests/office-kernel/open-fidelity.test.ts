@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { inspectDocument, openDocument } from '../../packages/office-kernel/src/document.js';
-import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
+import {
+  inspectDocument,
+  openDocument
+} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+import {
+  displayList,
+  renderSvg
+} from '../../packages/plugins/src/builtin/office/kernel/src/render.js';
 import { c1Presentation, designedPresentation } from './fixtures.js';
 import { testHost } from './host.js';
 

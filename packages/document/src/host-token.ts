@@ -338,12 +338,34 @@ export function decodeGrants(values: readonly string[]): DocumentGrant[] {
   return grants;
 }
 
-/** Legacy officeDocumentID: owner-scoped deterministic document identity. */
+/** Historical lookup candidate only. New document IDs come from store.resolveIdentity. */
 export function officeDocumentId(actor: DocumentActor, identity: string): string {
   return `office-${documentDigest(Buffer.from(`${actor.tenantId}\x00${actor.userId}\x00${identity}`, 'utf8')).slice(0, 40)}`;
 }
 
-function exportAttachmentId(documentId: string, baseDigest: string): string {
+/** Shared trusted allocation for Office dispatch and external Host admission. */
+export function resolveOfficeDocumentId(
+  store: DocumentStore,
+  actor: DocumentActor,
+  operation: 'create' | 'open',
+  identity: string,
+  aliases: readonly string[] = []
+): Promise<string> {
+  return store.resolveIdentity(
+    actor,
+    documentDigest(Buffer.from(JSON.stringify(['office', operation, identity]), 'utf8')),
+    officeDocumentId(actor, identity),
+    aliases.map((alias) => ({
+      aliasDigest: documentDigest(
+        Buffer.from(JSON.stringify(['office', operation, alias]), 'utf8')
+      ),
+      legacyDocumentId: officeDocumentId(actor, alias)
+    }))
+  );
+}
+
+/** Legacy Host publication key, never the artifact authority's entity ID. */
+function exportPublicationKey(documentId: string, baseDigest: string): string {
   return `office-export-${documentDigest(Buffer.from(`${documentId}\x00${baseDigest}`, 'utf8')).slice(0, 40)}`;
 }
 
@@ -440,7 +462,7 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
     scope.documentId !== '' &&
     validDocumentDigest(scope.baseDigest)
   ) {
-    scope.publishAttachmentId = exportAttachmentId(scope.documentId, scope.baseDigest);
+    scope.publishAttachmentId = exportPublicationKey(scope.documentId, scope.baseDigest);
   }
   if (!validInvocationScope(scope)) throw invalid('host token: invalid or expired token');
   return scope;
@@ -451,11 +473,21 @@ export class HostTokenSigner {
   private readonly ttlMs: number;
   private readonly now: () => number;
   private readonly store: DocumentStore | null;
+  private readonly resolveAttachmentIdentity:
+    | ((actor: DocumentActor, id: string) => Promise<{ importKey: string; artifactId: string }>)
+    | undefined;
 
   constructor(
     key: Buffer | string,
     ttlMs: number,
-    options: { store?: DocumentStore; now?: () => number } = {}
+    options: {
+      store?: DocumentStore;
+      now?: () => number;
+      resolveAttachmentIdentity?: (
+        actor: DocumentActor,
+        id: string
+      ) => Promise<{ importKey: string; artifactId: string }>;
+    } = {}
   ) {
     const keyBytes = typeof key === 'string' ? Buffer.from(key, 'utf8') : key;
     if (keyBytes.length < 16 || ttlMs <= 0 || ttlMs > MAX_HOST_TOKEN_TTL_MS) {
@@ -465,6 +497,7 @@ export class HostTokenSigner {
     this.ttlMs = ttlMs;
     this.now = options.now ?? (() => Date.now());
     this.store = options.store ?? null;
+    this.resolveAttachmentIdentity = options.resolveAttachmentIdentity;
   }
 
   private signature(encoded: string): string {
@@ -505,6 +538,31 @@ export class HostTokenSigner {
     const grants = decodeGrants(request.grants);
     let scope = invocationScope(request);
     const digest = invocationArgumentsDigest(request.arguments);
+    if (scope.allowDocumentCreation) {
+      if (!this.store)
+        throw invalid('host token: document creation requires the document authority');
+      const fields = JSON.parse(request.arguments) as { attachmentId?: string };
+      let identity =
+        request.operation === 'open' ? `attachment:${fields.attachmentId}` : request.idempotencyKey;
+      const aliases: string[] = [];
+      if (request.operation === 'open') {
+        if (!this.resolveAttachmentIdentity || !fields.attachmentId)
+          throw invalid('host token: imports require the attachment authority');
+        const resolved = await this.resolveAttachmentIdentity(request.actor, fields.attachmentId);
+        aliases.push(identity, `attachment:${resolved.artifactId}`);
+        identity = `attachment:${resolved.importKey}`;
+      }
+      scope = {
+        ...scope,
+        documentId: await resolveOfficeDocumentId(
+          this.store,
+          request.actor,
+          request.operation === 'open' ? 'open' : 'create',
+          identity,
+          aliases
+        )
+      };
+    }
     if (this.store !== null && scope.documentId !== '' && !scope.allowDocumentCreation) {
       await this.validateReviewBaselines(request, grants);
       scope = await this.pinDocument(request, scope);
@@ -693,7 +751,7 @@ export class HostTokenSigner {
       pinned.readDigest = prior.digest;
     }
     if (request.operation === 'export') {
-      pinned.publishAttachmentId = exportAttachmentId(pinned.documentId, pinned.baseDigest);
+      pinned.publishAttachmentId = exportPublicationKey(pinned.documentId, pinned.baseDigest);
     }
     return pinned;
   }

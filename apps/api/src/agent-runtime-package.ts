@@ -7,7 +7,7 @@ import {
   type RuntimePackageDraftService,
   type RuntimePackageDraftView,
   type RuntimePackageImageService
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 
 /**
  * Runtime package draft REST surface (P12c batch 6 b-3a/b-3c). Paths and wire

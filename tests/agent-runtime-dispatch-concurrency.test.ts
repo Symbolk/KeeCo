@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -230,6 +231,59 @@ describe('O05 bounded dispatch concurrency', () => {
 });
 
 describe('O05 dispatch lease renewal', () => {
+  it('keeps a streaming model owned beyond the input-preparation window', async () => {
+    const store = new InMemoryRunStore();
+    const gate = deferred();
+    let entered = false;
+    let time = Date.now();
+    let generations = 0;
+    const target = new LocalTrustedTarget(
+      {
+        id: 'long-stream',
+        async generate() {
+          entered = true;
+          generations++;
+          await gate.promise;
+          return { content: 'done', toolCalls: [] };
+        }
+      },
+      []
+    );
+    const observations: ServiceObservation[] = [];
+    const service = new AgentRunService({
+      store,
+      targets: [target],
+      authority: 'local-test',
+      scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+      leaseTtlMs: 120_000,
+      leaseRenewIntervalMs: 5,
+      now: () => new Date(time),
+      onObservation: (event) => observations.push(event)
+    });
+    const run = runOf(
+      await service.submit({ idempotencyKey: 'long-model', prompt: 'Continue streaming' })
+    );
+    const dispatching = service.dispatchAll();
+    try {
+      await waitFor(() => entered);
+      for (let minute = 0; minute < 6; minute++) {
+        time += 60_000;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(await store.recoverExpired({ now: new Date(time), limit: 10 })).toEqual([]);
+      expect(observations.some((event) => event.name === 'attempt.lease_renewal_exhausted')).toBe(
+        false
+      );
+      expect((await store.listCalls(run.id))[0]?.attemptCount).toBe(1);
+    } finally {
+      gate.resolve();
+      await dispatching;
+      await service.quiesce();
+    }
+    expect(generations).toBe(1);
+    expect((await store.getRun(run.id))?.status).toBe('succeeded');
+  });
+
   it('keeps a host-declared long tool owned beyond the generic command window', async () => {
     const store = new InMemoryRunStore();
     const gate = deferred();
@@ -264,7 +318,8 @@ describe('O05 dispatch lease renewal', () => {
       await service.submit({
         idempotencyKey: 'creator-long-tool',
         prompt: '[use-tool] long creation',
-        tools: ['test.echo']
+        tools: ['test.echo'],
+        approvalMode: 'full_access'
       })
     );
     const dispatching = service.dispatchAll();
@@ -330,7 +385,8 @@ describe('O05 dispatch lease renewal', () => {
       await service.submit({
         idempotencyKey: 'tool-deadline',
         prompt: '[use-tool] bounded creation',
-        tools: ['test.echo']
+        tools: ['test.echo'],
+        approvalMode: 'full_access'
       })
     );
     await service.dispatchAll();
@@ -411,7 +467,8 @@ function renewalContract(name: string, make: () => Promise<StoreHandle>) {
           await service.submit({
             idempotencyKey: 'single-dispatch-kick',
             prompt: '[use-tool] single kick',
-            tools: ['test.echo']
+            tools: ['test.echo'],
+            approvalMode: 'full_access'
           })
         );
         expect(await service.dispatchReady()).toBe(1);
@@ -441,7 +498,8 @@ function renewalContract(name: string, make: () => Promise<StoreHandle>) {
           await service.submit({
             idempotencyKey: 'bounded-dispatch-kick',
             prompt: '[use-tool] bounded',
-            tools: ['test.echo']
+            tools: ['test.echo'],
+            approvalMode: 'full_access'
           })
         );
         expect(await service.dispatchAll(1)).toBe(1);
@@ -591,7 +649,7 @@ if (existsSync(databaseConfig)) {
       if (closed) return;
       closed = true;
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

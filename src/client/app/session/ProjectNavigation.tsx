@@ -75,6 +75,7 @@ export function ProjectNavigation({
   activeProjectId,
   onModeChange,
   reload = 0,
+  compactEmpty = false,
   knownSessions = []
 }: {
   onOpen: () => void;
@@ -84,6 +85,7 @@ export function ProjectNavigation({
   activeProjectId?: string | null;
   onModeChange?: (mode: ProjectDisplayMode) => void;
   reload?: number;
+  compactEmpty?: boolean;
   knownSessions?: SessionSummary[];
 }) {
   const catalog = useProjectsCatalog();
@@ -178,6 +180,13 @@ export function ProjectNavigation({
         )
     );
   const visible = search ? projects : projects.slice(0, limit);
+  const emptyCatalog =
+    compactEmpty &&
+    !catalog.loading &&
+    catalog.available &&
+    !catalog.error &&
+    !catalog.projects.length &&
+    !search;
   if (currentProject && !visible.some((project) => project.id === currentProject)) {
     const active = projects.find((project) => project.id === currentProject);
     if (active) visible.push(active);
@@ -215,7 +224,7 @@ export function ProjectNavigation({
                       <Pin size={14} />
                       <span>{project.name}</span>
                     </SidebarLink>
-                    {menuTrigger}
+                    <div className="sess-project-hover-actions">{menuTrigger}</div>
                   </div>
                 )}
               </ProjectActionsMenu>
@@ -223,94 +232,101 @@ export function ProjectNavigation({
         </section>
       ) : null}
       <section className="sess-project-nav" aria-label="项目">
-        <div className="sess-project-heading">
-          <h2>
-            <SidebarSectionButton
-              htmlType="button"
-              className="sess-section-toggle"
-              aria-expanded={!preferences.sectionCollapsed || !!search}
-              aria-controls="session-project-list"
-              onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
-            >
-              项目
-              {preferences.sectionCollapsed && !search ? (
-                <ChevronRight size={13} />
-              ) : (
-                <ChevronDown size={13} />
-              )}
-            </SidebarSectionButton>
-          </h2>
-          <div className="sess-project-row-actions">
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  {
-                    key: 'project',
-                    label: '分项目显示',
-                    icon: preferences.mode === 'project' ? <Checkmark /> : undefined
-                  },
-                  {
-                    key: 'recent',
-                    label: '合并显示',
-                    icon: preferences.mode === 'recent' ? <Checkmark /> : undefined
-                  },
-                  { type: 'divider' },
-                  {
-                    key: 'activity',
-                    label: '按最近活动排序',
-                    icon: preferences.sort === 'activity' ? <Checkmark /> : undefined
-                  },
-                  {
-                    key: 'name',
-                    label: '按项目名称排序',
-                    icon: preferences.sort === 'name' ? <Checkmark /> : undefined
-                  },
-                  {
-                    key: 'manual',
-                    label: '手动排序',
-                    icon: preferences.sort === 'manual' ? <Checkmark /> : undefined
-                  },
-                  { key: 'collapse', label: '全部折叠' },
-                  { type: 'divider' },
-                  { key: 'archive', label: showArchived ? '隐藏归档项目' : '查看已归档项目' }
-                ],
-                onClick: ({ key }) => {
-                  if (key === 'project' || key === 'recent') change({ mode: key });
-                  if (key === 'activity' || key === 'name') change({ sort: key });
-                  if (key === 'manual')
-                    change({
-                      sort: 'manual',
-                      order: preferences.order.length
-                        ? preferences.order
-                        : orderedProjects.map((project) => project.id)
-                    });
-                  if (key === 'collapse')
-                    change({ collapsed: catalog.projects.map((project) => project.id) });
-                  if (key === 'archive') setShowArchived((value) => !value);
-                }
-              }}
-            >
+        {emptyCatalog ? (
+          <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
+            <Plus size={16} aria-hidden />
+            新建项目
+          </ControlButton>
+        ) : (
+          <div className="sess-project-heading">
+            <h2>
+              <SidebarSectionButton
+                htmlType="button"
+                className="sess-section-toggle"
+                aria-expanded={!preferences.sectionCollapsed || !!search}
+                aria-controls="session-project-list"
+                onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
+              >
+                项目
+                {preferences.sectionCollapsed && !search ? (
+                  <ChevronRight size={13} />
+                ) : (
+                  <ChevronDown size={13} />
+                )}
+              </SidebarSectionButton>
+            </h2>
+            <div className="sess-project-row-actions">
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    {
+                      key: 'project',
+                      label: '分项目显示',
+                      icon: preferences.mode === 'project' ? <Checkmark /> : undefined
+                    },
+                    {
+                      key: 'recent',
+                      label: '合并显示',
+                      icon: preferences.mode === 'recent' ? <Checkmark /> : undefined
+                    },
+                    { type: 'divider' },
+                    {
+                      key: 'activity',
+                      label: '按最近活动排序',
+                      icon: preferences.sort === 'activity' ? <Checkmark /> : undefined
+                    },
+                    {
+                      key: 'name',
+                      label: '按项目名称排序',
+                      icon: preferences.sort === 'name' ? <Checkmark /> : undefined
+                    },
+                    {
+                      key: 'manual',
+                      label: '手动排序',
+                      icon: preferences.sort === 'manual' ? <Checkmark /> : undefined
+                    },
+                    { key: 'collapse', label: '全部折叠' },
+                    { type: 'divider' },
+                    { key: 'archive', label: showArchived ? '隐藏归档项目' : '查看已归档项目' }
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'project' || key === 'recent') change({ mode: key });
+                    if (key === 'activity' || key === 'name') change({ sort: key });
+                    if (key === 'manual')
+                      change({
+                        sort: 'manual',
+                        order: preferences.order.length
+                          ? preferences.order
+                          : orderedProjects.map((project) => project.id)
+                      });
+                    if (key === 'collapse')
+                      change({ collapsed: catalog.projects.map((project) => project.id) });
+                    if (key === 'archive') setShowArchived((value) => !value);
+                  }
+                }}
+              >
+                <SidebarIconButton
+                  htmlType="button"
+                  className="sess-icon-button"
+                  aria-label="整理项目侧栏"
+                >
+                  <MoreHorizontal size={16} />
+                </SidebarIconButton>
+              </Dropdown>
               <SidebarIconButton
                 htmlType="button"
                 className="sess-icon-button"
-                aria-label="整理项目侧栏"
+                aria-label="新建项目"
+                disabled={catalog.loading || !catalog.available}
+                title={!catalog.loading && !catalog.available ? '项目暂不可用，请重试' : '新建项目'}
+                onClick={() => setCreating(true)}
               >
-                <MoreHorizontal size={16} />
+                <Plus size={16} />
               </SidebarIconButton>
-            </Dropdown>
-            <SidebarIconButton
-              htmlType="button"
-              className="sess-icon-button"
-              aria-label="新建项目"
-              disabled={catalog.loading || !catalog.available}
-              title={!catalog.loading && !catalog.available ? '项目暂不可用，请重试' : '新建项目'}
-              onClick={() => setCreating(true)}
-            >
-              <Plus size={16} />
-            </SidebarIconButton>
+            </div>
           </div>
-        </div>
+        )}
         {notice?.error ? (
           <p className="sess-muted sess-project-empty" role={notice.error ? 'alert' : 'status'}>
             {notice.text}
@@ -382,7 +398,11 @@ export function ProjectNavigation({
               search={search}
             />
           ))}
-          {!catalog.loading && catalog.available && !projects.length && !catalog.error ? (
+          {!emptyCatalog &&
+          !catalog.loading &&
+          catalog.available &&
+          !projects.length &&
+          !catalog.error ? (
             <p className="sess-muted sess-project-empty">
               {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
               {!search ? (

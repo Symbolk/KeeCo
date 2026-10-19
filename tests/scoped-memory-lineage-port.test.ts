@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
-import type { AgentInputRequest } from '@keeco/agent-context';
+import type { AgentInputRequest } from '@keeco/agent-protocol';
 import type { ExecutionPrincipal, RunStore } from '@keeco/agent-runtime';
 import { scopedMemoryLineageGuard } from '@keeco/execution-plane';
 import {

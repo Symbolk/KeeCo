@@ -7,7 +7,7 @@ import {
   type AgentRevisionRecord,
   type DraftEditorDocumentRecord,
   type EditorDocument
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 
 /**
  * Agent authoring REST surface (P12a batch 3). Path/method/body shapes follow
@@ -146,9 +146,7 @@ export function registerAgentPlatformRoutes(
         actor: who.userId,
         ...(body.spec !== undefined ? { spec: body.spec } : {}),
         ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
-        ...(body.boundWorkflowId !== undefined
-          ? { boundWorkflowId: body.boundWorkflowId }
-          : {}),
+        ...(body.boundWorkflowId !== undefined ? { boundWorkflowId: body.boundWorkflowId } : {}),
         ...(body.avatarRef !== undefined ? { avatarRef: body.avatarRef } : {})
       });
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);
@@ -199,9 +197,7 @@ export function registerAgentPlatformRoutes(
         expectedVersion: body.expectedVersion,
         spec: body.spec,
         actor: who.userId,
-        ...(body.boundWorkflowId !== undefined
-          ? { boundWorkflowId: body.boundWorkflowId }
-          : {}),
+        ...(body.boundWorkflowId !== undefined ? { boundWorkflowId: body.boundWorkflowId } : {}),
         ...(body.avatarRef !== undefined ? { avatarRef: body.avatarRef } : {})
       });
       // T1: the saved agent view rides along so the studio can reset its

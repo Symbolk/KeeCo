@@ -16,9 +16,9 @@ export class ApiError extends Error {
   /** Raw response body (parsed JSON if possible, else string), for context. */
   readonly body: unknown;
   /** Gateway-owned classification kept separate from an upstream response body. */
-  readonly gatewayCode?: string;
+  readonly gatewayCode?: string | undefined;
   /** Request identifier returned alongside the response. */
-  readonly requestId?: string;
+  readonly requestId?: string | undefined;
 
   constructor(status: number, message: string, body?: unknown, metadata: ApiErrorMetadata = {}) {
     super(message);
@@ -44,8 +44,8 @@ export class ApiError extends Error {
 }
 
 export interface ApiErrorMetadata {
-  gatewayCode?: string;
-  requestId?: string;
+  gatewayCode?: string | undefined;
+  requestId?: string | undefined;
 }
 
 export function incompleteGatewayStreamError(protocol: string, requestId?: string): ApiError {

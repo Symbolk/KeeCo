@@ -1,0 +1,21 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "providerId": "playwright",
+  "providerVersion": "1.57.0",
+  "surfaceKinds": ["web"],
+  "observationModes": ["dom", "image"],
+  "actions": ["activate", "set_text", "select", "scroll", "key", "pointer", "drag"],
+  "executionModes": ["foreground", "background"],
+  "backgroundActions": [
+    { "appRef": "app:chromium-headless", "actions": ["activate", "set_text", "key"] }
+  ],
+  "viewTransports": ["cdp-screencast", "native-frame"],
+  "fileTransfer": { "download": true, "upload": true },
+  "inputModalities": ["mouse", "keyboard"],
+  "platform": { "os": "macos", "arch": "arm64" },
+  "permissionStates": [
+    { "permission": "accessibility", "state": "not_applicable" },
+    { "permission": "screen_capture", "state": "not_applicable" }
+  ],
+  "available": true
+}

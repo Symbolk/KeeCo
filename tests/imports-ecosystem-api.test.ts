@@ -1,10 +1,9 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -93,25 +92,7 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('ecosystem import handoff (PostgreSQL)', () => {
   async function appWithHandoff() {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        'TRUNCATE plugin_installations, plugin_packages, agent_import_records CASCADE'
-      );
-    } finally {
-      await setup.end();
-    }
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { built, config, identity, accounts } = await accountWorld(cleanup, 'ecosystem_import');
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
@@ -123,24 +104,18 @@ describePg('ecosystem import handoff (PostgreSQL)', () => {
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subjects into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
     const cookie = async (email: string): Promise<string> => {
-      const login = await identity.login({
+      const login = await accounts.login({
         email,
         password: email.startsWith('admin') ? 'admin-password-1' : 'member-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('test login failed');
+      const use = `${config.identity.cookieName}=${login.token}`;
+      return email.startsWith('admin')
+        ? managementCookie(built.app, use, 'admin-password-1', 'local')
+        : use;
     };
     return { server: built.app, cookie };
   }
@@ -151,7 +126,7 @@ describePg('ecosystem import handoff (PostgreSQL)', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/api/v1/imports/ecosystem',
-      headers: { cookie: adminCookie },
+      headers: { 'x-keeco-credential-audience': 'management', cookie: adminCookie },
       payload: dshPayload('import', true)
     });
     expect(response.statusCode).toBe(200);
@@ -161,8 +136,9 @@ describePg('ecosystem import handoff (PostgreSQL)', () => {
 
     const packages = await server.inject({
       url: '/api/v1/plugin-packages',
-      headers: { cookie: adminCookie }
+      headers: { 'x-keeco-credential-audience': 'management', cookie: adminCookie }
     });
+    expect(packages.statusCode, packages.body).toBe(200);
     const rows = (packages.json() as { data: { id: string; trust: string; kind: string }[] }).data;
     const registered = rows.find((row) => row.id === body.pluginPackageId);
     expect(registered).toMatchObject({ trust: 'untrusted', kind: 'plugin' });
@@ -174,7 +150,7 @@ describePg('ecosystem import handoff (PostgreSQL)', () => {
     const rejected = await server.inject({
       method: 'POST',
       url: '/api/v1/imports/ecosystem',
-      headers: { cookie: adminCookie },
+      headers: { 'x-keeco-credential-audience': 'management', cookie: adminCookie },
       payload: {
         market: 'clawhub',
         owner: 'fastops',
@@ -193,7 +169,7 @@ describePg('ecosystem import handoff (PostgreSQL)', () => {
     const member = await server.inject({
       method: 'POST',
       url: '/api/v1/imports/ecosystem',
-      headers: { cookie: memberCookie },
+      headers: { 'x-keeco-credential-audience': 'management', cookie: memberCookie },
       payload: dshPayload('import', true)
     });
     expect(member.statusCode).toBe(403);

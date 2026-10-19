@@ -1,5 +1,6 @@
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
 import { useState, type JSX } from 'react';
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { SessionItemView } from './types';
 import {
   presentCall,
@@ -34,6 +35,7 @@ export default function RunTree({
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
   const view = presentCall(item.payload);
+  const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const file = callFile(item, descendants);
   const subject = file?.name ?? view.subject ?? officeTargetName(item, descendants);
   if (view.role === 'internal') return null;
@@ -59,6 +61,7 @@ export default function RunTree({
       return (
         <div className="sess-zcode-call" aria-label="本轮技能">
           <ToolSummaryRow
+            enterpriseProvided={enterpriseProvided}
             label={`${status}${typeof name === 'string' ? `：${name}` : ''}`}
             category="read"
             running={false}
@@ -77,6 +80,7 @@ export default function RunTree({
       );
     return (
       <p className="sess-notice-item" aria-label="本轮技能">
+        <EnterpriseResourceMark enterprise={enterpriseProvided} />
         {status}
         {typeof name === 'string' ? `：${name}` : ''}
         {typeof path === 'string' ? `；文件：${path}` : ''}
@@ -111,6 +115,7 @@ export default function RunTree({
   return (
     <div className="sess-zcode-call" data-status={view.status}>
       <ToolSummaryRow
+        enterpriseProvided={enterpriseProvided && view.category !== 'model'}
         label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}${approvalState ? ` · ${approvalState}` : ''}`}
         title={errorText ?? view.label}
         category={view.category}

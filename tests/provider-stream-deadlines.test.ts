@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { combineSignals } from '@keeco/model-adapters/providers/http';
 import { completeProviderTurn } from '@keeco/model-adapters/providers/complete';
+import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -61,4 +62,47 @@ it('ping, comments and malformed frames do not extend the content deadline', asy
   );
   await vi.advanceTimersByTimeAsync(45);
   await rejected;
+});
+
+it('accepted audio chunks refresh the content deadline without requiring text', async () => {
+  vi.useFakeTimers();
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  let signal: AbortSignal | null | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = controller;
+    }
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url, options: RequestInit) => {
+      signal = options.signal;
+      signal?.addEventListener('abort', () => stream.error(signal!.reason));
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    })
+  );
+  const model = new OpenAIChatModelAdapter({
+    baseUrl: 'https://provider.invalid',
+    apiKey: 'test',
+    model: 'audio',
+    timeoutMs: 100
+  });
+  const result = model.generate({ transcript: [], tools: [], stream: true });
+  await vi.advanceTimersByTimeAsync(60);
+  stream.enqueue(
+    new TextEncoder().encode(
+      'data: {"choices":[{"delta":{"audio":{"data":"YQ==","format":"mp3"}}}]}\n\n'
+    )
+  );
+  await vi.advanceTimersByTimeAsync(70);
+  expect(signal?.aborted).toBe(false);
+  stream.enqueue(
+    new TextEncoder().encode(
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+    )
+  );
+  stream.close();
+  expect((await result).contentParts).toEqual(
+    expect.arrayContaining([expect.objectContaining({ type: 'audio' })])
+  );
 });

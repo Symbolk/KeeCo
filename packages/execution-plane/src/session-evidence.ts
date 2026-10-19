@@ -14,7 +14,7 @@ import {
   type SessionStore,
   type SessionProjectionStore,
   type ContextRunPort
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 export interface SessionEvidenceOptions {
   store: Pick<SessionStore, 'getSession' | 'listMemberships'> &

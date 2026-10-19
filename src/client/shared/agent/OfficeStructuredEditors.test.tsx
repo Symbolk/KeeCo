@@ -1,9 +1,11 @@
 import { selectOption, selectedOption } from '../test/selectOption';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
+import { restoreWordRange } from '../../components/advanced/OfficeWordText';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   invokeOffice,
+  fetchOfficeCapabilities,
   listOfficeProposals,
   resolveOfficeDocumentFormat,
   type OfficeDocument,
@@ -12,6 +14,8 @@ import {
 } from '../api/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { wordFontFamily } from '@keeco/components/advanced/OfficeWordText';
+import { EditorDraftScope } from './editorDraftStorage';
+import { OfficeViewActive } from './officeViewState';
 
 vi.mock('../api/office', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/office')>();
@@ -27,6 +31,10 @@ vi.mock('../api/agentAttachments', () => ({ downloadAgentAttachment: vi.fn() }))
 let view: OfficeDocument;
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue(
+    {} as Awaited<ReturnType<typeof fetchOfficeCapabilities>>
+  );
+  localStorage.clear();
   view = {
     documentId: 'word',
     version: 1,
@@ -45,7 +53,446 @@ beforeEach(() => {
   });
   vi.mocked(listOfficeProposals).mockResolvedValue([]);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(document, 'caretRangeFromPoint');
+});
+
+function selectWordText(editor: HTMLElement) {
+  fireEvent.focus(editor);
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+}
+
+async function chooseWordToolbar(mode: '专业工具栏' | '简约工具栏' | '隐藏工具栏') {
+  fireEvent.click(await screen.findByRole('button', { name: '工具栏切换' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: mode }));
+}
+async function wordFormatControl(role: 'button' | 'combobox', name: string) {
+  if (!screen.queryByRole('tablist', { name: 'Word 完整工具栏' }))
+    await chooseWordToolbar('专业工具栏');
+  return screen.getByRole(role, { name });
+}
+
+it('moves compact Word selectors into More at narrow widths without losing selection or duplicating controls', async () => {
+  let width = 442;
+  let resize = () => {};
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement
+  ) {
+    return {
+      width: this.classList.contains('office-word-editor') ? width : 0,
+      height: 0,
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      bottom: 0,
+      right: width,
+      toJSON() {}
+    };
+  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe(target: Element) {
+        if (target.classList.contains('office-word-editor')) resize = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  try {
+    render(<OfficeDocumentEditor documentId="word" name="窄栏.docx" onClose={() => {}} />);
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    selectWordText(editor);
+    expect(screen.queryByRole('combobox', { name: '中文字体' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+    const font = await screen.findByRole('combobox', { name: '中文字体' });
+    expect(font.closest('.office-word-overflow-selectors')).toBeTruthy();
+    expect(screen.getAllByRole('combobox', { name: '段落样式' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '加粗' }).getAttribute('title')).toContain(
+      '已选择 2 字'
+    );
+    width = 800;
+    act(() => resize());
+    expect(screen.getAllByRole('combobox', { name: '中文字体' })).toHaveLength(1);
+    expect(
+      screen.getByRole('combobox', { name: '中文字体' }).closest('.office-word-scroll-tools')
+    ).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBe(editor);
+    expect(screen.getByRole('button', { name: '加粗' }).getAttribute('title')).toContain(
+      '已选择 2 字'
+    );
+    width = 1207;
+    act(() => resize());
+    expect(screen.getAllByRole('button', { name: '加粗' })).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: '加粗' }).closest('.office-word-compact-font-tools')
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: '项目符号' }).closest('.office-word-compact-list-tools')
+    ).toBeTruthy();
+    expect(screen.queryByRole('group', { name: '文字格式' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: '段落行距' })).toBeNull();
+    expect(
+      screen.getByRole('group', { name: '段落和打印' }).querySelectorAll('button')
+    ).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: '更多文字格式' }));
+    const fontMore = await screen.findByRole('group', { name: '更多文字格式' });
+    expect(within(fontMore).getByRole('button', { name: '删除线' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '字符缩放' })).toHaveLength(1);
+    fireEvent.keyDown(within(fontMore).getByRole('button', { name: '删除线' }), { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '更多文字格式' }));
+    width = 586;
+    act(() => resize());
+    expect(screen.queryByRole('button', { name: '更多文字格式' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '加粗' })).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: '加粗' }).closest('.office-word-compact-overflow')
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: '加粗' }).getAttribute('title')).toContain(
+      '已选择 2 字'
+    );
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      false
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('applies a Word palette color to the preserved text range and retains it across toolbar modes', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="颜色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字颜色 更多选项' }));
+  const palette = await screen.findByRole('listbox', { name: '文字颜色分级色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#2972F4' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const recent = await screen.findByRole('listbox', { name: '文字颜色最近使用' });
+  expect(within(recent).getByRole('option', { name: '#2972F4' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, textColor: '#2972F4' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('dismisses Word toolbar popups on Escape and tab changes without remounting the document', async () => {
+  const workspace = (active: boolean) => (
+    <OfficeViewActive.Provider value={active}>
+      <OfficeDocumentEditor documentId="word" name="工具栏.docx" onClose={() => {}} />
+    </OfficeViewActive.Provider>
+  );
+  const mounted = render(workspace(true));
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const more = screen.getByRole('button', { name: '更多段落格式' });
+  const search = screen.getByRole('button', { name: '查找替换' });
+  const switcher = screen.getByRole('button', { name: '工具栏切换' });
+  expect(more.closest('.office-word-scroll-tools')).toBeNull();
+  expect(search.parentElement).toBe(more.closest('.office-word-compact-quick-actions'));
+  expect(switcher.parentElement).toBe(search.parentElement);
+  selectWordText(editor);
+  fireEvent.click(more);
+  const bold = await screen.findByRole('button', { name: '加粗' });
+  fireEvent.keyDown(bold, { key: 'Escape' });
+  expect(more.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(more);
+  fireEvent.click(more);
+  expect(more.getAttribute('aria-expanded')).toBe('true');
+  mounted.rerender(workspace(false));
+  expect(screen.queryByRole('button', { name: '加粗' })).toBeNull();
+  mounted.rerender(workspace(true));
+  expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBe(editor);
+  expect(screen.getByRole('button', { name: '更多段落格式' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  const insert = screen.getByRole('button', { name: '插入' });
+  fireEvent.click(insert);
+  expect(insert.getAttribute('aria-expanded')).toBe('true');
+  mounted.rerender(workspace(false));
+  mounted.rerender(workspace(true));
+  expect(screen.getByRole('button', { name: '插入' }).getAttribute('aria-expanded')).toBe('false');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('keeps collapsed-caret formatting out of the document until typing and styles only the new text', async () => {
+  const workspace = (active: boolean) => (
+    <OfficeViewActive.Provider value={active}>
+      <OfficeDocumentEditor documentId="word" name="输入格式.docx" onClose={() => {}} />
+    </OfficeViewActive.Provider>
+  );
+  const { rerender } = render(workspace(true));
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 1, count: 0 });
+  fireEvent.mouseUp(editor);
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  expect(editor.textContent).toBe('正文');
+  expect(editor.querySelector('span')?.style.fontWeight).not.toBe('700');
+  rerender(workspace(false));
+  rerender(workspace(true));
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('true');
+  const input = (text: string, caret: number) => {
+    editor.textContent = text;
+    restoreWordRange(editor, { start: caret, count: 0 });
+    fireEvent.input(editor);
+  };
+  input('正新文', 2);
+  input('正新增文', 3);
+  expect(
+    [...editor.querySelectorAll('span')]
+      .filter((span) => span.style.fontWeight === '700')
+      .map((span) => span.textContent)
+      .join('')
+  ).toBe('新增');
+  fireEvent.keyDown(editor, { key: 'b', ctrlKey: true });
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('false');
+  input('正新增普通文', 5);
+  expect(
+    [...editor.querySelectorAll('span')]
+      .filter((span) => span.style.fontWeight === '700')
+      .map((span) => span.textContent)
+      .join('')
+  ).toBe('新增');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTextBody', blockId: 'p1', text: '正新增文' },
+          { type: 'setRunStyle', blockId: 'p1', start: 1, count: 2, bold: true },
+          { type: 'setTextBody', blockId: 'p1', text: '正新增普通文' },
+          { type: 'setRunStyle', blockId: 'p1', start: 3, count: 2, bold: false }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('resets pending font and size when the caret moves to another location without dirtying the document', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="光标格式.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 1, count: 0 });
+  fireEvent.mouseUp(editor);
+  await selectOption(screen.getByRole('combobox', { name: '中文字体' }), '黑体');
+  fireEvent.change(screen.getByRole('spinbutton', { name: '字号' }), { target: { value: '18' } });
+  expect(screen.getByRole('spinbutton', { name: '字号' })).toHaveProperty('value', '18');
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  restoreWordRange(editor, { start: 2, count: 0 });
+  fireEvent.mouseUp(editor);
+  expect(screen.getByRole('spinbutton', { name: '字号' })).toHaveProperty('value', '10.5');
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+});
+
+it('applies pending typing format after an inline image using paragraph offsets and a segment text command', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      editable: true,
+      text: '图前图后',
+      textSegments: ['图前', '图后'],
+      runs: [{ text: '图前图后', format: {} }],
+      images: [
+        {
+          imageId: 'image',
+          imageIndex: 0,
+          editable: true,
+          textOffset: 2,
+          alt: '测试图片',
+          placement: 'inline',
+          previewable: false
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="图文输入.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段 · 图片后文字' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  editor.textContent = '新增图后';
+  restoreWordRange(editor, { start: 2, count: 0 });
+  fireEvent.input(editor);
+  expect(
+    [...editor.querySelectorAll('span')]
+      .filter((span) => span.style.fontWeight === '700')
+      .map((span) => span.textContent)
+      .join('')
+  ).toBe('新增');
+  expect(screen.getByRole('textbox', { name: '编辑第 1 段 · 图片前文字' }).textContent).toBe(
+    '图前'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTextSegment', blockId: 'p1', segmentIndex: 1, text: '新增图后' },
+          { type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, bold: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('restores Word scroll and a verified native text range per task, dropping the range when text changes', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '前文重点后文', editable: true }
+  ];
+  const mount = (scope: string) =>
+    render(
+      <EditorDraftScope.Provider value={scope}>
+        <OfficeDocumentEditor documentId="word" name="reading.docx" onClose={() => {}} />
+      </EditorDraftScope.Provider>
+    );
+  let mounted = mount('reader:a');
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const range = document.createRange();
+  const textNode = editor.querySelector('span')?.firstChild ?? editor.firstChild!;
+  range.setStart(textNode, 2);
+  range.setEnd(textNode, 4);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(editor);
+  const pages = mounted.container.querySelector<HTMLElement>('.office-word-pages')!;
+  pages.scrollTop = 680;
+  pages.scrollLeft = 12;
+  fireEvent.scroll(pages);
+  mounted.unmount();
+  mounted = mount('reader:b');
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(mounted.container.querySelector('.office-word-pages')?.scrollTop).toBe(0);
+  expect(window.getSelection()?.toString()).not.toBe('重点');
+  mounted.unmount();
+  mounted = mount('reader:a');
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(mounted.container.querySelector('.office-word-pages')?.scrollTop).toBe(680);
+  expect(window.getSelection()?.toString()).toBe('重点');
+  mounted.unmount();
+  view = {
+    ...view,
+    version: 2,
+    digest: 'changed',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '全新内容不能套用旧选区', editable: true }
+        ]
+      }
+    }
+  };
+  mount('reader:a');
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(window.getSelection()?.toString()).not.toBe('内容');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
+it('restores each worksheet range, distant window and scroll without leaking to another task', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+  const sheets = ['明细', '汇总'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 100,
+    columnCount: 30,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', partial: true, sheets } } };
+  vi.mocked(invokeOffice).mockImplementation(async (_op, input) => {
+    const target = input.target as
+      | {
+          sheetId: string;
+          rowStart: number;
+          columnStart: number;
+          rowCount: number;
+          columnCount: number;
+        }
+      | undefined;
+    return target
+      ? {
+          ...view,
+          result: {
+            inspect: {
+              kind: 'xlsx',
+              partial: true,
+              sheets: sheets
+                .filter((s) => s.sheetId === target.sheetId)
+                .map((s) => ({ ...s, window: target }))
+            }
+          }
+        }
+      : view;
+  });
+  const mount = (scope: string) =>
+    render(
+      <EditorDraftScope.Provider value={scope}>
+        <OfficeDocumentEditor documentId="word" name="reading.xlsx" onClose={() => {}} />
+      </EditorDraftScope.Provider>
+    );
+  let mounted = mount('sheets:a');
+  const address = await screen.findByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'AA77:AB79' } });
+  fireEvent.submit(address.closest('form')!);
+  await screen.findByRole('textbox', { name: '明细 AA77' });
+  const scroll = mounted.container.querySelector<HTMLElement>('.office-grid-scroll')!;
+  scroll.scrollTop = 360;
+  scroll.scrollLeft = 240;
+  fireEvent.scroll(scroll);
+  fireEvent.click(screen.getByRole('tab', { name: '汇总' }));
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '明细' }));
+  await screen.findByRole('textbox', { name: '明细 AA77' });
+  expect(mounted.container.querySelectorAll('[data-in-range="true"]')).toHaveLength(6);
+  expect(scroll.scrollTop).toBe(360);
+  mounted.unmount();
+  mounted = mount('sheets:b');
+  await screen.findByRole('textbox', { name: '明细 A1' });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+  mounted.unmount();
+  mounted = mount('sheets:a');
+  await screen.findByRole('textbox', { name: '明细 AA77' });
+  expect(mounted.container.querySelectorAll('[data-in-range="true"]')).toHaveLength(6);
+  await waitFor(() =>
+    expect(mounted.container.querySelector('.office-grid-scroll')?.scrollTop).toBe(360)
+  );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+}, 20000);
 
 it('uses installed East Asian font fallbacks while retaining a Latin font for DOCX text', () => {
   expect(wordFontFamily({ fontEa: '宋体' })).toContain('"Songti SC"');
@@ -53,7 +500,7 @@ it('uses installed East Asian font fallbacks while retaining a Latin font for DO
   expect(wordFontFamily({ fontLatin: 'Georgia', fontEa: '黑体' })).toContain('"Heiti SC"');
 });
 
-it('keeps document controls in the title row as labeled icons', async () => {
+it('separates file actions, editing commands and bottom reading controls', async () => {
   const rendered = render(
     <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
   );
@@ -67,7 +514,15 @@ it('keeps document controls in the title row as labeled icons', async () => {
   expect(
     within(toolbar).getByRole('checkbox', { name: '自动保存' }).getAttribute('title')
   ).toContain('已保存');
-  expect(within(toolbar).getByRole('combobox', { name: '文档缩放' })).toBeTruthy();
+  expect(within(header).queryByRole('combobox', { name: '文档缩放' })).toBeNull();
+  const statusbar = screen.getByLabelText('文档状态栏');
+  expect(within(statusbar).getByRole('combobox', { name: '文档缩放' })).toBeTruthy();
+  expect(within(statusbar).getByRole('button', { name: '大纲' })).toBeTruthy();
+  expect(
+    within(screen.getByRole('toolbar', { name: '文档编辑工具' })).getByRole('button', {
+      name: '撤销'
+    })
+  ).toBeTruthy();
   const versions = within(header).getByRole('button', { name: '查看文档版本' });
   expect(versions.textContent).toBe('');
   expect(versions.getAttribute('title')).toContain('v1');
@@ -123,7 +578,7 @@ it('splits a DOCX paragraph on Enter and focuses the inserted paragraph', async 
             kind: 'docx',
             blocks: [
               { blockId: 'p1', type: 'paragraph', style: 'Heading1', text: '前', editable: true },
-              { blockId: 'p2', type: 'paragraph', style: 'Normal', text: '后', editable: true }
+              { blockId: 'p2', type: 'paragraph', style: 'Heading1', text: '后', editable: true }
             ]
           }
         }
@@ -145,8 +600,7 @@ it('splits a DOCX paragraph on Enter and focuses the inserted paragraph', async 
       'transact',
       expect.objectContaining({
         commands: [
-          { type: 'setTextBody', blockId: 'p1', text: '前' },
-          { type: 'insertParagraph', afterBlockId: 'p1', style: 'Normal', text: '后' }
+          { type: 'splitParagraph', blockId: 'p1', start: 1, count: 0, expectedText: '前后' }
         ]
       }),
       expect.any(String)
@@ -154,6 +608,117 @@ it('splits a DOCX paragraph on Enter and focuses the inserted paragraph', async 
   );
   const inserted = await screen.findByRole('textbox', { name: '编辑第 2 段' });
   await waitFor(() => expect(document.activeElement).toBe(inserted));
+});
+
+it.each(['toolbar', 'Control', 'Meta'])(
+  'inserts a page break at the Unicode caret using %s and focuses the new page',
+  async (trigger) => {
+    view.result = {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '前😀后', editable: true }]
+      }
+    };
+    vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+      if (operation === 'transact')
+        view = {
+          ...view,
+          version: 2,
+          digest: 'word-2',
+          result: {
+            inspect: {
+              kind: 'docx',
+              blocks: [
+                { blockId: 'p1', type: 'paragraph', text: '前😀', editable: true },
+                {
+                  blockId: 'p2',
+                  type: 'paragraph',
+                  text: '后',
+                  pageBreakBefore: true,
+                  editable: true
+                }
+              ]
+            }
+          }
+        };
+      return view;
+    });
+    render(<OfficeDocumentEditor documentId="word" name="分页.docx" onClose={() => {}} />);
+    const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    fireEvent.focus(first);
+    restoreWordRange(first, { start: 2, count: 0 });
+    fireEvent.mouseUp(first);
+    if (trigger === 'toolbar') {
+      fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+      fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+      fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+      fireEvent.click(await screen.findByRole('button', { name: '分页符' }));
+    } else
+      fireEvent.keyDown(first, {
+        key: 'Enter',
+        ctrlKey: trigger === 'Control',
+        metaKey: trigger === 'Meta'
+      });
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            {
+              type: 'splitParagraph',
+              blockId: 'p1',
+              start: 2,
+              count: 0,
+              expectedText: '前😀后',
+              pageBreakBefore: true
+            }
+          ]
+        }),
+        expect.any(String)
+      )
+    );
+    const next = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+    await waitFor(() => expect(document.activeElement).toBe(next));
+    expect(first.closest('article')?.getAttribute('aria-label')).toBe('文档第 1 页');
+    expect(next.closest('article')?.getAttribute('aria-label')).toBe('文档第 2 页');
+  }
+);
+
+it('starts a normal paragraph after Enter at the end of a heading, and ignores IME Enter', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        { blockId: 'p1', type: 'paragraph', style: 'Heading1', text: '标题', editable: true }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="标题.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 2, count: 0 });
+  fireEvent.mouseUp(first);
+  fireEvent.keyDown(first, { key: 'Enter', ctrlKey: true, isComposing: true });
+  expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(0);
+  fireEvent.keyDown(first, { key: 'Enter' });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'splitParagraph',
+            blockId: 'p1',
+            start: 2,
+            count: 0,
+            expectedText: '标题',
+            nextStyle: 'Normal'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
 });
 
 it('opens a Word proposal beside the changed paragraph without applying it', async () => {
@@ -339,21 +904,13 @@ it('sends a version-bound partial Excel value confirmation for the reviewed cell
   );
 });
 
-it('references a Shift range of Word paragraphs and supports Ctrl removal without editing text', async () => {
-  view = {
-    ...view,
-    result: {
-      inspect: {
-        kind: 'docx',
-        blocks: [
-          { blockId: 'p1', type: 'paragraph', text: '开头', editable: true },
-          { blockId: 'p2', type: 'paragraph', text: '正文', editable: true },
-          { blockId: 'p3', type: 'paragraph', text: '结尾', editable: true }
-        ]
-      }
-    }
-  };
-  const onRequestAgentEdits = vi.fn<(selections: OfficeSelection[]) => void>();
+it('references naturally selected paragraphs with exact partial boundaries and no per-paragraph controls', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '开头', editable: true },
+    { blockId: 'p2', type: 'paragraph', text: '正文', editable: true },
+    { blockId: 'p3', type: 'paragraph', text: '结尾', editable: true }
+  ];
+  const onRequestAgentEdits = vi.fn();
   render(
     <OfficeDocumentEditor
       documentId="word"
@@ -362,34 +919,269 @@ it('references a Shift range of Word paragraphs and supports Ctrl removal withou
       onRequestAgentEdits={onRequestAgentEdits}
     />
   );
-  const first = await screen.findByRole('button', { name: '选中第 1 段以引用' });
-  fireEvent.click(first);
-  fireEvent.click(screen.getByRole('button', { name: '选中第 3 段以引用' }), {
-    shiftKey: true
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+  expect(screen.queryByRole('button', { name: /以引用|添加批注/ })).toBeNull();
+  expect(screen.queryByRole('toolbar', { name: '选中文字操作' })).toBeNull();
+  // Emulate hit-testing; the browser's native selection cannot leave its first
+  // contenteditable, so the drag bridge must extend it into the final editor.
+  Object.defineProperty(document, 'caretRangeFromPoint', {
+    configurable: true,
+    value: (x: number) => {
+      const range = document.createRange();
+      range.setStart((x === 10 ? first : last).querySelector('span')!.firstChild!, 1);
+      range.collapse(true);
+      return range;
+    }
   });
-  expect(
-    screen.getByRole('button', { name: '选中第 2 段以引用' }).getAttribute('aria-pressed')
-  ).toBe('true');
+  fireEvent(first, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10 }));
+  fireEvent.mouseMove(last, { buttons: 1, clientX: 20 });
+  fireEvent(last, new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 20 }));
+  expect((await wordFormatControl('button', '加粗')).hasAttribute('disabled')).toBe(false);
+  const setData = vi.fn();
+  fireEvent.copy(first, { clipboardData: { setData } });
+  expect(setData).toHaveBeenCalledWith('text/plain', '头\n正文\n结');
   fireEvent.click(screen.getByRole('button', { name: '引用 3 段' }));
   expect(onRequestAgentEdits).toHaveBeenCalledOnce();
-  expect(onRequestAgentEdits.mock.calls[0]?.[0].map((item) => item.blockId)).toEqual([
-    'p1',
-    'p2',
-    'p3'
+  expect(onRequestAgentEdits.mock.calls[0]![0]).toEqual([
+    expect.objectContaining({
+      blockId: 'p1',
+      startCharacter: 1,
+      endCharacter: 2,
+      version: 1,
+      digest: 'word-1'
+    }),
+    expect.objectContaining({ blockId: 'p2', startCharacter: 0, endCharacter: 2 }),
+    expect.objectContaining({ blockId: 'p3', startCharacter: 0, endCharacter: 1 })
   ]);
-  expect(onRequestAgentEdits.mock.calls[0]?.[0].map((item) => [item.version, item.digest])).toEqual(
-    [
-      [1, 'word-1'],
-      [1, 'word-1'],
-      [1, 'word-1']
-    ]
-  );
-  fireEvent.click(screen.getByRole('button', { name: '选中第 2 段以引用' }), {
-    ctrlKey: true
-  });
-  fireEvent.click(screen.getByRole('button', { name: '引用 2 段' }));
-  expect(onRequestAgentEdits.mock.calls[1]?.[0].map((item) => item.blockId)).toEqual(['p1', 'p3']);
   expect(screen.getByRole('textbox', { name: '编辑第 2 段' }).textContent).toBe('正文');
+});
+
+it('formats precise multi-paragraph ranges as one undoable action and restores the selection', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: 'A😀重点',
+      editable: true,
+      runs: [{ text: 'A😀重点', format: { bold: true, fontSizePt: 18 } }]
+    },
+    {
+      blockId: 'p2',
+      type: 'paragraph',
+      text: '正文',
+      editable: true,
+      runs: [{ text: '正文', format: { bold: false, fontSizePt: 12 } }]
+    },
+    {
+      blockId: 'p3',
+      type: 'paragraph',
+      text: '结尾Z',
+      editable: true,
+      runs: [{ text: '结尾Z', format: { bold: false, fontSizePt: 12 } }]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 1);
+  range.setEnd(last.querySelector('span')!.firstChild!, 1);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('mixed');
+  expect((screen.getByRole('spinbutton', { name: '字号' }) as HTMLInputElement).value).toBe('');
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('true');
+  expect(window.getSelection()!.getRangeAt(0).toString()).toBe('😀重点正文结');
+  expect(last.querySelectorAll('span')[0]?.style.fontWeight).toBe('700');
+  expect(last.querySelectorAll('span')[1]?.style.fontWeight).toBe('400');
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('mixed');
+  expect(last.querySelector('span')?.style.fontWeight).toBe('400');
+  // The restored selection remains multi-paragraph after undo and keyboard formatting.
+  fireEvent.keyDown(first, { key: 'b', ctrlKey: true });
+  expect(window.getSelection()!.getRangeAt(0).toString()).toBe('😀重点正文结');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 1, count: 3, bold: true },
+          { type: 'setRunStyle', blockId: 'p2', start: 0, count: 2, bold: true },
+          { type: 'setRunStyle', blockId: 'p3', start: 0, count: 1, bold: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('applies paragraph alignment to every selected paragraph and drops the group at a new caret', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: '前文重点',
+      editable: true,
+      format: { align: 'right' },
+      textBaseFormat: { fontSizePt: 12 }
+    },
+    {
+      blockId: 'p2',
+      type: 'paragraph',
+      text: '重点后文',
+      editable: true,
+      format: { align: 'left' },
+      textBaseFormat: { fontSizePt: 12 }
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const last = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 2);
+  range.setEnd(last.querySelector('span')!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  await chooseWordToolbar('专业工具栏');
+  expect(await screen.findByText('应用于所选 2 段')).toBeTruthy();
+  expect(screen.getByText('混合对齐')).toBeTruthy();
+  await selectOption(await wordFormatControl('combobox', '段落对齐'), '居中');
+  expect(first.style.textAlign).toBe('center');
+  expect(last.style.textAlign).toBe('center');
+  // Complete formatting is available after explicitly expanding the toolbar.
+  act(() => {
+    restoreWordRange(first, { start: 0, count: 0 });
+  });
+  fireEvent(document, new Event('selectionchange'));
+  expect((await wordFormatControl('button', '加粗')).getAttribute('title')).toContain('后续输入');
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setParagraphStyle', blockId: 'p1', align: 'center' },
+          { type: 'setParagraphStyle', blockId: 'p2', align: 'center' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('refuses an entire multi-paragraph format when any selected paragraph is read-only', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '可编辑', editable: true },
+    { blockId: 'p2', type: 'paragraph', text: '受保护', editable: false }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const last = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 0);
+  range.setEnd(last.querySelector('span')!.firstChild!, 3);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  expect((await wordFormatControl('button', '加粗')).hasAttribute('disabled')).toBe(true);
+  fireEvent.keyDown(first, { key: 'b', ctrlKey: true });
+  expect(first.querySelector('span')?.style.fontWeight).not.toBe('700');
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('references the native paragraph in a merged Word table without granting the whole table', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '表前正文', editable: true },
+    {
+      blockId: 'p2',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '合并表头',
+      editable: true
+    },
+    {
+      blockId: 'p3',
+      type: 'cell',
+      table: 't1',
+      row: 1,
+      column: 0,
+      text: '保留此格',
+      editable: true
+    },
+    {
+      blockId: 'p4',
+      type: 'cell',
+      table: 't1',
+      row: 1,
+      column: 1,
+      text: '仅改此格',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 2,
+      columns: 2,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 2,
+          children: [{ type: 'paragraph', blockId: 'p2' }]
+        },
+        {
+          row: 1,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p3' }]
+        },
+        {
+          row: 1,
+          column: 1,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p4' }]
+        }
+      ]
+    }
+  ];
+  const onRequestAgentEdits = vi.fn();
+  render(
+    <OfficeDocumentEditor
+      documentId="word"
+      name="合并表格.docx"
+      onClose={() => {}}
+      onRequestAgentEdits={onRequestAgentEdits}
+    />
+  );
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 2 行第 2 列' }));
+  fireEvent.click(screen.getByRole('button', { name: '引用选中文字' }));
+  expect(onRequestAgentEdits).toHaveBeenCalledOnce();
+  expect(onRequestAgentEdits.mock.calls[0]?.[0]).toEqual([
+    expect.objectContaining({
+      blockId: 'p4',
+      version: 1,
+      digest: 'word-1',
+      label: '表格 1 第 2 行第 2 列 · 仅改此格'
+    })
+  ]);
+  expect(screen.getByRole('textbox', { name: '编辑表格 1 第 2 行第 1 列' }).textContent).toBe(
+    '保留此格'
+  );
 });
 
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
@@ -405,7 +1197,13 @@ it('fits Word to its available width and keeps manual zoom and drafts stable acr
     class {
       constructor(private callback: () => void) {}
       observe(target: Element) {
-        if (target.classList.contains('office-word-pages')) resize = this.callback;
+        if (target.classList.contains('office-word-pages')) {
+          const prior = resize;
+          resize = () => {
+            prior();
+            this.callback();
+          };
+        }
       }
       unobserve() {}
       disconnect() {}
@@ -584,6 +1382,29 @@ it('references a bounded Excel selection as one range, including cells outside t
       }
     }
   };
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => {
+    const target = input.target as
+      | {
+          sheetId: string;
+          rowStart: number;
+          columnStart: number;
+          rowCount: number;
+          columnCount: number;
+        }
+      | undefined;
+    if (!target) return view;
+    return {
+      ...view,
+      result: {
+        inspect: {
+          ...view.result!.inspect,
+          sheets: view.result!.inspect!.sheets!.map((sheet) =>
+            sheet.sheetId === target.sheetId ? { ...sheet, window: target } : sheet
+          )
+        }
+      }
+    };
+  });
   const onRequestAgentEdits = vi.fn<(selections: OfficeSelection[]) => void>();
   render(
     <OfficeDocumentEditor
@@ -597,9 +1418,11 @@ it('references a bounded Excel selection as one range, including cells outside t
   fireEvent.change(selection, { target: { value: 'A1:B2' } });
   fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[0]?.[0]).toEqual([
-    expect.objectContaining({ sheetId: 's1', range: 'A1:B2', version: 1, digest: 'word-1' })
-  ]);
+  await waitFor(() =>
+    expect(onRequestAgentEdits.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ sheetId: 's1', range: 'A1:B2', version: 1, digest: 'word-1' })
+    ])
+  );
   expect(
     onRequestAgentEdits.mock.calls[0]?.[0].every(
       (item) => item.sheetId === 's1' && item.version === 1 && item.digest === 'word-1'
@@ -607,33 +1430,46 @@ it('references a bounded Excel selection as one range, including cells outside t
   ).toBe(true);
   fireEvent.change(selection, { target: { value: 'AA100:AB101' } });
   fireEvent.submit(selection.closest('form')!);
-  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[1]?.[0]).toEqual([
-    expect.objectContaining({ sheetId: 's1', range: 'AA100:AB101', version: 1, digest: 'word-1' })
-  ]);
+  fireEvent.click(await screen.findByRole('button', { name: '引用选中单元格' }));
+  await waitFor(() =>
+    expect(onRequestAgentEdits.mock.calls[1]?.[0]).toEqual([
+      expect.objectContaining({ sheetId: 's1', range: 'AA100:AB101', version: 1, digest: 'word-1' })
+    ])
+  );
   fireEvent.change(selection, { target: { value: 'A1:E4' } });
   fireEvent.submit(selection.closest('form')!);
-  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[2]?.[0]).toEqual([
-    expect.objectContaining({ sheetId: 's1', range: 'A1:E4', version: 1, digest: 'word-1' })
-  ]);
-  expect(screen.getByText('将作为一个区域引用')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: '引用选中单元格' }));
+  await waitFor(() =>
+    expect(onRequestAgentEdits.mock.calls[2]?.[0]).toEqual([
+      expect.objectContaining({ sheetId: 's1', range: 'A1:E4', version: 1, digest: 'word-1' })
+    ])
+  );
+  expect(screen.getByRole('button', { name: '引用选中单元格' }).getAttribute('title')).toContain(
+    '20 格'
+  );
   fireEvent.change(selection, { target: { value: 'A1:A5001' } });
   fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[3]?.[0]).toEqual([
-    expect.objectContaining({ sheetId: 's1', range: 'A1:A5001', version: 1, digest: 'word-1' })
-  ]);
-  expect(screen.queryByRole('toolbar', { name: '选区编辑' })).toBeNull();
+  await waitFor(() =>
+    expect(onRequestAgentEdits.mock.calls[3]?.[0]).toEqual([
+      expect.objectContaining({ sheetId: 's1', range: 'A1:A5001', version: 1, digest: 'word-1' })
+    ])
+  );
+  expect(
+    within(screen.getByRole('toolbar', { name: '选区编辑' })).getByRole('button', { name: '撤销' })
+  ).toBeTruthy();
   fireEvent.change(selection, { target: { value: 'B3' } });
   fireEvent.submit(selection.closest('form')!);
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[4]?.[0]).toEqual([
-    expect.objectContaining({ sheetId: 's1', cell: 'B3', version: 1, digest: 'word-1' })
-  ]);
+  await waitFor(() =>
+    expect(onRequestAgentEdits.mock.calls[4]?.[0]).toEqual([
+      expect.objectContaining({ sheetId: 's1', cell: 'B3', version: 1, digest: 'word-1' })
+    ])
+  );
   expect(onRequestAgentEdits).toHaveBeenCalledTimes(5);
 });
 
+// These multi-step 1,000-cell jsdom checks take 5–6 seconds even in isolation.
 it('loads a distant cell with the same baseline and preserves drafts across windows', async () => {
   view = {
     ...view,
@@ -710,27 +1546,29 @@ it('loads a distant cell with the same baseline and preserves drafts across wind
       expect.any(String)
     )
   );
-});
+}, 15000);
 
-it('merges paragraph format edits and keeps the same paragraph selected after saving', async () => {
+it('preserves paragraph format order and keeps the same paragraph selected after saving', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await selectOption(screen.getByRole('combobox', { name: '段落样式' }), '标题 1');
-  fireEvent.click(screen.getByRole('button', { name: '段落加粗' }));
-  await selectOption(screen.getByRole('combobox', { name: '段落对齐' }), '居中');
+  // Complete formatting is available after explicitly expanding the toolbar.
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('button', { name: '加粗' });
+  const paragraph = screen.getByRole('textbox', { name: '编辑第 1 段' });
+  restoreWordRange(paragraph, { start: 0, count: 2 });
+  fireEvent.mouseUp(paragraph);
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  await selectOption(await wordFormatControl('combobox', '段落对齐'), '居中');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
         commands: [
-          {
-            type: 'setParagraphStyle',
-            blockId: 'p1',
-            style: 'Heading1',
-            bold: true,
-            align: 'center'
-          }
+          { type: 'setParagraphStyle', blockId: 'p1', style: 'Heading1' },
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, bold: true },
+          { type: 'setParagraphStyle', blockId: 'p1', align: 'center' }
         ]
       }),
       expect.any(String)
@@ -745,6 +1583,8 @@ it('merges paragraph format edits and keeps the same paragraph selected after sa
 it('inserts a native table through the same transaction API', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  await screen.findByText('表格', { exact: true });
   fireEvent.click(screen.getByText('表格', { exact: true }));
   fireEvent.change(screen.getByRole('spinbutton', { name: '插入表格行数' }), {
     target: { value: 2 }
@@ -789,7 +1629,10 @@ it('tracks native text selection and toggles only the selected rich Word run', a
   window.getSelection()!.removeAllRanges();
   window.getSelection()!.addRange(range);
   fireEvent(document, new Event('selectionchange'));
-  const italic = screen.getByRole('button', { name: '段落斜体' });
+  // Complete formatting is available after explicitly expanding the toolbar.
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('button', { name: '斜体' });
+  const italic = await wordFormatControl('button', '斜体');
   expect(italic.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(italic);
   expect(italic.getAttribute('aria-pressed')).toBe('false');
@@ -809,42 +1652,45 @@ it('tracks native text selection and toggles only the selected rich Word run', a
   window.getSelection()!.removeAllRanges();
 });
 
-it('keeps inline-string text visible when selecting and editing a cell with an empty numeric cache', async () => {
-  view = {
-    ...view,
-    format: 'xlsx',
-    result: {
-      inspect: {
-        kind: 'xlsx',
-        sheets: [
-          {
-            sheetId: 's1',
-            name: '验证数据',
-            rowCount: 1,
-            cells: [{ cell: 'A1', value: '项目', rawValue: '' }]
-          }
-        ]
+it.each(['', '9'])(
+  'edits resolved text rather than the OOXML shared-string index %j',
+  async (rawValue) => {
+    view = {
+      ...view,
+      format: 'xlsx',
+      result: {
+        inspect: {
+          kind: 'xlsx',
+          sheets: [
+            {
+              sheetId: 's1',
+              name: '验证数据',
+              rowCount: 1,
+              cells: [{ cell: 'A1', value: '项目', rawValue }]
+            }
+          ]
+        }
       }
-    }
-  };
-  render(<OfficeDocumentEditor documentId="word" name="数据.xlsx" onClose={() => {}} />);
-  const cell = await screen.findByRole('textbox', { name: '验证数据 A1' });
-  fireEvent.focus(cell);
-  expect((cell as HTMLInputElement).value).toBe('项目');
-  const bar = screen.getByRole('textbox', { name: '单元格值或公式' });
-  expect((bar as HTMLInputElement).value).toBe('项目');
-  fireEvent.change(bar, { target: { value: '项目名称' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await waitFor(() =>
-    expect(invokeOffice).toHaveBeenCalledWith(
-      'transact',
-      expect.objectContaining({
-        commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '项目名称' }]
-      }),
-      expect.any(String)
-    )
-  );
-});
+    };
+    render(<OfficeDocumentEditor documentId="word" name="数据.xlsx" onClose={() => {}} />);
+    const cell = await screen.findByRole('textbox', { name: '验证数据 A1' });
+    fireEvent.focus(cell);
+    expect((cell as HTMLInputElement).value).toBe('项目');
+    const bar = screen.getByRole('textbox', { name: '单元格值或公式' });
+    expect((bar as HTMLInputElement).value).toBe('项目');
+    fireEvent.change(bar, { target: { value: '项目名称' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '项目名称' }]
+        }),
+        expect.any(String)
+      )
+    );
+  }
+);
 
 it('edits calculated formulas while keeping unmounted cell styling disabled', async () => {
   view = {
@@ -884,8 +1730,12 @@ it('edits calculated formulas while keeping unmounted cell styling disabled', as
   fireEvent.change(screen.getByRole('textbox', { name: '单元格值或公式' }), {
     target: { value: '=A1*3' }
   });
-  expect(screen.queryByRole('button', { name: '单元格加粗' })).toBeNull();
-  expect(screen.queryByRole('combobox', { name: '单元格数字格式' })).toBeNull();
+  expect(screen.getByRole('button', { name: '单元格加粗' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  await screen.findByRole('combobox', { name: '单元格数字格式' });
+  expect(screen.getByRole('combobox', { name: '单元格数字格式' }).hasAttribute('disabled')).toBe(
+    true
+  );
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -995,7 +1845,7 @@ it('opens a converted .doc as Word and explains the layout may simplify', async 
   };
   render(<OfficeDocumentEditor documentId="word" name="论文.doc" onClose={() => {}} />);
   expect(await screen.findByText('已从旧版 .doc 升级为可编辑 DOCX，版式可能简化。')).toBeTruthy();
-  expect(screen.getByRole('textbox', { name: '编辑第 1 段' })).toBeTruthy();
+  expect(await screen.findByRole('textbox', { name: '编辑第 1 段' })).toBeTruthy();
 });
 
 function AnnotationHarness({
@@ -1035,25 +1885,176 @@ it('lets a Word paragraph keep collaboration notes and only send them when asked
   const blockId = 'word-block-97f4c1';
   view.result!.inspect!.blocks![0]!.blockId = blockId;
   render(<AnnotationHarness name="原件.docx" onRequest={onRequest} />);
-  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(screen.queryByRole('button', { name: /添加批注/ })).toBeNull();
+  selectWordText(editor);
   expect(screen.queryByRole('textbox', { name: new RegExp(blockId) })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
   const panel = await screen.findByRole('region', { name: '文档批注' });
   fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '这段再压缩一些' }
   });
-  fireEvent.click(within(panel).getByRole('button', { name: '保存' }));
+  fireEvent.click(within(panel).getByRole('button', { name: '保存批注' }));
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: '批注 第 1 段 · 正文 1 条' })).toBeTruthy()
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
   );
   expect(onRequest).not.toHaveBeenCalled();
-  fireEvent.click(within(panel).getByRole('button', { name: '交给 AI 修改' }));
+  fireEvent.click(within(panel).getByRole('button', { name: '添加到对话' }));
   await waitFor(() => expect(onRequest).toHaveBeenCalled());
   expect(onRequest.mock.calls[0][0].blockId).toBe(blockId);
   expect(onRequest.mock.calls[0][0].format).toBe('docx');
   expect(
     onRequest.mock.calls[0][1]?.map((item: OfficeModificationAnnotation) => item.text)
   ).toEqual(['这段再压缩一些']);
+});
+
+it('shows Word collaboration only for a text selection and keeps an annotation draft tied to it', async () => {
+  const request = vi.fn();
+  render(<AnnotationHarness name="原件.docx" onRequest={request} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  expect(screen.queryByRole('toolbar', { name: '选中文字操作' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /添加批注/ })).toBeNull();
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  const input = within(panel).getByRole('textbox', { name: '批注内容' });
+  window.getSelection()!.removeAllRanges();
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.change(input, { target: { value: '保留这个选区的修改想法' } });
+  fireEvent.keyDown(input, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull());
+  expect(screen.queryByRole('toolbar', { name: '选中文字操作' })).toBeNull();
+  fireEvent.pointerDown(editor);
+  selectWordText(editor);
+  fireEvent.pointerUp(editor);
+  fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
+  const restored = await screen.findByRole('region', { name: '文档批注' });
+  expect(
+    (within(restored).getByRole('textbox', { name: '批注内容' }) as HTMLTextAreaElement).value
+  ).toBe('保留这个选区的修改想法');
+  fireEvent.click(within(restored).getByRole('button', { name: '保存批注' }));
+  fireEvent.click(within(restored).getByRole('button', { name: '关闭批注' }));
+  window.getSelection()!.removeAllRanges();
+  fireEvent(document, new Event('selectionchange'));
+  expect(screen.getByRole('button', { name: '批注 第 1 段 · 正文 1 条' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '批注 第 1 段 · 正文 1 条' }));
+  expect(
+    within(await screen.findByRole('region', { name: '文档批注' })).getByText(
+      '保留这个选区的修改想法'
+    )
+  ).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true },
+  { key: 'å', code: 'KeyA', metaKey: true, altKey: true }
+])(
+  'opens a selection comment by keyboard and returns to the selected text (%j)',
+  async (shortcut) => {
+    const request = vi.fn();
+    render(<AnnotationHarness name="原件.docx" onRequest={request} />);
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    editor.focus();
+    selectWordText(editor);
+    fireEvent.keyDown(editor, shortcut);
+    const panel = await screen.findByRole('region', { name: '文档批注' });
+    const input = within(panel).getByRole('textbox', { name: '批注内容' });
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: '键盘批注草稿' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull());
+    expect(document.activeElement).toBe(editor);
+    expect(window.getSelection()?.toString()).toBe('正文');
+    fireEvent(document, new Event('selectionchange'));
+    expect(screen.queryByRole('toolbar', { name: '选中文字操作' })).toBeNull();
+    fireEvent.keyDown(editor, shortcut);
+    const restored = await screen.findByRole('region', { name: '文档批注' });
+    expect((within(restored).getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+      '键盘批注草稿'
+    );
+    expect(request).not.toHaveBeenCalled();
+  }
+);
+
+it('opens the selected-text toolbar from the keyboard, navigates actions, and dismisses to the range', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={vi.fn()} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  editor.focus();
+  selectWordText(editor);
+  fireEvent.keyDown(editor, { key: 'F10', shiftKey: true });
+  const toolbar = screen.getByRole('toolbar', { name: '选中文字操作' });
+  const reference = within(toolbar).getByRole('button', { name: '引用选中文字' });
+  const comment = within(toolbar).getByRole('button', { name: /添加批注/ });
+  expect(document.activeElement).toBe(reference);
+  fireEvent.keyDown(reference, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(comment);
+  fireEvent.keyDown(comment, { key: 'Home' });
+  expect(document.activeElement).toBe(reference);
+  fireEvent.keyDown(reference, { key: 'Escape' });
+  expect(document.activeElement).toBe(editor);
+  expect(window.getSelection()?.toString()).toBe('正文');
+  fireEvent(document, new Event('selectionchange'));
+  expect(screen.queryByRole('toolbar', { name: '选中文字操作' })).toBeNull();
+});
+
+it('keeps the single-paragraph comment target highlighted until selection is dismissed', async () => {
+  const highlights = new Map<string, Set<Range>>();
+  vi.stubGlobal('CSS', { ...CSS, highlights });
+  vi.stubGlobal(
+    'Highlight',
+    class extends Set<Range> {
+      constructor(...ranges: Range[]) {
+        super(ranges);
+      }
+    }
+  );
+  try {
+    render(<AnnotationHarness name="原件.docx" onRequest={vi.fn()} />);
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    editor.focus();
+    selectWordText(editor);
+    fireEvent.keyDown(editor, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true });
+    const panel = await screen.findByRole('region', { name: '文档批注' });
+    const painted = highlights.get('office-word-cross-selection');
+    expect([...(painted ?? [])].map((range) => range.toString())).toEqual(['正文']);
+    window.getSelection()?.removeAllRanges();
+    fireEvent(document, new Event('selectionchange'));
+    expect(highlights.get('office-word-cross-selection')).toBe(painted);
+    fireEvent.keyDown(within(panel).getByRole('textbox'), { key: 'Escape' });
+    fireEvent.pointerDown(editor);
+    expect(highlights.has('office-word-cross-selection')).toBe(false);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('does not consume comment shortcuts outside a valid active Word selection or during composition', async () => {
+  const request = vi.fn();
+  const workspace = (active: boolean) => (
+    <OfficeViewActive.Provider value={active}>
+      <AnnotationHarness name="原件.docx" onRequest={request} />
+    </OfficeViewActive.Provider>
+  );
+  const mounted = render(workspace(true));
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const shortcut = { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true };
+  editor.focus();
+  window.getSelection()?.removeAllRanges();
+  expect(fireEvent.keyDown(editor, shortcut)).toBe(true);
+  selectWordText(editor);
+  expect(fireEvent.keyDown(editor, { ...shortcut, isComposing: true })).toBe(true);
+  expect(fireEvent.keyDown(editor, { ...shortcut, repeat: true })).toBe(true);
+  expect(fireEvent.keyDown(document.body, shortcut)).toBe(true);
+  expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
+  mounted.rerender(workspace(false));
+  expect(editor.isConnected).toBe(true);
+  expect(fireEvent.keyDown(editor, shortcut)).toBe(true);
+  expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
 });
 
 it('lets an Excel cell keep collaboration notes and highlight an AI proposal', async () => {
@@ -1082,7 +2083,7 @@ it('lets an Excel cell keep collaboration notes and highlight an AI proposal', a
   fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '改成百分比' }
   });
-  fireEvent.click(within(panel).getByRole('button', { name: '保存并交给 AI' }));
+  fireEvent.click(within(panel).getByRole('button', { name: '添加到对话' }));
   await waitFor(() => expect(onRequest).toHaveBeenCalled());
   expect(onRequest.mock.calls[0][0].cell).toBe('A1');
   expect(onRequest.mock.calls[0][0].sheetId).toBe('s9');
@@ -1094,17 +2095,24 @@ it('lets an Excel cell keep collaboration notes and highlight an AI proposal', a
 it('stages Word run fonts and paragraph spacing through the existing commands', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const paragraph = screen.getByRole('textbox', { name: '编辑第 1 段' });
+  restoreWordRange(paragraph, { start: 0, count: 2 });
+  fireEvent.mouseUp(paragraph);
   await selectOption(screen.getByRole('combobox', { name: '中文字体' }), '宋体');
-  await selectOption(screen.getByRole('combobox', { name: '段落行距' }), '行距 150 %');
-  await selectOption(screen.getByRole('combobox', { name: '首行缩进' }), '首行缩进 2 字');
+  // Complete formatting is available after explicitly expanding the toolbar.
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('combobox', { name: '段落行距' });
+  await selectOption(await wordFormatControl('combobox', '段落行距'), '150 %');
+  await selectOption(await wordFormatControl('combobox', '首行缩进'), '首行缩进 2 字');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
         commands: [
-          { type: 'setRunStyle', blockId: 'p1', fontEa: '宋体' },
-          { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPercent: 150, firstLineChars: 2 }
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, fontEa: '宋体' },
+          { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPercent: 150 },
+          { type: 'setParagraphStyle', blockId: 'p1', firstLineChars: 2 }
         ]
       }),
       expect.any(String)
@@ -1147,4 +2155,1544 @@ it('restores Word content without automatically committing the recovered draft',
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it('previews interleaved cell and range formatting in save order and keeps undo in the same toolbar', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 2,
+            cells: [
+              { cell: 'A1', value: '12' },
+              { cell: 'B1', value: '8', format: { fontName: 'Arial', fontSizePt: 16 } }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="格式.xlsx" onClose={() => {}} />);
+  const bold = await screen.findByRole('button', { name: '单元格加粗' });
+  const toolbar = screen.getByRole('toolbar', { name: '选区编辑' });
+  expect(within(toolbar).getByRole('button', { name: '撤销' })).toBeTruthy();
+  expect(within(toolbar).getByRole('combobox', { name: '单元格字体' })).toBeTruthy();
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  const select = (value: string) => {
+    fireEvent.change(address, { target: { value } });
+    fireEvent.submit(address.closest('form')!);
+  };
+  select('A1');
+  fireEvent.click(bold);
+  expect(bold.getAttribute('aria-pressed')).toBe('true');
+  select('A1:B1');
+  fireEvent.click(bold);
+  expect(bold.getAttribute('aria-pressed')).toBe('false');
+  select('A1');
+  fireEvent.click(screen.getByRole('button', { name: '更多单元格字体格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '单元格斜体' }));
+  expect(bold.getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByRole('button', { name: '单元格斜体' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  // Extended formatting stays available in the overflow menu.
+  fireEvent.keyDown(screen.getByRole('button', { name: '单元格斜体' }), { key: 'Escape' });
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '更多单元格字体格式' }));
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  expect(await screen.findByRole('combobox', { name: '单元格数字格式' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '单元格自动换行' }));
+  fireEvent.click(screen.getByRole('button', { name: '单元格填充颜色' }));
+  fireEvent.click(await screen.findByRole('option', { name: '#FADB14' }));
+  fireEvent.click(screen.getByRole('button', { name: '单元格边框' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '细边框' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true },
+          { type: 'setRangeStyle', sheetId: 's1', range: 'A1:B1', style: { bold: false } },
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', italic: true },
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', wrapText: true },
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', fillColor: '#FADB14' },
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', border: 'thin' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('keeps paragraph and selected-text formats in operation order and supports native shortcuts', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: 'abcDEFghi',
+      editable: true,
+      runs: [{ text: 'abcDEFghi', format: {} }]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="选区格式.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const choose = (start: number, count: number) => {
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    const range = document.createRange();
+    let offset = 0;
+    let began = false;
+    for (const node of nodes) {
+      if (!began && offset + node.length >= start) {
+        range.setStart(node, start - offset);
+        began = true;
+      }
+      if (began && offset + node.length >= start + count) {
+        range.setEnd(node, start + count - offset);
+        break;
+      }
+      offset += node.length;
+    }
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+  };
+  choose(0, 9);
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  choose(3, 3);
+  fireEvent.click(await wordFormatControl('button', '加粗'));
+  choose(0, 9);
+  fireEvent.keyDown(editor, { key: 'i', ctrlKey: true });
+  choose(0, 9);
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('mixed');
+  choose(3, 3);
+  expect((await wordFormatControl('button', '加粗')).getAttribute('aria-pressed')).toBe('false');
+  expect(editor.querySelectorAll('span')[1]?.style.fontWeight).toBe('400');
+  expect(editor.querySelectorAll('span')[1]?.style.fontStyle).toBe('italic');
+  // Complete formatting is available after explicitly expanding the toolbar.
+  expect(await screen.findByText('已选择 3 字')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 9, bold: true },
+          { type: 'setRunStyle', blockId: 'p1', start: 3, count: 3, bold: false },
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 9, italic: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('quotes exact Unicode Word text and restores that same range on repeated source navigation', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: 'A😀重点结束', editable: true }
+  ];
+  const request = vi.fn();
+  const props = {
+    documentId: 'word',
+    name: '选区.docx',
+    onClose: () => {},
+    onRequestAgentEdit: request
+  };
+  const mounted = render(<OfficeDocumentEditor {...props} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const node = editor.querySelector('span')!.firstChild!;
+  const range = document.createRange();
+  range.setStart(node, 3);
+  range.setEnd(node, 5);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 重点 添加批注' }));
+  fireEvent.click(await screen.findByRole('button', { name: '仅引用选区' }));
+  expect(request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      blockId: 'p1',
+      startCharacter: 2,
+      endCharacter: 4,
+      label: '第 1 段 · 重点',
+      version: 1
+    }),
+    []
+  );
+  const selection = request.mock.calls[0]![0] as OfficeSelection;
+  for (const id of ['first', 'again']) {
+    window.getSelection()!.removeAllRanges();
+    mounted.rerender(<OfficeDocumentEditor {...props} focusRequest={{ id, selection }} />);
+    await waitFor(() => expect(window.getSelection()?.toString()).toBe('重点'));
+  }
+  expect(window.getSelection()?.toString()).toBe('重点');
+  expect(editor.querySelector('.office-word-reference-highlight')).toBeNull();
+  expect(
+    vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')
+  ).toHaveLength(0);
+});
+
+it('binds an Excel modification idea to the entire selected range, with one quote entry', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '明细', rowCount: 8, columnCount: 4, cells: [] }]
+      }
+    }
+  };
+  const onRequest = vi.fn();
+  render(<AnnotationHarness name="台账.xlsx" onRequest={onRequest} />);
+  const address = await screen.findByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1:B3' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(screen.getAllByRole('button', { name: '引用选中单元格' })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '给 明细 · A1:B3 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '统一这六格的数字格式' }
+  });
+  fireEvent.keyDown(within(panel).getByRole('textbox'), { key: 'Enter' });
+  expect(onRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ sheetId: 's1', range: 'A1:B3', label: '明细 · A1:B3' }),
+    [expect.objectContaining({ text: '统一这六格的数字格式' })]
+  );
+  expect(onRequest.mock.calls[0]![0].cell).toBeUndefined();
+});
+
+it('revisits an Excel range on another worksheet without collapsing it to the first cell', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [1, 2].map((id) => ({
+          sheetId: `s${id}`,
+          name: `Sheet${id}`,
+          rowCount: 8,
+          columnCount: 4,
+          cells: []
+        }))
+      }
+    }
+  };
+  const props = { documentId: 'word', name: '台账.xlsx', onClose: () => {} };
+  const mounted = render(<OfficeDocumentEditor {...props} />);
+  await screen.findByRole('textbox', { name: 'Sheet1 A1' });
+  const selection: OfficeSelection = {
+    documentId: 'word',
+    version: 1,
+    digest: 'word-1',
+    format: 'xlsx',
+    name: '台账.xlsx',
+    label: 'Sheet2 · B2:C3',
+    sheetId: 's2',
+    range: 'B2:C3'
+  };
+  for (const id of ['first', 'again']) {
+    mounted.rerender(<OfficeDocumentEditor {...props} focusRequest={{ id, selection }} />);
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-focus-cell')).toBe('B2'));
+    expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+      'B2:C3'
+    );
+    expect(mounted.container.querySelectorAll('td[data-in-range="true"]')).toHaveLength(4);
+    fireEvent.focus(screen.getByRole('textbox', { name: 'Sheet2 D4' }));
+  }
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('pins the format controls without losing a Unicode range and applies successive changes to that range', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: 'A😀重点结束', editable: true }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="格式.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const range = document.createRange();
+  const textNode = editor.querySelector('span')?.firstChild ?? editor.firstChild!;
+  range.setStart(textNode, 3);
+  range.setEnd(textNode, 5);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(editor);
+  expect(screen.queryByRole('tablist', { name: 'Word 工具栏' })).toBeNull();
+  await chooseWordToolbar('专业工具栏');
+  const toolbar = screen.getByRole('toolbar', { name: '展开的格式工具栏' });
+  expect(within(toolbar).getByText('已选择 2 字')).toBeTruthy();
+  const collapse = screen.getByRole('button', { name: '工具栏切换' });
+  expect(document.getElementById(collapse.getAttribute('aria-controls')!)?.contains(toolbar)).toBe(
+    true
+  );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+  fireEvent.click(within(toolbar).getByRole('button', { name: '斜体' }));
+  fireEvent.click(within(toolbar).getByRole('button', { name: '下划线' }));
+  await chooseWordToolbar('简约工具栏');
+  expect(screen.queryByRole('toolbar', { name: '展开的格式工具栏' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '工具栏切换' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, italic: true },
+          { type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, underline: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('stages clear-format for exactly the selected Unicode text and supports undo before saving', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: 'A😀重点结束',
+      editable: true,
+      textBaseFormat: { bold: false, textColor: '#223344' },
+      format: { bold: true, textColor: '#ff0000' },
+      runs: [{ text: 'A😀重点结束', format: { bold: true, textColor: '#ff0000' } }]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="清除格式.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const range = document.createRange();
+  range.setStart(editor.querySelector('span')!.firstChild!, 3);
+  range.setEnd(editor.querySelector('span')!.firstChild!, 5);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(editor);
+  fireEvent.click(screen.getByRole('button', { name: '清除格式' }));
+  expect(editor.querySelectorAll('span')[1]?.style.fontWeight).toBe('400');
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  expect(editor.querySelector('span')?.style.fontWeight).toBe('700');
+  fireEvent.click(screen.getByRole('button', { name: '重做' }));
+  expect(editor.querySelectorAll('span')[1]?.style.fontWeight).toBe('400');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, clearFormatting: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('keeps the default three rows compact and remembers expansion only in its document and task', async () => {
+  const mount = (scope: string, documentId = 'word') =>
+    render(
+      <EditorDraftScope.Provider value={scope}>
+        <OfficeDocumentEditor documentId={documentId} name="格式.docx" onClose={() => {}} />
+      </EditorDraftScope.Provider>
+    );
+  let mounted = mount('format:a');
+  await chooseWordToolbar('专业工具栏');
+  expect(screen.getByRole('toolbar', { name: '展开的格式工具栏' })).toBeTruthy();
+  mounted.unmount();
+  mounted = mount('format:b');
+  await screen.findByRole('button', { name: '工具栏切换' });
+  expect(screen.queryByRole('toolbar', { name: '展开的格式工具栏' })).toBeNull();
+  expect(screen.queryByRole('tablist', { name: 'Word 工具栏' })).toBeNull();
+  mounted.unmount();
+  view = { ...view, documentId: 'other-word' };
+  mounted = mount('format:a', 'other-word');
+  await screen.findByRole('button', { name: '工具栏切换' });
+  mounted.unmount();
+  view = { ...view, documentId: 'word' };
+  mount('format:a');
+  await screen.findByRole('toolbar', { name: '展开的格式工具栏' });
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
+it.each(['Backspace', 'Delete', 'cut'])(
+  'merges a native multi-paragraph selection with %s and restores the caret',
+  async (action) => {
+    view.result!.inspect!.blocks = ['前😀删除', '', '删除后文'].map((text, index) => ({
+      blockId: `p${index + 1}`,
+      type: 'paragraph' as const,
+      text,
+      editable: true
+    }));
+    const initial = view;
+    vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+      if (operation === 'transact')
+        view = {
+          ...view,
+          version: 2,
+          digest: 'word-2',
+          result: {
+            inspect: {
+              kind: 'docx',
+              blocks: [{ blockId: 'p1', type: 'paragraph', text: '前😀后文', editable: true }]
+            }
+          }
+        };
+      if (operation === 'undo') view = { ...initial, version: 3, digest: 'word-3' };
+      return view;
+    });
+    render(<OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />);
+    const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    const last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+    first.focus();
+    const range = document.createRange();
+    range.setStart(first.querySelector('span')!.firstChild!, 3);
+    range.setEnd(last.querySelector('span')!.firstChild!, 2);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+    const setData = vi.fn();
+    if (action === 'cut') fireEvent.cut(first, { clipboardData: { setData } });
+    else fireEvent.keyDown(first, { key: action });
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            {
+              type: 'deleteParagraphRange',
+              ranges: [
+                { blockId: 'p1', start: 2, end: 4, expectedText: '前😀删除' },
+                { blockId: 'p2', start: 0, end: 0, expectedText: '' },
+                { blockId: 'p3', start: 0, end: 2, expectedText: '删除后文' }
+              ]
+            }
+          ]
+        }),
+        expect.any(String)
+      )
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: '编辑第 1 段' }).textContent).toBe('前😀后文')
+    );
+    expect(screen.queryByRole('textbox', { name: '编辑第 2 段' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '编辑第 1 段' }));
+    expect(window.getSelection()!.isCollapsed).toBe(true);
+    expect(window.getSelection()!.anchorOffset).toBe(3);
+    if (action === 'cut') expect(setData).toHaveBeenCalledWith('text/plain', '删除\n\n删除');
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+    await screen.findByRole('textbox', { name: '编辑第 3 段' });
+    expect(invokeOffice).toHaveBeenCalledWith('undo', expect.anything(), expect.any(String));
+  }
+);
+
+it('does not delete a cross-paragraph selection containing a read-only paragraph', async () => {
+  view.result!.inspect!.blocks = ['前文', '受保护', '后文'].map((text, index) => ({
+    blockId: `p${index + 1}`,
+    type: 'paragraph' as const,
+    text,
+    editable: index !== 1
+  }));
+  render(<OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' }),
+    last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 1);
+  range.setEnd(last.querySelector('span')!.firstChild!, 1);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.keyDown(first, { key: 'Delete' });
+  expect(
+    screen.getByText('此选区包含表格、图片或不可编辑内容，请分别选择文字后操作。')
+  ).toBeTruthy();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('does not steal focus from the conversation when a delayed paragraph deletion completes', async () => {
+  view.result!.inspect!.blocks = ['前删', '删后'].map((text, index) => ({
+    blockId: `p${index + 1}`,
+    type: 'paragraph' as const,
+    text,
+    editable: true
+  }));
+  let finish!: (value: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'transact'
+      ? new Promise<OfficeDocument>((resolve) => {
+          finish = resolve;
+        })
+      : view
+  );
+  render(
+    <>
+      <input aria-label="对话输入" />
+      <OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />
+    </>
+  );
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' }),
+    last = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 1);
+  range.setEnd(last.querySelector('span')!.firstChild!, 1);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.keyDown(first, { key: 'Delete' });
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  const input = screen.getByRole('textbox', { name: '对话输入' });
+  input.focus();
+  await act(async () => {
+    view = {
+      ...view,
+      version: 2,
+      digest: 'word-2',
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: [{ blockId: 'p1', type: 'paragraph', text: '前后', editable: true }]
+        }
+      }
+    };
+    finish(view);
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: '编辑第 1 段' }).textContent).toBe('前后')
+  );
+  expect(document.activeElement).toBe(input);
+});
+
+it.each([
+  ['新😀', ['前😀新😀后文'], 4],
+  ['新😀\r\n\r\n末行', ['前😀新😀', '', '末行后文'], 2],
+  ['新\n', ['前😀新', '后文'], 0]
+])(
+  'replaces a cross-paragraph selection with pasted text %j and restores its scalar caret',
+  async (pasted, expected, caret) => {
+    view.result!.inspect!.blocks = ['前😀删除', '', '删除后文'].map((text, index) => ({
+      blockId: `p${index + 1}`,
+      type: 'paragraph' as const,
+      text,
+      editable: true
+    }));
+    const initial = view;
+    vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+      if (operation === 'transact')
+        view = {
+          ...view,
+          version: 2,
+          digest: 'word-2',
+          result: {
+            inspect: {
+              kind: 'docx',
+              blocks: expected.map((text, index) => ({
+                blockId: index ? `p${index + 3}` : 'p1',
+                type: 'paragraph' as const,
+                text,
+                editable: true
+              }))
+            }
+          }
+        };
+      if (operation === 'undo') view = { ...initial, version: 3, digest: 'word-3' };
+      return view;
+    });
+    render(<OfficeDocumentEditor documentId="word" name="跨段粘贴.docx" onClose={() => {}} />);
+    const first = await screen.findByRole('textbox', { name: '编辑第 1 段' }),
+      last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+    first.focus();
+    const range = document.createRange();
+    range.setStart(first.querySelector('span')!.firstChild!, 3);
+    range.setEnd(last.querySelector('span')!.firstChild!, 2);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+    const getData = vi.fn((type) => (type === 'text/plain' ? pasted : ''));
+    fireEvent.paste(first, { clipboardData: { getData } });
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            {
+              type: 'replaceParagraphRange',
+              text: pasted.replace(/\r\n?/g, '\n'),
+              ranges: [
+                { blockId: 'p1', start: 2, end: 4, expectedText: '前😀删除' },
+                { blockId: 'p2', start: 0, end: 0, expectedText: '' },
+                { blockId: 'p3', start: 0, end: 2, expectedText: '删除后文' }
+              ]
+            }
+          ]
+        }),
+        expect.any(String)
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+      ).toEqual(expected)
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: `编辑第 ${expected.length} 段` })
+    );
+    const selection = window.getSelection()!;
+    const before = document.createRange();
+    before.selectNodeContents(document.activeElement!);
+    before.setEnd(selection.anchorNode!, selection.anchorOffset);
+    expect([...before.toString()].length).toBe(caret);
+    fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true });
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+      ).toEqual(['前😀删除', '', '删除后文'])
+    );
+  }
+);
+
+it('does not treat an image-only clipboard as a request to erase selected paragraphs', async () => {
+  view.result!.inspect!.blocks = ['前文', '后文'].map((text, index) => ({
+    blockId: `p${index + 1}`,
+    type: 'paragraph' as const,
+    text,
+    editable: true
+  }));
+  render(<OfficeDocumentEditor documentId="word" name="跨段粘贴.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' }),
+    last = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 1);
+  range.setEnd(last.querySelector('span')!.firstChild!, 1);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.paste(first, { clipboardData: { getData: () => '' } });
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+  expect(first.textContent).toBe('前文');
+  expect(last.textContent).toBe('后文');
+});
+
+it('replaces a cross-paragraph selection with one native paragraph boundary on Enter', async () => {
+  view.result!.inspect!.blocks = ['前删', '删后'].map((text, index) => ({
+    blockId: `p${index + 1}`,
+    type: 'paragraph' as const,
+    text,
+    editable: true
+  }));
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact')
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              { blockId: 'p1', type: 'paragraph', text: '前', editable: true },
+              { blockId: 'p3', type: 'paragraph', text: '后', editable: true }
+            ]
+          }
+        }
+      };
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="跨段.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' }),
+    last = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 1);
+  range.setEnd(last.querySelector('span')!.firstChild!, 1);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.keyDown(first, { key: 'Enter' });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'replaceParagraphRange',
+            text: '\n',
+            ranges: [
+              { blockId: 'p1', start: 1, end: 2, expectedText: '前删' },
+              { blockId: 'p2', start: 0, end: 1, expectedText: '删后' }
+            ]
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+    ).toEqual(['前', '后'])
+  );
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '编辑第 2 段' }));
+  expect(window.getSelection()!.anchorOffset).toBe(0);
+});
+
+function selectParagraphRange(first: HTMLElement, last: HTMLElement) {
+  first.focus();
+  const range = document.createRange();
+  range.setStart(first.querySelector('span')!.firstChild!, 3);
+  range.setEnd(last.querySelector('span')!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+}
+
+it('stages cross-paragraph typing immediately and retains subsequent keystrokes without a network round trip', async () => {
+  view.result!.inspect!.blocks = ['前😀删除', '删除后文'].map((text, index) => ({
+    blockId: `p${index + 1}`,
+    type: 'paragraph',
+    text,
+    editable: true
+  }));
+  render(<OfficeDocumentEditor documentId="word" name="选区输入.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  selectParagraphRange(first, screen.getByRole('textbox', { name: '编辑第 2 段' }));
+  const input = new InputEvent('beforeinput', {
+    bubbles: true,
+    cancelable: true,
+    inputType: 'insertText',
+    data: '新😀'
+  });
+  fireEvent(first, input);
+  expect(input.defaultPrevented).toBe(true);
+  expect(
+    screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+  ).toEqual(['前😀新😀后文']);
+  const caret = document.createRange();
+  caret.selectNodeContents(first);
+  caret.setEnd(window.getSelection()!.anchorNode!, window.getSelection()!.anchorOffset);
+  expect([...caret.toString()].length).toBe(4);
+  first.textContent = '前😀新😀续写后文';
+  restoreWordRange(first, { start: 6, count: 0 });
+  fireEvent.input(first);
+  expect(first.textContent).toBe('前😀新😀续写后文');
+  expect(within(screen.getByLabelText('文档状态栏')).getByText('8 字')).toBeTruthy();
+  expect(invokeOffice).not.toHaveBeenCalledWith('transact', expect.anything(), expect.anything());
+  fireEvent.keyDown(first, { key: 'z', metaKey: true });
+  await waitFor(() => expect(first.textContent).toBe('前😀新😀后文'));
+  fireEvent.keyDown(first, { key: 'z', metaKey: true });
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+    ).toEqual(['前😀删除', '删除后文'])
+  );
+});
+
+it.each(['中文😀', ''])(
+  'commits a cross-paragraph IME session once, or cancels without changing the document (%s)',
+  async (committed) => {
+    view.result!.inspect!.blocks = ['前😀删除', '删除后文'].map((text, index) => ({
+      blockId: `p${index + 1}`,
+      type: 'paragraph',
+      text,
+      editable: true
+    }));
+    render(
+      <OfficeDocumentEditor
+        documentId="word"
+        name="选区输入.docx"
+        onClose={() => {}}
+        onRequestAgentEdits={vi.fn()}
+      />
+    );
+    const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+    selectParagraphRange(first, screen.getByRole('textbox', { name: '编辑第 2 段' }));
+    expect(screen.getByRole('toolbar', { name: '选中文字操作' })).toBeTruthy();
+    fireEvent.compositionStart(first);
+    fireEvent(document, new Event('selectionchange'));
+    expect(screen.queryByRole('toolbar', { name: '选中文字操作' })).toBeNull();
+    first.textContent = '前😀zhongwen';
+    fireEvent.input(first, {
+      inputType: 'insertCompositionText',
+      data: 'zhongwen',
+      isComposing: true
+    });
+    expect(screen.getByRole('textbox', { name: '编辑第 2 段' }).textContent).toBe('删除后文');
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    fireEvent.compositionEnd(first, { data: committed });
+    if (committed) {
+      expect(
+        screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+      ).toEqual(['前😀中文😀后文']);
+      fireEvent.input(first, { inputType: 'insertFromComposition', data: committed });
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+      await waitFor(() =>
+        expect(invokeOffice).toHaveBeenCalledWith(
+          'transact',
+          expect.objectContaining({
+            commands: [
+              {
+                type: 'replaceParagraphRange',
+                text: committed,
+                ranges: [
+                  { blockId: 'p1', start: 2, end: 4, expectedText: '前😀删除' },
+                  { blockId: 'p2', start: 0, end: 2, expectedText: '删除后文' }
+                ]
+              }
+            ]
+          }),
+          expect.any(String)
+        )
+      );
+    } else {
+      expect(
+        screen.getAllByRole('textbox', { name: /编辑第 .* 段/ }).map((e) => e.textContent)
+      ).toEqual(['前😀删除', '删除后文']);
+      expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    }
+  }
+);
+
+function gridFixture() {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 60,
+            columnCount: 5,
+            cells: [
+              { cell: 'A1', value: '原值' },
+              { cell: 'B1', value: '6', formula: '3*2', calculation: 'calculated' }
+            ]
+          }
+        ]
+      }
+    }
+  };
+}
+function gridCell(address: string) {
+  return screen.getByRole('gridcell', { name: `数据 ${address} 单元格` });
+}
+function pointCell(address: string) {
+  fireEvent.pointerDown(gridCell(address), { pointerId: 1, button: 0, buttons: 1 });
+  fireEvent.pointerUp(gridCell(address), { pointerId: 1, button: 0, buttons: 0 });
+}
+it('selects and drags Excel cells without entering text editors, and annotates the canonical region', async () => {
+  gridFixture();
+  const request = vi.fn();
+  render(<AnnotationHarness name="台账.xlsx" onRequest={request} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(screen.queryByRole('button', { name: /给 数据.*添加批注/ })).toBeNull();
+  pointCell('B3');
+  expect(document.activeElement).toBe(gridCell('B3'));
+  expect((screen.getByRole('textbox', { name: '数据 B3' }) as HTMLInputElement).readOnly).toBe(
+    true
+  );
+  fireEvent.pointerDown(gridCell('B3'), { pointerId: 1, button: 0, buttons: 1 });
+  fireEvent.pointerEnter(gridCell('A1'), { pointerId: 1, buttons: 1 });
+  fireEvent.pointerUp(gridCell('A1'), { pointerId: 1 });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:B3'
+  );
+  expect(
+    screen.getAllByRole('gridcell').filter((cell) => cell.getAttribute('aria-selected') === 'true')
+  ).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: '给 数据 · A1:B3 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox'), { target: { value: '核对这六格' } });
+  fireEvent.click(within(panel).getByRole('button', { name: '添加到对话' }));
+  expect(request).toHaveBeenCalledWith(
+    expect.objectContaining({ sheetId: 's1', range: 'A1:B3' }),
+    expect.any(Array)
+  );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+it('extends and shrinks an Excel range on consecutive Shift arrows while retaining the anchor', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown'])
+    fireEvent.keyDown(document.activeElement!, { key, shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('C2'));
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:C2'
+  );
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('B2'));
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:B2'
+  );
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(gridCell('A1'));
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+}, 15000);
+it('uses F2 for editing, leaves caret arrows native, and cancels edits back to the selected cell', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const input = (await screen.findByRole('textbox', { name: '数据 B1' })) as HTMLInputElement;
+  pointCell('B1');
+  expect(input.value).toBe('6');
+  fireEvent.keyDown(gridCell('B1'), { key: 'F2' });
+  expect(document.activeElement).toBe(input);
+  expect(input.readOnly).toBe(false);
+  expect(input.value).toBe('=3*2');
+  expect(fireEvent.keyDown(input, { key: 'ArrowLeft' })).toBe(true);
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value: '=3*4' } });
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(document.activeElement).toBe(gridCell('B1'));
+  expect((screen.getByRole('textbox', { name: '单元格值或公式' }) as HTMLInputElement).value).toBe(
+    '=3*2'
+  );
+  expect(input.readOnly).toBe(true);
+  fireEvent.keyDown(gridCell('B1'), { key: '9' });
+  expect(input.value).toBe('9');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(document.activeElement).toBe(gridCell('B2'));
+});
+it('copies a selected rectangle as TSV and leaves native text paste alone in cell editing mode', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.keyDown(gridCell('A1'), { key: 'ArrowRight', shiftKey: true });
+  const setData = vi.fn();
+  fireEvent.copy(document.activeElement!, { clipboardData: { setData } });
+  expect(setData).toHaveBeenCalledWith('text/plain', '原值\t=3*2\n');
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '粘贴值' } });
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe(
+    '粘贴值'
+  );
+  fireEvent.doubleClick(gridCell('A1'));
+  expect(
+    fireEvent.paste(document.activeElement!, { clipboardData: { getData: () => '单格\n换行' } })
+  ).toBe(true);
+});
+it('moves keyboard focus through an Excel window boundary after the next cells load', async () => {
+  gridFixture();
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, input) =>
+    input.target
+      ? {
+          ...view,
+          result: {
+            inspect: {
+              ...view.result!.inspect,
+              sheets: [
+                { ...view.result!.inspect!.sheets![0], window: input.target as never, cells: [] }
+              ]
+            }
+          }
+        }
+      : view
+  );
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const address = await screen.findByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A50' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(document.activeElement).toBe(gridCell('A50'));
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-focus-cell')).toBe('A51'));
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A51'
+  );
+});
+
+it('clears a selected Excel rectangle as one saved operation without entering text edit mode', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.keyDown(gridCell('A1'), { key: 'ArrowRight', shiftKey: true });
+  fireEvent.keyDown(document.activeElement!, { key: 'Delete' });
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('');
+  expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('');
+  expect(document.activeElement).toBe(gridCell('B1'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A1:B1', values: [['', '']] }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('retains an Excel annotation draft when switching through an unselected worksheet', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets!.push({ sheetId: 's2', name: '第二张', rowCount: 1, cells: [] });
+  render(<AnnotationHarness name="台账.xlsx" onRequest={vi.fn()} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.click(screen.getByRole('button', { name: '给 数据 · A1 添加批注' }));
+  let panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox'), { target: { value: '返回后继续核对' } });
+  fireEvent.click(screen.getByRole('tab', { name: '第二张' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull());
+  fireEvent.click(screen.getByRole('tab', { name: '数据' }));
+  fireEvent.click(screen.getByRole('button', { name: '给 数据 · A1 添加批注' }));
+  panel = await screen.findByRole('region', { name: '文档批注' });
+  expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('返回后继续核对');
+});
+
+it('preserves embedded cell newlines while editing through the cell and formula bar', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0].cells[0].value = 'first\nsecond';
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  const cell = screen.getByRole('textbox', { name: '数据 A1' }) as HTMLTextAreaElement;
+  expect(cell.tagName).toBe('TEXTAREA');
+  expect(cell.value).toBe('first\nsecond');
+  fireEvent.keyDown(gridCell('A1'), { key: 'F2' });
+  fireEvent.change(cell, { target: { value: 'first\nsecond!' } });
+  fireEvent.keyDown(cell, { key: 'Enter' });
+  pointCell('A1');
+  const formula = screen.getByRole('textbox', { name: '单元格值或公式' }) as HTMLTextAreaElement;
+  expect(formula.tagName).toBe('TEXTAREA');
+  expect(formula.value).toBe('first\nsecond!');
+  fireEvent.change(formula, { target: { value: 'first!\nsecond!' } });
+  fireEvent.keyDown(formula, { key: 'Enter' });
+  expect(document.activeElement).toBe(gridCell('A1'));
+  const setData = vi.fn();
+  fireEvent.copy(gridCell('A1'), { clipboardData: { setData } });
+  expect(setData).toHaveBeenCalledWith('text/plain', '"first!\nsecond!"\n');
+});
+it('does not erase selected Excel cells when an image-only clipboard is pasted', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  expect(
+    fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '', types: ['image/png'] } })
+  ).toBe(true);
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
+});
+
+function painterFixture() {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      editable: true,
+      text: '样式来源',
+      textBaseFormat: { fontEa: '宋体', fontLatin: 'Calibri', fontSizePt: 12 },
+      runs: [
+        {
+          text: '样式',
+          format: {
+            bold: true,
+            italic: false,
+            underline: false,
+            textColor: '#cc2244',
+            fontSizePt: 18
+          }
+        },
+        { text: '来源', format: { bold: false, italic: true, textColor: '#123456' } }
+      ]
+    },
+    {
+      blockId: 'p2',
+      type: 'paragraph',
+      editable: true,
+      text: '前😀目标后',
+      textBaseFormat: { italic: true, fontSizePt: 12 }
+    },
+    { blockId: 'p3', type: 'paragraph', editable: true, text: '第二段末尾' }
+  ];
+}
+function painterSelect(editor: HTMLElement, start: number, count: number) {
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start, count });
+  fireEvent.mouseUp(editor, { button: 0 });
+}
+it('paints the source starting run onto only a Unicode target range as one undoable action', async () => {
+  painterFixture();
+  render(<OfficeDocumentEditor documentId="word" name="格式刷.docx" onClose={() => {}} />);
+  const source = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const target = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  painterSelect(source, 0, 4);
+  fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('true');
+  painterSelect(target, 2, 2);
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+  expect(target.textContent).toBe('前😀目标后');
+  expect(target.querySelectorAll('span')[1]?.style.fontWeight).toBe('700');
+  expect(target.querySelectorAll('span')[1]?.style.fontStyle).toBe('normal');
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  expect(target.querySelectorAll('span')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '重做' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setRunStyle',
+            blockId: 'p2',
+            start: 2,
+            count: 2,
+            bold: true,
+            italic: false,
+            underline: false,
+            fontSizePt: 18,
+            fontLatin: 'Calibri',
+            fontEa: '宋体',
+            textColor: '#cc2244'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+it('keeps the painter armed for a caret, supports repeated painting, and cancels on Escape or composition', async () => {
+  painterFixture();
+  render(<OfficeDocumentEditor documentId="word" name="格式刷.docx" onClose={() => {}} />);
+  const source = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const target = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  painterSelect(source, 0, 2);
+  fireEvent.doubleClick(screen.getByRole('button', { name: '格式刷' }));
+  painterSelect(target, 1, 0);
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  painterSelect(target, 1, 1);
+  painterSelect(screen.getByRole('textbox', { name: '编辑第 3 段' }), 0, 2);
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.keyDown(target, { key: 'Escape' });
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+  painterSelect(source, 0, 2);
+  fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
+  fireEvent.compositionStart(target);
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+  fireEvent.compositionEnd(target);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({ blockId: 'p2', start: 1, count: 1 }),
+          expect.objectContaining({ blockId: 'p3', start: 0, count: 2 })
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+it('refuses painter ranges containing locked text without partially editing the writable paragraph', async () => {
+  painterFixture();
+  view.result!.inspect!.blocks![2]!.editable = false;
+  render(<OfficeDocumentEditor documentId="word" name="格式刷.docx" onClose={() => {}} />);
+  const source = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const target = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  const last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  painterSelect(source, 0, 2);
+  fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
+  const range = document.createRange();
+  range.setStart(target.querySelector('span')!.firstChild!, 3);
+  range.setEnd(last.querySelector('span')!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(target, { button: 0 });
+  expect(
+    screen.getByText('选区包含不可编辑或未完整读取的文字，请重新选择格式刷目标。')
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+it('applies keyboard-selected target text only when Shift is released', async () => {
+  painterFixture();
+  render(<OfficeDocumentEditor documentId="word" name="格式刷.docx" onClose={() => {}} />);
+  const source = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const target = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  painterSelect(source, 0, 2);
+  fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
+  fireEvent.focus(target);
+  restoreWordRange(target, { start: 2, count: 1 });
+  fireEvent.keyUp(target, { key: 'ArrowRight', shiftKey: true });
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('true');
+  restoreWordRange(target, { start: 2, count: 2 });
+  fireEvent.keyUp(target, { key: 'Shift' });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [expect.objectContaining({ blockId: 'p2', start: 2, count: 2 })]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('paints partial first and last paragraphs as a single transaction and cancels on task hiding', async () => {
+  painterFixture();
+  const mount = (active: boolean) => (
+    <OfficeViewActive.Provider value={active}>
+      <OfficeDocumentEditor documentId="word" name="格式刷.docx" onClose={() => {}} />
+    </OfficeViewActive.Provider>
+  );
+  const { rerender } = render(mount(true));
+  const source = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const target = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  const last = screen.getByRole('textbox', { name: '编辑第 3 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  painterSelect(source, 0, 2);
+  fireEvent.doubleClick(screen.getByRole('button', { name: '格式刷' }));
+  const range = document.createRange();
+  range.setStart(target.querySelector('span')!.firstChild!, 3);
+  range.setEnd(last.querySelector('span')!.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(target, { button: 0 });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({ blockId: 'p2', start: 2, count: 3 }),
+          expect.objectContaining({ blockId: 'p3', start: 0, count: 2 })
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  rerender(mount(false));
+  rerender(mount(true));
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('adds a hyperlink to the exact selected text after switching to the insert toolbar', async () => {
+  painterFixture();
+  render(<OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  painterSelect(editor, 1, 3);
+  fireEvent.mouseDown(screen.getByRole('button', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.mouseDown(screen.getByRole('button', { name: '链接' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  const dialog = await screen.findByRole('dialog', { name: '插入链接' });
+  expect(
+    (within(dialog).getByRole('textbox', { name: '链接显示文字' }) as HTMLInputElement).value
+  ).toBe('😀目标');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'https://example.com/docs?a=1&b=2' }
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '应用' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setHyperlink',
+            blockId: 'p2',
+            start: 1,
+            count: 3,
+            expectedText: '😀目标',
+            url: 'https://example.com/docs?a=1&b=2'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('opens existing hyperlinks from a caret with the shortcut and removes the link without replacing text', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: '前链接后',
+      editable: true,
+      hasHyperlinks: true,
+      runs: [
+        { text: '前' },
+        { text: '链', link: 'https://example.com', format: { bold: true } },
+        { text: '接', link: 'https://example.com' },
+        { text: '后' }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  painterSelect(editor, 2, 0);
+  fireEvent.keyDown(editor, { key: 'k', metaKey: true });
+  const dialog = await screen.findByRole('dialog', { name: '编辑链接' });
+  expect(
+    (within(dialog).getByRole('textbox', { name: '链接显示文字' }) as HTMLInputElement).value
+  ).toBe('链接');
+  expect(within(dialog).getByRole('link', { name: '打开链接' }).getAttribute('href')).toBe(
+    'https://example.com'
+  );
+  expect(editor.querySelector('.office-word-hyperlink')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '移除链接' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setHyperlink',
+            blockId: 'p1',
+            start: 1,
+            count: 2,
+            expectedText: '链接',
+            url: null
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('inserts link text at a caret in the same transaction and rejects an unsafe destination', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  painterSelect(editor, 1, 0);
+  fireEvent.keyDown(editor, { key: 'k', ctrlKey: true });
+  const dialog = await screen.findByRole('dialog', { name: '插入链接' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'javascript:alert(1)' }
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '应用' }));
+  expect((await within(dialog).findByRole('alert')).textContent).toContain('请输入完整');
+  expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(0);
+  expect(within(dialog).queryByRole('link', { name: '打开链接' })).toBeNull();
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'https://example.com' }
+  });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '链接显示文字' }), {
+    target: { value: '官网😀' }
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '应用' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'replaceTextRange', blockId: 'p1', start: 1, count: 0, text: '官网😀' },
+          {
+            type: 'setHyperlink',
+            blockId: 'p1',
+            start: 1,
+            count: 3,
+            expectedText: '官网😀',
+            url: 'https://example.com'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('cancels link editing without modifying the document and restores the selected text', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="链接.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  painterSelect(editor, 0, 2);
+  fireEvent.keyDown(editor, { key: 'k', ctrlKey: true });
+  const dialog = await screen.findByRole('dialog', { name: '插入链接' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(window.getSelection()?.toString()).toBe('正文'));
+  expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(0);
+});
+
+it('locks the old paragraph during a native split so in-flight input cannot restore the moved tail', async () => {
+  let finish: ((document: OfficeDocument) => void) | undefined;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'transact'
+      ? new Promise<OfficeDocument>((resolve) => {
+          finish = resolve;
+        }).then((saved) => {
+          view = saved;
+          return saved;
+        })
+      : view
+  );
+  render(<OfficeDocumentEditor documentId="word" name="拆段.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 1, count: 0 });
+  fireEvent.keyDown(first, { key: 'Enter' });
+  await waitFor(() => expect(first.getAttribute('contenteditable')).toBe('false'));
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  first.textContent = '正正文';
+  fireEvent.input(first);
+  await act(async () =>
+    finish?.({
+      ...view,
+      version: 2,
+      digest: 'word-2',
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: [
+            { blockId: 'p1', type: 'paragraph', text: '正', editable: true },
+            { blockId: 'p2', type: 'paragraph', text: '文', editable: true }
+          ]
+        }
+      }
+    })
+  );
+  const next = await screen.findByRole('textbox', { name: '编辑第 2 段' });
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(first.textContent).toBe('正');
+  expect(next.textContent).toBe('文');
+  expect(
+    vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')
+  ).toHaveLength(1);
+});
+
+it('applies strike, script and highlight to exactly the selected Unicode range through native commands', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: 'A😀BC',
+          editable: true,
+          textBaseFormat: { fontSizePt: 12 },
+          runs: [{ text: 'A😀BC', format: {} }]
+        }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="字符格式.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 1, count: 1 });
+  fireEvent.mouseUp(editor);
+  fireEvent.click(await wordFormatControl('button', '删除线'));
+  fireEvent.click(await wordFormatControl('button', '下标'));
+  expect((await wordFormatControl('button', '下标')).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(await wordFormatControl('button', '上标'));
+  expect((await wordFormatControl('button', '上标')).getAttribute('aria-pressed')).toBe('true');
+  expect((await wordFormatControl('button', '下标')).getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(await wordFormatControl('button', '文本高亮'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '黄色' }));
+  const changed = [...editor.querySelectorAll('span')].find((e) => e.textContent === '😀')!;
+  expect(changed.style.textDecoration).toBe('line-through');
+  expect(changed.style.verticalAlign).toBe('super');
+  expect(changed.style.backgroundColor).toBe('rgb(255, 255, 0)');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: expect.arrayContaining([
+          { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, strike: true },
+          { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, verticalAlign: 'superscript' },
+          { type: 'setRunStyle', blockId: 'p1', start: 1, count: 1, highlight: 'yellow' }
+        ])
+      }),
+      expect.any(String)
+    )
+  );
+  const commands = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact')![1]!.commands;
+  expect(commands).toHaveLength(3);
+});
+
+it('opens Word settings from compact More, discards preview drafts, and dismisses dialogs when the document becomes inactive', async () => {
+  const editorView = (active: boolean) => (
+    <OfficeViewActive.Provider value={active}>
+      <OfficeDocumentEditor documentId="word" name="设置.docx" onClose={() => {}} />
+    </OfficeViewActive.Provider>
+  );
+  const { rerender } = render(editorView(true));
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字体设置' }));
+  const font = await screen.findByRole('dialog', { name: '字体' });
+  expect(screen.getByRole('button', { name: '更多段落格式' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  fireEvent.click(within(font).getByRole('checkbox', { name: '双删除线' }));
+  fireEvent.click(within(font).getByRole('button', { name: '取消' }));
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字体设置' }));
+  expect(
+    (
+      within(await screen.findByRole('dialog', { name: '字体' })).getByRole('checkbox', {
+        name: '双删除线'
+      }) as HTMLInputElement
+    ).checked
+  ).toBe(false);
+  rerender(editorView(false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  rerender(editorView(true));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '段落设置' }));
+  expect(await screen.findByRole('dialog', { name: '段落' })).toBeTruthy();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('keeps nested Word table settings mounted while editing dimensions from the root insert menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="插入.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '表格' }));
+  const rows = await screen.findByRole('spinbutton', { name: '插入表格行数' });
+  fireEvent.change(rows, { target: { value: '4' } });
+  expect(screen.getByRole('button', { name: '菜单' }).getAttribute('aria-expanded')).toBe('true');
+  expect((screen.getByRole('spinbutton', { name: '插入表格行数' }) as HTMLInputElement).value).toBe(
+    '4'
+  );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
 });

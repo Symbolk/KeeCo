@@ -56,6 +56,9 @@
     "@keeco/h2h": "0.1.0",
     "@keeco/intent-router": "0.1.0",
     "@keeco/evaluation": "0.1.0",
-    "@keeco/bench-skillsbench": "0.1.0"
+    "@keeco/bench-skillsbench": "0.1.0",
+    "@keeco/knowledge": "0.1.0",
+    "@modelcontextprotocol/client": "2.0.0",
+    "@keeco/connections": "0.1.0"
   }
 }

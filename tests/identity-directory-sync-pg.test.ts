@@ -11,7 +11,6 @@ import {
   IdentityAuthorizationService,
   IdentityService,
   InMemoryIdentityStore,
-  LoginThrottle,
   PgIdentityAuditWriter,
   PgIdentityTransactor,
   PgRoleDirectoryStore
@@ -354,10 +353,7 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
     const memoryStore = new InMemoryIdentityStore({ provisionTenantAnchors: true });
     const identity = new IdentityService({
       store: memoryStore,
-      tenantId: 't-mirror',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+      tenantId: 't-mirror'
     });
     await identity.createUser({
       email: 'mirror-admin@example.com',

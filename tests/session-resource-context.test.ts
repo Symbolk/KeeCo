@@ -23,6 +23,7 @@ describe('authorized artifact references in later Session turns', () => {
     const describeVersion = vi.fn(async (_scope, _actor, _session, resourceId, versionRef) => ({
       name: `${resourceId}.xlsx`,
       documentId: `document-${resourceId}`,
+      documentVersion: Number(versionRef.slice(1)),
       digest: `actual-${versionRef}`,
       contentLength: 42
     }));
@@ -49,14 +50,16 @@ describe('authorized artifact references in later Session turns', () => {
           versionRef: 'v2',
           digest: 'actual-v2',
           name: 'old-excel.xlsx',
-          documentId: 'document-old-excel'
+          documentId: 'document-old-excel',
+          documentVersion: 2
         },
         {
           resourceId: 'new-pptx',
           versionRef: 'v1',
           digest: 'actual-v1',
           name: 'new-pptx.xlsx',
-          documentId: 'document-new-pptx'
+          documentId: 'document-new-pptx',
+          documentVersion: 1
         }
       ],
       omittedReferenceCount: 0

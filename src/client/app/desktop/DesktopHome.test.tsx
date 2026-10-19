@@ -30,12 +30,31 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useQueries: () =>
+    (mocks.recent().data?.sessions ?? []).map((session: Record<string, unknown>) => ({
+      data: {
+        session,
+        kind: 'conversation',
+        heading: '继续讨论',
+        excerpt: '',
+        pending: 0,
+        results: []
+      },
+      isLoading: false
+    })),
   useQuery: (options: { queryKey?: unknown[] }) => {
     if (options.queryKey?.[0] === 'session' && options.queryKey?.[1] === 'pluginCatalog')
       return { data: { items: mocks.sessionPlugins }, isLoading: false };
     if (options.queryKey?.[0] === 'system-readiness') return mocks.readiness(options);
     if (options.queryKey?.[0] === 'memory-scopes') return mocks.memoryScopes();
     if (options.queryKey?.[0] === 'memory-records') return mocks.memory(options.queryKey[1]);
+    if (options.queryKey?.[0] === 'home-context') return query(undefined);
+    if (
+      ['sync-status-view', 'local-runtime-status', 'connections-view'].includes(
+        String(options.queryKey?.[0])
+      )
+    )
+      return query(undefined);
     if (options.queryKey?.[0] !== 'sessions')
       throw new Error('Unexpected query in desktop fixture');
     return mocks.recent(options);
@@ -100,15 +119,20 @@ function PersistentDesktop() {
     </>
   );
 }
-function setup(withDock = false, background = false) {
+function setup(withDock = false, background = false, unified = false) {
   return render(
     <AntApp>
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<DesktopHome background={background} />} />
+          <Route path="/" element={<DesktopHome background={background} unified={unified} />} />
           <Route path="/agent" element={<Destination />} />
           <Route path="*" element={<Destination />} />
         </Routes>
+        {unified && (
+          <Link to="/" state={{ newConversation: true }}>
+            新会话
+          </Link>
+        )}
         {withDock && (
           <nav aria-label="桌面应用栏">
             <div id="keeco-desktop-dock-actions" />
@@ -199,7 +223,80 @@ it.each([false, true])('opens the personal center from the account entry (dock=%
 });
 
 describe('application desktop', () => {
-  it('lists the four recent sessions below the composer and resumes the selected session', () => {
+  it('uses the existing composer below the unified home content without a desktop header', () => {
+    const { container } = setup(false, false, true);
+    expect(screen.getByRole('textbox', { name: '首页消息输入' })).toBeTruthy();
+    expect(container.querySelector('.os-desktop-topbar')).toBeNull();
+    expect(
+      container
+        .querySelector('.workspace-home-composer')
+        ?.previousElementSibling?.classList.contains('workspace-home-scroll')
+    ).toBe(true);
+    expect(screen.getByRole('heading', { name: '从一个想法开始' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '最近的成果' })).toBeNull();
+    expect(screen.getByRole('button', { name: '打开扩展菜单' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
+  });
+
+  it('prepares an idea in the existing composer without submitting or overwriting a draft', () => {
+    setup(false, false, true);
+    const input = screen.getByRole('textbox', { name: '首页消息输入' }) as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: /理清一个想法/ }));
+    expect(input.value).toBe('我有一个想法，想和你一起理一理：');
+    expect(document.activeElement).toBe(input);
+    expect(mocks.handoff).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '我写到一半的想法' } });
+    fireEvent.click(screen.getByRole('button', { name: /理清一个想法/ }));
+    expect(input.value).toBe('我写到一半的想法');
+  });
+
+  it('starts fresh in the home composer when new conversation is requested', () => {
+    setup(false, false, true);
+    const input = screen.getByRole('textbox', { name: '首页消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '上一份草稿' } });
+    fireEvent.change(screen.getByLabelText('首页选择资料'), {
+      target: { files: [new File(['test'], '旧附件.txt', { type: 'text/plain' })] }
+    });
+    fireEvent.click(screen.getByRole('link', { name: '新会话' }));
+    expect(input.value).toBe('');
+    expect(screen.queryByRole('button', { name: '移除附件 旧附件.txt' })).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(mocks.handoff).not.toHaveBeenCalled();
+  });
+
+  it('adds home file choices to the existing composer attachment flow without submitting', () => {
+    setup(false, false, true);
+    const input = screen.getByRole('textbox', { name: '首页消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '帮我看一下这份资料' } });
+    const picker = screen.getByLabelText('首页选择资料');
+    const click = vi.spyOn(picker as HTMLInputElement, 'click');
+    fireEvent.click(screen.getByRole('button', { name: /读懂一份资料/ }));
+    expect(click).toHaveBeenCalledOnce();
+    fireEvent.change(picker, {
+      target: { files: [new File(['test'], '我的资料.txt', { type: 'text/plain' })] }
+    });
+    expect(screen.getByRole('button', { name: '移除附件 我的资料.txt' })).toBeTruthy();
+    expect(input.value).toBe('帮我看一下这份资料');
+    expect(document.activeElement).toBe(input);
+    expect(mocks.handoff).not.toHaveBeenCalled();
+  });
+
+  it('opens the existing session route from unified home activity', () => {
+    mocks.recent.mockReturnValue(
+      query({
+        sessions: [
+          { id: 'resume-session', title: '产品讨论', updatedAt: '2026-10-16T01:00:00.000Z' }
+        ]
+      })
+    );
+    setup(false, false, true);
+    fireEvent.click(screen.getByRole('link', { name: /产品讨论/ }));
+    expect(JSON.parse(screen.getByLabelText('会话交接').textContent!)).toMatchObject({
+      pathname: '/session/resume-session'
+    });
+  });
+
+  it('lists the four recent sessions outside the bottom composer and resumes the selected session', () => {
     mocks.recent.mockReturnValue(
       query({
         sessions: [
@@ -214,7 +311,9 @@ describe('application desktop', () => {
     );
     const { container } = setup();
     const recent = screen.getByRole('region', { name: '最近会话' });
-    expect(container.querySelector('.os-session-compose')?.nextElementSibling).toBe(recent);
+    expect(container.querySelector('.os-desktop-compose-dock')?.previousElementSibling).toBe(
+      recent
+    );
     expect(within(recent).getAllByRole('link')).toHaveLength(4);
     expect(within(recent).queryByText('交心')).toBeNull();
     expect(within(recent).getByText('未命名会话')).toBeTruthy();
@@ -448,6 +547,7 @@ describe('application desktop', () => {
       expect(screen.queryByLabelText('开始菜单')).toBeNull();
       expect(screen.getByRole('textbox', { name: '桌面消息输入' })).toBeTruthy();
       if (style === 'ios' || style === 'android') {
+        fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
         expect(screen.queryByRole('button', { name: /按需调用，当前/ })).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
         const menu = screen.getByRole('menu', { name: '添加内容' });
@@ -613,4 +713,15 @@ it('preserves a Cordis plugin selection when starting a direct session', async (
   );
 });
 
-vi.mock('../../shared/hooks/useUserDefaultModel', () => ({ useUserDefaultModel: () => ({ data: {defaultModelId:'auto',effectiveModelId:'default-model',displayName:'Default',available:true}, label: 'Default · 默认', save: { mutate: vi.fn() } }) }));
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
+  useUserDefaultModel: () => ({
+    data: {
+      defaultModelId: 'auto',
+      effectiveModelId: 'default-model',
+      displayName: 'Default',
+      available: true
+    },
+    label: 'Default · 默认',
+    save: { mutate: vi.fn() }
+  })
+}));

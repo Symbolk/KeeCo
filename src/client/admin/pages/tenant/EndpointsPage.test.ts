@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelProtocol, ProviderProtocolCheckEvidence, ProviderView } from '@keeco/shared/api';
 import { buildProviderMutation, latestProtocolCheck, protocolCheckState } from './EndpointsPage';
+import {
+  providerCreateSchema,
+  providerUpdateSchema
+} from '../../../../../packages/model-gateway/src/schemas';
 
 const provider: ProviderView = {
   id: 'Provider0001',
@@ -35,6 +39,25 @@ const check = (
 });
 
 describe('supplier page boundaries', () => {
+  it.each([undefined, 0])('submits unlimited limits accepted by the API (%s)', (limit) => {
+    const payload = buildProviderMutation({
+      providerKey: 'deepseek',
+      name: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/anthropic',
+      apiKey: 'test-only-key',
+      rpmLimit: limit,
+      tpmLimit: limit
+    });
+    expect(providerCreateSchema.parse(payload)).toMatchObject({
+      rpmLimit: null,
+      tpmLimit: null
+    });
+    expect(providerUpdateSchema.parse({ ...payload, id: provider.id })).toMatchObject({
+      rpmLimit: null,
+      tpmLimit: null
+    });
+  });
+
   it('builds only channel fields and never includes model identity', () => {
     const payload = buildProviderMutation({
       providerKey: ' zai-official ',

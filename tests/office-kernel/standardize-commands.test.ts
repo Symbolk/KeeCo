@@ -3,9 +3,9 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/office-kernel/src/document.js';
-import { createPresentation } from '../../packages/office-kernel/src/create.js';
-import { OfficeError } from '../../packages/office-kernel/src/protocol.js';
+} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+import { OfficeError } from '../../packages/plugins/src/builtin/office/kernel/src/protocol.js';
 import { testHost } from './host.js';
 
 const agenda = [
@@ -78,20 +78,37 @@ test('a JSON string of bullets is coerced and then split across slides', () => {
   expect(continued).toContain(agenda[7]);
 });
 
-test('an empty placeholder replaceText is stored as setTextBody', () => {
+test('an empty replacement precondition cannot overwrite an existing title', () => {
   const opened = openDocument(createPresentation('封面'), testHost);
   const title = inspectDocument(opened).slides[0]?.elements.find((item) =>
     /title/i.test(item.name)
   );
   expect(title).toBeTruthy();
+  expect(() =>
+    applyCommands(
+      opened,
+      [
+        {
+          type: 'replaceText',
+          elementId: title!.elementId,
+          expectedText: '',
+          text: '—— 智能体记忆技术全景研究'
+        }
+      ],
+      testHost
+    )
+  ).toThrow(/requires expectedText/);
+  expect(
+    inspectDocument(opened).slides[0]?.elements.find((item) => item.elementId === title!.elementId)
+      ?.text
+  ).toBe('封面');
   const written = applyCommands(
     opened,
     [
       {
-        type: 'replaceText',
+        type: 'setTextBody',
         elementId: title!.elementId,
-        expectedText: '',
-        text: '—— 智能体记忆技术全景研究'
+        paragraphs: [{ runs: [{ text: '—— 智能体记忆技术全景研究' }] }]
       }
     ],
     testHost

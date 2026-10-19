@@ -65,6 +65,8 @@ export type GovernedClientFactory = (providerRoute: string) => ModelClient;
 /** Display metadata for one governed provider route. */
 export interface GovernedRouteInfo {
   readonly name: string;
+  /** Authorized display labels only; never a model selection authority. */
+  readonly modelNames?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -164,7 +166,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     return {
       provider,
       id: model,
-      name: model
+      name: info.modelNames?.[model] ?? model
     } as LlmResolvedModelInfo;
   }
 

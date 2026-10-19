@@ -1,5 +1,5 @@
 import { h2hAllows, type H2hService } from '@keeco/h2h';
-import { isCompanionGreetingActor } from '@keeco/session';
+import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
@@ -22,7 +22,7 @@ import {
   type SessionStore,
   type SessionProjectionStore,
   type SessionAdmissionStore
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 import { createHash } from 'node:crypto';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
@@ -31,7 +31,7 @@ import {
   FIRST_PARTY_ORCHESTRATION_MODES,
   modeRevision,
   runtimeModeSelectionId
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 
 interface KnowledgeReferenceContext {
   sources: {
@@ -154,11 +154,14 @@ export function createAgentRunSessionExecutionPort(options: {
   };
   debugQuota?: DebugRunQuota;
   steer?: SteerDeliveryPort;
+  // T11: typed against the NEUTRAL SessionModelMessages base (the Pg* subclass
+  // only adapts the evidence source), so the personal-local SQLite owner
+  // composes its own twin without naming a PG type. Any structural match works.
   messages?: Pick<
-    import('./session-messages.js').PgSessionModelMessages,
+    import('./session-messages.js').SessionModelMessages,
     'reconcile' | 'getMessage' | 'getCall'
   > &
-    Partial<Pick<import('./session-messages.js').PgSessionModelMessages, 'createContextReader'>>;
+    Partial<Pick<import('./session-messages.js').SessionModelMessages, 'createContextReader'>>;
   knowledge?: SessionKnowledgePort;
   resolveAgent?: (
     tenantId: string,
@@ -169,15 +172,15 @@ export function createAgentRunSessionExecutionPort(options: {
     admission: SessionAdmissionStore;
     documents?: Pick<DocumentStore, 'readDocument'> | null;
     attachments?: DocumentAttachments | null;
-    resources?: import('@keeco/session').SessionResources;
+    resources?: import('@keeco/plugins/builtin/sessions').SessionResources;
     understandAttachment?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
-    ) => Promise<import('@keeco/office').AttachmentUnderstanding>;
+    ) => Promise<import('@keeco/plugins/builtin/office').AttachmentUnderstanding>;
     extractAttachmentText?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
-    ) => Promise<import('@keeco/office').AttachmentTextExtraction>;
+    ) => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
   };
 }): SessionExecutionPort {
   const { runs, workspaceId, nativeTools } = options;
@@ -259,8 +262,18 @@ export function createAgentRunSessionExecutionPort(options: {
       if (input.actor.type !== 'human' && input.skills?.length)
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
-      const isH2h = !!(input.sessionId && await options.h2h?.isSession(input.sessionId));
-      if (isH2h && (input.agentId || input.agents?.length || input.skills?.length || input.connectors?.length || input.plugins?.length || input.parentRunId || input.runtimeMode || input.documentReferences?.length))
+      const isH2h = !!(input.sessionId && (await options.h2h?.isSession(input.sessionId)));
+      if (
+        isH2h &&
+        (input.agentId ||
+          input.agents?.length ||
+          input.skills?.length ||
+          input.connectors?.length ||
+          input.plugins?.length ||
+          input.parentRunId ||
+          input.runtimeMode ||
+          input.documentReferences?.length)
+      )
         return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       let commandBinding: unknown;
       try {
@@ -368,7 +381,29 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       const targetId = input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
       const target = targetId ? await options.runStore.getRun(targetId) : null;
-      const inherited = target?.binding;
+      let inherited = target?.binding;
+      const entry =
+        input.actor.type === 'service' && input.actor.id === 'execution-entry'
+          ? (input.actor.authorityCeiling as {
+              entryBinding?: ExecutionBinding;
+              entryBudget?: import('@keeco/contracts').RunSubmit['budget'];
+            })
+          : undefined;
+      if (entry?.entryBinding) {
+        const binding = entry.entryBinding;
+        if (
+          targetId ||
+          isH2h ||
+          !isBindingIntact(binding) ||
+          binding.principal.tenantId !== principal.tenantId ||
+          binding.principal.workspaceId !== principal.workspaceId ||
+          binding.principal.subject.kind !== principal.subject.kind ||
+          binding.principal.subject.id !== principal.subject.id ||
+          binding.principal.source !== principal.source
+        )
+          return { ok: false, reason: 'entry_binding_not_authorized' };
+        inherited = binding;
+      }
       if (targetId && (!target || target.tenantId !== principal.tenantId || !inherited))
         return { ok: false, reason: 'target_not_authorized' };
       if (input.kind === 'steer' && input.targetRunId && inherited?.graph) {
@@ -395,6 +430,16 @@ export function createAgentRunSessionExecutionPort(options: {
             accountAuthentication: inherited.principal.accountAuthentication
           };
       }
+      // A conversational prompt starts a new turn. Revalidate its source above
+      // to recover the owner, then resolve today's authorized conversation tools
+      // (a greeting deliberately had only session.prompt). Task questions retain
+      // their original sealed binding.
+      if (
+        input.continuationRunId &&
+        (input.actor.authorityCeiling as { questionResponseMode?: string } | null)
+          ?.questionResponseMode === 'respond'
+      )
+        inherited = undefined;
       if (
         input.parentRunId &&
         (!target ||
@@ -408,16 +453,31 @@ export function createAgentRunSessionExecutionPort(options: {
         if (input.modelId && input.modelId !== inherited.model?.identifier)
           return { ok: false, reason: 'steer_cannot_change_model' };
         for (const selected of input.plugins) {
-          const composed = inherited.pluginComposition?.find(row =>
-            JSON.stringify(row.selection) === JSON.stringify(selected));
+          const composed = inherited.pluginComposition?.find(
+            (row) => JSON.stringify(row.selection) === JSON.stringify(selected)
+          );
           if (composed) continue;
           if ('cordis' in selected && inherited.pluginComposition)
             return { ok: false, reason: 'steer_cannot_change_plugin_composition' };
-          const pinned = inherited.tools.find((t) => 'cordis' in selected
-            ? t.cordis?.sourceNamespace === selected.cordis.sourceNamespace && t.cordis.packageKey === selected.cordis.packageKey
-            : t.plugin?.installationId === selected.installationId);
-          if (!pinned || ('installationId' in selected && pinned.plugin?.installationControlVersion !== selected.controlVersion) ||
-              selected.operations.some((op) => !('cordis' in selected ? pinned.cordis?.selectionOperations ?? [] : pinned.operations).includes(op)))
+          const pinned = inherited.tools.find((t) =>
+            'cordis' in selected
+              ? t.cordis?.sourceNamespace === selected.cordis.sourceNamespace &&
+                t.cordis.packageKey === selected.cordis.packageKey
+              : t.plugin?.installationId === selected.installationId
+          );
+          if (
+            !pinned ||
+            ('installationId' in selected &&
+              pinned.plugin?.installationControlVersion !== selected.controlVersion) ||
+            selected.operations.some(
+              (op) =>
+                !(
+                  'cordis' in selected
+                    ? (pinned.cordis?.selectionOperations ?? [])
+                    : pinned.operations
+                ).includes(op)
+            )
+          )
             return { ok: false, reason: 'steer_cannot_expand_plugin_authority' };
         }
         for (const selected of input.skills ?? []) {
@@ -430,7 +490,7 @@ export function createAgentRunSessionExecutionPort(options: {
         // a different account, and never operations beyond the sealed consent.
         for (const selected of input.connectors ?? []) {
           const pinned = inherited.tools.find(
-            (t) => t.connector?.authorizationId === selected.authorizationId
+            (t) => t.connector?.connectionId === selected.connectionId
           );
           if (
             !pinned ||
@@ -562,30 +622,33 @@ export function createAgentRunSessionExecutionPort(options: {
           if (recorded?.inputSeq === sequence)
             inheritedOptions = (
               recorded.authorityCeiling as {
-                executionOptions?: import('@keeco/session').SessionExecutionOptions;
+                executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
               } | null
             )?.executionOptions;
         }
       }
       const executionOptions = {
         ...inheritedOptions,
-        ...(target && effectiveApprovalMode(target) ? { approvalMode: effectiveApprovalMode(target) } : {}),
+        ...(target && effectiveApprovalMode(target)
+          ? { approvalMode: effectiveApprovalMode(target) }
+          : {}),
         ...input.executionOptions
       };
       const result = await runs.prepareSessionExecution(
         {
           ...executionOptions,
+          ...(entry?.entryBudget ? { budget: entry.entryBudget } : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
           ...(isCompanionGreetingActor(input.actor)
             ? { tools: ['session.prompt'] }
             : isH2h
               ? { tools: nativeTools.filter(h2hAllows) }
-            : inherited && !freshAgent
-              ? { tools: inherited.tools.map((t) => t.capability) }
-              : agent || agentDebug
-                ? {}
-                : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
+              : inherited && !freshAgent
+                ? { tools: inherited.tools.map((t) => t.capability) }
+                : agent || agentDebug
+                  ? {}
+                  : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
           ...(input.modelId ? { modelPreference: input.modelId } : {})
         },
         {
@@ -599,12 +662,23 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
-      if (isH2h && (result.binding.agent || result.binding.graph || result.binding.tools.some(t => !h2hAllows(t.capability)))) return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
+      if (
+        isH2h &&
+        (result.binding.agent ||
+          result.binding.graph ||
+          result.binding.tools.some((t) => !h2hAllows(t.capability)))
+      )
+        return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       // Fan-out Agents receive the same user-approved session composition,
       // retaining its pins instead of resolving newer versions mid-task.
-      const inheritedPlugins = freshAgent ? inherited?.tools.filter(tool => tool.sessionPlugin) ?? [] : [];
-      const inheritedCapabilities = new Set(inheritedPlugins.map(tool => tool.capability));
-      const childTools = [...result.binding.tools.filter(tool => !inheritedCapabilities.has(tool.capability)), ...inheritedPlugins];
+      const inheritedPlugins = freshAgent
+        ? (inherited?.tools.filter((tool) => tool.sessionPlugin) ?? [])
+        : [];
+      const inheritedCapabilities = new Set(inheritedPlugins.map((tool) => tool.capability));
+      const childTools = [
+        ...result.binding.tools.filter((tool) => !inheritedCapabilities.has(tool.capability)),
+        ...inheritedPlugins
+      ];
       return {
         ok: true,
         ...(commandBinding ? { commandBinding } : {}),
@@ -615,7 +689,8 @@ export function createAgentRunSessionExecutionPort(options: {
           ? buildExecutionBinding({
               ...result.binding,
               ...(freshAgent && inherited?.pluginComposition
-                ? { pluginComposition: inherited.pluginComposition } : {}),
+                ? { pluginComposition: inherited.pluginComposition }
+                : {}),
               tools: childTools.filter((tool) => tool.capability !== 'session.question')
             })
           : result.binding,
@@ -837,7 +912,31 @@ export function createAgentRunSessionExecutionPort(options: {
               error.message === 'session_auto_compaction_source_changed'
             )
               return { outcome: 'deferred', reason: 'session_auto_compaction_source_changed' };
-            return { outcome: 'refused', reason: '会话自动压缩未完成，原始历史已保留，请重试。' };
+            // Concurrent state changes are about THIS input/session, not about
+            // compaction — keep them terminal (with the real cause: the bare
+            // generic sentence made every refusal look identical and hid the
+            // actual failure layer; run-15 named `model_call_budget_unverifiable`
+            // only after the cause was appended).
+            if (
+              error instanceof Error &&
+              (error.message === 'session_auto_compaction_unauthorized' ||
+                error.message === 'session_auto_compaction_input_unavailable')
+            ) {
+              return {
+                outcome: 'refused',
+                reason: `会话自动压缩未完成，原始历史已保留，请重试。（原因: ${error.message}）`
+              };
+            }
+            // Any other compaction failure is a failure of a best-effort
+            // optimization, never of the input: the history the summary would
+            // replace is still intact, so skip compaction and run on the
+            // original sections. Terminal refusal here is a dead end the user
+            // cannot retry out of — e.g. a windowless personal-provider model
+            // (contextLength null) can never verify a capacity-reservation
+            // budget, so every resubmission would fail identically with zero
+            // model requests dispatched. The run's own budget check still
+            // refuses honestly if the input genuinely cannot fit.
+            summary = null;
           }
           if (summary && 'pending' in summary)
             return { outcome: 'deferred', reason: 'session_auto_compaction_pending' };
@@ -944,7 +1043,7 @@ export function createAgentRunSessionExecutionPort(options: {
           sections.push({
             role: 'input',
             text:
-              '用户选中了以下文档范围。先用 session.office inspect 读取原文，只能修改选中范围；使用 propose 生成待人工确认的修改，不能直接保存或自我确认。普通回复使用文件名和内容位置，不输出内部编号。\n' +
+              '用户明确引用了以下文档范围。先用 session.office inspect 读取原文。每条引用的 intent 是受信操作边界：analyze 只读并回答；edit 允许用 transact 在选区内一次提交并保存；suggest（含未指定）只能 propose 等待人工采纳。不能自行更改意图、扩大范围或代替用户确认。直接修改的保存回执即已提交证据，旧选区随后失效；不要为回读而重试已成功写入。普通回复使用文件名和内容位置，不输出内部编号。\n' +
               JSON.stringify({ documentReferences }),
             inputId: accepted!.id,
             sourceItemId: null,
@@ -961,6 +1060,7 @@ export function createAgentRunSessionExecutionPort(options: {
         if (resourceReferences?.length && input.runRole !== 'child') {
           if (!options.session.resources || principal.subject.kind !== 'user')
             return { outcome: 'refused', reason: 'resource_reference_unavailable' };
+          const resolvedReferences: Record<string, unknown>[] = [];
           for (const reference of resourceReferences) {
             const version = await options.session.resources.describe(
               scope,
@@ -971,12 +1071,21 @@ export function createAgentRunSessionExecutionPort(options: {
             );
             if (!version || version.digest !== reference.digest)
               return { outcome: 'refused', reason: 'resource_reference_authorization_changed' };
+            resolvedReferences.push({
+              ...reference,
+              ...(version.name ? { name: version.name } : {}),
+              ...(version.documentId && version.documentVersion
+                ? { documentId: version.documentId, documentVersion: version.documentVersion }
+                : {})
+            });
           }
           // The model reads bytes through the governed resource tool. A pinned
           // reference is context, not invented extraction or a mutable latest alias.
           sections.push({
             role: 'input',
-            text: JSON.stringify({ resourceReferences }),
+            text:
+              '用户引用的是以下固定文件版本。读取 Office 原文时使用 session.office inspect 的 documentId 和 targetVersion=documentVersion，不能用当前版本替代，也不要重新导入副本。这些地址不扩大工具或写权限。\n' +
+              JSON.stringify({ resourceReferences: resolvedReferences }),
             inputId: accepted!.id,
             sourceItemId: null,
             runId: null,
@@ -1121,12 +1230,23 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
           ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
           ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
-            ? { continuationRunId: continuation }
+            ? {
+                continuationRunId: continuation,
+                questionResponseMode:
+                  (
+                    accepted?.authorityCeiling as {
+                      questionResponseMode?: 'continue' | 'respond';
+                    } | null
+                  )?.questionResponseMode ?? 'continue'
+              }
             : {}),
           executionOptions: structuredClone(
             (
               input.actor.authorityCeiling as
-                { executionOptions?: import('@keeco/session').SessionExecutionOptions } | undefined
+                | {
+                    executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
+                  }
+                | undefined
             )?.executionOptions ?? { approvalMode: 'on_demand' as const }
           ),
           digest: createHash('sha256').update(JSON.stringify(sections)).digest('hex'),
@@ -1155,10 +1275,16 @@ export function createAgentRunSessionExecutionPort(options: {
             idempotencyKey: input.idempotencyKey,
             prompt: input.prompt,
             tools: saved.tools.map((t) => t.capability),
-            ...(input.runRole === 'child' ? { budget: saved.budget } : {}),
+            ...(input.runRole === 'child' ||
+            (input.actor.type === 'service' && input.actor.id === 'execution-entry')
+              ? { budget: saved.budget }
+              : {}),
             ...((
               input.actor.authorityCeiling as
-                { executionOptions?: import('@keeco/session').SessionExecutionOptions } | undefined
+                | {
+                    executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
+                  }
+                | undefined
             )?.executionOptions ?? { approvalMode: 'on_demand' as const })
           },
           {
@@ -1193,7 +1319,13 @@ export function createAgentRunSessionExecutionPort(options: {
         }
         throw error;
       }
-      if (result.outcome === 'refused') return { outcome: 'refused', reason: result.reason };
+      if (result.outcome === 'refused')
+        return {
+          outcome: ['missing_service', 'unknown_capability'].includes(result.reason)
+            ? 'deferred'
+            : 'refused',
+          reason: result.reason
+        };
       if (result.outcome === 'conflict')
         return { outcome: 'refused', reason: 'run_idempotency_conflict' };
       const captured = result.run.input.sessionContext;

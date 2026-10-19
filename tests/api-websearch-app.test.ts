@@ -1,11 +1,11 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
+
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -43,23 +43,11 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('websearch wiring (PostgreSQL + session identity)', () => {
   it('guards session paths, self-authenticates gateway keys and fails closed without grants', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const runId = randomBytes(4).toString('hex');
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'resource_api', {
+      secrets: { masterKey: randomBytes(32).toString('base64') }
     });
+    const built = { app };
+    const runId = randomBytes(4).toString('hex');
     await identity.createUser({
       // A persisted account without grants exercises the permission boundary.
       roles: [],
@@ -67,14 +55,6 @@ describePg('websearch wiring (PostgreSQL + session identity)', () => {
       displayName: 'Search User',
       password: 'search-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database,
-      secrets: { masterKey: randomBytes(32).toString('base64') }
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
 
     const sessionGuarded = await built.app.inject({ url: '/api/v1/websearch/policy' });
     expect(sessionGuarded.statusCode).toBe(401);
@@ -99,18 +79,18 @@ describePg('websearch wiring (PostgreSQL + session identity)', () => {
       expect(gateway.json().error.code).toBe('authentication_error');
     }
 
-    const login = await identity.login({
+    const login = await accounts.login({
       email: `websearch-${runId}@example.com`,
       password: 'search-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
-    const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+    if (!login) throw new Error('test login failed');
+    const cookie = `${config.identity.cookieName}=${login.token}`;
 
     const policy = await built.app.inject({ url: '/api/v1/websearch/policy', headers: { cookie } });
     expect(policy.statusCode).toBe(403);
-    expect(policy.json().error.code).toBe('policy_denied');
+    expect(policy.json().error.code).toBe('management_session_required');
 
     const search = await built.app.inject({
       method: 'POST',

@@ -242,3 +242,15 @@ describe('first-use guide eligibility', () => {
     await screen.findByText('欢迎使用 KeeCo');
   });
 });
+
+it('does not reopen first-use setup after an existing model authorization is revoked', async () => {
+  vi.mocked(selfModelsApi.listExecution).mockResolvedValue({
+    data: [{ id: 'authorized-model' }]
+  } as never);
+  mount();
+  await waitFor(() => expect(localStorage.getItem('test-user')).toBe('completed'));
+  cleanup();
+  vi.mocked(selfModelsApi.listExecution).mockResolvedValue({ data: [] } as never);
+  mount();
+  expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+});

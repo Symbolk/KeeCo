@@ -17,6 +17,7 @@ import {
   Wifi
 } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import './ProfileDevicesSection.css';
 
 type Device = {
@@ -59,6 +60,7 @@ function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }
 }
 export default function ProfileDevicesSection() {
   const { message, modal } = App.useApp();
+  const presenceAvailable = useHostFeature('loginPresence');
   const qc = useQueryClient();
   const [filter, setFilter] = useState<'allowed' | 'blocked'>('allowed');
   const [pending, setPending] = useState<{ device: Device; action: Action } | null>(null);
@@ -100,10 +102,16 @@ export default function ProfileDevicesSection() {
   const online = allowed.filter((d) => d.online).length;
   const status = (device: Device) => (
     <span
-      className={`device-status${device.online ? ' is-online' : ''}${device.blocked ? ' is-blocked' : ''}`}
+      className={`device-status${presenceAvailable && device.online ? ' is-online' : ''}${device.blocked ? ' is-blocked' : ''}`}
     >
       <i />
-      {device.blocked ? '已禁止访问' : device.online ? '在线' : '离线'}
+      {device.blocked
+        ? '已禁止访问'
+        : !presenceAvailable
+          ? '在线状态未知'
+          : device.online
+            ? '在线'
+            : '离线'}
     </span>
   );
   const deviceCode = (device: Device) => (
@@ -174,7 +182,13 @@ export default function ProfileDevicesSection() {
             <div className="devices-summary">
               <span>
                 <Wifi size={16} />
-                <b>{online}</b> 台设备在线
+                {presenceAvailable ? (
+                  <>
+                    <b>{online}</b> 台设备在线
+                  </>
+                ) : (
+                  '在线状态暂不可用'
+                )}
               </span>
               <span>
                 <b>{allowed.length}</b> 台允许访问

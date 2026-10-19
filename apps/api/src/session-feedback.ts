@@ -9,7 +9,7 @@ import {
   readingPositionOf,
   type SessionProjectionStore,
   type SessionStore
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 /** Reserved by the authenticated reply endpoint. */
 export const REPLY_FEEDBACK_SOURCE = 'session-reply-feedback/v1';

@@ -1,0 +1,24 @@
+{
+  "installedAgentBrowser": {
+    "sessionId": "01a144d7-685d-742d-8f4b-8568f261a9c8",
+    "runId": "01a144d7-6888-766a-9da6-4fd85368e82d",
+    "status": "succeeded",
+    "output": {
+      "answer": "100%"
+    },
+    "screenshot": "installed-agent-session.png"
+  },
+  "conversion": {
+    "menuEntry": true,
+    "editableDraft": true,
+    "reloadHasOneCopy": true,
+    "screenshot": "conversion-entry.png"
+  },
+  "cleanup": {
+    "cleaned": true,
+    "schema": "creators_9d3ecd1449919523",
+    "oldNamedSchemasRemain": false,
+    "modelRequests": 62
+  },
+  "fixtureLimit": "The extended browser fixture reached its 60-request cap after the verified installed-agent run. Its two later HTTP 500 limit responses are not counted as successful model calls."
+}

@@ -3,6 +3,7 @@ import { createUserMessage } from '@keeco/harness/runtime/types';
 import { measureModelInputSize } from '@keeco/agent-runtime';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTracedModelClient, type GatewayTraceRecord } from '@keeco/model-gateway';
+import { MonthlyBudgetError } from '@keeco/usage';
 
 const context = {
   tenantId: 'tenant',
@@ -16,6 +17,34 @@ const context = {
   protocol: 'openai.chat'
 };
 afterEach(() => vi.useRealTimers());
+
+it('keeps monthly budget refusal status and code in non-native traces', async () => {
+  const records: GatewayTraceRecord[] = [];
+  const client = createTracedModelClient(
+    {
+      id: 'synthetic',
+      generate: async () => {
+        throw new MonthlyBudgetError('monthly_quota_exceeded');
+      }
+    },
+    context,
+    {
+      sink: {
+        write: async (record) => {
+          records.push(record);
+        }
+      }
+    }
+  );
+  await expect(client.generate({ transcript: [], tools: [] })).rejects.toMatchObject({
+    code: 'monthly_quota_exceeded'
+  });
+  expect(records.at(-1)).toMatchObject({
+    status: 'refused',
+    statusCode: 402,
+    errorReason: 'monthly_quota_exceeded'
+  });
+});
 
 it('overlaps trace persistence with inference while preserving trace write order and honest timings', async () => {
   vi.useFakeTimers();

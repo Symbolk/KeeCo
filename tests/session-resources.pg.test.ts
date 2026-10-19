@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { PgGenuiStore } from '@keeco/genui';
 import { GenuiSurfaces } from '@keeco/genui';
 /**
@@ -25,7 +26,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore, SessionResources, SessionService, SessionItemProjection, reconcileSessionDocumentVersions, createSessionCallProvenance, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
+import {
+  PgSessionAdmission,
+  PgSessionStore,
+  PgSessionResourceStore,
+  SessionResources,
+  SessionService,
+  SessionItemProjection,
+  reconcileSessionDocumentVersions,
+  createSessionCallProvenance,
+  type SessionActorRef,
+  type SessionExecutionPort
+} from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -41,7 +53,7 @@ async function freshSchema(prefix: string): Promise<Pool> {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -438,6 +450,7 @@ describePg('US09 session resources (PG twin)', () => {
         name,
         mediaType: 'text/markdown',
         documentId: 'doc',
+        documentVersion: 1,
         contentLength: bytes.length,
         digest: `sha256:${digest}`
       });

@@ -18,16 +18,24 @@
     "@keeco/artifacts": "0.1.0",
     "@keeco/asr": "0.1.0",
     "@keeco/branding": "0.1.0",
+    "@keeco/browser-use": "0.1.0",
     "@keeco/channels": "0.1.0",
     "@keeco/config": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "@keeco/credentials": "0.1.0",
+    "@keeco/computer-use": "0.1.0",
+    "@keeco/computer-use-cua": "0.1.0",
     "@keeco/document": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
+    "@keeco/harness": "0.1.0",
     "@keeco/highlights": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/imports": "0.1.0",
+    "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/interaction-node": "0.1.0",
+    "@keeco/interaction-runtime": "0.1.0",
+    "@keeco/interaction-view": "0.1.0",
     "@keeco/knowledge": "0.1.0",
     "@keeco/legacy-history": "0.1.0",
     "@keeco/memory": "0.1.0",
@@ -63,6 +71,7 @@
     "@keeco/h2h": "0.1.0",
     "@keeco/intent-router": "0.1.0",
     "@keeco/evaluation": "0.1.0",
-    "@keeco/bench-skillsbench": "0.1.0"
+    "@keeco/bench-skillsbench": "0.1.0",
+    "@keeco/connections": "0.1.0"
   }
 }

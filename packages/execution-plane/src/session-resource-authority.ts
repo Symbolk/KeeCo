@@ -1,20 +1,28 @@
 import type { Pool } from 'pg';
-import type { ArtifactService } from '@keeco/artifacts';
-import type { ResourceAuthority, ResourceDescription, SessionActorRef } from '@keeco/session';
-import { FORMATS, isOfficeFormat } from '@keeco/office';
+import type { ArtifactByteReader, ArtifactRecord, ArtifactService } from '@keeco/artifacts';
+import type {
+  ResourceAuthority,
+  ResourceDescription,
+  SessionActorRef
+} from '@keeco/plugins/builtin/sessions';
+import { FORMATS, isOfficeFormat } from '@keeco/plugins/builtin/office';
 
 /**
  * US09 production ResourceAuthority for session delivery manifests. Bytes
  * and versions stay in their OWN authorities — this adapter only resolves
  * (tenantId, resourceId, versionRef) against them:
  *
- * - `document:{id}` + `v{N}` → document_revisions (the same table the
- *   receipts projection reads; the owner is discovered from the revision
- *   rows themselves because that table IS the version authority). The DB
- *   stores bare hex digests; the manifest world speaks `sha256:{hex}`.
+ * - `document:{id}` + `v{N}` → the document version authority. The owner is
+ *   checked by the source itself (the revision row IS the version authority).
+ *   Sources report bare hex digests; the manifest world speaks `sha256:{hex}`.
  * - `artifact:{id}` (or a bare artifact id) + its digest or `v1` → the
  *   immutable artifacts byte store. Unknown versions and foreign owners
  *   never describe as readable content.
+ *
+ * Domain coupling is a structural port (`DocumentRevisionSource`) rather than
+ * a concrete Postgres table: the cloud API wires `PgDocumentRevisionSource`,
+ * the desktop can wire any store that owns document versions. Artifact bytes
+ * are reached through the same `ArtifactService` shape in both.
  */
 
 const DOCUMENT_PREFIX = 'document:';
@@ -22,11 +30,135 @@ const ARTIFACT_PREFIX = 'artifact:';
 const VERSION_REF = /^v([1-9][0-9]{0,15})$/;
 const MAX_RESOURCE_BYTES = 64 * 1024 * 1024;
 
-export class PgSessionResourceAuthority implements ResourceAuthority {
-  constructor(
-    private readonly pool: Pool,
-    private readonly artifacts: ArtifactService | null
-  ) {}
+export interface DocumentRevisionQuery {
+  tenantId: string;
+  documentId: string;
+  version: number;
+  /** The owning user the caller acts as; a revision of another owner never matches. */
+  ownerUserId: string;
+}
+
+export interface DocumentRevisionFacts {
+  /** Bare lowercase hex (no `sha256:` prefix). */
+  digest: string;
+  contentLength: number;
+  sourceName?: string;
+  format?: string;
+}
+
+/** Version authority port. Implementations MUST scope by `ownerUserId`. */
+export interface DocumentRevisionSource {
+  describe(query: DocumentRevisionQuery): Promise<DocumentRevisionFacts | null>;
+  read(query: DocumentRevisionQuery): Promise<Uint8Array | null>;
+}
+
+/** Structural slice of ArtifactService the authority needs. */
+export interface ArtifactByteAuthority {
+  get(tenantId: string, id: string): Promise<ArtifactRecord | null>;
+  openReader(tenantId: string, id: string): Promise<{ readonly reader: ArtifactByteReader }>;
+}
+
+/** Postgres `document_revisions` — the cloud authority. */
+export class PgDocumentRevisionSource implements DocumentRevisionSource {
+  constructor(private readonly pool: Pool) {}
+
+  async describe(query: DocumentRevisionQuery): Promise<DocumentRevisionFacts | null> {
+    const row = await this.pool.query<{
+      content_digest: string;
+      octet: string;
+      source_name: string;
+      format: string;
+    }>(
+      `SELECT content_digest, octet_length(content)::text AS octet, source_name, format
+       FROM document_revisions
+       WHERE tenant_id=$1 AND document_id=$2 AND version=$3 AND owner_user_id=$4
+       LIMIT 1`,
+      [query.tenantId, query.documentId, query.version, query.ownerUserId]
+    );
+    const revision = row.rows[0];
+    return revision
+      ? {
+          digest: revision.content_digest.replace(/^sha256:/, ''),
+          contentLength: Number(revision.octet),
+          ...(revision.source_name ? { sourceName: revision.source_name } : {}),
+          ...(revision.format ? { format: revision.format } : {})
+        }
+      : null;
+  }
+
+  async read(query: DocumentRevisionQuery): Promise<Uint8Array | null> {
+    const row = await this.pool.query<{ content: Buffer }>(
+      `SELECT content FROM document_revisions
+       WHERE tenant_id=$1 AND document_id=$2 AND version=$3 AND owner_user_id=$4
+       LIMIT 1`,
+      [query.tenantId, query.documentId, query.version, query.ownerUserId]
+    );
+    const revision = row.rows[0];
+    return revision ? new Uint8Array(revision.content) : null;
+  }
+}
+
+/**
+ * Structural document store port (memory/sqlite/pg all satisfy it). Owner
+ * scoping is the store's own `readDocument` authorization: `actor` is the
+ * exact principal, never the tenant alone.
+ */
+export interface DocumentRevisionStore {
+  readDocument(
+    actor: { tenantId: string; userId: string },
+    documentId: string,
+    version: number
+  ): Promise<{
+    content: Uint8Array | Buffer;
+    digest: string;
+    format: string;
+    sourceName?: string | null;
+  } | null>;
+}
+
+/** Any DocumentStore-like owner of versions, without the PG table shape. */
+export class DocumentStoreRevisionSource implements DocumentRevisionSource {
+  constructor(private readonly store: DocumentRevisionStore) {}
+
+  async describe(query: DocumentRevisionQuery): Promise<DocumentRevisionFacts | null> {
+    let revision: Awaited<ReturnType<DocumentRevisionStore['readDocument']>>;
+    try {
+      revision = await this.store.readDocument(
+        { tenantId: query.tenantId, userId: query.ownerUserId },
+        query.documentId,
+        query.version
+      );
+    } catch {
+      // Not found / not owned / gone all describe as absent, never as readable.
+      return null;
+    }
+    if (!revision) return null;
+    return {
+      digest: revision.digest.replace(/^sha256:/, ''),
+      contentLength: revision.content.byteLength,
+      ...(revision.sourceName ? { sourceName: revision.sourceName } : {}),
+      ...(revision.format ? { format: revision.format } : {})
+    };
+  }
+
+  async read(query: DocumentRevisionQuery): Promise<Uint8Array | null> {
+    const revision = await this.store.readDocument(
+      { tenantId: query.tenantId, userId: query.ownerUserId },
+      query.documentId,
+      query.version
+    );
+    return revision ? new Uint8Array(revision.content) : null;
+  }
+}
+
+export interface SessionResourceSources {
+  documents?: DocumentRevisionSource;
+  artifacts?: ArtifactByteAuthority | null;
+}
+
+/** Neutral authority: no host, no dialect, only the ports above. */
+export class SessionResourceAuthority implements ResourceAuthority {
+  constructor(private readonly sources: SessionResourceSources) {}
 
   async describe(input: {
     tenantId: string;
@@ -37,34 +169,23 @@ export class PgSessionResourceAuthority implements ResourceAuthority {
     if (input.actor?.type !== 'human') return null;
     if (input.resourceId.startsWith(DOCUMENT_PREFIX)) {
       const version = VERSION_REF.exec(input.versionRef);
-      if (!version) return null;
-      const row = await this.pool.query<{
-        content_digest: string;
-        octet: string;
-        source_name: string;
-        format: string;
-      }>(
-        `SELECT content_digest, octet_length(content)::text AS octet, source_name, format
-         FROM document_revisions
-         WHERE tenant_id=$1 AND document_id=$2 AND version=$3 AND owner_user_id=$4
-         LIMIT 1`,
-        [
-          input.tenantId,
-          input.resourceId.slice(DOCUMENT_PREFIX.length),
-          Number(version[1]),
-          input.actor.id
-        ]
-      );
-      const revision = row.rows[0];
+      if (!version || !this.sources.documents) return null;
+      const revision = await this.sources.documents.describe({
+        tenantId: input.tenantId,
+        documentId: input.resourceId.slice(DOCUMENT_PREFIX.length),
+        version: Number(version[1]),
+        ownerUserId: input.actor.id
+      });
       return revision
         ? {
-            digest: `sha256:${revision.content_digest}`,
-            contentLength: Number(revision.octet),
-            ...(revision.source_name ? { name: revision.source_name } : {}),
-            ...(isOfficeFormat(revision.format)
+            digest: `sha256:${revision.digest}`,
+            contentLength: revision.contentLength,
+            ...(revision.sourceName ? { name: revision.sourceName } : {}),
+            ...(revision.format && isOfficeFormat(revision.format)
               ? { mediaType: FORMATS[revision.format].mediaType }
               : {}),
-            documentId: input.resourceId.slice(DOCUMENT_PREFIX.length)
+            documentId: input.resourceId.slice(DOCUMENT_PREFIX.length),
+            documentVersion: Number(version[1])
           }
         : null;
     }
@@ -73,7 +194,7 @@ export class PgSessionResourceAuthority implements ResourceAuthority {
       : input.resourceId;
     // Unknown/gone/deleted rows describe as null — a manifest can never pin
     // a version the authority cannot produce bytes for.
-    const record = await this.artifacts?.get(input.tenantId, artifactId).catch(() => null);
+    const record = await this.sources.artifacts?.get(input.tenantId, artifactId).catch(() => null);
     if (
       !record ||
       record.status !== 'available' ||
@@ -101,27 +222,22 @@ export class PgSessionResourceAuthority implements ResourceAuthority {
     if (described.contentLength > MAX_RESOURCE_BYTES) throw new Error('resource_too_large');
     if (input.resourceId.startsWith(DOCUMENT_PREFIX)) {
       const version = VERSION_REF.exec(input.versionRef);
-      if (!version) throw new Error(`unknown version ${input.resourceId}@${input.versionRef}`);
-      const row = await this.pool.query<{ content: Buffer }>(
-        `SELECT content FROM document_revisions
-         WHERE tenant_id=$1 AND document_id=$2 AND version=$3 AND owner_user_id=$4
-         LIMIT 1`,
-        [
-          input.tenantId,
-          input.resourceId.slice(DOCUMENT_PREFIX.length),
-          Number(version[1]),
-          input.actor.id
-        ]
-      );
-      const revision = row.rows[0];
-      if (!revision) throw new Error(`unknown version ${input.resourceId}@${input.versionRef}`);
-      return new Uint8Array(revision.content);
+      if (!version || !this.sources.documents)
+        throw new Error(`unknown version ${input.resourceId}@${input.versionRef}`);
+      const bytes = await this.sources.documents.read({
+        tenantId: input.tenantId,
+        documentId: input.resourceId.slice(DOCUMENT_PREFIX.length),
+        version: Number(version[1]),
+        ownerUserId: input.actor.id
+      });
+      if (!bytes) throw new Error(`unknown version ${input.resourceId}@${input.versionRef}`);
+      return bytes;
     }
     const artifactId = input.resourceId.startsWith(ARTIFACT_PREFIX)
       ? input.resourceId.slice(ARTIFACT_PREFIX.length)
       : input.resourceId;
-    if (!this.artifacts) throw new Error('artifact_authority_unavailable');
-    const { reader } = await this.artifacts.openReader(input.tenantId, artifactId);
+    if (!this.sources.artifacts) throw new Error('artifact_authority_unavailable');
+    const { reader } = await this.sources.artifacts.openReader(input.tenantId, artifactId);
     const chunks: Uint8Array[] = [];
     let total = 0;
     try {
@@ -143,5 +259,12 @@ export class PgSessionResourceAuthority implements ResourceAuthority {
       offset += chunk.byteLength;
     }
     return bytes;
+  }
+}
+
+/** Compatibility wrapper for existing cloud composition (same behavior as before). */
+export class PgSessionResourceAuthority extends SessionResourceAuthority {
+  constructor(pool: Pool, artifacts: ArtifactService | null) {
+    super({ documents: new PgDocumentRevisionSource(pool), artifacts });
   }
 }

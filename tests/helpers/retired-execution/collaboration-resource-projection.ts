@@ -16,7 +16,7 @@ import { isBindingIntact, toolUserArguments, type ExecutionBinding } from '@keec
 import { FORMATS, isOfficeFormat } from '@keeco/office';
 import { nativeRuns } from './collaboration-native-links.js';
 import { COLLABORATION_OFFICE_CAPABILITY } from '../../../packages/execution-plane/src/collaboration-office.js';
-import { isOfficeOperation, OFFICE_PLUGIN_KEY } from '../../../packages/execution-plane/src/office.js';
+import { isOfficeOperation, OFFICE_PLUGIN_KEY } from '@keeco/plugins/builtin/office';
 import type { PgCollaborationResources } from './collaboration-resources.js';
 
 interface Outer {

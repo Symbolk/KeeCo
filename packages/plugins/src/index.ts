@@ -1,101 +1,14 @@
-export { composeProfile } from './compose.js';
-export { assertUnpublishedComposition, executionCompositionScope } from './admission.js';
-export {
-  resolveProfile,
-  lockProfile,
-  publishedEntriesForRole,
-  type CompositionBundle,
-  type ResolvedProfile,
-  type CompositionArtifactPin,
-  type LockedProfile,
-  type PublishedCompositionRole
-} from './bundle.js';
-export {
-  InMemoryCompositionPublicationStore,
-  PgCompositionPublicationStore,
-  compositionArtifactVerifier,
-  type CompositionPublicationStore,
-  type CompositionPublicationHead,
-  type CompositionOwnerClaim,
-  type CompositionOwnerRole,
-  type UnconfirmedCompositionOwner,
-  type CompositionArtifactVerifier
-} from './publication.js';
-export {
-  assertLiteralCompositionConfig,
-  openComposition,
-  type Composition,
-  type SessionPluginDescription,
-  type PluginRegistration
-} from './mount.js';
-export {
-  preparePublishedComposition,
-  verifyMountedPublishedComposition,
-  PublishedPreparationCleanupError,
-  type TrustedPublishedCode,
-  type TrustedPublishedModule
-} from './prepare.js';
-export {
-  prepareOwnedPublishedComposition,
-  type PreparedCompositionOwner
-} from './owner-prepare.js';
-export { disposePublishedComposition } from './owner-release.js';
-export {
-  accountIdentityRegistration,
-  skillsRegistration,
-  agentContextRegistration,
-  automationRegistration,
-  conversionRegistration,
-  governedGatewayKeysRegistration,
-  memoryPluginId,
-  memoryRegistration,
-  monitorRegistration,
-  officeRegistration,
-  tagsRegistration,
-  teamSpacesRegistration,
-  webSearchRegistration
-} from './rows.js';
-export {
-  apiProfile,
-  apiBundle,
-  cordisHost,
-  officeScopeBundle,
-  officeScopeProfile,
-  platformBundle,
-  platformProfile,
-  workerBundle,
-  workerCapabilityBundle,
-  workerCapabilityProfile,
-  workerProfile,
-  type CompositionEntry
-} from './profile.js';
-export {
-  createCompositionRevision,
-  createCompositionPlugin,
-  type CompositionRevision
-} from './preset.js';
-export type { CompositionPatch } from './compose.js';
-
-// Deterministic first-party code archives shared by the API stager and the
-// CLI Worker, so both roles derive identical digests for the same pins (B01).
-export {
-  buildCodeArchive,
-  decodeCodeArchive,
-  deploymentPinPackages,
-  digestCodeBytes,
-  firstPartyCode,
-  firstPartyClosure,
-  isCodeArchive,
-  packageNameOf,
-  stripCodeArchivePackage,
-  type DecodedCodeFile,
-  type FirstPartyCode,
-  type StrippedCodePackage
-} from './trusted-code.js';
-export {
-  PublishedCodeRecovery,
-  type ArchivedCodeSource,
-  type PublishedCodeRecoveryOptions
-} from './published-recovery.js';
-
-export { desktopLiteStorageProfile, createDesktopLiteStoragePlugin } from './desktop-lite.js';
+/**
+ * Package-root compatibility entry for existing hosts.
+ *
+ * New code depends on an explicit subpath instead:
+ * - `@keeco/plugins/composition` — composition, publication and Profile assembly
+ * - `@keeco/plugins/builtin` — builtin module catalogue and lazy resolution
+ * - `@keeco/plugins/builtin/<module>` — one builtin module
+ *
+ * The root re-exports composition only. Composition may reference the builtin
+ * modules it assembles (that is its job); business code still reaches a module
+ * through its own subpath, and `@keeco/plugins/builtin` keeps the catalogue's
+ * module loaders lazy.
+ */
+export * from './composition/index.js';

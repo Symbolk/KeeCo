@@ -1,5 +1,9 @@
 import { OrgSyncError, type OrgSyncService, type OrgSyncInput } from '@keeco/identity';
-import { SkillError, type SkillImportService, type SkillImportRequest } from '@keeco/skills';
+import {
+  SkillError,
+  type SkillImportService,
+  type SkillImportRequest
+} from '@keeco/plugins/builtin/skills';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, MonthlyBudgetError } from '@keeco/usage';

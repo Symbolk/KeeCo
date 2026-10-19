@@ -5,21 +5,19 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": [
-    "src/**/*.ts"
-  ],
+  "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../credentials"
+      "path": "../plugins/src/builtin/credentials/service"
     },
     {
-      "path": "../memory"
+      "path": "../plugins/src/builtin/memory/engine"
     },
     {
-      "path": "../websearch"
+      "path": "../plugins/src/builtin/websearch/service"
     },
     {
-      "path": "../agent-platform"
+      "path": "../plugins/src/builtin/agents/platform"
     },
     {
       "path": "../agent-runtime"
@@ -46,10 +44,10 @@
       "path": "../secrets"
     },
     {
-      "path": "../skills"
+      "path": "../plugins/src/builtin/skills/service"
     },
     {
-      "path": "../session"
+      "path": "../plugins/src/builtin/sessions/service"
     },
     {
       "path": "../storage"
@@ -73,10 +71,10 @@
       "path": "../document"
     },
     {
-      "path": "../office"
+      "path": "../plugins/src/builtin/office/service"
     },
     {
-      "path": "../automation"
+      "path": "../plugins/src/builtin/automation/scheduler"
     },
     {
       "path": "../contracts"
@@ -91,43 +89,49 @@
       "path": "../cordis-plugin-loader"
     },
     {
-      "path": "../development-runtime/creator-runtime"
+      "path": "../plugins/src/builtin/authoring/creator-runtime"
     },
     {
-      "path": "../development-runtime/agent-creator"
+      "path": "../plugins/src/builtin/authoring/agent-creator"
     },
     {
-      "path": "../development-runtime/skill-creator"
+      "path": "../plugins/src/builtin/authoring/skill-creator"
     },
     {
       "path": "../plugins"
     },
     {
-      "path": "../development-runtime/optimization-runtime"
+      "path": "../plugins/src/builtin/authoring/optimization-runtime"
     },
     {
-      "path": "../development-runtime/skill-optimizer"
+      "path": "../plugins/src/builtin/authoring/skill-optimizer"
     },
     {
-      "path": "../development-runtime/agent-optimizer"
+      "path": "../plugins/src/builtin/authoring/agent-optimizer"
     },
     {
-      "path": "../development-runtime/authoring-guidance"
+      "path": "../plugins/src/builtin/authoring/authoring-guidance"
     },
     {
-      "path": "../genui"
+      "path": "../plugins/src/builtin/interactions/genui"
     },
     {
       "path": "../h2h"
     },
     {
-      "path": "../intent-router"
+      "path": "../plugins/src/builtin/sessions/intent-router"
     },
     {
       "path": "../evaluation"
     },
     {
       "path": "../bench-skillsbench"
+    },
+    {
+      "path": "../plugins/src/builtin/knowledge/engine"
+    },
+    {
+      "path": "../plugins/src/builtin/connections/service"
     }
   ]
 }

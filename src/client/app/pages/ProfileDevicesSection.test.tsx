@@ -4,7 +4,11 @@ import { App } from 'antd';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProfileDevicesSection from './ProfileDevicesSection';
 const request = vi.hoisted(() => vi.fn());
+const host = vi.hoisted(() => ({ presenceAvailable: true }));
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
+vi.mock('@keeco/shared/host/useHostFeature', () => ({
+  useHostFeature: () => host.presenceAvailable
+}));
 const base = {
   platform: 'macOS',
   browser: 'Safari',
@@ -38,6 +42,7 @@ const devices = [
   }
 ];
 beforeEach(() => {
+  host.presenceAvailable = true;
   request.mockReset();
   request.mockResolvedValue({ data: devices });
 });
@@ -54,6 +59,21 @@ function mount() {
   );
 }
 describe('login device management', () => {
+  it('does not infer offline devices when this host has no presence transport', async () => {
+    host.presenceAvailable = false;
+    mount();
+    const primary = await screen.findByRole('article', { name: '主设备 macOS · Safari' });
+    expect(within(primary).getByText('当前设备')).toBeTruthy();
+    expect(within(primary).getByText('在线状态未知')).toBeTruthy();
+    expect(screen.getByText('在线状态暂不可用')).toBeTruthy();
+    expect(screen.queryByText('离线')).toBeNull();
+    expect(screen.queryByText('在线')).toBeNull();
+    expect(screen.queryByText(/台设备在线/)).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /已禁止\s*1/ }));
+    expect(
+      within(screen.getByRole('article', { name: 'Windows · Edge' })).getByText('已禁止访问')
+    ).toBeTruthy();
+  });
   it('separates old sessions and shows a stable browser device code', async () => {
     request.mockResolvedValue({ data: [devices[0]], legacySessions: 3 });
     mount();

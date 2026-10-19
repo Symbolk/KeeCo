@@ -138,6 +138,8 @@ export interface RevokeInstalledMcpApproval {
 }
 /** A component this owner process currently serves; the executor projects these as operations. */
 export interface InstalledMcpReadyComponent {
+  /** Trusted activation scope; absent legacy projections cannot be used by a user task. */
+  principal?: InstalledMcpPrincipal;
   tenantId: string;
   installationId: string;
   controlVersion: number;

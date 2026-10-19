@@ -169,15 +169,22 @@ async function runMcpOperation(
     options.owner,
     packageKey,
     installation.installationId,
-    options.componentId
+    options.componentId ??
+      (installation.provider?.kind === 'package' && installation.provider.protocol === 'mcp'
+        ? installation.provider.sourceRevisionId
+        : undefined)
   ).filter(
     (component) =>
+      component.principal?.tenantId === invocation.principal.tenantId &&
+      component.principal.workspaceId === invocation.principal.workspaceId &&
+      component.principal.subjectKind === invocation.principal.subjectKind &&
+      component.principal.subjectId === invocation.principal.subjectId &&
       component.controlVersion === installation.installationControlVersion &&
       component.packageDigest === installation.packageDigest &&
       component.tools.some((tool) => tool.name === toolName)
   );
   if (candidates.length === 0) refuse('mcp_tool_not_bound');
-  if (candidates.length > 1) refuse('mcp_tool_ambiguous');
+  if (new Set(candidates.map((c) => c.componentId)).size > 1) refuse('mcp_provider_pin_missing');
   const component = candidates[0]!;
   let outcome: McpCallOutcome;
   try {
@@ -218,34 +225,16 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
       options.description ??
       `MCP tools of standard package ${packageKey}: operations are the approved tool names currently served by this process.`,
     inputSchema: ARGUMENTS_SCHEMA,
-    // Live projection: tools of ready components for this package; a tool name that
-    // two ready components of one installation both expose is excluded (ambiguous).
+    // The operation name is logical. The sealed installation, component and
+    // principal select its implementation at dispatch, never global name counts.
     get operations(): readonly PluginOperation[] {
-      const names = new Map<string, number>();
-      for (const component of componentsFor(
-        options.owner,
-        packageKey,
-        undefined,
-        options.componentId
-      ))
-        for (const tool of component.tools) names.set(tool.name, (names.get(tool.name) ?? 0) + 1);
-      const perInstallation = new Map<string, Set<string>>();
-      const ambiguous = new Set<string>();
-      for (const component of componentsFor(
-        options.owner,
-        packageKey,
-        undefined,
-        options.componentId
-      )) {
-        const seen = perInstallation.get(component.installationId) ?? new Set<string>();
-        for (const tool of component.tools) {
-          if (seen.has(tool.name)) ambiguous.add(tool.name);
-          seen.add(tool.name);
-        }
-        perInstallation.set(component.installationId, seen);
-      }
-      return [...names.keys()]
-        .filter((name) => !ambiguous.has(name))
+      return [
+        ...new Set(
+          componentsFor(options.owner, packageKey, undefined, options.componentId).flatMap(
+            (component) => component.tools.map((tool) => tool.name)
+          )
+        )
+      ]
         .sort()
         .map(operationFor);
     }

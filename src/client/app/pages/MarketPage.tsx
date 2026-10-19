@@ -47,10 +47,13 @@ import SkillsHubPage from './SkillsHubPage';
 import { MarketPanel, marketPanelHref } from '../workspace/WorkspaceAppPanels';
 import './MarketPage.css';
 import './PluginLibraryPage.css';
+import { useAccountConnection } from './ProfileUnifiedConnection';
+import { ConnectedResources } from './ConnectedResources';
 
 type AgentListTagId = 'all' | 'popular' | 'official' | 'selfBuilt';
 
 interface MarketAgent {
+  enterpriseProvided?: boolean;
   id: string;
   name: string;
   subtitle: string;
@@ -103,6 +106,8 @@ function MarketPageContent() {
       ? 'explore'
       : marketplaceTabFromPath(location.pathname);
   const [skillImportOpen, setSkillImportOpen] = useState(false);
+  const accountConnection = useAccountConnection();
+  const localCatalog = accountConnection.data?.mode === 'local';
 
   const createActions: CreateAction[] = [
     {
@@ -165,10 +170,13 @@ function MarketPageContent() {
           <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
         }
       >
+        {(activeTab === 'models' || activeTab === 'agents') && (
+          <ConnectedResources kind={activeTab} />
+        )}
         {activeTab === 'genui' ? (
           <GenuiCatalogPage />
         ) : activeTab === 'models' ? (
-          <MaasPage embedded />
+          <MaasPage embedded localCatalog={localCatalog} />
         ) : activeTab === 'plugins' ? (
           <PluginLibraryPanel />
         ) : activeTab === 'skills' ? (
@@ -176,7 +184,7 @@ function MarketPageContent() {
         ) : activeTab === 'workflows' ? (
           <WorkflowMarketplacePanel />
         ) : (
-          <AgentMarketplacePanel />
+          <AgentMarketplacePanel localCatalog={localCatalog} />
         )}
       </MarketPanel>
       <OpenSkillImportDrawer open={skillImportOpen} onClose={() => setSkillImportOpen(false)} />
@@ -241,7 +249,7 @@ function PluginLibraryPanel() {
   );
 }
 
-function AgentMarketplacePanel() {
+function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolean }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
@@ -323,7 +331,9 @@ function AgentMarketplacePanel() {
           emptyDescription={
             deferredSearch || activeListTag !== 'all'
               ? '没有找到匹配的智能体'
-              : '暂无可使用的智能体'
+              : localCatalog
+                ? '本机暂无已安装的智能体'
+                : '暂无可使用的智能体'
           }
           onRetry={() => void agentsQuery.refetch()}
           skeleton={<AgentGridSkeleton count={4} />}
@@ -592,6 +602,7 @@ function AgentCard({
       ariaLabel={`${agent.name}，查看详情`}
       item={{
         title: agent.name,
+        enterpriseProvided: agent.enterpriseProvided,
         description: agent.description || agent.subtitle || '',
         icon: agent.avatarUrl ? <img src={agent.avatarUrl} alt="" /> : <Icon size={22} />,
         source: agent.publisher || '平台',
@@ -650,6 +661,7 @@ function agentFromView(view: AgentCatalogView, owned = false): MarketAgent {
   const listTags = resolveListTags(view);
   return {
     id: view.id,
+    enterpriseProvided: view.enterpriseProvided,
     name: profile.name,
     subtitle: profile.subtitle,
     description: profile.description,

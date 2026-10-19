@@ -7,7 +7,9 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../ids" },
+    {
+      "path": "../ids"
+    },
     {
       "path": "../contracts"
     }

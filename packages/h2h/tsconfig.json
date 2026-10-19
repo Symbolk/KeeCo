@@ -5,15 +5,13 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": [
-    "src/**/*.ts"
-  ],
+  "include": ["src/**/*.ts"],
   "references": [
     {
       "path": "../cordis"
     },
     {
-      "path": "../session"
+      "path": "../plugins/src/builtin/sessions/service"
     },
     {
       "path": "../agent-context"

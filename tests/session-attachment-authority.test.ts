@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { DocumentHostAttachments, PgSessionResourceAuthority } from '@keeco/execution-plane';
+import { isEntityId } from '@keeco/ids';
 
 describe('Session attachment canonical resource identity', () => {
   it('resolves an owner-scoped public alias to the byte-store identity before pinning resources', async () => {
@@ -21,6 +22,23 @@ describe('Session attachment canonical resource identity', () => {
     expect(read.id).toBe('atch-source');
     expect(read.artifactId).toBeTruthy();
     expect(read.artifactId).not.toBe(read.id);
+    expect(read.importKey).toBe('atch-source');
+    expect(isEntityId(read.artifactId)).toBe(true);
+    expect(await attachments.read(actor, read.artifactId!)).toMatchObject({
+      id: read.artifactId,
+      importKey: 'atch-source',
+      content
+    });
+    expect(await attachments.metadata(actor, read.artifactId!)).toMatchObject({
+      id: read.artifactId,
+      name: 'source.txt'
+    });
+    await expect(
+      attachments.read({ ...actor, userId: 'bob' }, read.artifactId!)
+    ).rejects.toMatchObject({ code: 'document_not_found' });
+    await expect(
+      attachments.metadata({ ...actor, tenantId: 'other' }, read.artifactId!)
+    ).rejects.toMatchObject({ code: 'document_not_found' });
     const authority = new PgSessionResourceAuthority(
       {
         query: () => {

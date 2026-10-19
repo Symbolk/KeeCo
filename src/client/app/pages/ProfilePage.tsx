@@ -2,21 +2,28 @@ import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import ProfileDevicesSection from './ProfileDevicesSection';
+import ProfileConnectionsSection from './ProfileConnectionsSection';
+import { ProfileUnifiedConnection, useAccountConnection } from './ProfileUnifiedConnection';
+import ProfileDelegationsSection from './ProfileDelegationsSection';
+import ProfileExitPlanSection from './ProfileExitPlanSection';
 import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
   Bot,
   ChevronRight,
+  CloudOff,
   Copy,
   Home,
   KeyRound,
   LineChart,
+  ListChecks,
   Mail,
   ReceiptText,
   Server,
   ShieldCheck,
   Users,
-  WalletCards
+  WalletCards,
+  Wifi
 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useMemo, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -65,7 +72,16 @@ import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 const MaasPage = lazy(() => import('./MaasPage'));
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
-type ProfileSection = 'overview' | 'token' | 'billing' | 'model-access' | 'api-keys' | 'devices';
+type ProfileSection =
+  | 'overview'
+  | 'token'
+  | 'billing'
+  | 'model-access'
+  | 'api-keys'
+  | 'devices'
+  | 'connections'
+  | 'delegations'
+  | 'exit';
 
 interface NavItem {
   key: ProfileSection;
@@ -99,7 +115,10 @@ const sideNavItems: NavItem[] = [
   { key: 'billing', label: '费用账单', icon: ReceiptText, to: '/profile/billing' },
   { key: 'model-access', label: '模型接入', icon: Server, to: '/profile/model-access' },
   { key: 'api-keys', label: 'API Keys', icon: KeyRound, to: '/profile/api-keys' },
-  { key: 'devices', label: '登录设备', icon: ShieldCheck, to: '/profile/devices' }
+  { key: 'devices', label: '登录设备', icon: ShieldCheck, to: '/profile/devices' },
+  { key: 'connections', label: '连接来源', icon: Wifi, to: '/profile/connections' },
+  { key: 'delegations', label: '委托与预算', icon: ListChecks, to: '/profile/delegations' },
+  { key: 'exit', label: '退出云端', icon: CloudOff, to: '/profile/exit' }
 ];
 
 const sideNavGroups: NavGroup[] = [
@@ -136,7 +155,81 @@ const PROFILE_USAGE_INSIGHT_SECTIONS =
   'totals,trend_basic,by_agent,by_instance,by_model,by_api_key';
 
 export default function ProfilePage() {
-  const embedded = useDesktopWindow()?.embedded === true;
+  const section = resolveProfileSection(useLocation().pathname);
+  const signedIn = useSignedIn();
+  const connection = useAccountConnection();
+  if (
+    signedIn &&
+    connection.data?.mode === 'local' &&
+    ['token', 'billing', 'api-keys', 'model-access'].includes(section)
+  ) {
+    if (section === 'model-access')
+      return (
+        <ProfilePageLayout
+          currentSection={section}
+          sectionContent={
+            <Suspense fallback={<Spin />}>
+              <MaasPage view="personal" />
+            </Suspense>
+          }
+        />
+      );
+    const title = sideNavItems.find((item) => item.key === section)!.label;
+    return (
+      <ProfilePageLayout
+        currentSection={section}
+        sectionContent={
+          <section className="profile-single-page">
+            <ProfileSectionIntro
+              title={title}
+              description={
+                section === 'api-keys'
+                  ? '本机通过设备授权使用企业资源，不需要复制企业 API Key。'
+                  : '企业调用的用量和费用记录保存在资源来源服务，本次调用回执也会在执行结果中展示。'
+              }
+            />
+            {connection.data.connections
+              .filter((item) => item.state === 'connected' && item.availability === 'available')
+              .map((item) => (
+                <p key={item.id}>
+                  <a
+                    className="profile-link"
+                    href={`${item.baseUrl}/profile/${section}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    前往 {new URL(item.baseUrl).host} 查看{title}{' '}
+                    <ChevronRight size={14} aria-hidden />
+                  </a>
+                </p>
+              ))}
+            <p>本机用量汇总尚未提供。这里不会将未读取到的用量显示为零。</p>
+            <Link className="profile-link" to="/profile/connections">
+              查看账号连接 <ChevronRight size={14} aria-hidden />
+            </Link>
+          </section>
+        }
+      />
+    );
+  }
+  // These pages own their queries. Unrelated billing/profile endpoints must
+  // not prevent local connections and device management from rendering.
+  const independent =
+    section === 'connections' ? (
+      <ProfileConnectionsSection />
+    ) : section === 'devices' ? (
+      <ProfileDevicesSection />
+    ) : section === 'delegations' ? (
+      <ProfileDelegationsSection />
+    ) : section === 'exit' ? (
+      <ProfileExitPlanSection />
+    ) : null;
+  if (signedIn && independent)
+    return <ProfilePageLayout currentSection={section} sectionContent={independent} />;
+  return <ProfileAccountPage />;
+}
+
+function ProfileAccountPage() {
   const location = useLocation();
   const { message } = App.useApp();
   const { t } = useTranslation();
@@ -147,6 +240,7 @@ export default function ProfilePage() {
   const needsDetailUsage = currentSection === 'token' || currentSection === 'billing';
   const profile = useSelfProfile({ enabled: signedIn });
   const memberships = useAccountWorkContexts(profile.data?.id, signedIn);
+  const accountConnection = useAccountConnection();
   const quota = useAccountQuotas({ enabled: signedIn });
   const usageSummaryParams = useMemo<UsageQueryParams>(
     () => ({ period: 'billing', sections: PROFILE_USAGE_SUMMARY_SECTIONS }),
@@ -354,6 +448,27 @@ export default function ProfilePage() {
     );
   }
 
+  if (
+    accountConnection.data?.mode === 'local' &&
+    isOverviewSection &&
+    (profile.error || !profile.data)
+  ) {
+    return (
+      <ProfilePageLayout
+        currentSection="overview"
+        sectionContent={
+          <div className="profile-local-account">
+            <header className="profile-local-account-title">
+              <span>个人中心</span>
+              <h1>我的账号</h1>
+            </header>
+            <ProfileUnifiedConnection compact />
+          </div>
+        }
+      />
+    );
+  }
+
   if (bootstrapping || profile.error || !profile.data) {
     return (
       <ProPageContainer>
@@ -432,17 +547,24 @@ export default function ProfilePage() {
     usageSummary?.billingPeriod
   );
   const displayName = user?.displayName || user?.email || '成员';
-  const ownContext = memberships.data?.contexts.find((context) => context.id === profile.data?.id);
-  const roleText = ownContext?.kind === 'personal' ? '个人账号' : formatRoles(user?.roles);
+  const roleText = '个人账号';
   // The member/storage user ID is not the person's authoritative account ID.
-  const accountId = memberships.isError ? undefined : memberships.data?.accountId;
+  const localConnection = accountConnection.data?.mode === 'local';
+  const accountId = localConnection
+    ? accountConnection.data?.connections.find((connection) => connection.state === 'connected')
+        ?.accountId
+    : memberships.isError
+      ? undefined
+      : memberships.data?.accountId;
   const profileId = accountId
     ? accountId
-    : memberships.isError
-      ? '账号 ID 读取失败'
-      : memberships.isLoading
-        ? '正在读取账号 ID…'
-        : '账号 ID 暂不可用';
+    : localConnection
+      ? '尚未连接统一账号'
+      : memberships.isError
+        ? '账号 ID 读取失败'
+        : memberships.isLoading
+          ? '正在读取账号 ID…'
+          : '账号 ID 暂不可用';
   const teamNames = memberships.data?.contexts
     .filter((context) => context.state === 'active')
     .flatMap((context) =>
@@ -701,6 +823,12 @@ export default function ProfilePage() {
         );
       case 'devices':
         return <ProfileDevicesSection />;
+      case 'connections':
+        return <ProfileConnectionsSection />;
+      case 'delegations':
+        return <ProfileDelegationsSection />;
+      case 'exit':
+        return <ProfileExitPlanSection />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:
@@ -807,6 +935,17 @@ export default function ProfilePage() {
     }
   })();
 
+  return <ProfilePageLayout currentSection={currentSection} sectionContent={sectionContent} />;
+}
+
+function ProfilePageLayout({
+  currentSection,
+  sectionContent
+}: {
+  currentSection: ProfileSection;
+  sectionContent: ReactNode;
+}) {
+  const embedded = useDesktopWindow()?.embedded === true;
   return (
     <ProPageContainer scrollable>
       <main
@@ -1056,19 +1195,6 @@ function formatBillingPeriod(month: string, billingPeriod?: UsageBillingPeriod):
     return '当前结算周期';
   }
   return `周期 ${year}-${String(monthNumber).padStart(2, '0')}`;
-}
-
-function formatRoles(roles: string[] | undefined): string {
-  const labels: Record<string, string> = {
-    systemAdmin: '系统管理员',
-    system_admin: '系统管理员',
-    tenantAdmin: '企业管理员',
-    tenant_admin: '企业管理员',
-    member: '成员',
-    employee: '成员'
-  };
-  if (!roles || roles.length === 0) return '成员';
-  return roles.map((role) => labels[role] ?? role).join(' / ');
 }
 
 function formatMonthDay(value: string): string {

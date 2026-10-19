@@ -138,32 +138,14 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     result: Awaited<ReturnType<AccountIdentityService['authenticateFeishu']>>,
     rememberMe: boolean
   ) => {
-    let sessionToken: string;
-    let tenantId: string;
-    let accountId: string | null;
-    let registered = false;
-    if (result.kind === 'legacy') {
-      const minted = await options.identity!.mintSessionForUser(
-        result.userId,
-        rememberMe,
-        loginDeviceMetadata(request)
-      );
-      if (!minted) return failure(request, reply, 403, 'bound_user_inactive');
-      sessionToken = minted.sessionToken;
-      tenantId = minted.user.tenantId;
-      accountId = await options.accounts!.accountIdForUser(result.userId);
-      if (!accountId) return failure(request, reply, 403, 'account_unavailable');
-    } else {
-      sessionToken = result.login.token;
-      tenantId = result.tenantId;
-      accountId = result.login.principal.authentication.accountId;
-      registered = result.registered;
-    }
+    const sessionToken = result.login.token;
+    const tenantId = result.tenantId;
+    const accountId = result.login.principal.authentication.accountId;
+    const registered = result.registered;
     await writeLoginEvent(request, {
       method: 'feishu',
       result: 'success',
-      accountId,
-      ...(result.kind === 'legacy' ? { userId: result.userId } : {})
+      accountId
     });
     request.log.info(
       { event: 'auth.feishu.succeeded', registered, requestId: request.id },
@@ -253,7 +235,6 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     );
     if (!valid.rowCount) return failure(request, reply, 400, 'oauth_state_invalid');
     let proof: Awaited<ReturnType<AccountIdentityService['login']>> = null;
-    let legacyToken: string | null = null;
     try {
       if (body.action === 'bind') {
         if (
@@ -269,16 +250,8 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
           ...loginDeviceMetadata(request)
         });
         if (!proof) {
-          const legacy = await options.identity.login({
-            email: body.email,
-            password: body.password,
-            ...loginDeviceMetadata(request)
-          });
-          if (!legacy.ok) {
-            options.accounts.recordLoginFailure(body.email, request.loginDeviceIp ?? null);
-            return failure(request, reply, 401, 'invalid_credentials');
-          }
-          legacyToken = legacy.sessionToken;
+          options.accounts.recordLoginFailure(body.email, request.loginDeviceIp ?? null);
+          return failure(request, reply, 401, 'invalid_credentials');
         }
       }
       const flow = (
@@ -296,9 +269,7 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
         { ...loginDeviceMetadata(request), rememberMe: flow.remember_me },
         proof
           ? { kind: 'bind', authentication: proof.principal.authentication }
-          : legacyToken
-            ? { kind: 'bind-legacy', token: legacyToken }
-            : { kind: 'register' }
+          : { kind: 'register' }
       );
       return await finish(request, reply, result, flow.remember_me);
     } catch (error) {
@@ -307,7 +278,6 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
       return failure(request, reply, 503, 'feishu_registration_failed');
     } finally {
       if (proof) await options.accounts.logout(proof.token);
-      if (legacyToken) await options.identity.logout(legacyToken);
     }
   });
   app.post('/api/center/v1/auth/feishu/callback', async (request, reply) => {

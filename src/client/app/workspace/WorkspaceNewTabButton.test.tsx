@@ -16,7 +16,9 @@ it('uses the existing menu to switch overflowed files without creating a new tab
       ]}
     />
   );
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
+  expect(onNew).toHaveBeenCalledOnce();
+  onNew.mockClear();
   fireEvent.click(screen.getByRole('button', { name: '打开标签页菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '方案 B.md' }));
   expect(onSelect).toHaveBeenCalledWith('file:b');

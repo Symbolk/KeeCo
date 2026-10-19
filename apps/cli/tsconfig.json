@@ -5,12 +5,19 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": [
-    "src/**/*.ts"
-  ],
+  "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../../packages/knowledge"
+      "path": "../../packages/interaction-view"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/cua"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/knowledge/engine"
     },
     {
       "path": "../../packages/contracts"
@@ -49,7 +56,25 @@
       "path": "../../packages/cordis"
     },
     {
-      "path": "../../packages/genui"
+      "path": "../../packages/plugins/src/builtin/interactions/genui"
+    },
+    {
+      "path": "../../packages/ids"
+    },
+    {
+      "path": "../../packages/interaction-contracts"
+    },
+    {
+      "path": "../../packages/interaction-node"
+    },
+    {
+      "path": "../../packages/interaction-runtime"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/browser/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/browser/playwright"
     }
   ]
 }

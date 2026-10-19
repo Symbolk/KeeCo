@@ -1,4 +1,4 @@
-import type { PluginCatalog } from '@keeco/agent-platform';
+import type { PluginCatalog } from '@keeco/plugins/builtin/agents';
 import {
   cordisSessionItems,
   cordisSealedItems,
@@ -39,11 +39,21 @@ const query = z.strictObject({ executionID: z.string().min(1).max(256) });
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function savedExecutionReports(calls: readonly CallRecord[]) {
   return calls.flatMap((call) => {
-    if (call.kind !== 'tool' || call.capabilityId !== 'report.html' || call.status !== 'succeeded') return [];
-    const receipt = z.object({ saved: z.literal(true), artifactId: z.string(), title: z.string() }).safeParse(call.result);
+    if (call.kind !== 'tool' || call.capabilityId !== 'report.html' || call.status !== 'succeeded')
+      return [];
+    const receipt = z
+      .object({ saved: z.literal(true), artifactId: z.string(), title: z.string() })
+      .safeParse(call.result);
     if (!receipt.success || !isEntityId(receipt.data.artifactId)) return [];
     const { artifactId, title } = receipt.data;
-    return [{ artifactId, title, previewUrl: `/api/v1/reports/${artifactId}/preview`, downloadUrl: `/api/v1/reports/${artifactId}/download` }];
+    return [
+      {
+        artifactId,
+        title,
+        previewUrl: `/api/v1/reports/${artifactId}/preview`,
+        downloadUrl: `/api/v1/reports/${artifactId}/download`
+      }
+    ];
   });
 }
 const statusOf = (run: RunRecord, calls: CallRecord[]) => {
@@ -230,7 +240,11 @@ export function registerAgentExecutionRoutes(
     if (!['succeeded', 'failed', 'canceled'].includes(execution.run.status))
       return fail(reply, 409, 'execution_not_terminal', 'Execution has not finished.');
     const reports = savedExecutionReports(execution.calls);
-    return reply.send({ executionId: execution.row['id'], payload: execution.run.output, ...(reports.length ? { reports } : {}) });
+    return reply.send({
+      executionId: execution.row['id'],
+      payload: execution.run.output,
+      ...(reports.length ? { reports } : {})
+    });
   };
   const cancel = async (request: FastifyRequest, reply: FastifyReply) => {
     const execution = await read(request, reply);
@@ -402,6 +416,24 @@ export function registerAgentExecutionRoutes(
       );
     return reply.code(201).send({ ...wire(execution), created: true });
   };
+  app.post('/api/v1/agent-executions/conversation', async (request, reply) => {
+    const actor = options.resolveActor(request);
+    const body = z.object({ runtimeSessionId: z.string().min(1).max(120) }).safeParse(request.body);
+    if (!actor) return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+    if (!body.success) return fail(reply, 400, 'invalid_request', 'Runtime session is required.');
+    if (!options.runtimeTrigger)
+      return fail(reply, 503, 'session_entry_unavailable', '会话暂不可用。');
+    try {
+      return await options.runtimeTrigger.openConversation(actor, body.data.runtimeSessionId);
+    } catch {
+      return fail(
+        reply,
+        409,
+        'runtime_conversation_unavailable',
+        '当前智能体无法打开会话，请重新打开应用。'
+      );
+    }
+  });
   app.post('/api/v1/agent-executions', trigger);
   app.post('/api/runtime/v1/agent-executions', trigger);
   app.get('/api/v1/agent-executions/detail', detail);

@@ -3,6 +3,8 @@ import { App, ComponentsProvider } from '@keeco/components/basic';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { UserTaskDefaultsSettingsPage } from './UserTaskDefaultsSettings';
+import { AppFrameProvider } from './AppFrame';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import {
   defaultUserTaskDefaults,
   readUserTaskDefaults,
@@ -29,6 +31,32 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   writeUserTaskDefaults(defaultUserTaskDefaults);
+});
+
+it('keeps settings categories available inside the unified navigation shell', () => {
+  render(
+    <MemoryRouter initialEntries={['/settings?section=preferences']}>
+      <ComponentsProvider>
+        <App>
+          <DesktopWindowProvider
+            value={{
+              embedded: true,
+              navigationProvided: true,
+              setCloseWarning: () => {},
+              preservesDestination: () => true
+            }}
+          >
+            <AppFrameProvider>
+              <UserTaskDefaultsSettingsPage />
+            </AppFrameProvider>
+          </DesktopWindowProvider>
+        </App>
+      </ComponentsProvider>
+    </MemoryRouter>
+  );
+  const categories = screen.getByRole('navigation', { name: '设置分类' });
+  expect(within(categories).getByRole('button', { name: '任务偏好' })).toBeTruthy();
+  expect(within(categories).getByRole('button', { name: '语音输入' })).toBeTruthy();
 });
 
 it('requires acknowledgment before saving full access as the default', async () => {

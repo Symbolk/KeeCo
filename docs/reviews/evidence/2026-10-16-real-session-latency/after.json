@@ -1,0 +1,6045 @@
+{
+  "startedAt": "2026-10-16T14:26:31.583Z",
+  "schema": "session_latency_709d3b6e17297a06",
+  "cookieName": "test_session_latency_709d3b6e17297a06",
+  "directory": "/var/folders/7_/zbsy7vr55r36w6nf9cc1k0ym0000gn/T/keeco-session-latency-UaTo4V",
+  "realProvider": true,
+  "baseline": "Unmodified actual DeepSeek responses, current workspace execution and tools; timing-only instrumentation.",
+  "limits": {
+    "requests": 30,
+    "requestBytes": 512000,
+    "outputTokens": 4096,
+    "requestTimeoutMs": 180000
+  },
+  "wireCalls": [
+    {
+      "number": 1,
+      "phase": "greeting",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:34.687Z",
+      "tools": [],
+      "inputBytes": 532,
+      "headersAt": "2026-10-16T14:26:41.271Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:44.449Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 2238,
+        "usage": {
+          "promptTokens": 121,
+          "completionTokens": 400,
+          "totalTokens": 521,
+          "cacheReadTokens": 0,
+          "reasoningTokens": 394
+        }
+      },
+      "endedAt": "2026-10-16T14:26:44.450Z"
+    },
+    {
+      "number": 2,
+      "phase": "greeting",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:34.973Z",
+      "tools": ["agent_capabilities", "agent_plan", "session_question"],
+      "inputBytes": 7160,
+      "headersAt": "2026-10-16T14:26:41.596Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:41.609Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 27647,
+        "usage": {
+          "promptTokens": 1739,
+          "completionTokens": 86,
+          "totalTokens": 1825,
+          "cacheReadTokens": 384,
+          "reasoningTokens": 74
+        }
+      },
+      "endedAt": "2026-10-16T14:26:42.490Z"
+    },
+    {
+      "number": 3,
+      "phase": "question",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:42.918Z",
+      "tools": [],
+      "inputBytes": 796,
+      "headersAt": "2026-10-16T14:26:47.636Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:49.211Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 1285,
+        "usage": {
+          "promptTokens": 175,
+          "completionTokens": 186,
+          "totalTokens": 361,
+          "cacheReadTokens": 0,
+          "reasoningTokens": 181
+        }
+      },
+      "endedAt": "2026-10-16T14:26:49.213Z"
+    },
+    {
+      "number": 4,
+      "phase": "question",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:43.218Z",
+      "tools": ["agent_capabilities", "agent_plan", "session_question"],
+      "inputBytes": 7424,
+      "headersAt": "2026-10-16T14:26:47.754Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:47.756Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 79659,
+        "usage": {
+          "promptTokens": 1793,
+          "completionTokens": 283,
+          "totalTokens": 2076,
+          "cacheReadTokens": 512,
+          "reasoningTokens": 130
+        }
+      },
+      "endedAt": "2026-10-16T14:26:49.994Z"
+    },
+    {
+      "number": 5,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:51.442Z",
+      "tools": ["agent_capabilities", "agent_plan", "session_question"],
+      "inputBytes": 11312,
+      "headersAt": "2026-10-16T14:26:52.167Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:52.182Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 52118,
+        "usage": {
+          "promptTokens": 2774,
+          "completionTokens": 208,
+          "totalTokens": 2982,
+          "cacheReadTokens": 512,
+          "reasoningTokens": 53
+        }
+      },
+      "endedAt": "2026-10-16T14:26:53.423Z"
+    },
+    {
+      "number": 6,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:53.765Z",
+      "tools": [
+        "agent_capabilities",
+        "agent_plan",
+        "session_question",
+        "web_fetch",
+        "web_search",
+        "project_sessions_search",
+        "project_files_search",
+        "session_office",
+        "agent_finish"
+      ],
+      "inputBytes": 34787,
+      "headersAt": "2026-10-16T14:26:54.345Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:54.375Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 20704,
+        "usage": {
+          "promptTokens": 8486,
+          "completionTokens": 126,
+          "totalTokens": 8612,
+          "cacheReadTokens": 512,
+          "reasoningTokens": 10
+        }
+      },
+      "endedAt": "2026-10-16T14:26:55.886Z"
+    },
+    {
+      "number": 7,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:56.634Z",
+      "tools": [
+        "agent_capabilities",
+        "agent_plan",
+        "session_question",
+        "web_fetch",
+        "web_search",
+        "project_sessions_search",
+        "project_files_search",
+        "session_office",
+        "agent_finish"
+      ],
+      "inputBytes": 37018,
+      "headersAt": "2026-10-16T14:26:56.931Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:26:56.947Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 50985,
+        "usage": {
+          "promptTokens": 8966,
+          "completionTokens": 230,
+          "totalTokens": 9196,
+          "cacheReadTokens": 512,
+          "reasoningTokens": 22
+        }
+      },
+      "endedAt": "2026-10-16T14:26:58.335Z"
+    },
+    {
+      "number": 8,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:26:59.364Z",
+      "tools": [
+        "agent_capabilities",
+        "agent_plan",
+        "session_question",
+        "web_fetch",
+        "web_search",
+        "project_sessions_search",
+        "project_files_search",
+        "session_office",
+        "agent_finish"
+      ],
+      "inputBytes": 49164,
+      "headersAt": "2026-10-16T14:27:00.816Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:27:00.817Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 77319,
+        "usage": {
+          "promptTokens": 11948,
+          "completionTokens": 304,
+          "totalTokens": 12252,
+          "cacheReadTokens": 512,
+          "reasoningTokens": 92
+        }
+      },
+      "endedAt": "2026-10-16T14:27:03.129Z"
+    },
+    {
+      "number": 9,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:27:04.252Z",
+      "tools": [
+        "agent_capabilities",
+        "agent_plan",
+        "session_question",
+        "web_fetch",
+        "web_search",
+        "project_sessions_search",
+        "project_files_search",
+        "session_office",
+        "agent_finish"
+      ],
+      "inputBytes": 64005,
+      "headersAt": "2026-10-16T14:27:05.363Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:27:05.377Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 405575,
+        "usage": {
+          "promptTokens": 15486,
+          "completionTokens": 1318,
+          "totalTokens": 16804,
+          "cacheReadTokens": 384,
+          "reasoningTokens": 527
+        }
+      },
+      "endedAt": "2026-10-16T14:27:12.899Z"
+    },
+    {
+      "number": 10,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:27:04.447Z",
+      "tools": [],
+      "inputBytes": 1618,
+      "headersAt": "2026-10-16T14:27:05.565Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:27:06.516Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 947,
+        "usage": {
+          "promptTokens": 363,
+          "completionTokens": 85,
+          "totalTokens": 448,
+          "cacheReadTokens": 128,
+          "reasoningTokens": 78
+        }
+      },
+      "endedAt": "2026-10-16T14:27:06.520Z"
+    },
+    {
+      "number": 11,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:27:06.552Z",
+      "tools": [],
+      "inputBytes": 1882,
+      "headersAt": "2026-10-16T14:27:07.287Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:27:17.468Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 9438,
+        "usage": {
+          "promptTokens": 413,
+          "completionTokens": 2038,
+          "totalTokens": 2451,
+          "cacheReadTokens": 256,
+          "reasoningTokens": 1737
+        }
+      },
+      "endedAt": "2026-10-16T14:27:17.470Z"
+    },
+    {
+      "number": 12,
+      "phase": "answer",
+      "model": "deepseek/deepseek-flash",
+      "protocol": "openai.chat",
+      "startedAt": "2026-10-16T14:27:17.495Z",
+      "tools": [],
+      "inputBytes": 2263,
+      "headersAt": "2026-10-16T14:27:18.617Z",
+      "status": 200,
+      "firstByteAt": "2026-10-16T14:27:27.904Z",
+      "receipt": {
+        "status": "succeeded",
+        "statusCode": 200,
+        "receivedBytes": 8197,
+        "usage": {
+          "promptTokens": 513,
+          "completionTokens": 1820,
+          "totalTokens": 2333,
+          "cacheReadTokens": 256,
+          "reasoningTokens": 1307
+        }
+      },
+      "endedAt": "2026-10-16T14:27:27.907Z"
+    }
+  ],
+  "spans": [
+    {
+      "index": 0,
+      "name": "runtime.assembleModelCall",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.733Z",
+      "durationMs": 71.43529099999978
+    },
+    {
+      "index": 1,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "greeting",
+      "parent": 0,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.736Z",
+      "sqlCount": 9,
+      "sqlMs": 4.6835839999998825,
+      "durationMs": 5.047125000000051
+    },
+    {
+      "index": 2,
+      "name": "context.assemble",
+      "phase": "greeting",
+      "parent": 0,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.741Z",
+      "durationMs": 63.01625000000013
+    },
+    {
+      "index": 3,
+      "name": "context.assembleReferences",
+      "phase": "greeting",
+      "parent": 2,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "durationMs": 55.44245799999999
+    },
+    {
+      "index": 4,
+      "name": "keeco.task-continuation.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "sqlCount": 1,
+      "sqlMs": 1.5092500000000655,
+      "durationMs": 2.2554999999997563
+    },
+    {
+      "index": 5,
+      "name": "keeco.task-working-state.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "sqlCount": 8,
+      "sqlMs": 6.6964990000005855,
+      "durationMs": 24.70979099999977
+    },
+    {
+      "index": 6,
+      "name": "keeco.office-working-resources.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "sqlCount": 1,
+      "sqlMs": 2.4042080000003807,
+      "durationMs": 24.977249999999913
+    },
+    {
+      "index": 7,
+      "name": "keeco.core-memory.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "sqlCount": 26,
+      "sqlMs": 21.29675300000008,
+      "durationMs": 31.069500000000062
+    },
+    {
+      "index": 8,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "sqlCount": 26,
+      "sqlMs": 19.00074900000027,
+      "durationMs": 30.51766699999962
+    },
+    {
+      "index": 9,
+      "name": "keeco.personal-companion.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "durationMs": 4.306749999999738
+    },
+    {
+      "index": 10,
+      "name": "keeco.project-context.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "durationMs": 2.9172920000000886
+    },
+    {
+      "index": 11,
+      "name": "keeco.project-workspace.read",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.742Z",
+      "durationMs": 8.074458999999933
+    },
+    {
+      "index": 12,
+      "name": "context.validateReferences",
+      "phase": "greeting",
+      "parent": 3,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "durationMs": 23.731917000000067
+    },
+    {
+      "index": 13,
+      "name": "keeco.task-continuation.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "sqlCount": 1,
+      "sqlMs": 0.8885830000003807,
+      "durationMs": 1.090791999999965
+    },
+    {
+      "index": 14,
+      "name": "keeco.task-working-state.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "sqlCount": 1,
+      "sqlMs": 0.8160419999999249,
+      "durationMs": 14.925750000000335
+    },
+    {
+      "index": 15,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "sqlCount": 4,
+      "sqlMs": 2.693624,
+      "durationMs": 17.281167000000096
+    },
+    {
+      "index": 16,
+      "name": "keeco.core-memory.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "sqlCount": 28,
+      "sqlMs": 15.695083000000068,
+      "durationMs": 22.730833000000075
+    },
+    {
+      "index": 17,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "sqlCount": 29,
+      "sqlMs": 15.583793000000242,
+      "durationMs": 23.42116699999997
+    },
+    {
+      "index": 18,
+      "name": "keeco.personal-companion.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.773Z",
+      "durationMs": 3.3672080000001188
+    },
+    {
+      "index": 19,
+      "name": "keeco.project-context.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.774Z",
+      "durationMs": 1.9942089999999553
+    },
+    {
+      "index": 20,
+      "name": "keeco.project-workspace.validate",
+      "phase": "greeting",
+      "parent": 12,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.774Z",
+      "durationMs": 5.681290999999874
+    },
+    {
+      "index": 21,
+      "name": "context.validateInput",
+      "phase": "greeting",
+      "parent": 2,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.797Z",
+      "sqlCount": 10,
+      "sqlMs": 6.1448740000000726,
+      "durationMs": 7.122917000000143
+    },
+    {
+      "index": 22,
+      "name": "runtime.revalidate",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.827Z",
+      "sqlCount": 13,
+      "sqlMs": 7.454999999999927,
+      "durationMs": 8.133957999999893
+    },
+    {
+      "index": 23,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.835Z",
+      "sqlCount": 10,
+      "sqlMs": 5.214539999999033,
+      "durationMs": 47.480833000000075
+    },
+    {
+      "index": 24,
+      "name": "context.validateReferences",
+      "phase": "greeting",
+      "parent": 23,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.835Z",
+      "durationMs": 27.678249999999935
+    },
+    {
+      "index": 25,
+      "name": "keeco.task-continuation.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.835Z",
+      "sqlCount": 1,
+      "sqlMs": 0.7102500000000873,
+      "durationMs": 0.8219579999999951
+    },
+    {
+      "index": 26,
+      "name": "keeco.task-working-state.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "durationMs": 17.711707999999817
+    },
+    {
+      "index": 27,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "durationMs": 20.09262499999977
+    },
+    {
+      "index": 28,
+      "name": "keeco.core-memory.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "sqlCount": 26,
+      "sqlMs": 14.372667999998612,
+      "durationMs": 26.314792000000125
+    },
+    {
+      "index": 29,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "sqlCount": 26,
+      "sqlMs": 17.057166999998117,
+      "durationMs": 27.564499999999953
+    },
+    {
+      "index": 30,
+      "name": "keeco.personal-companion.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "durationMs": 4.220000000000255
+    },
+    {
+      "index": 31,
+      "name": "keeco.project-context.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "durationMs": 1.909791000000041
+    },
+    {
+      "index": 32,
+      "name": "keeco.project-workspace.validate",
+      "phase": "greeting",
+      "parent": 24,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.836Z",
+      "durationMs": 7.208374999999705
+    },
+    {
+      "index": 33,
+      "name": "context.validateInput",
+      "phase": "greeting",
+      "parent": 23,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.863Z",
+      "sqlCount": 10,
+      "sqlMs": 6.527251000000888,
+      "durationMs": 7.026208000000224
+    },
+    {
+      "index": 34,
+      "name": "runtime.revalidate",
+      "phase": "greeting",
+      "parent": 23,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.870Z",
+      "sqlCount": 13,
+      "sqlMs": 5.957875000000513,
+      "durationMs": 6.539624999999887
+    },
+    {
+      "index": 35,
+      "name": "context.validateReferences",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "durationMs": 22.2887910000004
+    },
+    {
+      "index": 36,
+      "name": "keeco.task-continuation.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "sqlCount": 1,
+      "sqlMs": 0.6625829999998132,
+      "durationMs": 0.7852500000003602
+    },
+    {
+      "index": 37,
+      "name": "keeco.task-working-state.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "sqlCount": 1,
+      "sqlMs": 0.7000410000000556,
+      "durationMs": 14.460957999999664
+    },
+    {
+      "index": 38,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "sqlCount": 3,
+      "sqlMs": 2.7287920000003396,
+      "durationMs": 16.561208999999963
+    },
+    {
+      "index": 39,
+      "name": "keeco.core-memory.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "sqlCount": 27,
+      "sqlMs": 16.281041000000187,
+      "durationMs": 22.039040999999997
+    },
+    {
+      "index": 40,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "sqlCount": 28,
+      "sqlMs": 15.72729100000197,
+      "durationMs": 22.177500000000236
+    },
+    {
+      "index": 41,
+      "name": "keeco.personal-companion.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "durationMs": 3.2643339999999625
+    },
+    {
+      "index": 42,
+      "name": "keeco.project-context.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "durationMs": 1.5754170000000158
+    },
+    {
+      "index": 43,
+      "name": "keeco.project-workspace.validate",
+      "phase": "greeting",
+      "parent": 35,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.883Z",
+      "durationMs": 5.717167000000245
+    },
+    {
+      "index": 44,
+      "name": "context.validateInput",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.905Z",
+      "sqlCount": 10,
+      "sqlMs": 5.990377000000535,
+      "durationMs": 6.459582999999839
+    },
+    {
+      "index": 45,
+      "name": "runtime.revalidate",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.912Z",
+      "sqlCount": 13,
+      "sqlMs": 5.941082000000733,
+      "durationMs": 6.451332999999977
+    },
+    {
+      "index": 46,
+      "name": "context.validateReferences",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "durationMs": 24.136583999999857
+    },
+    {
+      "index": 47,
+      "name": "keeco.task-continuation.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "sqlCount": 1,
+      "sqlMs": 0.7149170000002414,
+      "durationMs": 0.8199590000003809
+    },
+    {
+      "index": 48,
+      "name": "keeco.task-working-state.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "sqlCount": 1,
+      "sqlMs": 0.6591669999997976,
+      "durationMs": 13.949333000000024
+    },
+    {
+      "index": 49,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "sqlCount": 3,
+      "sqlMs": 2.344583000000057,
+      "durationMs": 15.727957999999944
+    },
+    {
+      "index": 50,
+      "name": "keeco.core-memory.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "sqlCount": 28,
+      "sqlMs": 17.55796200000168,
+      "durationMs": 23.614874999999756
+    },
+    {
+      "index": 51,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "sqlCount": 29,
+      "sqlMs": 17.60920599999963,
+      "durationMs": 24.022208999999748
+    },
+    {
+      "index": 52,
+      "name": "keeco.personal-companion.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "durationMs": 3.5147499999998217
+    },
+    {
+      "index": 53,
+      "name": "keeco.project-context.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "durationMs": 1.582166000000143
+    },
+    {
+      "index": 54,
+      "name": "keeco.project-workspace.validate",
+      "phase": "greeting",
+      "parent": 46,
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.927Z",
+      "durationMs": 5.427624999999807
+    },
+    {
+      "index": 55,
+      "name": "context.validateInput",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "startedAt": "2026-10-16T14:26:34.951Z",
+      "sqlCount": 10,
+      "sqlMs": 13.269208000000162,
+      "durationMs": 13.847250000000258
+    },
+    {
+      "index": 56,
+      "name": "runtime.revalidate",
+      "phase": "greeting",
+      "runId": "01a1451b-8859-75a8-9e68-8178a40bc955",
+      "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+      "startedAt": "2026-10-16T14:26:34.965Z",
+      "sqlCount": 13,
+      "sqlMs": 7.107125999999425,
+      "durationMs": 7.85287500000004
+    },
+    {
+      "index": 57,
+      "name": "runtime.assembleModelCall",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.967Z",
+      "durationMs": 65.27662500000042
+    },
+    {
+      "index": 58,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "question",
+      "parent": 57,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.969Z",
+      "sqlCount": 9,
+      "sqlMs": 5.098458000002211,
+      "durationMs": 5.296417000001384
+    },
+    {
+      "index": 59,
+      "name": "context.assemble",
+      "phase": "question",
+      "parent": 57,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "durationMs": 57.321750000000975
+    },
+    {
+      "index": 60,
+      "name": "context.assembleReferences",
+      "phase": "question",
+      "parent": 59,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "durationMs": 50.50329099999908
+    },
+    {
+      "index": 61,
+      "name": "keeco.task-continuation.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "sqlCount": 1,
+      "sqlMs": 1.5814580000005662,
+      "durationMs": 1.6923750000005384
+    },
+    {
+      "index": 62,
+      "name": "keeco.task-working-state.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "sqlCount": 10,
+      "sqlMs": 8.349835000000894,
+      "durationMs": 23.326875000000655
+    },
+    {
+      "index": 63,
+      "name": "keeco.office-working-resources.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "sqlCount": 1,
+      "sqlMs": 0.7330419999998412,
+      "durationMs": 20.04583299999831
+    },
+    {
+      "index": 64,
+      "name": "keeco.core-memory.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "sqlCount": 26,
+      "sqlMs": 16.292706999995062,
+      "durationMs": 26.593917000000147
+    },
+    {
+      "index": 65,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "sqlCount": 27,
+      "sqlMs": 18.411250000004657,
+      "durationMs": 28.852167000000918
+    },
+    {
+      "index": 66,
+      "name": "keeco.personal-companion.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "durationMs": 4.702167000001282
+    },
+    {
+      "index": 67,
+      "name": "keeco.project-context.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "durationMs": 2.619124999999258
+    },
+    {
+      "index": 68,
+      "name": "keeco.project-workspace.read",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:42.975Z",
+      "durationMs": 8.227124999999432
+    },
+    {
+      "index": 69,
+      "name": "context.validateReferences",
+      "phase": "question",
+      "parent": 60,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "durationMs": 21.41450000000077
+    },
+    {
+      "index": 70,
+      "name": "keeco.task-continuation.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "sqlCount": 1,
+      "sqlMs": 0.9063749999986612,
+      "durationMs": 1.0362499999991996
+    },
+    {
+      "index": 71,
+      "name": "keeco.task-working-state.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "sqlCount": 1,
+      "sqlMs": 1.1341250000004948,
+      "durationMs": 13.243249999999534
+    },
+    {
+      "index": 72,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "sqlCount": 4,
+      "sqlMs": 2.6387900000008813,
+      "durationMs": 15.857249999999112
+    },
+    {
+      "index": 73,
+      "name": "keeco.core-memory.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "sqlCount": 29,
+      "sqlMs": 16.314705999995567,
+      "durationMs": 21.295000000000073
+    },
+    {
+      "index": 74,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "sqlCount": 29,
+      "sqlMs": 13.035166000006939,
+      "durationMs": 20.24595799999952
+    },
+    {
+      "index": 75,
+      "name": "keeco.personal-companion.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "durationMs": 3.3321670000004815
+    },
+    {
+      "index": 76,
+      "name": "keeco.project-context.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "durationMs": 2.0261669999999867
+    },
+    {
+      "index": 77,
+      "name": "keeco.project-workspace.validate",
+      "phase": "question",
+      "parent": 69,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.004Z",
+      "durationMs": 5.554333000000042
+    },
+    {
+      "index": 78,
+      "name": "context.validateInput",
+      "phase": "question",
+      "parent": 59,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.025Z",
+      "sqlCount": 10,
+      "sqlMs": 6.14916600000106,
+      "durationMs": 6.6229999999995925
+    },
+    {
+      "index": 79,
+      "name": "runtime.revalidate",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.060Z",
+      "sqlCount": 13,
+      "sqlMs": 10.97816700000294,
+      "durationMs": 11.566500000000815
+    },
+    {
+      "index": 80,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "sqlCount": 10,
+      "sqlMs": 6.827540000000226,
+      "durationMs": 58.237207999998645
+    },
+    {
+      "index": 81,
+      "name": "context.validateReferences",
+      "phase": "question",
+      "parent": 80,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "durationMs": 36.70454199999949
+    },
+    {
+      "index": 82,
+      "name": "keeco.task-continuation.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "sqlCount": 1,
+      "sqlMs": 1.00433300000077,
+      "durationMs": 1.189249999999447
+    },
+    {
+      "index": 83,
+      "name": "keeco.task-working-state.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "durationMs": 27.86933399999907
+    },
+    {
+      "index": 84,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "durationMs": 33.66520900000069
+    },
+    {
+      "index": 85,
+      "name": "keeco.core-memory.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "sqlCount": 26,
+      "sqlMs": 16.01441700000396,
+      "durationMs": 36.09258299999965
+    },
+    {
+      "index": 86,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "sqlCount": 26,
+      "sqlMs": 15.880083999996714,
+      "durationMs": 36.589833
+    },
+    {
+      "index": 87,
+      "name": "keeco.personal-companion.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "durationMs": 14.491792000000714
+    },
+    {
+      "index": 88,
+      "name": "keeco.project-context.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "durationMs": 12.362417000000278
+    },
+    {
+      "index": 89,
+      "name": "keeco.project-workspace.validate",
+      "phase": "question",
+      "parent": 81,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.072Z",
+      "durationMs": 17.70679200000086
+    },
+    {
+      "index": 90,
+      "name": "context.validateInput",
+      "phase": "question",
+      "parent": 80,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.109Z",
+      "sqlCount": 10,
+      "sqlMs": 7.542959000000337,
+      "durationMs": 8.003624999999374
+    },
+    {
+      "index": 91,
+      "name": "runtime.revalidate",
+      "phase": "question",
+      "parent": 80,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.117Z",
+      "sqlCount": 13,
+      "sqlMs": 5.614375000001019,
+      "durationMs": 6.143332999999984
+    },
+    {
+      "index": 92,
+      "name": "context.validateReferences",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "durationMs": 28.808000000000902
+    },
+    {
+      "index": 93,
+      "name": "keeco.task-continuation.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "sqlCount": 1,
+      "sqlMs": 1.0509579999998095,
+      "durationMs": 1.180333000000246
+    },
+    {
+      "index": 94,
+      "name": "keeco.task-working-state.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "sqlCount": 1,
+      "sqlMs": 1.2856659999997646,
+      "durationMs": 18.822041999999783
+    },
+    {
+      "index": 95,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "sqlCount": 3,
+      "sqlMs": 2.6001670000005106,
+      "durationMs": 20.87262499999997
+    },
+    {
+      "index": 96,
+      "name": "keeco.core-memory.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "sqlCount": 28,
+      "sqlMs": 14.803585000001476,
+      "durationMs": 25.955832999999984
+    },
+    {
+      "index": 97,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "sqlCount": 29,
+      "sqlMs": 15.309250999998767,
+      "durationMs": 28.6801660000001
+    },
+    {
+      "index": 98,
+      "name": "keeco.personal-companion.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "durationMs": 5.668292000000292
+    },
+    {
+      "index": 99,
+      "name": "keeco.project-context.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "durationMs": 2.021082999999635
+    },
+    {
+      "index": 100,
+      "name": "keeco.project-workspace.validate",
+      "phase": "question",
+      "parent": 92,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.131Z",
+      "durationMs": 10.98804199999904
+    },
+    {
+      "index": 101,
+      "name": "context.validateInput",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.159Z",
+      "sqlCount": 10,
+      "sqlMs": 5.89574999999968,
+      "durationMs": 6.334709000000657
+    },
+    {
+      "index": 102,
+      "name": "runtime.revalidate",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.166Z",
+      "sqlCount": 13,
+      "sqlMs": 6.132335000003877,
+      "durationMs": 6.666708999999173
+    },
+    {
+      "index": 103,
+      "name": "context.validateReferences",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "durationMs": 24.068708000000697
+    },
+    {
+      "index": 104,
+      "name": "keeco.task-continuation.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "sqlCount": 1,
+      "sqlMs": 0.9167909999996482,
+      "durationMs": 1.1314170000005106
+    },
+    {
+      "index": 105,
+      "name": "keeco.task-working-state.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "sqlCount": 1,
+      "sqlMs": 1.2683749999996508,
+      "durationMs": 16.195000000001528
+    },
+    {
+      "index": 106,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "sqlCount": 4,
+      "sqlMs": 3.629750000000058,
+      "durationMs": 19.465625000000728
+    },
+    {
+      "index": 107,
+      "name": "keeco.core-memory.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "sqlCount": 29,
+      "sqlMs": 16.63470899999993,
+      "durationMs": 23.71995799999968
+    },
+    {
+      "index": 108,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "sqlCount": 29,
+      "sqlMs": 16.888583000003564,
+      "durationMs": 23.93445800000154
+    },
+    {
+      "index": 109,
+      "name": "keeco.personal-companion.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "durationMs": 4.402000000000044
+    },
+    {
+      "index": 110,
+      "name": "keeco.project-context.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "durationMs": 2.353291999999783
+    },
+    {
+      "index": 111,
+      "name": "keeco.project-workspace.validate",
+      "phase": "question",
+      "parent": 103,
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.181Z",
+      "durationMs": 6.653374999999869
+    },
+    {
+      "index": 112,
+      "name": "context.validateInput",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "startedAt": "2026-10-16T14:26:43.205Z",
+      "sqlCount": 10,
+      "sqlMs": 5.900250999999116,
+      "durationMs": 6.270292000001064
+    },
+    {
+      "index": 113,
+      "name": "runtime.revalidate",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+      "startedAt": "2026-10-16T14:26:43.211Z",
+      "sqlCount": 13,
+      "sqlMs": 5.318167999996149,
+      "durationMs": 5.816792000001442
+    },
+    {
+      "index": 114,
+      "name": "runtime.revalidate",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+      "startedAt": "2026-10-16T14:26:50.034Z",
+      "sqlCount": 13,
+      "sqlMs": 8.45987600000808,
+      "durationMs": 9.559333000001061
+    },
+    {
+      "index": 115,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "question",
+      "runId": "01a1451b-a87e-7231-bb41-707b404fc256",
+      "callId": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+      "startedAt": "2026-10-16T14:26:50.045Z",
+      "durationMs": 0.004957999997714069
+    },
+    {
+      "index": 116,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.219Z",
+      "durationMs": 73.53545799999847
+    },
+    {
+      "index": 117,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 116,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.227Z",
+      "sqlCount": 9,
+      "sqlMs": 3.703919000006863,
+      "durationMs": 3.971457999999984
+    },
+    {
+      "index": 118,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 116,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.231Z",
+      "durationMs": 61.25366700000086
+    },
+    {
+      "index": 119,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 118,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.231Z",
+      "durationMs": 52.41220799999792
+    },
+    {
+      "index": 120,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "sqlCount": 14,
+      "sqlMs": 10.080459000004339,
+      "durationMs": 27.10570899999948
+    },
+    {
+      "index": 121,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "sqlCount": 10,
+      "sqlMs": 9.498206000003847,
+      "durationMs": 20.48608299999978
+    },
+    {
+      "index": 122,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "sqlCount": 1,
+      "sqlMs": 1.0356250000004366,
+      "durationMs": 16.90587500000038
+    },
+    {
+      "index": 123,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "sqlCount": 25,
+      "sqlMs": 15.173335000006773,
+      "durationMs": 23.445125000002008
+    },
+    {
+      "index": 124,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "durationMs": 2.126208999998198
+    },
+    {
+      "index": 125,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "durationMs": 0.02704200000152923
+    },
+    {
+      "index": 126,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "durationMs": 3.1271669999987353
+    },
+    {
+      "index": 127,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.232Z",
+      "durationMs": 6.758708999997907
+    },
+    {
+      "index": 128,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 119,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "durationMs": 25.135166000000027
+    },
+    {
+      "index": 129,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "sqlCount": 17,
+      "sqlMs": 13.669249000016862,
+      "durationMs": 25.043499999999767
+    },
+    {
+      "index": 130,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "sqlCount": 1,
+      "sqlMs": 0.967291999997542,
+      "durationMs": 11.238499999999476
+    },
+    {
+      "index": 131,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "sqlCount": 5,
+      "sqlMs": 5.1569569999956,
+      "durationMs": 16.691249999999854
+    },
+    {
+      "index": 132,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "sqlCount": 28,
+      "sqlMs": 15.75941800000146,
+      "durationMs": 18.903290999998717
+    },
+    {
+      "index": 133,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "durationMs": 1.7594169999974838
+    },
+    {
+      "index": 134,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "durationMs": 0.025207999999111053
+    },
+    {
+      "index": 135,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "durationMs": 1.6172499999993306
+    },
+    {
+      "index": 136,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 128,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.259Z",
+      "durationMs": 6.289499999998952
+    },
+    {
+      "index": 137,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 118,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.284Z",
+      "sqlCount": 10,
+      "sqlMs": 7.978625999996439,
+      "durationMs": 8.568583000000217
+    },
+    {
+      "index": 138,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.310Z",
+      "sqlCount": 13,
+      "sqlMs": 7.2722499999945285,
+      "durationMs": 7.763582999999926
+    },
+    {
+      "index": 139,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "sqlCount": 10,
+      "sqlMs": 5.121083000005456,
+      "durationMs": 45.153833000000304
+    },
+    {
+      "index": 140,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 139,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "durationMs": 26.698583000001236
+    },
+    {
+      "index": 141,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "sqlCount": 14,
+      "sqlMs": 9.820667000003596,
+      "durationMs": 26.625625000000582
+    },
+    {
+      "index": 142,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "sqlCount": 1,
+      "sqlMs": 1.1292079999984708,
+      "durationMs": 13.890250000000378
+    },
+    {
+      "index": 143,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "durationMs": 16.347083000000566
+    },
+    {
+      "index": 144,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "sqlCount": 26,
+      "sqlMs": 13.654457999997248,
+      "durationMs": 20.465374999999767
+    },
+    {
+      "index": 145,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "durationMs": 1.2536249999975553
+    },
+    {
+      "index": 146,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "durationMs": 0.029500000000552973
+    },
+    {
+      "index": 147,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "durationMs": 1.554167000002053
+    },
+    {
+      "index": 148,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 140,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.318Z",
+      "durationMs": 5.67766599999959
+    },
+    {
+      "index": 149,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 139,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.345Z",
+      "sqlCount": 10,
+      "sqlMs": 6.098124999993161,
+      "durationMs": 6.507375000001048
+    },
+    {
+      "index": 150,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "parent": 139,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.351Z",
+      "sqlCount": 13,
+      "sqlMs": 5.830626000009943,
+      "durationMs": 6.276708000001236
+    },
+    {
+      "index": 151,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "durationMs": 22.450582999998005
+    },
+    {
+      "index": 152,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "sqlCount": 17,
+      "sqlMs": 11.978415000012319,
+      "durationMs": 22.398165999999037
+    },
+    {
+      "index": 153,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "sqlCount": 1,
+      "sqlMs": 0.9067089999989548,
+      "durationMs": 10.490709000001516
+    },
+    {
+      "index": 154,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "sqlCount": 5,
+      "sqlMs": 4.7995000000009895,
+      "durationMs": 14.965707999999722
+    },
+    {
+      "index": 155,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "sqlCount": 27,
+      "sqlMs": 13.405792999990808,
+      "durationMs": 17.184957999998005
+    },
+    {
+      "index": 156,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "durationMs": 1.4409169999998994
+    },
+    {
+      "index": 157,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "durationMs": 0.02312499999970896
+    },
+    {
+      "index": 158,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "durationMs": 1.6025000000008731
+    },
+    {
+      "index": 159,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 151,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.363Z",
+      "durationMs": 5.301708000002691
+    },
+    {
+      "index": 160,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.385Z",
+      "sqlCount": 10,
+      "sqlMs": 6.1944990000010876,
+      "durationMs": 6.559292000001733
+    },
+    {
+      "index": 161,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.392Z",
+      "sqlCount": 13,
+      "sqlMs": 5.345375000000786,
+      "durationMs": 5.760667000002286
+    },
+    {
+      "index": 162,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "durationMs": 23.44379199999821
+    },
+    {
+      "index": 163,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "sqlCount": 18,
+      "sqlMs": 11.837624999996478,
+      "durationMs": 23.38600000000224
+    },
+    {
+      "index": 164,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "sqlCount": 1,
+      "sqlMs": 1.1335419999995793,
+      "durationMs": 12.021625000001222
+    },
+    {
+      "index": 165,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "sqlCount": 3,
+      "sqlMs": 2.013333999999304,
+      "durationMs": 13.782749999998487
+    },
+    {
+      "index": 166,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "sqlCount": 26,
+      "sqlMs": 13.777708999994502,
+      "durationMs": 19.19220900000073
+    },
+    {
+      "index": 167,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "durationMs": 2.2082080000000133
+    },
+    {
+      "index": 168,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "durationMs": 0.021582999997917796
+    },
+    {
+      "index": 169,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "durationMs": 1.5168749999975262
+    },
+    {
+      "index": 170,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 162,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.405Z",
+      "durationMs": 6.0729170000013255
+    },
+    {
+      "index": 171,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:51.428Z",
+      "sqlCount": 10,
+      "sqlMs": 5.925667000003159,
+      "durationMs": 6.2959999999984575
+    },
+    {
+      "index": 172,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+      "startedAt": "2026-10-16T14:26:51.434Z",
+      "sqlCount": 13,
+      "sqlMs": 6.19579000000158,
+      "durationMs": 6.683915999998135
+    },
+    {
+      "index": 173,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d17d-70ae-bdf1-41f6986cfc43",
+      "startedAt": "2026-10-16T14:26:53.449Z",
+      "sqlCount": 11,
+      "sqlMs": 7.615041000000929,
+      "durationMs": 10.889374999998836
+    },
+    {
+      "index": 174,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d17d-70ae-bdf1-476e2afe37b4",
+      "startedAt": "2026-10-16T14:26:53.456Z",
+      "sqlCount": 11,
+      "sqlMs": 6.355750000002445,
+      "durationMs": 8.30762500000128
+    },
+    {
+      "index": 175,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d17d-70ae-bdf1-41f6986cfc43",
+      "startedAt": "2026-10-16T14:26:53.461Z",
+      "durationMs": 0.0033750000002328306
+    },
+    {
+      "index": 176,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d17d-70ae-bdf1-476e2afe37b4",
+      "startedAt": "2026-10-16T14:26:53.465Z",
+      "durationMs": 0.0035829999978886917
+    },
+    {
+      "index": 177,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.500Z",
+      "durationMs": 97.2756249999984
+    },
+    {
+      "index": 178,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 177,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.503Z",
+      "sqlCount": 9,
+      "sqlMs": 4.201082000003225,
+      "durationMs": 4.356999999999971
+    },
+    {
+      "index": 179,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 177,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 89.72187499999927
+    },
+    {
+      "index": 180,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 179,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 77.67158299999937
+    },
+    {
+      "index": 181,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "sqlCount": 13,
+      "sqlMs": 12.13783200000762,
+      "durationMs": 33.05987499999901
+    },
+    {
+      "index": 182,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "sqlCount": 8,
+      "sqlMs": 4.549665999998979,
+      "durationMs": 20.645833999999013
+    },
+    {
+      "index": 183,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 20.07154100000116
+    },
+    {
+      "index": 184,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "sqlCount": 26,
+      "sqlMs": 17.64541699999245,
+      "durationMs": 24.127833000002283
+    },
+    {
+      "index": 185,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 1.309333000001061
+    },
+    {
+      "index": 186,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 0.025125000000116415
+    },
+    {
+      "index": 187,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 1.3962079999982961
+    },
+    {
+      "index": 188,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.508Z",
+      "durationMs": 7.030166999997164
+    },
+    {
+      "index": 189,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.535Z",
+      "sqlCount": 3,
+      "sqlMs": 1.714707000002818,
+      "durationMs": 91.95779199999743
+    },
+    {
+      "index": 190,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 189,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.538Z",
+      "sqlCount": 6,
+      "sqlMs": 3.4619169999969017,
+      "durationMs": 9.17754099999729
+    },
+    {
+      "index": 191,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 180,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "durationMs": 44.44516699999804
+    },
+    {
+      "index": 192,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "sqlCount": 10,
+      "sqlMs": 7.6784589999952,
+      "durationMs": 44.347249999998894
+    },
+    {
+      "index": 193,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "sqlCount": 1,
+      "sqlMs": 0.7082080000000133,
+      "durationMs": 22.784083000002283
+    },
+    {
+      "index": 194,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "durationMs": 32.43070799999987
+    },
+    {
+      "index": 195,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "sqlCount": 27,
+      "sqlMs": 15.207414999997127,
+      "durationMs": 28.85845899999913
+    },
+    {
+      "index": 196,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "durationMs": 1.2394170000006852
+    },
+    {
+      "index": 197,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "durationMs": 0.026999999998224666
+    },
+    {
+      "index": 198,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "durationMs": 1.5819579999988491
+    },
+    {
+      "index": 199,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 191,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.541Z",
+      "durationMs": 8.203875000002881
+    },
+    {
+      "index": 200,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 189,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "error": "Error",
+      "durationMs": 77.56445900000108
+    },
+    {
+      "index": 201,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 200,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "error": "Error",
+      "durationMs": 77.49158399999942
+    },
+    {
+      "index": 202,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "sqlCount": 13,
+      "sqlMs": 11.061665000008361,
+      "durationMs": 42.31049999999959
+    },
+    {
+      "index": 203,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "durationMs": 28.080125000000407
+    },
+    {
+      "index": 204,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "durationMs": 30.759125000000495
+    },
+    {
+      "index": 205,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "sqlCount": 27,
+      "sqlMs": 15.663375000003725,
+      "durationMs": 30.354999999999563
+    },
+    {
+      "index": 206,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "durationMs": 3.25224999999773
+    },
+    {
+      "index": 207,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "durationMs": 0.022874999998748535
+    },
+    {
+      "index": 208,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "durationMs": 3.3779170000016165
+    },
+    {
+      "index": 209,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.548Z",
+      "durationMs": 12.317917000000307
+    },
+    {
+      "index": 210,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 179,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.586Z",
+      "sqlCount": 6,
+      "sqlMs": 4.175835000001825,
+      "durationMs": 11.710041999998793
+    },
+    {
+      "index": 211,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 201,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "error": "Error",
+      "durationMs": 34.959624999999505
+    },
+    {
+      "index": 212,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "sqlCount": 6,
+      "sqlMs": 5.15879099999438,
+      "error": "Error",
+      "durationMs": 34.83216600000014
+    },
+    {
+      "index": 213,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "sqlCount": 1,
+      "sqlMs": 0.9249579999996058,
+      "durationMs": 18.85004199999821
+    },
+    {
+      "index": 214,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "durationMs": 23.272000000000844
+    },
+    {
+      "index": 215,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "sqlCount": 27,
+      "sqlMs": 18.498166000004858,
+      "durationMs": 28.34649999999965
+    },
+    {
+      "index": 216,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "durationMs": 1.5534170000028098
+    },
+    {
+      "index": 217,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "durationMs": 0.027458000000478933
+    },
+    {
+      "index": 218,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "durationMs": 1.572875000001659
+    },
+    {
+      "index": 219,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 211,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.590Z",
+      "durationMs": 6.752166999998735
+    },
+    {
+      "index": 220,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.618Z",
+      "sqlCount": 10,
+      "sqlMs": 7.01637699999992,
+      "durationMs": 10.507707999997365
+    },
+    {
+      "index": 221,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.628Z",
+      "sqlCount": 10,
+      "sqlMs": 6.209708000002138,
+      "durationMs": 52.77033400000073
+    },
+    {
+      "index": 222,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 221,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 31.4755830000031
+    },
+    {
+      "index": 223,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "sqlCount": 12,
+      "sqlMs": 8.124291000000085,
+      "durationMs": 31.410832999998092
+    },
+    {
+      "index": 224,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 16.738124999999854
+    },
+    {
+      "index": 225,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 22.769749999999476
+    },
+    {
+      "index": 226,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "sqlCount": 26,
+      "sqlMs": 15.294164000006276,
+      "durationMs": 24.927625000000262
+    },
+    {
+      "index": 227,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 2.3787499999998545
+    },
+    {
+      "index": 228,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 0.024624999998195563
+    },
+    {
+      "index": 229,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 2.2958330000001297
+    },
+    {
+      "index": 230,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 222,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.629Z",
+      "durationMs": 8.914749999999913
+    },
+    {
+      "index": 231,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 221,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.660Z",
+      "sqlCount": 10,
+      "sqlMs": 7.379001000001153,
+      "durationMs": 7.807542000002286
+    },
+    {
+      "index": 232,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "parent": 221,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.668Z",
+      "sqlCount": 13,
+      "sqlMs": 5.920333999998547,
+      "durationMs": 6.353083000001789
+    },
+    {
+      "index": 233,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.681Z",
+      "durationMs": 23.19366699999955
+    },
+    {
+      "index": 234,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "sqlCount": 15,
+      "sqlMs": 10.063082999997278,
+      "durationMs": 23.12904200000048
+    },
+    {
+      "index": 235,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "sqlCount": 1,
+      "sqlMs": 1.086583000000246,
+      "durationMs": 12.661082999999053
+    },
+    {
+      "index": 236,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "sqlCount": 3,
+      "sqlMs": 3.0045830000053684,
+      "durationMs": 15.5905840000014
+    },
+    {
+      "index": 237,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "sqlCount": 26,
+      "sqlMs": 12.987917999995261,
+      "durationMs": 18.22070800000074
+    },
+    {
+      "index": 238,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "durationMs": 1.1181250000008731
+    },
+    {
+      "index": 239,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "durationMs": 0.02087500000197906
+    },
+    {
+      "index": 240,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "durationMs": 1.4584590000013122
+    },
+    {
+      "index": 241,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 233,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.682Z",
+      "durationMs": 5.443207999996957
+    },
+    {
+      "index": 242,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.705Z",
+      "sqlCount": 10,
+      "sqlMs": 6.435833999999886,
+      "durationMs": 6.8692080000000715
+    },
+    {
+      "index": 243,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.712Z",
+      "sqlCount": 13,
+      "sqlMs": 5.569252999997843,
+      "durationMs": 5.997040999998717
+    },
+    {
+      "index": 244,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "durationMs": 23.84729199999856
+    },
+    {
+      "index": 245,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "sqlCount": 16,
+      "sqlMs": 11.196544000002177,
+      "durationMs": 23.786040999999386
+    },
+    {
+      "index": 246,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "sqlCount": 1,
+      "sqlMs": 0.5916670000005979,
+      "durationMs": 13.0623749999977
+    },
+    {
+      "index": 247,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "sqlCount": 3,
+      "sqlMs": 1.9084580000017013,
+      "durationMs": 14.541000000001077
+    },
+    {
+      "index": 248,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "sqlCount": 26,
+      "sqlMs": 14.301416000002064,
+      "durationMs": 19.608958999997412
+    },
+    {
+      "index": 249,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "durationMs": 1.2267499999979918
+    },
+    {
+      "index": 250,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "durationMs": 0.02179199999955017
+    },
+    {
+      "index": 251,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "durationMs": 1.5001670000019658
+    },
+    {
+      "index": 252,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 244,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.726Z",
+      "durationMs": 5.810084000000643
+    },
+    {
+      "index": 253,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:53.750Z",
+      "sqlCount": 10,
+      "sqlMs": 6.051333999996132,
+      "durationMs": 6.424874999996973
+    },
+    {
+      "index": 254,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+      "startedAt": "2026-10-16T14:26:53.757Z",
+      "sqlCount": 13,
+      "sqlMs": 5.438292000002548,
+      "durationMs": 5.849708000001556
+    },
+    {
+      "index": 255,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-db2e-72df-b8ee-f2dd07fea125",
+      "startedAt": "2026-10-16T14:26:55.937Z",
+      "sqlCount": 11,
+      "sqlMs": 8.341292999994039,
+      "durationMs": 11.266708999999537
+    },
+    {
+      "index": 256,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-db2e-72df-b8ee-f477453ba76f",
+      "startedAt": "2026-10-16T14:26:55.946Z",
+      "sqlCount": 10,
+      "sqlMs": 5.874874999997701,
+      "durationMs": 8.81658299999981
+    },
+    {
+      "index": 257,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-db2e-72df-b8ee-f2dd07fea125",
+      "startedAt": "2026-10-16T14:26:55.950Z",
+      "durationMs": 0.0032079999982670415
+    },
+    {
+      "index": 258,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-db2e-72df-b8ee-f477453ba76f",
+      "startedAt": "2026-10-16T14:26:55.955Z",
+      "durationMs": 0.0029160000012780074
+    },
+    {
+      "index": 259,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.385Z",
+      "durationMs": 90.95058400000198
+    },
+    {
+      "index": 260,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 259,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.392Z",
+      "sqlCount": 9,
+      "sqlMs": 22.179042000003392,
+      "durationMs": 22.44108299999789
+    },
+    {
+      "index": 261,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 259,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "durationMs": 61.00295900000128
+    },
+    {
+      "index": 262,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 261,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "durationMs": 53.77837500000169
+    },
+    {
+      "index": 263,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "sqlCount": 12,
+      "sqlMs": 8.368209000000206,
+      "durationMs": 27.887332999998762
+    },
+    {
+      "index": 264,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "sqlCount": 9,
+      "sqlMs": 5.989832999992359,
+      "durationMs": 20.857124999998632
+    },
+    {
+      "index": 265,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "sqlCount": 1,
+      "sqlMs": 0.8346669999991718,
+      "durationMs": 19.11583299999984
+    },
+    {
+      "index": 266,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "sqlCount": 26,
+      "sqlMs": 15.649456000006467,
+      "durationMs": 22.70483299999978
+    },
+    {
+      "index": 267,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "durationMs": 1.4951250000012806
+    },
+    {
+      "index": 268,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "durationMs": 0.02312499999970896
+    },
+    {
+      "index": 269,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "durationMs": 1.8126670000019658
+    },
+    {
+      "index": 270,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.415Z",
+      "durationMs": 7.901999999998225
+    },
+    {
+      "index": 271,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 262,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "durationMs": 25.721667000001617
+    },
+    {
+      "index": 272,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "sqlCount": 16,
+      "sqlMs": 11.253668000001198,
+      "durationMs": 25.621624999999767
+    },
+    {
+      "index": 273,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "sqlCount": 1,
+      "sqlMs": 0.5957080000007409,
+      "durationMs": 14.623500000001513
+    },
+    {
+      "index": 274,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "sqlCount": 3,
+      "sqlMs": 3.111709000000701,
+      "durationMs": 17.275291999998444
+    },
+    {
+      "index": 275,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "sqlCount": 27,
+      "sqlMs": 17.934751000000688,
+      "durationMs": 22.628499999998894
+    },
+    {
+      "index": 276,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "durationMs": 1.7111670000012964
+    },
+    {
+      "index": 277,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "durationMs": 0.026832999999896856
+    },
+    {
+      "index": 278,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "durationMs": 1.5449589999989257
+    },
+    {
+      "index": 279,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 271,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.443Z",
+      "durationMs": 5.954250000002503
+    },
+    {
+      "index": 280,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 261,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.469Z",
+      "sqlCount": 10,
+      "sqlMs": 6.47016700000313,
+      "durationMs": 6.891124999998283
+    },
+    {
+      "index": 281,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.489Z",
+      "sqlCount": 13,
+      "sqlMs": 6.631751000000804,
+      "durationMs": 7.145250000001397
+    },
+    {
+      "index": 282,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.496Z",
+      "sqlCount": 10,
+      "sqlMs": 6.457083999997849,
+      "durationMs": 51.85625000000073
+    },
+    {
+      "index": 283,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 282,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "durationMs": 30.4809580000001
+    },
+    {
+      "index": 284,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "sqlCount": 12,
+      "sqlMs": 8.568708999995579,
+      "durationMs": 30.418165999999474
+    },
+    {
+      "index": 285,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "sqlCount": 1,
+      "sqlMs": 0.65191699999923,
+      "durationMs": 16.262124999997468
+    },
+    {
+      "index": 286,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "durationMs": 21.47691599999962
+    },
+    {
+      "index": 287,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "sqlCount": 26,
+      "sqlMs": 15.085791000004974,
+      "durationMs": 24.88787500000035
+    },
+    {
+      "index": 288,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "durationMs": 2.1989170000015292
+    },
+    {
+      "index": 289,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "durationMs": 0.025459000000410015
+    },
+    {
+      "index": 290,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "durationMs": 2.058000000000902
+    },
+    {
+      "index": 291,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 283,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.497Z",
+      "durationMs": 9.049749999998312
+    },
+    {
+      "index": 292,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 282,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.527Z",
+      "sqlCount": 10,
+      "sqlMs": 6.8775840000052995,
+      "durationMs": 7.32274999999936
+    },
+    {
+      "index": 293,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "parent": 282,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.535Z",
+      "sqlCount": 13,
+      "sqlMs": 6.229833999997936,
+      "durationMs": 6.688791000000492
+    },
+    {
+      "index": 294,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "durationMs": 23.69733300000007
+    },
+    {
+      "index": 295,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "sqlCount": 17,
+      "sqlMs": 12.381164999998873,
+      "durationMs": 23.63041599999997
+    },
+    {
+      "index": 296,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "sqlCount": 1,
+      "sqlMs": 0.6381660000006377,
+      "durationMs": 11.696959000000788
+    },
+    {
+      "index": 297,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "sqlCount": 5,
+      "sqlMs": 3.8396670000001905,
+      "durationMs": 14.807582999997976
+    },
+    {
+      "index": 298,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "sqlCount": 27,
+      "sqlMs": 15.08550499998455,
+      "durationMs": 18.739792000000307
+    },
+    {
+      "index": 299,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "durationMs": 1.22308300000077
+    },
+    {
+      "index": 300,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "durationMs": 0.02454099999886239
+    },
+    {
+      "index": 301,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "durationMs": 2.004292000001442
+    },
+    {
+      "index": 302,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 294,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.549Z",
+      "durationMs": 5.599791999997251
+    },
+    {
+      "index": 303,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.573Z",
+      "sqlCount": 10,
+      "sqlMs": 6.415331999996852,
+      "durationMs": 6.799250000000029
+    },
+    {
+      "index": 304,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.580Z",
+      "sqlCount": 13,
+      "sqlMs": 4.8188739999968675,
+      "durationMs": 5.34416599999895
+    },
+    {
+      "index": 305,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "durationMs": 24.93449999999939
+    },
+    {
+      "index": 306,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "sqlCount": 16,
+      "sqlMs": 11.016457000001537,
+      "durationMs": 24.864417000000685
+    },
+    {
+      "index": 307,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "sqlCount": 1,
+      "sqlMs": 1.0470839999979944,
+      "durationMs": 14.042124999999942
+    },
+    {
+      "index": 308,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "sqlCount": 2,
+      "sqlMs": 1.0771669999994629,
+      "durationMs": 15.427499999997963
+    },
+    {
+      "index": 309,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "sqlCount": 28,
+      "sqlMs": 18.785790000016277,
+      "durationMs": 22.63745899999776
+    },
+    {
+      "index": 310,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "durationMs": 1.1694580000003043
+    },
+    {
+      "index": 311,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "durationMs": 0.027082999997219304
+    },
+    {
+      "index": 312,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "durationMs": 1.4488749999982247
+    },
+    {
+      "index": 313,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 305,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.593Z",
+      "durationMs": 5.660334000000148
+    },
+    {
+      "index": 314,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:56.618Z",
+      "sqlCount": 10,
+      "sqlMs": 6.314918000003672,
+      "durationMs": 6.746875000000728
+    },
+    {
+      "index": 315,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+      "startedAt": "2026-10-16T14:26:56.625Z",
+      "sqlCount": 13,
+      "sqlMs": 5.655209000000468,
+      "durationMs": 6.109375
+    },
+    {
+      "index": 316,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e4c1-742a-ad5f-db849ede12ba",
+      "startedAt": "2026-10-16T14:26:58.388Z",
+      "sqlCount": 13,
+      "sqlMs": 8.700207999994745,
+      "durationMs": 9.649042000000918
+    },
+    {
+      "index": 317,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e4c2-7239-8a8c-52c1b40c46fa",
+      "startedAt": "2026-10-16T14:26:58.397Z",
+      "sqlCount": 1,
+      "sqlMs": 1.4338749999988067,
+      "durationMs": 16.826916999998502
+    },
+    {
+      "index": 318,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e4c1-742a-ad5f-db849ede12ba",
+      "startedAt": "2026-10-16T14:26:58.399Z",
+      "durationMs": 0.005000000001018634
+    },
+    {
+      "index": 319,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e4c2-7239-8a8c-573ac6b38dfe",
+      "startedAt": "2026-10-16T14:26:58.404Z",
+      "durationMs": 14.306499999998778
+    },
+    {
+      "index": 320,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e4c2-7239-8a8c-52c1b40c46fa",
+      "startedAt": "2026-10-16T14:26:58.415Z",
+      "durationMs": 0.006041000000550412
+    },
+    {
+      "index": 321,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e4c2-7239-8a8c-573ac6b38dfe",
+      "startedAt": "2026-10-16T14:26:58.422Z",
+      "durationMs": 0.004249999998137355
+    },
+    {
+      "index": 322,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.109Z",
+      "durationMs": 78.95237500000076
+    },
+    {
+      "index": 323,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 322,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.114Z",
+      "sqlCount": 9,
+      "sqlMs": 5.986041000000114,
+      "durationMs": 6.181875000002037
+    },
+    {
+      "index": 324,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 322,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "durationMs": 67.49187500000335
+    },
+    {
+      "index": 325,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 324,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "durationMs": 58.174958999999944
+    },
+    {
+      "index": 326,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "sqlCount": 13,
+      "sqlMs": 8.798039000004792,
+      "durationMs": 32.591207999998005
+    },
+    {
+      "index": 327,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "sqlCount": 10,
+      "sqlMs": 7.4348749999953725,
+      "durationMs": 26.33429099999921
+    },
+    {
+      "index": 328,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "sqlCount": 1,
+      "sqlMs": 1.1185000000004948,
+      "durationMs": 23.09887499999968
+    },
+    {
+      "index": 329,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "sqlCount": 26,
+      "sqlMs": 19.922500999997283,
+      "durationMs": 28.128082999999606
+    },
+    {
+      "index": 330,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "durationMs": 1.669291999998677
+    },
+    {
+      "index": 331,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "durationMs": 0.021582999997917796
+    },
+    {
+      "index": 332,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "durationMs": 1.858209000001807
+    },
+    {
+      "index": 333,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.120Z",
+      "durationMs": 9.413542000002053
+    },
+    {
+      "index": 334,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 325,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "durationMs": 25.371499999997468
+    },
+    {
+      "index": 335,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "sqlCount": 15,
+      "sqlMs": 11.645083999992494,
+      "durationMs": 25.2744160000002
+    },
+    {
+      "index": 336,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "sqlCount": 1,
+      "sqlMs": 1.3710839999985183,
+      "durationMs": 14.246416000001773
+    },
+    {
+      "index": 337,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "sqlCount": 4,
+      "sqlMs": 3.584874000000127,
+      "durationMs": 17.643208000001323
+    },
+    {
+      "index": 338,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "sqlCount": 26,
+      "sqlMs": 16.622376999999688,
+      "durationMs": 22.22937500000262
+    },
+    {
+      "index": 339,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "durationMs": 1.8678749999999127
+    },
+    {
+      "index": 340,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "durationMs": 0.0221670000028098
+    },
+    {
+      "index": 341,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "durationMs": 1.991375000001426
+    },
+    {
+      "index": 342,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 334,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.153Z",
+      "durationMs": 7.13379200000054
+    },
+    {
+      "index": 343,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 324,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.179Z",
+      "sqlCount": 10,
+      "sqlMs": 7.4245000000046275,
+      "durationMs": 8.498415999998542
+    },
+    {
+      "index": 344,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.209Z",
+      "sqlCount": 13,
+      "sqlMs": 6.4016240000019025,
+      "durationMs": 7.309500000003027
+    },
+    {
+      "index": 345,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.217Z",
+      "sqlCount": 10,
+      "sqlMs": 7.29391799998848,
+      "durationMs": 55.507417000000714
+    },
+    {
+      "index": 346,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 345,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.217Z",
+      "durationMs": 30.7489170000008
+    },
+    {
+      "index": 347,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "sqlCount": 11,
+      "sqlMs": 7.581540999992285,
+      "durationMs": 30.633042000001296
+    },
+    {
+      "index": 348,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "sqlCount": 1,
+      "sqlMs": 0.6413339999999152,
+      "durationMs": 16.949749999999767
+    },
+    {
+      "index": 349,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "durationMs": 23.140416000002006
+    },
+    {
+      "index": 350,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "sqlCount": 26,
+      "sqlMs": 15.973580999998376,
+      "durationMs": 25.121750000002066
+    },
+    {
+      "index": 351,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "durationMs": 3.57508300000336
+    },
+    {
+      "index": 352,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "durationMs": 0.05474999999933061
+    },
+    {
+      "index": 353,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "durationMs": 3.4134159999994154
+    },
+    {
+      "index": 354,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 346,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.218Z",
+      "durationMs": 9.96562499999709
+    },
+    {
+      "index": 355,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 345,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.248Z",
+      "sqlCount": 10,
+      "sqlMs": 8.209668000003148,
+      "durationMs": 8.727167000000918
+    },
+    {
+      "index": 356,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "parent": 345,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.257Z",
+      "sqlCount": 13,
+      "sqlMs": 6.307042000004003,
+      "durationMs": 7.208749999997963
+    },
+    {
+      "index": 357,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "durationMs": 25.925708999999188
+    },
+    {
+      "index": 358,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "sqlCount": 16,
+      "sqlMs": 11.167538999994576,
+      "durationMs": 25.85687500000131
+    },
+    {
+      "index": 359,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "sqlCount": 1,
+      "sqlMs": 0.5842909999992116,
+      "durationMs": 13.74224999999933
+    },
+    {
+      "index": 360,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "sqlCount": 4,
+      "sqlMs": 3.395623999997042,
+      "durationMs": 16.541124999999738
+    },
+    {
+      "index": 361,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "sqlCount": 27,
+      "sqlMs": 19.294919000003574,
+      "durationMs": 24.046665999998368
+    },
+    {
+      "index": 362,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "durationMs": 1.1503340000017488
+    },
+    {
+      "index": 363,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "durationMs": 0.02404200000091805
+    },
+    {
+      "index": 364,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "durationMs": 1.4442500000004657
+    },
+    {
+      "index": 365,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 357,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.273Z",
+      "durationMs": 4.71691600000122
+    },
+    {
+      "index": 366,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.299Z",
+      "sqlCount": 10,
+      "sqlMs": 8.90599999999904,
+      "durationMs": 9.487833000002865
+    },
+    {
+      "index": 367,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.308Z",
+      "sqlCount": 13,
+      "sqlMs": 5.736833000002662,
+      "durationMs": 6.229125000001659
+    },
+    {
+      "index": 368,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "durationMs": 24.46795900000143
+    },
+    {
+      "index": 369,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "sqlCount": 15,
+      "sqlMs": 11.363456999999471,
+      "durationMs": 24.40837499999907
+    },
+    {
+      "index": 370,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "sqlCount": 1,
+      "sqlMs": 0.9254579999978887,
+      "durationMs": 13.512832999997045
+    },
+    {
+      "index": 371,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "sqlCount": 3,
+      "sqlMs": 2.9692080000022543,
+      "durationMs": 16.129084000000148
+    },
+    {
+      "index": 372,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "sqlCount": 27,
+      "sqlMs": 16.85087299999941,
+      "durationMs": 22.210832999997365
+    },
+    {
+      "index": 373,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "durationMs": 1.4053749999984575
+    },
+    {
+      "index": 374,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "durationMs": 0.022124999999505235
+    },
+    {
+      "index": 375,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "durationMs": 1.4919579999987036
+    },
+    {
+      "index": 376,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 368,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.323Z",
+      "durationMs": 6.929833000001963
+    },
+    {
+      "index": 377,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:26:59.348Z",
+      "sqlCount": 10,
+      "sqlMs": 6.740878000007797,
+      "durationMs": 7.151250000002619
+    },
+    {
+      "index": 378,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+      "startedAt": "2026-10-16T14:26:59.355Z",
+      "sqlCount": 13,
+      "sqlMs": 5.782121999993251,
+      "durationMs": 6.189750000001368
+    },
+    {
+      "index": 379,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-f770-74cd-ad19-b74e5a2946b9",
+      "startedAt": "2026-10-16T14:27:03.171Z",
+      "sqlCount": 13,
+      "sqlMs": 15.042960000002495,
+      "durationMs": 15.528582999999344
+    },
+    {
+      "index": 380,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-f770-74cd-ad19-b74e5a2946b9",
+      "startedAt": "2026-10-16T14:27:03.188Z",
+      "durationMs": 0.006958000001759501
+    },
+    {
+      "index": 381,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-f770-74cd-ad19-baea07a58f55",
+      "startedAt": "2026-10-16T14:27:03.190Z",
+      "sqlCount": 1,
+      "sqlMs": 2.3300409999974363,
+      "durationMs": 23.32904200000121
+    },
+    {
+      "index": 382,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-f770-74cd-ad19-be2d7f2701b9",
+      "startedAt": "2026-10-16T14:27:03.199Z",
+      "durationMs": 23.621416999998473
+    },
+    {
+      "index": 383,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-f770-74cd-ad19-baea07a58f55",
+      "startedAt": "2026-10-16T14:27:03.215Z",
+      "durationMs": 0.005709000000933884
+    },
+    {
+      "index": 384,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-f770-74cd-ad19-be2d7f2701b9",
+      "startedAt": "2026-10-16T14:27:03.224Z",
+      "durationMs": 0.006667000001471024
+    },
+    {
+      "index": 385,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.898Z",
+      "durationMs": 135.9141660000023
+    },
+    {
+      "index": 386,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 385,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.900Z",
+      "sqlCount": 9,
+      "sqlMs": 5.61558300001343,
+      "durationMs": 5.7632919999959995
+    },
+    {
+      "index": 387,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 385,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 127.1985829999976
+    },
+    {
+      "index": 388,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 387,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 104.71274999999878
+    },
+    {
+      "index": 389,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "sqlCount": 14,
+      "sqlMs": 18.11258299999463,
+      "durationMs": 42.259291999995185
+    },
+    {
+      "index": 390,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "sqlCount": 8,
+      "sqlMs": 6.63116699999955,
+      "durationMs": 25.443999999995867
+    },
+    {
+      "index": 391,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 25.14395899999363
+    },
+    {
+      "index": 392,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "sqlCount": 26,
+      "sqlMs": 17.995708000002196,
+      "durationMs": 27.13866699999926
+    },
+    {
+      "index": 393,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 1.7617499999978463
+    },
+    {
+      "index": 394,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 0.01929099999688333
+    },
+    {
+      "index": 395,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 2.044917000006535
+    },
+    {
+      "index": 396,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.906Z",
+      "durationMs": 9.422082999997656
+    },
+    {
+      "index": 397,
+      "name": "runtime.assembleModelCall",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.942Z",
+      "sqlCount": 3,
+      "sqlMs": 2.776333000001614,
+      "durationMs": 130.25258299999405
+    },
+    {
+      "index": 398,
+      "name": "runtime.resolveModelCapacity",
+      "phase": "answer",
+      "parent": 397,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.944Z",
+      "sqlCount": 3,
+      "sqlMs": 4.511416000001191,
+      "durationMs": 18.589082999998936
+    },
+    {
+      "index": 399,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 388,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "durationMs": 62.270792000002984
+    },
+    {
+      "index": 400,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "sqlCount": 7,
+      "sqlMs": 7.251125000002503,
+      "durationMs": 62.17216599999665
+    },
+    {
+      "index": 401,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "sqlCount": 1,
+      "sqlMs": 1.115749999997206,
+      "durationMs": 30.167207999998936
+    },
+    {
+      "index": 402,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "durationMs": 41.570041999999376
+    },
+    {
+      "index": 403,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "sqlCount": 27,
+      "sqlMs": 17.749378999978944,
+      "durationMs": 38.280250000003434
+    },
+    {
+      "index": 404,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "durationMs": 1.8314169999939622
+    },
+    {
+      "index": 405,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "durationMs": 0.029834000000846572
+    },
+    {
+      "index": 406,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "durationMs": 2.2123330000031274
+    },
+    {
+      "index": 407,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 399,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.949Z",
+      "durationMs": 8.894082999999227
+    },
+    {
+      "index": 408,
+      "name": "context.assemble",
+      "phase": "answer",
+      "parent": 397,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "error": "Error",
+      "durationMs": 105.99983400000201
+    },
+    {
+      "index": 409,
+      "name": "context.assembleReferences",
+      "phase": "answer",
+      "parent": 408,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "error": "Error",
+      "durationMs": 105.90016699999978
+    },
+    {
+      "index": 410,
+      "name": "keeco.task-continuation.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "sqlCount": 12,
+      "sqlMs": 12.278999000009208,
+      "durationMs": 54.97624999999971
+    },
+    {
+      "index": 411,
+      "name": "keeco.task-working-state.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "durationMs": 41.15654199999699
+    },
+    {
+      "index": 412,
+      "name": "keeco.office-working-resources.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "sqlCount": 1,
+      "sqlMs": 0.7484999999942374,
+      "durationMs": 45.347374999997555
+    },
+    {
+      "index": 413,
+      "name": "keeco.core-memory.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "sqlCount": 27,
+      "sqlMs": 21.718080000013288,
+      "durationMs": 37.55091600000014
+    },
+    {
+      "index": 414,
+      "name": "keeco.memory-write-policy.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "durationMs": 2.836250000000291
+    },
+    {
+      "index": 415,
+      "name": "keeco.personal-companion.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "durationMs": 0.020665999996708706
+    },
+    {
+      "index": 416,
+      "name": "keeco.project-context.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "durationMs": 2.865249999995285
+    },
+    {
+      "index": 417,
+      "name": "keeco.project-workspace.read",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:03.963Z",
+      "durationMs": 16.083958000002895
+    },
+    {
+      "index": 418,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 387,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.011Z",
+      "sqlCount": 5,
+      "sqlMs": 7.300416999991285,
+      "durationMs": 21.998333000003186
+    },
+    {
+      "index": 419,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 409,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "error": "Error",
+      "durationMs": 50.75758300000598
+    },
+    {
+      "index": 420,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "sqlCount": 8,
+      "sqlMs": 8.850291000002471,
+      "error": "Error",
+      "durationMs": 50.66108299999905
+    },
+    {
+      "index": 421,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "sqlCount": 1,
+      "sqlMs": 1.8450000000011642,
+      "durationMs": 30.41770799999358
+    },
+    {
+      "index": 422,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "durationMs": 38.04099999999744
+    },
+    {
+      "index": 423,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "sqlCount": 27,
+      "sqlMs": 23.397874000009324,
+      "durationMs": 36.70691700000316
+    },
+    {
+      "index": 424,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "durationMs": 1.833375000001979
+    },
+    {
+      "index": 425,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "durationMs": 0.034166999997978564
+    },
+    {
+      "index": 426,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "durationMs": 2.1408749999973224
+    },
+    {
+      "index": 427,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 419,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.018Z",
+      "durationMs": 9.748417000002519
+    },
+    {
+      "index": 428,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.064Z",
+      "sqlCount": 12,
+      "sqlMs": 10.369999999988067,
+      "durationMs": 12.937082999997074
+    },
+    {
+      "index": 429,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.077Z",
+      "sqlCount": 10,
+      "sqlMs": 8.654084000001603,
+      "durationMs": 65.6486670000013
+    },
+    {
+      "index": 430,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "parent": 429,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "durationMs": 40.29633299999841
+    },
+    {
+      "index": 431,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "sqlCount": 13,
+      "sqlMs": 14.466666000007535,
+      "durationMs": 40.23124999999709
+    },
+    {
+      "index": 432,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "durationMs": 23.02191699999821
+    },
+    {
+      "index": 433,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "sqlCount": 1,
+      "sqlMs": 0.43862500000250293,
+      "durationMs": 26.06358299999556
+    },
+    {
+      "index": 434,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "sqlCount": 27,
+      "sqlMs": 15.318123000004562,
+      "durationMs": 25.3125
+    },
+    {
+      "index": 435,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "durationMs": 1.6611249999987194
+    },
+    {
+      "index": 436,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "durationMs": 0.020709000003989786
+    },
+    {
+      "index": 437,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "durationMs": 1.8546249999999418
+    },
+    {
+      "index": 438,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 430,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.078Z",
+      "durationMs": 10.221416000000318
+    },
+    {
+      "index": 439,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "parent": 429,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.118Z",
+      "sqlCount": 10,
+      "sqlMs": 8.17725000000064,
+      "durationMs": 8.696415999998862
+    },
+    {
+      "index": 440,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "parent": 429,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.127Z",
+      "sqlCount": 13,
+      "sqlMs": 6.490501000007498,
+      "durationMs": 6.968291999997746
+    },
+    {
+      "index": 441,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "durationMs": 31.794167000000016
+    },
+    {
+      "index": 442,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "sqlCount": 16,
+      "sqlMs": 13.611376999993809,
+      "durationMs": 31.72179199999664
+    },
+    {
+      "index": 443,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "sqlCount": 1,
+      "sqlMs": 1.1527920000007725,
+      "durationMs": 18.05174999999872
+    },
+    {
+      "index": 444,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "sqlCount": 4,
+      "sqlMs": 5.775668000002042,
+      "durationMs": 22.65154199999961
+    },
+    {
+      "index": 445,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "sqlCount": 26,
+      "sqlMs": 18.297293999996327,
+      "durationMs": 25.395832999995037
+    },
+    {
+      "index": 446,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "durationMs": 1.8719159999964177
+    },
+    {
+      "index": 447,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "durationMs": 0.01999999999679858
+    },
+    {
+      "index": 448,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "durationMs": 2.1817080000037095
+    },
+    {
+      "index": 449,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 441,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.144Z",
+      "durationMs": 7.034542000001238
+    },
+    {
+      "index": 450,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.176Z",
+      "sqlCount": 10,
+      "sqlMs": 7.466502000002947,
+      "durationMs": 7.950958000001265
+    },
+    {
+      "index": 451,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.184Z",
+      "sqlCount": 13,
+      "sqlMs": 6.713208999972267,
+      "durationMs": 7.30633300000045
+    },
+    {
+      "index": 452,
+      "name": "context.validateReferences",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "durationMs": 32.64733400000114
+    },
+    {
+      "index": 453,
+      "name": "keeco.task-continuation.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "sqlCount": 13,
+      "sqlMs": 11.106709000014234,
+      "durationMs": 32.575417000000016
+    },
+    {
+      "index": 454,
+      "name": "keeco.task-working-state.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "sqlCount": 1,
+      "sqlMs": 1.816791999997804,
+      "durationMs": 20.853416999998444
+    },
+    {
+      "index": 455,
+      "name": "keeco.office-working-resources.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "sqlCount": 2,
+      "sqlMs": 1.9600420000060694,
+      "durationMs": 21.73158400000102
+    },
+    {
+      "index": 456,
+      "name": "keeco.core-memory.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "sqlCount": 26,
+      "sqlMs": 21.148788000013155,
+      "durationMs": 27.230707999995502
+    },
+    {
+      "index": 457,
+      "name": "keeco.memory-write-policy.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "durationMs": 2.377374999996391
+    },
+    {
+      "index": 458,
+      "name": "keeco.personal-companion.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "durationMs": 0.024166000002878718
+    },
+    {
+      "index": 459,
+      "name": "keeco.project-context.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "durationMs": 1.94795900000463
+    },
+    {
+      "index": 460,
+      "name": "keeco.project-workspace.validate",
+      "phase": "answer",
+      "parent": 452,
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.201Z",
+      "durationMs": 6.978957999999693
+    },
+    {
+      "index": 461,
+      "name": "context.validateInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "startedAt": "2026-10-16T14:27:04.234Z",
+      "sqlCount": 10,
+      "sqlMs": 8.147166000009747,
+      "durationMs": 8.655040999998164
+    },
+    {
+      "index": 462,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+      "startedAt": "2026-10-16T14:27:04.243Z",
+      "sqlCount": 13,
+      "sqlMs": 5.887377000006381,
+      "durationMs": 6.411374999996042
+    },
+    {
+      "index": 463,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451c-1d9e-7549-be82-a4d8e0dfcccb",
+      "startedAt": "2026-10-16T14:27:12.945Z",
+      "sqlCount": 1,
+      "sqlMs": 1.8259160000015981,
+      "durationMs": 16.1461249999993
+    },
+    {
+      "index": 464,
+      "name": "runtime.revalidate",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451c-1d9e-7549-be82-abee2ce6eaad",
+      "startedAt": "2026-10-16T14:27:12.954Z",
+      "durationMs": 15.315042000001995
+    },
+    {
+      "index": 465,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451c-1d9e-7549-be82-a4d8e0dfcccb",
+      "startedAt": "2026-10-16T14:27:12.963Z",
+      "durationMs": 0.004750000000058208
+    },
+    {
+      "index": 466,
+      "name": "runtime.prepareSavedModelInput",
+      "phase": "answer",
+      "runId": "01a1451b-c8c4-751b-8653-35b8649d2974",
+      "callId": "01a1451c-1d9e-7549-be82-abee2ce6eaad",
+      "startedAt": "2026-10-16T14:27:12.971Z",
+      "durationMs": 0.004750000000058208
+    }
+  ],
+  "http": [
+    {
+      "phase": "setup",
+      "method": "POST",
+      "url": "/api/v1/model-providers?scope=own",
+      "startedAt": "2026-10-16T14:26:34.563Z",
+      "durationMs": 22.417667000000165,
+      "status": 201
+    },
+    {
+      "phase": "setup",
+      "method": "POST",
+      "url": "/api/v1/models?scope=own",
+      "startedAt": "2026-10-16T14:26:34.586Z",
+      "durationMs": 21.78891700000031,
+      "status": 201
+    },
+    {
+      "phase": "greeting",
+      "method": "POST",
+      "url": "/api/v1/session-drafts",
+      "startedAt": "2026-10-16T14:26:34.608Z",
+      "durationMs": 24.58595800000012,
+      "status": 201
+    },
+    {
+      "phase": "greeting",
+      "method": "POST",
+      "url": "/api/v1/session-inputs",
+      "startedAt": "2026-10-16T14:26:34.636Z",
+      "durationMs": 178.17324999999983,
+      "status": 202
+    },
+    {
+      "phase": "question",
+      "method": "POST",
+      "url": "/api/v1/session-drafts",
+      "startedAt": "2026-10-16T14:26:42.852Z",
+      "durationMs": 17.969750000000204,
+      "status": 201
+    },
+    {
+      "phase": "question",
+      "method": "POST",
+      "url": "/api/v1/session-inputs",
+      "startedAt": "2026-10-16T14:26:42.870Z",
+      "durationMs": 175.45537500000137,
+      "status": 202
+    },
+    {
+      "phase": "answer",
+      "method": "POST",
+      "url": "/api/v1/sessions/01a1451b-a853-74fe-90cd-37758b2b5b6f/questions/01a1451b-c44b-76f4-876d-b8c4a1134f12/answers",
+      "startedAt": "2026-10-16T14:26:51.118Z",
+      "durationMs": 183.8523750000022,
+      "status": 200
+    }
+  ],
+  "assertions": {
+    "realModel": true,
+    "durableQuestion": true,
+    "continued": true,
+    "realWebTool": true,
+    "twoSuccessfulRuns": true
+  },
+  "cleaned": true,
+  "passed": true,
+  "databaseRoundTrips": [
+    {
+      "name": "source-read-only",
+      "samples": [
+        16.521791000000007, 17.248499999999922, 16.903999999999996, 16.55808300000001,
+        15.819500000000062
+      ]
+    },
+    {
+      "name": "test",
+      "samples": [
+        0.4009169999999358, 0.41583299999990686, 0.39741700000001856, 0.36745799999994233,
+        0.43975000000000364
+      ]
+    }
+  ],
+  "isolation": {
+    "sourceCatalogReadOnly": true,
+    "dedicatedTestDatabase": "keeco",
+    "distinctDatabase": true
+  },
+  "schemaRemoved": true,
+  "directoryRemoved": true,
+  "endedAt": "2026-10-16T14:27:28.651Z",
+  "rounds": [
+    {
+      "name": "greeting",
+      "sessionId": "01a1451b-882b-7389-bdfd-3a0a5c70462a",
+      "runs": [
+        {
+          "id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "status": "succeeded",
+          "output": "你好！我已准备好，随时可以帮你处理任务。",
+          "failure": null,
+          "created_at": "2026-10-16T14:26:34.713Z",
+          "updated_at": "2026-10-16T14:26:42.511Z"
+        }
+      ],
+      "events": [
+        {
+          "run_id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "type": "run.created",
+          "occurred_at": "2026-10-16T14:26:34.713Z",
+          "payload": {
+            "prompt": "你好，请用一句话回应。"
+          }
+        },
+        {
+          "run_id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "type": "run.started",
+          "occurred_at": "2026-10-16T14:26:34.727Z",
+          "payload": {}
+        },
+        {
+          "run_id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:34.877Z",
+          "payload": {
+            "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+            "attemptId": "01a1451b-88c7-713a-93c4-6d81902613b9",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:42.499Z",
+          "payload": {
+            "callId": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "type": "run.succeeded",
+          "occurred_at": "2026-10-16T14:26:42.511Z",
+          "payload": {
+            "length": 20
+          }
+        }
+      ],
+      "attempts": [
+        {
+          "call_id": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:34.819Z",
+          "settled_at": "2026-10-16T14:26:42.499Z"
+        }
+      ],
+      "calls": [
+        {
+          "id": "01a1451b-88b4-71ff-a1b6-3de7b609afb4",
+          "run_id": "01a1451b-8859-75a8-9e68-8178a40bc955",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:34.804Z",
+          "updated_at": "2026-10-16T14:26:42.499Z",
+          "usage": {
+            "totalTokens": 1825,
+            "promptTokens": 1739,
+            "cacheReadTokens": 384,
+            "reasoningTokens": 74,
+            "completionTokens": 86
+          }
+        }
+      ]
+    },
+    {
+      "name": "question",
+      "sessionId": "01a1451b-a853-74fe-90cd-37758b2b5b6f",
+      "runs": [
+        {
+          "id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "status": "succeeded",
+          "output": "",
+          "failure": null,
+          "created_at": "2026-10-16T14:26:42.942Z",
+          "updated_at": "2026-10-16T14:26:50.074Z"
+        }
+      ],
+      "events": [
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "run.created",
+          "occurred_at": "2026-10-16T14:26:42.942Z",
+          "payload": {
+            "prompt": "帮我整理一份 AgentOS 技术汇报的简短提纲。AgentOS 可能指多个项目：请先用会话问题卡让我选择是概念综述还是 Agno AgentOS，等我回答后再研究。回答后只需要检索一到两个官方来源，给出三点提纲及来源链接，不要生成文件。"
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "run.started",
+          "occurred_at": "2026-10-16T14:26:42.957Z",
+          "payload": {}
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:43.123Z",
+          "payload": {
+            "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+            "attemptId": "01a1451b-a8f2-716d-9841-f49ae096bacb",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:50.007Z",
+          "payload": {
+            "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:50.065Z",
+          "payload": {
+            "callId": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "run.succeeded",
+          "occurred_at": "2026-10-16T14:26:50.074Z",
+          "payload": {
+            "length": 0
+          }
+        }
+      ],
+      "attempts": [
+        {
+          "call_id": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:43.053Z",
+          "settled_at": "2026-10-16T14:26:50.007Z"
+        },
+        {
+          "call_id": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:50.026Z",
+          "settled_at": "2026-10-16T14:26:50.065Z"
+        }
+      ],
+      "calls": [
+        {
+          "id": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:43.032Z",
+          "updated_at": "2026-10-16T14:26:50.007Z",
+          "usage": {
+            "totalTokens": 2076,
+            "promptTokens": 1793,
+            "cacheReadTokens": 512,
+            "reasoningTokens": 130,
+            "completionTokens": 283
+          }
+        },
+        {
+          "id": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "kind": "tool",
+          "capability_id": "session.question",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:50.018Z",
+          "updated_at": "2026-10-16T14:26:50.065Z",
+          "usage": null
+        }
+      ]
+    },
+    {
+      "name": "answer",
+      "sessionId": "01a1451b-a853-74fe-90cd-37758b2b5b6f",
+      "runs": [
+        {
+          "id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "status": "succeeded",
+          "output": "",
+          "failure": null,
+          "created_at": "2026-10-16T14:26:42.942Z",
+          "updated_at": "2026-10-16T14:26:50.074Z"
+        },
+        {
+          "id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "status": "succeeded",
+          "output": "按你选定的方向（Agno AgentOS，面向技术团队，聚焦运行时、接口与部署），我查了 Agno 官方文档的「Introduction」「Runtime」「Templates」三页，提纲如下（未生成任何文件）：\n\n一、定位与分层：AgentOS 是「agents 的 FastAPI」。官方把它拆成三层——Agno SDK 负责构建 agents / teams / workflows；AgentOS 用可配置的 FastAPI 运行时把它们变成服务；Control Plane 用一个网页界面管理和监控运行时。它运行在你自己的基础设施上，运行时状态写入你自己配置的数据库，模型提供方、工具、遥测等外部依赖沿用应用自身的配置。\n\n二、运行时与接口：入口是 AgentOS(...)（传入 agents/teams/workflows、db、tracing、scheduler、mcp 等），通过 get_app() 组装 FastAPI 应用、serve() 以 Uvicorn 启动（默认 localhost:7777，可用 AGENT_OS_HOST / AGENT_OS_PORT 覆盖，环境变量优先于参数）。对外提供 REST + SSE + workflow WebSocket，并可按需开放 MCP、A2A、AG-UI、Slack、Telegram、WhatsApp 等接口；运行时能力包括数据库支撑的会话与记忆/知识持久化、可配置的持久后台执行（需显式启用 durable queue 才能跨 worker 重启存活）、断线后缓冲式流重连、人工介入（HITL）、运行取消与运行历史、JWT + RBAC 与服务账号、opt-in 追踪、评估/指标、定时调度与审批，以及适配 Claude Agent SDK、LangGraph、DSPy 等框架的 harness。\n\n三、部署：官方提供覆盖主流目标的模板——Railway、Docker、AWS（ECS + RDS）、Fly.io、GCP（Cloud Run + Cloud SQL）、Kubernetes（Helm）、Azure、Render、Modal，以及 Dash/Coda/Scout/Context 等应用型 starter。每个 starter 都自带 AgentOS API 与 MCP 服务、PostgreSQL 持久化（会话、记忆、知识、评估结果、追踪）、评估与定时检查，以及面向 Claude Code / Codex / Cursor 的编码代理技能与 setup 流程。此外可用 base_app 把 AgentOS 挂进已有 FastAPI 应用，多副本部署需配置共享的事件与取消传输、并在提供 MCP 时使用无状态传输。\n\n来源链接：\n- AgentOS 总览（What is AgentOS?）：https://docs.agno.com/agent-os/introduction\n- AgentOS Runtime（运行时配置与接口）：https://docs.agno.com/agent-os/overview\n- AgentOS Templates（部署目标与 starter 内容）：https://docs.agno.com/deploy/introduction",
+          "failure": null,
+          "created_at": "2026-10-16T14:26:51.204Z",
+          "updated_at": "2026-10-16T14:27:13.002Z"
+        }
+      ],
+      "events": [
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "run.created",
+          "occurred_at": "2026-10-16T14:26:42.942Z",
+          "payload": {
+            "prompt": "帮我整理一份 AgentOS 技术汇报的简短提纲。AgentOS 可能指多个项目：请先用会话问题卡让我选择是概念综述还是 Agno AgentOS，等我回答后再研究。回答后只需要检索一到两个官方来源，给出三点提纲及来源链接，不要生成文件。"
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "run.started",
+          "occurred_at": "2026-10-16T14:26:42.957Z",
+          "payload": {}
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:43.123Z",
+          "payload": {
+            "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+            "attemptId": "01a1451b-a8f2-716d-9841-f49ae096bacb",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:50.007Z",
+          "payload": {
+            "callId": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:50.065Z",
+          "payload": {
+            "callId": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "type": "run.succeeded",
+          "occurred_at": "2026-10-16T14:26:50.074Z",
+          "payload": {
+            "length": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "run.created",
+          "occurred_at": "2026-10-16T14:26:51.204Z",
+          "payload": {
+            "prompt": "{\"text\":\"AgentOS 存在多个同名项目，方向差别很大，先确认你要哪一份：请选择「概念综述」还是「Agno AgentOS」？选定后我再检索一到两个官方来源，给出三点提纲和来源链接（不生成文件）。\\n回应：Agno AgentOS，面向技术团队，概述运行时、接口与部署。\",\"questionId\":\"01a1451b-c44b-76f4-876d-b8c4a1134f12\",\"answer\":\"Agno AgentOS，面向技术团队，概述运行时、接口与部署。\",\"answeredBy\":{\"type\":\"human\",\"id\":\"01a1451b-87b5-771f-929e-1e2959cd24bb\"}}"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "run.started",
+          "occurred_at": "2026-10-16T14:26:51.215Z",
+          "payload": {}
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:51.357Z",
+          "payload": {
+            "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+            "attemptId": "01a1451b-c92c-708e-bee4-61f6938b431a",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:53.428Z",
+          "payload": {
+            "callId": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:53.478Z",
+          "payload": {
+            "callId": "01a1451b-d17d-70ae-bdf1-41f6986cfc43",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:53.489Z",
+          "payload": {
+            "callId": "01a1451b-d17d-70ae-bdf1-476e2afe37b4",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:53.674Z",
+          "payload": {
+            "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+            "attemptId": "01a1451b-d22e-736c-bbc5-99f1f5ac8228",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:55.904Z",
+          "payload": {
+            "callId": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:56.332Z",
+          "payload": {
+            "callId": "01a1451b-db2e-72df-b8ee-f477453ba76f",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:56.375Z",
+          "payload": {
+            "callId": "01a1451b-db2e-72df-b8ee-f2dd07fea125",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:56.541Z",
+          "payload": {
+            "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+            "attemptId": "01a1451b-dd67-753b-a77f-ce62cca98395",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:58.350Z",
+          "payload": {
+            "callId": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:58.416Z",
+          "payload": {
+            "callId": "01a1451b-e4c1-742a-ad5f-db849ede12ba",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:58.856Z",
+          "payload": {
+            "callId": "01a1451b-e4c2-7239-8a8c-52c1b40c46fa",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:26:59.094Z",
+          "payload": {
+            "callId": "01a1451b-e4c2-7239-8a8c-573ac6b38dfe",
+            "outcome": "failed"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:26:59.264Z",
+          "payload": {
+            "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+            "attemptId": "01a1451b-e803-754b-bb3c-5e524fd3a310",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:03.139Z",
+          "payload": {
+            "callId": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:03.209Z",
+          "payload": {
+            "callId": "01a1451b-f770-74cd-ad19-b74e5a2946b9",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:03.873Z",
+          "payload": {
+            "callId": "01a1451b-f770-74cd-ad19-baea07a58f55",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:03.874Z",
+          "payload": {
+            "callId": "01a1451b-f770-74cd-ad19-be2d7f2701b9",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "context.executor_entered",
+          "occurred_at": "2026-10-16T14:27:04.134Z",
+          "payload": {
+            "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+            "attemptId": "01a1451b-fafa-71aa-ace8-c77ae1982d00",
+            "revisions": 0
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:12.910Z",
+          "payload": {
+            "callId": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:12.981Z",
+          "payload": {
+            "callId": "01a1451c-1d9e-7549-be82-a4d8e0dfcccb",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "call.settled",
+          "occurred_at": "2026-10-16T14:27:12.986Z",
+          "payload": {
+            "callId": "01a1451c-1d9e-7549-be82-abee2ce6eaad",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "type": "run.succeeded",
+          "occurred_at": "2026-10-16T14:27:13.002Z",
+          "payload": {
+            "length": 1389
+          }
+        }
+      ],
+      "attempts": [
+        {
+          "call_id": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:43.053Z",
+          "settled_at": "2026-10-16T14:26:50.007Z"
+        },
+        {
+          "call_id": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:50.026Z",
+          "settled_at": "2026-10-16T14:26:50.065Z"
+        },
+        {
+          "call_id": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:51.304Z",
+          "settled_at": "2026-10-16T14:26:53.428Z"
+        },
+        {
+          "call_id": "01a1451b-d17d-70ae-bdf1-41f6986cfc43",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:53.443Z",
+          "settled_at": "2026-10-16T14:26:53.478Z"
+        },
+        {
+          "call_id": "01a1451b-d17d-70ae-bdf1-476e2afe37b4",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:53.449Z",
+          "settled_at": "2026-10-16T14:26:53.489Z"
+        },
+        {
+          "call_id": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:53.608Z",
+          "settled_at": "2026-10-16T14:26:55.904Z"
+        },
+        {
+          "call_id": "01a1451b-db2e-72df-b8ee-f2dd07fea125",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:55.929Z",
+          "settled_at": "2026-10-16T14:26:56.375Z"
+        },
+        {
+          "call_id": "01a1451b-db2e-72df-b8ee-f477453ba76f",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:55.937Z",
+          "settled_at": "2026-10-16T14:26:56.332Z"
+        },
+        {
+          "call_id": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:56.482Z",
+          "settled_at": "2026-10-16T14:26:58.350Z"
+        },
+        {
+          "call_id": "01a1451b-e4c1-742a-ad5f-db849ede12ba",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:58.381Z",
+          "settled_at": "2026-10-16T14:26:58.416Z"
+        },
+        {
+          "call_id": "01a1451b-e4c2-7239-8a8c-52c1b40c46fa",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:58.388Z",
+          "settled_at": "2026-10-16T14:26:58.856Z"
+        },
+        {
+          "call_id": "01a1451b-e4c2-7239-8a8c-573ac6b38dfe",
+          "generation": "1",
+          "status": "failed",
+          "dispatched_at": "2026-10-16T14:26:58.397Z",
+          "settled_at": "2026-10-16T14:26:59.094Z"
+        },
+        {
+          "call_id": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:26:59.198Z",
+          "settled_at": "2026-10-16T14:27:03.139Z"
+        },
+        {
+          "call_id": "01a1451b-f770-74cd-ad19-b74e5a2946b9",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:27:03.161Z",
+          "settled_at": "2026-10-16T14:27:03.209Z"
+        },
+        {
+          "call_id": "01a1451b-f770-74cd-ad19-baea07a58f55",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:27:03.171Z",
+          "settled_at": "2026-10-16T14:27:03.873Z"
+        },
+        {
+          "call_id": "01a1451b-f770-74cd-ad19-be2d7f2701b9",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:27:03.190Z",
+          "settled_at": "2026-10-16T14:27:03.874Z"
+        },
+        {
+          "call_id": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:27:04.049Z",
+          "settled_at": "2026-10-16T14:27:12.910Z"
+        },
+        {
+          "call_id": "01a1451c-1d9e-7549-be82-a4d8e0dfcccb",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:27:12.935Z",
+          "settled_at": "2026-10-16T14:27:12.981Z"
+        },
+        {
+          "call_id": "01a1451c-1d9e-7549-be82-abee2ce6eaad",
+          "generation": "1",
+          "status": "succeeded",
+          "dispatched_at": "2026-10-16T14:27:12.946Z",
+          "settled_at": "2026-10-16T14:27:12.986Z"
+        }
+      ],
+      "calls": [
+        {
+          "id": "01a1451b-a8d8-73ab-bada-84f4235edec1",
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:43.032Z",
+          "updated_at": "2026-10-16T14:26:50.007Z",
+          "usage": {
+            "totalTokens": 2076,
+            "promptTokens": 1793,
+            "cacheReadTokens": 512,
+            "reasoningTokens": 130,
+            "completionTokens": 283
+          }
+        },
+        {
+          "id": "01a1451b-c422-762e-bd95-cfa65ac59a80",
+          "run_id": "01a1451b-a87e-7231-bb41-707b404fc256",
+          "kind": "tool",
+          "capability_id": "session.question",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:50.018Z",
+          "updated_at": "2026-10-16T14:26:50.065Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-c91d-71e2-894c-b82fd4366c4c",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:51.293Z",
+          "updated_at": "2026-10-16T14:26:53.428Z",
+          "usage": {
+            "totalTokens": 2982,
+            "promptTokens": 2774,
+            "cacheReadTokens": 512,
+            "reasoningTokens": 53,
+            "completionTokens": 208
+          }
+        },
+        {
+          "id": "01a1451b-d17d-70ae-bdf1-476e2afe37b4",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "agent.capabilities",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:53.437Z",
+          "updated_at": "2026-10-16T14:26:53.489Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-d17d-70ae-bdf1-41f6986cfc43",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "agent.plan",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:53.437Z",
+          "updated_at": "2026-10-16T14:26:53.478Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-d21e-75a8-aac3-1fd2948396db",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:53.598Z",
+          "updated_at": "2026-10-16T14:26:55.904Z",
+          "usage": {
+            "totalTokens": 8612,
+            "promptTokens": 8486,
+            "cacheReadTokens": 512,
+            "reasoningTokens": 10,
+            "completionTokens": 126
+          }
+        },
+        {
+          "id": "01a1451b-db2e-72df-b8ee-f2dd07fea125",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "web.search",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:55.918Z",
+          "updated_at": "2026-10-16T14:26:56.375Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-db2e-72df-b8ee-f477453ba76f",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "web.search",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:55.918Z",
+          "updated_at": "2026-10-16T14:26:56.332Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-dd5c-763f-86ef-2fa7d3ede2d3",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:56.476Z",
+          "updated_at": "2026-10-16T14:26:58.350Z",
+          "usage": {
+            "totalTokens": 9196,
+            "promptTokens": 8966,
+            "cacheReadTokens": 512,
+            "reasoningTokens": 22,
+            "completionTokens": 230
+          }
+        },
+        {
+          "id": "01a1451b-e4c1-742a-ad5f-db849ede12ba",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "agent.plan",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:58.369Z",
+          "updated_at": "2026-10-16T14:26:58.416Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-e4c2-7239-8a8c-52c1b40c46fa",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "web.fetch",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:58.369Z",
+          "updated_at": "2026-10-16T14:26:58.856Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-e4c2-7239-8a8c-573ac6b38dfe",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "web.search",
+          "status": "failed",
+          "error": {
+            "code": "upstream_error",
+            "message": "upstream_error"
+          },
+          "created_at": "2026-10-16T14:26:58.369Z",
+          "updated_at": "2026-10-16T14:26:59.094Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-e7f4-7201-8b0c-ec964bbb2ba4",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:26:59.188Z",
+          "updated_at": "2026-10-16T14:27:03.139Z",
+          "usage": {
+            "totalTokens": 12252,
+            "promptTokens": 11948,
+            "cacheReadTokens": 512,
+            "reasoningTokens": 92,
+            "completionTokens": 304
+          }
+        },
+        {
+          "id": "01a1451b-f770-74cd-ad19-baea07a58f55",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "web.fetch",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:27:03.152Z",
+          "updated_at": "2026-10-16T14:27:03.873Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-f770-74cd-ad19-be2d7f2701b9",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "web.fetch",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:27:03.152Z",
+          "updated_at": "2026-10-16T14:27:03.874Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-f770-74cd-ad19-b74e5a2946b9",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "agent.plan",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:27:03.152Z",
+          "updated_at": "2026-10-16T14:27:03.209Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451b-fae2-75f7-89fc-5e4f6256115b",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "model",
+          "capability_id": "model.generate",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:27:04.034Z",
+          "updated_at": "2026-10-16T14:27:12.910Z",
+          "usage": {
+            "totalTokens": 16804,
+            "promptTokens": 15486,
+            "cacheReadTokens": 384,
+            "reasoningTokens": 527,
+            "completionTokens": 1318
+          }
+        },
+        {
+          "id": "01a1451c-1d9e-7549-be82-a4d8e0dfcccb",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "agent.plan",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:27:12.926Z",
+          "updated_at": "2026-10-16T14:27:12.981Z",
+          "usage": null
+        },
+        {
+          "id": "01a1451c-1d9e-7549-be82-abee2ce6eaad",
+          "run_id": "01a1451b-c8c4-751b-8653-35b8649d2974",
+          "kind": "tool",
+          "capability_id": "agent.finish",
+          "status": "succeeded",
+          "error": null,
+          "created_at": "2026-10-16T14:27:12.926Z",
+          "updated_at": "2026-10-16T14:27:12.986Z",
+          "usage": null
+        }
+      ]
+    }
+  ]
+}

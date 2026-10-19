@@ -96,9 +96,13 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     idempotencyKey: string | null
   ): Promise<ArtifactRecord | null> {
     const result = await this.pool.query<ArtifactRow>(
+      // S16: `updated_at` is the artifact sync watermark, so it is stamped by
+      // the database clock (transaction start), never by the caller's Date —
+      // the lagging window's bound is only provable when the stamp and the
+      // read horizon share one clock.
       `INSERT INTO artifacts (id, tenant_id, name, media_type, size_bytes, digest, status,
          failure_reason, blob_key, idempotency_key, created_by, created_at, updated_at, deleted_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13)
        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
        RETURNING *`,
       [
@@ -113,8 +117,11 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
         record.blobKey,
         idempotencyKey,
         record.createdBy,
-        record.createdAt,
-        record.updatedAt,
+        // Serialized on purpose: the statement must carry no caller `Date`
+        // object. `updated_at` is the sync watermark and is stamped by
+        // `now()`; keeping the application clock out of the parameter list
+        // makes that the only clock value bound to the row (S16).
+        record.createdAt.toISOString(),
         record.deletedAt
       ]
     );
@@ -132,6 +139,14 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
   async findById(id: string): Promise<ArtifactRecord | null> {
     const result = await this.pool.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [id]);
     return result.rows[0] ? toRecord(result.rows[0]) : null;
+  }
+
+  async readPublicationKey(tenantId: string, id: string): Promise<string | null> {
+    const result = await this.pool.query<{ idempotency_key: string | null }>(
+      'SELECT idempotency_key FROM artifacts WHERE tenant_id=$1 AND id=$2',
+      [tenantId, id]
+    );
+    return result.rows[0]?.idempotency_key ?? null;
   }
 
   async findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null> {
@@ -180,10 +195,12 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       failureReason?: string | null;
       deletedAt?: Date | null;
     },
-    now: Date
+    // Kept for the shared store port; this host stamps `updated_at` from the
+    // database clock (S16).
+    _now: Date
   ): Promise<boolean> {
-    const sets: string[] = ['status=$3', 'updated_at=$4'];
-    const values: unknown[] = [tenantId, id, patch.status, now];
+    const sets: string[] = ['status=$3', 'updated_at=now()'];
+    const values: unknown[] = [tenantId, id, patch.status];
     const push = (column: string, value: unknown): void => {
       values.push(value);
       sets.push(`${column}=$${values.length}`);
@@ -215,6 +232,18 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
        WHERE blob_key IS NOT NULL AND status IN ('failed','deleted')
        ORDER BY updated_at, id LIMIT $1`,
       [limit]
+    );
+    return result.rows.map(toRecord);
+  }
+
+  async scanByStatus(
+    status: ArtifactRecord['status'],
+    limit: number,
+    afterId = ''
+  ): Promise<ArtifactRecord[]> {
+    const result = await this.pool.query<ArtifactRow>(
+      'SELECT * FROM artifacts WHERE status = $1 AND id > $2 ORDER BY id LIMIT $3',
+      [status, afterId, limit]
     );
     return result.rows.map(toRecord);
   }

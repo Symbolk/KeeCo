@@ -535,3 +535,14 @@ it('uses the same declared display for live events before history hydration', ()
     }).label
   ).toBe('创建技能 · 测试草稿');
 });
+
+it('presents a federated model call as generation even with a generic tool activity', () => {
+  const view = presentCall({
+    kind: 'model',
+    tool: 'catalog:connection',
+    activity: { version: 1, action: 'tool', source: 'call', identity: 'catalog:connection' },
+    detail: JSON.stringify({ kind: 'model', parameters: null })
+  });
+  expect(view.label).toBe('生成回复');
+  expect(view.category).toBe('model');
+});

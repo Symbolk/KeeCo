@@ -1,0 +1,67 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { DeviceAuthorizationCode } from './DeviceAuthorizationCode';
+import DeviceAuthorizationPage from './DeviceAuthorizationPage';
+const mocks = vi.hoisted(() => ({ request: vi.fn(), login: vi.fn(), status: 'authenticated' }));
+vi.mock('@keeco/shared/api/client', () => ({ apiRequest: mocks.request }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ status: mocks.status }),
+  useAuthChallenge: () => ({ requestLogin: mocks.login })
+}));
+beforeEach(() => {
+  mocks.request.mockReset();
+  mocks.login.mockReset();
+  mocks.status = 'authenticated';
+});
+
+it('supports sixteen accessible positions, full-code paste, uppercase and keyboard deletion', () => {
+  function Form() {
+    const [code, setCode] = useState('');
+    return <DeviceAuthorizationCode value={code} onChange={setCode} />;
+  }
+  render(<Form />);
+  const inputs = screen.getAllByRole('textbox') as HTMLInputElement[];
+  expect(inputs).toHaveLength(16);
+  fireEvent.paste(inputs[0]!, { clipboardData: { getData: () => 'abcd-1234-efgh-5678' } });
+  expect(inputs.map((input) => input.value).join('')).toBe('ABCD1234EFGH5678');
+  fireEvent.change(inputs[15]!, { target: { value: '' } });
+  fireEvent.keyDown(inputs[15]!, { key: 'Backspace' });
+  expect(inputs[14]!.value).toBe('');
+  expect(document.activeElement).toBe(inputs[14]);
+  fireEvent.keyDown(inputs[14]!, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(inputs[13]);
+});
+
+it('requires account inspection and explicit confirmation before granting a device', async () => {
+  mocks.request.mockResolvedValue({
+    accountId: 'verified-account',
+    displayName: '测试账号',
+    deviceName: 'KeeCo 桌面应用',
+    expiresAt: '2030-01-01T00:00:00Z'
+  });
+  render(<DeviceAuthorizationPage />);
+  expect(screen.queryByRole('button', { name: '确认授权此设备' })).toBeNull();
+  fireEvent.paste(screen.getByLabelText('授权码第 1 位'), {
+    clipboardData: { getData: () => 'ABCD-1234-EFGH-5678' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '核验设备' }));
+  expect(await screen.findByText('测试账号')).toBeTruthy();
+  expect(mocks.request).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '确认授权此设备' }));
+  await waitFor(() =>
+    expect(mocks.request).toHaveBeenLastCalledWith('/api/v1/account/device-authorization/approve', {
+      method: 'POST',
+      body: { code: 'ABCD1234EFGH5678', confirmAccountId: 'verified-account' }
+    })
+  );
+  expect(await screen.findByRole('heading', { name: '授权已完成' })).toBeTruthy();
+});
+
+it('prompts guests to sign in and does not send a grant request', () => {
+  mocks.status = 'guest';
+  render(<DeviceAuthorizationPage />);
+  fireEvent.click(screen.getByRole('button', { name: '登录 KeeCo 继续' }));
+  expect(mocks.login).toHaveBeenCalledWith('manual');
+  expect(mocks.request).not.toHaveBeenCalled();
+});

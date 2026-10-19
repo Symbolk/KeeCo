@@ -1,9 +1,4 @@
-import {
-  Select as AntSelect,
-  Popover,
-  ResizeHandle,
-  Button as TextButton
-} from '@keeco/components/basic';
+import { Select as AntSelect, ResizeHandle, Button as TextButton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -15,16 +10,23 @@ import {
   ChartColumn,
   ImagePlus,
   Italic,
+  Link2,
   MessageSquareText,
-  Pencil,
-  Plus,
   Sparkles,
   Trash2,
-  Type,
-  Underline,
-  X
+  Underline
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode
+} from 'react';
+import { z } from 'zod';
+import { OfficeViewActive, useOfficeViewState } from './officeViewState';
 import { uploadAgentAttachment } from '../api/agentAttachments';
 import { createClientCorrelationToken } from '../api/idempotency';
 import {
@@ -33,16 +35,21 @@ import {
   type OfficeCommand,
   type OfficeElement,
   type OfficeModificationAnnotation,
+  type OfficeAnnotationSaveResult,
   type OfficeReviewScope,
   type OfficeSelection,
   type OfficeSlide,
   type OfficeThemeInfo
 } from '../api/office';
 import { OfficeChartComposer } from './OfficeChartComposer';
+import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
+import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { OfficeColorPicker } from './OfficeStylePickers';
 import { pptTextCommands } from './officeTextEdit';
 import type { OfficeSession } from './useOfficeSession';
+import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
+import { OfficeAnnotationChrome } from './OfficeAnnotationChrome';
 
 interface Props {
   zoom?: number;
@@ -52,6 +59,7 @@ interface Props {
   label: string;
   onSelection: (target: Partial<OfficeSelection>) => void;
   focusedElementId?: string;
+  focusRequest?: { id: string; selection: OfficeSelection };
   annotations?: OfficeModificationAnnotation[];
   selectionForElement: (element?: OfficeElement) => OfficeSelection | undefined;
   onReferenceSelection?: (
@@ -61,26 +69,24 @@ interface Props {
   onReferenceSelections?: (selections: OfficeSelection[]) => void;
   onAddAnnotation?: (
     selection: OfficeSelection,
-    text: string
-  ) => OfficeModificationAnnotation | undefined;
+    text: string,
+    selections?: OfficeSelection[]
+  ) => OfficeAnnotationSaveResult;
   onUpdateAnnotation?: (id: string, text: string) => OfficeModificationAnnotation | undefined;
   onRebindAnnotation?: (
     id: string,
-    selection: OfficeSelection
+    selection: OfficeSelection,
+    selections?: OfficeSelection[]
   ) => OfficeModificationAnnotation | undefined;
   onDeleteAnnotation?: (id: string) => void;
   submittedAnnotationIds?: string[];
   proposalReviewScopes?: OfficeReviewScope[];
   proposalElementIds?: string[];
   reviewOverlay?: ReactNode;
+  onPresent?: (fromStart: boolean) => void;
+  toolbarContainer?: HTMLElement | null;
 }
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
-type AnnotationPanel = {
-  elementId: string;
-  mode: 'list' | 'compose';
-  annotationId?: string;
-  text: string;
-};
 const geometry = (element: OfficeElement): Bounds => ({
   xEmu: element.xEmu ?? 0,
   yEmu: element.yEmu ?? 0,
@@ -191,6 +197,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 72];
 const TEXT_COMMIT_DEBOUNCE = 500;
 
+const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
+const emptySelectedObjects: string[] = [];
+
 export function OfficePptEditor({
   session,
   zoom = 1,
@@ -199,6 +208,7 @@ export function OfficePptEditor({
   label,
   onSelection,
   focusedElementId,
+  focusRequest,
   annotations = [],
   selectionForElement,
   onReferenceSelection,
@@ -210,22 +220,60 @@ export function OfficePptEditor({
   submittedAnnotationIds = [],
   proposalReviewScopes = [],
   proposalElementIds = [],
-  reviewOverlay
+  reviewOverlay,
+  onPresent,
+  toolbarContainer
 }: Props) {
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useOfficeViewState(
+    session.document?.documentId,
+    `ppt-objects:${slide.slideId}`,
+    emptySelectedObjects,
+    selectedObjectsSchema
+  );
+  const active = useContext(OfficeViewActive);
+  const publishSelection = useRef(onSelection);
+  publishSelection.current = onSelection;
   const [editing, setEditing] = useState('');
+  const [annotationRequest, setAnnotationRequest] = useState<object>();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragBounds, setDragBounds] = useState<{ id: string; bounds: Bounds }>();
+  const [moveBounds, setMoveBounds] = useState<Record<string, Bounds>>();
+  const gestureContext = JSON.stringify([
+    session.document?.documentId,
+    session.document?.version,
+    session.document?.digest,
+    slide.slideId
+  ]);
   const theme = '';
   const [draftText, setDraftText] = useState<{ id: string; text: string }>();
-  const [annotationPanel, setAnnotationPanel] = useState<AnnotationPanel>();
+  const textDraft = useRef<{ id: string; text: string; submitted?: string }>(undefined);
+  const composition = useRef<{ id: string; blurred: boolean }>(undefined);
+  const [textSelection, setTextSelection] = useState<{
+    id: string;
+    start: number;
+    end: number;
+    text: string;
+    fullText: string;
+  }>();
   const [handoffNotice, setHandoffNotice] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const selectionAnchor = useRef('');
   const drag = useRef<
-    | { id: string; x: number; y: number; start: Bounds; handle?: string; current: Bounds }
+    | {
+        id: string;
+        x: number;
+        y: number;
+        start: Bounds;
+        handle?: string;
+        current: Bounds;
+        members?: { id: string; start: Bounds }[];
+        context: string;
+        owner: HTMLElement;
+        pointerId: number;
+        moved?: boolean;
+      }
     | undefined
   >(undefined);
   const textTimers = useRef(new Map<string, number>());
@@ -248,6 +296,7 @@ export function OfficePptEditor({
   const projected = slide.elements.map((element) => {
     const next = { ...element };
     if (dragBounds?.id === element.elementId) Object.assign(next, dragBounds.bounds);
+    if (moveBounds?.[element.elementId]) Object.assign(next, moveBounds[element.elementId]);
     return next;
   });
   const selected = selectedIds.at(-1) ?? '';
@@ -265,12 +314,15 @@ export function OfficePptEditor({
     for (const original of slide.elements) {
       const node = objects.find((item) => item.getAttribute('data-element') === original.elementId);
       if (!node) continue;
-      if (dragBounds?.id === original.elementId && original.cxEmu && original.cyEmu) {
+      const preview =
+        moveBounds?.[original.elementId] ??
+        (dragBounds?.id === original.elementId ? dragBounds.bounds : undefined);
+      if (preview && original.cxEmu && original.cyEmu) {
         const x = (original.xEmu ?? 0) / 9525,
           y = (original.yEmu ?? 0) / 9525;
         node.setAttribute(
           'transform',
-          `translate(${dragBounds.bounds.xEmu / 9525} ${dragBounds.bounds.yEmu / 9525}) scale(${dragBounds.bounds.cxEmu / original.cxEmu} ${dragBounds.bounds.cyEmu / original.cyEmu}) translate(${-x} ${-y})`
+          `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / original.cxEmu} ${preview.cyEmu / original.cyEmu}) translate(${-x} ${-y})`
         );
       }
       if (
@@ -281,7 +333,7 @@ export function OfficePptEditor({
         node.querySelector('text')?.setAttribute('visibility', 'hidden');
     }
     return new XMLSerializer().serializeToString(parsed);
-  }, [svg, slide.elements, dragBounds, editing, session.values]);
+  }, [svg, slide.elements, dragBounds, moveBounds, editing, session.values]);
 
   useEffect(() => {
     const node = frame.current;
@@ -295,17 +347,104 @@ export function OfficePptEditor({
   }, []);
   useEffect(() => {
     setEditing('');
-    setSelectedIds([]);
     selectionAnchor.current = '';
     setDraftText(undefined);
-    setAnnotationPanel(undefined);
+    textDraft.current = undefined;
+    composition.current = undefined;
+    setTextSelection(undefined);
   }, [slide.slideId]);
   useEffect(() => {
-    if (focusedElementId) {
+    if (focusedElementId && slide.elements.some((item) => item.elementId === focusedElementId)) {
       setSelectedIds([focusedElementId]);
       selectionAnchor.current = focusedElementId;
     }
   }, [focusedElementId, slide.slideId]);
+  const focusedRequest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const target = focusRequest?.selection;
+    if (
+      !active ||
+      !target ||
+      target.slideId !== slide.slideId ||
+      focusedRequest.current === focusRequest?.id
+    )
+      return;
+    if (target.elementId && !slide.elements.some((item) => item.elementId === target.elementId))
+      return;
+    setSelectedIds(target.elementId ? [target.elementId] : []);
+    selectionAnchor.current = target.elementId ?? '';
+    const ranged = target.elementId && (target.endCharacter ?? 0) > 0;
+    if (ranged) {
+      const item = slide.elements.find((item) => item.elementId === target.elementId)!;
+      const chars = [...item.text];
+      const start = target.startCharacter ?? 0,
+        end = target.endCharacter!;
+      if (start < 0 || end <= start || end > chars.length) return;
+      setTextSelection({
+        id: item.elementId,
+        start,
+        end,
+        text: chars.slice(start, end).join(''),
+        fullText: item.text
+      });
+      if (editing !== item.elementId) {
+        textDraft.current = { id: item.elementId, text: item.text };
+        setDraftText(textDraft.current);
+        setEditing(item.elementId);
+        return;
+      }
+      const input = frame.current?.querySelector<HTMLTextAreaElement>('textarea');
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(
+        chars.slice(0, start).join('').length,
+        chars.slice(0, end).join('').length
+      );
+      input.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      focusedRequest.current = focusRequest?.id;
+      return;
+    }
+    setTextSelection(undefined);
+    const node = target.elementId
+      ? [...(frame.current?.querySelectorAll<HTMLElement>('[data-office-element]') ?? [])].find(
+          (node) => node.dataset.officeElement === target.elementId
+        )
+      : frame.current;
+    if (!node) return;
+    node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    node.focus({ preventScroll: true });
+    focusedRequest.current = focusRequest?.id;
+  }, [active, focusRequest?.id, slide.slideId, svg, editing]);
+  useEffect(() => {
+    const available = new Set(slide.elements.map((item) => item.elementId));
+    setSelectedIds((current) => {
+      const kept = current.filter((id) => available.has(id));
+      return kept.length === current.length ? current : kept;
+    });
+  }, [slide.elements, setSelectedIds]);
+  const cancelGesture = () => {
+    const moving = drag.current;
+    drag.current = undefined;
+    setDragBounds(undefined);
+    setMoveBounds(undefined);
+    if (moving?.owner.hasPointerCapture(moving.pointerId))
+      moving.owner.releasePointerCapture(moving.pointerId);
+  };
+  useEffect(() => {
+    if (drag.current && (!active || locked || drag.current.context !== gestureContext))
+      cancelGesture();
+  }, [active, locked, gestureContext]);
+  const selectedObjectKey = JSON.stringify(selectedIds);
+  useEffect(() => {
+    if (!active) return;
+    const single =
+      selectedIds.length === 1 && slide.elements.find((item) => item.elementId === selectedIds[0]);
+    publishSelection.current({
+      slideId: slide.slideId,
+      ...(single ? { elementId: single.elementId } : {}),
+      label: single ? `${label} · ${single.name}` : label
+    });
+  }, [active, slide.slideId, selectedObjectKey]);
   useEffect(() => {
     const timers = textTimers.current;
     return () => {
@@ -321,6 +460,7 @@ export function OfficePptEditor({
 
   const select = (item?: OfficeElement, mode: 'replace' | 'toggle' | 'range' = 'replace') => {
     const id = item?.elementId;
+    setTextSelection(undefined);
     const order = projected
       .filter((candidate) => candidate.transformEditable && !candidate.parentId)
       .map((candidate) => candidate.elementId);
@@ -356,19 +496,58 @@ export function OfficePptEditor({
             : label
     });
   };
-  const referenceSelected = () => {
-    const selections = selectedIds.flatMap((id) => {
-      const item = projected.find((candidate) => candidate.elementId === id);
-      const selection = item && selectionForElement(item);
-      return selection ? [selection] : [];
-    });
+  const selectedTextTarget = () => {
+    if (!textSelection || selectedIds.length !== 1 || selected !== textSelection.id)
+      return undefined;
+    const original = slide.elements.find((item) => item.elementId === textSelection.id);
+    if (!original || original.text !== textSelection.fullText || composition.current)
+      return undefined;
+    const target = selectionForElement(original);
+    return target
+      ? {
+          ...target,
+          startCharacter: textSelection.start,
+          endCharacter: textSelection.end,
+          label: `${target.label} · ${textSelection.text.slice(0, 36)}`
+        }
+      : undefined;
+  };
+  const referenceSelected = async () => {
+    const exact = selectedTextTarget();
+    if (textSelection && !exact) return;
+    const selections = exact
+      ? [exact]
+      : selectedIds.flatMap((id) => {
+          const item = projected.find((candidate) => candidate.elementId === id);
+          const selection = item && selectionForElement(item);
+          return selection ? [selection] : [];
+        });
     if (!selections.length) return;
     if (selections.length > 16) {
       setHandoffNotice('一次最多引用 16 个对象，请缩小选区');
       return;
     }
-    onReferenceSelections?.(selections);
-    setHandoffNotice(`已引用 ${selections.length} 个对象，可在对话中补充要求`);
+    const saved = await session.prepareAgentReference();
+    if (!saved || selections.some((selection) => selection.documentId !== saved.documentId)) return;
+    if (
+      exact &&
+      saved.result?.inspect?.slides
+        ?.find((s) => s.slideId === slide.slideId)
+        ?.elements.find((e) => e.elementId === exact.elementId)?.text !== textSelection?.fullText
+    )
+      return;
+    const stable = selections.map((selection) => ({
+      ...selection,
+      version: saved.version,
+      digest: saved.digest
+    }));
+    if (onReferenceSelections) onReferenceSelections(stable);
+    else if (stable.length === 1) onReferenceSelection?.(stable[0]);
+    setHandoffNotice(
+      exact
+        ? '已引用选中文字，可在对话中补充要求'
+        : `已引用 ${selections.length} 个对象，可在对话中补充要求`
+    );
   };
   const apply = (key: string, commands: OfficeCommand[], value?: string) => {
     if (frozen) return;
@@ -384,6 +563,31 @@ export function OfficePptEditor({
     apply(`position:${item.elementId}`, [
       { type: 'setTransform', elementId: item.elementId, ...bounds }
     ]);
+  const moveObjects = (members: { id: string; start: Bounds }[], dx: number, dy: number) => {
+    if (locked || !active || (!dx && !dy)) return;
+    apply(
+      `position:${members
+        .map((member) => member.id)
+        .sort()
+        .join(':')}`,
+      members.map(({ id, start }) => ({
+        type: 'setTransform',
+        elementId: id,
+        ...start,
+        xEmu: start.xEmu + dx,
+        yEmu: start.yEmu + dy
+      }))
+    );
+  };
+  const movementMembers = (item: OfficeElement) => {
+    const ids = selectedIds.includes(item.elementId) ? selectedIds : [item.elementId];
+    return slide.elements
+      .filter(
+        (candidate) =>
+          ids.includes(candidate.elementId) && candidate.transformEditable && !candidate.parentId
+      )
+      .map((candidate) => ({ id: candidate.elementId, start: geometry(candidate) }));
+  };
   const remove = () => {
     if (
       !element ||
@@ -446,15 +650,25 @@ export function OfficePptEditor({
       textTimers.current.delete(key);
     }
     const original = slide.elements.find((candidate) => candidate.elementId === item.elementId);
-    if (!original || frozen || (original.text === text && session.values[key] === undefined))
+    if (
+      !original ||
+      frozen ||
+      (textDraft.current?.id === item.elementId && textDraft.current.submitted === text) ||
+      (original.text === text && session.values[key] === undefined)
+    )
       return;
+    if (textDraft.current?.id === item.elementId) textDraft.current.submitted = text;
     apply(key, pptTextCommands(original, text), text);
   };
   const editText = (item: OfficeElement, text: string) => {
+    setTextSelection(undefined);
+    textDraft.current = { ...textDraft.current, id: item.elementId, text };
     setDraftText({ id: item.elementId, text });
     const key = `text:${item.elementId}`;
     const timer = textTimers.current.get(key);
     if (timer) window.clearTimeout(timer);
+    textTimers.current.delete(key);
+    if (composition.current?.id === item.elementId || textDraft.current.submitted === text) return;
     textTimers.current.set(
       key,
       window.setTimeout(() => {
@@ -463,60 +677,268 @@ export function OfficePptEditor({
       }, TEXT_COMMIT_DEBOUNCE)
     );
   };
-  const finishText = (item: OfficeElement) => {
-    if (draftText?.id === item.elementId) commitTextNow(item, draftText.text);
+  const focusObject = (id = selected) => {
+    const node = [
+      ...(frame.current?.querySelectorAll<HTMLElement>('[data-office-element]') ?? [])
+    ].find((node) => node.dataset.officeElement === id);
+    (node ?? frame.current)?.focus({ preventScroll: true });
+  };
+  const exactTextTarget = selectedTextTarget();
+  const annotationTargets = exactTextTarget
+    ? [exactTextTarget]
+    : selectedIds.flatMap((id) => {
+        const item = projected.find((candidate) => candidate.elementId === id);
+        const target = item && selectionForElement(item);
+        return target ? [target] : [];
+      });
+  const returnToTextSelection = () => {
+    if (!textSelection) {
+      focusObject();
+      return;
+    }
+    const item = slide.elements.find((item) => item.elementId === textSelection.id);
+    if (!item || item.text !== textSelection.fullText) {
+      focusObject();
+      return;
+    }
+    textDraft.current = { id: item.elementId, text: item.text };
+    setDraftText(textDraft.current);
+    setEditing(item.elementId);
+    requestAnimationFrame(() => {
+      const input = frame.current?.querySelector<HTMLTextAreaElement>('textarea');
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      const chars = [...item.text];
+      input.setSelectionRange(
+        chars.slice(0, textSelection.start).join('').length,
+        chars.slice(0, textSelection.end).join('').length
+      );
+    });
+  };
+  const canAnnotate =
+    annotationTargets.length === 1 &&
+    (!editing || Boolean(exactTextTarget)) &&
+    (!textSelection || Boolean(exactTextTarget));
+  const finishText = (item: OfficeElement, restoreFocus = false) => {
+    if (composition.current?.id === item.elementId) {
+      composition.current.blurred = true;
+      return;
+    }
+    if (textDraft.current?.id === item.elementId) commitTextNow(item, textDraft.current.text);
+    textDraft.current = undefined;
     setDraftText(undefined);
     setEditing('');
+    if (restoreFocus) requestAnimationFrame(() => focusObject(item.elementId));
   };
 
+  const textBoxAction = (
+    <OfficePptTextBoxTools
+      disabled={locked}
+      onInsert={() =>
+        add({
+          type: 'insertTextBox',
+          slideId: slide.slideId,
+          clientRef: createClientCorrelationToken(),
+          text: '输入文字',
+          xEmu: Math.round(pageWidth * 0.1),
+          yEmu: Math.round(pageHeight * 0.4),
+          cxEmu: Math.round(pageWidth * 0.5),
+          cyEmu: Math.round(pageHeight * 0.2)
+        })
+      }
+    />
+  );
+  const imageAction = (
+    <>
+      <FilePicker
+        ref={imageInput}
+        hidden
+        accept="image/png,image/jpeg"
+        aria-label="选择要插入的图片"
+        onChange={(event) => void insertImage(event.target.files?.[0])}
+      />
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        disabled={locked || uploadingImage}
+        aria-label="插入图片"
+        onClick={() => imageInput.current?.click()}
+        type="text"
+      >
+        <ImagePlus size={14} />
+        图片
+      </TextButton>
+    </>
+  );
+  const fontTools = (
+    <OfficePptFontTools
+      fontName={element?.fontEa ?? element?.fontLatin}
+      sizeAction={
+        element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
+          <AntSelect
+            size="small"
+            aria-label="字号"
+            value={String(element.fontSizePt ?? 18)}
+            disabled={locked || Boolean(textSelection)}
+            onChange={(selectedValue) => {
+              const value = Number(selectedValue);
+              if (value >= 1 && value <= 400) style({ fontSizePt: value });
+            }}
+            options={[
+              ...(FONT_SIZES.includes(element.fontSizePt ?? 18)
+                ? FONT_SIZES
+                : [element.fontSizePt ?? 18, ...FONT_SIZES]
+              ).map((value) => ({ value: String(value), label: <>{value}</> }))
+            ]}
+          />
+        ) : undefined
+      }
+      styleActions={
+        element?.capability === 'editableVerified' && element.paragraphs.length > 0
+          ? [
+              <TextButton
+                key="bold"
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="加粗"
+                aria-pressed={Boolean(element.bold)}
+                disabled={locked || Boolean(textSelection)}
+                onClick={() => style({ bold: !element.bold })}
+                type="text"
+              >
+                <Bold size={14} />
+              </TextButton>,
+              <TextButton
+                key="italic"
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="斜体"
+                aria-pressed={Boolean(element.italic)}
+                disabled={locked || Boolean(textSelection)}
+                onClick={() => style({ italic: !element.italic })}
+                type="text"
+              >
+                <Italic size={14} />
+              </TextButton>,
+              <TextButton
+                key="underline"
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="下划线"
+                aria-pressed={Boolean(element.underline)}
+                disabled={locked || Boolean(textSelection)}
+                onClick={() => style({ underline: !element.underline })}
+                type="text"
+              >
+                <Underline size={14} />
+              </TextButton>
+            ]
+          : undefined
+      }
+      colorAction={
+        element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
+          <OfficeColorPicker
+            label="文字颜色"
+            value={element.textColor}
+            theme={themePalette}
+            disabled={locked || Boolean(textSelection)}
+            onChange={(color) => style({ textColor: color ?? '#19344B' })}
+          >
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="文字颜色"
+              disabled={locked || Boolean(textSelection)}
+              type="text"
+            >
+              <span className="office-color-dot" aria-hidden>
+                <span
+                  className="office-color-dot-fill"
+                  style={{ background: element.textColor ?? '#19344B' }}
+                />
+              </span>
+            </TextButton>
+          </OfficeColorPicker>
+        ) : undefined
+      }
+    />
+  );
   return (
     <div className="office-ppt-editor office-content-surface">
-      <div
-        className="office-context-actions office-hover-actions office-ppt-insert-actions"
-        aria-label="幻灯片插入"
-      >
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={locked}
-          aria-label="插入文本框"
-          title="插入文本框"
-          onClick={() =>
-            add({
-              type: 'insertTextBox',
-              slideId: slide.slideId,
-              clientRef: createClientCorrelationToken(),
-              text: '输入文字',
-              xEmu: Math.round(pageWidth * 0.1),
-              yEmu: Math.round(pageHeight * 0.4),
-              cxEmu: Math.round(pageWidth * 0.5),
-              cyEmu: Math.round(pageHeight * 0.2)
-            })
-          }
-          type="text"
-        >
-          <Type size={14} />
-        </TextButton>
-        <FilePicker
-          ref={imageInput}
-          hidden
-
-          accept="image/png,image/jpeg"
-          aria-label="选择要插入的图片"
-          onChange={(event) => void insertImage(event.target.files?.[0])}
-        />
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          disabled={locked || uploadingImage}
-          aria-label="插入图片"
-          onClick={() => imageInput.current?.click()}
-          type="text"
-        >
-          <ImagePlus size={14} />
-        </TextButton>
-      </div>
       <OfficePptAdvancedTools
+        toolbarContainer={toolbarContainer}
+        onPresent={onPresent}
+        leadingActions={
+          <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
+        }
+        fontTools={fontTools}
+        alignmentActions={
+          element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
+            <>
+              {(
+                [
+                  ['left', AlignLeft, '左对齐'],
+                  ['center', AlignCenter, '居中对齐'],
+                  ['right', AlignRight, '右对齐']
+                ] as const
+              ).map(([align, Icon, title]) => (
+                <TextButton
+                  autoInsertSpace={false}
+                  key={align}
+                  htmlType="button"
+                  aria-label={title}
+                  aria-pressed={(element.align ?? 'left') === align}
+                  disabled={locked || Boolean(textSelection)}
+                  onClick={() => style({ align })}
+                  type="text"
+                >
+                  <Icon size={14} />
+                </TextButton>
+              ))}
+            </>
+          ) : null
+        }
+        fillAction={
+          element?.kind === 'shape' && !element.parentId ? (
+            <OfficeColorPicker
+              label="填充颜色"
+              value={element.fillColor === 'transparent' ? undefined : element.fillColor}
+              theme={themePalette}
+              disabled={locked || Boolean(textSelection)}
+              allowTransparent
+              onChange={(color) => style({ fillColor: color ?? 'transparent' })}
+            >
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="填充颜色"
+                disabled={locked || Boolean(textSelection)}
+                type="text"
+              >
+                <span className="office-color-dot" aria-hidden>
+                  <span
+                    className="office-color-dot-fill"
+                    style={{
+                      background:
+                        element.fillColor === 'transparent'
+                          ? 'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
+                          : (element.fillColor ?? '#ffffff')
+                    }}
+                  />
+                </span>
+                填充颜色
+              </TextButton>
+            </OfficeColorPicker>
+          ) : null
+        }
+        imageAction={imageAction}
+        textBoxAction={textBoxAction}
+        insertActions={
+          <>
+            {textBoxAction}
+            {imageAction}
+          </>
+        }
         session={session}
         slide={slide}
         element={element}
@@ -537,7 +959,7 @@ export function OfficePptEditor({
             onClick={referenceSelected}
             type="text"
           >
-            <Sparkles size={14} />
+            <Link2 size={14} />
             引用选中
           </TextButton>
           <ConfirmActionButton
@@ -551,180 +973,119 @@ export function OfficePptEditor({
           </ConfirmActionButton>
         </div>
       ) : null}
-      {element ? (
-        <div
-          className="office-edit-toolbar is-contextual office-context-actions"
-          aria-label="选中对象属性"
+      <div
+        hidden={!element}
+        className="office-edit-toolbar is-contextual office-context-actions office-ppt-object-actions"
+        aria-label="选中对象属性"
+      >
+        <OfficeAnnotationChrome
+          target={annotationTargets[0]}
+          contextKey={JSON.stringify([
+            session.document?.documentId,
+            slide.slideId,
+            selectedIds,
+            exactTextTarget?.startCharacter,
+            exactTextTarget?.endCharacter
+          ])}
+          active={active && canAnnotate && !dragBounds && !moveBounds}
+          disabled={!canAnnotate}
+          openRequest={annotationRequest}
+          onReturnFocus={returnToTextSelection}
+          annotations={annotations}
+          submittedAnnotationIds={submittedAnnotationIds}
+          proposalReviewScopes={proposalReviewScopes}
+          locked={locked || session.dirty}
+          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
+          onAdd={onAddAnnotation}
+          onUpdate={onUpdateAnnotation}
+          onRebind={onRebindAnnotation}
+          onDelete={onDeleteAnnotation}
+          onReference={onReferenceSelection}
         >
-          <span className="office-edit-object-name" title={element.name}>
-            {element.name}
-          </span>
-          <i className="office-toolbar-divider" aria-hidden />
-          {element.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
-            <>
-              <AntSelect
-                aria-label="字号"
-                value={String(element.fontSizePt ?? 18)}
-                disabled={locked}
-                onChange={(selectedValue) => {
-                  const value = Number(selectedValue);
-                  if (value >= 1 && value <= 400) style({ fontSizePt: value });
-                }}
-                options={[
-                  ...(FONT_SIZES.includes(element.fontSizePt ?? 18)
-                    ? FONT_SIZES
-                    : [element.fontSizePt ?? 18, ...FONT_SIZES]
-                  ).map((value) => ({ value: String(value), label: <>{value}</> }))
-                ]}
-              />
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                aria-label="加粗"
-                aria-pressed={Boolean(element.bold)}
-                disabled={locked}
-                onClick={() => style({ bold: !element.bold })}
-                type="text"
-              >
-                <Bold size={14} />
-              </TextButton>
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                aria-label="斜体"
-                aria-pressed={Boolean(element.italic)}
-                disabled={locked}
-                onClick={() => style({ italic: !element.italic })}
-                type="text"
-              >
-                <Italic size={14} />
-              </TextButton>
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                aria-label="下划线"
-                aria-pressed={Boolean(element.underline)}
-                disabled={locked}
-                onClick={() => style({ underline: !element.underline })}
-                type="text"
-              >
-                <Underline size={14} />
-              </TextButton>
-              <OfficeColorPicker
-                label="文字颜色"
-                value={element.textColor}
-                theme={themePalette}
-                disabled={locked}
-                onChange={(color) => style({ textColor: color ?? '#19344B' })}
-              >
-                <TextButton
-                  autoInsertSpace={false}
-                  htmlType="button"
-                  aria-label="文字颜色"
-                  disabled={locked}
-                  type="text"
-                >
-                  <span className="office-color-dot" aria-hidden>
-                    <span
-                      className="office-color-dot-fill"
-                      style={{ background: element.textColor ?? '#19344B' }}
-                    />
-                  </span>
-                  字色
-                </TextButton>
-              </OfficeColorPicker>
-              {(
-                [
-                  ['left', AlignLeft, '左对齐'],
-                  ['center', AlignCenter, '居中'],
-                  ['right', AlignRight, '右对齐']
-                ] as const
-              ).map(([align, Icon, title]) => (
-                <TextButton
-                  autoInsertSpace={false}
-                  key={align}
-                  htmlType="button"
-                  aria-label={title}
-                  aria-pressed={(element.align ?? 'left') === align}
-                  disabled={locked}
-                  onClick={() => style({ align })}
-                  type="text"
-                >
-                  <Icon size={14} />
-                </TextButton>
-              ))}
-            </>
-          ) : null}
-          {element.kind === 'shape' && !element.parentId ? (
-            <OfficeColorPicker
-              label="填充颜色"
-              value={element.fillColor === 'transparent' ? undefined : element.fillColor}
-              theme={themePalette}
-              disabled={locked}
-              allowTransparent
-              onChange={(color) => style({ fillColor: color ?? 'transparent' })}
-            >
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                aria-label="填充颜色"
-                disabled={locked}
-                type="text"
-              >
-                <span className="office-color-dot" aria-hidden>
-                  <span
-                    className="office-color-dot-fill"
-                    style={{
-                      background:
-                        element.fillColor === 'transparent'
-                          ? 'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
-                          : (element.fillColor ?? '#ffffff')
-                    }}
-                  />
-                </span>
-                填充
-              </TextButton>
-            </OfficeColorPicker>
-          ) : null}
-          {element.kind === 'chart' && element.chart ? (
-            <OfficeChartComposer
-              element={element}
-              disabled={locked}
-              onSubmit={(draft) =>
-                apply(`chart:${element.elementId}`, [
-                  { type: 'setChartData', elementId: element.elementId, ...draft }
-                ])
-              }
-            >
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                disabled={locked}
-                aria-label="编辑图表数据"
-                type="text"
-              >
-                <ChartColumn size={14} />
-                编辑数据
-              </TextButton>
-            </OfficeChartComposer>
-          ) : null}
-          <i className="office-toolbar-divider" aria-hidden />
-          <ConfirmActionButton
-            htmlType="button"
-            aria-label="删除选中对象"
-            disabled={
-              locked ||
-              Boolean(element.parentId) ||
-              !['shape', 'picture', 'table', 'chart'].includes(element.kind)
-            }
-            onConfirm={remove}
+          <TextButton
             type="text"
+            hidden={!canAnnotate}
+            aria-label={`给 ${element?.name ?? '对象'} 添加批注`}
+            aria-keyshortcuts="Control+Alt+M Meta+Alt+A"
+            onMouseDown={(event) => {
+              if (exactTextTarget) event.preventDefault();
+            }}
+            title={exactTextTarget ? '选中文字批注' : '对象批注 · Ctrl+Alt+M / ⌘+Option+A'}
           >
-            <Trash2 size={14} />
-          </ConfirmActionButton>
-        </div>
-      ) : null}
-      <div ref={frame} className="office-ppt-edit-frame">
+            <MessageSquareText size={14} aria-hidden />
+            批注
+          </TextButton>
+        </OfficeAnnotationChrome>
+        {element ? (
+          <>
+            <span className="office-edit-object-name" title={element.name}>
+              {element.name || element.text.slice(0, 32) || '图形'}
+            </span>
+            {onReferenceSelection || onReferenceSelections ? (
+              <TextButton
+                type="text"
+                disabled={locked || Boolean(textSelection && !exactTextTarget)}
+                onMouseDown={(event) => {
+                  if (exactTextTarget) event.preventDefault();
+                }}
+                onClick={() => void referenceSelected()}
+              >
+                <Link2 size={14} aria-hidden />
+                {exactTextTarget ? '引用选中文字' : '引用对象'}
+              </TextButton>
+            ) : null}
+            <i className="office-toolbar-divider" aria-hidden />
+            {element.kind === 'chart' && element.chart ? (
+              <OfficeChartComposer
+                element={element}
+                disabled={locked || Boolean(textSelection)}
+                onSubmit={(draft) =>
+                  apply(`chart:${element.elementId}`, [
+                    { type: 'setChartData', elementId: element.elementId, ...draft }
+                  ])
+                }
+              >
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
+                  disabled={locked || Boolean(textSelection)}
+                  aria-label="编辑图表数据"
+                  type="text"
+                >
+                  <ChartColumn size={14} />
+                  编辑数据
+                </TextButton>
+              </OfficeChartComposer>
+            ) : null}
+            <i className="office-toolbar-divider" aria-hidden />
+            <ConfirmActionButton
+              htmlType="button"
+              aria-label="删除选中对象"
+              disabled={
+                locked ||
+                Boolean(element.parentId) ||
+                !['shape', 'picture', 'table', 'chart'].includes(element.kind)
+              }
+              onConfirm={remove}
+              type="text"
+            >
+              <Trash2 size={14} />
+            </ConfirmActionButton>
+          </>
+        ) : null}
+      </div>
+      <div
+        ref={frame}
+        tabIndex={-1}
+        className="office-ppt-edit-frame"
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Escape' && drag.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelGesture();
+          }
+        }}
+      >
         <div
           className="office-ppt-board"
           style={{
@@ -740,7 +1101,6 @@ export function OfficePptEditor({
             draggable={false}
             onClick={() => {
               if (editing) finishText(projected.find((item) => item.elementId === editing)!);
-              setEditing('');
               select();
             }}
           />
@@ -808,59 +1168,135 @@ export function OfficePptEditor({
                 {editing === item.elementId ? (
                   <MultilineInput
                     autoFocus
-                    aria-label={`编辑 ${item.name}`}
+                    aria-label={`编辑 ${item.name || item.text.slice(0, 32) || '图形'}`}
                     className="office-ppt-text-input"
                     style={textStyle}
                     disabled={frozen}
                     value={draftValue}
                     onChange={(event) => editText(item, event.target.value)}
+                    onSelect={(event) => {
+                      if (composition.current) return;
+                      const input = event.currentTarget;
+                      if (input.selectionStart === input.selectionEnd) {
+                        setTextSelection(undefined);
+                        return;
+                      }
+                      const start = [...input.value.slice(0, input.selectionStart)].length;
+                      const end = [...input.value.slice(0, input.selectionEnd)].length;
+                      const text = input.value.slice(input.selectionStart, input.selectionEnd);
+                      setTextSelection({
+                        id: item.elementId,
+                        start,
+                        end,
+                        text,
+                        fullText: input.value
+                      });
+                    }}
                     onBlur={() => finishText(item)}
+                    onCompositionStart={() => {
+                      setTextSelection(undefined);
+                      // Flush only the text confirmed before the new IME session.
+                      if (textDraft.current?.id === item.elementId)
+                        commitTextNow(item, textDraft.current.text);
+                      composition.current = { id: item.elementId, blurred: false };
+                    }}
+                    onCompositionEnd={(event) => {
+                      if (composition.current?.id !== item.elementId) return;
+                      const blurred = composition.current.blurred;
+                      composition.current = undefined;
+                      editText(item, event.currentTarget.value);
+                      if (blurred) finishText(item);
+                    }}
                     onKeyDown={(event) => {
+                      if (
+                        event.nativeEvent.isComposing ||
+                        composition.current?.id === item.elementId
+                      )
+                        return;
+                      if (
+                        exactTextTarget &&
+                        !event.repeat &&
+                        event.altKey &&
+                        !event.shiftKey &&
+                        ((event.ctrlKey && !event.metaKey && event.code === 'KeyM') ||
+                          (event.metaKey && !event.ctrlKey && event.code === 'KeyA'))
+                      ) {
+                        event.preventDefault();
+                        setAnnotationRequest({});
+                        return;
+                      }
                       if (
                         event.key === 'Escape' ||
                         (event.key === 'Enter' && (event.metaKey || event.ctrlKey))
                       ) {
                         event.preventDefault();
-                        finishText(item);
+                        finishText(item, true);
                       }
                     }}
                   />
                 ) : (
                   <>
-                    <TextButton
-                      autoInsertSpace={false}
-                      htmlType="button"
+                    <button
+                      type="button"
                       className="office-ppt-hit-target"
-                      aria-label={`选择 ${item.name}`}
+                      data-office-element={item.elementId}
+                      aria-label={`选择 ${item.name || item.text.slice(0, 32) || (item.kind === 'picture' ? '图片' : '图形')}`}
                       aria-pressed={selectedIds.includes(item.elementId)}
                       onClick={(event) => {
                         if (event.metaKey || event.ctrlKey) select(item, 'toggle');
                         else if (event.shiftKey) select(item, 'range');
-                        else select(item);
+                        else if (!selectedIds.includes(item.elementId) || selectedIds.length === 1)
+                          select(item);
                       }}
                       onDoubleClick={() => {
                         if (textEditable && !frozen) {
                           select(item);
-                          setDraftText({ id: item.elementId, text: pendingText ?? item.text });
+                          textDraft.current = {
+                            id: item.elementId,
+                            text: pendingText ?? item.text
+                          };
+                          setDraftText(textDraft.current);
                           setEditing(item.elementId);
                         }
                       }}
                       onPointerDown={(event) => {
-                        if (event.button !== 0 || locked || editing) return;
+                        if (event.button !== 0 || locked || editing || !active) return;
                         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-                        select(item);
+                        const members = movementMembers(item);
+                        if (!selectedIds.includes(item.elementId)) select(item);
                         drag.current = {
                           id: item.elementId,
                           x: event.clientX,
                           y: event.clientY,
                           start: geometry(item),
-                          current: geometry(item)
+                          current: geometry(item),
+                          members,
+                          context: gestureContext,
+                          owner: event.currentTarget,
+                          pointerId: event.pointerId
                         };
                         event.currentTarget.setPointerCapture(event.pointerId);
                       }}
                       onPointerMove={(event) => {
                         const moving = drag.current;
-                        if (!moving || moving.id !== item.elementId || !width) return;
+                        if (
+                          !moving ||
+                          moving.id !== item.elementId ||
+                          moving.pointerId !== event.pointerId ||
+                          !width ||
+                          !height
+                        )
+                          return;
+                        if (locked || !active || moving.context !== gestureContext) {
+                          cancelGesture();
+                          return;
+                        }
+                        if (
+                          !moving.moved &&
+                          Math.hypot(event.clientX - moving.x, event.clientY - moving.y) < 3
+                        )
+                          return;
+                        moving.moved = true;
                         const dx = Math.round(((event.clientX - moving.x) * pageWidth) / width),
                           dy = Math.round(((event.clientY - moving.y) * pageHeight) / height);
                         moving.current = {
@@ -868,26 +1304,43 @@ export function OfficePptEditor({
                           xEmu: moving.start.xEmu + dx,
                           yEmu: moving.start.yEmu + dy
                         };
-                        setDragBounds({ id: item.elementId, bounds: moving.current });
+                        setMoveBounds(
+                          Object.fromEntries(
+                            (moving.members ?? []).map(({ id, start }) => [
+                              id,
+                              { ...start, xEmu: start.xEmu + dx, yEmu: start.yEmu + dy }
+                            ])
+                          )
+                        );
                       }}
                       onPointerUp={(event) => {
                         const moving = drag.current;
-                        if (
-                          moving?.id === item.elementId &&
-                          (moving.current.xEmu !== moving.start.xEmu ||
-                            moving.current.yEmu !== moving.start.yEmu)
-                        )
-                          transform(item, moving.current);
-                        drag.current = undefined;
-                        setDragBounds(undefined);
-                        if (event.currentTarget.hasPointerCapture(event.pointerId))
-                          event.currentTarget.releasePointerCapture(event.pointerId);
+                        if (moving?.id !== item.elementId || moving.pointerId !== event.pointerId)
+                          return;
+                        if (moving.moved && moving.context === gestureContext)
+                          moveObjects(
+                            moving.members ?? [],
+                            moving.current.xEmu - moving.start.xEmu,
+                            moving.current.yEmu - moving.start.yEmu
+                          );
+                        cancelGesture();
                       }}
-                      onLostPointerCapture={() => {
-                        drag.current = undefined;
-                        setDragBounds(undefined);
-                      }}
+                      onPointerCancel={cancelGesture}
+                      onLostPointerCapture={cancelGesture}
                       onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || !active) return;
+                        if (
+                          !event.repeat &&
+                          event.altKey &&
+                          !event.shiftKey &&
+                          ((event.ctrlKey && !event.metaKey && event.code === 'KeyM') ||
+                            (event.metaKey && !event.ctrlKey && event.code === 'KeyA'))
+                        ) {
+                          event.preventDefault();
+                          select(item);
+                          setAnnotationRequest({});
+                          return;
+                        }
                         if (locked && !(event.key === 'Enter' && textEditable && !frozen)) return;
                         if (event.key === 'Escape') {
                           event.preventDefault();
@@ -904,7 +1357,11 @@ export function OfficePptEditor({
                         }
                         if (event.key === 'Enter' && textEditable) {
                           event.preventDefault();
-                          setDraftText({ id: item.elementId, text: pendingText ?? item.text });
+                          textDraft.current = {
+                            id: item.elementId,
+                            text: pendingText ?? item.text
+                          };
+                          setDraftText(textDraft.current);
                           setEditing(item.elementId);
                           return;
                         }
@@ -914,17 +1371,18 @@ export function OfficePptEditor({
                           else remove();
                           return;
                         }
-                        const step = 9525 * (event.shiftKey ? 10 : 1),
-                          bounds = geometry(item);
-                        if (event.key === 'ArrowLeft') bounds.xEmu -= step;
-                        else if (event.key === 'ArrowRight') bounds.xEmu += step;
-                        else if (event.key === 'ArrowUp') bounds.yEmu -= step;
-                        else if (event.key === 'ArrowDown') bounds.yEmu += step;
-                        else return;
+                        if (event.altKey || event.ctrlKey || event.metaKey) return;
+                        const step = 9525 * (event.shiftKey ? 10 : 1);
+                        const dx =
+                          event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+                        const dy =
+                          event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+                        if (!dx && !dy) return;
                         event.preventDefault();
-                        transform(item, bounds);
+                        const members = movementMembers(item);
+                        if (!selectedIds.includes(item.elementId)) select(item);
+                        moveObjects(members, dx, dy);
                       }}
-                      type="text"
                     />
                     {pendingText !== undefined && pendingText !== item.text ? (
                       <div
@@ -957,6 +1415,9 @@ export function OfficePptEditor({
                           drag.current = {
                             id: item.elementId,
                             handle,
+                            context: gestureContext,
+                            owner: event.currentTarget,
+                            pointerId: event.pointerId,
                             x: event.clientX,
                             y: event.clientY,
                             start: geometry(item),
@@ -966,7 +1427,18 @@ export function OfficePptEditor({
                         }}
                         onPointerMove={(event) => {
                           const moving = drag.current;
-                          if (!moving || !width) return;
+                          if (!moving || moving.pointerId !== event.pointerId || !width || !height)
+                            return;
+                          if (locked || !active || moving.context !== gestureContext) {
+                            cancelGesture();
+                            return;
+                          }
+                          if (
+                            !moving.moved &&
+                            Math.hypot(event.clientX - moving.x, event.clientY - moving.y) < 3
+                          )
+                            return;
+                          moving.moved = true;
                           const dx = Math.round(((event.clientX - moving.x) * pageWidth) / width),
                             dy = Math.round(((event.clientY - moving.y) * pageHeight) / height);
                           const w = Math.max(
@@ -992,15 +1464,24 @@ export function OfficePptEditor({
                           setDragBounds({ id: item.elementId, bounds: moving.current });
                         }}
                         onPointerUp={(event) => {
-                          if (drag.current) transform(item, drag.current.current);
-                          drag.current = undefined;
-                          setDragBounds(undefined);
-                          event.currentTarget.releasePointerCapture(event.pointerId);
+                          const moving = drag.current;
+                          if (!moving || moving.pointerId !== event.pointerId) return;
+                          if (
+                            moving.moved &&
+                            moving.context === gestureContext &&
+                            active &&
+                            !locked &&
+                            Object.keys(moving.start).some(
+                              (key) =>
+                                moving.start[key as keyof Bounds] !==
+                                moving.current[key as keyof Bounds]
+                            )
+                          )
+                            transform(item, moving.current);
+                          cancelGesture();
                         }}
-                        onLostPointerCapture={() => {
-                          drag.current = undefined;
-                          setDragBounds(undefined);
-                        }}
+                        onPointerCancel={cancelGesture}
+                        onLostPointerCapture={cancelGesture}
                         onKeyDown={(event) => {
                           if (
                             !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
@@ -1026,314 +1507,37 @@ export function OfficePptEditor({
                     AI
                   </span>
                 ) : null}
-                {annotationTarget &&
-                (locatedAnnotations.length > 0 || selected === item.elementId) ? (
-                  <Popover
-                    trigger="click"
-                    placement="rightTop"
-                    destroyOnHidden
-                    classNames={{ root: 'office-float-overlay office-annotation-popover-overlay' }}
-                    open={annotationPanel?.elementId === item.elementId}
-                    onOpenChange={(open) => {
-                      if (!open) {
-                        setAnnotationPanel(undefined);
-                        return;
-                      }
-                      select(item);
-                      setAnnotationPanel((current) =>
-                        current?.elementId === item.elementId
-                          ? current
-                          : {
-                              elementId: item.elementId,
-                              mode: locatedAnnotations.length ? 'list' : 'compose',
-                              text: ''
-                            }
-                      );
-                    }}
-                    content={
-                      <section
-                        className="office-annotation-popover"
-                        aria-label="文档批注"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <header>
-                          <span>
-                            <MessageSquareText size={14} aria-hidden />
-                            <strong>{item.name} · 修改批注</strong>
-                          </span>
-                          <TextButton
-                            autoInsertSpace={false}
-                            htmlType="button"
-                            aria-label="关闭批注"
-                            onClick={() => setAnnotationPanel(undefined)}
-                            type="text"
-                          >
-                            <X size={14} aria-hidden />
-                          </TextButton>
-                        </header>
-                        <small className="office-annotation-scope">
-                          AI 只会收到你明确提交的当前对象与批注
-                        </small>
-                        {annotationPanel?.elementId === item.elementId &&
-                        annotationPanel.mode === 'compose' ? (
-                          <div className="office-annotation-composer">
-                            <label>
-                              <span className="sr-only">批注内容</span>
-                              <MultilineInput
-                                autoFocus
-                                aria-label="批注内容"
-                                maxLength={1000}
-                                rows={3}
-                                placeholder="描述希望 AI 如何调整，例如：标题更短，保留现有配色…"
-                                value={annotationPanel.text}
-                                onChange={(event) => {
-                                  const text = event.currentTarget.value;
-                                  setAnnotationPanel((current) =>
-                                    current ? { ...current, text } : current
-                                  );
-                                }}
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Escape') {
-                                    event.preventDefault();
-                                    setAnnotationPanel(
-                                      locatedAnnotations.length
-                                        ? { elementId: item.elementId, mode: 'list', text: '' }
-                                        : undefined
-                                    );
-                                  }
-                                }}
-                              />
-                            </label>
-                            <small>{annotationPanel.text.length}/1000</small>
-                            <div className="office-annotation-composer-actions">
-                              {annotationPanel.annotationId ? (
-                                <ConfirmActionButton
-                                  htmlType="button"
-                                  className="is-delete"
-                                  aria-label="删除批注"
-                                  onConfirm={() => {
-                                    onDeleteAnnotation?.(annotationPanel.annotationId!);
-                                    setAnnotationPanel({
-                                      elementId: item.elementId,
-                                      mode: 'list',
-                                      text: ''
-                                    });
-                                  }}
-                                  type="text"
-                                >
-                                  删除
-                                </ConfirmActionButton>
-                              ) : null}
-                              <TextButton
-                                autoInsertSpace={false}
-                                htmlType="button"
-                                onClick={() =>
-                                  setAnnotationPanel(
-                                    locatedAnnotations.length
-                                      ? { elementId: item.elementId, mode: 'list', text: '' }
-                                      : undefined
-                                  )
-                                }
-                                type="text"
-                              >
-                                取消
-                              </TextButton>
-                              <TextButton
-                                autoInsertSpace={false}
-                                htmlType="button"
-                                disabled={!annotationPanel.text.trim() || locked}
-                                onClick={() => {
-                                  const saved = annotationPanel.annotationId
-                                    ? onUpdateAnnotation?.(
-                                        annotationPanel.annotationId,
-                                        annotationPanel.text
-                                      )
-                                    : onAddAnnotation?.(annotationTarget, annotationPanel.text);
-                                  if (!saved) return;
-                                  setAnnotationPanel({
-                                    elementId: item.elementId,
-                                    mode: 'list',
-                                    text: ''
-                                  });
-                                }}
-                                type="primary"
-                              >
-                                保存
-                              </TextButton>
-                              <TextButton
-                                autoInsertSpace={false}
-                                htmlType="button"
-                                className="is-primary"
-                                disabled={!annotationPanel.text.trim() || locked}
-                                onClick={() => {
-                                  const saved = annotationPanel.annotationId
-                                    ? onUpdateAnnotation?.(
-                                        annotationPanel.annotationId,
-                                        annotationPanel.text
-                                      )
-                                    : onAddAnnotation?.(annotationTarget, annotationPanel.text);
-                                  if (!saved) return;
-                                  const next = [
-                                    ...currentAnnotations.filter(
-                                      (annotation) => annotation.id !== saved.id
-                                    ),
-                                    saved
-                                  ];
-                                  onReferenceSelection?.(annotationTarget, next);
-                                  setAnnotationPanel(undefined);
-                                  setHandoffNotice('已加入对话输入框，可补充整体要求后发送');
-                                }}
-                                type="primary"
-                              >
-                                <Sparkles size={12} aria-hidden />
-                                保存并交给 AI
-                              </TextButton>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <ul>
-                              {locatedAnnotations.map((annotation) => {
-                                const stale = !sameOfficeSelection(
-                                  annotation.selection,
-                                  annotationTarget
-                                );
-                                const submitted = submittedAnnotationIds.includes(annotation.id);
-                                const underReview =
-                                  submitted &&
-                                  proposalReviewScopes.some((scope) =>
-                                    sameOfficeSelection(annotation.selection, scope)
-                                  );
-                                return (
-                                  <li key={annotation.id} className={stale ? 'is-stale' : ''}>
-                                    <p>{annotation.text}</p>
-                                    {stale ? <small>文档已更新，可重新关联后继续使用</small> : null}
-                                    {!stale && submitted ? (
-                                      <small
-                                        className={`office-annotation-state${underReview ? ' is-review' : ''}`}
-                                      >
-                                        {underReview ? 'AI 修改待核对' : '已提交，AI 正在处理'}
-                                      </small>
-                                    ) : null}
-                                    <span>
-                                      {stale ? (
-                                        <TextButton
-                                          autoInsertSpace={false}
-                                          htmlType="button"
-                                          className="is-rebind"
-                                          onClick={() =>
-                                            onRebindAnnotation?.(annotation.id, annotationTarget)
-                                          }
-                                          type="text"
-                                        >
-                                          重新关联
-                                        </TextButton>
-                                      ) : (
-                                        <TextButton
-                                          autoInsertSpace={false}
-                                          htmlType="button"
-                                          aria-label={`编辑批注：${annotation.text.slice(0, 24)}`}
-                                          onClick={() =>
-                                            setAnnotationPanel({
-                                              elementId: item.elementId,
-                                              mode: 'compose',
-                                              annotationId: annotation.id,
-                                              text: annotation.text
-                                            })
-                                          }
-                                          type="text"
-                                        >
-                                          <Pencil size={13} aria-hidden />
-                                        </TextButton>
-                                      )}
-                                    </span>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                            <div className="office-annotation-popover-actions">
-                              <TextButton
-                                autoInsertSpace={false}
-                                htmlType="button"
-                                className="office-annotation-popover-add"
-                                disabled={locked}
-                                onClick={() =>
-                                  setAnnotationPanel({
-                                    elementId: item.elementId,
-                                    mode: 'compose',
-                                    text: ''
-                                  })
-                                }
-                                type="text"
-                              >
-                                <Plus size={13} aria-hidden />
-                                添加批注
-                              </TextButton>
-                              <TextButton
-                                autoInsertSpace={false}
-                                htmlType="button"
-                                className="office-annotation-ai-action"
-                                disabled={locked || currentAnnotations.length === 0}
-                                onClick={() => {
-                                  onReferenceSelection?.(annotationTarget, currentAnnotations);
-                                  setAnnotationPanel(undefined);
-                                  setHandoffNotice('已加入对话输入框，可补充整体要求后发送');
-                                }}
-                                type="text"
-                              >
-                                <Sparkles size={13} aria-hidden />
-                                交给 AI 修改
-                              </TextButton>
-                            </div>
-                          </>
-                        )}
-                      </section>
+                {annotationTarget && locatedAnnotations.length > 0 && !editing ? (
+                  <TextButton
+                    autoInsertSpace={false}
+                    htmlType="button"
+                    className={`office-ppt-annotation-bubble${annotationProcessing ? ' is-processing' : ''}${annotationUnderReview ? ' is-review' : ''}`}
+                    color={
+                      annotationUnderReview ? 'gold' : annotationProcessing ? 'primary' : 'default'
                     }
+                    aria-label={`批注 ${item.name} ${locatedAnnotations.length} 条${annotationUnderReview ? '，AI 修改待核对' : annotationProcessing ? '，AI 正在处理' : ''}`}
+                    title={
+                      annotationUnderReview
+                        ? 'AI 修改待核对'
+                        : annotationProcessing
+                          ? 'AI 正在处理这条批注'
+                          : '查看批注'
+                    }
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      select(item);
+                      setAnnotationRequest({});
+                    }}
+                    type="text"
                   >
-                    <TextButton
-                      autoInsertSpace={false}
-                      htmlType="button"
-                      className={`${
-                        locatedAnnotations.length
-                          ? 'office-ppt-annotation-bubble'
-                          : 'office-ppt-annotation-quick-add'
-                      }${annotationProcessing ? ' is-processing' : ''}${annotationUnderReview ? ' is-review' : ''}`}
-                      color={
-                        annotationUnderReview
-                          ? 'gold'
-                          : annotationProcessing
-                            ? 'primary'
-                            : 'default'
-                      }
-                      aria-label={
-                        locatedAnnotations.length
-                          ? `批注 ${item.name} ${locatedAnnotations.length} 条${annotationUnderReview ? '，AI 修改待核对' : annotationProcessing ? '，AI 正在处理' : ''}`
-                          : `给 ${item.name} 添加批注`
-                      }
-                      title={
-                        annotationUnderReview
-                          ? 'AI 修改待核对'
-                          : annotationProcessing
-                            ? 'AI 正在处理这条批注'
-                            : locatedAnnotations.length
-                              ? '查看批注'
-                              : '添加修改批注'
-                      }
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        select(item);
-                      }}
-                      type="text"
-                    >
-                      {annotationUnderReview ? (
-                        <Sparkles size={13} aria-hidden />
-                      ) : (
-                        <MessageSquareText size={13} aria-hidden />
-                      )}
-                      <span>{locatedAnnotations.length || '批注'}</span>
-                    </TextButton>
-                  </Popover>
+                    {annotationUnderReview ? (
+                      <Sparkles size={13} aria-hidden />
+                    ) : (
+                      <MessageSquareText size={13} aria-hidden />
+                    )}
+                    <span>{locatedAnnotations.length}</span>
+                  </TextButton>
                 ) : null}
               </div>
             );

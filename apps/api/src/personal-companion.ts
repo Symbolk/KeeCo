@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { H2hService } from '@keeco/h2h';
 import { z } from 'zod';
-import { CompanionError, type SessionService } from '@keeco/session';
+import { CompanionError, type SessionService } from '@keeco/plugins/builtin/sessions';
 
 export function registerPersonalCompanionRoutes(
   app: FastifyInstance,

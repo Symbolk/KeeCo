@@ -97,6 +97,34 @@ export const KNOWN_VIOLATIONS = [
     owner: 'runtime-kernel',
     reason:
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
+  },
+  // ---- Office editor UI (doc-office engagement) in the migrated frontend ----
+  // The legacy frontend is delivered as-is: `src/client` may not be redesigned or
+  // have its components adjusted by this repo's runtime work, so these imports
+  // cannot be removed here without changing frozen product code. The office
+  // editor UI is the doc-office engagement's own file set; its use of the
+  // vendored Cordis kernel is recorded per file (never as a rule-level
+  // exemption) so any NEW browser-unsafe import still fails the gate.
+  {
+    match:
+      'src/client/shared/agent/officeUI/bundled.ts:1: client-browser: browser runtime closure must stay browser-safe: import "@keeco/cordis"',
+    owner: 'doc-office',
+    reason:
+      'frozen frontend office editor plugin composes the vendored Cordis kernel; recorded as pre-existing baseline, not fixed by this repo'
+  },
+  {
+    match:
+      'src/client/shared/agent/officeUI/registry.ts:1: client-browser: browser runtime closure must stay browser-safe: import "@keeco/cordis"',
+    owner: 'doc-office',
+    reason:
+      'same office editor registry: frozen frontend source; Cordis kernel import pre-exists in the doc-office file set'
+  },
+  {
+    match:
+      'src/client/package.json:0: manifest-closure: frontend must not depend on backend workspace package @keeco/cordis',
+    owner: 'doc-office',
+    reason:
+      'frozen frontend manifest predates the client-browser rule; dependency exists only to serve the office editor plugin above'
   }
 ];
 
@@ -134,7 +162,7 @@ const inClientBrowserTree = (rel) =>
   CLIENT_BROWSER_PREFIXES.some((prefix) => rel.startsWith(prefix));
 const isClientProductionRoot = (rel) => inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel);
 
-export async function runBoundaryCheck(rootDir) {
+export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } = {}) {
   const violations = [];
   const push = (file, line, rule, message) => violations.push({ file, line, rule, message });
   const workspaceByPackage = await readWorkspaceMap(rootDir);
@@ -313,14 +341,16 @@ export async function runBoundaryCheck(rootDir) {
     ['agent-context', ['agent-runtime', 'harness', 'memory', 'model-gateway', 'model-adapters']],
     ['memory', ['agent-runtime', 'harness', 'agent-context', 'model-gateway', 'model-adapters']]
   ]) {
+    const directoryOf = (name) =>
+      workspaceByPackage.get(`@keeco/${name}`)?.directory ?? `packages/${name}`;
     const roots = graphFiles.filter((file) =>
-      (relOf.get(file) ?? '').startsWith(`packages/${owner}/`)
+      (relOf.get(file) ?? '').startsWith(`${directoryOf(owner)}/`)
     );
     const dependencies = closure(roots, true);
     const reported = new Set();
     for (const file of dependencies.visited) {
       const rel = relOf.get(file) ?? '';
-      const target = forbidden.find((name) => rel.startsWith(`packages/${name}/`));
+      const target = forbidden.find((name) => rel.startsWith(`${directoryOf(name)}/`));
       if (!target || reported.has(target)) continue;
       reported.add(target);
       push(
@@ -504,6 +534,97 @@ export async function runBoundaryCheck(rootDir) {
           );
       }
 
+      // Desktop host boundary: Electron is the host shell, not a business
+      // runtime. Only apps/desktop/src may import it, the shared protocol leaf
+      // must stay compilable for the preload/browser, and the main process talks
+      // to business code over the control channel instead of importing it.
+      const isDesktopSource = rel.startsWith('apps/desktop/src/');
+      const isElectronSpec =
+        spec === 'electron' || spec?.startsWith('electron/') || spec === '@electron/remote';
+      if (resolved?.type === 'external' && isElectronSpec && !isDesktopSource)
+        push(
+          rel,
+          ref.line,
+          'desktop-boundary',
+          `Electron may only be imported from apps/desktop/src, not ${rel} ("${spec}")`
+        );
+      if (
+        rel === 'apps/desktop/src/protocol.ts' &&
+        (resolved?.type === 'builtin' || isElectronSpec)
+      )
+        push(
+          rel,
+          ref.line,
+          'desktop-protocol-leaf',
+          'protocol.ts is compiled by the preload and the renderer; keep it free of Node/Electron imports'
+        );
+      if (
+        isDesktopSource &&
+        resolved?.type === 'workspace' &&
+        resolved.name !== '@keeco/contracts' &&
+        !resolved.directory.startsWith('apps/desktop')
+      )
+        push(
+          rel,
+          ref.line,
+          'desktop-boundary',
+          `the desktop host must not import ${resolved.name} business code; use the private control channel`
+        );
+      if (
+        rel === 'apps/api/src/host-key-provider.ts' &&
+        (resolved?.type === 'workspace' || resolved?.type === 'external')
+      )
+        push(
+          rel,
+          ref.line,
+          'host-key-provider',
+          `the host key provider must stay self-contained (Node builtins only); "${spec}" would pull Electron, Cordis or desktop code into the API`
+        );
+
+      // Restricted-device / mobile hosts (design E): both are thin adapters,
+      // never business runtimes. The device host receives sensors, actions and
+      // pairing as injected ports and must not pull workspace business code or
+      // a Cordis kernel in; the mobile entry is bundled into a browser
+      // container, so it must stay browser-safe.
+      const isDeviceHostSource = rel.startsWith('apps/device-host/src/');
+      const deviceHostForbidden =
+        (resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
+        resolved?.name === '@deepseek-ai/cordis' ||
+        resolved?.name === 'electron' ||
+        resolved?.name === 'pg';
+      if (isDeviceHostSource && deviceHostForbidden)
+        push(
+          rel,
+          ref.line,
+          'device-host-boundary',
+          `the restricted-device host must not import ${resolved?.name ?? spec}; sensors, actions and pairing stay injected ports`
+        );
+      if (
+        (rel === 'apps/device-host/src/protocol.ts' ||
+          rel === 'apps/device-host/src/gateway-adapter.ts') &&
+        resolved?.type === 'builtin'
+      )
+        push(
+          rel,
+          ref.line,
+          'device-host-protocol-leaf',
+          'the device protocol/frame adapter is shared with gateway adapters; keep it free of Node builtins'
+        );
+      const isMobileSource = rel.startsWith('apps/mobile/src/');
+      if (
+        isMobileSource &&
+        (resolved?.type === 'builtin' ||
+          (resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
+          resolved?.name === 'electron' ||
+          resolved?.name === '@deepseek-ai/cordis')
+      )
+        push(
+          rel,
+          ref.line,
+          'mobile-browser',
+          `the mobile entry is bundled for a browser container and must stay browser-safe: "${spec}"`
+        );
+
       if (spec && clientChecked) {
         // Relative/alias escapes out of src/client land the browser in
         // backend code; apply the backend rule to the resolved target.
@@ -614,7 +735,7 @@ export async function runBoundaryCheck(rootDir) {
   const rendered = violations.map((v) => renderViolation(v));
   const matchedKnown = new Set();
   const presentFiles = new Set(allFiles.map((file) => relPath(rootDir, file)));
-  for (const known of KNOWN_VIOLATIONS) {
+  for (const known of checkKnownViolations ? KNOWN_VIOLATIONS : []) {
     const matches = rendered.filter((line) => line === known.match);
     // The baseline documents THIS repository's state. A checked tree that
     // does not even contain the entry's file (an isolated fixture root)

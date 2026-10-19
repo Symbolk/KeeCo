@@ -1,0 +1,575 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  SqliteSessionAdmission,
+  SqliteSessionStore,
+  type AcceptSubmissionInput,
+  type SessionAdmissionRunPort
+} from '@keeco/session';
+
+/**
+ * Desktop admission store (T1 accept / T2 evidence) against a real SQLite
+ * owner database. The run ledger is an injected A04 port in every test — the
+ * store must never write run facts of its own. Asserted:
+ *
+ *  - draft gate: a human submission needs a LIVE, unconsumed draft; service
+ *    submissions do not;
+ *  - token identity: a same-digest retry replays the exact receipt without a
+ *    second input or event, a divergent digest conflicts, and the first
+ *    accept mints the session + owner membership in one transaction;
+ *  - dispositions: a first advance is scheduled; with a live root (or an
+ *    outstanding input) the next is queued; a paused session queues and a
+ *    steer against it is `target_settled`;
+ *  - queue: claimNextQueued attaches exactly one input with claim evidence
+ *    and refuses while a live root exists, while paused, or off-node;
+ *    withdraw only applies to a queued row;
+ *  - evidence: only the contract's transitions are written, and a requeue
+ *    step clears the claim and restores the queue kind;
+ *  - the control journal is token-idempotent and replays the settled result.
+ */
+
+const T0 = new Date('2026-10-18T00:00:00.000Z');
+const after = (ms: number) => new Date(T0.getTime() + ms);
+
+interface RunScript {
+  owns: boolean;
+  liveRoot: boolean;
+}
+
+const runPort = (script: RunScript) => {
+  const port: SessionAdmissionRunPort = {
+    ownsExecution: async () => script.owns,
+    liveRootExists: async () => script.liveRoot,
+    targetRun: async () => null,
+    liveRunIds: async () => [],
+    latestMainlineStatus: async () => null,
+    liveRootRun: async () => null,
+    mainlineRun: async () => null,
+    liveRuns: async () => [],
+    inputRun: async () => null,
+    sessionHasLiveRuns: async () => false
+  };
+  return port;
+};
+
+let directory: string;
+let database: SqliteDatabase;
+let sessions: SqliteSessionStore;
+let script: RunScript;
+let admission: SqliteSessionAdmission;
+let tokens = 0;
+
+const draft = async (actorId = 'user-1') => admission.createDraft('tenant-a', actorId, 60_000, T0);
+
+const submit = async (
+  overrides: Partial<AcceptSubmissionInput> = {}
+): Promise<AcceptSubmissionInput> => {
+  const credential = await draft();
+  return {
+    tenantId: 'tenant-a',
+    workspaceId: 'ws-1',
+    actor: { type: 'human', id: 'user-1' },
+    submissionToken: credential.submissionToken,
+    payloadDigest: `digest-${++tokens}`,
+    kind: 'advance',
+    content: { text: `turn ${tokens}` },
+    now: after(tokens * 10),
+    ...overrides
+  };
+};
+
+const accept = (overrides: Partial<AcceptSubmissionInput> = {}) =>
+  submit(overrides).then((input) => admission.accept(input));
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'keeco-admission-sqlite-'));
+  database = await SqliteDatabase.open(join(directory, 'owner.db'));
+  sessions = new SqliteSessionStore(database, {
+    bindSessionRun: async () => ({ outcome: 'bound' })
+  });
+  await sessions.initialize();
+  script = { owns: true, liveRoot: false };
+  admission = new SqliteSessionAdmission(database, runPort(script));
+});
+
+afterEach(async () => {
+  await database.close();
+  await rm(directory, { recursive: true, force: true });
+});
+
+describe('draft gate', () => {
+  it('accepts only a live, unconsumed draft for a human actor', async () => {
+    const credential = await draft();
+    expect(await admission.draftIsLive('tenant-a', 'user-1', credential.submissionToken, T0)).toBe(
+      true
+    );
+    // Expiry is evaluated against the submitted clock, not wall time.
+    expect(
+      await admission.draftIsLive('tenant-a', 'user-1', credential.submissionToken, after(60_001))
+    ).toBe(false);
+    const rejected = await admission.accept({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      actor: { type: 'human', id: 'user-1' },
+      submissionToken: 'unknown-token',
+      payloadDigest: 'digest-x',
+      kind: 'advance',
+      content: { text: 'hi' },
+      now: T0
+    });
+    expect(rejected).toEqual({ outcome: 'draft_invalid' });
+  });
+
+  it('does not require a draft for an internal service actor', async () => {
+    const accepted = await admission.accept({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      actor: { type: 'service', id: 'scheduler' },
+      submissionToken: 'service-token',
+      payloadDigest: 'digest-service',
+      kind: 'advance',
+      content: { text: 'auto advance' },
+      now: T0
+    });
+    expect(accepted.outcome).toBe('accepted');
+  });
+});
+
+describe('token identity', () => {
+  it('mints the session, owner membership, input and event in one accept', async () => {
+    const input = await submit();
+    const accepted = await admission.accept(input);
+    expect(accepted).toMatchObject({
+      outcome: 'accepted',
+      inputSeq: 1,
+      disposition: 'scheduled',
+      eventSeq: 0,
+      controlRevision: 0,
+      createdAt: input.now
+    });
+    if (accepted.outcome !== 'accepted') throw new Error('unreachable');
+
+    const session = await sessions.getSession({ tenantId: 'tenant-a' }, accepted.sessionId);
+    expect(session).toMatchObject({ lifecycle: 'open', nextInputSeq: 2, nextEventSeq: 1 });
+    const members = await sessions.listMemberships({ tenantId: 'tenant-a' }, accepted.sessionId);
+    expect(members[0]).toMatchObject({ principalId: 'user-1', role: 'owner', status: 'active' });
+    expect(
+      await sessions.listEvents({ tenantId: 'tenant-a' }, accepted.sessionId, {})
+    ).toMatchObject({ events: [{ seq: 0, type: 'input.accepted' }] });
+    expect(
+      await admission.getSubmission('tenant-a', 'user-1', input.submissionToken)
+    ).toMatchObject({
+      status: 'accepted',
+      sessionId: accepted.sessionId,
+      inputId: accepted.inputId
+    });
+  });
+
+  it('replays the exact receipt for the same digest and conflicts on a different one', async () => {
+    const input = await submit();
+    const first = await admission.accept(input);
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const replay = await admission.accept({ ...input, now: after(5000) });
+    expect(replay).toEqual({
+      outcome: 'replay',
+      sessionId: first.sessionId,
+      inputId: first.inputId,
+      receipt: {
+        sessionId: first.sessionId,
+        inputId: first.inputId,
+        inputSeq: 1,
+        disposition: 'scheduled',
+        eventSeq: 0,
+        controlRevision: 0
+      }
+    });
+    // No second input or event was written by the replay.
+    expect(await admission.listInputs({ tenantId: 'tenant-a' }, first.sessionId, {})).toHaveLength(
+      1
+    );
+    expect(await sessions.listEvents({ tenantId: 'tenant-a' }, first.sessionId, {})).toMatchObject({
+      lastSeq: 0
+    });
+
+    const divergent = await admission.accept({ ...input, payloadDigest: 'different' });
+    expect(divergent).toEqual({ outcome: 'submission_conflict' });
+  });
+
+  it('consumes the draft so a second token cannot reuse it', async () => {
+    const credential = await draft();
+    const first = await admission.accept({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      actor: { type: 'human', id: 'user-1' },
+      submissionToken: credential.submissionToken,
+      payloadDigest: 'digest-1',
+      kind: 'advance',
+      content: { text: 'one' },
+      now: T0
+    });
+    expect(first.outcome).toBe('accepted');
+    expect(await admission.draftIsLive('tenant-a', 'user-1', credential.submissionToken, T0)).toBe(
+      false
+    );
+    const again = await admission.accept({
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      actor: { type: 'human', id: 'user-1' },
+      submissionToken: credential.submissionToken,
+      payloadDigest: 'digest-2',
+      kind: 'advance',
+      content: { text: 'two' },
+      now: T0
+    });
+    // The token is still resolvable as a submission; a NEW payload conflicts
+    // rather than silently minting a second input under the consumed draft.
+    expect(again).toEqual({ outcome: 'submission_conflict' });
+  });
+});
+
+describe('dispositions', () => {
+  it('queues the next advance while the previous input is outstanding', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const second = await accept({ sessionId: first.sessionId, now: after(1000) });
+    expect(second).toMatchObject({ outcome: 'accepted', inputSeq: 2, disposition: 'queued' });
+  });
+
+  it('queues behind a live root and steers only a live target run', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    for (const step of ['runtime_received', 'applied', 'processed'] as const)
+      expect(
+        await admission.markInputEvidence(
+          { tenantId: 'tenant-a' },
+          first.sessionId,
+          first.inputId,
+          step,
+          {},
+          after(1000)
+        )
+      ).toBe(true);
+
+    script.liveRoot = true;
+    const queued = await accept({ sessionId: first.sessionId, now: after(2000) });
+    expect(queued).toMatchObject({ outcome: 'accepted', disposition: 'queued' });
+
+    const steer = await accept({
+      sessionId: first.sessionId,
+      kind: 'steer',
+      targetRunId: 'r_missing',
+      now: after(3000)
+    });
+    expect(steer).toEqual({ outcome: 'target_settled' });
+  });
+
+  it('refuses a steer on a paused session before asking the ledger', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const stopped = await sessions.bumpStopEpoch(
+      { tenantId: 'tenant-a' },
+      first.sessionId,
+      0,
+      after(1000),
+      true
+    );
+    expect(stopped.outcome).toBe('bumped');
+    const steer = await accept({
+      sessionId: first.sessionId,
+      kind: 'steer',
+      targetRunId: 'r_any',
+      now: after(2000)
+    });
+    expect(steer).toEqual({ outcome: 'target_settled' });
+    const advance = await accept({ sessionId: first.sessionId, now: after(3000) });
+    expect(advance).toMatchObject({ outcome: 'accepted', disposition: 'queued' });
+  });
+
+  it('refuses a second node that does not own the session’s execution', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    script.owns = false;
+    expect(await admission.canExecuteSession({ tenantId: 'tenant-a' }, first.sessionId)).toBe(
+      false
+    );
+    expect(await accept({ sessionId: first.sessionId, now: after(1000) })).toEqual({
+      outcome: 'execution_service_conflict'
+    });
+  });
+});
+
+describe('queue claim and withdraw', () => {
+  const queueOne = async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    for (const step of ['runtime_received', 'applied', 'processed'] as const)
+      await admission.markInputEvidence(
+        { tenantId: 'tenant-a' },
+        first.sessionId,
+        first.inputId,
+        step,
+        {},
+        after(1000)
+      );
+    script.liveRoot = true;
+    const queued = await accept({ sessionId: first.sessionId, now: after(2000) });
+    if (queued.outcome !== 'accepted') throw new Error('unreachable');
+    script.liveRoot = false;
+    return { sessionId: first.sessionId, inputId: queued.inputId };
+  };
+
+  it('attaches exactly one queued input with claim evidence', async () => {
+    const { sessionId, inputId } = await queueOne();
+    const claimed = await admission.claimNextQueued(
+      { tenantId: 'tenant-a' },
+      sessionId,
+      'r_next',
+      'req-1',
+      after(3000)
+    );
+    expect(claimed).toMatchObject({
+      input: { id: inputId, status: 'attached', inputSeq: 2 },
+      claim: { claimedByRun: 'r_next', requestRef: 'req-1', claimedAt: after(3000).toISOString() }
+    });
+    expect(
+      await admission.claimNextQueued(
+        { tenantId: 'tenant-a' },
+        sessionId,
+        'r_next',
+        'req-2',
+        after(4000)
+      )
+    ).toBeNull();
+    const stored = await admission.getInput({ tenantId: 'tenant-a' }, sessionId, inputId);
+    expect(stored).toMatchObject({
+      status: 'attached',
+      claim: { claimedByRun: 'r_next', requestRef: 'req-1' }
+    });
+  });
+
+  it('refuses to claim while the session is paused or off-node', async () => {
+    const { sessionId } = await queueOne();
+    await sessions.bumpStopEpoch({ tenantId: 'tenant-a' }, sessionId, 0, after(2500), true);
+    expect(
+      await admission.claimNextQueued({ tenantId: 'tenant-a' }, sessionId, 'r', 'q', after(3000))
+    ).toBeNull();
+    await sessions.bumpStopEpoch({ tenantId: 'tenant-a' }, sessionId, 1, after(3500), false);
+    script.owns = false;
+    expect(
+      await admission.claimNextQueued({ tenantId: 'tenant-a' }, sessionId, 'r', 'q', after(4000))
+    ).toBeNull();
+  });
+
+  it('withdraws only a queued input, once', async () => {
+    const { sessionId, inputId } = await queueOne();
+    expect(
+      await admission.withdrawQueuedInput({ tenantId: 'tenant-a' }, sessionId, inputId, after(3000))
+    ).toBe('withdrawn');
+    expect(
+      await admission.withdrawQueuedInput({ tenantId: 'tenant-a' }, sessionId, inputId, after(4000))
+    ).toBe('not_queued');
+    expect(
+      await admission.withdrawQueuedInput({ tenantId: 'tenant-a' }, sessionId, 'ghost', after(5000))
+    ).toBe('not_found');
+    expect(
+      await admission.claimNextQueued({ tenantId: 'tenant-a' }, sessionId, 'r', 'q', after(6000))
+    ).toBeNull();
+  });
+
+  it('requeues an accepted-but-unclaimed input only when no run exists for it', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    expect(
+      await admission.requeueIfUnclaimed(
+        { tenantId: 'tenant-a' },
+        first.sessionId,
+        first.inputId,
+        after(1000)
+      )
+    ).toBe(true);
+    expect(
+      (await admission.getInput({ tenantId: 'tenant-a' }, first.sessionId, first.inputId))?.status
+    ).toBe('queued');
+    expect(
+      await admission.requeueIfUnclaimed(
+        { tenantId: 'tenant-a' },
+        first.sessionId,
+        first.inputId,
+        after(2000)
+      )
+    ).toBe(false);
+  });
+});
+
+describe('input evidence', () => {
+  it('writes only the contract transitions', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const scope = { tenantId: 'tenant-a' };
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'applied',
+        {},
+        after(1000)
+      )
+    ).toBe(false);
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'runtime_received',
+        {},
+        after(1000)
+      )
+    ).toBe(true);
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'processed',
+        {},
+        after(2000)
+      )
+    ).toBe(false);
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'applied',
+        {},
+        after(2000)
+      )
+    ).toBe(true);
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'processed',
+        {},
+        after(3000)
+      )
+    ).toBe(true);
+    // A processed input is terminal.
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'failed',
+        {},
+        after(4000)
+      )
+    ).toBe(false);
+    expect((await admission.getInput(scope, first.sessionId, first.inputId))?.status).toBe(
+      'processed'
+    );
+  });
+
+  it('clears the claim and restores queue kind when requeued as evidence', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const scope = { tenantId: 'tenant-a' };
+    await admission.markInputEvidence(
+      scope,
+      first.sessionId,
+      first.inputId,
+      'runtime_received',
+      {
+        claim: { claimedByRun: 'r1', requestRef: 'q1' }
+      },
+      after(1000)
+    );
+    expect((await admission.getInput(scope, first.sessionId, first.inputId))?.claim).toEqual({
+      claimedByRun: 'r1',
+      requestRef: 'q1'
+    });
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        'queued',
+        {},
+        after(2000)
+      )
+    ).toBe(true);
+    expect(await admission.getInput(scope, first.sessionId, first.inputId)).toMatchObject({
+      status: 'queued',
+      claim: null,
+      kind: 'queue'
+    });
+  });
+
+  it('lists inputs by sequence and filters to pending work', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const second = await accept({ sessionId: first.sessionId, now: after(1000) });
+    if (second.outcome !== 'accepted') throw new Error('unreachable');
+    const scope = { tenantId: 'tenant-a' };
+    expect(
+      (await admission.listInputs(scope, first.sessionId, { afterSeq: 1 })).map(
+        (row) => row.inputSeq
+      )
+    ).toEqual([2]);
+    for (const step of ['runtime_received', 'applied', 'processed'] as const)
+      await admission.markInputEvidence(
+        scope,
+        first.sessionId,
+        first.inputId,
+        step,
+        {},
+        after(2000)
+      );
+    expect(
+      (await admission.listInputs(scope, first.sessionId, { pendingOnly: true })).map(
+        (row) => row.id
+      )
+    ).toEqual([second.inputId]);
+  });
+});
+
+describe('control journal', () => {
+  it('records once per token and replays the settled result', async () => {
+    const first = await accept();
+    if (first.outcome !== 'accepted') throw new Error('unreachable');
+    const base = {
+      controlToken: 'ctl-1',
+      sessionId: first.sessionId,
+      tenantId: 'tenant-a',
+      actorType: 'human' as const,
+      actorId: 'user-1',
+      action: 'stop' as const,
+      expectedControlRevision: 0,
+      now: after(1000)
+    };
+    expect(await admission.beginControl(base)).toEqual({ outcome: 'recorded' });
+    expect(await admission.beginControl(base)).toEqual({
+      outcome: 'duplicate',
+      result: { outcome: 'unknown', runId: null }
+    });
+    await admission.settleControl(
+      'tenant-a',
+      'ctl-1',
+      'acknowledged',
+      { outcome: 'acknowledged', runId: 'r_stopped' },
+      after(2000)
+    );
+    expect(await admission.beginControl(base)).toEqual({
+      outcome: 'duplicate',
+      result: { outcome: 'acknowledged', runId: 'r_stopped' }
+    });
+    expect(await admission.unsettledControls({ tenantId: 'tenant-a' }, first.sessionId)).toEqual(
+      []
+    );
+  });
+});

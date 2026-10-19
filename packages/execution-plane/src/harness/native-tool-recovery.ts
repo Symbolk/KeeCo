@@ -2,6 +2,7 @@ import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-re
 import { finishRecoveredTurn } from './native-turn-recovery.js';
 import {
   foldInputProcessing,
+  reviewAgentToolFailures,
   isRunInputProcessed,
   sealModelDispatchInput,
   validNativeModelEntry,
@@ -401,5 +402,11 @@ export async function consumeNativeToolReceipts(
     const last = plan.pending.at(-1);
     const position = plan.concluded ?? (last?.kind === 'receipt' ? last.event.data : undefined);
     if (position) await finishRecoveredTurn(agent, signal, position);
+  } else {
+    const assistant = agent.session
+      .workingEvents()
+      .findLast((event) => event.type === 'assistant/message');
+    if (assistant?.type === 'assistant/message')
+      await reviewAgentToolFailures(agent, agent.ctx, assistant.data, signal);
   }
 }

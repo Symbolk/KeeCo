@@ -26,6 +26,8 @@ export interface NativeModelCallDeps {
     request: NativeModelRequest
   ) => Promise<{
     beforeDispatch?(): Promise<void>;
+    beforeSend?(): Promise<void>;
+    onResponse?(upstreamRequestId: string): Promise<void>;
     settle(receipt: NativeReceipt): Promise<void>;
   }>;
 }
@@ -102,6 +104,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           return Promise.resolve();
         }
         return lifecycle?.settle(settled) ?? Promise.resolve();
+      },
+      beforeSend: async () => {
+        await lifecycle?.beforeSend?.();
+      },
+      onResponse: async (upstreamRequestId) => {
+        await lifecycle?.onResponse?.(upstreamRequestId);
       }
     });
     if (!embedding) return result;

@@ -1,0 +1,531 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  SessionError,
+  SqliteSessionStore,
+  type RunBindingInput,
+  type SessionRunBindingPort
+} from '@keeco/session';
+
+/**
+ * Unified Session store (A03, US01–US11 persistence): the durable facts every
+ * other Session surface assumes. Asserted here, against a real SQLite file:
+ *
+ *  - identity: create is idempotent per id, an alias maps to exactly ONE
+ *    session (concurrent callers converge), old product kinds cannot mint
+ *    identities, and every read is tenant-scoped;
+ *  - product edits: rename/lifecycle are revision CAS — a stale caller gets
+ *    the current row back instead of overwriting, and the title source is
+ *    durable even when it equals the default;
+ *  - control: stop epoch bumps the fence and freezes dispatch, with a stale
+ *    epoch refused rather than silently re-based;
+ *  - membership: duplicate adds are reported, the last owner cannot be
+ *    removed, and a removed member can be re-added;
+ *  - events: seq is gap-free per session, a replayed source event returns the
+ *    stored row (never a second append), and listEvents cursors are exclusive;
+ *  - run binding: the store maps each binding outcome to its Session error
+ *    and passes the session's policy revision / input seq into the context;
+ *  - listings: ordinary listing requires an active HUMAN membership, excludes
+ *    debug sessions and tombstones, and pages by (updated_at, id) cursor.
+ */
+
+const T0 = new Date('2026-10-18T00:00:00.000Z');
+const after = (ms: number) => new Date(T0.getTime() + ms);
+
+interface BindingCall {
+  tenantId: string;
+  sessionId: string;
+  runId: string;
+  runRole: string;
+  parentRunId: string | null;
+  stopEpoch: number | null;
+  bindContext: { sessionId: string; policyRevision: number; sourceInputSeq: number };
+}
+
+/** Records every binding and answers with a scripted outcome per run id. */
+const bindingPort = (
+  script: Record<string, () => Awaited<ReturnType<SessionRunBindingPort['bindSessionRun']>>>
+) => {
+  const calls: BindingCall[] = [];
+  const port: SessionRunBindingPort = {
+    bindSessionRun: async (request) => {
+      calls.push(request as unknown as BindingCall);
+      const answer = script[request.runId];
+      if (!answer) return { outcome: 'run_not_found' };
+      return answer();
+    }
+  };
+  return { port, calls };
+};
+
+let directory: string;
+let database: SqliteDatabase;
+let store: SqliteSessionStore;
+
+const create = async (
+  id: string,
+  overrides: Partial<Parameters<SqliteSessionStore['createSession']>[0]> = {}
+) => {
+  return store.createSession({
+    sessionId: id,
+    tenantId: 'tenant-a',
+    workspaceId: 'ws-1',
+    ownerType: 'human',
+    ownerId: 'user-1',
+    title: `session ${id}`,
+    now: T0,
+    ...overrides
+  });
+};
+
+const append = async (sessionId: string, sourceEventId: string, type = 'session.message') =>
+  store.appendEvents({ tenantId: 'tenant-a' }, sessionId, [
+    {
+      eventId: `evt-${sourceEventId}`,
+      type,
+      source: { kind: 'test', id: 'src-1', eventId: sourceEventId },
+      actor: { type: 'human', id: 'user-1' },
+      payload: { sourceEventId },
+      occurredAt: T0
+    }
+  ]);
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'keeco-session-sqlite-'));
+  database = await SqliteDatabase.open(join(directory, 'owner.db'));
+  const binding = bindingPort({});
+  store = new SqliteSessionStore(database, binding.port);
+  await store.initialize();
+});
+
+afterEach(async () => {
+  await database.close();
+  await rm(directory, { recursive: true, force: true });
+});
+
+describe('session identity', () => {
+  it('creates an open session with an owner membership and its aliases', async () => {
+    const session = await create('s1', {
+      aliases: [{ sourceKind: 'channel', sourceId: 'chan-9' }]
+    });
+    expect(session).toMatchObject({
+      id: 's1',
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      lifecycle: 'open',
+      title: 'session s1',
+      revision: 0,
+      stopEpoch: 0,
+      nextInputSeq: 1,
+      nextEventSeq: 0
+    });
+    expect(session.createdAt).toEqual(T0);
+    const members = await store.listMemberships({ tenantId: 'tenant-a' }, 's1');
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({
+      principalType: 'human',
+      principalId: 'user-1',
+      role: 'owner',
+      historyGrant: true,
+      status: 'active'
+    });
+    expect(await store.resolveAlias('tenant-a', 'channel', 'chan-9')).toMatchObject({
+      sessionId: 's1',
+      sourceKind: 'channel'
+    });
+  });
+
+  it('is idempotent per session id and never re-mints an owner', async () => {
+    await create('s1');
+    const again = await create('s1', { title: 'ignored', now: after(1000) });
+    expect(again.title).toBe('session s1');
+    const members = await store.listMemberships({ tenantId: 'tenant-a' }, 's1');
+    expect(members).toHaveLength(1);
+  });
+
+  it('refuses to mint a retired product alias kind', async () => {
+    const failure = await create('s1', {
+      // The type excludes 'assistant'; an untyped persisted writer must still
+      // be stopped, which is why the store re-checks at runtime.
+      aliases: [{ sourceKind: 'assistant' as never, sourceId: 'old-1' }]
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SessionError);
+    expect((failure as SessionError).code).toBe('retired_alias_source');
+    expect(await store.getSession({ tenantId: 'tenant-a' }, 's1')).toBeNull();
+  });
+
+  it('converges concurrent alias creation on exactly one session', async () => {
+    const input = {
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      sourceKind: 'channel' as const,
+      sourceId: 'chan-race',
+      ownerType: 'human' as const,
+      ownerId: 'user-1',
+      title: 'channel turn',
+      now: T0
+    };
+    const [first, second] = await Promise.all([
+      store.ensureSessionByAlias(input),
+      store.ensureSessionByAlias({ ...input, now: after(10) })
+    ]);
+    expect(first.session.id).toBe(second.session.id);
+    expect([first.created, second.created].sort()).toEqual([false, true]);
+    const sessions = await database.query("SELECT id FROM sessions WHERE tenant_id='tenant-a'");
+    expect(sessions.rows).toHaveLength(1);
+    expect(await store.resolveAlias('tenant-a', 'channel', 'chan-race')).toMatchObject({
+      sessionId: first.session.id
+    });
+  });
+
+  it('scopes every read by tenant', async () => {
+    await create('s1');
+    expect(await store.getSession({ tenantId: 'tenant-b' }, 's1')).toBeNull();
+    await expect(
+      store.renameSession({ tenantId: 'tenant-b' }, 's1', 'x', 0, T0)
+    ).rejects.toMatchObject({ code: 'session_not_found' });
+  });
+});
+
+describe('product edits (revision CAS)', () => {
+  it('renames at the expected revision and records the source', async () => {
+    await create('s1');
+    const renamed = await store.renameSession(
+      { tenantId: 'tenant-a' },
+      's1',
+      'Renamed',
+      0,
+      after(1000),
+      'manual'
+    );
+    expect(renamed.outcome).toBe('renamed');
+    expect(renamed.session).toMatchObject({ title: 'Renamed', revision: 1 });
+    // Equal to a plausible default title: provenance is still durable.
+    expect(renamed.session.titleSource).toBe('manual');
+  });
+
+  it('returns the current row on a stale revision instead of overwriting', async () => {
+    await create('s1');
+    await store.renameSession({ tenantId: 'tenant-a' }, 's1', 'First', 0, after(1000));
+    const stale = await store.renameSession(
+      { tenantId: 'tenant-a' },
+      's1',
+      'Second',
+      0,
+      after(2000)
+    );
+    expect(stale.outcome).toBe('revision_conflict');
+    expect(stale.session).toMatchObject({ title: 'First', revision: 1 });
+  });
+
+  it('archives with the same CAS and keeps the row readable', async () => {
+    await create('s1');
+    const archived = await store.setLifecycle(
+      { tenantId: 'tenant-a' },
+      's1',
+      'archived',
+      0,
+      after(1000)
+    );
+    expect(archived.outcome).toBe('updated');
+    expect(archived.session).toMatchObject({ lifecycle: 'archived', revision: 1 });
+    expect((await store.getSession({ tenantId: 'tenant-a' }, 's1'))?.lifecycle).toBe('archived');
+  });
+});
+
+describe('stop epoch', () => {
+  it('bumps the fence and freezes dispatch when asked', async () => {
+    await create('s1');
+    const stopped = await store.bumpStopEpoch({ tenantId: 'tenant-a' }, 's1', 0, after(1000), true);
+    expect(stopped.outcome).toBe('bumped');
+    expect(stopped.session).toMatchObject({
+      stopEpoch: 1,
+      controlRevision: 1,
+      dispatchPaused: true
+    });
+  });
+
+  it('refuses a stale epoch rather than re-basing a later turn', async () => {
+    await create('s1');
+    await store.bumpStopEpoch({ tenantId: 'tenant-a' }, 's1', 0, after(1000));
+    const stale = await store.bumpStopEpoch({ tenantId: 'tenant-a' }, 's1', 0, after(2000));
+    expect(stale.outcome).toBe('stop_epoch_conflict');
+    expect(stale.session.stopEpoch).toBe(1);
+  });
+});
+
+describe('membership', () => {
+  it('reports a duplicate add without touching policy revision', async () => {
+    await create('s1');
+    const add = () =>
+      store.addMembership({
+        sessionId: 's1',
+        tenantId: 'tenant-a',
+        principalType: 'agent',
+        principalId: 'agent-1',
+        role: 'editor',
+        historyGrant: false,
+        now: after(1000)
+      });
+    const first = await add();
+    expect(first.outcome).toBe('added');
+    const second = await add();
+    expect(second.outcome).toBe('duplicate');
+    expect(second.membership.id).toBe(first.membership.id);
+  });
+
+  it('protects the last owner and allows a removed member to return', async () => {
+    await create('s1');
+    const removed = await store.removeMembership(
+      { tenantId: 'tenant-a' },
+      's1',
+      'human',
+      'user-1',
+      after(1000)
+    );
+    expect(removed.outcome).toBe('last_owner');
+    expect((await store.listMemberships({ tenantId: 'tenant-a' }, 's1'))[0]?.status).toBe('active');
+
+    const guest = await store.addMembership({
+      sessionId: 's1',
+      tenantId: 'tenant-a',
+      principalType: 'human',
+      principalId: 'user-2',
+      role: 'viewer',
+      historyGrant: false,
+      now: after(2000)
+    });
+    expect(guest.outcome).toBe('added');
+    expect(
+      await store.removeMembership({ tenantId: 'tenant-a' }, 's1', 'human', 'user-2', after(3000))
+    ).toEqual({ outcome: 'removed' });
+    expect(
+      await store.removeMembership({ tenantId: 'tenant-a' }, 's1', 'human', 'user-2', after(4000))
+    ).toEqual({ outcome: 'member_not_found' });
+
+    const readded = await store.addMembership({
+      sessionId: 's1',
+      tenantId: 'tenant-a',
+      principalType: 'human',
+      principalId: 'user-2',
+      role: 'reviewer',
+      historyGrant: true,
+      historyFromInputSeq: 3,
+      now: after(5000)
+    });
+    expect(readded.outcome).toBe('added');
+    expect(readded.membership).toMatchObject({
+      role: 'reviewer',
+      status: 'active',
+      historyGrant: true,
+      historyFromInputSeq: 3
+    });
+  });
+});
+
+describe('event stream', () => {
+  it('allocates gap-free seq and replays a stored source event', async () => {
+    await create('s1');
+    const first = await append('s1', 'e1');
+    const batch = await store.appendEvents({ tenantId: 'tenant-a' }, 's1', [
+      {
+        eventId: 'evt-e2',
+        type: 'session.message',
+        source: { kind: 'test', id: 'src-1', eventId: 'e2' },
+        actor: { type: 'human', id: 'user-1' },
+        payload: 2,
+        occurredAt: T0
+      },
+      {
+        eventId: 'evt-e3',
+        type: 'session.message',
+        source: { kind: 'test', id: 'src-1', eventId: 'e3' },
+        actor: { type: 'human', id: 'user-1' },
+        payload: 3,
+        occurredAt: T0
+      }
+    ]);
+    expect([first[0]!.seq, ...batch.map((event) => event.seq)]).toEqual([0, 1, 2]);
+
+    // Projection redelivery: same source event id returns the stored row.
+    const replay = await append('s1', 'e2', 'different.type');
+    expect(replay).toHaveLength(1);
+    expect(replay[0]).toMatchObject({ seq: 1, type: 'session.message', payload: 2 });
+    expect(await store.eventHead({ tenantId: 'tenant-a' }, 's1')).toBe(2);
+
+    const page = await store.listEvents({ tenantId: 'tenant-a' }, 's1', {
+      afterSeq: 0,
+      limit: 1
+    });
+    expect(page.events.map((event) => event.seq)).toEqual([1]);
+    expect(page.lastSeq).toBe(1);
+  });
+
+  it('refuses to append into a session that does not exist in the tenant', async () => {
+    await create('s1');
+    await expect(append('ghost', 'e1')).rejects.toMatchObject({ code: 'session_not_found' });
+  });
+});
+
+describe('run binding', () => {
+  it('maps the binding outcomes onto Session errors', async () => {
+    const binding = bindingPort({
+      r_live: () => ({ outcome: 'live_root_exists' }),
+      r_bound: () => ({ outcome: 'bound' }),
+      r_taken: () => ({ outcome: 'run_already_bound', sessionId: 'other' })
+    });
+    store = new SqliteSessionStore(database, binding.port);
+    await create('s1');
+    const scope = { tenantId: 'tenant-a' };
+    const input: RunBindingInput = { sessionId: 's1', runId: 'r_bound', runRole: 'root' };
+
+    expect(await store.bindRun(scope, input, after(1000))).toEqual({
+      outcome: 'bound',
+      runId: 'r_bound'
+    });
+    expect(
+      await store.bindRun(
+        scope,
+        { ...input, runId: 'r_live', runRole: 'continuation' },
+        after(1000)
+      )
+    ).toEqual({ outcome: 'live_root_exists', runId: 'r_live' });
+    await expect(
+      store.bindRun(scope, { ...input, runId: 'r_taken' }, after(1000))
+    ).rejects.toMatchObject({ code: 'run_already_bound' });
+    await expect(
+      store.bindRun(scope, { ...input, runId: 'r_missing' }, after(1000))
+    ).rejects.toMatchObject({ code: 'run_not_bound' });
+
+    expect(binding.calls.map((call) => call.runId)).toEqual([
+      'r_bound',
+      'r_live',
+      'r_taken',
+      'r_missing'
+    ]);
+    // The ledger binding carries the session's current policy facts, not a
+    // caller snapshot.
+    expect(binding.calls[0]).toMatchObject({
+      tenantId: 'tenant-a',
+      sessionId: 's1',
+      runRole: 'root',
+      bindContext: { sessionId: 's1', policyRevision: 0, sourceInputSeq: 1 }
+    });
+  });
+
+  it('points the session at its main run', async () => {
+    await create('s1');
+    await store.setMainRun({ tenantId: 'tenant-a' }, 's1', 'r_1');
+    expect((await store.getSession({ tenantId: 'tenant-a' }, 's1'))?.mainRunId).toBe('r_1');
+    await store.setMainRun({ tenantId: 'tenant-a' }, 's1', null);
+    expect((await store.getSession({ tenantId: 'tenant-a' }, 's1'))?.mainRunId).toBeNull();
+  });
+});
+
+describe('listings', () => {
+  it('requires an active human membership in the same workspace', async () => {
+    await create('s_mine', { ownerId: 'user-1' });
+    await create('s_theirs', { ownerId: 'user-2' });
+    await create('s_other_ws', { workspaceId: 'ws-2' });
+    const listed = await store.listSessions(
+      { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+      'user-1'
+    );
+    expect(listed.sessions.map((session) => session.id)).toEqual(['s_mine']);
+    expect(listed.nextCursor).toBeNull();
+  });
+
+  it('pages by (updated_at, id) and excludes tombstones and debug sessions', async () => {
+    await create('s1');
+    await create('s2');
+    await create('s3');
+    await create('s_debug');
+    await create('s_dead');
+    await store.renameSession({ tenantId: 'tenant-a' }, 's1', 'a', 0, after(1000));
+    await store.renameSession({ tenantId: 'tenant-a' }, 's2', 'b', 0, after(2000));
+    await store.renameSession({ tenantId: 'tenant-a' }, 's3', 'c', 0, after(3000));
+    await store.setLifecycle({ tenantId: 'tenant-a' }, 's_dead', 'tombstoned', 0, after(4000));
+    // Debug sessions are identified by the admission-shaped first input.
+    await database.transaction([
+      {
+        sql: `INSERT INTO session_inputs
+          (id,session_id,tenant_id,input_seq,actor_type,actor_id,authority_ceiling,kind,content,status,created_at,updated_at)
+          VALUES (?,?,?,1,'human','user-1',?,'advance','{}','accepted',?,?)`,
+        params: [
+          'input-debug',
+          's_debug',
+          'tenant-a',
+          JSON.stringify({ executionBinding: { agentDebug: { agentId: 'agent-1' } } }),
+          T0.getTime(),
+          T0.getTime()
+        ]
+      }
+    ]);
+
+    const scope = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
+    const firstPage = await store.listSessions(scope, 'user-1', { limit: 2 });
+    expect(firstPage.sessions.map((session) => session.id)).toEqual(['s3', 's2']);
+    expect(firstPage.nextCursor).not.toBeNull();
+
+    const secondPage = await store.listSessions(scope, 'user-1', {
+      limit: 2,
+      cursor: firstPage.nextCursor!
+    });
+    expect(secondPage.sessions.map((session) => session.id)).toEqual(['s1']);
+    expect(secondPage.nextCursor).toBeNull();
+  });
+
+  it('lists debug sessions only for the recorded owner and agent', async () => {
+    await create('s_debug');
+    await database.transaction([
+      {
+        sql: `INSERT INTO session_inputs
+          (id,session_id,tenant_id,input_seq,actor_type,actor_id,authority_ceiling,kind,content,status,created_at,updated_at)
+          VALUES (?,?,?,1,'human','user-1',?,'advance','{}','accepted',?,?)`,
+        params: [
+          'input-debug',
+          's_debug',
+          'tenant-a',
+          JSON.stringify({
+            executionBinding: {
+              agentDebug: { agentId: 'agent-1' },
+              principal: { subject: { kind: 'user', id: 'user-1' } }
+            }
+          }),
+          T0.getTime(),
+          T0.getTime()
+        ]
+      }
+    ]);
+    const scope = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
+    expect(
+      (await store.listDebugSessions(scope, { agentId: 'agent-1', ownerId: 'user-1' })).map(
+        (session) => session.id
+      )
+    ).toEqual(['s_debug']);
+    expect(await store.listDebugSessions(scope, { agentId: 'agent-1', ownerId: 'user-2' })).toEqual(
+      []
+    );
+    expect(await store.listDebugSessions(scope, { agentId: 'agent-2', ownerId: 'user-1' })).toEqual(
+      []
+    );
+  });
+});
+
+describe('restart re-entrancy', () => {
+  it('re-opens a v2 database without re-issuing the applied v1 step', async () => {
+    // A05 restart report: an unconditional v1 `migrate()` throws
+    // `sqlite_domain_schema_newer_than_runtime` the moment v2 is recorded, so
+    // every second boot of the desktop owner failed. `initialize()` is
+    // idempotent: a new store over the same file applies nothing and reads
+    // the durable facts back.
+    await create('kept');
+    const restarted = new SqliteSessionStore(database, bindingPort({}).port);
+    await restarted.initialize();
+    await restarted.initialize();
+    expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
+  });
+});

@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -29,7 +30,7 @@ for (const backend of ['memory', 'pg'])
       }, 60000);
       afterAll(async () => {
         if (pool) {
-          await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
           await pool.end();
         }
       });
@@ -109,6 +110,68 @@ for (const backend of ['memory', 'pg'])
           }
         };
       }
+
+      it('coalesces concurrent assembly without duplicating the persisted model intent', async () => {
+        const f = fixture();
+        const original = f.composer.assemble.bind(f.composer);
+        let release!: () => void;
+        let entered!: (runId: string) => void;
+        const blocked = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const started = new Promise<string>((resolve) => {
+          entered = resolve;
+        });
+        const assemble = vi
+          .spyOn(f.composer, 'assemble')
+          .mockImplementationOnce(async (request) => {
+            entered(request.runId);
+            await blocked;
+            return original(request);
+          });
+        try {
+          const submitting = f.submit();
+          const id = await started;
+          const competitors = [f.service.step(id), f.service.step(id)];
+          // Allow both readers to reach the blocked assembly before releasing it.
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          release();
+          await Promise.all([submitting, ...competitors]);
+          expect(assemble).toHaveBeenCalledOnce();
+          expect(await f.store.listCalls(id)).toHaveLength(1);
+          await f.service.dispatchAll();
+          expect((await f.store.getRun(id))?.status).toBe('succeeded');
+          expect(f.generate).toHaveBeenCalledTimes(2);
+          expect(f.effect).toHaveBeenCalledOnce();
+        } finally {
+          release();
+          await f.service.quiesce();
+          f.composer.release();
+        }
+      });
+
+      it('recovery reuses a queued intent but dispatch still rereads changed context', async () => {
+        const f = fixture();
+        const assemble = vi.spyOn(f.composer, 'assemble');
+        try {
+          const id = await f.submit();
+          expect(assemble).toHaveBeenCalledOnce();
+          const firstCall = (await f.store.listCalls(id))[0]!;
+          const restarted = f.restart();
+          for (let poll = 0; poll < 3; poll++) await restarted.service.recover();
+          expect(assemble).toHaveBeenCalledOnce();
+          expect((await f.store.listCalls(id)).map((call) => call.id)).toEqual([firstCall.id]);
+          f.change();
+          await restarted.service.dispatchAll();
+          expect((await f.store.getRun(id))?.status).toBe('succeeded');
+          expect(f.generate.mock.calls[0]![0].transcript[0]!.content).toContain('revision-2');
+          expect((await f.store.listCalls(id))[0]!.attemptCount).toBe(1);
+          expect(f.effect).toHaveBeenCalledOnce();
+        } finally {
+          await f.service.quiesce();
+          f.composer.release();
+        }
+      });
 
       it('reassembles persisted inputs without another attempt or replaying completed tools', async () => {
         const f = fixture();

@@ -104,7 +104,12 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
                 text: 'PowerPoint saved through Document authority'
               }
             ];
-    const saved = await office('transact', { documentId: created.documentId, commands });
+    const saved = await office('transact', {
+      documentId: created.documentId,
+      baseVersion: created.version,
+      baseDigest: created.digest,
+      commands
+    });
     assert.equal(saved.version, created.version + 1);
     assert.notEqual(saved.digest, created.digest);
     const reopened = await office('inspect', { documentId: created.documentId });
@@ -140,7 +145,9 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
     content: pdfBytes
   });
   const pdf = await office('open', { attachmentId: pdfId });
-  assert.equal(inspect(pdf).editable, false);
+  // Native PDF annotations and page rotation are now supported. The unversioned
+  // mutation below must still fail the write-baseline guard.
+  assert.equal(inspect(pdf).editable, true);
   assert.equal(inspect(pdf).pageCount, 2);
   const rendered = await office('render', { documentId: pdf.documentId });
   const preview = rendered.result.preview;
@@ -196,7 +203,7 @@ export async function verifyOfficeWorkbench({ app, pool, actor, directory, email
       JSON.stringify(catalog)
     );
   console.log(
-    'Office acceptance: PDF real bytes/read-only rejection, HTML source save and shared file catalog passed'
+    'Office acceptance: PDF real bytes/unversioned mutation rejection, HTML source save and shared file catalog passed'
   );
   console.log(JSON.stringify({ officeDocuments: documents }));
   return documents;

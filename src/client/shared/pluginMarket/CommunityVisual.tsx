@@ -35,6 +35,7 @@ export function CommunityProductCard({
       ariaLabel={ariaLabel ?? `${product.name} ${sourceLabels[product.distributionSource]}`}
       item={{
         title: product.name,
+        enterpriseProvided: product.distributionSource === 'enterprise',
         description: product.summary,
         icon: product.icon ? <img src={product.icon} alt="" /> : <Plug size={21} />,
         source: sourceLabels[product.distributionSource],

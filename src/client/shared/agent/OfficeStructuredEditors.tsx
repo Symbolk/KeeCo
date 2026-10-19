@@ -1,35 +1,170 @@
 import {
   OfficeWordText,
+  restoreWordRange,
   wordFontFamily,
   wordParagraphLabel,
-  wordSelectionFormat,
+  wordSelectionStyle,
   type WordTextRange
 } from '@keeco/components/advanced/OfficeWordText';
-import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { TextInput } from '@keeco/components/basic/TextFields';
-import { Bold, ChevronDown, Italic, Link2, Plus, Table2, Underline } from 'lucide-react';
 import {
+  applyWordFormatChange,
+  type WordFormatChange
+} from '@keeco/components/advanced/OfficeWordStyle';
+import { OfficeWordTable } from '@keeco/components/advanced/OfficeWordTable';
+import {
+  Select as AntSelect,
+  Button as TextButton,
+  Popover,
+  Dropdown
+} from '@keeco/components/basic';
+import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
+import {
+  Bold,
+  Circle,
+  Languages,
+  Settings2,
+  BetweenHorizontalStart,
+  PaintBucket,
+  ListTodo,
+  IndentDecrease,
+  IndentIncrease,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
+  Pilcrow,
+  Scaling,
+  PanelRight,
+  Printer,
+  ImagePlus,
+  Eraser,
+  ChevronDown,
+  ChevronUp,
+  PanelTop,
+  PaintRoller,
+  FileText,
+  Italic,
+  Link2,
+  Plus,
+  Sparkles,
+  Table2,
+  Grid2X2,
+  Underline,
+  WrapText
+} from 'lucide-react';
+import {
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
-  type MouseEvent
+  type CSSProperties
 } from 'react';
+import { z } from 'zod';
 import type { DocxBlock, OfficeCommand, OfficeSelection, XlsxCellFormat } from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
+import {
+  OfficeWordSelectionActions,
+  restoreWordSelection,
+  readWordSelection,
+  type WordSelectionPart
+} from './OfficeWordSelectionActions';
+import { sameOfficeSelections, officeAnnotationSelections } from '../api/office';
 import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
 import { sheetColumnName, sheetPaste, sheetRange, sheetReferenceRange } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
 import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
+import { OfficeWordCompactTools } from './OfficeWordCompactTools';
+import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
+import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
+import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
+import { OfficeWordListMenu, OfficeWordUnderlineMenu } from './OfficeWordStyleMenus';
+import { OfficeWordColorTool } from './OfficeWordColorTools';
+import { OfficePendingCommand } from './OfficeToolbarChrome';
+import { OfficeToolbarPopover } from './OfficeToolbarPopover';
+import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
+import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
+import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
+import { OfficeWordImage } from './OfficeWordImage';
+import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
+import {
+  wordDraftBlock,
+  wordDraftText,
+  wordSegmentKey,
+  wordStructuralDraft
+} from './officeWordEditing';
+import { wordTypingChange, type WordTypingIntent } from './officeWordTyping';
 import type { OfficeSession } from './useOfficeSession';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
+import { useOfficeSheetClipboard } from './useOfficeSheetClipboard';
+import {
+  emptyOfficeScroll,
+  officeScrollSchema,
+  OfficeViewActive,
+  OfficeViewRestoreFocus,
+  useOfficeScrollRestore,
+  useOfficeViewState
+} from './officeViewState';
+
+const sheetViewportSchema = z.object({
+  start: z
+    .number()
+    .int()
+    .min(0)
+    .max(1048550)
+    .refine((value) => value % 50 === 0),
+  columnStart: z
+    .number()
+    .int()
+    .min(0)
+    .max(16380)
+    .refine((value) => value % 20 === 0),
+  activeCell: z.string().refine((value) => Boolean(sheetCellPosition(value))),
+  selectedRange: z.string().refine((value) => Boolean(sheetReferenceRange(value))),
+  hasCellSelection: z.boolean(),
+  scroll: officeScrollSchema
+});
+type SheetViewport = z.infer<typeof sheetViewportSchema>;
+const emptySheetViewport: SheetViewport = {
+  start: 0,
+  columnStart: 0,
+  activeCell: 'A1',
+  selectedRange: 'A1',
+  hasCellSelection: false,
+  scroll: emptyOfficeScroll
+};
+const sheetReadingSchema = z.object({
+  sheetId: z.string().max(256),
+  sheets: z
+    .record(z.string().max(256), sheetViewportSchema)
+    .refine((value) => Object.keys(value).length <= 128)
+});
+const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
+const wordReadingSchema = z.object({
+  blockId: z.string().max(256),
+  range: z
+    .object({
+      start: z.number().int().min(0).max(16384),
+      count: z.number().int().min(0).max(16384),
+      text: z.string().max(16384)
+    })
+    .optional(),
+  scroll: officeScrollSchema
+});
+const wordToolbarSchema = z.object({ expanded: z.boolean(), hidden: z.boolean().optional() });
+const emptyWordToolbar: z.infer<typeof wordToolbarSchema> = { expanded: false, hidden: false };
+
+const emptyWordReading: z.infer<typeof wordReadingSchema> = {
+  blockId: '',
+  scroll: emptyOfficeScroll
+};
 
 type Props = {
   session: OfficeSession;
@@ -46,24 +181,45 @@ function ColorTrigger({
   label,
   value,
   fallback,
-  disabled
+  disabled,
+  kind
 }: {
   label: string;
   value?: string;
   fallback: string;
   disabled?: boolean;
+  kind?: 'text' | 'fill';
 }) {
   return (
     <TextButton
       autoInsertSpace={false}
       htmlType="button"
       aria-label={label}
+      title={label}
+      className={kind ? 'office-sheet-color-button' : undefined}
       disabled={disabled}
       type="text"
     >
-      <span className="office-color-dot" aria-hidden>
-        <span className="office-color-dot-fill" style={{ background: value || fallback }} />
-      </span>
+      {kind ? (
+        <span className="office-sheet-color-content">
+          <span className="office-sheet-color-symbol" aria-hidden>
+            {kind === 'text' ? (
+              <span className="office-sheet-color-letter">A</span>
+            ) : (
+              <PaintBucket size={16} />
+            )}
+            <span
+              className="office-sheet-color-underline"
+              style={{ background: value || fallback }}
+            />
+          </span>
+          <ChevronDown size={10} aria-hidden />
+        </span>
+      ) : (
+        <span className="office-color-dot" aria-hidden>
+          <span className="office-color-dot-fill" style={{ background: value || fallback }} />
+        </span>
+      )}
     </TextButton>
   );
 }
@@ -83,18 +239,156 @@ export function OfficeTextEditor({
   onDeleteAnnotation,
   onReferenceSelection,
   onReferenceSelections,
-  focus,
+  focusRequest,
+  statusActionsContainer,
   fitWidth = false
-}: Props & { fitWidth?: boolean }) {
-  const [selection, setSelection] = useState<{ version?: number; blockId: string }>({
-    blockId: ''
-  });
+}: Props & { fitWidth?: boolean; statusActionsContainer?: HTMLElement | null }) {
+  const [reading, setReading] = useOfficeViewState(
+    session.document?.documentId,
+    'word',
+    emptyWordReading,
+    wordReadingSchema
+  );
+  const [toolbarView, setToolbarView] = useOfficeViewState(
+    session.document?.documentId,
+    'word-toolbar-compact-v3',
+    emptyWordToolbar,
+    wordToolbarSchema
+  );
+  const formatPanelId = useId();
+  const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
+  useEffect(() => setRecentWordColors([]), [session.document?.documentId]);
+  const formatToggle = useRef<HTMLButtonElement>(null);
+  const focusFormatToggle = useRef(false);
+  const toolbarSelection = useRef<Range | null>(null);
+  useLayoutEffect(() => {
+    if (!focusFormatToggle.current) return;
+    focusFormatToggle.current = false;
+    formatToggle.current?.focus({ preventScroll: true });
+    const range = toolbarSelection.current;
+    if (range?.startContainer.isConnected && range.endContainer.isConnected) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    toolbarSelection.current = null;
+  }, [toolbarView.expanded, toolbarView.hidden]);
+  const active = useContext(OfficeViewActive);
+  useEffect(() => {
+    if (!active) {
+      setFormatMenuOpen(false);
+      setSettingsDialog(undefined);
+    }
+  }, [active]);
+  const restoreViewFocus = useContext(OfficeViewRestoreFocus);
+  const [typingIntent, setTypingIntent] = useState<WordTypingIntent>();
+  const typingRef = useRef<WordTypingIntent | undefined>(undefined);
+  const typingSequence = useRef(0);
+  const updateTypingIntent = (intent?: WordTypingIntent) => {
+    typingRef.current = intent;
+    setTypingIntent(intent);
+  };
+  useEffect(() => {
+    if (typingRef.current?.documentId !== session.document?.documentId) updateTypingIntent();
+  }, [session.document?.documentId]);
+  const setSelection = (selection: { blockId: string; version?: number }) =>
+    setReading((current) =>
+      current.blockId === selection.blockId
+        ? current
+        : { ...current, blockId: selection.blockId, range: undefined }
+    );
   const selected = session.document?.result?.inspect?.blocks?.some(
-    (block) => block.blockId === selection.blockId
+    (block) => block.blockId === reading.blockId
   )
-    ? selection.blockId
+    ? reading.blockId
     : '';
   const wordRoot = useRef<HTMLDivElement>(null);
+  const [compactFormatsInMenu, setCompactFormatsInMenu] = useState(false);
+  const [wordToolbarWidth, setWordToolbarWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = wordRoot.current;
+    if (!active || !element) return;
+    const measure = () => {
+      const width = element.getBoundingClientRect().width;
+      if (width > 0) {
+        setCompactFormatsInMenu(width < 520);
+        setWordToolbarWidth(width);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [active]);
+  const inputBridge = useRef<(event: Event) => void>(() => {});
+  const compositionSelection = useRef<
+    | {
+        parts: WordSelectionPart[];
+        texts: string[];
+        documentId: string;
+        version: number;
+        editor: HTMLElement;
+        children: Node[];
+      }
+    | undefined
+  >(undefined);
+  const finishingComposition = useRef<HTMLElement | undefined>(undefined);
+  const inputSequence = useRef(0);
+  const pendingInputFocus = useRef<{ blockId: string; caret: number } | undefined>(undefined);
+  useEffect(() => {
+    const root = wordRoot.current;
+    if (!root) return;
+    const handle = (event: Event) => inputBridge.current(event);
+    const events = ['beforeinput', 'compositionstart', 'compositionend', 'input'];
+    events.forEach((type) => root.addEventListener(type, handle, true));
+    return () => events.forEach((type) => root.removeEventListener(type, handle, true));
+  }, []);
+  const [multiSelection, setMultiSelection] = useState<
+    (WordSelectionPart & { blockText: string })[]
+  >([]);
+  const [replacingSelection, setReplacingSelection] = useState(false);
+  const replacingSelectionRef = useRef(false);
+  const [selectionEditError, setSelectionEditError] = useState('');
+  const pendingMergeFocus = useRef<
+    | {
+        documentId: string;
+        version: number;
+        blockId: string;
+        caret: number;
+        followingParagraphs: number;
+        origin: Element | null;
+      }
+    | undefined
+  >(undefined);
+  const [formatPainter, setFormatPainter] = useState<{
+    documentId: string;
+    format: WordFormatChange;
+    repeat: boolean;
+  }>();
+  const painterRef = useRef(formatPainter);
+  painterRef.current = formatPainter;
+  const painterSequence = useRef(0);
+  const [linkDialog, setLinkDialog] = useState<WordLinkSelection & { documentId: string }>();
+  useEffect(() => {
+    if (!active || linkDialog?.documentId !== session.document?.documentId)
+      setLinkDialog(undefined);
+  }, [active, session.document?.documentId]);
+  const cancelPainter = () => {
+    painterRef.current = undefined;
+    setFormatPainter(undefined);
+  };
+  useEffect(() => {
+    if (!active || formatPainter?.documentId !== session.document?.documentId) cancelPainter();
+  }, [active, session.document?.documentId]);
+  const multiFormatSequence = useRef(0);
+  const restoreMulti = useRef(false);
+  useEffect(() => {
+    setMultiSelection([]);
+  }, [session.document?.documentId]);
+  const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
@@ -128,29 +422,59 @@ export function OfficeTextEditor({
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
   const styles = session.document?.result?.inspect?.styles ?? [];
-  const [textRange, setTextRange] = useState<WordTextRange>({ start: 0, count: 0 });
-  const [tableRows, setTableRows] = useState(3);
-  const [tableColumns, setTableColumns] = useState(3);
-  const blocks = session.document?.result?.inspect?.blocks ?? [];
-  const pendingParagraphFocus = useRef<{ blockId: string; nextBlockId?: string } | undefined>(
-    undefined
+  const structuralDraft = wordStructuralDraft(
+    session.document?.result?.inspect?.blocks ?? [],
+    session.staged
   );
+  const blocks = structuralDraft.blocks;
+  const selectedText = wordDraftText(
+    blocks.find((block) => block.blockId === selected),
+    session.values
+  );
+  const validTextRange =
+    reading.range?.text === selectedText &&
+    reading.range.start + reading.range.count <= [...selectedText].length;
+  const textRange: WordTextRange =
+    validTextRange && reading.range
+      ? { start: reading.range.start, count: reading.range.count }
+      : { start: 0, count: 0 };
+  const [tableRows, setTableRows] = useState(3);
+  const [imageUpload, setImageUpload] = useState(false);
+  const [splittingParagraph, setSplittingParagraph] = useState(false);
+  const [imageTarget, setImageTarget] = useState<{ blockId: string; imageIndex: number }>();
+  const [tableColumns, setTableColumns] = useState(3);
+  const pendingParagraphFocus = useRef<
+    | { documentId: string; blockId: string; nextBlockId?: string; typingChange?: WordFormatChange }
+    | undefined
+  >(undefined);
   const locked = Boolean(
-    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+    splittingParagraph ||
+    imageUpload ||
+    session.busy ||
+    session.conflict ||
+    session.uncertain ||
+    session.awaitingRefresh
   );
   // Saving the previous revision must not freeze the caret or keystrokes.
   // The session retains any text typed in flight and saves it on the next revision.
   const textLocked = Boolean(
+    splittingParagraph ||
+    replacingSelection ||
+    imageUpload ||
     (session.busy && session.busy !== 'transact') ||
     session.conflict ||
     session.uncertain ||
     session.awaitingRefresh
   );
   const paragraphIds = blocks
-    .filter((block) => block.type === 'paragraph')
+    .filter((block) => block.type === 'paragraph' || block.type === 'cell')
     .map((block) => block.blockId);
   useEffect(() => {
     const pending = pendingParagraphFocus.current;
+    if (pending && (!active || pending.documentId !== session.document?.documentId)) {
+      pendingParagraphFocus.current = undefined;
+      return;
+    }
     if (!pending || locked) return;
     const position = blocks.findIndex((block) => block.blockId === pending.blockId);
     const inserted = blocks[position + 1];
@@ -174,85 +498,704 @@ export function OfficeTextEditor({
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-  }, [blocks, locked]);
-  const [referenceBlockIds, setReferenceBlockIds] = useState<string[]>([]);
-  const referenceAnchor = useRef('');
-  useEffect(() => {
-    referenceAnchor.current = '';
-    setReferenceBlockIds([]);
-  }, [session.document?.documentId]);
-  useEffect(() => {
-    const available = new Set(paragraphIds);
-    setReferenceBlockIds((current) => {
-      const kept = current.filter((id) => available.has(id));
-      return kept.length === current.length ? current : kept;
-    });
-  }, [session.document?.result?.inspect?.blocks]);
-  const selectedReferenceBlocks = blocks.filter(
-    (block) => block.type === 'paragraph' && referenceBlockIds.includes(block.blockId)
-  );
-  const chooseReferenceBlock = (blockId: string, event: MouseEvent<HTMLElement>) => {
-    const position = paragraphIds.indexOf(blockId);
-    if (position < 0) return;
-    const anchor = paragraphIds.indexOf(referenceAnchor.current);
-    if (event.shiftKey && anchor >= 0) {
-      setReferenceBlockIds(
-        paragraphIds.slice(Math.min(anchor, position), Math.max(anchor, position) + 1)
-      );
-      return;
-    }
-    if (event.metaKey || event.ctrlKey) {
-      setReferenceBlockIds((current) =>
-        current.includes(blockId) ? current.filter((id) => id !== blockId) : [...current, blockId]
-      );
-    } else {
-      setReferenceBlockIds([blockId]);
-    }
-    referenceAnchor.current = blockId;
-  };
-  const referenceSelectedBlocks = () => {
-    if (!onReferenceSelections || session.dirty || locked || selectedReferenceBlocks.length > 16)
-      return;
-    const references = selectedReferenceBlocks.flatMap((block) => {
-      const reference = selectionForTarget?.({
-        blockId: block.blockId,
-        label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
+    if (pending.typingChange && session.document) {
+      updateTypingIntent({
+        documentId: session.document.documentId,
+        blockId: inserted.blockId,
+        text: inserted.text ?? '',
+        caret: 0,
+        change: pending.typingChange
       });
-      return reference ? [reference] : [];
-    });
-    if (references.length === selectedReferenceBlocks.length && references.length)
-      onReferenceSelections(references);
-  };
+      setReading((current) => ({
+        ...current,
+        blockId: inserted.blockId,
+        range: { start: 0, count: 0, text: inserted.text ?? '' }
+      }));
+    }
+  }, [blocks, locked, active, session.document?.documentId]);
+  const wordScrollRestored = useOfficeScrollRestore(
+    wordPages,
+    reading.scroll,
+    session.document?.documentId ?? '',
+    true,
+    () => {
+      const block = [
+        ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+      ].find((node) => node.dataset.officeBlock === selected);
+      const editor = [...(block?.querySelectorAll<HTMLElement>('[role="textbox"]') ?? [])].find(
+        (node) => {
+          const start = Number(node.dataset.officeTextStart ?? 0);
+          return (
+            reading.range &&
+            reading.range.start >= start &&
+            reading.range.start + reading.range.count <=
+              start + [...(node.textContent ?? '')].length
+          );
+        }
+      );
+      if (
+        restoreViewFocus &&
+        editor &&
+        reading.range &&
+        reading.range.text === selectedText &&
+        validTextRange &&
+        !window.document.activeElement?.closest('[aria-label="消息输入区"]')
+      ) {
+        editor.focus({ preventScroll: true });
+        restoreWordRange(editor, {
+          ...reading.range,
+          start: reading.range.start - Number(editor.dataset.officeTextStart ?? 0)
+        });
+      }
+    }
+  );
   useEffect(() => {
+    const focus = focusRequest?.selection;
     if (!focus?.blockId) return;
     const block = [
       ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
     ].find((node) => node.dataset.officeBlock === focus.blockId);
     block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-  }, [focus?.blockId]);
+    const start = focus.startCharacter;
+    const end = focus.endCharacter;
+    const editors = [...(block?.querySelectorAll<HTMLElement>('[role="textbox"]') ?? [])];
+    const editor =
+      start !== undefined && end !== undefined
+        ? editors.find((node) => {
+            const offset = Number(node.dataset.officeTextStart ?? 0);
+            return start >= offset && end <= offset + [...(node.textContent ?? '')].length;
+          })
+        : editors[0];
+    editor?.focus({ preventScroll: true });
+    if (editor && start !== undefined && end !== undefined && end > start)
+      restoreWordRange(editor, {
+        start: start - Number(editor.dataset.officeTextStart ?? 0),
+        count: end - start
+      });
+  }, [focusRequest?.id]);
   const selectedBlock = blocks.find((block) => block.blockId === selected);
-  const paragraphFormat = (block: DocxBlock): WordFormat => ({
-    ...block.format,
-    ...(session.staged[`format:${block.blockId}`]?.[0] as WordFormat | undefined)
-  });
-  const runChanges = (blockId: string) =>
-    Object.values(session.staged)
+  const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
+  const selectedImage = imageBlock?.images?.find(
+    (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
+  );
+  const multiBlocks = multiSelection.map((part) => ({
+    part,
+    block: blocks.find((block) => block.blockId === part.blockId)
+  }));
+  const multiValid =
+    multiBlocks.length > 1 &&
+    multiBlocks.every(
+      ({ part, block }) =>
+        block &&
+        wordDraftText(block, session.values) === part.blockText &&
+        part.startCharacter >= 0 &&
+        part.endCharacter > part.startCharacter &&
+        part.endCharacter <= [...part.blockText].length
+    );
+  const selectedStyles = multiValid
+    ? multiBlocks.map(({ part, block }) => {
+        const draft = wordDraftBlock(block!, structuralDraft.staged);
+        const style = wordSelectionStyle(
+          draft,
+          {
+            start: part.startCharacter,
+            count: part.endCharacter - part.startCharacter
+          },
+          []
+        );
+        return {
+          ...style,
+          format: {
+            ...style.format,
+            style: (draft.format as WordFormat)?.style || draft.style || 'Normal',
+            align: draft.format?.align || 'left',
+            lineSpacingPercent: draft.format?.lineSpacingPercent || 100,
+            firstLineChars: draft.format?.firstLineChars || 0
+          }
+        };
+      })
+    : [];
+  const selectionStyle: { format: WordFormat; mixed: Set<keyof WordFormat> } = selectedStyles[0]
+    ? { format: { ...selectedStyles[0].format }, mixed: new Set(selectedStyles[0].mixed) }
+    : selectedBlock
+      ? wordSelectionStyle(wordDraftBlock(selectedBlock, structuralDraft.staged), textRange, [])
+      : { format: {}, mixed: new Set<keyof WordFormat>() };
+  for (const style of selectedStyles.slice(1)) {
+    for (const key of style.mixed) selectionStyle.mixed.add(key);
+    for (const key of new Set([
+      ...Object.keys(selectionStyle.format),
+      ...Object.keys(style.format)
+    ]) as Set<keyof WordFormat>) {
+      const value = (format: WordFormat) =>
+        ['bold', 'italic', 'underline', 'strike'].includes(key)
+          ? Boolean(format[key])
+          : key === 'highlight'
+            ? (format[key] ?? 'none')
+            : key === 'verticalAlign'
+              ? (format[key] ?? 'baseline')
+              : key === 'textColor'
+                ? String(format[key] ?? '').toLowerCase()
+                : format[key];
+      if (value(selectionStyle.format) !== value(style.format)) selectionStyle.mixed.add(key);
+    }
+  }
+  for (const key of selectionStyle.mixed) delete selectionStyle.format[key];
+  useLayoutEffect(() => {
+    if (!restoreMulti.current && !wordRoot.current?.contains(document.activeElement)) return;
+    restoreMulti.current = false;
+    if (multiValid && active && wordRoot.current)
+      restoreWordSelection(wordRoot.current, multiSelection);
+  }, [session.staged, multiSelection, multiValid, active]);
+  const currentTyping =
+    typingIntent?.documentId === session.document?.documentId &&
+    typingIntent?.blockId === selected &&
+    typingIntent.text === selectedText &&
+    !textRange.count &&
+    typingIntent.caret === textRange.start
+      ? typingIntent
+      : undefined;
+  if (currentTyping && selectedBlock)
+    applyWordFormatChange(
+      selectionStyle.format,
+      currentTyping.change,
+      selectedBlock.textBaseFormat ?? {}
+    );
+  const format: WordFormat = selectionStyle.format;
+  const formatScope = multiValid
+    ? `已选择 ${multiSelection.length} 段 · ${multiSelection.reduce((sum, part) => sum + part.endCharacter - part.startCharacter, 0)} 字`
+    : textRange.count
+      ? `已选择 ${textRange.count} 字`
+      : '后续输入';
+  const formatLocked =
+    textLocked ||
+    (multiSelection.length > 1
+      ? !multiValid ||
+        multiBlocks.some(({ block }) => block?.editable === false || block?.truncated)
+      : !selectedBlock || selectedBlock.editable === false || selectedBlock.truncated);
+  const copyFormat = (repeat = false) => {
+    if (formatLocked || selectedImage || !active || !session.document) return;
+    const source = multiValid ? multiBlocks[0]!.block : selectedBlock;
+    if (!source) return;
+    const start = multiValid ? multiSelection[0]!.startCharacter : textRange.start;
+    const sourceFormat = wordSelectionStyle(
+      wordDraftBlock(source, structuralDraft.staged),
+      {
+        start: textRange.count || multiValid ? start : Math.max(0, start - 1),
+        count: 1
+      },
+      []
+    ).format;
+    const sourceEditor = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]') ??
+        [])
+    ].find((editor) => {
+      const offset = Number(editor.dataset.officeTextStart ?? 0);
+      return (
+        editor.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock ===
+          source.blockId &&
+        start >= offset &&
+        start <= offset + [...(editor.textContent ?? '')].length
+      );
+    });
+    const computed = sourceEditor ? window.getComputedStyle(sourceEditor) : undefined;
+    const colorChannels = computed?.color.match(/^rgba?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)/);
+    const inheritedColor = colorChannels
+      ? '#' +
+        colorChannels
+          .slice(1, 4)
+          .map((channel) => Number(channel).toString(16).padStart(2, '0'))
+          .join('')
+      : undefined;
+    const inheritedSize = computed ? Number.parseFloat(computed.fontSize) * 0.75 : NaN;
+    const snapshot = {
+      documentId: session.document.documentId,
+      repeat,
+      format: {
+        bold: sourceFormat.bold ?? Number.parseInt(computed?.fontWeight ?? '400', 10) >= 600,
+        italic: sourceFormat.italic ?? computed?.fontStyle === 'italic',
+        underline:
+          sourceFormat.underline ?? Boolean(computed?.textDecorationLine.includes('underline')),
+        fontSizePt:
+          sourceFormat.fontSizePt ||
+          (Number.isFinite(inheritedSize) && inheritedSize >= 1
+            ? Math.round(inheritedSize * 2) / 2
+            : 10.5),
+        fontLatin: sourceFormat.fontLatin || 'Calibri',
+        fontEa: sourceFormat.fontEa || '宋体',
+        textColor: sourceFormat.textColor || inheritedColor || '#263445'
+      }
+    };
+    painterRef.current = snapshot;
+    setFormatPainter(snapshot);
+  };
+  const openLink = () => {
+    if (
+      formatLocked ||
+      selectedImage ||
+      !active ||
+      !selectedBlock ||
+      !session.document ||
+      multiSelection.length > 1
+    )
+      return;
+    cancelPainter();
+    const draft = wordDraftBlock(selectedBlock, structuralDraft.staged);
+    setLinkDialog({
+      ...wordLinkSelection(draft, textRange),
+      documentId: session.document.documentId
+    });
+  };
+  const splitAtSelection = (
+    block: DocxBlock,
+    range: WordTextRange,
+    currentText: string,
+    pageBreakBefore = false
+  ) => {
+    if (
+      !active ||
+      locked ||
+      !session.document ||
+      block.type !== 'paragraph' ||
+      block.table ||
+      block.editable === false ||
+      block.truncated ||
+      block.images?.length
+    )
+      return false;
+    const tail = [...currentText].slice(range.start + range.count).join('');
+    const stagedStyle = Object.values(structuralDraft.staged)
       .flat()
       .filter(
         (command) =>
-          command.blockId === blockId &&
-          (command.type === 'setRunStyle' || command.type === 'setParagraphStyle')
-      ) as (WordFormat & Partial<WordTextRange>)[];
-  const format: WordFormat = selectedBlock
-    ? wordSelectionFormat(selectedBlock, textRange, runChanges(selectedBlock.blockId))
-    : {};
-  const formatLocked =
-    textLocked || !selectedBlock || selectedBlock.editable === false || selectedBlock.truncated;
-  const setFormat = (change: Record<string, unknown>) => {
-    if (!selectedBlock || formatLocked) return;
+          command.type === 'setParagraphStyle' &&
+          command.blockId === block.blockId &&
+          typeof command.style === 'string'
+      )
+      .at(-1)?.style;
+    const currentStyle = typeof stagedStyle === 'string' ? stagedStyle : block.style || 'Normal';
+    const nextStyle =
+      !pageBreakBefore && !tail && /^(title|heading\s*[1-9])$/i.test(currentStyle)
+        ? 'Normal'
+        : undefined;
+    const draftBlock = wordDraftBlock(block, structuralDraft.staged);
+    let offset = 0;
+    const insertionRun =
+      draftBlock.runs?.find((run) => {
+        offset += [...run.text].length;
+        return offset > Math.max(0, range.start - (range.count ? 0 : 1));
+      }) ?? draftBlock.runs?.at(-1);
+    const intent = typingRef.current;
+    pendingParagraphFocus.current = {
+      documentId: session.document.documentId,
+      blockId: block.blockId,
+      nextBlockId: blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId,
+      typingChange: tail
+        ? undefined
+        : {
+            ...insertionRun?.format,
+            ...(intent?.blockId === block.blockId && intent.text === currentText
+              ? intent.change
+              : {})
+          }
+    };
+    cancelPainter();
+    updateTypingIntent();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'splitParagraph',
+            blockId: block.blockId,
+            start: range.start,
+            count: range.count,
+            expectedText: currentText,
+            ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
+            ...(nextStyle ? { nextStyle } : {})
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+    return true;
+  };
+  const pageBreakUnavailable =
+    !selectedBlock ||
+    formatLocked ||
+    locked ||
+    Boolean(selectedImage) ||
+    multiSelection.length > 1 ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table || selectedBlock.images?.length);
+  const insertPageBreak = () => {
+    if (pageBreakUnavailable || !selectedBlock) return;
+    splitAtSelection(selectedBlock, textRange, selectedText, true);
+  };
+  const paintSelection = (target: EventTarget | null) => {
+    const snapshot = painterRef.current;
+    const root = wordRoot.current;
     if (
-      textRange.count &&
+      !snapshot ||
+      !root ||
+      !active ||
+      snapshot.documentId !== session.document?.documentId ||
+      !(target instanceof Element) ||
+      !target.closest('[data-office-block] [role="textbox"]') ||
+      locked ||
+      compositionSelection.current
+    )
+      return;
+    const parts = readWordSelection(root, blocks);
+    if (!parts.length) return;
+    const valid = parts.every((part) => {
+      const block = blocks.find((item) => item.blockId === part.blockId);
+      const text = wordDraftText(block, session.values);
+      return (
+        block &&
+        block.editable !== false &&
+        !block.truncated &&
+        part.endCharacter > part.startCharacter &&
+        part.endCharacter <= [...text].length &&
+        [...text].slice(part.startCharacter, part.endCharacter).join('') === part.text
+      );
+    });
+    if (!valid) {
+      setSelectionEditError('选区包含不可编辑或未完整读取的文字，请重新选择格式刷目标。');
+      return;
+    }
+    updateTypingIntent();
+    let painterKey: string;
+    do {
+      painterKey = `run:painter:${++painterSequence.current}`;
+    } while (painterKey in session.staged);
+    session.stage(
+      painterKey,
+      parts.map((part) => ({
+        type: 'setRunStyle',
+        blockId: part.blockId,
+        start: part.startCharacter,
+        count: part.endCharacter - part.startCharacter,
+        ...snapshot.format
+      }))
+    );
+    if (!snapshot.repeat) cancelPainter();
+    requestAnimationFrame(() => {
+      if (root.isConnected && root.contains(document.activeElement))
+        restoreWordSelection(root, parts);
+    });
+  };
+  const replaceSelectedParagraphs = (cut?: React.ClipboardEvent, replacement?: string) => {
+    const parts = wordRoot.current ? readWordSelection(wordRoot.current, blocks, true) : [];
+    if (parts.length < 2) return false;
+    if (replacingSelectionRef.current || locked || !active) return true;
+    const firstIndex = blocks.findIndex((block) => block.blockId === parts[0]!.blockId);
+    const selectedBlocks = blocks.slice(firstIndex, firstIndex + parts.length);
+    if (
+      selectedBlocks.length !== parts.length ||
+      selectedBlocks.some(
+        (block, index) =>
+          block.blockId !== parts[index]!.blockId ||
+          block.type !== 'paragraph' ||
+          block.table ||
+          block.editable === false ||
+          block.truncated ||
+          block.hasHyperlinks ||
+          block.images?.length
+      )
+    ) {
+      setSelectionEditError('此选区包含表格、图片或不可编辑内容，请分别选择文字后操作。');
+      return true;
+    }
+    const lines = (replacement ?? '').split('\n');
+    if (replacement !== undefined && ([...replacement].length > 65536 || lines.length > 1000)) {
+      setSelectionEditError('粘贴内容过长，请分段粘贴。原文已保留。');
+      return true;
+    }
+    if (cut) {
+      try {
+        cut.clipboardData.setData('text/plain', parts.map((part) => part.text).join('\n'));
+      } catch {
+        setSelectionEditError('无法写入剪贴板，原文已保留。');
+        return true;
+      }
+    }
+    const documentId = session.document!.documentId;
+    pendingMergeFocus.current = {
+      documentId,
+      version: session.document!.version,
+      blockId: parts[0]!.blockId,
+      caret:
+        lines.length > 1
+          ? [...lines.at(-1)!].length
+          : parts[0]!.startCharacter + [...(replacement ?? '')].length,
+      followingParagraphs: lines.length - 1,
+      origin: document.activeElement
+    };
+    updateTypingIntent();
+    setSelectionEditError('');
+    replacingSelectionRef.current = true;
+    setReplacingSelection(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: replacement === undefined ? 'deleteParagraphRange' : 'replaceParagraphRange',
+            ...(replacement === undefined ? {} : { text: replacement }),
+            ranges: parts.map((part, index) => ({
+              blockId: part.blockId,
+              start: part.startCharacter,
+              end: part.endCharacter,
+              expectedText: wordDraftText(selectedBlocks[index]!, session.values)
+            }))
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) {
+          pendingMergeFocus.current = undefined;
+          setSelectionEditError('未能确认文档修改结果，请处理文档提示后继续。');
+        } else setMultiSelection([]);
+      })
+      .finally(() => {
+        replacingSelectionRef.current = false;
+        setReplacingSelection(false);
+      });
+    return true;
+  };
+  const stageSelectedInput = (parts: WordSelectionPart[], text: string, expected?: string[]) => {
+    if (parts.length < 2) return false;
+    if (textLocked || replacingSelectionRef.current || !active) {
+      setSelectionEditError('文档正在更新，请稍后输入。原选区已保留。');
+      return true;
+    }
+    const position = blocks.findIndex((block) => block.blockId === parts[0]!.blockId);
+    const selected = blocks.slice(position, position + parts.length);
+    if (
+      position < 0 ||
+      selected.length !== parts.length ||
+      selected.some(
+        (block, index) =>
+          block.blockId !== parts[index]!.blockId ||
+          block.type !== 'paragraph' ||
+          block.table ||
+          block.editable === false ||
+          block.truncated ||
+          block.hasHyperlinks ||
+          block.images?.length ||
+          (expected && expected[index] !== wordDraftText(block, session.values))
+      )
+    ) {
+      setSelectionEditError('此选区已变化或包含不可编辑内容，请重新选择文字后输入。');
+      return true;
+    }
+    const first = parts[0]!,
+      last = parts.at(-1)!;
+    const merged =
+      [...wordDraftText(selected[0]!, session.values)].slice(0, first.startCharacter).join('') +
+      text +
+      [...wordDraftText(selected.at(-1)!, session.values)].slice(last.endCharacter).join('');
+    if ([...merged].length > 65536 || text.includes('\n')) {
+      setSelectionEditError('输入内容过长或包含段落分隔，请使用粘贴。原文已保留。');
+      return true;
+    }
+    pendingInputFocus.current = {
+      blockId: first.blockId,
+      caret: first.startCharacter + [...text].length
+    };
+    updateTypingIntent();
+    setMultiSelection([]);
+    setSelectionEditError('');
+    let key: string;
+    do {
+      key = `word-selection-input:${++inputSequence.current}`;
+    } while (key in session.staged);
+    session.stage(
+      key,
+      [
+        {
+          type: 'replaceParagraphRange',
+          text,
+          ranges: parts.map((part, index) => ({
+            blockId: part.blockId,
+            start: part.startCharacter,
+            end: part.endCharacter,
+            expectedText: wordDraftText(selected[index]!, session.values)
+          }))
+        }
+      ],
+      { [`block:${first.blockId}`]: merged }
+    );
+    setReading((current) => ({
+      ...current,
+      blockId: first.blockId,
+      range: { start: first.startCharacter + [...text].length, count: 0, text: merged }
+    }));
+    return true;
+  };
+  inputBridge.current = (event) => {
+    const editor =
+      event.target instanceof HTMLElement
+        ? event.target.closest<HTMLElement>('[data-office-block] [role="textbox"]')
+        : null;
+    if (!editor) return;
+    if (event.type === 'compositionstart') {
+      const parts = wordRoot.current ? readWordSelection(wordRoot.current, blocks, true) : [];
+      if (parts.length < 2) return;
+      const part = parts.find(
+        (part) =>
+          part.blockId === editor.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock
+      );
+      if (!part) return;
+      compositionSelection.current = {
+        parts,
+        texts: parts.map((part) =>
+          wordDraftText(
+            blocks.find((block) => block.blockId === part.blockId),
+            session.values
+          )
+        ),
+        documentId: session.document!.documentId,
+        version: session.document!.version,
+        editor,
+        children: [...editor.childNodes].map((node) => node.cloneNode(true))
+      };
+      // The IME owns only its native host until commit. Keep the full selection
+      // snapshot separately so it cannot delete adjacent editors from the DOM.
+      restoreWordRange(editor, {
+        start: part.startCharacter,
+        count: part.endCharacter - part.startCharacter
+      });
+      setMultiSelection([]);
+      return;
+    }
+    if (event.type === 'compositionend' && compositionSelection.current) {
+      const snapshot = compositionSelection.current;
+      compositionSelection.current = undefined;
+      finishingComposition.current = editor;
+      window.setTimeout(() => {
+        if (finishingComposition.current === editor) finishingComposition.current = undefined;
+      }, 0);
+      snapshot.editor.replaceChildren(...snapshot.children);
+      const text = (event as CompositionEvent).data;
+      if (
+        snapshot.documentId !== session.document?.documentId ||
+        snapshot.version !== session.document?.version
+      ) {
+        setSelectionEditError(
+          `输入期间文档版本发生变化，原文未替换。尚未写入：${text || '（已取消输入）'}`
+        );
+        return;
+      }
+      if (text) stageSelectedInput(snapshot.parts, text, snapshot.texts);
+      else {
+        setMultiSelection(
+          snapshot.parts.map((part, index) => ({ ...part, blockText: snapshot.texts[index]! }))
+        );
+        restoreMulti.current = true;
+      }
+      return;
+    }
+    if (
+      event.type === 'input' &&
+      (compositionSelection.current || finishingComposition.current === editor)
+    ) {
+      event.stopPropagation();
+      return;
+    }
+    if (event.type !== 'beforeinput' || compositionSelection.current) return;
+    const input = event as InputEvent;
+    if (finishingComposition.current === editor) {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (
+      !input.isComposing &&
+      input.inputType === 'insertText' &&
+      input.data &&
+      event.cancelable &&
+      wordRoot.current &&
+      stageSelectedInput(readWordSelection(wordRoot.current, blocks, true), input.data)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  useLayoutEffect(() => {
+    const pending = pendingInputFocus.current;
+    if (!pending || !active) return;
+    pendingInputFocus.current = undefined;
+    const editor = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]') ??
+        [])
+    ].find(
+      (element) =>
+        element.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock === pending.blockId
+    );
+    if (editor) {
+      editor.focus({ preventScroll: true });
+      restoreWordRange(editor, { start: pending.caret, count: 0 });
+    }
+  }, [session.staged, active]);
+  useEffect(() => {
+    const pending = pendingMergeFocus.current;
+    if (!pending || replacingSelection) return;
+    if (session.document?.documentId !== pending.documentId) {
+      pendingMergeFocus.current = undefined;
+      return;
+    }
+    if (session.document.version === pending.version) return;
+    pendingMergeFocus.current = undefined;
+    const position = blocks.findIndex((block) => block.blockId === pending.blockId);
+    const targetBlock = blocks[position + pending.followingParagraphs];
+    if (position < 0 || !targetBlock || targetBlock.type !== 'paragraph') return;
+    setSelection({ blockId: targetBlock.blockId });
+    if (
+      !active ||
+      (document.activeElement !== pending.origin && document.activeElement !== document.body)
+    )
+      return;
+    const editor = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]') ??
+        [])
+    ].find(
+      (element) =>
+        element.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock ===
+        targetBlock.blockId
+    );
+    if (editor) {
+      editor.focus({ preventScroll: true });
+      restoreWordRange(editor, { start: pending.caret, count: 0 });
+    }
+  }, [session.document?.version, session.document?.documentId, replacingSelection, active]);
+  const stageMultiFormat = (
+    type: 'setRunStyle' | 'setParagraphStyle',
+    change: Record<string, unknown>
+  ) => {
+    if (!multiValid || formatLocked) return;
+    let key: string;
+    do {
+      key = `${type === 'setRunStyle' ? 'run' : 'format'}:selection:${++multiFormatSequence.current}`;
+    } while (key in session.staged);
+    updateTypingIntent();
+    restoreMulti.current = true;
+    session.stage(
+      key,
+      multiSelection.map((part) => ({
+        ...change,
+        type,
+        blockId: part.blockId,
+        ...(type === 'setRunStyle'
+          ? { start: part.startCharacter, count: part.endCharacter - part.startCharacter }
+          : {})
+      }))
+    );
+  };
+  const setFormat = (change: Record<string, unknown>) => {
+    if (formatLocked) return;
+    if (
       Object.keys(change).every((key) =>
         ['bold', 'italic', 'underline', 'textColor', 'fontSizePt'].includes(key)
       )
@@ -260,29 +1203,142 @@ export function OfficeTextEditor({
       setRun(change);
       return;
     }
-    session.stage(`format:${selectedBlock.blockId}`, [
+    if (multiSelection.length > 1) {
+      stageMultiFormat('setParagraphStyle', change);
+      return;
+    }
+    if (!selectedBlock) return;
+    session.stage(`format:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       {
-        ...session.staged[`format:${selectedBlock.blockId}`]?.[0],
         ...change,
         type: 'setParagraphStyle',
         blockId: selectedBlock.blockId
       }
     ]);
   };
-  const setRun = (change: Record<string, unknown>) => {
-    if (!selectedBlock || formatLocked) return;
-    const runKey = textRange.count
-      ? `run:${selectedBlock.blockId}:${textRange.start}:${textRange.count}`
-      : `run:${selectedBlock.blockId}`;
-    session.stage(runKey, [
+  const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
+    if (multiSelection.length > 1) {
+      stageMultiFormat('setRunStyle', change);
+      return;
+    }
+    if (!block || textLocked || block.editable === false || block.truncated) return;
+    if (!range.count && session.document) {
+      const text = wordDraftText(block, session.values);
+      const previous = typingRef.current;
+      const sameCaret =
+        previous?.documentId === session.document.documentId &&
+        previous.blockId === block.blockId &&
+        previous.text === text &&
+        previous.caret === range.start;
+      updateTypingIntent({
+        documentId: session.document.documentId,
+        blockId: block.blockId,
+        text,
+        caret: range.start,
+        change: change.clearFormatting
+          ? { clearFormatting: true }
+          : ({ ...(sameCaret ? previous.change : {}), ...change } as WordFormatChange)
+      });
+      setReading((current) => ({ ...current, blockId: block.blockId, range: { ...range, text } }));
+      return;
+    }
+    updateTypingIntent();
+    const runKey = `run:${block.blockId}:${range.start}:${range.count}`;
+    session.stage(`${runKey}:${Object.keys(change).join(',')}`, [
       {
-        ...session.staged[runKey]?.[0],
-        ...(textRange.count ? textRange : {}),
+        ...(range.count ? range : {}),
         ...change,
         type: 'setRunStyle',
-        blockId: selectedBlock.blockId
+        blockId: block.blockId
       }
     ]);
+  };
+  const returnToText = () => {
+    if (multiValid) {
+      requestAnimationFrame(() => {
+        if (wordRoot.current) restoreWordSelection(wordRoot.current, multiSelection, true);
+      });
+      return;
+    }
+    const editor = lastWordInput.current;
+    const range = { ...textRange };
+    const origin = document.activeElement;
+    requestAnimationFrame(() => {
+      if (
+        !editor?.isConnected ||
+        !wordRoot.current?.contains(editor) ||
+        editor.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock !== selected ||
+        (document.activeElement !== origin && document.activeElement !== document.body)
+      )
+        return;
+      editor.focus({ preventScroll: true });
+      restoreWordRange(editor, {
+        ...range,
+        start: range.start - Number(editor.dataset.officeTextStart ?? 0)
+      });
+    });
+  };
+  const stageInput = (
+    block: DocxBlock,
+    value: string,
+    caret?: WordTextRange,
+    segmentIndex?: number
+  ) => {
+    if (textLocked || !active) return;
+    const valueKey =
+      segmentIndex === undefined
+        ? `block:${block.blockId}`
+        : wordSegmentKey(block.blockId, segmentIndex);
+    const previousText = wordDraftText(block, session.values);
+    const segments = block.textSegments?.map(
+      (text, index) => session.values[wordSegmentKey(block.blockId, index)] ?? text
+    );
+    const offset =
+      segmentIndex === undefined
+        ? 0
+        : [...(segments?.slice(0, segmentIndex).join('') ?? '')].length;
+    if (segments && segmentIndex !== undefined) segments[segmentIndex] = value;
+    const text = segmentIndex === undefined ? value : segments!.join('');
+    const selected = caret ? { ...caret, start: offset + caret.start } : undefined;
+    const textCommand: OfficeCommand =
+      segmentIndex === undefined
+        ? { type: 'setTextBody', blockId: block.blockId, text: value }
+        : { type: 'setTextSegment', blockId: block.blockId, segmentIndex, text: value };
+    const intent = typingRef.current;
+    if (
+      intent &&
+      intent.documentId === session.document?.documentId &&
+      intent.blockId === block.blockId &&
+      intent.text === previousText &&
+      (!selected || !selected.count)
+    ) {
+      const next = wordTypingChange(
+        intent,
+        text,
+        selected,
+        valueKey,
+        `${session.document?.version}:${session.busy === 'transact'}`,
+        Object.keys(session.staged).at(-1),
+        () => {
+          let key: string;
+          do {
+            key = `word-typing:${block.blockId}:${++typingSequence.current}`;
+          } while (key in session.staged);
+          return key;
+        }
+      );
+      updateTypingIntent(next.intent);
+      session.stage(next.key ?? valueKey, [textCommand, ...next.styles], { [valueKey]: value });
+      setReading((current) => ({
+        ...current,
+        blockId: block.blockId,
+        range: { start: next.intent.caret, count: 0, text }
+      }));
+    } else {
+      if (intent) updateTypingIntent();
+      const original = segmentIndex === undefined ? block.text : block.textSegments?.[segmentIndex];
+      session.stage(valueKey, value === original ? [] : [textCommand], value);
+    }
   };
   const navigateParagraph = (blockId: string, direction: 'previous' | 'next'): boolean => {
     const position = paragraphIds.indexOf(blockId);
@@ -291,7 +1347,8 @@ export function OfficeTextEditor({
     const target = [
       ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
     ].find((element) => element.dataset.officeBlock === targetId);
-    const editor = target?.querySelector<HTMLElement>('[role="textbox"]');
+    const editors = target?.querySelectorAll<HTMLElement>('[role="textbox"]');
+    const editor = direction === 'previous' ? editors?.[editors.length - 1] : editors?.[0];
     if (!editor || editor.getAttribute('aria-disabled') === 'true') return false;
     editor.focus();
     const range = document.createRange();
@@ -303,23 +1360,41 @@ export function OfficeTextEditor({
     return true;
   };
   const renderParagraph = (block: DocxBlock) => {
-    const key = `block:${block.blockId}`;
-    const text = session.values[key] ?? block.text ?? '';
-    const style = {
-      ...paragraphFormat(block),
-      ...(session.staged[`run:${block.blockId}`]?.[0] as WordFormat | undefined)
-    };
-    const target = selectionForTarget?.({
-      blockId: block.blockId,
-      label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
-    });
+    const text = wordDraftText(block, session.values);
+    const draftBlock = wordDraftBlock(block, structuralDraft.staged);
+    const style: WordFormat = draftBlock.format ?? {};
+    const noteTargets = (annotations ?? [])
+      .filter((note) => note.status === 'open' && note.selection.blockId === block.blockId)
+      .filter(
+        (note, index, notes) =>
+          !notes
+            .slice(0, index)
+            .some((previous) =>
+              sameOfficeSelections(
+                officeAnnotationSelections(previous),
+                officeAnnotationSelections(note),
+                true
+              )
+            )
+      )
+      .map((note) =>
+        officeAnnotationSelections(note).flatMap((selection) => {
+          const target = selectionForTarget?.({
+            blockId: selection.blockId,
+            startCharacter: selection.startCharacter,
+            endCharacter: selection.endCharacter,
+            label: selection.label
+          });
+          return target ? [target] : [];
+        })
+      )
+      .filter((targets) => targets.length);
     return (
       <div
         key={block.blockId}
         data-office-block={block.blockId}
-        className={`office-word-block${selected === block.blockId ? ' is-selected' : ''}${
-          referenceBlockIds.includes(block.blockId) ? ' is-reference-selected' : ''
-        }${proposalKeys.includes(`word:${block.blockId}`) ? ' has-ai-proposal' : ''}`}
+        data-list-label={block.list?.label}
+        className={`office-word-block${selected === block.blockId ? ' is-selected' : ''}${proposalKeys.includes(`word:${block.blockId}`) ? ' has-ai-proposal' : ''}`}
       >
         <div className="office-word-block-tools">
           {inlineProposal && proposalKeys.includes(`word:${block.blockId}`) ? (
@@ -330,67 +1405,112 @@ export function OfficeTextEditor({
               proposal={inlineProposal}
             />
           ) : null}
-          {onReferenceSelections ? (
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              className="office-word-reference-select"
-              aria-label={`选中${wordParagraphLabel(block.blockId, blocks)}以引用`}
-              aria-pressed={referenceBlockIds.includes(block.blockId)}
-              title="选择段落；Shift 连选，Cmd/Ctrl 增减选"
-              onClick={(event) => chooseReferenceBlock(block.blockId, event)}
-              type="text"
-            >
-              <Link2 size={13} aria-hidden />
-            </TextButton>
-          ) : null}
-          <OfficeAnnotationChrome
-            target={target}
-            annotations={annotations}
-            submittedAnnotationIds={submittedAnnotationIds}
-            proposalReviewScopes={proposalReviewScopes}
-            locked={locked}
-            onAdd={onAddAnnotation}
-            onUpdate={onUpdateAnnotation}
-            onRebind={onRebindAnnotation}
-            onDelete={onDeleteAnnotation}
-            onReference={onReferenceSelection}
-          />
+          {noteTargets.map((targets) => (
+            <OfficeAnnotationChrome
+              key={JSON.stringify(
+                targets.map(({ blockId, startCharacter, endCharacter }) => ({
+                  blockId,
+                  startCharacter,
+                  endCharacter
+                }))
+              )}
+              target={targets[0]}
+              targets={targets}
+              active={active}
+              annotations={annotations}
+              submittedAnnotationIds={submittedAnnotationIds}
+              proposalReviewScopes={proposalReviewScopes}
+              locked={locked || session.dirty}
+              blockedReason={
+                session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined
+              }
+              onAdd={onAddAnnotation}
+              onUpdate={onUpdateAnnotation}
+              onRebind={onRebindAnnotation}
+              onDelete={onDeleteAnnotation}
+              onReference={onReferenceSelection}
+              onReferenceSelections={onReferenceSelections}
+            />
+          ))}
         </div>
         <OfficeWordText
-          block={block}
+          block={draftBlock}
+          segmentValues={block.textSegments?.map(
+            (text, index) => session.values[wordSegmentKey(block.blockId, index)] ?? text
+          )}
+          onSegmentChange={(segmentIndex, value, caret) =>
+            stageInput(block, value, caret, segmentIndex)
+          }
+          renderImage={(image) =>
+            session.document ? (
+              <OfficeWordImage
+                document={session.document}
+                blockId={block.blockId}
+                image={image}
+                selected={
+                  imageTarget?.blockId === block.blockId &&
+                  imageTarget.imageIndex === image.imageIndex
+                }
+                onSelect={
+                  image.editable && block.editable !== false && !locked
+                    ? () => {
+                        updateTypingIntent();
+                        setImageTarget({
+                          blockId: block.blockId,
+                          imageIndex: image.imageIndex ?? 0
+                        });
+                        setSelection({ blockId: block.blockId });
+                        onSelection({
+                          blockId: block.blockId,
+                          label: `${wordParagraphLabel(block.blockId, blocks)} · 图片 ${image.alt}`
+                        });
+                      }
+                    : undefined
+                }
+              />
+            ) : null
+          }
           label={wordParagraphLabel(block.blockId, blocks)}
-          runChanges={runChanges(block.blockId)}
-          onRange={setTextRange}
+          onRange={(range) => {
+            if (!active) return;
+            setMultiSelection((current) => (current.length ? [] : current));
+            const intent = typingRef.current;
+            if (
+              intent &&
+              (intent.blockId !== block.blockId || range.count || range.start !== intent.caret)
+            )
+              updateTypingIntent();
+            const saved = text.length <= 16384 ? { ...range, text } : undefined;
+            if (
+              reading.blockId === block.blockId &&
+              reading.range?.start === saved?.start &&
+              reading.range?.count === saved?.count &&
+              reading.range?.text === saved?.text
+            )
+              return;
+            setReading((current) => ({ ...current, blockId: block.blockId, range: saved }));
+            onSelection({
+              blockId: block.blockId,
+              startCharacter: saved?.count ? saved.start : undefined,
+              endCharacter: saved?.count ? saved.start + saved.count : undefined,
+              label: `${wordParagraphLabel(block.blockId, blocks)} · ${(saved?.count ? [...text].slice(saved.start, saved.start + saved.count).join('') : text || '空段落').slice(0, 36)}`
+            });
+          }}
+          onFormat={(field, range) => {
+            const current = wordSelectionStyle(draftBlock, range, []);
+            const intent = typingRef.current;
+            if (
+              !range.count &&
+              intent?.blockId === block.blockId &&
+              intent.text === text &&
+              intent.caret === range.start
+            )
+              applyWordFormatChange(current.format, intent.change, block.textBaseFormat ?? {});
+            setRun({ [field]: !current.format[field] }, range, block);
+          }}
           onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
           onSplit={(range, currentText) => {
-            if (locked || block.table || block.editable === false || block.truncated) return false;
-            const characters = [...currentText];
-            const before = characters.slice(0, range.start).join('');
-            const after = characters.slice(range.start + range.count).join('');
-            const currentStyle = String(style.style || block.style || 'Normal');
-            const nextStyle = /^(title|heading\s*[1-9])$/i.test(currentStyle)
-              ? 'Normal'
-              : currentStyle;
-            const nextBlockId =
-              blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId;
-            pendingParagraphFocus.current = { blockId: block.blockId, nextBlockId };
-            void session
-              .run('transact', {
-                commands: [
-                  { type: 'setTextBody', blockId: block.blockId, text: before },
-                  {
-                    type: 'insertParagraph',
-                    afterBlockId: block.blockId,
-                    style: nextStyle,
-                    text: after
-                  }
-                ]
-              })
-              .then((saved) => {
-                if (!saved) pendingParagraphFocus.current = undefined;
-              });
-            return true;
+            return splitAtSelection(block, range, currentText);
           }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
@@ -411,311 +1531,1037 @@ export function OfficeTextEditor({
           }}
           disabled={textLocked || Boolean(block.truncated) || block.editable === false}
           value={text}
-          onFocus={() => {
-            if (selected !== block.blockId) setTextRange({ start: 0, count: 0 });
+          onFocus={(element) => {
+            lastWordInput.current = element;
+            if (typingRef.current?.blockId !== block.blockId) updateTypingIntent();
+            setImageTarget(undefined);
             setSelection({ version: session.document?.version, blockId: block.blockId });
             onSelection({
               blockId: block.blockId,
               label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
             });
           }}
-          onChange={(value) =>
-            session.stage(
-              key,
-              value === block.text
-                ? []
-                : [{ type: 'setTextBody', blockId: block.blockId, text: value }],
-              value
-            )
-          }
+          onChange={(value, caret) => stageInput(block, value, caret)}
         />
       </div>
     );
   };
-  const renderedTables = new Set<string>();
-  return (
-    <div className="office-word-editor office-content-surface" ref={wordRoot}>
-      {onReferenceSelections &&
-      selectedReferenceBlocks.length > 0 &&
-      selectedReferenceBlocks.length <= 16 &&
-      !session.dirty &&
-      !locked ? (
-        <div
-          className="office-word-reference-toolbar office-context-actions office-hover-actions"
-          role="toolbar"
-          aria-label="段落引用"
-        >
+  const compactFormatSelectors = (
+    <div className="office-edit-toolbar-group">
+      <AntSelect
+        aria-label="段落样式"
+        size="small"
+        variant="borderless"
+        disabled={formatLocked}
+        value={
+          selectionStyle.mixed.has('style')
+            ? ''
+            : String(format.style || selectedBlock?.style || 'Normal')
+        }
+        onChange={(selectedValue) => setFormat({ style: selectedValue })}
+        options={[
+          { value: '', label: <>混合样式</>, disabled: true },
+          ...(styles.length
+            ? styles
+            : [
+                { id: 'Normal', name: '正文' },
+                { id: 'Title', name: '标题' },
+                { id: 'Heading1', name: '标题 1' },
+                { id: 'Heading2', name: '标题 2' },
+                { id: 'Heading3', name: '标题 3' }
+              ]
+          )
+            .concat([
+              { id: 'ListBullet', name: '项目符号列表' },
+              { id: 'ListNumber', name: '编号列表' }
+            ])
+            .filter(
+              (style, index, items) => items.findIndex((item) => item.id === style.id) === index
+            )
+            .map((style) => ({
+              value: String(style.id),
+              label: (
+                <>
+                  {(
+                    {
+                      Normal: '正文',
+                      Title: '标题',
+                      Heading1: '标题 1',
+                      Heading2: '标题 2',
+                      Heading3: '标题 3'
+                    } as Record<string, string>
+                  )[style.id] ?? style.name}
+                </>
+              )
+            })),
+          ...[
+            selectedBlock?.style &&
+            !styles.some((style) => style.id === selectedBlock.style) &&
+            !['Normal', 'Title', 'Heading1', 'Heading2', 'Heading3'].includes(selectedBlock.style)
+              ? {
+                  value: String(selectedBlock.style),
+                  label: <>{selectedBlock.style}</>
+                }
+              : null
+          ].filter((option) => option !== null)
+        ]}
+      />
+      <AntSelect
+        aria-label="中文字体"
+        size="small"
+        variant="borderless"
+        disabled={formatLocked}
+        value={String(format.fontEa || '')}
+        onChange={(selectedValue) => {
+          setRun({ fontEa: selectedValue });
+          returnToText();
+        }}
+        options={[
+          {
+            value: '',
+            label: <>{selectionStyle.mixed.has('fontEa') ? '混合字体' : '中文字体'}</>,
+            disabled: true
+          },
+          ...[
+            format.fontEa && !EA_FONTS.includes(format.fontEa)
+              ? { value: String(format.fontEa), label: <>{format.fontEa}</> }
+              : null
+          ].filter((option) => option !== null),
+          ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
+        ]}
+      />
+      <TextInput
+        type="number"
+        aria-label="字号"
+        placeholder={selectionStyle.mixed.has('fontSizePt') ? '混合' : undefined}
+        size="small"
+        variant="borderless"
+        min={1}
+        max={400}
+        step={0.5}
+        disabled={formatLocked}
+        value={selectionStyle.mixed.has('fontSizePt') ? '' : Number(format.fontSizePt || 10.5)}
+        onChange={(event) => {
+          const size = Number(event.target.value);
+          if (size >= 1 && size <= 400) setFormat({ fontSizePt: size });
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            returnToText();
+          }
+        }}
+      />
+    </div>
+  );
+  const showCompactFont = !toolbarView.expanded && wordToolbarWidth >= 1000;
+  const showCompactParagraph = !toolbarView.expanded && wordToolbarWidth >= 1180;
+  const compactFontSizeTools = (
+    <>
+      <TextButton
+        type="text"
+        aria-label="增大字号"
+        title="增大字号"
+        disabled={formatLocked || Number(format.fontSizePt || 10.5) >= 400}
+        onClick={() => setRun({ fontSizePt: Math.min(400, Number(format.fontSizePt || 10.5) + 1) })}
+      >
+        <span aria-hidden>A⁺</span>
+      </TextButton>
+      <TextButton
+        type="text"
+        aria-label="减小字号"
+        title="减小字号"
+        disabled={formatLocked || Number(format.fontSizePt || 10.5) <= 1}
+        onClick={() => setRun({ fontSizePt: Math.max(1, Number(format.fontSizePt || 10.5) - 1) })}
+      >
+        <span aria-hidden>A⁻</span>
+      </TextButton>
+    </>
+  );
+  const openWordSettings = (kind: WordSettingsKind) => {
+    setFormatMenuOpen(false);
+    setSettingsDialog(kind);
+  };
+  const settingsButton = (kind: WordSettingsKind) => {
+    const label = kind === 'font' ? '字体设置' : '段落设置';
+    const Icon = kind === 'font' ? Settings2 : Pilcrow;
+    return (
+      <TextButton
+        type="text"
+        aria-label={label}
+        title={label}
+        aria-haspopup="dialog"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => openWordSettings(kind)}
+      >
+        <Icon size={14} aria-hidden />
+      </TextButton>
+    );
+  };
+  const compactTextTools = (
+    <>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label="加粗"
+        title={`加粗 · ${formatScope} · Ctrl/⌘+B`}
+        aria-keyshortcuts="Control+B Meta+B"
+        aria-pressed={selectionStyle.mixed.has('bold') ? 'mixed' : Boolean(format.bold)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ bold: !format.bold })}
+        type="text"
+      >
+        <Bold size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label="斜体"
+        title={`斜体 · ${formatScope} · Ctrl/⌘+I`}
+        aria-keyshortcuts="Control+I Meta+I"
+        aria-pressed={selectionStyle.mixed.has('italic') ? 'mixed' : Boolean(format.italic)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ italic: !format.italic })}
+        type="text"
+      >
+        <Italic size={14} />
+      </TextButton>
+      <OfficeWordUnderlineMenu
+        disabled={Boolean(formatLocked)}
+        underlined={selectionStyle.mixed.has('underline') ? 'mixed' : Boolean(format.underline)}
+        onSingle={() => setFormat({ underline: true })}
+        action={
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label="下划线"
+            title={`下划线 · ${formatScope} · Ctrl/⌘+U`}
+            aria-keyshortcuts="Control+U Meta+U"
+            aria-pressed={
+              selectionStyle.mixed.has('underline') ? 'mixed' : Boolean(format.underline)
+            }
+            disabled={formatLocked}
+            onClick={() => setFormat({ underline: !format.underline })}
+            type="text"
+          >
+            <Underline size={14} />
+          </TextButton>
+        }
+      />
+      <OfficeWordColorTool kind="shading" />
+      <OfficeWordColorTool
+        kind="text"
+        value={format.textColor}
+        recent={recentWordColors}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          setRecentWordColors((previous) =>
+            [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
+              0,
+              10
+            )
+          );
+          setFormat({ textColor: color });
+        }}
+      />
+      {settingsButton('font')}
+    </>
+  );
+  const compactFontMore = (
+    <OfficeWordCharacterTools
+      format={format}
+      mixed={selectionStyle.mixed}
+      disabled={Boolean(formatLocked)}
+      onChange={(change) => {
+        setRun(change);
+        returnToText();
+      }}
+      beforeHighlight={
+        <>
+          <OfficePendingCommand label="字符间距" icon={BetweenHorizontalStart} compact />
+          <OfficePendingCommand label="字符缩放" icon={Scaling} compact />
+          <OfficePendingCommand label="带圈字符" icon={Circle} compact />
+          <OfficePendingCommand label="拼音指南" icon={Languages} compact />
+        </>
+      }
+    />
+  );
+  const compactParagraphTools = (
+    <>
+      <OfficeWordListMenu kind="bullet" />
+      <OfficeWordListMenu kind="number" />
+      <OfficePendingCommand label="待办事项" icon={ListTodo} compact />
+      <OfficePendingCommand label="减少缩进" icon={IndentDecrease} compact />
+      <OfficePendingCommand label="增加缩进" icon={IndentIncrease} compact />
+    </>
+  );
+  const formatPanel = (
+    <div
+      className={toolbarView.expanded ? 'office-word-expanded-panel' : 'office-word-more-panel'}
+      id={toolbarView.expanded ? undefined : formatPanelId}
+      role={toolbarView.expanded ? 'toolbar' : undefined}
+      aria-label={toolbarView.expanded ? '展开的格式工具栏' : undefined}
+      onMouseDown={(event) => {
+        if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+      }}
+    >
+      {!toolbarView.expanded && compactFormatsInMenu ? (
+        <div className="office-word-overflow-selectors">{compactFormatSelectors}</div>
+      ) : null}
+      <section className="office-word-format-section" aria-label="文字格式">
+        <div className="office-format-section-heading">
+          <strong>文字格式</strong>
+          <span>{formatScope}</span>
+        </div>
+        <div className="office-edit-toolbar-group office-word-text-options">
+          <TextButton
+            type="text"
+            aria-label="增大字号"
+            title="增大字号"
+            disabled={formatLocked || Number(format.fontSizePt || 10.5) >= 400}
+            onClick={() =>
+              setRun({ fontSizePt: Math.min(400, Number(format.fontSizePt || 10.5) + 1) })
+            }
+          >
+            A⁺
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label="减小字号"
+            title="减小字号"
+            disabled={formatLocked || Number(format.fontSizePt || 10.5) <= 1}
+            onClick={() =>
+              setRun({ fontSizePt: Math.max(1, Number(format.fontSizePt || 10.5) - 1) })
+            }
+          >
+            A⁻
+          </TextButton>
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label="西文字体"
+            disabled={formatLocked}
+            value={String(format.fontLatin || '')}
+            onChange={(selectedValue) => {
+              setRun({ fontLatin: selectedValue });
+              returnToText();
+            }}
+            options={[
+              {
+                value: '',
+                label: <>{selectionStyle.mixed.has('fontLatin') ? '混合字体' : '西文字体'}</>,
+                disabled: true
+              },
+              ...[
+                format.fontLatin && !LATIN_FONTS.includes(format.fontLatin)
+                  ? {
+                      value: String(format.fontLatin),
+                      label: <>{format.fontLatin}</>
+                    }
+                  : null
+              ].filter((option) => option !== null),
+              ...LATIN_FONTS.map((font) => ({
+                value: String(font),
+                label: <>{font}</>
+              }))
+            ]}
+          />
+          {!showCompactFont ? (
+            <>
+              {compactTextTools}
+              {compactFontMore}
+            </>
+          ) : null}
+        </div>
+      </section>
+      <section className="office-word-format-section" aria-label="段落格式">
+        <div className="office-format-section-heading">
+          <strong>段落格式</strong>
+          <span>{multiValid ? `应用于所选 ${multiSelection.length} 段` : '应用于所在段落'}</span>
+        </div>
+        <div className="office-edit-toolbar-group office-word-paragraph-options">
+          {!showCompactParagraph ? compactParagraphTools : null}
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label="段落行距"
+            disabled={formatLocked}
+            value={
+              selectionStyle.mixed.has('lineSpacingPercent')
+                ? ''
+                : String(format.lineSpacingPercent || 100)
+            }
+            onChange={(selectedValue) => setFormat({ lineSpacingPercent: Number(selectedValue) })}
+            options={[
+              { value: '', label: <>混合行距</>, disabled: true },
+              ...LINE_SPACING.map((value) => ({
+                value: String(value),
+                label: <>{value} %</>
+              }))
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label="首行缩进"
+            disabled={formatLocked}
+            value={
+              selectionStyle.mixed.has('firstLineChars') ? '' : String(format.firstLineChars || 0)
+            }
+            onChange={(selectedValue) => setFormat({ firstLineChars: Number(selectedValue) })}
+            options={[
+              { value: '', label: <>混合缩进</>, disabled: true },
+              { value: String(0), label: <>无首行缩进</> },
+              { value: String(2), label: <>首行缩进 2 字</> }
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label="段落对齐"
+            disabled={formatLocked}
+            value={selectionStyle.mixed.has('align') ? '' : String(format.align || 'left')}
+            onChange={(selectedValue) => setFormat({ align: selectedValue })}
+            options={[
+              { value: '', label: <>混合对齐</>, disabled: true },
+              { value: 'left', label: <>左对齐</> },
+              { value: 'center', label: <>居中</> },
+              { value: 'right', label: <>右对齐</> },
+              { value: 'justify', label: <>两端对齐</> }
+            ]}
+          />
+        </div>
+        <div className="office-word-alignment-buttons" role="group" aria-label="段落对齐按钮">
+          {(
+            [
+              ['left', '左对齐', AlignLeft],
+              ['center', '居中对齐', AlignCenter],
+              ['right', '右对齐', AlignRight],
+              ['justify', '两端对齐', AlignJustify]
+            ] as const
+          ).map(([value, label, Icon]) => (
+            <TextButton
+              key={value}
+              type="text"
+              aria-label={label}
+              title={label}
+              disabled={formatLocked}
+              aria-pressed={format.align === value}
+              onClick={() => setFormat({ align: value })}
+            >
+              <Icon size={14} />
+            </TextButton>
+          ))}
+          <OfficePendingCommand label="分散对齐" icon={AlignJustify} compact />
+          {settingsButton('paragraph')}
+        </div>
+      </section>
+      <section className="office-word-style-gallery" aria-label="样式库">
+        <div className="office-word-style-samples">
+          {[
+            '标题 1',
+            '标题 2',
+            '标题 3',
+            '标题 4',
+            '标题 5',
+            '标题 6',
+            '标题 7',
+            '标题 8',
+            '标题 9',
+            '标题',
+            '副标题',
+            '不明显强调',
+            '强调',
+            '明显强调',
+            '要点',
+            '引用',
+            '明显引用',
+            '不明显参考',
+            '明显参考',
+            '书籍标题',
+            '列表样式'
+          ].map((label) => (
+            <TextButton type="text" key={label} disabled title={`${label} · 此功能暂未接入`}>
+              {label}
+            </TextButton>
+          ))}
+        </div>
+        <OfficePendingCommand label="样式窗格" icon={PanelRight} compact />
+        <OfficePendingCommand label="打印" icon={Printer} compact />
+      </section>
+      <div className="office-word-format-footer">
+        {onReferenceSelection && !multiSelection.length ? (
+          <TextButton
+            type="text"
+            disabled={locked || !selected}
+            className="office-word-ai-action"
+            onClick={async () => {
+              const blockId = selected;
+              const selectedRange = textRange.count ? { ...textRange } : undefined;
+              const expectedText = selectedText;
+              const saved = await session.prepareAgentReference();
+              const savedBlocks = saved?.result?.inspect?.blocks ?? [];
+              const block = savedBlocks.find((item) => item.blockId === blockId);
+              if (!saved || !block || (selectedRange && block.text !== expectedText)) return;
+              const quotedText = selectedRange
+                ? [...expectedText]
+                    .slice(selectedRange.start, selectedRange.start + selectedRange.count)
+                    .join('')
+                : block.text;
+              onReferenceSelection(
+                {
+                  documentId: saved.documentId,
+                  version: saved.version,
+                  digest: saved.digest,
+                  format: 'docx',
+                  name: saved.name || session.document?.name || 'Word 文档',
+                  blockId,
+                  ...(selectedRange
+                    ? {
+                        startCharacter: selectedRange.start,
+                        endCharacter: selectedRange.start + selectedRange.count
+                      }
+                    : {}),
+                  label: `${wordParagraphLabel(blockId, savedBlocks)} · ${(quotedText || '空段落').slice(0, 36)}`
+                },
+                []
+              );
+            }}
+          >
+            <Sparkles size={14} aria-hidden />
+            {textRange.count ? '引用选中文字' : '交给 AI · 当前段落'}
+          </TextButton>
+        ) : null}
+
+        {!toolbarView.expanded ? (
+          <TextButton
+            type="text"
+            onClick={() => {
+              focusFormatToggle.current = false;
+              setFormatMenuOpen(false);
+              setToolbarView({ expanded: true });
+            }}
+          >
+            <PanelTop size={14} aria-hidden />
+            展开工具栏
+          </TextButton>
+        ) : null}
+      </div>
+    </div>
+  );
+  const pictureTool = selectedBlock ? (
+    <OfficeWordInsertPicture
+      session={session}
+      block={selectedBlock}
+      text={selectedText}
+      start={textRange.start}
+      disabled={locked || Boolean(selectedBlock.hasHyperlinks)}
+      onBusy={setImageUpload}
+    />
+  ) : (
+    <TextButton type="text" disabled>
+      <ImagePlus size={14} />
+      图片
+    </TextButton>
+  );
+  const tableTool = (
+    <Popover
+      trigger="click"
+      placement="bottomLeft"
+      content={
+        <div className="office-word-table-popover" role="group" aria-label="插入表格设置">
+          <label>
+            行
+            <TextInput
+              type="number"
+              aria-label="插入表格行数"
+              min={1}
+              max={20}
+              value={tableRows}
+              onChange={(event) => setTableRows(Number(event.target.value))}
+            />
+          </label>
+          <label>
+            列
+            <TextInput
+              type="number"
+              aria-label="插入表格列数"
+              min={1}
+              max={10}
+              value={tableColumns}
+              onChange={(event) => setTableColumns(Number(event.target.value))}
+            />
+          </label>
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
             disabled={
-              !selectedReferenceBlocks.length ||
-              selectedReferenceBlocks.length > 16 ||
+              locked ||
               session.dirty ||
-              locked
+              Boolean(selectedBlock && selectedBlock.type !== 'paragraph') ||
+              !Number.isInteger(tableRows) ||
+              tableRows < 1 ||
+              tableRows > 20 ||
+              !Number.isInteger(tableColumns) ||
+              tableColumns < 1 ||
+              tableColumns > 10
             }
-            title={selectedReferenceBlocks.length > 16 ? '一次最多引用 16 段' : undefined}
-            onClick={referenceSelectedBlocks}
+            onClick={() =>
+              void session.run('transact', {
+                commands: [
+                  {
+                    type: 'insertTable',
+                    rows: tableRows,
+                    columns: tableColumns,
+                    ...(selected ? { afterBlockId: selected } : {})
+                  }
+                ]
+              })
+            }
             type="text"
           >
-            <Link2 size={13} aria-hidden />
-            引用
-            {selectedReferenceBlocks.length > 1
-              ? ` ${selectedReferenceBlocks.length} 段`
-              : '选中段落'}
+            插入表格
           </TextButton>
         </div>
+      }
+    >
+      <TextButton type="text" onMouseDown={(event) => event.preventDefault()}>
+        <Table2 size={14} />
+        表格
+        <ChevronDown size={12} />
+      </TextButton>
+    </Popover>
+  );
+  const insertTools = (
+    <OfficeWordInsertPanel
+      items={wordInsertItems({
+        pictureTool,
+        tableTool,
+        linkTool: (
+          <TextButton
+            type="text"
+            disabled={formatLocked || Boolean(selectedImage) || multiSelection.length > 1}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openLink}
+          >
+            <Link2 size={15} />
+            链接
+          </TextButton>
+        ),
+        pageBreakTool: (
+          <TextButton
+            type="text"
+            disabled={pageBreakUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertPageBreak}
+          >
+            分页符
+          </TextButton>
+        )
+      })}
+    />
+  );
+  const renderedTables = new Set<string>();
+  return (
+    <div
+      className={`office-word-editor office-content-surface${formatPainter ? ' is-format-painting' : ''}`}
+      data-office-document-id={session.document?.documentId}
+      data-office-active={active}
+      ref={wordRoot}
+      onBeforeInputCapture={() => {
+        if (painterRef.current) cancelPainter();
+      }}
+      onCompositionStartCapture={() => {
+        if (painterRef.current) cancelPainter();
+      }}
+      onMouseUp={(event) => {
+        if (event.button === 0) paintSelection(event.target);
+      }}
+      onKeyUp={(event) => {
+        if (!event.nativeEvent.isComposing && event.key === 'Shift') paintSelection(event.target);
+      }}
+      onPasteCapture={(event) => {
+        const replacement = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+        if (replacement && replaceSelectedParagraphs(undefined, replacement)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onCutCapture={(event) => {
+        if (replaceSelectedParagraphs(event)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onKeyDownCapture={(event) => {
+        if (
+          !event.nativeEvent.isComposing &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.key === 'Enter' &&
+          (event.target as HTMLElement).closest('[data-office-block] [role="textbox"]')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          insertPageBreak();
+          return;
+        }
+        if (
+          !event.nativeEvent.isComposing &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          event.key.toLowerCase() === 'k' &&
+          (event.target as HTMLElement).closest('[data-office-block] [role="textbox"]')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openLink();
+          return;
+        }
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing && painterRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelPainter();
+          return;
+        }
+        if (
+          !event.nativeEvent.isComposing &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          ['z', 'y'].includes(event.key.toLowerCase()) &&
+          (event.target as HTMLElement).closest('[data-office-block] [role="textbox"]')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (active && !locked && !replacingSelectionRef.current) {
+            updateTypingIntent();
+            void (event.shiftKey || event.key.toLowerCase() === 'y'
+              ? session.redo()
+              : session.undo());
+          }
+          return;
+        }
+        if (
+          !event.nativeEvent.isComposing &&
+          event.key === 'Enter' &&
+          !event.shiftKey &&
+          (event.target as HTMLElement).closest('[data-office-block]') &&
+          replaceSelectedParagraphs(undefined, '\n')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (
+          !event.nativeEvent.isComposing &&
+          ['Backspace', 'Delete'].includes(event.key) &&
+          (event.target as HTMLElement).closest('[data-office-block]') &&
+          replaceSelectedParagraphs()
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (
+          !multiValid ||
+          !(event.metaKey || event.ctrlKey) ||
+          event.altKey ||
+          !['b', 'i', 'u'].includes(event.key.toLowerCase()) ||
+          !(event.target as HTMLElement).closest('[data-office-block]')
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const field = ({ b: 'bold', i: 'italic', u: 'underline' } as const)[
+          event.key.toLowerCase() as 'b' | 'i' | 'u'
+        ];
+        setRun({ [field]: !format[field] });
+      }}
+    >
+      {selectionEditError ? (
+        <p role="status" className="office-annotation-feedback is-warning">
+          {selectionEditError}
+        </p>
       ) : null}
-      {selected && !formatLocked ? (
-        <div
-          className="office-edit-toolbar office-context-actions office-word-format-actions office-hover-actions"
-          aria-label="文档编辑工具"
-          onMouseDown={(event) => {
-            if ((event.target as HTMLElement).closest('button')) event.preventDefault();
-          }}
-        >
-          <div className="office-edit-toolbar-group">
-            <AntSelect
-              aria-label="段落样式"
-              disabled={formatLocked}
-              value={String(format.style || selectedBlock?.style || 'Normal')}
-              onChange={(selectedValue) => setFormat({ style: selectedValue })}
-              options={[
-                ...(styles.length
-                  ? styles
-                  : [
-                      { id: 'Normal', name: '正文' },
-                      { id: 'Title', name: '标题' },
-                      { id: 'Heading1', name: '标题 1' },
-                      { id: 'Heading2', name: '标题 2' },
-                      { id: 'Heading3', name: '标题 3' }
-                    ]
-                ).map((style) => ({
-                  value: String(style.id),
-                  label: (
-                    <>
-                      {(
-                        {
-                          Normal: '正文',
-                          Title: '标题',
-                          Heading1: '标题 1',
-                          Heading2: '标题 2',
-                          Heading3: '标题 3'
-                        } as Record<string, string>
-                      )[style.id] ?? style.name}
-                    </>
+      <OfficeWordSelectionActions
+        root={wordRoot}
+        blocks={blocks}
+        onTextSelection={(parts) => {
+          if (parts.length) setSelectionEditError('');
+          const next =
+            parts.length > 1
+              ? parts.map((part) => ({
+                  ...part,
+                  blockText: wordDraftText(
+                    blocks.find((block) => block.blockId === part.blockId),
+                    session.values
                   )
-                })),
-                ...[
-                  selectedBlock?.style &&
-                  !styles.some((style) => style.id === selectedBlock.style) &&
-                  !['Normal', 'Title', 'Heading1', 'Heading2', 'Heading3'].includes(
-                    selectedBlock.style
-                  )
-                    ? { value: String(selectedBlock.style), label: <>{selectedBlock.style}</> }
-                    : null
-                ].filter((option) => option !== null)
-              ]}
-            />
-            <TextInput
-              type="number"
-              aria-label="段落字号"
-              min={1}
-              max={400}
-              step={0.5}
-              disabled={formatLocked}
-              value={Number(format.fontSizePt || 10.5)}
-              onChange={(event) => {
-                const size = Number(event.target.value);
-                if (size >= 1 && size <= 400) setFormat({ fontSizePt: size });
-              }}
-            />
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              aria-label="段落加粗"
-              aria-pressed={Boolean(format.bold)}
-              disabled={formatLocked}
-              onClick={() => setFormat({ bold: !format.bold })}
-              type="text"
-            >
-              <Bold size={14} />
-            </TextButton>
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              aria-label="段落斜体"
-              aria-pressed={Boolean(format.italic)}
-              disabled={formatLocked}
-              onClick={() => setFormat({ italic: !format.italic })}
-              type="text"
-            >
-              <Italic size={14} />
-            </TextButton>
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              aria-label="段落下划线"
-              aria-pressed={Boolean(format.underline)}
-              disabled={formatLocked}
-              onClick={() => setFormat({ underline: !format.underline })}
-              type="text"
-            >
-              <Underline size={14} />
-            </TextButton>
-            <OfficeColorPicker
-              label="段落文字颜色"
-              value={String(format.textColor || '#263445')}
-              disabled={formatLocked}
-              onChange={(color) => setFormat({ textColor: color || '#263445' })}
-            >
-              <ColorTrigger
-                label="段落文字颜色"
-                value={format.textColor}
-                fallback="#263445"
-                disabled={formatLocked}
-              />
-            </OfficeColorPicker>
-          </div>
-          <Disclosure className="office-word-more-format">
-            <Disclosure.Summary aria-label="更多段落格式">
-              更多格式
-              <ChevronDown size={13} aria-hidden />
-            </Disclosure.Summary>
-            <div className="office-edit-toolbar-group">
-              <AntSelect
-                aria-label="中文字体"
-                disabled={formatLocked}
-                value={String(format.fontEa || '')}
-                onChange={(selectedValue) => setRun({ fontEa: selectedValue })}
-                options={[
-                  { value: '', label: <>中文字体</> },
-                  ...[
-                    format.fontEa && !EA_FONTS.includes(format.fontEa)
-                      ? { value: String(format.fontEa), label: <>{format.fontEa}</> }
-                      : null
-                  ].filter((option) => option !== null),
-                  ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
-                ]}
-              />
-              <AntSelect
-                aria-label="西文字体"
-                disabled={formatLocked}
-                value={String(format.fontLatin || '')}
-                onChange={(selectedValue) => setRun({ fontLatin: selectedValue })}
-                options={[
-                  { value: '', label: <>西文字体</> },
-                  ...[
-                    format.fontLatin && !LATIN_FONTS.includes(format.fontLatin)
-                      ? { value: String(format.fontLatin), label: <>{format.fontLatin}</> }
-                      : null
-                  ].filter((option) => option !== null),
-                  ...LATIN_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
-                ]}
-              />
-              <AntSelect
-                aria-label="段落行距"
-                disabled={formatLocked}
-                value={String(format.lineSpacingPercent || 100)}
-                onChange={(selectedValue) =>
-                  setFormat({ lineSpacingPercent: Number(selectedValue) })
-                }
-                options={[
-                  ...LINE_SPACING.map((value) => ({
-                    value: String(value),
-                    label: <>行距 {value} %</>
-                  }))
-                ]}
-              />
-              <AntSelect
-                aria-label="首行缩进"
-                disabled={formatLocked}
-                value={String(format.firstLineChars || 0)}
-                onChange={(selectedValue) => setFormat({ firstLineChars: Number(selectedValue) })}
-                options={[
-                  { value: String(0), label: <>无首行缩进</> },
-                  { value: String(2), label: <>首行缩进 2 字</> }
-                ]}
-              />
-              <AntSelect
-                aria-label="段落对齐"
-                disabled={formatLocked}
-                value={String(format.align || 'left')}
-                onChange={(selectedValue) => setFormat({ align: selectedValue })}
-                options={[
-                  { value: 'left', label: <>左对齐</> },
-                  { value: 'center', label: <>居中</> },
-                  { value: 'right', label: <>右对齐</> },
-                  { value: 'justify', label: <>两端对齐</> }
-                ]}
-              />
-            </div>
-          </Disclosure>
-          <div className="office-edit-toolbar-group">
-            <Disclosure className="office-insert-table">
-              <Disclosure.Summary>
-                <Table2 size={14} />
-                表格
-              </Disclosure.Summary>
-              <div>
-                <label>
-                  行
-                  <TextInput
-                    type="number"
-                    aria-label="插入表格行数"
-                    min={1}
-                    max={20}
-                    value={tableRows}
-                    onChange={(event) => setTableRows(Number(event.target.value))}
-                  />
-                </label>
-                <label>
-                  列
-                  <TextInput
-                    type="number"
-                    aria-label="插入表格列数"
-                    min={1}
-                    max={10}
-                    value={tableColumns}
-                    onChange={(event) => setTableColumns(Number(event.target.value))}
-                  />
-                </label>
-                <TextButton
-                  autoInsertSpace={false}
-                  htmlType="button"
-                  disabled={
-                    locked ||
-                    session.dirty ||
-                    Boolean(selectedBlock && selectedBlock.type !== 'paragraph') ||
-                    !Number.isInteger(tableRows) ||
-                    tableRows < 1 ||
-                    tableRows > 20 ||
-                    !Number.isInteger(tableColumns) ||
-                    tableColumns < 1 ||
-                    tableColumns > 10
-                  }
-                  onClick={() =>
-                    void session.run('transact', {
-                      commands: [
-                        {
-                          type: 'insertTable',
-                          rows: tableRows,
-                          columns: tableColumns,
-                          ...(selected ? { afterBlockId: selected } : {})
-                        }
-                      ]
-                    })
-                  }
-                  type="text"
-                >
-                  插入表格
-                </TextButton>
-              </div>
-            </Disclosure>
-          </div>
-        </div>
-      ) : null}
+                }))
+              : [];
+          setMultiSelection((previous) =>
+            JSON.stringify(previous) === JSON.stringify(next) ? previous : next
+          );
+          if (next.length) {
+            updateTypingIntent();
+            setSelection({ blockId: '' });
+          }
+        }}
+        revision={`${session.document?.documentId}:${session.document?.version}:${session.document?.digest}`}
+        locked={locked}
+        dirty={session.dirty}
+        annotations={annotations}
+        submittedAnnotationIds={submittedAnnotationIds}
+        proposalReviewScopes={proposalReviewScopes}
+        selectionForTarget={selectionForTarget}
+        onAddAnnotation={onAddAnnotation}
+        onUpdateAnnotation={onUpdateAnnotation}
+        onRebindAnnotation={onRebindAnnotation}
+        onDeleteAnnotation={onDeleteAnnotation}
+        onReferenceSelection={onReferenceSelection}
+        onReferenceSelections={onReferenceSelections}
+      />
       <OfficeWordTools
+        pageBreakTool={
+          <TextButton
+            type="text"
+            title={
+              pageBreakUnavailable
+                ? '请将光标放在可编辑的正文段落中'
+                : '在当前位置分页 · Ctrl/⌘+Enter'
+            }
+            disabled={pageBreakUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertPageBreak}
+          >
+            <FileText size={15} />
+            分页符
+          </TextButton>
+        }
+        linkTools={
+          <TextButton
+            type="text"
+            title="插入或编辑链接 · Ctrl/⌘+K"
+            disabled={formatLocked || Boolean(selectedImage) || multiSelection.length > 1}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openLink}
+          >
+            <Link2 size={15} />
+            链接
+          </TextButton>
+        }
+        toolbarToggle={
+          <Dropdown
+            trigger={['click']}
+            onOpenChange={(open) => {
+              if (!open) return;
+              const selection = window.getSelection();
+              const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+              toolbarSelection.current =
+                range && wordRoot.current?.contains(range.commonAncestorContainer)
+                  ? range.cloneRange()
+                  : null;
+            }}
+            popupRender={(menu) => (
+              <div onMouseDown={(event) => event.preventDefault()}>{menu}</div>
+            )}
+
+            menu={{
+              selectable: true,
+              selectedKeys: [
+                toolbarView.hidden ? 'hidden' : toolbarView.expanded ? 'professional' : 'simple'
+              ],
+              items: [
+                { key: 'simple', label: '简约工具栏' },
+                { key: 'professional', label: '专业工具栏' },
+                { key: 'hidden', label: '隐藏工具栏' }
+              ],
+              onClick: ({ key }) => {
+                focusFormatToggle.current = true;
+                setFormatMenuOpen(false);
+                setToolbarView({ expanded: key === 'professional', hidden: key === 'hidden' });
+              }
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              ref={formatToggle}
+              aria-label="工具栏切换"
+              title="工具栏切换"
+              aria-controls={toolbarView.expanded ? formatPanelId : undefined}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {toolbarView.expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </TextButton>
+          </Dropdown>
+        }
+        toolbarNotice={
+          formatPainter ? (
+            <span role="status" className="office-format-painter-notice">
+              {formatPainter.repeat ? '连续格式刷' : '格式刷'}：选择目标文字应用 · Esc 取消
+              <TextButton
+                type="text"
+                size="small"
+                aria-pressed={formatPainter.repeat}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  const current = painterRef.current;
+                  if (!current) return;
+                  const next = { ...current, repeat: !current.repeat };
+                  painterRef.current = next;
+                  setFormatPainter(next);
+                }}
+              >
+                连续使用
+              </TextButton>
+              <TextButton
+                type="text"
+                size="small"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={cancelPainter}
+              >
+                取消
+              </TextButton>
+            </span>
+          ) : undefined
+        }
+        pictureTool={pictureTool}
+        tableTool={tableTool}
+        expanded={toolbarView.expanded}
+        hidden={toolbarView.hidden}
+        expandedPanelId={formatPanelId}
+        expandedToolbar={toolbarView.expanded && !selectedImage ? formatPanel : undefined}
+        toolbarMore={
+          !selectedImage ? (
+            <OfficeToolbarPopover
+              open={formatMenuOpen}
+              onOpenChange={setFormatMenuOpen}
+              trigger={(open) => (
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label="更多段落格式"
+                  title="更多功能"
+                  aria-expanded={open}
+                  aria-controls={open ? formatPanelId : undefined}
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  ···
+                </TextButton>
+              )}
+            >
+              <OfficeWordCompactOverflow
+                id={formatPanelId}
+                onParagraphSettings={() => openWordSettings('paragraph')}
+                selectors={compactFormatsInMenu ? compactFormatSelectors : undefined}
+                font={
+                  !showCompactFont ? (
+                    <>
+                      {wordToolbarWidth < 700 ? compactFontSizeTools : null}
+                      {compactTextTools}
+                    </>
+                  ) : undefined
+                }
+                fontMore={!showCompactFont ? compactFontMore : undefined}
+                paragraph={!showCompactParagraph ? compactParagraphTools : undefined}
+                format={format}
+                mixed={selectionStyle.mixed}
+                disabled={Boolean(formatLocked)}
+                onChange={setFormat}
+              />
+            </OfficeToolbarPopover>
+          ) : undefined
+        }
+        statusActionsContainer={statusActionsContainer}
+        toolbar={
+          <>
+            {selectedImage && imageBlock ? (
+              <OfficeWordPictureTools
+                session={session}
+                block={imageBlock}
+                image={selectedImage}
+                disabled={locked}
+                onBusy={setImageUpload}
+                onClose={() => setImageTarget(undefined)}
+              />
+            ) : null}
+            {!selectedImage ? (
+              <div
+                className="office-edit-toolbar office-context-actions office-word-format-actions office-hover-actions"
+                aria-label="文档编辑工具"
+                role="toolbar"
+                onMouseDown={(event) => {
+                  if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+                }}
+              >
+                <OfficeSuiteToolbar
+                  section="history"
+                  session={session}
+                  zoom={100}
+                  onZoom={() => {}}
+                />
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label="格式刷"
+                  aria-pressed={Boolean(formatPainter)}
+                  title={
+                    formatPainter
+                      ? '格式刷已开启 · 选择目标文字应用，Esc 取消'
+                      : '格式刷 · 复制起始文字格式，单击刷一次，双击连续刷'
+                  }
+                  disabled={!formatPainter && (formatLocked || Boolean(selectedImage))}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    if (event.detail > 1) return;
+                    if (painterRef.current) cancelPainter();
+                    else copyFormat();
+                  }}
+                  onDoubleClick={() => copyFormat(true)}
+                >
+                  <PaintRoller size={15} />
+                </TextButton>
+                <TextButton
+                  type="text"
+                  htmlType="button"
+                  aria-label="清除格式"
+                  title={`清除文字格式 · ${formatScope} · 保留段落布局`}
+                  disabled={formatLocked}
+                  onClick={() => setRun({ clearFormatting: true })}
+                >
+                  <Eraser size={15} />
+                </TextButton>
+                <OfficeToolbarPopover
+                  placement="bottomLeft"
+                  trigger={(open) => (
+                    <TextButton
+                      type="text"
+                      size="small"
+                      aria-label="插入"
+                      aria-expanded={open}
+                      title="插入"
+                      className="office-toolbar-menu-trigger"
+                    >
+                      <Plus size={14} />
+                      <span className="office-toolbar-command-label">插入</span>
+                      <ChevronDown size={12} />
+                    </TextButton>
+                  )}
+                >
+                  {insertTools}
+                </OfficeToolbarPopover>
+                {!toolbarView.expanded && compactFormatsInMenu ? null : compactFormatSelectors}
+                {!toolbarView.expanded && wordToolbarWidth < 700 ? null : compactFontSizeTools}
+                <OfficeWordCompactTools
+                  font={showCompactFont ? compactTextTools : undefined}
+                  fontMore={compactFontMore}
+                  paragraph={showCompactParagraph ? compactParagraphTools : undefined}
+                />
+              </div>
+            ) : null}
+          </>
+        }
         session={session}
         activeBlock={selected}
         onFocusBlock={(id) => {
@@ -729,6 +2575,15 @@ export function OfficeTextEditor({
         <div
           ref={wordPages}
           className="office-word-pages"
+          onScroll={(event) => {
+            if (!wordScrollRestored()) return;
+            const { scrollTop: top, scrollLeft: left } = event.currentTarget;
+            setReading((current) =>
+              current.scroll.top === top && current.scroll.left === left
+                ? current
+                : { ...current, scroll: { top, left } }
+            );
+          }}
           style={fitWidth ? ({ '--office-document-zoom': fittedZoom } as CSSProperties) : undefined}
         >
           {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
@@ -750,41 +2605,69 @@ export function OfficeTextEditor({
                 if (block.type === 'paragraph') return renderParagraph(block);
                 const tableId = block.type === 'table' ? block.blockId : block.table;
                 if (!tableId || renderedTables.has(tableId)) return null;
-                renderedTables.add(tableId);
-                const cells = blocks.filter(
-                  (item) => item.type === 'cell' && item.table === tableId
-                );
                 const table = blocks.find(
                   (item) => item.blockId === tableId && item.type === 'table'
                 );
+                if (table?.parentTable) return null;
+                renderedTables.add(tableId);
                 return (
-                  <table key={tableId} className="office-word-table">
-                    <tbody>
-                      {Array.from(
-                        {
-                          length:
-                            table?.rows || Math.max(0, ...cells.map((item) => (item.row ?? 0) + 1))
-                        },
-                        (_, row) => (
-                          <tr key={row}>
-                            {Array.from({ length: table?.columns || 1 }, (_, column) => (
-                              <td key={column}>
-                                {cells
-                                  .filter((item) => item.row === row && item.column === column)
-                                  .map(renderParagraph)}
-                              </td>
-                            ))}
-                          </tr>
-                        )
-                      )}
-                    </tbody>
-                  </table>
+                  <OfficeWordTable
+                    key={tableId}
+                    table={table ?? { blockId: tableId, type: 'table' }}
+                    blocks={blocks}
+                    renderParagraph={renderParagraph}
+                  />
                 );
               })}
             </article>
           ))}
         </div>
       </OfficeWordTools>
+      {settingsDialog && active ? (
+        <OfficeWordSettingsDialog
+          kind={settingsDialog}
+          format={format}
+          onClose={() => {
+            setSettingsDialog(undefined);
+            returnToText();
+          }}
+        />
+      ) : null}
+      {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (
+        <OfficeWordLinkDialog
+          session={session}
+          selection={linkDialog}
+          onClose={(range) => {
+            const target = linkDialog;
+            setLinkDialog(undefined);
+            requestAnimationFrame(() => {
+              const root = wordRoot.current;
+              if (
+                !root?.isConnected ||
+                root.dataset.officeDocumentId !== target.documentId ||
+                root.dataset.officeActive !== 'true'
+              )
+                return;
+              const editor = [
+                ...root.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]')
+              ].find(
+                (node) =>
+                  node.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock ===
+                  target.blockId
+              );
+              editor?.focus();
+              const restored = range ?? target;
+              restoreWordSelection(root, [
+                {
+                  blockId: target.blockId,
+                  startCharacter: restored.start,
+                  endCharacter: restored.start + restored.count
+                }
+              ]);
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -816,17 +2699,29 @@ export function OfficeSheetEditor({
   onDeleteAnnotation,
   onReferenceSelection,
   onReferenceSelections,
-  focus
+  focusRequest
 }: Props) {
-  const [activeSheet, setActiveSheet] = useState('');
-  const [start, setStart] = useState(0);
-  const [columnStart, setColumnStart] = useState(0);
-  const [activeCell, setActiveCell] = useState('A1');
-  const [hasCellSelection, setHasCellSelection] = useState(false);
-  const [selectedRange, setSelectedRange] = useState('A1');
+  const [reading, setReading] = useOfficeViewState(
+    session.document?.documentId,
+    'xlsx',
+    emptySheetReading,
+    sheetReadingSchema
+  );
+  const active = useContext(OfficeViewActive);
   const gridRoot = useRef<HTMLDivElement>(null);
-  const range = sheetReferenceRange(selectedRange);
-  const [address, setAddress] = useState('A1');
+  const gridScroll = useRef<HTMLDivElement>(null);
+  const [editingCell, setEditingCell] = useState<{
+    sheetId: string;
+    cell: string;
+    before: string;
+  }>();
+  const pendingGridFocus = useRef<string | undefined>(undefined);
+  const [gridFocusRevision, setGridFocusRevision] = useState(0);
+  const rangeExtent = useRef<{ sheetId: string; range: string; cell: string } | undefined>(
+    undefined
+  );
+  const draggingCells = useRef<{ pointerId: number; anchor: string } | undefined>(undefined);
+
   const [addressError, setAddressError] = useState('');
   const [pendingSheetName, setPendingSheetName] = useState('');
   const inspect = session.document?.result?.inspect;
@@ -835,15 +2730,49 @@ export function OfficeSheetEditor({
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
-  const sheet = sheets.find((item) => item.sheetId === activeSheet) ?? sheets[0];
+  const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
+  const clipboard = useOfficeSheetClipboard(
+    session.document,
+    sheet?.sheetId,
+    session.values,
+    active
+  );
+  const viewport = (sheet && reading.sheets[sheet.sheetId]) || emptySheetViewport;
+  const { start, columnStart, activeCell, selectedRange, hasCellSelection } = viewport;
+  const range = sheetReferenceRange(selectedRange);
+  const [address, setAddress] = useState(activeCell);
+  useEffect(() => setAddress(selectedRange), [selectedRange, sheet?.sheetId]);
+  const setViewport = (patch: Partial<SheetViewport>) => {
+    if (!sheet) return;
+    setReading((current) => ({
+      ...current,
+      sheetId: sheet.sheetId,
+      sheets: {
+        ...current.sheets,
+        [sheet.sheetId]: { ...(current.sheets[sheet.sheetId] || emptySheetViewport), ...patch }
+      }
+    }));
+  };
+  const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
+  const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
+  const publishSheetSelection = useRef(onSelection);
+  publishSheetSelection.current = onSelection;
+  useEffect(() => {
+    if (!active || !sheet) return;
+    publishSheetSelection.current({
+      sheetId: sheet.sheetId,
+      ...(hasCellSelection
+        ? selectedRange.includes(':')
+          ? { range: selectedRange }
+          : { cell: activeCell }
+        : {}),
+      label: hasCellSelection ? `${sheet.name} · ${selectedRange}` : sheet.name
+    });
+  }, [active, sheet?.sheetId, activeCell, selectedRange, hasCellSelection]);
   useEffect(() => {
     const added = pendingSheetName && sheets.find((item) => item.name === pendingSheetName);
     if (!added) return;
     setActiveSheet(added.sheetId);
-    setStart(0);
-    setColumnStart(0);
-    setActiveCell('A1');
-    setSelectedRange('A1');
     setAddress('A1');
     onSelection({ sheetId: added.sheetId, cell: 'A1', label: added.name });
     setPendingSheetName('');
@@ -860,6 +2789,12 @@ export function OfficeSheetEditor({
     columnStart + 1,
     rows,
     columns
+  );
+  const sheetScrollRestored = useOfficeScrollRestore(
+    gridScroll,
+    viewport.scroll,
+    `${session.document?.documentId}:${sheet?.sheetId}:${start}:${columnStart}`,
+    Boolean(sheetWindow.sheet)
   );
   const locked = Boolean(
     session.busy ||
@@ -879,70 +2814,138 @@ export function OfficeSheetEditor({
     sheet?.editable === false ||
     !sheetWindow.sheet
   );
+  const focusedRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (focus?.sheetId) setActiveSheet(focus.sheetId);
-  }, [focus?.sheetId]);
-  useEffect(() => {
+    const focus = focusRequest?.selection;
+    const target = sheets.find((item) => item.sheetId === focus?.sheetId);
+    if (!target || !focus) return;
     const cell =
-      focus?.cell ??
-      (focus?.range ? sheetReferenceRange(focus.range)?.address.split(':')[0] : undefined);
-    if (!cell) return;
-    const position = sheetCellPosition(cell);
-    if (!position) return;
-    setStart(Math.floor((position.row - 1) / 50) * 50);
-    setColumnStart(Math.floor((position.column - 1) / 20) * 20);
-    setActiveCell(cell);
-    setSelectedRange(focus?.range ?? cell);
-    setAddress(cell);
-  }, [focus?.cell, focus?.range, focus?.sheetId]);
+      focus.cell ??
+      (focus.range ? sheetReferenceRange(focus.range)?.address.split(':')[0] : undefined);
+    const position = cell ? sheetCellPosition(cell) : undefined;
+    if (cell && !position) return;
+    setEditingCell(undefined);
+    rangeExtent.current = undefined;
+    setReading((current) => ({
+      ...current,
+      sheetId: target.sheetId,
+      sheets: {
+        ...current.sheets,
+        [target.sheetId]: {
+          ...(current.sheets[target.sheetId] || emptySheetViewport),
+          ...(cell && position
+            ? {
+                start: Math.floor((position.row - 1) / 50) * 50,
+                columnStart: Math.floor((position.column - 1) / 20) * 20,
+                activeCell: cell,
+                selectedRange: focus.range ?? cell
+              }
+            : {}),
+          hasCellSelection: Boolean(cell),
+          scroll: { top: 0, left: 0 }
+        }
+      }
+    }));
+    if (cell) setAddress(focus.range ?? cell);
+  }, [focusRequest?.id]);
+  useEffect(() => {
+    const requested = focusRequest?.selection;
+    if (
+      !active ||
+      !requested ||
+      focusedRequest.current === focusRequest?.id ||
+      requested.sheetId !== sheet?.sheetId ||
+      !sheetWindow.sheet ||
+      !sheetScrollRestored()
+    )
+      return;
+    const cell = requested.cell ?? requested.range?.split(':')[0];
+    if (cell && (activeCell !== cell || selectedRange !== (requested.range ?? cell))) return;
+    const target = cell
+      ? [...(gridRoot.current?.querySelectorAll<HTMLElement>('[data-focus-cell]') ?? [])].find(
+          (node) => node.dataset.focusCell === cell
+        )
+      : gridScroll.current;
+    if (!target) return;
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    // Focus the grid cell, not its editor: focusing the input would collapse a range.
+    target.focus({ preventScroll: true });
+    focusedRequest.current = focusRequest?.id;
+  }, [active, focusRequest?.id, sheet?.sheetId, activeCell, selectedRange, sheetWindow.sheet]);
+  useLayoutEffect(() => {
+    if (!active || !pendingGridFocus.current || !sheetWindow.sheet) return;
+    const cell = pendingGridFocus.current;
+    const node = gridRoot.current?.querySelector<HTMLElement>(`[data-focus-cell="${cell}"]`);
+    if (!node) return;
+    const input =
+      editingCell?.sheetId === sheet?.sheetId && editingCell.cell === cell
+        ? node.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-cell]')
+        : undefined;
+    (input ?? node).focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (input) input.setSelectionRange(input.value.length, input.value.length);
+    pendingGridFocus.current = undefined;
+  }, [
+    active,
+    activeCell,
+    selectedRange,
+    start,
+    columnStart,
+    sheetWindow.sheet,
+    editingCell,
+    gridFocusRevision
+  ]);
+  useEffect(() => {
+    draggingCells.current = undefined;
+    setEditingCell(undefined);
+  }, [active, sheet?.sheetId]);
   if (!sheet) return <p>暂无工作表</p>;
   const selectedCellCount = range
     ? (range.right - range.left + 1) * (range.bottom - range.top + 1)
     : 0;
-  const referenceSelectedCells = () => {
-    if (!onReferenceSelections || session.dirty || locked || !range) return;
-    if (selectedCellCount > 1) {
-      const reference = selectionForTarget?.({
-        sheetId: sheet.sheetId,
-        range: range.address,
-        label: `${sheet.name} · ${range.address}`
-      });
-      if (reference) onReferenceSelections([reference]);
-      return;
-    }
-    const references: OfficeSelection[] = [];
-    for (let row = range.top; row <= range.bottom; row++) {
-      for (let column = range.left; column <= range.right; column++) {
-        const cell = `${sheetColumnName(column)}${row}`;
-        const reference = selectionForTarget?.({
-          sheetId: sheet.sheetId,
-          cell,
-          label: `${sheet.name} · ${cell}`
-        });
-        if (!reference) return;
-        references.push(reference);
-      }
-    }
-    if (references.length) onReferenceSelections(references);
+  const referenceSelectedCells = async () => {
+    if ((!onReferenceSelections && !onReferenceSelection) || locked || !range) return;
+    const target = {
+      sheetId: sheet.sheetId,
+      ...(selectedCellCount > 1 ? { range: range.address } : { cell: range.address.split(':')[0] }),
+      label: `${sheet.name} · ${range.address}`
+    };
+    const saved = await session.prepareAgentReference();
+    if (!saved) return;
+    const reference: OfficeSelection = {
+      documentId: saved.documentId,
+      version: saved.version,
+      digest: saved.digest,
+      format: 'xlsx',
+      name: saved.name || session.document?.name || 'Excel 工作簿',
+      ...target
+    };
+    if (onReferenceSelections) onReferenceSelections([reference]);
+    else onReferenceSelection?.(reference, []);
   };
   const cells = new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell]));
-  const navigate = (row: number, column: number, cell = `${columnName(column)}${row + 1}`) => {
-    setHasCellSelection(true);
-    setStart(row);
-    setColumnStart(column);
-    setActiveCell(cell);
-    setSelectedRange(cell);
-    setAddress(cell);
+  const navigate = (
+    row: number,
+    column: number,
+    cell = `${columnName(column)}${row + 1}`,
+    selection = cell
+  ) => {
+    setEditingCell(undefined);
+    pendingGridFocus.current = cell;
+    setGridFocusRevision((value) => value + 1);
+    rangeExtent.current = undefined;
+    setViewport({
+      hasCellSelection: true,
+      start: row,
+      columnStart: column,
+      activeCell: cell,
+      selectedRange: selection,
+      scroll: emptyOfficeScroll
+    });
+    setAddress(selection);
     setAddressError('');
     onSelection({ sheetId: sheet.sheetId, label: sheet.name });
   };
-  const rangeStyles = Object.values(session.staged)
-    .flat()
-    .filter((command) => command.type === 'setRangeStyle' && command.sheetId === sheet.sheetId)
-    .map((command) => ({
-      range: sheetRange(String(command.range)),
-      style: command.style as XlsxCellFormat
-    }));
   const inRange = (cell: string, area = range) => {
     const position = sheetCellPosition(cell);
     return Boolean(
@@ -961,32 +2964,33 @@ export function OfficeSheetEditor({
   const merged = (sheetWindow.sheet?.mergedCells ?? [])
     .map(sheetRange)
     .filter((area) => area !== undefined);
-  const cellFormat = (cell: string): XlsxCellFormat => ({
-    ...cells.get(cell)?.format,
-    ...Object.assign(
-      {},
-      ...rangeStyles.filter((rule) => inRange(cell, rule.range)).map((rule) => rule.style)
-    ),
-    ...(session.staged[`cell-format:${sheet.sheetId}:${cell}`]?.[0] as XlsxCellFormat | undefined)
-  });
+  const cellFormat = (cell: string): XlsxCellFormat => {
+    const result = { ...cells.get(cell)?.format };
+    for (const command of Object.values(session.staged).flat()) {
+      if (command.sheetId !== sheet.sheetId) continue;
+      if (command.type === 'setCellStyle' && command.cell === cell) Object.assign(result, command);
+      if (command.type === 'setRangeStyle' && inRange(cell, sheetRange(String(command.range))))
+        Object.assign(result, command.style);
+    }
+    return result;
+  };
   const format = cellFormat(activeCell);
   const setFormat = (change: XlsxCellFormat) => {
-    if (styleLocked) return;
+    if (styleLocked || cellLocked) return;
+    const property = Object.keys(change).join(',');
     if (range && (range.left !== range.right || range.top !== range.bottom)) {
-      const key = `range-format:${sheet.sheetId}:${range.address}`;
-      session.stage(key, [
+      session.stage(`range-format:${sheet.sheetId}:${range.address}:${property}`, [
         {
           type: 'setRangeStyle',
           sheetId: sheet.sheetId,
           range: range.address,
-          style: { ...(session.staged[key]?.[0]?.style as XlsxCellFormat | undefined), ...change }
+          style: change
         }
       ]);
       return;
     }
-    session.stage(`cell-format:${sheet.sheetId}:${activeCell}`, [
+    session.stage(`cell-format:${sheet.sheetId}:${activeCell}:${property}`, [
       {
-        ...session.staged[`cell-format:${sheet.sheetId}:${activeCell}`]?.[0],
         ...change,
         type: 'setCellStyle',
         sheetId: sheet.sheetId,
@@ -1001,12 +3005,12 @@ export function OfficeSheetEditor({
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula
       ? `=${cells.get(cell)!.formula}`
-      : cells.get(cell)?.rawValue || cells.get(cell)?.value || '');
+      : (cells.get(cell)?.value ?? cells.get(cell)?.rawValue ?? ''));
   const change = (cell: string, value: string) => {
     const original = cells.get(cell);
     const before = original?.formula
       ? `=${original.formula}`
-      : original?.rawValue || original?.value || '';
+      : (original?.value ?? original?.rawValue ?? '');
     const command: OfficeCommand = value.startsWith('=')
       ? { type: 'setCellFormula', sheetId: sheet.sheetId, cell, formula: value.slice(1) }
       : {
@@ -1019,152 +3023,110 @@ export function OfficeSheetEditor({
         };
     session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
+  const selectCell = (cell: string, extend = false, anchor = activeCell, focus = true) => {
+    const merge = merged.find((area) => inRange(cell, area));
+    const target = merge ? `${sheetColumnName(merge.left)}${merge.top}` : cell;
+    const position = sheetCellPosition(target);
+    if (!position) return;
+    const selection = extend
+      ? (sheetReferenceRange(`${anchor}:${target}`)?.address ?? target)
+      : target;
+    rangeExtent.current = { sheetId: sheet.sheetId, range: selection, cell: target };
+    setEditingCell(undefined);
+    if (focus) {
+      pendingGridFocus.current = target;
+      setGridFocusRevision((value) => value + 1);
+    }
+    setViewport({
+      hasCellSelection: true,
+      activeCell: extend ? anchor : target,
+      selectedRange: selection,
+      ...(position.row <= start || position.row > start + rows
+        ? { start: Math.floor((position.row - 1) / 50) * 50, scroll: emptyOfficeScroll }
+        : {}),
+      ...(position.column <= columnStart || position.column > columnStart + columns
+        ? { columnStart: Math.floor((position.column - 1) / 20) * 20, scroll: emptyOfficeScroll }
+        : {})
+    });
+    setAddress(selection);
+    setAddressError('');
+  };
+  const beginCellEdit = (cell: string, replacement?: string) => {
+    const value = cells.get(cell);
+    const merge = merged.find((area) => inRange(cell, area));
+    if (
+      cellLocked ||
+      value?.truncated ||
+      (merge &&
+        (merge.left <= columnStart ||
+          merge.right > columnStart + columns ||
+          merge.top <= start ||
+          merge.bottom > start + rows))
+    )
+      return;
+    const before = valueOf(cell);
+    selectCell(cell);
+    setEditingCell({ sheetId: sheet.sheetId, cell, before });
+    if (replacement !== undefined) change(cell, replacement);
+  };
+  const clearSelectedCells = () => {
+    if (cellLocked) return;
+    const area = sheetRange(selectedRange);
+    if (!area) {
+      setAddressError('一次最多清空 5000 个单元格，请缩小选区。');
+      return;
+    }
+    const values = Array.from({ length: area.bottom - area.top + 1 }, () =>
+      Array<string>(area.right - area.left + 1).fill('')
+    );
+    const drafts: Record<string, string> = {};
+    values.forEach((row, r) =>
+      row.forEach((value, c) => {
+        drafts[`cell:${sheet.sheetId}:${sheetColumnName(area.left + c)}${area.top + r}`] = value;
+      })
+    );
+    session.stage(
+      `clear:${sheet.sheetId}:${area.address}`,
+      [{ type: 'setRangeValues', sheetId: sheet.sheetId, range: area.address, values }],
+      drafts
+    );
+    setAddressError('');
+  };
+  const moveCell = (key: string, shift: boolean) => {
+    const extend = shift && key.startsWith('Arrow');
+    const edge =
+      extend &&
+      rangeExtent.current?.sheetId === sheet.sheetId &&
+      rangeExtent.current.range === selectedRange
+        ? rangeExtent.current.cell
+        : extend
+          ? selectedRange.split(':').at(-1)!
+          : activeCell;
+    const position = sheetCellPosition(edge)!;
+    const merge = merged.find((area) => inRange(edge, area));
+    const rowDelta =
+      key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : key === 'Enter' ? (shift ? -1 : 1) : 0;
+    const columnDelta =
+      key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'Tab' ? (shift ? -1 : 1) : 0;
+    const row = Math.max(
+      1,
+      Math.min(
+        1048576,
+        (rowDelta && merge ? (rowDelta > 0 ? merge.bottom : merge.top) : position.row) + rowDelta
+      )
+    );
+    const column = Math.max(
+      1,
+      Math.min(
+        16384,
+        (columnDelta && merge ? (columnDelta > 0 ? merge.right : merge.left) : position.column) +
+          columnDelta
+      )
+    );
+    selectCell(`${sheetColumnName(column)}${row}`, extend);
+  };
   return (
     <div className="office-grid-editor office-content-surface" ref={gridRoot}>
-      {!styleLocked && !cellLocked ? (
-        <div
-          className="office-edit-toolbar office-context-actions office-hover-actions"
-
-          aria-label="工作簿编辑工具"
-        >
-          <div className="office-edit-toolbar-group">
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              aria-label="单元格加粗"
-              aria-pressed={Boolean(format.bold)}
-              disabled={cellLocked || styleLocked}
-              onClick={() => setFormat({ bold: !format.bold })}
-              type="text"
-            >
-              <Bold size={14} />
-            </TextButton>
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              aria-label="单元格斜体"
-              aria-pressed={Boolean(format.italic)}
-              disabled={cellLocked || styleLocked}
-              onClick={() => setFormat({ italic: !format.italic })}
-              type="text"
-            >
-              <Italic size={14} />
-            </TextButton>
-            <TextInput
-              type="number"
-              aria-label="单元格字号"
-              min={1}
-              max={409}
-              value={format.fontSizePt || 11}
-              disabled={cellLocked || styleLocked}
-              onChange={(event) => {
-                const size = Number(event.target.value);
-                if (size >= 1 && size <= 409) setFormat({ fontSizePt: size });
-              }}
-            />
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              aria-label="单元格下划线"
-              aria-pressed={Boolean(format.underline)}
-              disabled={cellLocked || styleLocked}
-              onClick={() => setFormat({ underline: !format.underline })}
-              type="text"
-            >
-              <Underline size={14} />
-            </TextButton>
-          </div>
-          <div className="office-edit-toolbar-group">
-            <AntSelect
-              aria-label="单元格字体"
-              value={String(format.fontName || '')}
-              disabled={cellLocked || styleLocked}
-              onChange={(selectedValue) => setFormat({ fontName: selectedValue })}
-              options={[
-                { value: '', label: <>字体</> },
-                ...[
-                  format.fontName && ![...EA_FONTS, ...LATIN_FONTS].includes(format.fontName)
-                    ? { value: String(format.fontName), label: <>{format.fontName}</> }
-                    : null
-                ].filter((option) => option !== null),
-                ...[...EA_FONTS, ...LATIN_FONTS].map((font) => ({
-                  value: String(font),
-                  label: <>{font}</>
-                }))
-              ]}
-            />
-            <OfficeColorPicker
-              label="单元格文字颜色"
-              value={format.textColor || '#263445'}
-              disabled={cellLocked || styleLocked}
-              onChange={(color) => setFormat({ textColor: color || '#263445' })}
-            >
-              <ColorTrigger
-                label="单元格文字颜色"
-                value={format.textColor}
-                fallback="#263445"
-                disabled={cellLocked || styleLocked}
-              />
-            </OfficeColorPicker>
-            <OfficeColorPicker
-              label="单元格填充颜色"
-              value={format.fillColor}
-              allowTransparent
-              disabled={cellLocked || styleLocked}
-              onChange={(color) => setFormat({ fillColor: color || 'transparent' })}
-            >
-              <ColorTrigger
-                label="单元格填充颜色"
-                value={format.fillColor}
-                fallback="#ffffff"
-                disabled={cellLocked || styleLocked}
-              />
-            </OfficeColorPicker>
-            <AntSelect
-              aria-label="单元格边框"
-              value={String(format.border || '')}
-              disabled={cellLocked || styleLocked}
-              onChange={(selectedValue) => setFormat({ border: selectedValue })}
-              options={[
-                { value: '', label: <>无边框</> },
-                { value: 'thin', label: <>细边框</> }
-              ]}
-            />
-          </div>
-          <div className="office-edit-toolbar-group">
-            <AntSelect
-              aria-label="单元格对齐"
-              value={String(format.align || 'left')}
-              disabled={cellLocked || styleLocked}
-              onChange={(selectedValue) => setFormat({ align: selectedValue })}
-              options={[
-                { value: 'left', label: <>左对齐</> },
-                { value: 'center', label: <>居中</> },
-                { value: 'right', label: <>右对齐</> }
-              ]}
-            />
-            <AntSelect
-              aria-label="单元格数字格式"
-              value={String(numberFormat)}
-              disabled={cellLocked || styleLocked}
-              onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
-              options={[
-                { value: '', label: <>常规</> },
-                { value: '0', label: <>整数</> },
-                { value: '0.00', label: <>两位小数</> },
-                { value: '0%', label: <>百分比</> },
-                { value: '0.00%', label: <>百分比 · 两位小数</> },
-                { value: 'yyyy-mm-dd', label: <>日期</> },
-                ...[
-                  !['', '0', '0.00', '0%', '0.00%', 'yyyy-mm-dd'].includes(numberFormat)
-                    ? { value: String(numberFormat), label: <>{numberFormat}</> }
-                    : null
-                ].filter((option) => option !== null)
-              ]}
-            />
-          </div>
-        </div>
-      ) : null}
       <OfficeSheetTools
         session={session}
         sheet={sheetWindow.sheet ?? sheet}
@@ -1172,40 +3134,195 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
-      />
-      {onReferenceSelections && range && hasCellSelection && !session.dirty && !locked ? (
-        <div
-          className="office-sheet-reference-toolbar office-context-actions office-selection-reference office-hover-actions"
-          role="toolbar"
-          aria-label="单元格引用"
-        >
-          <span>
-            {range
-              ? `当前选区 ${range.address} · ${selectedCellCount} 格`
-              : '请输入有效的单元格选区'}
-          </span>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={!range || session.dirty || locked}
-            onClick={referenceSelectedCells}
-            type="text"
+        formatActions={
+          <>
+            <div className="office-sheet-font-actions">
+              <AntSelect
+                aria-label="单元格字体"
+                size="small"
+                variant="borderless"
+                value={String(format.fontName || '')}
+                disabled={cellLocked || styleLocked}
+                onChange={(selectedValue) => setFormat({ fontName: selectedValue })}
+                options={[
+                  { value: '', label: <>字体</>, disabled: true },
+                  ...[
+                    format.fontName && ![...EA_FONTS, ...LATIN_FONTS].includes(format.fontName)
+                      ? { value: String(format.fontName), label: <>{format.fontName}</> }
+                      : null
+                  ].filter((option) => option !== null),
+                  ...[...EA_FONTS, ...LATIN_FONTS].map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
+              <TextInput
+                type="number"
+                size="small"
+                variant="borderless"
+                step={0.5}
+                aria-label="单元格字号"
+                min={1}
+                max={409}
+                value={format.fontSizePt || 11}
+                disabled={cellLocked || styleLocked}
+                onChange={(event) => {
+                  const size = Number(event.target.value);
+                  if (size >= 1 && size <= 409) setFormat({ fontSizePt: size });
+                }}
+              />
+              <OfficeSheetFontTools
+                format={format}
+                disabled={cellLocked || styleLocked}
+                onChange={setFormat}
+              />
+            </div>
+            <div className="office-sheet-format-strip">
+              <div className="office-sheet-format-color">
+                <span>文字颜色</span>
+                <OfficeColorPicker
+                  label="单元格文字颜色"
+                  value={format.textColor || '#263445'}
+                  disabled={cellLocked || styleLocked}
+                  onChange={(color) => setFormat({ textColor: color || '#263445' })}
+                >
+                  <ColorTrigger
+                    label="单元格文字颜色"
+                    kind="text"
+                    value={format.textColor}
+                    fallback="#263445"
+                    disabled={cellLocked || styleLocked}
+                  />
+                </OfficeColorPicker>
+              </div>
+              <div className="office-sheet-format-color">
+                <span>填充颜色</span>
+                <OfficeColorPicker
+                  label="单元格填充颜色"
+                  value={format.fillColor}
+                  allowTransparent
+                  disabled={cellLocked || styleLocked}
+                  onChange={(color) => setFormat({ fillColor: color || 'transparent' })}
+                >
+                  <ColorTrigger
+                    label="单元格填充颜色"
+                    kind="fill"
+                    value={format.fillColor}
+                    fallback="#ffffff"
+                    disabled={cellLocked || styleLocked}
+                  />
+                </OfficeColorPicker>
+              </div>
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  selectable: true,
+                  selectedKeys: [format.border || 'none'],
+                  items: [
+                    { key: 'none', label: '无边框' },
+                    { key: 'thin', label: '细边框' }
+                  ],
+                  onClick: ({ key }) => setFormat({ border: key === 'none' ? '' : key })
+                }}
+              >
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label="单元格边框"
+                  title="边框"
+                  disabled={cellLocked || styleLocked}
+                >
+                  <Grid2X2 size={16} />
+                  <ChevronDown size={10} />
+                </TextButton>
+              </Dropdown>
+            </div>
+          </>
+        }
+        alignmentAction={
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            menu={{
+              selectable: true,
+              selectedKeys: [format.align || 'left'],
+              items: [
+                { key: 'left', label: '左对齐', icon: <AlignLeft size={14} /> },
+                { key: 'center', label: '居中', icon: <AlignCenter size={14} /> },
+                { key: 'right', label: '右对齐', icon: <AlignRight size={14} /> }
+              ],
+              onClick: ({ key }) => setFormat({ align: key })
+            }}
           >
-            <Link2 size={13} aria-hidden />
-            引用选中单元格
+            <TextButton
+              type="text"
+              size="small"
+              aria-label="单元格对齐"
+              title="水平对齐"
+              disabled={cellLocked || styleLocked}
+            >
+              {format.align === 'center' ? (
+                <AlignCenter size={14} />
+              ) : format.align === 'right' ? (
+                <AlignRight size={14} />
+              ) : (
+                <AlignLeft size={14} />
+              )}
+              <ChevronDown size={10} />
+            </TextButton>
+          </Dropdown>
+        }
+        wrapAction={
+          <TextButton
+            type="text"
+            aria-label="单元格自动换行"
+            aria-pressed={Boolean(format.wrapText)}
+            disabled={cellLocked || styleLocked}
+            onClick={() => setFormat({ wrapText: !format.wrapText })}
+          >
+            <WrapText size={14} />
           </TextButton>
-          {selectedCellCount > 1 ? <small role="status">将作为一个区域引用</small> : null}
-        </div>
-      ) : null}
+        }
+        numberFormatAction={
+          <AntSelect
+            size="small"
+            variant="borderless"
+            aria-label="单元格数字格式"
+            value={String(numberFormat)}
+            disabled={cellLocked || styleLocked}
+            onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
+            options={[
+              { value: '', label: <>常规</> },
+              { value: '0', label: <>整数</> },
+              { value: '0.00', label: <>两位小数</> },
+              { value: '0%', label: <>百分比</> },
+              { value: '0.00%', label: <>百分比 · 两位小数</> },
+              { value: 'yyyy-mm-dd', label: <>日期</> },
+              ...[
+                !['', '0', '0.00', '0%', '0.00%', 'yyyy-mm-dd'].includes(numberFormat)
+                  ? { value: String(numberFormat), label: <>{numberFormat}</> }
+                  : null
+              ].filter((option) => option !== null)
+            ]}
+          />
+        }
+      />
       <div className="office-formula-bar office-context-actions office-hover-actions">
         <form
+          style={{ flexBasis: `${Math.min(18, Math.max(10, address.length + 3))}ch` }}
           onSubmit={(event) => {
             event.preventDefault();
             const selectedAddress = sheetReferenceRange(address);
             if (selectedAddress && address.includes(':')) {
-              setHasCellSelection(true);
-              setSelectedRange(selectedAddress.address);
-              setAddressError('');
+              const cell = selectedAddress.address.split(':')[0]!;
+              const position = sheetCellPosition(cell)!;
+              navigate(
+                Math.floor((position.row - 1) / 50) * 50,
+                Math.floor((position.column - 1) / 20) * 20,
+                cell,
+                selectedAddress.address
+              );
               return;
             }
             const position = sheetCellPosition(address);
@@ -1228,25 +3345,59 @@ export function OfficeSheetEditor({
           />
         </form>
         <span aria-hidden>fx</span>
-        <TextInput
+        <MultilineInput
           aria-label="单元格值或公式"
+          autoSize={{ minRows: 1, maxRows: 3 }}
           value={valueOf(activeCell)}
           disabled={cellLocked}
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              gridRoot.current
+                ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+                ?.focus({ preventScroll: true });
+            }
+          }}
           onChange={(event) => change(activeCell, event.target.value)}
         />
+        {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
+          <TextButton
+            type="text"
+            aria-label="引用选中单元格"
+            title={`引用 ${range?.address ?? '选区'}${selectedCellCount > 1 ? ` · ${selectedCellCount} 格` : ''}`}
+            disabled={locked || !range}
+            onClick={() => void referenceSelectedCells()}
+          >
+            <Link2 size={14} aria-hidden />
+            引用选区
+          </TextButton>
+        ) : null}
         {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
           <small>公式已保留，结果需在 Excel 中重算</small>
         ) : null}
         <OfficeAnnotationChrome
+          active={active && hasCellSelection}
+          onReturnFocus={() =>
+            gridRoot.current
+              ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+              ?.focus({ preventScroll: true })
+          }
+          disabled={!hasCellSelection || !range}
           target={selectionForTarget?.({
             sheetId: sheet.sheetId,
-            cell: activeCell,
-            label: `${sheet.name} · ${activeCell}`
+            ...(range && selectedCellCount > 1 ? { range: range.address } : { cell: activeCell }),
+            label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
           })}
           annotations={annotations}
           submittedAnnotationIds={submittedAnnotationIds}
           proposalReviewScopes={proposalReviewScopes}
-          locked={locked}
+          locked={locked || session.dirty}
+          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
           onAdd={onAddAnnotation}
           onUpdate={onUpdateAnnotation}
           onRebind={onRebindAnnotation}
@@ -1254,6 +3405,28 @@ export function OfficeSheetEditor({
           onReference={onReferenceSelection}
         />
       </div>
+      {clipboard.state.kind !== 'idle' ? (
+        <div
+          className="office-grid-status office-grid-copy-status"
+          role={clipboard.state.kind === 'error' ? 'alert' : 'status'}
+        >
+          {clipboard.state.kind === 'loading' ? (
+            <>
+              正在复制 {clipboard.state.label} · {clipboard.state.progress.completed}/
+              {clipboard.state.progress.total}
+              <TextButton type="text" size="small" onClick={clipboard.cancel}>
+                取消复制
+              </TextButton>
+            </>
+          ) : clipboard.state.kind === 'ready' ? (
+            `${clipboard.state.label} 已准备好，请再次按 Ctrl/⌘ C 复制。`
+          ) : clipboard.state.kind === 'copied' ? (
+            `已复制 ${clipboard.state.label} · ${clipboard.state.count} 格`
+          ) : (
+            clipboard.state.message
+          )}
+        </div>
+      ) : null}
       {addressError ? (
         <p className="office-grid-status" role="alert">
           {addressError}
@@ -1278,11 +3451,37 @@ export function OfficeSheetEditor({
         </div>
       ) : null}
       <div
+        ref={gridScroll}
+        tabIndex={-1}
         className="office-grid-scroll"
+        onPointerUp={() => {
+          draggingCells.current = undefined;
+        }}
+        onPointerCancel={() => {
+          draggingCells.current = undefined;
+        }}
+        onPointerLeave={(event) => {
+          if (!event.buttons) draggingCells.current = undefined;
+        }}
+        onScroll={(event) => {
+          if (!sheetScrollRestored()) return;
+          const { scrollTop: top, scrollLeft: left } = event.currentTarget;
+          if (viewport.scroll.top !== top || viewport.scroll.left !== left)
+            setViewport({ scroll: { top, left } });
+        }}
+        onCopy={(event) => {
+          if (editingCell || !hasCellSelection || !range) return;
+          clipboard.copy(event, selectedRange);
+        }}
         onPaste={(event) => {
-          if (cellLocked) return;
+          if (cellLocked || editingCell) return;
           const text = event.clipboardData.getData('text/plain');
-          if (!text.includes('\t') && !text.includes('\n')) return;
+          if (!text && !event.clipboardData.types?.includes('text/plain')) return;
+          if (!text.includes('\t') && !text.includes('\n')) {
+            event.preventDefault();
+            change(activeCell, text);
+            return;
+          }
           event.preventDefault();
           try {
             const paste = sheetPaste(sheet.sheetId, activeCell, text);
@@ -1294,7 +3493,12 @@ export function OfficeSheetEditor({
           }
         }}
       >
-        <table className="office-grid-table">
+        <table
+          className="office-grid-table"
+          role="grid"
+          aria-label={`${sheet.name} 工作表`}
+          aria-multiselectable="true"
+        >
           <colgroup>
             <col style={{ width: 44 }} />
             {Array.from({ length: columns }, (_, column) => (
@@ -1361,10 +3565,94 @@ export function OfficeSheetEditor({
                       merge.bottom <= start + rows;
                     if (fullMerge && (row !== merge.top || columnStart + column + 1 !== merge.left))
                       return null;
-                    const CellInput = style.wrapText ? 'textarea' : 'input';
+                    const multiline = Boolean(
+                      style.wrapText ||
+                      /[\r\n]/.test(valueOf(cell)) ||
+                      (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
+                    );
+                    const CellInput = multiline ? 'textarea' : 'input';
                     return (
                       <td
                         key={cell}
+                        tabIndex={activeCell === cell ? 0 : -1}
+                        role="gridcell"
+                        aria-label={`${sheet.name} ${cell} 单元格`}
+                        aria-selected={hasCellSelection && inRange(cell)}
+                        data-focus-cell={cell}
+                        data-editing={
+                          (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
+                          undefined
+                        }
+                        onFocus={(event) => {
+                          if (event.target === event.currentTarget && !hasCellSelection)
+                            setViewport({
+                              hasCellSelection: true,
+                              activeCell: cell,
+                              selectedRange: cell
+                            });
+                        }}
+                        onPointerDown={(event) => {
+                          if (
+                            (event.target as HTMLElement).closest('button') ||
+                            event.button !== 0 ||
+                            (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
+                          )
+                            return;
+                          if (event.pointerType !== 'touch') event.preventDefault();
+                          const anchor = event.shiftKey ? activeCell : cell;
+                          draggingCells.current =
+                            event.pointerType === 'touch'
+                              ? undefined
+                              : { pointerId: event.pointerId, anchor };
+                          selectCell(cell, event.shiftKey, anchor);
+                        }}
+                        onPointerEnter={(event) => {
+                          const drag = draggingCells.current;
+                          if (!event.buttons) {
+                            draggingCells.current = undefined;
+                            return;
+                          }
+                          if (drag && event.pointerId === drag.pointerId)
+                            selectCell(cell, true, drag.anchor, false);
+                        }}
+                        onDoubleClick={(event) => {
+                          if (!(event.target as HTMLElement).closest('button')) beginCellEdit(cell);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.target !== event.currentTarget || event.nativeEvent.isComposing)
+                            return;
+                          if (event.key === 'F2') {
+                            event.preventDefault();
+                            beginCellEdit(activeCell);
+                            return;
+                          }
+                          if (event.altKey || event.metaKey || event.ctrlKey) return;
+                          if (
+                            [
+                              'Enter',
+                              'Tab',
+                              'ArrowUp',
+                              'ArrowDown',
+                              'ArrowLeft',
+                              'ArrowRight'
+                            ].includes(event.key)
+                          ) {
+                            event.preventDefault();
+                            moveCell(event.key, event.shiftKey);
+                          } else if (event.key === 'Delete') {
+                            event.preventDefault();
+                            clearSelectedCells();
+                          } else if (event.key === 'Backspace') {
+                            event.preventDefault();
+                            beginCellEdit(activeCell, '');
+                          } else if (event.key.length === 1) {
+                            event.preventDefault();
+                            beginCellEdit(activeCell, event.key);
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            selectCell(activeCell);
+                          }
+                        }}
                         colSpan={fullMerge ? merge.right - merge.left + 1 : undefined}
                         rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
                         data-in-range={inRange(cell) || undefined}
@@ -1386,15 +3674,20 @@ export function OfficeSheetEditor({
                         ) : null}
                         <CellInput
                           data-cell={cell}
+                          tabIndex={-1}
+                          readOnly={
+                            editingCell?.sheetId !== sheet.sheetId || editingCell.cell !== cell
+                          }
+                          {...(multiline ? { rows: 1 } : {})}
                           aria-label={`${sheet.name} ${cell}`}
                           disabled={cellLocked || value?.truncated || Boolean(merge && !fullMerge)}
                           value={
-                            activeCell === cell ||
+                            (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
                             session.values[`cell:${sheet.sheetId}:${cell}`] !== undefined
                               ? valueOf(cell)
                               : value?.calculation === 'deferred'
                                 ? '待重算'
-                                : (value?.value ?? '')
+                                : (value?.displayValue ?? value?.value ?? '')
                           }
                           title={
                             value?.formula
@@ -1409,88 +3702,33 @@ export function OfficeSheetEditor({
                             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                             color: style.textColor,
                             backgroundColor: style.fillColor,
-                            textAlign: style.align as CSSProperties['textAlign']
+                            textAlign: style.align as CSSProperties['textAlign'],
+                            boxShadow:
+                              style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
                           }}
                           onFocus={() => {
-                            setHasCellSelection(true);
-                            setSelectedRange(cell);
-                            setActiveCell(cell);
-                            setAddress(cell);
-                            onSelection({
-                              sheetId: sheet.sheetId,
-                              cell,
-                              label: `${sheet.name} · ${cell}`
-                            });
+                            // Only F2/double-click/programmatic editing focuses the inner input.
+                            if (editingCell?.cell !== cell || editingCell.sheetId !== sheet.sheetId)
+                              beginCellEdit(cell);
                           }}
-                          onMouseDown={(event) => {
-                            if (event.shiftKey) {
-                              event.preventDefault();
-                              setSelectedRange(`${activeCell}:${cell}`);
-                            }
-                          }}
+                          onBlur={() => setEditingCell(undefined)}
                           onKeyDown={(event) => {
                             if (event.nativeEvent.isComposing) return;
-                            if (
-                              ![
-                                'Enter',
-                                'Tab',
-                                'ArrowUp',
-                                'ArrowDown',
-                                'ArrowLeft',
-                                'ArrowRight'
-                              ].includes(event.key)
-                            )
-                              return;
-                            if (event.altKey || event.metaKey || event.ctrlKey) return;
-                            event.preventDefault();
-                            const position = sheetCellPosition(cell)!;
-                            const nextRow = Math.max(
-                              1,
-                              Math.min(
-                                1048576,
-                                position.row +
-                                  (event.key === 'Enter'
-                                    ? event.shiftKey
-                                      ? -1
-                                      : 1
-                                    : event.key === 'ArrowDown'
-                                      ? 1
-                                      : event.key === 'ArrowUp'
-                                        ? -1
-                                        : 0)
-                              )
-                            );
-                            const nextColumn = Math.max(
-                              1,
-                              Math.min(
-                                16384,
-                                position.column +
-                                  (event.key === 'Tab'
-                                    ? event.shiftKey
-                                      ? -1
-                                      : 1
-                                    : event.key === 'ArrowRight'
-                                      ? 1
-                                      : event.key === 'ArrowLeft'
-                                        ? -1
-                                        : 0)
-                              )
-                            );
-                            const next = `${sheetColumnName(nextColumn)}${nextRow}`;
-                            if (event.shiftKey && event.key.startsWith('Arrow')) {
-                              setSelectedRange(`${activeCell}:${next}`);
-                              return;
+                            if (event.key === 'Escape') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              if (editingCell) change(cell, editingCell.before);
+                              selectCell(cell);
+                            } else if (
+                              ['Enter', 'Tab'].includes(event.key) &&
+                              !event.altKey &&
+                              !event.ctrlKey &&
+                              !event.metaKey
+                            ) {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              moveCell(event.key, event.shiftKey);
                             }
-                            const input = gridRoot.current?.querySelector<HTMLInputElement>(
-                              `[data-cell="${next}"]`
-                            );
-                            if (input) input.focus();
-                            else
-                              navigate(
-                                Math.floor((nextRow - 1) / 50) * 50,
-                                Math.floor((nextColumn - 1) / 20) * 20,
-                                next
-                              );
                           }}
                           onChange={(event) => change(cell, event.target.value)}
                         />
@@ -1498,7 +3736,8 @@ export function OfficeSheetEditor({
                           (item) =>
                             item.status === 'open' &&
                             item.selection.sheetId === sheet.sheetId &&
-                            item.selection.cell === cell
+                            (item.selection.cell === cell ||
+                              item.selection.range?.split(':')[0] === cell)
                         ) ? (
                           <span className="office-grid-cell-note" aria-hidden />
                         ) : null}
@@ -1521,11 +3760,6 @@ export function OfficeSheetEditor({
             aria-selected={item.sheetId === sheet.sheetId}
             onClick={() => {
               setActiveSheet(item.sheetId);
-              setStart(0);
-              setColumnStart(0);
-              setActiveCell('A1');
-              setSelectedRange('A1');
-              setAddress('A1');
               onSelection({ sheetId: item.sheetId, label: item.name });
             }}
             type="text"

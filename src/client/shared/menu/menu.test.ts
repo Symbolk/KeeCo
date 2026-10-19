@@ -21,20 +21,47 @@ const tenantAdminRoles = ['tenant_admin'];
 const memberRoles = ['member'];
 
 function context(roles: string[], tenantId = 'tenant-0001') {
-  return { signedIn: true, roles, tenantId };
+  return { signedIn: true, roles, tenantId, managementEnabled: true };
 }
+
+describe('application use surface', () => {
+  it.each([adminRoles, tenantAdminRoles, memberRoles].map((roles) => ({ roles })))(
+    'never exposes management for roles $roles',
+    ({ roles }) => {
+      const app = { ...context(roles), managementEnabled: false };
+      expect(visibleApplicationsForScope('platform', app)).toEqual([]);
+      expect(visibleApplicationsForScope('tenant', app)).toEqual([]);
+      expect(visibleApplicationsForScope('personal', app)).not.toEqual([]);
+      expect(
+        registryEntryLocation('platform.tenants', app, { lastLocation: '/center/workspaces' })
+      ).toBeNull();
+    }
+  );
+  it('does not infer the Web management capability from an administrator role', () => {
+    expect(
+      visibleApplicationsForScope('tenant', {
+        signedIn: true,
+        roles: tenantAdminRoles,
+        tenantId: 'tenant-0001'
+      })
+    ).toEqual([]);
+  });
+});
 
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(47);
+    expect(countRegistryPages()).toBe(50);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
       'billing',
       'model-access',
       'api-keys',
-      'devices'
+      'devices',
+      'connections',
+      'delegations',
+      'exit'
     ]);
     expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
       'memory'

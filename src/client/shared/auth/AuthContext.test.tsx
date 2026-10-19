@@ -73,6 +73,61 @@ afterEach(() => {
 });
 
 describe('AuthProvider', () => {
+  it('recovers initial identity after a 503 without prompting for another password', async () => {
+    const me = vi
+      .spyOn(authApi, 'meCenter')
+      .mockRejectedValueOnce(new ApiError(503, 'Service unavailable'))
+      .mockResolvedValue(authUserResponse());
+    const login = vi.spyOn(authApi, 'login');
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <AuthStateProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(me).toHaveBeenCalledOnce());
+    expect(screen.queryByText('unauthenticated:none')).toBeNull();
+    expect(screen.queryByText('loading:none')).not.toBeNull();
+    await waitFor(
+      () => expect(screen.queryByText('authenticated:admin@example.com')).not.toBeNull(),
+      { timeout: 4500 }
+    );
+    expect(login).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it.each([0, 500, 502, 503, 504])(
+    'retains the current user across a temporary %i failure, but honors later revocation',
+    async (status) => {
+      markSessionPresent();
+      const me = vi.spyOn(authApi, 'meCenter').mockResolvedValue(authUserResponse());
+      const client = new QueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await waitFor(() =>
+        expect(screen.queryByText('authenticated:admin@example.com')).not.toBeNull()
+      );
+      me.mockRejectedValue(new ApiError(status, 'Temporary failure'));
+      await act(async () => {
+        await client.refetchQueries({ queryKey: queryKeys.auth.me });
+      });
+      expect(screen.queryByText('authenticated:admin@example.com')).not.toBeNull();
+      expect(client.getQueryData(queryKeys.auth.me)).toEqual(authUserResponse());
+      me.mockRejectedValue(new ApiError(401, 'Session revoked'));
+      await act(async () => {
+        await client.refetchQueries({ queryKey: queryKeys.auth.me });
+      });
+      await waitFor(() => expect(screen.queryByText('unauthenticated:none')).not.toBeNull());
+      client.clear();
+    }
+  );
   it('bootstraps default only for the server-declared local deployment mode', async () => {
     vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-default' });
     const bootstrap = vi
@@ -185,31 +240,32 @@ describe('AuthProvider', () => {
     expect(authApi.meCenter).toHaveBeenCalled();
   });
 
-  it('does not repeat one-time activation when session confirmation has a network failure', async () => {
-    vi.spyOn(authApi, 'meCenter').mockRejectedValue(
-      new ApiError(0, '网络请求失败，请检查后端服务是否可用')
-    );
-    const activate = vi.spyOn(authApi, 'activate').mockResolvedValue({
-      activeSurface: 'app',
-      tenantId: 'tenant-1'
-    });
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } }
-    });
+  it.each([0, 503])(
+    'does not repeat one-time activation when session confirmation fails with %i',
+    async (status) => {
+      vi.spyOn(authApi, 'meCenter').mockRejectedValue(new ApiError(status, 'Temporary failure'));
+      const activate = vi.spyOn(authApi, 'activate').mockResolvedValue({
+        activeSurface: 'app',
+        tenantId: 'tenant-1'
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } }
+      });
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <ActivationProbe />
-        </AuthProvider>
-      </QueryClientProvider>
-    );
+      render(
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <ActivationProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
 
-    fireEvent.click(screen.getByRole('button', { name: 'activate' }));
+      fireEvent.click(screen.getByRole('button', { name: 'activate' }));
 
-    await waitFor(() => expect(screen.queryByText('resolved:app')).not.toBeNull());
-    expect(activate).toHaveBeenCalledTimes(1);
-  });
+      await waitFor(() => expect(screen.queryByText('resolved:app')).not.toBeNull());
+      expect(activate).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('does not fall back when the canonical session identity route is unavailable', async () => {
     vi.spyOn(authApi, 'activate').mockResolvedValue({

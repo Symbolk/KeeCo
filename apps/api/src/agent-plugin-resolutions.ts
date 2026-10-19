@@ -6,7 +6,7 @@ import {
   type PluginCatalog,
   type PluginProviderSelectionInput,
   type PluginResolutionRecord
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import type { AgentPlatformActor } from './agent-platform.js';
 import {
   MarketSelectionError,

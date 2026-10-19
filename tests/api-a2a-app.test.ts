@@ -1,10 +1,9 @@
+import { accountWorld } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -44,33 +43,14 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('a2a wiring (PostgreSQL + session identity)', () => {
   it('serves the bridge behind the protocol authentication and publication gates', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     const runId = randomBytes(4).toString('hex');
-    const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
     await identity.createUser({
       email: `a2a-${runId}@example.com`,
       displayName: 'A2A User',
       password: 'a2a-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
 
     const anonymousCard = await built.app.inject({ url: '/a2a/agent-x/card.json' });
     expect(anonymousCard.statusCode).toBe(401);
@@ -83,14 +63,14 @@ describePg('a2a wiring (PostgreSQL + session identity)', () => {
     });
     expect(anonymousRpc.statusCode).toBe(401);
 
-    const login = await identity.login({
+    const login = await accounts.login({
       email: `a2a-${runId}@example.com`,
       password: 'a2a-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
-    const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+    if (!login) throw new Error('test login failed');
+    const cookie = `${config.identity.cookieName}=${login.token}`;
 
     const unknownCard = await built.app.inject({
       url: '/a2a/agent-x/card.json',

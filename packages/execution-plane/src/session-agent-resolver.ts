@@ -1,4 +1,4 @@
-import type { AgentLifecycleService } from '@keeco/agent-platform';
+import type { AgentLifecycleService } from '@keeco/plugins/builtin/agents';
 import type { AgentSubmissionReference } from '@keeco/agent-runtime';
 
 /** API and workers resolve exactly the same installed revision before Session admission. */

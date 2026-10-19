@@ -75,3 +75,18 @@ it('never treats failed or partial reads as an editable empty sheet and retries 
     true
   );
 });
+
+it('loads actual cells in a protected sheet while retaining its read-only status', async () => {
+  const readOnly = { ...sheet, editable: false, readOnlyCode: 'protected_worksheet' };
+  const received = response(1);
+  received.result!.inspect!.sheets![0] = {
+    ...received.result!.inspect!.sheets![0],
+    editable: false,
+    readOnlyCode: 'protected_worksheet'
+  };
+  vi.mocked(invokeOffice).mockResolvedValue(received);
+  const { result } = renderHook(() => useOfficeSheetWindow(document, readOnly, 1, 1, 50, 20));
+  await waitFor(() => expect(result.current.sheet?.cells[0].value).toBe('第1行'));
+  expect(result.current.sheet?.editable).toBe(false);
+  expect(result.current.error).toBeUndefined();
+});

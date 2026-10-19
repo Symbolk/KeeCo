@@ -17,6 +17,7 @@ export interface RunSessionContext {
   parentRunId?: string;
   /** Exact predecessor sealed by the Session question-continuation admission lane. */
   continuationRunId?: string;
+  questionResponseMode?: 'continue' | 'respond';
   /** Server-sealed budget deadline inherited from the entire delegation ancestry. */
   budgetDeadlineAt?: number;
   /** Submission options captured from the durable Session/delegation ceiling. */

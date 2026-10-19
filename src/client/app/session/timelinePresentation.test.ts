@@ -58,6 +58,40 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
 };
 
 describe('turn grouping', () => {
+  it('keeps each recorded decision in its own run process and preserves the final answer', () => {
+    const decision = (runId: string) =>
+      item(`decision:${runId}`, 'notice', {
+        runId,
+        lastEventType: 'decision.recorded',
+        decision: {
+          point: 'agent.turn.complete',
+          providerKind: 'rule',
+          choice: 'complete',
+          status: 'applied'
+        }
+      });
+    const entries = turns(
+      presentationEntries(
+        state([
+          call('c1'),
+          message('a1'),
+          decision('r1'),
+          end(),
+          item('input2', 'user_message', { text: '下一步', inputSeq: 2 }),
+          call('c2', 'r2'),
+          message('a2', 'r2'),
+          decision('r2'),
+          end('r2')
+        ])
+      )
+    );
+    expect(entries).toHaveLength(2);
+    for (const [index, turn] of entries.entries()) {
+      expect(turn.answer?.kind === 'item' && turn.answer.item.itemId).toBe(`a${index + 1}`);
+      expect(ids(turn.process?.entries ?? turn.inline)).toContain(`decision:r${index + 1}`);
+      expect(ids(turn.process?.entries ?? turn.inline)).not.toContain(`decision:r${2 - index}`);
+    }
+  });
   it('attributes replies and live processing to their own bound agent, never a different turn or @ text', () => {
     const reply = message('reply', 'report-run');
     const activity = item('fetch', 'call', {
@@ -790,7 +824,7 @@ describe('turn grouping', () => {
   });
 });
 
-it('keeps an answered question with its originating turn and does not create a user round for the continuation', () => {
+it('keeps the answer receipt but does not guess task lineage when old records contain none', () => {
   const result = presentationEntries(
     state([
       item('input:human', 'user_message', { excerpt: '制作页面' }),
@@ -820,4 +854,104 @@ it('keeps an answered question with its originating turn and does not create a u
   expect(turns(result)).toHaveLength(2);
   expect(ids(turns(result)[0].surfaces)).toEqual(['question:q']);
   expect(turns(result)[0].answer).toBeUndefined();
+});
+
+describe('durable question continuation turns', () => {
+  function continuationState(mode: 'continue' | 'respond' = 'continue') {
+    const first = call('first', 'original');
+    first.payload = { ...(first.payload as object), answeringInputSeq: 1 };
+    const current = call('current', 'continued');
+    current.payload = {
+      ...(current.payload as object),
+      answeringInputSeq: 2,
+      status: 'running',
+      timelineAt: '2026-10-02T02:00:02Z'
+    };
+    const value = state([
+      first,
+      item('question:q', 'question', {
+        askedByRun: 'original',
+        questionId: 'q',
+        responseMode: mode,
+        status: 'resolved',
+        answer: '继续'
+      }),
+      end('original'),
+      item('input:answer', 'user_message', {
+        origin: 'question-answer',
+        inputSeq: 2,
+        continuationRunId: 'original',
+        responseMode: mode
+      }),
+      current
+    ]);
+    value.inputs = [
+      {
+        id: 'i1',
+        inputSeq: 1,
+        kind: 'advance',
+        status: 'processed',
+        targetRunId: null,
+        claim: { claimedByRun: 'original' },
+        blockedReason: null,
+        createdAt: '2026-10-02T00:00:00Z'
+      },
+      {
+        id: 'i2',
+        inputSeq: 2,
+        kind: 'advance',
+        status: 'runtime_received',
+        targetRunId: null,
+        claim: { claimedByRun: 'continued' },
+        blockedReason: null,
+        createdAt: '2026-10-02T02:00:00Z',
+        questionContinuation: { questionId: 'q', runId: 'original', responseMode: mode }
+      }
+    ];
+    return value;
+  }
+
+  it('keeps the answer receipt and resumed work in one reply without counting the wait as execution', () => {
+    const value = continuationState();
+    const turn = onlyTurn(presentationEntries(value));
+    expect(turn.runIds).toEqual(['original', 'continued']);
+    expect(turn.inputSeq).toBe(1);
+    expect(turn.throughInputSeq).toBe(2);
+    expect(turn.running).toBe(true);
+    expect(turn.startedAt).toBe(Date.parse('2026-10-02T02:00:00Z'));
+    expect(ids(turn.surfaces)).toEqual(['question:q']);
+    expect(ids(turn.process?.entries)).toEqual(expect.arrayContaining(['first', 'current']));
+    value.items.current.payload = {
+      ...(value.items.current.payload as object),
+      status: 'succeeded'
+    };
+    const settled = end('continued');
+    settled.payload = { ...(settled.payload as object), timelineAt: '2026-10-02T02:00:14Z' };
+    value.items[settled.itemId] = settled;
+    value.itemOrder.push(settled.itemId);
+    expect(onlyTurn(presentationEntries(value)).process?.duration).toBe('24 秒');
+  });
+
+  it('uses accepted-event lineage before the detail refresh and legacy input lineage after reload', () => {
+    const value = continuationState();
+    value.inputs = [];
+    expect(onlyTurn(presentationEntries(value)).runIds).toHaveLength(2);
+    const reloaded = continuationState();
+    reloaded.items['input:answer'].payload = { origin: 'question-answer', inputSeq: 2 };
+    expect(onlyTurn(presentationEntries(reloaded)).runIds).toHaveLength(2);
+  });
+
+  it('does not merge conversational responses, new requests, or cyclic lineage', () => {
+    expect(turns(presentationEntries(continuationState('respond')))).toHaveLength(2);
+    const value = continuationState();
+    value.inputs[1]!.questionContinuation = null;
+    value.items['input:answer'].payload = { inputSeq: 2, excerpt: '另一个任务' };
+    expect(turns(presentationEntries(value))).toHaveLength(2);
+    value.inputs[1]!.questionContinuation = {
+      questionId: 'q',
+      runId: 'continued',
+      responseMode: 'continue'
+    };
+    expect(turns(presentationEntries(value))).toHaveLength(2);
+  });
 });

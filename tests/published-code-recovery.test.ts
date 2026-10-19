@@ -13,7 +13,7 @@
  * version mismatch, legacy raw-file pins, manifest identity drift, and
  * duplicate package pins at two digests.
  */
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -24,6 +24,7 @@ import {
   decodeCodeArchive,
   digestCodeBytes,
   firstPartyClosure,
+  packageNameOf,
   isCodeArchive,
   stripCodeArchivePackage,
   type ArchivedCodeSource,
@@ -95,6 +96,8 @@ interface FakePackageSpec {
   readonly version: string;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly entry?: string;
+  readonly exports?: Readonly<Record<string, unknown>>;
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 async function buildPackageArchive(
@@ -107,6 +110,7 @@ async function buildPackageArchive(
     version: spec.version,
     type: 'module',
     main: 'dist/index.js',
+    ...(spec.exports ? { exports: spec.exports } : {}),
     ...(spec.dependencies ? { dependencies: spec.dependencies } : {})
   };
   await mkdir(join(root, dir, 'dist'), { recursive: true });
@@ -115,7 +119,14 @@ async function buildPackageArchive(
     join(root, dir, 'dist', 'index.js'),
     spec.entry ?? `export const name = ${JSON.stringify(spec.name)};\n`
   );
-  const bytes = await buildCodeArchive(root, [`${dir}/package.json`, `${dir}/dist/index.js`]);
+  const paths = [`${dir}/package.json`, `${dir}/dist/index.js`];
+  for (const [path, content] of Object.entries(spec.files ?? {})) {
+    const file = join(root, dir, path);
+    await mkdir(join(file, '..'), { recursive: true });
+    await writeFile(file, content);
+    paths.push(`${dir}/${path}`);
+  }
+  const bytes = await buildCodeArchive(root, paths);
   return { bytes, digest: digestCodeBytes(bytes) };
 }
 
@@ -270,27 +281,53 @@ describe('stripCodeArchivePackage', () => {
     );
   });
 
-  it('re-roots a grouped development package and refuses a sibling package in the same archive', () => {
-    const files = [
-      file(
-        'packages/development-runtime/agent-creator/package.json',
-        '{"name":"@keeco/agent-creator","version":"0.1.0"}'
-      ),
-      file('packages/development-runtime/agent-creator/dist/index.js', 'export {};')
-    ];
-    expect(stripCodeArchivePackage(files).prefix).toBe(
-      'packages/development-runtime/agent-creator'
-    );
-    expect(() =>
-      stripCodeArchivePackage([
-        ...files,
-        file('packages/development-runtime/skill-creator/dist/index.js', 'export {};')
-      ])
-    ).toThrow(/exactly one package/);
-  });
+  it.each(['packages/development-runtime', 'packages/plugins/src/builtin/authoring'])(
+    'restores %s archives while refusing sibling packages',
+    (group) => {
+      const files = [
+        file(
+          `${group}/agent-creator/package.json`,
+          '{"name":"@keeco/agent-creator","version":"0.1.0"}'
+        ),
+        file(`${group}/agent-creator/dist/index.js`, 'export {};')
+      ];
+      expect(stripCodeArchivePackage(files).prefix).toBe(`${group}/agent-creator`);
+      expect(() =>
+        stripCodeArchivePackage([
+          ...files,
+          file(`${group}/skill-creator/dist/index.js`, 'export {};')
+        ])
+      ).toThrow(/exactly one package/);
+    }
+  );
 });
 
 describe('firstPartyClosure', () => {
+  it('pins nested builtin entrypoints to the owning package and its full closure', async () => {
+    const root = await workdir();
+    await buildPackageArchive(root, {
+      name: '@keeco/plugins',
+      version: '1.0.0',
+      dependencies: { '@keeco/domain': '1.0.0' }
+    });
+    await buildPackageArchive(root, { name: '@keeco/domain', version: '1.0.0' });
+    await mkdir(join(root, 'packages/plugins/src/builtin/knowledge'), { recursive: true });
+    await rename(
+      join(root, 'packages/domain'),
+      join(root, 'packages/plugins/src/builtin/knowledge/engine')
+    );
+    expect(packageNameOf('@keeco/plugins/builtin/knowledge')).toBe('@keeco/plugins');
+    const closure = await firstPartyClosure(root, [
+      '@keeco/plugins/builtin/knowledge',
+      '@keeco/plugins/builtin/office'
+    ]);
+    expect(closure.map((code) => code.name).sort()).toEqual([
+      '@keeco/domain',
+      '@keeco/plugins/builtin/knowledge',
+      '@keeco/plugins/builtin/office'
+    ]);
+    expect(closure[0]!.digest).toBe(closure[1]!.digest);
+  });
   it('walks the full transitive @keeco/* dependency chain from the byte archives', async () => {
     const root = await workdir();
     await buildPackageArchive(root, {
@@ -316,6 +353,27 @@ describe('firstPartyClosure', () => {
 });
 
 describe('PublishedCodeRecovery', () => {
+  it('restores a builtin subpath from archived exports instead of the package root', async () => {
+    const fixture = await recoveryFixture([
+      {
+        name: '@keeco/plugins',
+        version: '1.0.0',
+        entry: 'export const marker = "composition-root";',
+        exports: { '.': './dist/index.js', './builtin/*': { import: './dist/builtin/*/index.js' } },
+        files: { 'dist/builtin/knowledge/index.js': 'export const marker = "retained-knowledge";' }
+      }
+    ]);
+    const loader = recovery(fixture);
+    await loader.stage();
+    expect((await loader.importModule('@keeco/plugins')).marker).toBe('composition-root');
+    expect((await loader.importModule('@keeco/plugins/builtin/knowledge')).marker).toBe(
+      'retained-knowledge'
+    );
+    await expect(loader.importModule('@keeco/plugins/private')).rejects.toThrow('does not export');
+    await expect(loader.importModule('@keeco/plugins/builtin/missing')).rejects.toThrow(
+      'does not exist'
+    );
+  });
   it('stages the pinned closure and imports real module bytes through the stage node_modules', async () => {
     const fixture = await recoveryFixture([
       {

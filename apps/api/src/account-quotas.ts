@@ -27,11 +27,20 @@ export function registerAccountQuotaRoutes(
     if (!authentication)
       return reply.code(401).send({ error: { code: 'authentication_required' } });
     try {
-      const { contexts } = await participation.list(authentication);
+      const { contexts, accountId } = await participation.list(authentication);
       const data = [];
       for (const context of contexts) {
         if (context.state !== 'active' || context.kind === 'platform') continue;
-        const source = { tenantId: context.tenantId, tenantName: context.name, kind: context.kind };
+        const source = {
+          accountId,
+          tenantId: context.tenantId,
+          tenantName: context.name,
+          kind: context.kind,
+          fundingSource:
+            context.kind === 'personal'
+              ? { kind: 'account' as const, ownerId: accountId }
+              : { kind: 'enterprise' as const, ownerId: context.tenantId }
+        };
         try {
           const actor = await participation.resolve(authentication, context.id);
           if (!(await options.authorize(actor, 'usage.view_self'))) {

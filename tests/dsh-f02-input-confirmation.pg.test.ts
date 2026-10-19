@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * P05 input confirmation S01–S03 on the REAL PostgreSQL ledger (migration
  * 0153 + PgRunLedgerPort). WRITTEN, NOT RUN — the unified verification phase
@@ -69,7 +70,7 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
   });
 
   afterAll(async () => {
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+    await dropTestSchema(pool, schema).catch(() => undefined);
     await pool.end().catch(() => undefined);
   });
 
@@ -83,7 +84,7 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
       `TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks,
        agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox,
        agent_session_mappings, agent_call_correlations, agent_run_inputs, agent_import_records,
-       agent_session_logs, agent_session_events`
+       agent_session_logs, agent_session_events, agent_working_checkpoints`
     );
   });
 

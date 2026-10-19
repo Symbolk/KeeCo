@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { McpBoundaryError, capabilityId, checkedJson, redact } from '@keeco/protocol-mcp';
 import { connection, invocation, runtime, httpFixture } from './fixtures/mcp-host/helpers.js';
 let peer: Awaited<ReturnType<typeof httpFixture>>;
@@ -119,6 +121,73 @@ describe('MCP runtime boundary', () => {
   it('does not promote non-finite numbers into JSON null and redacts object keys', () => {
     expect(() => checkedJson({ value: NaN }, 100)).toThrow();
     expect(redact({ secret: 'secret' }, ['secret'])).toEqual({ '[REDACTED]': '[REDACTED]' });
+  });
+  it('surfaces protocol negotiation failures as version_mismatch, not connect_failed', async () => {
+    // A server that behaves like the real @playwright/mcp 0.0.83 (official
+    // SDK 1.25.2): it answers an unknown protocol proposal with its own
+    // older version. The runtime's default pin (2026-07-28) cannot
+    // negotiate with it — and that refusal must be reported as the
+    // negotiation failure it is, never flattened into connect_failed
+    // (error fidelity, discovered during the ④-3 real-server gate).
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        const message = JSON.parse(body) as { id?: number; method?: string };
+        // The modern handshake starts with server/discover; an old-era
+        // server's honest answer lists only its 2025 versions.
+        if (message.method === 'server/discover') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: { supportedVersions: ['2025-11-25', '2025-06-18'], capabilities: {} }
+            })
+          );
+        } else if (message.method === 'initialize') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: '2025-06-18',
+                capabilities: {},
+                serverInfo: { name: 'old-era', version: '0' }
+              }
+            })
+          );
+        } else {
+          res.writeHead(202);
+          res.end();
+        }
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no listen address');
+    const oldEra = `http://127.0.0.1:${address.port}/mcp`;
+    try {
+      const client = runtime(connection(oldEra), { limits: { timeoutMs: 1_000 } });
+      try {
+        const failure = await client.listTools(invocation, 'connection').then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        expect(failure).toBeInstanceOf(McpBoundaryError);
+        expect((failure as McpBoundaryError).code).not.toBe('connect_failed');
+        expect((failure as McpBoundaryError).code).toBe('version_mismatch');
+      } finally {
+        await client.close();
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
   });
 });
 

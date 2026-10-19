@@ -1,0 +1,127 @@
+import { newEntityId } from '@keeco/ids';
+import {
+  LeaseManager,
+  ResourceManager,
+  type BrowserDriverProvider,
+  type InteractionStore,
+  type Provider
+} from '@keeco/interaction-runtime';
+import { ClientPortError } from '@keeco/interaction-view';
+import type { SessionPrincipal } from './session-auth.js';
+import type { InteractionAccountDirectory } from './interaction-compose.js';
+
+export type HumanLaunchInput =
+  { kind: 'browser'; url: string } | { kind: 'computer'; appRef: string };
+export interface HumanLaunchProvider {
+  provider: Provider;
+  nodeId: string;
+  maxLive: number;
+}
+/** Explicit human provisioning has session authority, never a fabricated agent run. */
+export function createHumanInteractionLauncher(input: {
+  store: InteractionStore;
+  directory: InteractionAccountDirectory;
+  workspaceId: string;
+  browser: HumanLaunchProvider | null;
+  computer: HumanLaunchProvider | null;
+}) {
+  const launch = async (
+    principal: Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>,
+    request: HumanLaunchInput
+  ) => {
+    const authentication = principal.accountAuthentication;
+    const accountId = principal.accountId;
+    const requireOwner = async () => {
+      if (
+        !accountId ||
+        !authentication ||
+        (await input.directory.accountOfAuthentication(authentication)) !== accountId
+      )
+        throw new ClientPortError('resource_use_forbidden', '账号会话已失效，请重新登录。');
+      const owner = await input.directory.ownerContextOfAccount(accountId);
+      if (!owner) throw new ClientPortError('resource_use_forbidden', '无法解析个人资源归属。');
+      return owner;
+    };
+    const owner = await requireOwner();
+    const selected = request.kind === 'browser' ? input.browser : input.computer;
+    if (!selected) throw new ClientPortError('not_implemented', '此主机尚未配置该功能。');
+    const caps = await selected.provider.describe();
+    if (
+      !caps.available ||
+      caps.permissionStates.some((p) => !['granted', 'not_applicable'].includes(p.state))
+    )
+      throw new ClientPortError('view_not_negotiable', '请先完成此主机的系统权限设置。');
+    const live = await input.store.countResourcesByNode(selected.nodeId, [
+      'provisioning',
+      'ready',
+      'active',
+      'draining',
+      'quarantined'
+    ]);
+    if (live >= selected.maxLive)
+      throw new ClientPortError(
+        'view_not_negotiable',
+        '此设备已达到并发上限，请先停止一个页面或应用。'
+      );
+    const manager = new ResourceManager({ store: input.store, provider: selected.provider });
+    const resourceId = newEntityId();
+    const provisioned = await manager.provision({
+      scope: { tenantId: owner.tenantId, workspaceId: input.workspaceId },
+      ownerAccountId: accountId!,
+      exclusivityKey: null,
+      spec: {
+        resourceId,
+        kind: request.kind,
+        providerId: caps.providerId,
+        providerVersion: caps.providerVersion,
+        nodeId: selected.nodeId,
+        launchMode: 'isolated',
+        ...(request.kind === 'computer' ? { appRef: request.appRef } : {})
+      }
+    });
+    if (provisioned.status !== 'ready')
+      throw new ClientPortError(
+        'view_not_negotiable',
+        '未能启动页面或应用，请查看设备状态后重试。'
+      );
+    try {
+      await requireOwner();
+      if (request.kind === 'browser') {
+        const browser = selected.provider as BrowserDriverProvider;
+        browser.noteBinding(resourceId, {
+          activationId: provisioned.binding.activationId,
+          generation: provisioned.binding.generation
+        });
+        await browser.navigate(provisioned.binding, request.url, { timeoutMs: 30_000 });
+      }
+      await requireOwner();
+      const takeover = await new LeaseManager({ store: input.store }).takeover({
+        resourceId,
+        accountId: accountId!,
+        ttlMs: 300_000
+      });
+      if ('refused' in takeover)
+        throw new ClientPortError('already_human_controlled', '未能取得该资源的控制权。');
+      return {
+        resourceId,
+        kind: request.kind,
+        status: 'ready',
+        fence: Number((await input.store.getResource(resourceId))!.fence),
+        createdAt: provisioned.resource.createdAt,
+        updatedAt: provisioned.resource.updatedAt
+      };
+    } catch (error) {
+      await manager.close({ resourceId, reason: 'user_stop' }).catch(() => {});
+      throw error;
+    }
+  };
+  let queue: Promise<unknown> = Promise.resolve();
+  return (
+    principal: Pick<SessionPrincipal, 'accountId' | 'accountAuthentication'>,
+    request: HumanLaunchInput
+  ) => {
+    const result = queue.then(() => launch(principal, request));
+    queue = result.catch(() => {});
+    return result;
+  };
+}

@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { AgentPlatformStore } from '@keeco/agent-platform';
+import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
 import { DEBUG_SNAPSHOT_ADMISSION_WINDOW_MS } from '@keeco/execution-plane';
 
 /**

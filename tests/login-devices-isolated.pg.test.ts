@@ -1,3 +1,4 @@
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,8 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
+  AccountIdentityService,
+  LoginThrottle,
   hashPassword,
   hashSessionToken,
   LoginDeviceService,
@@ -36,12 +39,12 @@ async function world() {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw Error('Test database missing');
   const schema = 'login_devices_' + randomBytes(8).toString('hex');
-  const database = { ...config.database, schema };
+  const database = boundedTestDatabase(config.database, schema);
   const directory = mkdtempSync(resolve(tmpdir(), 'keeco-login-devices-'));
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
@@ -221,7 +224,7 @@ describePg('isolated device login and concurrent WebSockets', () => {
     const pool = createPool({ ...config.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
@@ -254,14 +257,16 @@ describePg('isolated device login and concurrent WebSockets', () => {
       [legacyId, userId, tenantId, desktop]
     );
     await pool.query(
-      "INSERT INTO identity_account_credentials(account_id,email,display_name,password_hash) VALUES($1,'historical@example.test','Historical','unusable:historical-test')",
+      "INSERT INTO identity_account_credentials(account_id,email,display_name,password_hash) VALUES($1,'historical@example.test','Historical','unusable:historical-test') ON CONFLICT (account_id) DO NOTHING",
       [accountId]
     );
     await pool.query(
       `INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,expires_at) VALUES($1,$2,1,'independent-session-digest',now()+interval '1 day')`,
       [independentId, accountId]
     );
-    expect(await migrate(pool, resolve('migrations'), schema, { throughVersion: '0242' })).toEqual(['0242_login_devices.sql']);
+    expect(await migrate(pool, resolve('migrations'), schema, { throughVersion: '0242' })).toEqual([
+      '0242_login_devices.sql'
+    ]);
     const devices = (
       await pool.query('SELECT * FROM identity_login_devices WHERE account_id=$1', [accountId])
     ).rows;
@@ -435,24 +440,34 @@ describePg('isolated device login and concurrent WebSockets', () => {
     });
     expect(blocked.statusCode, blocked.body).toBe(200);
     await closed;
-    // OAuth uses IdentityService.mintSessionForUser -> this same store boundary.
+    // A verified OAuth subject still passes through the account device policy.
     const key = bCookie
       .split('; ')
       .find((v) => v.includes('_device='))!
       .split('=')[1]!;
-    await expect(
-      store.createSession({
-        id: newEntityId(),
-        userId,
-        tenantId,
-        deviceKey: key,
-        tokenHash: randomBytes(32).toString('hex'),
-        rememberMe: false,
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
-        ip: '192.0.2.1',
-        userAgent: desktop
-      })
-    ).rejects.toMatchObject({ code: 'DEVICE_BLOCKED' });
+    const accounts = new AccountIdentityService(pool, {
+      sessionTtlMs: 60_000,
+      rememberMeTtlMs: 60_000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+    });
+    try {
+      await expect(
+        accounts.authenticateFeishu(
+          {
+            clientId: 'device-policy-app',
+            openId: 'verified-device-subject',
+            externalOrg: 'device-policy-org',
+            email: 'managed-device@example.test',
+            displayName: 'Managed'
+          },
+          { ip: '192.0.2.1', userAgent: desktop, deviceKey: key },
+          { kind: 'login', autoLinkEmail: true }
+        )
+      ).rejects.toMatchObject({ code: 'DEVICE_BLOCKED' });
+    } finally {
+      accounts.close();
+      await accounts.drain();
+    }
     const service = new LoginDeviceService(pool);
     const token = bCookie.split('; ')[0]!.split('=')[1]!;
     expect(await service.session(token)).toBeNull();

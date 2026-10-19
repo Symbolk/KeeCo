@@ -21,6 +21,21 @@ const call = (payload: unknown): SessionItemView => ({
 });
 
 describe('live status', () => {
+  it('keeps enterprise marks attached to the actual model instead of an earlier model', () => {
+    const items = [
+      call({ runId: 'r', kind: 'model', modelName: '企业模型', enterpriseProvided: true })
+    ];
+    expect(turnRuntimeInfo(items, ['r'])).toMatchObject({
+      modelName: '企业模型',
+      enterpriseProvided: true
+    });
+    items.push(call({ runId: 'r', kind: 'model', modelName: '个人模型' }));
+    expect(turnRuntimeInfo(items, ['r'])).toMatchObject({
+      modelName: '个人模型',
+      enterpriseProvided: false
+    });
+    expect(turnRuntimeInfo(items, ['other']).enterpriseProvided).toBe(false);
+  });
   it('formats elapsed time compactly', () => {
     expect(elapsedLabel(-5)).toBe('0 秒');
     expect(elapsedLabel(42_900)).toBe('42 秒');

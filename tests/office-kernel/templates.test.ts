@@ -3,16 +3,19 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/office-kernel/src/document.js';
-import { createPresentation } from '../../packages/office-kernel/src/create.js';
-import { composeDeck } from '../../packages/office-kernel/src/compose.js';
+} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+import { composeDeck } from '../../packages/plugins/src/builtin/office/kernel/src/compose.js';
 import {
   DECK_THEMES,
   SLIDE_LAYOUTS,
   themePaletteHex,
   type DeckTheme
-} from '../../packages/office-kernel/src/templates.js';
-import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
+} from '../../packages/plugins/src/builtin/office/kernel/src/templates.js';
+import {
+  displayList,
+  renderSvg
+} from '../../packages/plugins/src/builtin/office/kernel/src/render.js';
 import { testHost } from './host.js';
 
 // The theme loop ports the legacy per-theme matrix case (native layouts keep
@@ -107,23 +110,27 @@ test.each(Object.keys(DECK_THEMES) as DeckTheme[])(
   }
 );
 
-test('overfull and unknown layouts fail atomically; append remains backward compatible', () => {
+test('overfull layouts retain all items on consecutive slides; invalid themes fail atomically', () => {
   const opened = openDocument(createPresentation('原文'), testHost);
-  expect(() =>
-    applyCommands(
-      opened,
-      [
-        {
-          type: 'insertSlide',
-          clientRef: 'bad',
-          theme: 'business',
-          layout: 'steps',
-          bullets: ['1', '2', '3', '4', '5']
-        }
-      ],
-      testHost
-    )
-  ).toThrow(/dense/);
+  const continued = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertSlide',
+        clientRef: 'bad',
+        theme: 'business',
+        layout: 'steps',
+        bullets: ['1', '2', '3', '4', '5']
+      }
+    ],
+    testHost
+  );
+  expect(continued.model.slides).toHaveLength(3);
+  const addedText = continued.model.slides
+    .slice(1)
+    .map((slide) => slide.elements.map((element) => element.text).join('\n'));
+  expect(addedText[0]).toContain('4');
+  expect(addedText[1]).toContain('5');
   expect(() =>
     composeDeck({
       title: 'x',

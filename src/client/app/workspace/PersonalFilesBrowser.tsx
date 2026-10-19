@@ -1,5 +1,5 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiQuery, apiRequest } from '@keeco/shared/api';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
@@ -7,6 +7,7 @@ import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from './FileOpenContext';
 import { downloadFileEntry } from './FileDownloadButton';
 import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
+import type { PersonalFilesView } from './useWorkspaceTabs';
 import {
   FileSystemExplorer,
   type FileSystemItem,
@@ -16,17 +17,40 @@ import {
 type Item = FileSystemItem & { entry: FileEntry };
 export function PersonalFilesBrowser({
   compact = false,
-  onLocationChange
+  onLocationChange,
+  compactView,
+  onCompactViewChange
 }: {
   compact?: boolean;
   onLocationChange?: (href: string) => void;
+  compactView?: PersonalFilesView;
+  onCompactViewChange?: (view: Partial<PersonalFilesView>) => void;
 }) {
   const openInWorkspace = useFileOpen();
   const [routeParams, setRouteParams] = useSearchParams();
   const [localParams, setLocalParams] = useState(new URLSearchParams());
-  const params = compact ? localParams : routeParams;
-  const setParams = (next: URLSearchParams) =>
-    compact ? setLocalParams(next) : setRouteParams(next);
+  const params = useMemo(() => {
+    if (!compact) return routeParams;
+    if (!compactView) return localParams;
+    const next = new URLSearchParams(localParams);
+    if (compactView.folderId) next.set('folderId', compactView.folderId);
+    else next.delete('folderId');
+    next.set('layout', compactView.layout);
+    return next;
+  }, [compact, compactView, localParams, routeParams]);
+  const setParams = (next: URLSearchParams) => {
+    if (!compact) setRouteParams(next);
+    else {
+      setLocalParams(next);
+      // Change only the acted-on field so rapid navigation and view changes compose.
+      const change: Partial<PersonalFilesView> = {};
+      if (next.get('folderId') !== params.get('folderId'))
+        change.folderId = next.get('folderId') ?? '';
+      if (next.get('layout') !== params.get('layout'))
+        change.layout = next.get('layout') === 'list' ? 'list' : 'grid';
+      if (Object.keys(change).length) onCompactViewChange?.(change);
+    }
+  };
   const folderId = params.get('folderId') ?? '';
   const fileId = params.get('fileId') ?? '';
   const fileKind = params.get('fileKind') ?? '';
@@ -38,9 +62,12 @@ export function PersonalFilesBrowser({
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState<FileEntry>();
   const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
-  const registerCloseGuard = useCallback((value: (() => boolean | Promise<boolean>) | undefined) => {
-    guard.current = value;
-  }, []);
+  const registerCloseGuard = useCallback(
+    (value: (() => boolean | Promise<boolean>) | undefined) => {
+      guard.current = value;
+    },
+    []
+  );
   const canLeave = useCallback(() => guard.current?.() ?? true, []);
   useEffect(() => {
     onLocationChange?.(`/files?${params}`);
@@ -90,8 +117,7 @@ export function PersonalFilesBrowser({
             };
             if (compact) setLocalParams(consumeLink);
             else setRouteParams(consumeLink, { replace: true });
-          }
-          else setOpened(value);
+          } else setOpened(value);
         }
       })
       .catch((reason: unknown) => {
@@ -188,6 +214,11 @@ export function PersonalFilesBrowser({
           )
         }
       ></FileSystemExplorer>
+      {error && folderId && !directory && (
+        <ControlButton htmlType="button" onClick={() => void navigate('')}>
+          返回我的文件
+        </ControlButton>
+      )}
       {opened && (
         <FilePreviewDialog
           key={`${opened.kind}:${opened.id}`}

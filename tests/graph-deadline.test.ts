@@ -18,6 +18,15 @@ function call(start: number, end: number | null): CallRecord {
   return {
     id: newEntityId(),
     runId: run.id,
+    taskId: 'task',
+    kind: 'tool',
+    capabilityId: 'test',
+    capabilityVersion: '1',
+    idempotencyKey: 'approval',
+    attemptCount: 0,
+    sideEffect: 'none',
+    result: null,
+    error: null,
     generation: 2,
     status: end === null ? 'intended' : 'succeeded',
     input: { graphRequest: { version: GRAPH_DRIVER_VERSION } },
@@ -25,11 +34,13 @@ function call(start: number, end: number | null): CallRecord {
     createdAt: new Date(start),
     updatedAt: new Date(end ?? 800),
     approval: {
+      requestDigest: 'sha256:' + 'a'.repeat(64),
+      decidedBy: end === null ? null : 'reviewer',
       requestedAt: new Date(start).toISOString(),
       decidedAt: end === null ? null : new Date(end).toISOString(),
       status: end === null ? 'pending' : 'approved'
     }
-  } as CallRecord;
+  };
 }
 
 describe('graph approval suspension', () => {

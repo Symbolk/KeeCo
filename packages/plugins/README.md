@@ -1,0 +1,63 @@
+# KeeCo 系统插件
+
+系统插件的代码、工具和装配统一归属本工作区。Cordis 位于平级的 `packages/cordis`，负责插件生命周期；模型调用继续经过统一 ToolRuntime 和 `ctx.approval`。
+
+## 入口与目录
+
+- `@keeco/plugins/builtin/<module>`：模块的公开入口。
+- `@keeco/plugins/builtin`：不提前加载业务服务和可选驱动的能力目录。
+- `@keeco/plugins/composition`：API、Worker 的组合、工具装配和发布恢复。
+
+```text
+src/builtin/
+  knowledge/          # 工具、Cordis 宿主，engine/ 内为知识库实现
+  directory/          # 通讯录服务及工具
+  projects/           # 项目管理与材料、Git 工具
+  project-files/      # 受信工作目录中的文件与命令工具
+  sessions/           # 会话运行工具，service/、intent-router/ 实现
+  session-management/ # 查询、创建、管理会话
+  interactions/       # 问答与界面工具，genui/ 实现
+  agents/             # 智能体工具，platform/ 实现
+  skills/             # 技能工具，service/ 实现
+  workflows/          # 工作流工具，复用 agents/platform 的数据与服务
+  authoring/          # Creator、Optimizer、注册与共创指导
+  automation/         # 自动化创建工具，scheduler/ 实现
+  memory/             # 记忆工具与 Cordis 宿主，engine/ 中立读写契约及引擎
+  websearch/          # 网页工具，service/ 网络、策略与配额实现
+  research/           # 研究及报告工具
+  office/             # Office 工具、service/、kernel/ 与计算线程
+  browser/            # 浏览器插件、service/、playwright/、mcp/
+  computer/           # 电脑插件、service/、cua/
+  credentials/        # ctx.credentials，加密凭据与存储端口
+  connections/        # ctx.connections，服务与设备供应商、连接实例、受信调用
+src/composition/
+  profiles/           # 宿主组合
+  agent-tools.ts      # 基础工具组合与各模块 Cordis 子 Fiber
+  business-tools.ts   # API、Worker 共用的业务工具组合
+  business-capabilities.ts # 知识库、通讯录的服务与工具共同挂载
+```
+
+## 内部编译单元
+
+模块内部的独立 workspace 保留已有私有包身份，例如 `@keeco/knowledge`、`@keeco/office`。它们的实际代码已迁入上述目录，旧目录不再保留实现或软链接。保留这些编译边界，是为了让记忆契约、会话服务、驱动和创作引擎不反向依赖包含全部插件的装配包，也让历史发布按原包身份恢复。新宿主通过 builtin 模块入口使用业务服务。
+
+新增内部 workspace 必须同步 npm workspace、TypeScript 引用、模块的 `exclude` 和发布归档检查。独立编译单元只负责依赖与代码打包，不建立第二套工具运行时或授权机制。历史发布使用归档中保留的原始代码和包身份，不用当前代码替代。
+
+## 生命周期与授权
+
+知识库、通讯录的工具与 API 复用同一服务实例；工具绑定业务插件的 Fiber。其他基础、研究、创作工具由 composition 按所属模块挂载子 Fiber。停用模块会撤回该模块的工具注册，拒绝旧引用，并中止、等待在途工具调用。API 和 Worker 使用同一组合工厂。
+
+工具调用仍使用受信运行上下文、任务绑定和实际资源权限。允许使用系统操作不等于获得知识库、项目或文件的访问权。多个安装暴露同名操作时继续按用户权限、任务绑定和固定版本选择，不因目录迁移改变授权记录、能力 ID 或选择规则。
+
+## 验证
+
+- `tests/builtin-service-ownership.test.ts`：同一实例、卸载、旧引用、独立模块和晚绑定工具。
+- `tests/published-code-recovery.test.ts`：多层子路径、嵌套编译单元和新旧归档恢复。
+- `tests/boundaries.test.ts`：嵌套 workspace 与中立记忆引擎的边界。
+- `scripts/acceptance/capability-authorizations.mjs --inventory`：独立 TEST 库中的真实 API；逐项对照内置目录，不接受仅台账完整而运行时缺项。
+
+测试数据库必须与日常库分离，临时 schema、附件和 cookie 用后清理。
+
+## 外部服务连接
+
+`connections` 与 `credentials` 是基础插件，不向模型暴露原文凭据读取操作，也不计入 146 项业务操作基线。服务插件注册适配器，API、Worker 与个人本地入口复用同一 Cordis 服务；操作许可仍由 `ctx.approval` 与实际任务绑定检查。连接器按新系统实现，统一使用 `connectionId` 和权威 `ownerAccountId`，不保留旧格式兼容。当前范围与接入方式见 [连接插件说明](src/builtin/connections/README.md)。

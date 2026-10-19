@@ -1,16 +1,12 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P19 batch 31 contract: the four endpoints that had no test locator —
  * browser RUM ingress, the legacy ASR stream channel, the automation-task
- * detail read boundary, and the v1 tenant model-specs mirror. The ASR
+ * detail read boundary, and the v1 tenant unconfigured model-specs boundary. The ASR
  * websocket route only matches upgrade requests (plain GET is a route
  * miss, 404); the upgrade handshake itself is live-verified by
  * scripts/acceptance/p19-live-batch31-remaining-faces.mjs.
@@ -25,44 +21,24 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('batch 31 gap-endpoint contracts (PostgreSQL + identity)', () => {
-  it('serves rum ingress, automation detail boundary, model-specs mirror, and the asr-stream route miss', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+  it('serves rum ingress, automation detail boundary, unconfigured model-specs boundary, and the asr-stream route miss', async () => {
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
       password: 'member-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
-    const login = await identity.login({
+
+    const login = await accounts.login({
       email: 'member@example.com',
       password: 'member-password-1',
       ip: null,
       userAgent: null,
       rememberMe: false
     });
-    if (!login.ok) throw new Error('test login failed');
-    const authed = { cookie: `${config.identity.cookieName}=${login.sessionToken}` };
+    if (!login) throw new Error('test login failed');
+    const authed = { cookie: `${config.identity.cookieName}=${login.token}` };
 
     const rum = await built.app.inject({
       method: 'POST',
@@ -106,18 +82,37 @@ describePg('batch 31 gap-endpoint contracts (PostgreSQL + identity)', () => {
       'automation_task_not_found'
     );
 
+    await identity.createUser({
+      email: 'catalog@example.test',
+      displayName: 'Catalog Admin',
+      password: 'catalog-password-1',
+      roles: ['tenant_admin']
+    });
+    const catalog = await accounts.login({
+      email: 'catalog@example.test',
+      password: 'catalog-password-1',
+      ip: null,
+      userAgent: null
+    });
+    if (!catalog) throw new Error('Catalog login failed');
+    const admin = await managementCookie(
+      app,
+      `${config.identity.cookieName}=${catalog.token}`,
+      'catalog-password-1',
+      'local'
+    );
+    expect((await app.inject({ url: '/api/v1/model-specs', headers: authed })).statusCode).toBe(
+      403
+    );
     const specs = await built.app.inject({
       method: 'GET',
       url: '/api/v1/model-specs',
-      headers: authed
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' }
     });
-    expect(specs.statusCode).toBe(200);
-    for (const item of (specs.json() as { data: Array<Record<string, unknown>> })['data']) {
-      expect(typeof item['id']).toBe('string');
-      expect(typeof item['displayName']).toBe('string');
-      expect(typeof item['baseModelName']).toBe('string');
-      expect(typeof item['vendor']).toBe('string');
-    }
+    // This isolated app has no community catalog configured. Its read must
+    // fail explicitly instead of manufacturing an empty successful catalog.
+    expect(specs.statusCode).toBe(503);
+    expect(specs.json().error.code).toBe('community_model_hub_unavailable');
 
     // The ASR stream is a websocket-only route: a plain GET is a route miss
     // (404), never a silent upgrade. The authenticated 101 handshake with

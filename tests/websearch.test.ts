@@ -17,7 +17,7 @@ import {
   type WebSearchActor,
   type WebSearchOptions
 } from '@keeco/websearch';
-import { cleanBody } from '../packages/websearch/src/security.js';
+import { cleanBody } from '../packages/plugins/src/builtin/websearch/service/src/security.js';
 import { fixture, eventually } from './fixtures/websearch/server.js';
 const actor: WebSearchActor = {
   tenantId: 'tenant-a',

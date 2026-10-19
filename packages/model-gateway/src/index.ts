@@ -27,6 +27,7 @@ export { createAssemblyModelCapacity } from './assembly-capacity.js';
 export {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore,
+  modelPublicationRevisionOf,
   type ModelPublicationRevision,
   type ModelPublicationRevisionStore
 } from './catalog/revisions.js';
@@ -39,6 +40,8 @@ export type {
 } from './catalog/port.js';
 export { InMemoryModelCatalogStore } from './catalog/memory.js';
 export { PgModelCatalogStore } from './catalog/pg.js';
+export { PgClaimPreferencePort, SqliteClaimPreferencePort } from './catalog/account-preferences.js';
+export type { ClaimPreferenceFact, ClaimPreferencePort } from './catalog/account-preferences.js';
 export {
   LEGACY_IMPORT_CLI_USAGE,
   LEGACY_IMPORT_TRANSFORM_VERSION,
@@ -82,6 +85,13 @@ export type {
 export { ModelCatalogService } from './catalog/service.js';
 export { ProviderCredentialResolver, maskApiKey } from './credentials.js';
 export type { CredentialStatus, ProviderCredentialView } from './credentials.js';
+export { resealProviderCredentials } from './credential-reseal.js';
+export type {
+  ProviderCredentialResealFailure,
+  ProviderCredentialResealFailureReason,
+  ProviderCredentialResealInput,
+  ProviderCredentialResealReport
+} from './credential-reseal.js';
 export { ProviderProbe } from './discovery.js';
 export type { DiscoveredModel, ProviderProbeOptions } from './discovery.js';
 export {
@@ -212,3 +222,9 @@ export {
 export type { GatewaySecurityPolicy } from './security-policy.js';
 
 export { resolveDefaultModelIdentifier } from './default-model.js';
+
+// Stage A local persistence (A03): SQLite catalog and publication-revision
+// stores over the same neutral ports (interfaces.md §4).
+export * from './catalog/sqlite.js';
+export * from './catalog/revisions-sqlite.js';
+export { createProviderUsageLookup } from './usage-reconciliation.js';

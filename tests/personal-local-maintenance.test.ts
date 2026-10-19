@@ -1,0 +1,316 @@
+import { describe, expect, it } from 'vitest';
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  LocalMaintenanceSweep,
+  type LocalMaintenanceBackupPort
+} from '../apps/api/src/local-maintenance.js';
+
+/**
+ * S23 backup sweep — sources only, never executed during development
+ * (write-only until A05's unified isolated verification). Every case runs in
+ * a fresh OS-temp directory; no PostgreSQL, daily data root, keyring or real
+ * credential is touched.
+ *
+ * CLOCK DOMAIN (A05 static review, 2026-10-18): the sweep's recovery-point
+ * FACT is the snapshot file's own mtime, while `due()` compares that fact
+ * with the injected clock. A fake port that writes a file at real wall time
+ * puts the fact in a DIFFERENT domain than the test clock (file time =
+ * clock₀ + δ), so `clock += interval` would never reach `due()` and the
+ * failure-injection cases could not fire. The fake therefore stamps the file
+ * with the INJECTED clock (`utimes`), keeping the fact and the clock in one
+ * domain; tests still advance by `interval + margin` so sub-millisecond
+ * filesystem rounding can never flip a boundary.
+ */
+
+const HOUR = 60 * 60_000;
+/** Advance amount for tests whose interval is HOUR. */
+const HOUR_PLUS = HOUR + 1_000;
+
+async function newBackupsDir(): Promise<string> {
+  return mkdtemp(join(tmpdir(), 'keeco-maintenance-'));
+}
+
+interface BackupsDir {
+  /** Every path the port was asked to produce (creation ORDER matters). */
+  readonly calls: string[];
+  failWith(error: Error | null): void;
+}
+
+/**
+ * A verified-backup fake: writes real bytes, returns a real manifest, and
+ * stamps the file's mtime with the test clock so `due()` and the reported
+ * recovery point share one time domain.
+ */
+function fakeBackups(now: () => number): { port: LocalMaintenanceBackupPort; harness: BackupsDir } {
+  const calls: string[] = [];
+  let failure: Error | null = null;
+  const port: LocalMaintenanceBackupPort = {
+    async verifiedBackup(path: string) {
+      if (failure) throw failure;
+      calls.push(path);
+      await writeFile(path, 'sqlite-snapshot-bytes', { mode: 0o600 });
+      const stamp = new Date(now());
+      await utimes(path, stamp, stamp);
+      const facts = await stat(path);
+      return {
+        integrity: 'ok' as const,
+        createdAt: new Date(facts.mtimeMs).toISOString(),
+        bytes: facts.size,
+        schemaVersions: { identity: 8 },
+        durability: {}
+      };
+    }
+  };
+  const harness: BackupsDir = {
+    calls,
+    failWith(error) {
+      failure = error;
+    }
+  };
+  return { port, harness };
+}
+
+async function snapshotNames(dir: string): Promise<string[]> {
+  return (await readdir(dir)).filter((name) => name.endsWith('.sqlite3')).sort();
+}
+
+describe('data: personal local maintenance sweep (S23)', () => {
+  it('boot produces one verified same-disk pair and reports its file time', async () => {
+    const dir = await newBackupsDir();
+    const clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: HOUR,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      // Joins the detached boot pass; a second call is a no-op while not due.
+      await sweep.sweepNow();
+      const snapshots = await snapshotNames(dir);
+      expect(snapshots).toHaveLength(1);
+      expect(harness.calls).toHaveLength(1);
+      const [first] = snapshots;
+      expect(first).toBeDefined();
+      const manifest = JSON.parse(await readFile(join(dir, `${first!}.manifest.json`), 'utf8')) as {
+        integrity: string;
+        diskScope: string;
+        bytes: number;
+      };
+      expect(manifest.integrity).toBe('ok');
+      expect(manifest.diskScope).toBe('same-disk');
+      expect(manifest.bytes).toBeGreaterThan(0);
+
+      const facts = sweep.facts();
+      expect(facts.diskScope).toBe('same-disk');
+      expect(facts.recoveryPoints).toBe(1);
+      expect(facts.lastRecoveryPointAt).not.toBeNull();
+      // The fact is the snapshot's own mtime, never "the sweep ran at ...".
+      const file = await stat(join(dir, first!));
+      expect(facts.lastRecoveryPointAt).toBe(file.mtimeMs);
+      expect(facts.lastError).toBeNull();
+      expect(sweep.capability()).toEqual({ state: 'available' });
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not mint a second snapshot inside the interval, does once it elapsed', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: HOUR,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      await sweep.sweepNow();
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(1);
+
+      clock += HOUR_PLUS;
+      await sweep.sweepNow();
+      expect(harness.calls).toHaveLength(2);
+      expect(sweep.facts().recoveryPoints).toBe(2);
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts only snapshot+manifest pairs, and never deletes foreign or unpaired files', async () => {
+    const dir = await newBackupsDir();
+    const clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    // A crash between backup and manifest: ours by name, NOT a recovery point.
+    await writeFile(join(dir, 'keeco-snapshot-1700000000000.sqlite3'), 'half-a-pair');
+    // A manifest that does not prove verification: also not a point.
+    await writeFile(join(dir, 'keeco-snapshot-1700000000001.sqlite3'), 'unverified');
+    await writeFile(
+      join(dir, 'keeco-snapshot-1700000000001.sqlite3.manifest.json'),
+      JSON.stringify({ integrity: 'failed', createdAt: '2023-11-14T00:00:00.000Z' })
+    );
+    // Foreign files: never touched, even by retention.
+    await writeFile(join(dir, 'notes.txt'), 'human notes');
+    await writeFile(join(dir, 'keeco-snapshot-abc.sqlite3'), 'not our naming');
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: HOUR,
+      maxSnapshots: 1,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      await sweep.sweepNow();
+      // One real pair was created; neither unpaired file counts.
+      expect(harness.calls).toHaveLength(1);
+      expect(sweep.facts().recoveryPoints).toBe(1);
+      const files = await readdir(dir);
+      expect(files).toContain('notes.txt');
+      expect(files).toContain('keeco-snapshot-abc.sqlite3');
+      // Retention never deletes a file it cannot prove it wrote.
+      expect(files).toContain('keeco-snapshot-1700000000000.sqlite3');
+      expect(files).toContain('keeco-snapshot-1700000000001.sqlite3');
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a failed pass keeps the previous point and reports the typed code', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: HOUR,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      await sweep.sweepNow();
+      const good = sweep.facts().lastRecoveryPointAt;
+      expect(good).not.toBeNull();
+
+      harness.failWith(
+        Object.assign(new Error('disk full'), { code: 'sqlite_write_reservation_exhausted' })
+      );
+      clock += HOUR_PLUS;
+      await sweep.sweepNow();
+
+      const facts = sweep.facts();
+      expect(facts.lastRecoveryPointAt).toBe(good);
+      expect(facts.recoveryPoints).toBe(1);
+      expect(facts.lastError).toBe('sqlite_write_reservation_exhausted');
+      expect(sweep.capability()).toEqual({
+        state: 'unavailable',
+        reason: 'backup-sweep-failed'
+      });
+      // Nothing half-written survived the failure.
+      expect(await snapshotNames(dir)).toHaveLength(1);
+
+      // A later good pass clears the error without inventing history.
+      harness.failWith(null);
+      clock += HOUR_PLUS;
+      await sweep.sweepNow();
+      expect(sweep.facts().lastError).toBeNull();
+      expect(sweep.facts().recoveryPoints).toBe(2);
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('retains at most maxSnapshots pairs, always keeping the newest', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: 1,
+      maxSnapshots: 2,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      await sweep.sweepNow();
+      for (let pass = 0; pass < 2; pass += 1) {
+        clock += 2;
+        await sweep.sweepNow();
+      }
+      const names = await snapshotNames(dir);
+      expect(harness.calls).toHaveLength(3);
+      expect(names).toHaveLength(2);
+      expect(sweep.facts().recoveryPoints).toBe(2);
+      // The newest creation stamp is the one that survived.
+      const newestName = harness.calls[2]!.slice(dir.length + 1);
+      expect(names).toContain(newestName);
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('drops aged pairs but never the newest one', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now();
+    const { port, harness } = fakeBackups(() => clock);
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: 1,
+      maxSnapshots: 8,
+      maxAgeMs: 1_000,
+      now: () => clock
+    });
+    try {
+      await sweep.start();
+      await sweep.sweepNow();
+      clock += 2; // within the age window
+      await sweep.sweepNow();
+      clock += HOUR_PLUS; // both older files are now aged out
+      await sweep.sweepNow();
+      const names = await snapshotNames(dir);
+      expect(harness.calls).toHaveLength(3);
+      expect(names).toHaveLength(1);
+      expect(sweep.facts().recoveryPoints).toBe(1);
+    } finally {
+      await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports the domain pending before start and stopped after stop', async () => {
+    const dir = await newBackupsDir();
+    const { port } = fakeBackups(() => Date.now());
+    const sweep = new LocalMaintenanceSweep({
+      database: port,
+      backupsDir: dir,
+      intervalMs: HOUR
+    });
+    try {
+      expect(sweep.capability()).toEqual({
+        state: 'unavailable',
+        reason: 'backup-sweep-pending'
+      });
+      expect(sweep.facts().nextSweepAt).toBeNull();
+      await sweep.start();
+      expect(sweep.facts().nextSweepAt).not.toBeNull();
+      await sweep.stop();
+      expect(sweep.facts().nextSweepAt).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

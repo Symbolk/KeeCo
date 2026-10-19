@@ -46,11 +46,24 @@
 .office-formula-bar form input:not([class*='ant-']) {
   width: 100%;
 }
-.office-grid-table td input:not([class*='ant-']) {
+.office-grid-table td :is(input, textarea):not([class*='ant-']) {
   display: block;
+  box-sizing: border-box;
   width: 112px;
+  min-height: 27px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.4;
+}
+.office-grid-table td input:not([class*='ant-']) {
   height: 27px;
 }
+.office-grid-table td textarea:not([class*='ant-']) {
+  height: auto;
+}
+
 .office-theme-authoring input:not([class*='ant-'])[type='color'] {
   width: 26px;
   height: 22px;

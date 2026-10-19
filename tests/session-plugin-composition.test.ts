@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { AgentRunBridge, HarnessBootstrap, sessionPluginComposition } from '@keeco/execution-plane';
 import type { ExecutionBinding, ExecutionTarget } from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -39,13 +39,25 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
     kind: 'local-trusted',
     trusted: true,
     canExecute: (id: string) => id === capability.id,
-    execute: async () => { throw Error('not invoked'); },
+    execute: async () => {
+      throw Error('not invoked');
+    },
     describeCapability: (id: string) => (id === capability.id ? capability : null)
   } as ExecutionTarget;
   const binding = {
     bindingId: 'run-composition',
-    pluginComposition: [{ selection: { cordis: { sourceNamespace: 'fixture', packageKey: 'renamable-plugin' }, operations: ['fixture.compose#read'] },
-      version: '1', entry: { id: 'plugin', name: 'plugin' }, provide: [], inject: ['sessionCapabilities'] }],
+    pluginComposition: [
+      {
+        selection: {
+          cordis: { sourceNamespace: 'fixture', packageKey: 'renamable-plugin' },
+          operations: ['fixture.compose#read']
+        },
+        version: '1',
+        entry: { id: 'plugin', name: 'plugin' },
+        provide: [],
+        inject: ['sessionCapabilities']
+      }
+    ],
     tools: [
       {
         capability: capability.id,
@@ -62,13 +74,27 @@ it('mounts original composed plugins in one Agent Cordis scope and releases them
     ]
   } as unknown as ExecutionBinding;
   const bridge = new AgentRunBridge(generation, ledger, undefined, undefined, (value) =>
-    sessionPluginComposition(value, [target], async () => {
-      throw Error('not invoked');
-    }, async () => ({ id: 'plugin', name: 'plugin', plugin: {
-      inject: ['sessionCapabilities'], apply(ctx) {
-        (ctx.get('sessionCapabilities') as { register(ctx: import('@keeco/cordis').Context, ids: string[]): void }).register(ctx, [capability.id]);
-      }
-    } }))
+    sessionPluginComposition(
+      value,
+      [target],
+      async () => {
+        throw Error('not invoked');
+      },
+      async () => ({
+        id: 'plugin',
+        name: 'plugin',
+        plugin: {
+          inject: ['sessionCapabilities'],
+          apply(ctx) {
+            (
+              ctx.get('sessionCapabilities') as {
+                register(ctx: import('@keeco/cordis').Context, ids: string[]): void;
+              }
+            ).register(ctx, [capability.id]);
+          }
+        }
+      })
+    )
   );
   const start = (id: string, selected: boolean) =>
     bridge.start({

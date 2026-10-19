@@ -1,16 +1,19 @@
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { decimalToPicos, formatPicos } from './money.js';
+import type { ReconciliationContext } from './reconciliation.js';
 
+import { MonthlyBudgetError } from './budget-error.js';
+import {
+  resolveBudgetAccount,
+  accountBudgetPolicy,
+  accountBudgetRows,
+  accountBudgetTotals,
+  accountBudgetLimit,
+  type ChargeAttribution
+} from './account-budget.js';
+export { MonthlyBudgetError } from './budget-error.js';
 const SCALE = 1_000_000_000_000n;
-export class MonthlyBudgetError extends Error {
-  constructor(
-    readonly code: string,
-    readonly httpStatus = 429
-  ) {
-    super(code);
-  }
-}
 export function billingPeriod(at: Date, day: number) {
   if (!Number.isInteger(day) || day < 1 || day > 31 || !Number.isFinite(at.getTime()))
     throw new Error('Invalid billing period');
@@ -34,12 +37,15 @@ export function billingPeriod(at: Date, day: number) {
   };
 }
 interface Subject {
-  type: 'tenant' | 'team' | 'user';
+  type: 'tenant' | 'team' | 'account';
   id: string;
   tokens: bigint;
   cost: bigint;
 }
 interface BudgetRequest {
+  reconciliation?: ReconciliationContext;
+  /** Optional expected binding; always verified against trusted membership. */
+  accountId?: string;
   tenantId: string;
   userId: string;
   requestId: string;
@@ -113,12 +119,7 @@ export class MonthlyBudgetService {
   }
 
   private async subjects(client: PoolClient, tenantId: string, userId: string) {
-    const live = await client.query(
-      `SELECT 1 FROM identity_users u JOIN identity_tenants t ON t.id=u.tenant_id
-      WHERE u.id=$1 AND u.tenant_id=$2 AND u.status='active' AND t.status='active' FOR SHARE OF u,t`,
-      [userId, tenantId]
-    );
-    if (!live.rowCount) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
+    const attribution = await resolveBudgetAccount(client, tenantId, userId);
     const quota = (await client.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [tenantId]))
       .rows[0];
     if (!quota) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
@@ -173,8 +174,8 @@ export class MonthlyBudgetService {
       });
     }
     subjects.push({
-      type: 'user',
-      id: userId,
+      type: 'account',
+      id: attribution.accountId,
       tokens: positiveTokens(
         chain,
         'member_monthly_token_limit',
@@ -188,6 +189,7 @@ export class MonthlyBudgetService {
     });
     return {
       subjects,
+      attribution,
       period: billingPeriod(this.now(), quota.billing_cycle_day),
       cycleDay: quota.billing_cycle_day as number
     };
@@ -198,32 +200,33 @@ export class MonthlyBudgetService {
     if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       throw new MonthlyBudgetError('invalid_billing_month', 400);
     return this.transaction(tenantId, async (client) => {
-      const { subjects, period: current, cycleDay } = await this.subjects(client, tenantId, userId);
+      const {
+        subjects,
+        period: current,
+        cycleDay,
+        attribution
+      } = await this.subjects(client, tenantId, userId);
       const period = month
         ? billingPeriod(
             new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0, 15, 59, 59)),
             cycleDay
           )
         : current;
-      const defaults = subjects.find((subject) => subject.type === 'user')!;
-      const row = (
-        await client.query(
-          "SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND month=$3",
-          [tenantId, userId, period.key]
-        )
-      ).rows[0];
-      const policy = (
-        await client.query(
-          "SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND status='active'",
-          [tenantId, userId]
-        )
-      ).rows[0];
-      const costLimit = policy
-        ? decimalToPicos(policy.cost_limit)
-        : row
-          ? decimalToPicos(row.cost_limit)
-          : defaults.cost;
-      const usedCost = row ? decimalToPicos(row.used_cost) : 0n;
+      const defaults = subjects.find((subject) => subject.type === 'account')!;
+      const rows = await accountBudgetRows(client, tenantId, attribution.accountId, period.key);
+      const policy = await accountBudgetPolicy(client, tenantId, attribution.accountId);
+      const limits = accountBudgetLimit(rows, defaults);
+      // A stored period limit is the enforcement snapshot; otherwise apply the grant.
+      if (!rows.length && policy?.status === 'active') {
+        if (BigInt(policy.token_limit) > 0n)
+          limits.tokens = BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens);
+        if (decimalToPicos(policy.cost_limit) > 0n)
+          limits.cost =
+            decimalToPicos(policy.cost_limit) + decimalToPicos(policy.temporary_allowance_cost);
+      }
+      const totals = accountBudgetTotals(rows);
+      const costLimit = limits.cost;
+      const usedCost = totals.usedCost;
       const safeNumber = (amount: bigint) => {
         if (amount > BigInt(Number.MAX_SAFE_INTEGER))
           throw new MonthlyBudgetError('billing_display_overflow', 503);
@@ -232,20 +235,19 @@ export class MonthlyBudgetService {
       const cents = (amount: bigint) => safeNumber((amount + 5_000_000_000n) / 10_000_000_000n);
       return {
         tenantId,
-        subjectType: 'user' as const,
-        subjectId: userId,
+        ...attribution,
+        subjectType: 'account' as const,
+        subjectId: attribution.accountId,
         month: period.key,
         billingPeriod: { ...period, cycleDay },
-        tokenLimit: safeNumber(
-          policy ? BigInt(policy.token_limit) : row ? BigInt(row.token_limit) : defaults.tokens
-        ),
+        tokenLimit: safeNumber(limits.tokens),
         costLimitCents: cents(costLimit),
-        usedTokens: safeNumber(BigInt(row?.used_tokens ?? 0)),
+        usedTokens: safeNumber(totals.usedTokens),
         usedCostCents: cents(usedCost),
         costLimit: formatPicos(costLimit),
         usedCost: formatPicos(usedCost),
-        reservedTokens: row?.reserved_tokens ?? '0',
-        reservedCost: row?.reserved_cost ?? '0.000000000000'
+        reservedTokens: totals.reservedTokens.toString(),
+        reservedCost: formatPicos(totals.reservedCost)
       };
     });
   }
@@ -281,29 +283,27 @@ export class MonthlyBudgetService {
       );
     if (refresh.members) {
       const users = (
-        await client.query("SELECT id FROM identity_users WHERE tenant_id=$1 AND status='active'", [
-          tenantId
-        ])
+        await client.query(
+          `SELECT u.id FROM identity_users u JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked' WHERE u.tenant_id=$1 AND u.status='active'`,
+          [tenantId]
+        )
       ).rows;
       for (const user of users) {
         const defaults = (await this.subjects(client, tenantId, user.id)).subjects.find(
-          (s) => s.type === 'user'
+          (s) => s.type === 'account'
         )!;
-        const policy = (
-          await client.query(
-            "SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type='user' AND subject_id=$2 AND status='active'",
-            [tenantId, user.id]
-          )
-        ).rows[0];
-        const policyTokens = policy
-          ? BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens)
-          : 0n;
-        const policyCost = policy
-          ? decimalToPicos(policy.cost_limit) + decimalToPicos(policy.temporary_allowance_cost)
-          : 0n;
+        const policy = await accountBudgetPolicy(client, tenantId, defaults.id);
+        const policyTokens =
+          policy?.status === 'active'
+            ? BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens)
+            : 0n;
+        const policyCost =
+          policy?.status === 'active'
+            ? decimalToPicos(policy.cost_limit) + decimalToPicos(policy.temporary_allowance_cost)
+            : 0n;
         await save(
-          'user',
-          user.id,
+          'account',
+          defaults.id,
           policyTokens > 0n ? policyTokens : defaults.tokens,
           policyCost > 0n ? policyCost : defaults.cost
         );
@@ -311,7 +311,7 @@ export class MonthlyBudgetService {
     }
   }
 
-  async reserve(input: BudgetRequest): Promise<{ id: string }> {
+  async reserve(input: BudgetRequest): Promise<{ id: string } & ChargeAttribution> {
     if (input.estimatedTokens < 0n || !input.requestId)
       throw new MonthlyBudgetError('invalid_billing_estimate', 400);
     const originalAmount = decimalToPicos(input.estimatedCost);
@@ -326,7 +326,13 @@ export class MonthlyBudgetService {
         ).rowCount
       )
         throw new MonthlyBudgetError('billing_request_already_reserved', 409);
-      const { subjects, period } = await this.subjects(client, input.tenantId, input.userId);
+      const { subjects, period, attribution } = await this.subjects(
+        client,
+        input.tenantId,
+        input.userId
+      );
+      if (input.accountId && input.accountId !== attribution.accountId)
+        throw new MonthlyBudgetError('billing_account_attribution_conflict', 409);
       let rate = SCALE;
       if (input.currency !== 'CNY') {
         const quote = (
@@ -342,8 +348,8 @@ export class MonthlyBudgetService {
       const estimatedCost = convert(originalAmount, rate);
       const id = newEntityId();
       await client.query(
-        `INSERT INTO monthly_quota_reservations(id,tenant_id,user_id,request_id,state,currency,exchange_rate,estimated_tokens,estimated_cost,pricing_snapshot,model_catalog_id)
-        VALUES ($1,$2,$3,$4,'reserved',$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO monthly_quota_reservations(id,tenant_id,user_id,request_id,state,currency,exchange_rate,estimated_tokens,estimated_cost,pricing_snapshot,model_catalog_id,account_id,funding_kind,funding_owner_id)
+        VALUES ($1,$2,$3,$4,'reserved',$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [
           id,
           input.tenantId,
@@ -354,19 +360,34 @@ export class MonthlyBudgetService {
           input.estimatedTokens.toString(),
           formatPicos(estimatedCost),
           input.pricingSnapshot ? JSON.stringify(input.pricingSnapshot) : null,
-          input.modelCatalogId ?? null
+          input.modelCatalogId ?? null,
+          attribution.accountId,
+          attribution.fundingSource.kind,
+          attribution.fundingSource.ownerId
         ]
       );
       for (const subject of subjects.sort((a, b) =>
         `${a.type}/${a.id}`.localeCompare(`${b.type}/${b.id}`)
       )) {
-        const policy = (
-          await client.query(
-            'SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3',
-            [input.tenantId, subject.type, subject.id]
-          )
-        ).rows[0];
-        if (policy?.status === 'active') {
+        const policy =
+          subject.type === 'account'
+            ? await accountBudgetPolicy(client, input.tenantId, subject.id)
+            : (
+                await client.query(
+                  'SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3',
+                  [input.tenantId, subject.type, subject.id]
+                )
+              ).rows[0];
+        const previousRows =
+          subject.type === 'account'
+            ? await accountBudgetRows(client, input.tenantId, subject.id, period.key)
+            : [];
+        if (subject.type === 'account') {
+          const inherited = accountBudgetLimit(previousRows, subject);
+          subject.tokens = inherited.tokens;
+          subject.cost = inherited.cost;
+        }
+        if (policy?.status === 'active' && !previousRows.length) {
           if (BigInt(policy.token_limit) > 0n)
             subject.tokens = BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens);
           if (decimalToPicos(policy.cost_limit) > 0n)
@@ -392,13 +413,24 @@ export class MonthlyBudgetService {
             [input.tenantId, subject.type, subject.id, period.key]
           )
         ).rows[0];
+        const effective =
+          subject.type === 'account'
+            ? accountBudgetTotals(
+                await accountBudgetRows(client, input.tenantId, subject.id, period.key)
+              )
+            : {
+                usedTokens: BigInt(row.used_tokens),
+                reservedTokens: BigInt(row.reserved_tokens),
+                usedCost: decimalToPicos(row.used_cost),
+                reservedCost: decimalToPicos(row.reserved_cost)
+              };
         if (!(policy?.status === 'active' && policy.overage_policy === 'notify')) {
           if (
             (BigInt(row.token_limit) > 0n &&
-              BigInt(row.used_tokens) + BigInt(row.reserved_tokens) + input.estimatedTokens >
+              effective.usedTokens + effective.reservedTokens + input.estimatedTokens >
                 BigInt(row.token_limit)) ||
             (decimalToPicos(row.cost_limit) > 0n &&
-              decimalToPicos(row.used_cost) + decimalToPicos(row.reserved_cost) + estimatedCost >
+              effective.usedCost + effective.reservedCost + estimatedCost >
                 decimalToPicos(row.cost_limit))
           ) {
             throw new MonthlyBudgetError('monthly_quota_exceeded');
@@ -413,7 +445,12 @@ export class MonthlyBudgetService {
           row.id
         ]);
       }
-      return { id };
+      if (input.reconciliation)
+        await client.query(
+          `UPDATE monthly_quota_reservations SET dispatch_state='prepared',reconciliation_context=$2 WHERE id=$1`,
+          [id, JSON.stringify(input.reconciliation)]
+        );
+      return { id, ...attribution };
     });
   }
 
@@ -428,6 +465,54 @@ export class MonthlyBudgetService {
     await this.transaction(tenantId, (client) =>
       this.settleInTransaction(client, tenantId, id, actual)
     );
+  }
+
+  async recoverStoredReceipt(tenantId: string, requestId: string): Promise<boolean> {
+    return this.transaction(tenantId, async (client) => {
+      const reservation = (
+        await client.query(
+          'SELECT * FROM monthly_quota_reservations WHERE tenant_id=$1 AND request_id=$2 FOR UPDATE',
+          [tenantId, requestId]
+        )
+      ).rows[0];
+      if (!reservation || ['settled', 'released'].includes(reservation.state)) return true;
+      const receipt = (
+        await client.query('SELECT * FROM usage_events WHERE tenant_id=$1 AND request_id=$2', [
+          tenantId,
+          requestId
+        ])
+      ).rows[0];
+      if (!receipt || receipt.cost_decimal === null) return false;
+      if (reservation.model_catalog_id && reservation.model_catalog_id !== receipt.model_catalog_id)
+        throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
+      await this.settleReceiptInTransaction(client, {
+        tenantId,
+        requestId,
+        userId: receipt.subject_user_id,
+        currency: receipt.currency,
+        tokens: BigInt(receipt.total_tokens),
+        cost: receipt.cost_decimal
+      });
+      return true;
+    });
+  }
+
+  async releaseUndispatched(tenantId: string, id: string): Promise<void> {
+    await this.transaction(tenantId, async (client) => {
+      const row = (
+        await client.query(
+          'SELECT dispatch_state,state FROM monthly_quota_reservations WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+          [tenantId, id]
+        )
+      ).rows[0];
+      if (!row || ['settled', 'released'].includes(row.state)) return;
+      if (row.dispatch_state !== 'prepared')
+        throw new MonthlyBudgetError('billing_dispatch_in_progress', 409);
+      await this.settleInTransaction(client, tenantId, id, { tokens: 0n, cost: '0' });
+      await client.query("UPDATE monthly_quota_reservations SET state='released' WHERE id=$1", [
+        id
+      ]);
+    });
   }
 
   /** The caller owns BEGIN/COMMIT. The ledger and the quota receipt must be
@@ -448,7 +533,10 @@ export class MonthlyBudgetService {
       )
     ).rows[0];
     if (!row) throw new MonthlyBudgetError('billing_reservation_missing', 404);
-    if (row.state === 'released') throw new MonthlyBudgetError('billing_reservation_released', 409);
+    if (row.state === 'released') {
+      if (actual && actual.tokens === 0n && decimalToPicos(actual.cost) === 0n) return;
+      throw new MonthlyBudgetError('billing_reservation_released', 409);
+    }
     if (!actual) {
       if (row.state === 'settled') return;
       await client.query(
@@ -473,7 +561,7 @@ export class MonthlyBudgetService {
       [id, row.estimated_tokens, row.estimated_cost, actual.tokens.toString(), formatPicos(yuan)]
     );
     await client.query(
-      "UPDATE monthly_quota_reservations SET state='settled',actual_tokens=$2,actual_cost=$3,updated_at=now() WHERE id=$1",
+      "UPDATE monthly_quota_reservations SET state='settled',actual_tokens=$2,actual_cost=$3,updated_at=now(),reconciliation_state='done',reconciled_at=now(),reconciliation_error=NULL WHERE id=$1",
       [id, actual.tokens.toString(), formatPicos(yuan)]
     );
   }
@@ -526,7 +614,7 @@ export class MonthlyBudgetService {
       ).rows[0];
       if (!row) throw new MonthlyBudgetError('billing_reservation_missing', 404);
       if (row.state === 'released') return;
-      if (row.state !== 'reserved')
+      if (row.state !== 'reserved' || row.dispatch_state === 'dispatched')
         throw new MonthlyBudgetError('billing_reservation_not_releasable', 409);
       await client.query(
         `UPDATE monthly_quotas q SET reserved_tokens=q.reserved_tokens-$2,reserved_cost=q.reserved_cost-$3,updated_at=now()
@@ -534,7 +622,7 @@ export class MonthlyBudgetService {
         [id, row.estimated_tokens, row.estimated_cost]
       );
       await client.query(
-        "UPDATE monthly_quota_reservations SET state='released',updated_at=now() WHERE id=$1",
+        "UPDATE monthly_quota_reservations SET state='released',updated_at=now(),reconciliation_state='done',reconciled_at=now(),reconciliation_error=NULL WHERE id=$1",
         [id]
       );
     });

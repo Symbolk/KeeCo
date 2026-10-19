@@ -25,6 +25,7 @@ export type DocumentErrorCode =
   | 'document_invalid'
   | 'document_not_found'
   | 'document_version_conflict'
+  | 'document_identity_conflict'
   | 'document_idempotency_conflict';
 
 export class DocumentError extends Error {
@@ -262,6 +263,8 @@ export interface DocumentAttachment {
   readonly id: string;
   /** Canonical immutable byte-store id; the public attachment id may be an alias. */
   readonly artifactId?: string;
+  /** Trusted publication/import lookup key, distinct from both entity IDs. */
+  readonly importKey?: string;
   readonly name: string;
   readonly mediaType: string;
   readonly content: Buffer;
@@ -399,8 +402,12 @@ export function validGrant(grant: DocumentGrant): boolean {
         grant.sheetId === '' &&
         grant.cell === '' &&
         grant.range === '' &&
-        grant.startCharacter === 0 &&
-        grant.endCharacter === 0 &&
+        ((grant.startCharacter === 0 && grant.endCharacter === 0) ||
+          (grant.elementId !== '' &&
+            Number.isSafeInteger(grant.startCharacter) &&
+            Number.isSafeInteger(grant.endCharacter) &&
+            grant.startCharacter >= 0 &&
+            grant.endCharacter > grant.startCharacter)) &&
         grant.page === 0 &&
         regionZero &&
         grant.annotationId === ''
@@ -412,8 +419,12 @@ export function validGrant(grant: DocumentGrant): boolean {
         grant.sheetId === '' &&
         grant.cell === '' &&
         grant.range === '' &&
-        grant.startCharacter === 0 &&
-        grant.endCharacter === 0 &&
+        ((grant.startCharacter === 0 && grant.endCharacter === 0) ||
+          (grant.blockId !== '' &&
+            Number.isSafeInteger(grant.startCharacter) &&
+            Number.isSafeInteger(grant.endCharacter) &&
+            grant.startCharacter >= 0 &&
+            grant.endCharacter > grant.startCharacter)) &&
         grant.page === 0 &&
         regionZero &&
         grant.annotationId === ''
@@ -448,8 +459,14 @@ export function validGrant(grant: DocumentGrant): boolean {
         grant.sheetId === '' &&
         grant.cell === '' &&
         grant.range === '' &&
-        grant.startCharacter === 0 &&
-        grant.endCharacter === 0
+        ((grant.startCharacter === 0 && grant.endCharacter === 0) ||
+          (grant.page > 0 &&
+            regionZero &&
+            grant.annotationId === '' &&
+            Number.isSafeInteger(grant.startCharacter) &&
+            Number.isSafeInteger(grant.endCharacter) &&
+            grant.startCharacter >= 0 &&
+            grant.endCharacter > grant.startCharacter))
       );
     case 'markdown':
     case 'text':

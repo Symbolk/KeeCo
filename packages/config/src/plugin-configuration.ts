@@ -216,8 +216,9 @@ export class PlatformPluginConfiguration {
   get writable() {
     // Production must opt into an operator-owned persistent location rather
     // than silently saving settings in a disposable container/release layer.
+    // Deployment environment comes from validated YAML configuration.
     return Boolean(
-      this.box && (process.env['NODE_ENV'] !== 'production' || this.base.pluginConfigurationFile)
+      this.box && (this.base.environment !== 'production' || this.base.pluginConfigurationFile)
     );
   }
   constructor(

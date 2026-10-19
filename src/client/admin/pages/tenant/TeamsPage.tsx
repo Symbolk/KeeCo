@@ -472,8 +472,8 @@ export default function TeamsPage() {
       }
       if (values.quotaMode === 'custom') {
         await upsertQuotaPolicy.mutateAsync({
-          subjectType: 'user',
-          subjectId: transferringMember.id,
+          subjectType: transferringMember.accountId ? 'account' : 'user',
+          subjectId: transferringMember.accountId ?? transferringMember.id,
           tokenLimit: values.tokenLimit ?? 0,
           costLimitYuan: values.costLimitYuan ?? 0,
           status: 'active'
@@ -499,8 +499,8 @@ export default function TeamsPage() {
     if (!editingQuotaMember) return false;
     try {
       await upsertQuotaPolicy.mutateAsync({
-        subjectType: 'user',
-        subjectId: editingQuotaMember.id,
+        subjectType: editingQuotaMember.accountId ? 'account' : 'user',
+        subjectId: editingQuotaMember.accountId ?? editingQuotaMember.id,
         tokenLimit: values.tokenLimit ?? 0,
         costLimitYuan: values.costLimitYuan ?? 0,
         status: 'active'
@@ -595,12 +595,15 @@ export default function TeamsPage() {
         key: 'quota',
         search: false,
         width: 200,
-        render: (_v, member) => (
-          <QuotaTagsCell
-            tokenValue={member.quotaTokenLimit}
-            costCents={Math.round(member.quotaCostLimitYuan * 100)}
-          />
-        )
+        render: (_v, member) =>
+          member.quotaStatus === 'unavailable' ? (
+            '额度策略待核对'
+          ) : (
+            <QuotaTagsCell
+              tokenValue={member.quotaTokenLimit}
+              costCents={Math.round(member.quotaCostLimitYuan * 100)}
+            />
+          )
       },
       {
         title: '本结算周期用量',

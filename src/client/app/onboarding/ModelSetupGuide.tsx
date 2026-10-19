@@ -20,7 +20,15 @@ export default function ModelSetupGuide() {
   const matches = useMatches();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  if (location.pathname === '/welcome') return null;
+  // Configuration and authorization must remain reachable before a model is
+  // authorized; otherwise the setup overlay blocks obtaining that first grant.
+  if (
+    location.pathname === '/welcome' ||
+    location.pathname === '/settings' ||
+    location.pathname === '/profile/connections' ||
+    /^\/(?:tenant|admin|enterprise|device)(?:\/|$)/.test(location.pathname)
+  )
+    return null;
   const explicit = location.pathname === '/profile/model-access' && params.get('setup') === 'model';
   const appSurface = matches.some(
     (match) => (match.handle as { surface?: string } | undefined)?.surface === 'app'
@@ -69,8 +77,20 @@ export function SetupGate({
     retry: false
   });
   useEffect(() => {
-    if (enabled && models.isSuccess && models.data.data.length === 0) setStarted(true);
-  }, [enabled, models.isSuccess, models.data]);
+    if (!enabled || !models.isSuccess || started) return;
+    if (models.data.data.length === 0) {
+      setStarted(true);
+    } else {
+      // An existing authorized model completes first-use setup. Losing that
+      // authorization later must not reopen onboarding over an existing chat.
+      try {
+        localStorage.setItem(storageKey, 'completed');
+      } catch {
+        /* In-memory completion still works. */
+      }
+      setDismissed(true);
+    }
+  }, [enabled, models.isSuccess, models.data, started, storageKey]);
   const close = () => {
     try {
       localStorage.setItem(storageKey, 'dismissed');

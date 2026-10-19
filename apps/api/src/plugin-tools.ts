@@ -62,8 +62,8 @@ export interface PluginToolRouteOptions {
 
 const MAX_PLUGIN_TOOL_REQUEST_BYTES = 1 << 20;
 
-function writePluginToolFailure(reply: FastifyReply, status: number, code: string): void {
-  void reply.code(status).send({ code });
+function writePluginToolFailure(reply: FastifyReply, status: number, code: string): FastifyReply {
+  return reply.code(status).send({ code });
 }
 
 /** Legacy pluginToolPathValue (post-decode, see deviation note). */
@@ -118,30 +118,30 @@ export function registerPluginToolRoutes(
     scope.setErrorHandler((error, _request, reply) => {
       const statusCode = (error as { statusCode?: number }).statusCode;
       if (statusCode === 400 || statusCode === 413 || statusCode === 415) {
-        writePluginToolFailure(reply, 400, 'invalid_request');
-        return;
+        return writePluginToolFailure(reply, 400, 'invalid_request');
       }
       scope.log.error({ err: error }, 'plugin tool route failed');
-      writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
+      return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
     });
 
     const invokeTool = async (request: FastifyRequest, reply: FastifyReply) => {
-      const principal = request.sessionPrincipal;
+      const principal =
+        request.sessionPrincipal ??
+        (request.localActor
+          ? { user: { id: request.localActor.userId, tenantId: request.localActor.tenantId } }
+          : undefined);
       if (!principal || principal.user.tenantId === '' || principal.user.id === '') {
-        writePluginToolFailure(reply, 401, 'unauthorized');
-        return;
+        return writePluginToolFailure(reply, 401, 'unauthorized');
       }
       const params = request.params as { installation: string; tool: string };
       if (
         !validPluginToolPathValue(params.installation) ||
         !validPluginToolPathValue(params.tool)
       ) {
-        writePluginToolFailure(reply, 404, 'plugin_tool_not_found');
-        return;
+        return writePluginToolFailure(reply, 404, 'plugin_tool_not_found');
       }
       if (invoker === null) {
-        writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
-        return;
+        return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }
       const body = request.body;
       if (
@@ -151,8 +151,7 @@ export function registerPluginToolRoutes(
         typeof body['input'] !== 'object' ||
         Array.isArray(body['input'])
       ) {
-        writePluginToolFailure(reply, 400, 'invalid_request');
-        return;
+        return writePluginToolFailure(reply, 400, 'invalid_request');
       }
       const idempotencyHeader = request.headers['idempotency-key'];
       try {
@@ -165,8 +164,7 @@ export function registerPluginToolRoutes(
           input: body['input'] as Record<string, unknown>
         });
         if (payload === undefined) {
-          writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
-          return;
+          return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
         }
         await reply.send(payload);
       } catch (error) {
@@ -176,10 +174,9 @@ export function registerPluginToolRoutes(
           error.status <= 599 &&
           error.code !== ''
         ) {
-          writePluginToolFailure(reply, error.status, error.code);
-          return;
+          return writePluginToolFailure(reply, error.status, error.code);
         }
-        writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
+        return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }
     };
     scope.post(

@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * US11 native-execution entry (migration map §2): triggered Runs project
  * into the unified Session for their runtime conversation — root when the
@@ -27,7 +28,12 @@ import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
-import type { RunRecord, RunStore, SubmissionResolver } from '@keeco/agent-runtime';
+import {
+  AgentRunService,
+  type RunRecord,
+  type RunStore,
+  type SubmissionResolver
+} from '@keeco/agent-runtime';
 import type { AgentLifecycleService } from '@keeco/agent-platform';
 import {
   AgentRuntimeSessionStore,
@@ -54,7 +60,7 @@ async function freshSchema(): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -506,7 +512,16 @@ describePg('US11 native-execution trigger glue (projection ordering and replay)'
     // A lost acknowledgment replays the same requestKey: the ledger resolves
     // the SAME run the submit admitted — the projection runs again
     // (idempotent by design).
-    h.setExisting(scriptedRun(GLUE_RUN_ID));
+    const saved = scriptedRun(GLUE_RUN_ID);
+    saved.idempotencyDigest = AgentRunService.digest(
+      {
+        idempotencyKey: `agent-execution:${body.runtimeSessionId}:${body.requestKey}`,
+        prompt: body.payload,
+        approvalMode: 'on_demand'
+      },
+      saved.input.principal!
+    );
+    h.setExisting(saved);
     const replay = await h.trigger.trigger(ACTOR, body);
     expect(replay.ok).toBe(true);
     if (!first.ok || !replay.ok) throw new Error('trigger did not admit');

@@ -354,6 +354,7 @@ function PluginCard({ item, onDetail }: { item: PluginCatalogItem; onDetail: () 
       className={`plugin-catalog-card source-${item.source}`}
       item={{
         title: friendlyName(item),
+        enterpriseProvided: item.enterpriseProvided,
         description: friendlySummary(item),
         icon: item.display.icon ? <img src={item.display.icon} alt="" /> : <LayoutGrid size={21} />,
         source: item.display.providerName || 'KeeCo',

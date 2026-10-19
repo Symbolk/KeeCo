@@ -1,583 +1,372 @@
 import { createPortal } from 'react-dom';
-import { App as AntApp } from 'antd';
-import { act, fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect, useState } from 'react';
 import {
   createMemoryRouter,
   RouterProvider,
-  Navigate,
   Link,
+  Navigate,
   useLocation,
+  useOutletContext,
   type RouteObject
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
+import SessionLayout, { type SessionLayoutContext } from '../session/SessionLayout';
 import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 
-const appearance = vi.hoisted(() => ({ style: 'macos', compact: false }));
-
+const state = vi.hoisted(() => ({
+  user: {
+    id: 'user',
+    accountId: 'account',
+    tenantId: 'tenant',
+    productSurface: 'application' as 'application' | 'web'
+  },
+  appearance: { style: 'web', compact: false },
+  emptyHistory: false
+}));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'user', tenantId: 'tenant' } })
+  useAuth: () => ({ status: 'authenticated', user: state.user }),
+  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+}));
+vi.mock('../session/projectApi', () => ({
+  listProjects: async () => ({ available: state.emptyHistory, projects: [] })
+}));
+vi.mock('../session/sessionApi', () => ({
+  listSessions: async () => ({
+    sessions: state.emptyHistory
+      ? []
+      : [{ id: 'one', title: '已有会话', updatedAt: '2026-10-16', lifecycle: 'open' }]
+  })
+}));
+vi.mock('../desktop/WorkspaceSearch', () => ({
+  WorkspaceSearch: ({
+    open,
+    onClose,
+    initialCategory
+  }: {
+    open: boolean;
+    onClose: () => void;
+    initialCategory?: string;
+  }) =>
+    open ? (
+      <div role="dialog" aria-label={initialCategory === 'sessions' ? '搜索会话' : '搜索工作空间'}>
+        <button onClick={onClose}>关闭搜索</button>
+      </div>
+    ) : null
 }));
 vi.mock('../desktop/DesktopHome', () => ({
-  default: ({
-    composerHidden,
-    windowCards
-  }: {
-    composerHidden?: boolean;
-    windowCards?: ReactNode;
-  }) => (
-    <main aria-label="桌面">
-      {!composerHidden && <input aria-label="桌面消息输入" />}
-      <Link to="/agent?prompt=你好" state={{ composerLaunchId: 'local:desktop:launch:1' }}>
-        发送桌面消息
-      </Link>
-      <Link to="/knowledge">打开知识库</Link>
-      <Link to="/automations">打开自动化任务</Link>
-      <Link to="/settings">打开设置</Link>
-      <Link to="/knowledge?id=first" state={{ desktopWindowMaximized: true }}>
-        放大小窗
-      </Link>
-      {windowCards}
-    </main>
+  default: ({ unified }: { unified?: boolean }) => (
+    <div aria-label="首页内容">
+      <label>
+        首页草稿
+        <input />
+      </label>
+      <span>{unified ? '统一首页' : '旧桌面'}</span>
+    </div>
   )
 }));
-vi.mock('../../shared/systemAppearance/preferences', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../shared/systemAppearance/preferences')>()),
-  useDesktopStyle: () => appearance
+vi.mock('../../shared/systemAppearance/preferences', async (original) => ({
+  ...(await original<object>()),
+  useDesktopStyle: () => state.appearance
 }));
+
 function Editor({ name }: { name: string }) {
   const [draft, setDraft] = useState('');
   const location = useLocation();
-  const desktopWindow = useDesktopWindow();
+  const host = useDesktopWindow();
+  const layout = useOutletContext<SessionLayoutContext | undefined>();
   useEffect(() => {
-    desktopWindow?.setCloseWarning(draft ? '有未保存内容' : undefined);
-  }, [draft, desktopWindow]);
+    host?.setCloseWarning(draft ? '尚未保存' : undefined);
+  }, [draft, host]);
   return (
     <div>
-      {desktopWindow?.titlebarElement &&
-        createPortal(<span>{name}页面标题</span>, desktopWindow.titlebarElement)}
+      {host?.titlebarElement && createPortal(<h1>{name}工具栏</h1>, host.titlebarElement)}
       <label>
         {name}草稿
         <input value={draft} onChange={(event) => setDraft(event.target.value)} />
       </label>
       <output aria-label={`${name}地址`}>{location.pathname + location.search}</output>
-      <Link to="/knowledge?id=second">打开另一知识库</Link>
+      {name === '会话' && <button onClick={layout?.toggleHistory}>切换已有历史栏</button>}
+      <Link to="/knowledge?id=next">另一知识库</Link>
     </div>
   );
 }
-function setup(initial = '/desktop', uxReview = false) {
+function HomeRoute() {
+  const location = useLocation();
+  return new URLSearchParams(location.search).has('purpose') ? (
+    <Navigate to="/session" replace />
+  ) : (
+    <div />
+  );
+}
+function setup(initial = '/') {
   const routes: RouteObject[] = [
+    { path: '/', element: <HomeRoute /> },
     { path: '/desktop', element: <div /> },
-    { path: '/agent', element: <Editor name="协作" /> },
-    { path: '/session', element: <Editor name="会话" /> },
-    { path: '/asset-conversion', element: <Navigate to="/?purpose=conversion" replace /> },
-    { path: '/', element: <Navigate to="/session" replace /> },
+    {
+      path: '/session',
+      element: <SessionLayout />,
+      children: [
+        { index: true, element: <Editor name="会话" /> },
+        { path: ':id', element: <Editor name="会话" /> }
+      ]
+    },
+    { path: '/agent', element: <Navigate to="/session" replace /> },
     { path: '/knowledge', element: <Editor name="知识库" /> },
-    { path: '/automations', element: <Editor name="任务" /> },
+    { path: '/files', element: <Editor name="文件" /> },
+    { path: '/tenant/users', element: <Editor name="成员管理" /> },
+    { path: '/tenant/unregistered', element: <Editor name="未注册管理页" /> },
+    { path: '/highlights', element: <Editor name="收藏" /> },
     { path: '/settings', element: <Editor name="设置" /> },
-    ...[
-      'plugins',
-      'agents',
-      'agent',
-      'workflow',
-      'skills',
-      'models',
-      'workflows',
-      'agents/detail',
-      'models/detail',
-      'workflows/detail'
-    ].map((section) => ({
-      path: `/market/${section}`,
-      element: <Editor name="商店" />
-    })),
-    { path: '/tenant/users', element: <Editor name="组织" /> },
-    { path: '/tenant/settings', element: <Navigate to="/tenant/enterprise-integration" replace /> },
-    { path: '/tenant/enterprise-integration', element: <Editor name="企业集成" /> },
-    { path: '/tenant/models', element: <Editor name="模型" /> },
-    { path: '/tenant/gateway-requests', element: <Navigate to="/tenant/traces" replace /> },
-    { path: '/tenant/traces', element: <Editor name="调用记录" /> }
+    { path: '/memory/personal', element: <Editor name="记忆" /> },
+    { path: '/automations', element: <Editor name="自动化" /> },
+    { path: '/applications', element: <Editor name="应用" /> },
+    { path: '/market/:tab', element: <Editor name="商店" /> }
   ];
   const router = createMemoryRouter(
-    [{ element: <DesktopWorkspace routes={routes} uxReview={uxReview} />, children: routes }],
+    [{ element: <DesktopWorkspace routes={routes} />, children: routes }],
     { initialEntries: [initial] }
   );
-  render(
-    <AntApp>
-      <RouterProvider router={router} />
-    </AntApp>
-  );
+  render(<RouterProvider router={router} />);
   return router;
 }
 afterEach(() => {
   cleanup();
-  appearance.style = 'macos';
-  appearance.compact = false;
+  localStorage.clear();
+  state.user = {
+    id: 'user',
+    accountId: 'account',
+    tenantId: 'tenant',
+    productSurface: 'application'
+  };
+  state.appearance = { style: 'web', compact: false };
+  state.emptyHistory = false;
 });
 
-describe('desktop application windows', () => {
-  it.each([
-    ['appearance', '/settings'],
-    ['account', '/settings'],
-    ['about', '/settings'],
-    ['help-feedback', '/settings'],
-    ['default-initial-password', '/tenant/default-password'],
-    ['speech-recognition', '/tenant/speech-recognition'],
-    ['', '/tenant/enterprise-integration'],
-    ['unknown', '/tenant/enterprise-integration']
-  ])('assigns old settings section %s to its destination window', (section, destination) => {
-    const expected = applicationForLocation({ pathname: destination, search: '' });
-    for (const pathname of ['/tenant/settings', '/admin/tenant/settings']) {
-      expect(applicationForLocation({ pathname, search: `?section=${section}&tid=local` }).id).toBe(
-        expected.id
-      );
-    }
-  });
-
-  it('redirects old tenant settings without an empty overview window', async () => {
-    setup('/tenant/settings');
-    expect(await screen.findByRole('textbox', { name: '企业集成草稿' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: '工作区总览窗口' })).toBeNull();
-  });
-
-  it('opens legacy gateway links without leaving an overview window behind', async () => {
-    setup('/tenant/gateway-requests');
-    await screen.findByLabelText('调用记录地址');
-    expect(screen.getAllByRole('region', { name: '模型与供应商窗口' })).toHaveLength(1);
-    expect(screen.queryByRole('region', { name: '工作区总览窗口' })).toBeNull();
-  });
-  it.each(['/asset-conversion', '/?purpose=conversion', '/?purpose=automation'])(
-    'redirects legacy %s into one session window without an empty application',
-    async (path) => {
+describe('unified application shell', () => {
+  it.each(['/tenant/users', '/tenant/unregistered'])(
+    'does not mount or retain management deep links in application mode (%s)',
+    (path) => {
       setup(path);
-      await screen.findByLabelText('会话地址');
-      expect(screen.getAllByRole('region', { name: '会话窗口' })).toHaveLength(1);
-      expect(screen.queryByRole('region', { name: '能力转化窗口' })).toBeNull();
-      expect(screen.queryByRole('region', { name: '自动化任务窗口' })).toBeNull();
-      expect(screen.getByLabelText('会话地址').textContent).toBe('/session');
+      expect(screen.getByRole('status').textContent).toBe('当前入口不可用。');
+      expect(screen.queryByLabelText('成员管理草稿')).toBeNull();
+      expect(screen.queryByLabelText('未注册管理页草稿')).toBeNull();
+      expect(localStorage.length).toBe(0);
     }
   );
 
-  it('keeps every marketplace category in the same application window', async () => {
-    const router = setup('/market/plugins');
-    await screen.findByRole('region', { name: '应用商店窗口' });
-    for (const section of [
-      'agents',
-      'agent',
-      'workflow',
-      'skills',
-      'models',
-      'workflows',
-      'plugins',
-      'agents/detail',
-      'models/detail',
-      'workflows/detail'
+  it('allows Web management pages through to their own permission guards', async () => {
+    state.user.productSurface = 'web';
+    setup('/tenant/users');
+    expect(await screen.findByLabelText('成员管理草稿')).toBeTruthy();
+  });
+
+  it('leaves only project creation when there are no projects or conversations', async () => {
+    state.emptyHistory = true;
+    setup();
+    await screen.findByRole('button', { name: '新建项目' });
+    expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '未归入项目' })).toBeNull();
+    expect(screen.queryByText('暂无未归入项目的会话')).toBeNull();
+    expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
+  });
+
+  it('starts a new conversation on the unified home from an existing session', async () => {
+    const router = setup('/session/one');
+    await screen.findByLabelText('会话草稿');
+    fireEvent.click(screen.getByRole('link', { name: '新会话' }));
+    await screen.findByLabelText('首页草稿');
+    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.state).toEqual({ newConversation: true });
+  });
+
+  it('uses one global search for the rail and shortcut, without a second sidebar search', async () => {
+    setup();
+    expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'KeeCo 首页' })).toHaveLength(1);
+    const history = screen.getByRole('navigation', { name: '会话历史' });
+    expect(within(history).getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/');
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
+    fireEvent.click(screen.getByRole('button', { name: '搜索全部内容' }));
+    expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('switches the entire right area and restores home navigation state on return', async () => {
+    setup();
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    const history = screen.getByRole('navigation', { name: '会话历史' });
+    fireEvent.click(await within(history).findByRole('button', { name: '未归入项目' }));
+    for (const name of [
+      '资料：文件与资料、知识库、收藏夹',
+      '记忆',
+      '自动化任务',
+      '全部应用',
+      '系统设置'
     ]) {
-      await act(async () => {
-        await router.navigate(`/market/${section}`);
-      });
-      expect(screen.getAllByRole('region', { name: '应用商店窗口' })).toHaveLength(1);
-      expect(screen.queryByRole('region', { name: '智能体中心窗口' })).toBeNull();
-      expect(screen.getByLabelText('商店地址').textContent).toBe(`/market/${section}`);
+      fireEvent.click(within(rail).getByRole('link', { name }));
+      await waitFor(() =>
+        expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
+      );
+      expect(screen.queryByRole('button', { name: '展开会话侧栏' })).toBeNull();
     }
-  });
-
-  it.each(['web', 'windows', 'macos'])(
-    'places page navigation in the toolbar for %s and supports forward history',
-    async (style) => {
-      appearance.style = style;
-      setup('/knowledge?id=first');
-      const panel = await screen.findByRole('region', { name: '知识库窗口' });
-      fireEvent.click(within(panel).getByRole('link', { name: '打开另一知识库' }));
-      const back = await within(panel).findByRole('button', { name: '返回窗口上一页' });
-      expect(back.closest('[data-window-slot="toolbar"]')).toBeTruthy();
-      expect(back.closest('.desktop-window-controls')).toBeNull();
-      expect(
-        panel.querySelector('.desktop-window-titlebar')?.getAttribute('data-window-style')
-      ).toBe(style);
-      fireEvent.click(back);
-      await waitFor(() =>
-        expect(within(panel).getByLabelText('知识库地址').textContent).toBe('/knowledge?id=first')
-      );
-      const forward = within(panel).getByRole('button', { name: '前进窗口下一页' });
-      expect((forward as HTMLButtonElement).disabled).toBe(false);
-      fireEvent.click(forward);
-      await waitFor(() =>
-        expect(within(panel).getByLabelText('知识库地址').textContent).toBe('/knowledge?id=second')
-      );
-      fireEvent.click(back);
-      fireEvent.click(within(panel).getByRole('link', { name: '打开另一知识库' }));
-      await waitFor(() =>
-        expect(
-          (within(panel).getByRole('button', { name: '前进窗口下一页' }) as HTMLButtonElement)
-            .disabled
-        ).toBe(true)
-      );
-      const controls = within(panel).getByRole('group', { name: '窗口操作' });
-      expect(within(controls).getAllByRole('button')).toHaveLength(3);
-    }
-  );
-
-  it('hosts page titles in the common titlebar without a workspace subtitle', async () => {
-    setup('/knowledge');
-    const panel = await screen.findByRole('region', { name: '知识库窗口' });
-    const title = await within(panel).findByText('知识库页面标题');
-    expect(title.closest('.desktop-window-titlebar')).toBeTruthy();
-    expect(panel.querySelector('[data-window-slot="application"]')).toBeTruthy();
-    expect(within(panel).queryByText('KeeCo 工作空间')).toBeNull();
-    expect(within(panel).getByRole('group', { name: '窗口操作' })).toBeTruthy();
-  });
-  it('keeps multiple desktop windows visible, raises the selected window and retains drafts', async () => {
-    const router = setup('/knowledge');
-    const knowledge = await screen.findByRole('region', { name: '知识库窗口' });
-    fireEvent.click(within(knowledge).getByRole('button', { name: '还原窗口' }));
-    const editor = screen.getByRole('textbox', { name: '知识库草稿' }) as HTMLInputElement;
-    fireEvent.change(editor, { target: { value: '并排保留的草稿' } });
-    await act(async () => {
-      await router.navigate('/settings');
-    });
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    const settings = screen.getByRole('region', { name: '系统设置窗口' });
-    expect(knowledge.hidden).toBe(false);
-    expect(settings.hidden).toBe(false);
-    expect(knowledge.querySelector('.desktop-window-content')?.hasAttribute('inert')).toBe(true);
-    fireEvent.pointerDown(knowledge);
-    expect(router.state.location.pathname).toBe('/knowledge');
-    expect(Number(knowledge.style.zIndex)).toBeGreaterThan(Number(settings.style.zIndex));
-    expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBe(editor);
-    expect(editor.value).toBe('并排保留的草稿');
-  });
-
-  it('creates a real minimized card, restores the same editor and closes via the unsaved-content guard', async () => {
-    setup('/knowledge?id=first');
-    const editor = (await screen.findByRole('textbox', { name: '知识库草稿' })) as HTMLInputElement;
-    fireEvent.change(editor, { target: { value: '最小化后的草稿' } });
-    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
-    const card = screen.getByRole('region', { name: '知识库最小化卡片' });
-    expect(card.textContent).toContain('有未保存内容');
-    fireEvent.click(within(card).getByRole('button', { name: '恢复知识库窗口' }));
-    expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBe(editor);
-    expect(editor.value).toBe('最小化后的草稿');
-    expect(screen.getByLabelText('知识库地址').textContent).toBe('/knowledge?id=first');
-    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
-    fireEvent.click(screen.getByRole('button', { name: '关闭知识库卡片' }));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '关闭窗口' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: '知识库最小化卡片' })).toBeNull()
+    fireEvent.click(within(rail).getByRole('link', { name: '此刻' }));
+    await waitFor(() => expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history));
+    expect(
+      within(history).getByRole('button', { name: '未归入项目' }).getAttribute('aria-expanded')
+    ).toBe('false');
+    fireEvent.click(within(history).getByRole('link', { name: '新会话' }));
+    await screen.findByLabelText('首页草稿');
+    expect(within(rail).getByRole('link', { name: '此刻' }).getAttribute('aria-current')).toBe(
+      'page'
     );
   });
 
-  it('raises a background application when its maximize control is used', async () => {
-    const router = setup('/knowledge');
-    const knowledge = await screen.findByRole('region', { name: '知识库窗口' });
-    fireEvent.click(within(knowledge).getByRole('button', { name: '还原窗口' }));
-    await act(async () => {
-      await router.navigate('/settings');
-    });
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    fireEvent.click(within(knowledge).getByRole('button', { name: '最大化窗口' }));
-    expect(router.state.location.pathname).toBe('/knowledge');
-    expect(knowledge.dataset.windowState).toBe('maximized');
-    expect(screen.queryByRole('region', { name: '系统设置窗口' })).toBeNull();
+  it('does not expose home navigation on direct application entry', async () => {
+    setup('/files');
+    await screen.findByLabelText('文件草稿');
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '展开会话侧栏' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: '此刻' }));
+    expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
   });
 
-  it('minimizes only the selected window and returns to the next open application', async () => {
-    const router = setup('/knowledge');
-    await screen.findByRole('textbox', { name: '知识库草稿' });
-    await act(async () => {
-      await router.navigate('/settings');
-    });
-    fireEvent.click(screen.getByRole('button', { name: '收起系统设置窗口' }));
-    expect(router.state.location.pathname).toBe('/knowledge');
-    expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    expect(screen.getByRole('region', { name: '系统设置最小化卡片' })).toBeTruthy();
+  it('removes the mobile history overlay when the main rail switches applications', async () => {
+    state.appearance = { style: 'android', compact: true };
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: '展开会话侧栏' }));
+    expect(screen.getByRole('button', { name: '关闭会话历史' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: '资料：文件与资料、知识库、收藏夹' }));
+    await screen.findByLabelText('文件草稿');
+    expect(screen.queryByRole('button', { name: '关闭会话历史' })).toBeNull();
+    expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
-  it('suspends windows in a different tenant context while preserving their editor', async () => {
-    const router = setup('/tenant/users?tid=first');
-    const editor = (await screen.findByRole('textbox', { name: '组织草稿' })) as HTMLInputElement;
-    fireEvent.change(editor, { target: { value: '第一个租户' } });
-    await act(async () => {
-      await router.navigate('/tenant/models?tid=second');
-    });
-    expect(screen.queryByRole('region', { name: '组织与访问窗口' })).toBeNull();
-    expect(screen.getByRole('region', { name: '模型与供应商窗口' })).toBeTruthy();
-    await act(async () => {
-      await router.navigate('/tenant/users?tid=first');
-    });
-    expect(screen.getByRole('textbox', { name: '组织草稿' })).toBe(editor);
-    expect(editor.value).toBe('第一个租户');
-  });
-
-  it('suspends ordinary work windows and desktop requests while another tenant is foreground', async () => {
-    const router = setup('/knowledge');
-    const editor = (await screen.findByRole('textbox', { name: '知识库草稿' })) as HTMLInputElement;
-    fireEvent.change(editor, { target: { value: '自己的工作内容' } });
-    await act(async () => {
-      await router.navigate('/tenant/users?tid=other');
-    });
-    expect(screen.queryByRole('region', { name: '知识库窗口' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: '桌面消息输入' })).toBeNull();
-    await act(async () => {
-      await router.navigate('/knowledge');
-    });
-    expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBe(editor);
-    expect(editor.value).toBe('自己的工作内容');
-    expect(screen.queryByRole('textbox', { name: '桌面消息输入' })).toBeNull();
-  });
-
-  it.each(['ios', 'android'])(
-    'uses one foreground window and no resize controls for %s',
-    async (style) => {
-      appearance.style = style;
-      const router = setup('/knowledge');
-      await screen.findByRole('textbox', { name: '知识库草稿' });
-      await act(async () => {
-        await router.navigate('/settings');
-      });
-      expect(screen.queryByRole('region', { name: '知识库窗口' })).toBeNull();
-      expect(screen.getByRole('region', { name: '系统设置窗口' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: '调整窗口右边缘' })).toBeNull();
-      expect(screen.queryByRole('navigation', { name: '已打开的应用' })).toBeNull();
-      expect(screen.getByRole('button', { name: '切换应用' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: '关闭系统设置窗口' })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: '返回桌面' }));
-      await screen.findByRole('textbox', { name: '桌面消息输入' });
-      expect(screen.queryByRole('navigation', { name: '已打开的应用' })).toBeNull();
-      expect(screen.queryByRole('region', { name: '系统设置窗口' })).toBeNull();
-    }
-  );
-  it('enables UX sizing without a toolbar and preserves the mounted business editor', async () => {
-    setup('/knowledge', true);
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    const input = await screen.findByRole('textbox', { name: '知识库草稿' });
-    fireEvent.change(input, { target: { value: '保留真实编辑状态' } });
-    expect(screen.queryByRole('switch', { name: '窗口实验' })).toBeNull();
-    const panel = screen.getByRole('region', { name: '知识库窗口' });
-    const bounds = {
-      left: 180,
-      top: 72,
-      width: 800,
-      height: 480,
-      right: 980,
-      bottom: 552,
-      x: 180,
-      y: 72,
-      toJSON: () => ({})
-    };
-    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(bounds);
-    vi.spyOn(panel.parentElement!, 'getBoundingClientRect').mockReturnValue({
-      ...bounds,
-      left: 0,
-      top: 0,
-      width: 1280,
-      height: 800
-    });
-    fireEvent.keyDown(screen.getByRole('button', { name: '调整窗口右边缘' }), { key: 'ArrowLeft' });
-    expect(panel.style.width).toBe('792px');
-    fireEvent.click(within(panel).getByRole('button', { name: '最大化窗口' }));
-    expect(panel.style.width).toBe('');
-    expect(screen.queryByRole('button', { name: '调整窗口右边缘' })).toBeNull();
-    fireEvent.click(within(panel).getByRole('button', { name: '还原窗口' }));
-    expect(panel.style.width).toBe('792px');
-    expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBe(input);
-    expect((input as HTMLInputElement).value).toBe('保留真实编辑状态');
-  });
-  it('enables shared resizing after restoring the default maximized window', async () => {
-    setup('/knowledge');
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    await screen.findByRole('textbox', { name: '知识库草稿' });
-    expect(screen.queryByRole('switch', { name: '窗口实验' })).toBeNull();
-    expect(screen.getByRole('button', { name: '调整窗口右边缘' })).toBeTruthy();
-  });
-  it('opens a fresh composer when starting a new collaboration after an existing conversation', async () => {
-    const router = setup('/agent?cid=existing-conversation');
-    fireEvent.change(await screen.findByRole('textbox', { name: '协作草稿' }), {
-      target: { value: '旧会话内容' }
-    });
-    await act(async () => {
-      await router.navigate('/agent');
-    });
-    expect((screen.getByRole('textbox', { name: '协作草稿' }) as HTMLInputElement).value).toBe('');
-    expect(screen.getAllByRole('region', { name: '会话窗口' })).toHaveLength(1);
-  });
-  it.each(['web', 'macos', 'windows'])(
-    'hands the composer to collaboration in %s and keeps the launched instance through submission',
-    async (style) => {
-      appearance.style = style;
-      const router = setup();
-      fireEvent.click(screen.getByRole('link', { name: '发送桌面消息' }));
-      const input = await screen.findByRole('textbox', { name: '协作草稿' });
-      expect(screen.queryByRole('textbox', { name: '桌面消息输入' })).toBeNull();
-      const panel = screen.getByRole('region', { name: '会话窗口' });
-      expect(panel.parentElement?.className).toContain('has-collaboration-window');
-      fireEvent.change(input, { target: { value: '正在发送的内容' } });
-      await act(async () => {
-        await router.navigate('/agent?cid=server-conversation');
-      });
-      expect(screen.getByRole('textbox', { name: '协作草稿' })).toBe(input);
-      expect((input as HTMLInputElement).value).toBe('正在发送的内容');
-      await act(async () => {
-        await router.navigate('/desktop');
-      });
-      expect(screen.getByRole('textbox', { name: '桌面消息输入' })).toBeTruthy();
-      await act(async () => {
-        await router.navigate('/agent?cid=server-conversation');
-      });
-      expect(screen.getByRole('textbox', { name: '协作草稿' })).toBe(input);
-      await act(async () => {
-        await router.navigate('/agent?prompt=新消息', {
-          state: { composerLaunchId: 'local:desktop:launch:2' }
-        });
-      });
-      expect((screen.getByRole('textbox', { name: '协作草稿' }) as HTMLInputElement).value).toBe(
-        ''
-      );
-      fireEvent.click(screen.getByRole('button', { name: '关闭会话窗口' }));
-      expect(await screen.findByRole('textbox', { name: '桌面消息输入' })).toBeTruthy();
-    }
-  );
-  it('opens Web widgets as windows with the shared controls and returns home on close', async () => {
-    appearance.style = 'web';
+  it('reuses one history sidebar across home and nested session routes', async () => {
     const router = setup();
-    fireEvent.click(screen.getByRole('link', { name: '放大小窗' }));
-    const panel = await screen.findByRole('region', { name: '知识库窗口' });
-    expect(panel.className).toContain('is-maximized');
-    expect(panel.parentElement?.className).toContain('workspace-web');
-    const controls = within(panel).getByRole('group', { name: '窗口操作' });
-    expect(within(controls).getAllByRole('button')).toHaveLength(3);
-    fireEvent.click(within(controls).getByRole('button', { name: '还原窗口' }));
-    expect(panel.className).not.toContain('is-maximized');
-    fireEvent.click(within(controls).getByRole('button', { name: '关闭知识库窗口' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: '知识库窗口' })).toBeNull());
-    expect(router.state.location.pathname).toBe('/desktop');
-    expect(screen.getByRole('main', { name: '桌面' })).toBeTruthy();
-  });
-  it.each(['web', 'macos', 'windows'])(
-    'maximizes and restores %s windows by double-clicking the titlebar',
-    async (style) => {
-      appearance.style = style;
-      setup('/knowledge');
-      const panel = await screen.findByRole('region', { name: '知识库窗口' });
-      const titlebar = panel.querySelector('.desktop-window-titlebar')!;
-      expect(panel.className).toContain('is-maximized');
-      fireEvent.doubleClick(titlebar);
-      expect(panel.className).not.toContain('is-maximized');
-      fireEvent.doubleClick(titlebar);
-      expect(panel.className).toContain('is-maximized');
-    }
-  );
-  it('keeps the macOS app dock available to open and restore running applications', async () => {
-    setup();
-    const dock = screen.getByRole('navigation', { name: '桌面应用栏' });
-    expect(within(dock).queryByRole('link', { name: '显示桌面' })).toBeNull();
-    expect(within(dock).queryByRole('button', { name: '打开智能体中心' })).toBeNull();
-    expect(within(dock).queryByRole('button', { name: '打开会话' })).toBeNull();
-    const knowledge = within(dock).getByRole('button', { name: '打开知识库' });
-    fireEvent.click(knowledge);
-    expect(screen.getByRole('region', { name: '知识库窗口' }).dataset.windowState).toBe(
-      'maximized'
-    );
-    fireEvent.change(await screen.findByRole('textbox', { name: '知识库草稿' }), {
-      target: { value: '从应用栏恢复的草稿' }
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    expect(screen.getByText('统一首页')).toBeTruthy();
+    fireEvent.click(await within(history).findByRole('button', { name: '未归入项目' }));
+    await act(async () => {
+      await router.navigate('/session/one');
     });
-    expect(knowledge.getAttribute('aria-pressed')).toBe('true');
-    expect(within(knowledge).getByLabelText('已打开')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
-    expect(knowledge.getAttribute('aria-pressed')).toBe('false');
-    expect(within(knowledge).getByLabelText('已打开')).toBeTruthy();
-    fireEvent.click(knowledge);
+    await screen.findByLabelText('会话草稿');
+    expect(screen.getAllByRole('navigation', { name: '会话历史' })).toHaveLength(1);
+    expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+    expect(screen.getByRole('navigation', { name: '主导航' })).toBe(rail);
     expect(
-      ((await screen.findByRole('textbox', { name: '知识库草稿' })) as HTMLInputElement).value
-    ).toBe('从应用栏恢复的草稿');
-    expect(screen.getAllByRole('region', { name: '知识库窗口' })).toHaveLength(1);
-  });
-  it('preserves each application draft and scoped location while switching or minimizing', async () => {
-    setup();
-    fireEvent.click(screen.getByRole('link', { name: '打开知识库' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: '知识库草稿' }), {
-      target: { value: '尚未保存的知识草稿' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
-    fireEvent.click(screen.getByRole('link', { name: '打开自动化任务' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: '任务草稿' }), {
-      target: { value: '任务草稿' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '桌面应用栏' })).getByRole('button', {
-        name: '打开知识库'
-      })
-    );
-    expect(
-      ((await screen.findByRole('textbox', { name: '知识库草稿' })) as HTMLInputElement).value
-    ).toBe('尚未保存的知识草稿');
-    expect(screen.getByLabelText('知识库地址').textContent).toBe('/knowledge');
-    expect(screen.queryByRole('textbox', { name: '任务草稿' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '桌面应用栏' })).getByRole('button', {
-        name: '打开自动化任务'
-      })
-    );
-    expect(
-      ((await screen.findByRole('textbox', { name: '任务草稿' })) as HTMLInputElement).value
-    ).toBe('任务草稿');
-  });
-  it('opens deep links in an application window and supports maximize and restore', async () => {
-    setup('/knowledge?id=first');
-    const panel = await screen.findByRole('region', { name: '知识库窗口' });
-    expect(screen.getByLabelText('知识库地址').textContent).toBe('/knowledge?id=first');
-    expect(panel.className).toContain('is-maximized');
+      within(history).getByRole('button', { name: '未归入项目' }).getAttribute('aria-expanded')
+    ).toBe('false');
+    expect(document.querySelector('.desktop-application-window')).toBeNull();
     expect(screen.queryByRole('navigation', { name: '桌面应用栏' })).toBeNull();
-    expect(screen.queryByRole('main', { name: '桌面' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    expect(panel.className).not.toContain('is-maximized');
-    expect(screen.getByRole('navigation', { name: '桌面应用栏' })).toBeTruthy();
+    expect(await screen.findByText('会话工具栏')).toBeTruthy();
+    fireEvent.click(screen.getByText('切换已有历史栏'));
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '展开会话侧栏' }));
+    expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
   });
-  it('opens widgets directly maximized and preserves content when restoring and reopening', async () => {
+
+  it('preserves home and conversation drafts while other applications are active', async () => {
+    const router = setup();
+    const home = screen.getByLabelText('首页草稿') as HTMLInputElement;
+    fireEvent.change(home, { target: { value: '还没有发送的想法' } });
+    await act(async () => {
+      await router.navigate('/session/one');
+    });
+    const session = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
+    fireEvent.change(session, { target: { value: '继续讨论的草稿' } });
+    await act(async () => {
+      await router.navigate('/files');
+    });
+    expect(screen.queryByRole('textbox', { name: '会话草稿' })).toBeNull();
+    await act(async () => {
+      await router.navigate('/');
+    });
+    expect((screen.getByLabelText('首页草稿') as HTMLInputElement).value).toBe('还没有发送的想法');
+    await act(async () => {
+      await router.navigate('/session/one');
+    });
+    await waitFor(() =>
+      expect((screen.getByLabelText('会话草稿') as HTMLInputElement).value).toBe('继续讨论的草稿')
+    );
+  });
+
+  it('restores the last resource location from the rail and keeps all resource destinations reachable', async () => {
+    const router = setup('/knowledge?id=first');
+    await screen.findByLabelText('知识库草稿');
+    const categories = screen.getByRole('navigation', { name: '资料分类' });
+    expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
+      '/highlights'
+    );
+    fireEvent.change(screen.getByLabelText('知识库草稿'), { target: { value: '知识草稿' } });
+    await act(async () => {
+      await router.navigate('/settings');
+    });
+    fireEvent.click(screen.getByRole('link', { name: '资料：文件与资料、知识库、收藏夹' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
+    expect((screen.getByLabelText('知识库草稿') as HTMLInputElement).value).toBe('知识草稿');
+  });
+
+  it('keeps the marketplace in one surface and supports browser back', async () => {
+    const router = setup('/market/plugins');
+    const input = await screen.findByLabelText('商店草稿');
+    fireEvent.change(input, { target: { value: '筛选条件' } });
+    await act(async () => {
+      await router.navigate('/market/skills');
+    });
+    expect(screen.getByLabelText('商店草稿')).toBe(input);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(screen.getByLabelText('商店地址').textContent).toBe('/market/plugins');
+    expect((input as HTMLInputElement).value).toBe('筛选条件');
+  });
+
+  it('clears retained application state when the account changes', async () => {
+    const router = setup('/files');
+    fireEvent.change(await screen.findByLabelText('文件草稿'), {
+      target: { value: '原账号私有内容' }
+    });
+    state.user = {
+      id: 'other',
+      accountId: 'other-account',
+      tenantId: 'other-tenant',
+      productSurface: 'application'
+    };
+    await act(async () => {
+      await router.navigate('/settings');
+    });
+    await act(async () => {
+      await router.navigate('/files');
+    });
+    expect(((await screen.findByLabelText('文件草稿')) as HTMLInputElement).value).toBe('');
+  });
+
+  it.each(['/?purpose=conversion', '/agent'])('preserves the legacy redirect %s', async (path) => {
+    setup(path);
+    expect(await screen.findByLabelText('会话地址')).toBeTruthy();
+  });
+
+  it('makes the shared sidebar accessible when starting on a compact viewport', async () => {
+    state.appearance = { style: 'android', compact: true };
     setup();
-    fireEvent.click(screen.getByRole('link', { name: '放大小窗' }));
-    const panel = await screen.findByRole('region', { name: '知识库窗口' });
-    expect(panel.className).toContain('is-maximized');
-    expect(panel.parentElement?.className).toContain('has-maximized-window');
-    fireEvent.change(screen.getByRole('textbox', { name: '知识库草稿' }), {
-      target: { value: '保留内容' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
-    fireEvent.click(screen.getByRole('button', { name: '收起知识库窗口' }));
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '桌面应用栏' })).getByRole('button', {
-        name: '打开知识库'
-      })
-    );
-    expect(panel.className).toContain('is-maximized');
-    expect((screen.getByRole('textbox', { name: '知识库草稿' }) as HTMLInputElement).value).toBe(
-      '保留内容'
-    );
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '展开会话侧栏' }));
+    const history = screen.getByRole('navigation', { name: '会话历史' });
+    fireEvent.click(await within(history).findByRole('link', { name: '已有会话' }));
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
   });
-  it('closes a window only after confirming its unsaved changes', async () => {
-    setup('/knowledge');
-    fireEvent.change(await screen.findByRole('textbox', { name: '知识库草稿' }), {
-      target: { value: '草稿' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '关闭知识库窗口' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('有未保存内容')).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: '关闭窗口' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: '知识库窗口' })).toBeNull());
-    expect(screen.getByRole('main', { name: '桌面' })).toBeTruthy();
-    expect(screen.queryByRole('navigation', { name: '已打开的应用' })).toBeNull();
-  });
-  it('restores a minimized window from its app button instead of mounting another instance', async () => {
-    setup('/settings');
-    await screen.findByRole('textbox', { name: '设置草稿' });
-    fireEvent.click(screen.getByRole('button', { name: '收起系统设置窗口' }));
-    fireEvent.click(screen.getByRole('link', { name: '打开设置' }));
-    await screen.findByRole('textbox', { name: '设置草稿' });
-    expect(screen.getAllByRole('region', { name: '系统设置窗口' })).toHaveLength(1);
+
+  it('assigns resources and historical management links to their authoritative applications', () => {
+    expect(applicationForLocation({ pathname: '/highlights', search: '' }).id).toBe('highlights');
+    expect(
+      applicationForLocation({ pathname: '/tenant/settings', search: '?section=appearance' }).id
+    ).toBe(applicationForLocation({ pathname: '/settings', search: '' }).id);
   });
 });

@@ -9,7 +9,10 @@ import {
   setDesktopPreferences,
   useDesktopStyle
 } from './preferences';
-import { createSystemAppearanceTheme, mergeSystemComponents } from '@keeco/components/basic/systemAppearanceTheme';
+import {
+  createSystemAppearanceTheme,
+  mergeSystemComponents
+} from '@keeco/components/basic/systemAppearanceTheme';
 import { useSystemAppearance } from './useSystemAppearance';
 
 let compact = false;
@@ -139,6 +142,16 @@ describe('system appearance preferences', () => {
   });
   it('preserves collaboration deep links and navigation context', () => {
     expect(isDesktopHome({ pathname: '/', search: '', state: null })).toBe(true);
+    expect(isDesktopHome({ pathname: '/', search: '', state: { newConversation: true } })).toBe(
+      true
+    );
+    expect(
+      isDesktopHome({
+        pathname: '/',
+        search: '',
+        state: { newConversation: true, mentionAgent: { id: 'a1' } }
+      })
+    ).toBe(false);
     for (const search of ['?cid=c1', '?purpose=automation', '?prompt=hello', '?id=a1'])
       expect(isDesktopHome({ pathname: '/', search })).toBe(false);
     expect(

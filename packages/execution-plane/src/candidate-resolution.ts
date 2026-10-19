@@ -2,9 +2,9 @@ import {
   AgentPlatformError,
   type DependencyRevisionResolver,
   type ModelRevisionResolver
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import { CatalogError, type ModelPublicationRevisionService } from '@keeco/model-gateway';
-import { SkillError, type SkillPublicationService } from '@keeco/skills';
+import { SkillError, type SkillPublicationService } from '@keeco/plugins/builtin/skills';
 
 /** Candidate closure consumes durable, authorized model snapshots, never keys. */
 export function modelPublicationResolver(

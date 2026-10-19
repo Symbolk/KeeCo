@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { isGraphAgentSpec, parseAgentSpec } from '@keeco/agent-platform';
+import { isGraphAgentSpec, parseAgentSpec } from '@keeco/plugins/builtin/agents';
 import {
   compileGraphSource,
   GraphDriver,

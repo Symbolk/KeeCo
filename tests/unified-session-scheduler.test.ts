@@ -242,6 +242,38 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     expect(events[1]?.payload).toMatchObject({ status: 'external-unknown', sourceInputSeq: 1 });
   });
 
+  it('does not project bridge settlement bookkeeping as a model call after the final answer', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'harness',
+      runRole: 'root',
+      sourceInputSeq: 1,
+      output: null,
+      failure: null,
+      nativeCalls: [
+        {
+          runId: 'run-1',
+          callId: 'bridge:run-1:settlement',
+          attemptId: 'final',
+          providerOrTool: 'bridge-settlement',
+          kind: 'model',
+          dispatchState: 'completed',
+          intentRecordedAt: '2026-09-30T01:00:00Z',
+          receiptRecordedAt: '2026-09-30T01:00:01Z',
+          receipt: { outcome: 'succeeded' }
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 }))
+      .events;
+    expect(events.some((event) => event.type === 'call.updated')).toBe(false);
+    expect(events.some((event) => event.type === 'run.settled')).toBe(true);
+  });
+
   it('projects call approval state into call.updated so the session UI can decide it', async () => {
     // D1 drill gap: the durable approvals port existed but no surface carried
     // the pending state to a human. The projection is the carrier — the

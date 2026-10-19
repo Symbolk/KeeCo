@@ -108,6 +108,7 @@ vi.mock('@keeco/shared/api', async () => {
   const actual = await vi.importActual<typeof import('@keeco/shared/api')>('@keeco/shared/api');
   return {
     ...actual,
+    apiCommand: vi.fn(async () => ({ sessionId: 'shared-session', agentId: 'project-1' })),
     agentCenterApi: {
       ...actual.agentCenterApi,
       launch: vi.fn(() => mockLaunch())
@@ -206,6 +207,7 @@ function workspaceTree(path: string) {
         <Routes>
           <Route path="/workspace/:installationId" element={<AgentWorkspacePage />} />
           <Route path="/workspace/:installationId/:surfaceId" element={<AgentWorkspacePage />} />
+          <Route path="/session/:sessionId" element={<p>共享会话页面</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -234,7 +236,7 @@ describe('AgentWorkspacePage', () => {
     triggerRequests = [];
   });
 
-  it('renders the collaboration runtime without exposing internal revision identifiers', async () => {
+  it('opens the shared Session without a separate application conversation runtime', async () => {
     mockInstallations = installationWithSurfaces([
       {
         id: 'chat',
@@ -273,9 +275,10 @@ describe('AgentWorkspacePage', () => {
       status: 'ready'
     });
     renderWorkspace('/workspace/install-1');
-    expect(await screen.findByRole('textbox', { name: '智能体输入' })).toBeTruthy();
+    expect(await screen.findByText('共享会话页面')).toBeTruthy();
     expect(screen.queryByText(/runtime-revision-1/)).toBeNull();
-    expect(screen.getByRole('button', { name: '运行智能体' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '运行智能体' })).toBeNull();
+    expect(triggerRequests).toEqual([]);
   });
 
   it('renders an authoritative installation launch result even while mutation state settles', async () => {
@@ -326,7 +329,7 @@ describe('AgentWorkspacePage', () => {
     render(<StrictMode>{workspaceTree('/workspace/install-1')}</StrictMode>);
     await waitFor(() => expect(resolveLaunch).toBeTypeOf('function'));
     resolveLaunch?.(launchResult);
-    expect(await screen.findByRole('textbox', { name: '智能体输入' })).toBeTruthy();
+    expect(await screen.findByText('共享会话页面')).toBeTruthy();
   });
 
   it('renders a data-driven workspace without product SPA routes', async () => {

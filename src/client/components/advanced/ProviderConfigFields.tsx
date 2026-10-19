@@ -55,8 +55,8 @@ export function buildProviderMutation(values: ProviderFormValues): {
   name: string;
   baseUrl: string;
   apiKey: string;
-  rpmLimit: number;
-  tpmLimit: number;
+  rpmLimit: number | null;
+  tpmLimit: number | null;
   status?: ProviderFormValues['status'];
 } {
   return {
@@ -64,8 +64,10 @@ export function buildProviderMutation(values: ProviderFormValues): {
     name: values.name.trim(),
     baseUrl: values.baseUrl.trim().replace(/\/+$/, ''),
     apiKey: values.apiKey?.trim() ?? '',
-    rpmLimit: nonnegativeInteger(values.rpmLimit),
-    tpmLimit: nonnegativeInteger(values.tpmLimit),
+    // The form displays 0 for unlimited; the API uses null, including when
+    // clearing an existing limit (omitting the field would preserve it).
+    rpmLimit: nonnegativeInteger(values.rpmLimit) || null,
+    tpmLimit: nonnegativeInteger(values.tpmLimit) || null,
     ...(values.status ? { status: values.status } : {})
   };
 }

@@ -113,6 +113,8 @@ export const loginResponseSchema = z.strictObject({
 export type LoginResponse = z.infer<typeof loginResponseSchema>;
 
 export const meResponseSchema = z.strictObject({
+  /** Product presentation capability; not an authentication or management grant. */
+  productSurface: z.enum(['application', 'web']).optional(),
   accountId: z.uuidv7().optional(),
   id: z.string(),
   tenantId: z.string().optional(),

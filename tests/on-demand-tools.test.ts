@@ -82,7 +82,7 @@ function setup(
     tools = [...native.capabilities, ...external.map((t) => t.id)]
   ) => {
     const submitted = await service.submit(
-      { idempotencyKey: key, prompt: key, tools },
+      { idempotencyKey: key, prompt: key, tools, approvalMode: 'full_access' },
       { principal }
     );
     if (submitted.outcome !== 'created') throw new Error('submit failed');
@@ -453,4 +453,81 @@ describe('ordinary run tool discovery and completion', () => {
     ]);
     expect(nextDriverAction(applyModelResponse(failed, answer())).action).toBe('create-model-call');
   });
+});
+
+it('retains approved discovered tools across task answers, but not fresh or conversational requests', async () => {
+  let round = 0;
+  const fixture = setup(
+    {
+      id: 'continuation-discovery',
+      async generate() {
+        if (round++ === 0)
+          return toolCall('agent.capabilities', { names: ['external.read', 'external.revoked'] });
+        return answer('已准备');
+      }
+    },
+    ['external.read', 'external.revoked'].map((id): ToolCapability => ({
+      id,
+      version: '1.0.0',
+      sideEffect: 'none',
+      description: id,
+      inputSchema: { type: 'object', properties: {} },
+      async run() {
+        return { ok: true };
+      }
+    }))
+  );
+  const approved = [...fixture.native.capabilities, 'external.read', 'external.revoked'];
+  const context = {
+    sessionId: 'same-session',
+    policyRevision: 1,
+    digest: 'fixture',
+    sourceInputSeq: 1,
+    answeringInputSeq: 1,
+    sections: []
+  };
+  const submitted = await fixture.service.submit(
+    { idempotencyKey: 'original', prompt: 'original', tools: approved },
+    { principal }
+  );
+  if (submitted.outcome !== 'created') throw Error('Source submission refused');
+  await fixture.service.dispatchAll();
+  const original = (await fixture.store.getRun(submitted.run.id))!;
+  expect(original.status, JSON.stringify(original.failure)).toBe('succeeded');
+  expect(original.driverState).toMatchObject({
+    discoveredTools: expect.arrayContaining(['external.read', 'external.revoked'])
+  });
+  // This fixture has no Session context reader. Add only the already-validated
+  // source identity at the ledger seam; discovery itself above ran for real.
+  const getRun = fixture.store.getRun.bind(fixture.store);
+  vi.spyOn(fixture.store, 'getRun').mockImplementation(async (id) => {
+    const run = await getRun(id);
+    return run?.id === original.id
+      ? { ...run, input: { ...run.input, sessionContext: context } }
+      : run;
+  });
+  for (const [name, extra, expected] of [
+    [
+      'answer',
+      { continuationRunId: original.id, questionResponseMode: 'continue' },
+      ['external.read', 'agent.capabilities']
+    ],
+    ['conversation', { continuationRunId: original.id, questionResponseMode: 'respond' }, []],
+    ['new-request', {}, []],
+    ['other-session', { continuationRunId: original.id, sessionId: 'different-session' }, []]
+  ] as const) {
+    const next = await fixture.service.submit(
+      {
+        idempotencyKey: name,
+        prompt: name,
+        tools: approved.filter((tool) => tool !== 'external.revoked')
+      },
+      { principal, sessionContext: { ...context, answeringInputSeq: 2, ...extra } }
+    );
+    if (next.outcome !== 'created') throw Error('Continuation submission refused');
+    const state = (await fixture.store.getRun(next.run.id))!.driverState as {
+      discoveredTools: string[];
+    };
+    expect(state.discoveredTools).toEqual(expected);
+  }
 });

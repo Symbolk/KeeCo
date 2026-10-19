@@ -1,8 +1,6 @@
-// WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
-//
 // T6 连接器授权与首个服务 — unit coverage of the whole connector lane against
 // the REAL credential seam, binding authority, run ledger and dispatch target
-// (in-memory store): the ConnectorAuthorizationService lifecycle (账号选择/
+// (in-memory store): the ConnectionsService lifecycle (账号选择/
 // 授权状态/刷新/撤销传播/跨账号误用/退出企业), the AgentSpec strictness guard
 // (credentials never ride a spec), the sealed-pin guard in buildExecutionBinding,
 // admission refusals through ExecutionBindingAuthority, the end-to-end dispatch
@@ -10,6 +8,7 @@
 // refresh-retry, terminal expiry, §151 cancel), and the http-request adapter's
 // parse-level safety envelope. No network and no PostgreSQL here; the Pg
 // credential store is exercised by the existing credential seam suites.
+import { newEntityId } from '@keeco/ids';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { parseAgentSpec } from '@keeco/agent-platform';
@@ -24,16 +23,16 @@ import {
   type ModelClient
 } from '@keeco/agent-runtime';
 import {
-  ConnectorAuthorizationError,
-  ConnectorAuthorizationService,
-  InMemoryCredentialStore,
-  TEST_CONNECTOR_ID,
-  createInMemoryTestConnector
-} from '@keeco/credentials';
-import {
-  ConnectorToolTarget,
+  ConnectionError,
   HTTP_REQUEST_CONNECTOR_ID,
   createHttpRequestConnector,
+  ConnectionsService,
+  TEST_CONNECTOR_ID,
+  createInMemoryTestConnector
+} from '@keeco/connections';
+import { InMemoryCredentialStore } from '@keeco/credentials';
+import {
+  ConnectorToolTarget,
   parseConnectorCapability,
   resolveSessionConnectors
 } from '@keeco/execution-plane';
@@ -42,6 +41,12 @@ import { graphDigest, graphPrincipal } from './helpers/graph-bound-fixture.js';
 
 const TENANT = graphPrincipal.tenantId;
 const USER = graphPrincipal.subject.id;
+const ACCOUNT = newEntityId();
+const accountIds = new Map([[USER, ACCOUNT]]);
+const resolveAccountId = async (_tenantId: string, userId: string) => {
+  if (!accountIds.has(userId)) accountIds.set(userId, newEntityId());
+  return accountIds.get(userId)!;
+};
 const OTHER_USER = 'colleague-fixture';
 const OTHER_TENANT = 'other-tenant-fixture';
 
@@ -73,7 +78,8 @@ const SPEC = {
 function domainFixture() {
   const handle = createInMemoryTestConnector();
   const store = new InMemoryCredentialStore();
-  const service = new ConnectorAuthorizationService({
+  const service = new ConnectionsService({
+    resolveAccountId,
     store,
     adapters: [handle.adapter]
   });
@@ -96,35 +102,26 @@ function domainFixture() {
 // ---- Domain lifecycle ----------------------------------------------------------------
 
 describe('connector authorization domain (T6)', () => {
-  it('keeps legacy prefixed records readable and revocable without rewriting credentials', async () => {
+  it('rejects nonstandard prefixed connection IDs', async () => {
     const f = domainFixture();
     const view = await f.connect();
-    const legacy = `ca-${view.authorizationId}`;
-    const key = (await f.store.listRecords(TENANT))[0]!.key;
-    await f.store.modifyRecord(TENANT, key, (record) => ({
-      ...(record as Record<string, unknown>),
-      authorizationId: legacy
-    }));
-    expect(
-      (
-        await f.service.authorizeUse(TENANT, USER, {
-          connectorId: TEST_CONNECTOR_ID,
-          authorizationId: legacy,
-          operations: ['echo']
-        })
-      ).authorizationId
-    ).toBe(legacy);
-    expect((await f.service.revoke(TENANT, USER, legacy)).status).toBe('revoked');
+    await expect(
+      f.service.authorizeUse(TENANT, USER, {
+        connectorId: TEST_CONNECTOR_ID,
+        connectionId: `ca-${view.connectionId}`,
+        operations: ['echo']
+      })
+    ).rejects.toMatchObject({ code: 'connector_invalid_input' });
   });
 
   it('connect stores one sealed authorization and returns presence facts only', async () => {
     const f = domainFixture();
     const view = await f.connect();
-    expect(view.authorizationId).toMatch(
+    expect(view.connectionId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
     );
     expect(view.connectorId).toBe(TEST_CONNECTOR_ID);
-    expect(view.ownerUserId).toBe(USER);
+    expect(view.ownerAccountId).toBe(ACCOUNT);
     expect(view.visibility).toBe('personal');
     expect(view.status).toBe('active');
     // Default consent grants the full catalog, bounded by it.
@@ -165,7 +162,7 @@ describe('connector authorization domain (T6)', () => {
     ).rejects.toMatchObject({ code: 'connector_unknown' });
   });
 
-  it('keeps personal authorizations owner-locked and organization ones tenant-shared', async () => {
+  it('keeps personal connections owner-locked and organization ones tenant-shared', async () => {
     const f = domainFixture();
     const personal = await f.connect();
     const shared = await f.connect({ visibility: 'organization' });
@@ -173,25 +170,25 @@ describe('connector authorization domain (T6)', () => {
     await expect(
       f.service.authorizeUse(TENANT, OTHER_USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: personal.authorizationId,
+        connectionId: personal.connectionId,
         operations: ['echo']
       })
     ).rejects.toMatchObject({ code: 'connector_unauthorized' });
     // ...but resolves the organization row with facts only.
     const facts = await f.service.authorizeUse(TENANT, OTHER_USER, {
       connectorId: TEST_CONNECTOR_ID,
-      authorizationId: shared.authorizationId,
+      connectionId: shared.connectionId,
       operations: ['echo']
     });
-    expect(facts.ownerUserId).toBe(USER);
+    expect(facts.ownerAccountId).toBe(ACCOUNT);
     expect(Object.keys(facts).some((key) => /token|credential/i.test(key))).toBe(false);
     // list(): own rows plus organization rows, presence facts only.
     const mine = await f.service.list(TENANT, USER);
-    expect(mine.map((entry) => entry.authorizationId).sort()).toEqual(
-      [personal.authorizationId, shared.authorizationId].sort()
+    expect(mine.map((entry) => entry.connectionId).sort()).toEqual(
+      [personal.connectionId, shared.connectionId].sort()
     );
     const theirs = await f.service.list(TENANT, OTHER_USER);
-    expect(theirs.map((entry) => entry.authorizationId)).toEqual([shared.authorizationId]);
+    expect(theirs.map((entry) => entry.connectionId)).toEqual([shared.connectionId]);
   });
 
   it('退出企业: rows never cross tenants and are never deleted or taken over', async () => {
@@ -203,14 +200,14 @@ describe('connector authorization domain (T6)', () => {
     await expect(
       f.service.authorizeUse(OTHER_TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: personal.authorizationId,
+        connectionId: personal.connectionId,
         operations: ['echo']
       })
     ).rejects.toMatchObject({ code: 'connector_not_found' });
     await expect(
       f.service.authorizeUse(OTHER_TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: shared.authorizationId,
+        connectionId: shared.connectionId,
         operations: ['echo']
       })
     ).rejects.toMatchObject({ code: 'connector_not_found' });
@@ -218,32 +215,34 @@ describe('connector authorization domain (T6)', () => {
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: personal.authorizationId,
+        connectionId: personal.connectionId,
         operations: ['echo']
       })
-    ).resolves.toMatchObject({ authorizationId: personal.authorizationId });
+    ).resolves.toMatchObject({ connectionId: personal.connectionId });
   });
 
   it('revoke is owner-only, idempotent, and propagates to every later use', async () => {
     const f = domainFixture();
     const view = await f.connect();
-    await expect(f.service.revoke(TENANT, OTHER_USER, view.authorizationId)).rejects.toMatchObject({
-      code: 'connector_unauthorized'
-    });
-    const revoked = await f.service.revoke(TENANT, USER, view.authorizationId);
+    await expect(f.service.disconnect(TENANT, OTHER_USER, view.connectionId)).rejects.toMatchObject(
+      {
+        code: 'connector_unauthorized'
+      }
+    );
+    const revoked = await f.service.disconnect(TENANT, USER, view.connectionId);
     expect(revoked.status).toBe('revoked');
     // Idempotent re-revoke keeps answering the same terminal fact.
-    const again = await f.service.revoke(TENANT, USER, view.authorizationId);
+    const again = await f.service.disconnect(TENANT, USER, view.connectionId);
     expect(again.status).toBe('revoked');
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: view.authorizationId,
+        connectionId: view.connectionId,
         operations: ['echo']
       })
     ).rejects.toMatchObject({ code: 'connector_revoked' });
     // A revoked authorization never refreshes back to life.
-    const refreshed = await f.service.refresh(TENANT, view.authorizationId);
+    const refreshed = await f.service.refresh(TENANT, USER, view.connectionId);
     expect(refreshed.status).toBe('revoked');
     expect(f.handle.controller.refreshCount()).toBe(0);
   });
@@ -251,18 +250,18 @@ describe('connector authorization domain (T6)', () => {
   it('refresh rotates the sealed material under the store lock', async () => {
     const f = domainFixture();
     const view = await f.connect();
-    const refreshed = await f.service.refresh(TENANT, view.authorizationId);
+    const refreshed = await f.service.refresh(TENANT, USER, view.connectionId);
     expect(refreshed.status).toBe('active');
     expect(f.handle.controller.refreshCount()).toBe(1);
     // Still authorized after the rotation, with facts only.
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: view.authorizationId,
+        connectionId: view.connectionId,
         operations: ['echo']
       })
     ).resolves.toMatchObject({
-      authorizationId: view.authorizationId,
+      connectionId: view.connectionId,
       connectorId: TEST_CONNECTOR_ID
     });
   });
@@ -271,12 +270,12 @@ describe('connector authorization domain (T6)', () => {
     const f = domainFixture();
     const view = await f.connect();
     f.handle.controller.expireOnNextRefresh();
-    const refreshed = await f.service.refresh(TENANT, view.authorizationId);
+    const refreshed = await f.service.refresh(TENANT, USER, view.connectionId);
     expect(refreshed.status).toBe('expired');
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: view.authorizationId,
+        connectionId: view.connectionId,
         operations: ['echo']
       })
     ).rejects.toMatchObject({ code: 'connector_expired' });
@@ -288,7 +287,7 @@ describe('connector authorization domain (T6)', () => {
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: '019a1234-1234-7123-8123-123456789abc',
+        connectionId: '019a1234-1234-7123-8123-123456789abc',
         operations: ['echo']
       })
     ).rejects.toMatchObject({ code: 'connector_not_found' });
@@ -296,7 +295,7 @@ describe('connector authorization domain (T6)', () => {
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: 'http-request',
-        authorizationId: view.authorizationId,
+        connectionId: view.connectionId,
         operations: ['get']
       })
     ).rejects.toMatchObject({ code: 'connector_unknown' });
@@ -304,7 +303,7 @@ describe('connector authorization domain (T6)', () => {
     await expect(
       f.service.authorizeUse(TENANT, USER, {
         connectorId: TEST_CONNECTOR_ID,
-        authorizationId: view.authorizationId,
+        connectionId: view.connectionId,
         operations: ['submit']
       })
     ).rejects.toMatchObject({ code: 'connector_scope_insufficient' });
@@ -314,11 +313,12 @@ describe('connector authorization domain (T6)', () => {
     const dotted = { ...createInMemoryTestConnector().adapter, id: 'not.allowed' };
     expect(
       () =>
-        new ConnectorAuthorizationService({
+        new ConnectionsService({
+          resolveAccountId,
           store: new InMemoryCredentialStore(),
           adapters: [dotted]
         })
-    ).toThrow(ConnectorAuthorizationError);
+    ).toThrow(ConnectionError);
     const base = createInMemoryTestConnector().adapter;
     const duplicated = {
       ...base,
@@ -326,11 +326,12 @@ describe('connector authorization domain (T6)', () => {
     };
     expect(
       () =>
-        new ConnectorAuthorizationService({
+        new ConnectionsService({
+          resolveAccountId,
           store: new InMemoryCredentialStore(),
           adapters: [duplicated]
         })
-    ).toThrow(ConnectorAuthorizationError);
+    ).toThrow(ConnectionError);
   });
 });
 
@@ -347,7 +348,7 @@ describe('AgentSpec strictness: connector credentials cannot ride a spec', () =>
         connectors: [
           {
             connectorId: TEST_CONNECTOR_ID,
-            authorizationId: '019a1234-1234-7123-8123-123456789abc',
+            connectionId: '019a1234-1234-7123-8123-123456789abc',
             operations: ['echo']
           }
         ]
@@ -374,7 +375,7 @@ describe('session submission contract: connector selections', () => {
       connectors: [
         {
           connectorId: TEST_CONNECTOR_ID,
-          authorizationId: '019a1234-1234-7123-8123-123456789abc',
+          connectionId: '019a1234-1234-7123-8123-123456789abc',
           operations: ['echo']
         }
       ]
@@ -386,7 +387,7 @@ describe('session submission contract: connector selections', () => {
         connectors: [
           {
             connectorId: TEST_CONNECTOR_ID,
-            authorizationId: '019a1234-1234-7123-8123-123456789abc',
+            connectionId: '019a1234-1234-7123-8123-123456789abc',
             operations: ['echo'],
             accessToken: 'sk-live'
           }
@@ -406,7 +407,7 @@ describe('session submission contract: connector selections', () => {
         connectors: [
           {
             connectorId: TEST_CONNECTOR_ID,
-            authorizationId: '019a1234-1234-7123-8123-123456789abc',
+            connectionId: '019a1234-1234-7123-8123-123456789abc',
             operations: ['echo']
           }
         ]
@@ -452,7 +453,7 @@ function admissionFixture(withConnectorDep: boolean) {
     }
   };
   const store = new InMemoryRunStore();
-  const target = new ConnectorToolTarget({ store, authorizations: () => f.service });
+  const target = new ConnectorToolTarget({ store, connections: () => f.service });
   const targets = [new LocalTrustedTarget(model, []), target];
   const authority = new ExecutionBindingAuthority({
     scope: graphPrincipal,
@@ -505,7 +506,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       connectors: [
         {
           connectorId: TEST_CONNECTOR_ID,
-          authorizationId: view.authorizationId,
+          connectionId: view.connectionId,
           operations: ['echo']
         }
       ]
@@ -517,8 +518,8 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
     expect(tool.plugin).toBeNull();
     expect(tool.connector).toMatchObject({
       connectorId: TEST_CONNECTOR_ID,
-      authorizationId: view.authorizationId,
-      ownerUserId: USER,
+      connectionId: view.connectionId,
+      ownerAccountId: ACCOUNT,
       visibility: 'personal',
       grantedOperations: ['echo']
     });
@@ -537,7 +538,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       connectors: [
         {
           connectorId: TEST_CONNECTOR_ID,
-          authorizationId: view.authorizationId,
+          connectionId: view.connectionId,
           operations: ['echo']
         }
       ]
@@ -548,7 +549,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
   it('refuses a revoked or cross-account authorization at admission', async () => {
     const { f, authority } = admissionFixture(true);
     const revoked = await f.connect();
-    await f.service.revoke(TENANT, USER, revoked.authorizationId);
+    await f.service.disconnect(TENANT, USER, revoked.connectionId);
     const refused = await authority.resolveForSubmission({
       submission: submissionOf('connector-admit-revoked'),
       principal: graphPrincipal,
@@ -558,7 +559,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       connectors: [
         {
           connectorId: TEST_CONNECTOR_ID,
-          authorizationId: revoked.authorizationId,
+          connectionId: revoked.connectionId,
           operations: ['echo']
         }
       ]
@@ -580,7 +581,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       connectors: [
         {
           connectorId: TEST_CONNECTOR_ID,
-          authorizationId: personal.authorizationId,
+          connectionId: personal.connectionId,
           operations: ['echo']
         }
       ]
@@ -593,7 +594,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
     const view = await f.connect();
     const selection = {
       connectorId: TEST_CONNECTOR_ID,
-      authorizationId: view.authorizationId,
+      connectionId: view.connectionId,
       operations: ['echo']
     };
     const resolution = await authority.resolveForSubmission({
@@ -667,7 +668,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       connectors: [
         {
           connectorId: TEST_CONNECTOR_ID,
-          authorizationId: view.authorizationId,
+          connectionId: view.connectionId,
           operations: ['echo']
         }
       ]
@@ -686,7 +687,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
 function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
   const f = domainFixture();
   const store = new InMemoryRunStore();
-  const target = new ConnectorToolTarget({ store, authorizations: () => f.service });
+  const target = new ConnectorToolTarget({ store, connections: () => f.service });
   const toolName = overrides?.toolName ?? `connector.${TEST_CONNECTOR_ID}.echo`;
   const toolArguments = overrides?.toolArguments ?? JSON.stringify({ message: 'ping' });
   const modelRequests: { tools: { id: string }[] }[] = [];
@@ -750,11 +751,7 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
     targets,
     maxConcurrentAttempts: 2
   });
-  const submit = (
-    idempotencyKey: string,
-    authorizationId: string,
-    operations: string[] = ['echo']
-  ) =>
+  const submit = (idempotencyKey: string, connectionId: string, operations: string[] = ['echo']) =>
     service.submit(
       {
         idempotencyKey,
@@ -764,7 +761,7 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
       },
       {
         principal: graphPrincipal,
-        connectors: [{ connectorId: TEST_CONNECTOR_ID, authorizationId, operations }]
+        connectors: [{ connectorId: TEST_CONNECTOR_ID, connectionId, operations }]
       }
     );
   return {
@@ -784,7 +781,7 @@ describe('connector dispatch E2E (T6)', () => {
     const f = e2eFixture();
     try {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
-      const submitted = await f.submit(f.key('e2e-happy'), auth.authorizationId);
+      const submitted = await f.submit(f.key('e2e-happy'), auth.connectionId);
       if (submitted.outcome !== 'created')
         throw new Error(`expected created, got ${submitted.outcome}`);
       await f.service.dispatchAll();
@@ -829,7 +826,7 @@ describe('connector dispatch E2E (T6)', () => {
           connectors: [
             {
               connectorId: TEST_CONNECTOR_ID,
-              authorizationId: auth.authorizationId,
+              connectionId: auth.connectionId,
               operations: ['echo']
             }
           ]
@@ -846,9 +843,9 @@ describe('connector dispatch E2E (T6)', () => {
     const f = e2eFixture();
     try {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
-      const submitted = await f.submit(f.key('e2e-revoke'), auth.authorizationId);
+      const submitted = await f.submit(f.key('e2e-revoke'), auth.connectionId);
       if (submitted.outcome !== 'created') throw new Error('run expected');
-      await f.f.service.revoke(TENANT, USER, auth.authorizationId);
+      await f.f.service.disconnect(TENANT, USER, auth.connectionId);
       await f.service.dispatchAll();
       const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
       if (!tool) throw new Error('tool call expected');
@@ -869,7 +866,7 @@ describe('connector dispatch E2E (T6)', () => {
     try {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
       f.f.handle.controller.rotateTokens();
-      const submitted = await f.submit(f.key('e2e-refresh'), auth.authorizationId);
+      const submitted = await f.submit(f.key('e2e-refresh'), auth.connectionId);
       if (submitted.outcome !== 'created') throw new Error('run expected');
       await f.service.dispatchAll();
       const run = await f.store.getRun(submitted.run.id);
@@ -892,7 +889,7 @@ describe('connector dispatch E2E (T6)', () => {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
       f.f.handle.controller.rotateTokens();
       f.f.handle.controller.expireOnNextRefresh();
-      const submitted = await f.submit(f.key('e2e-expired'), auth.authorizationId);
+      const submitted = await f.submit(f.key('e2e-expired'), auth.connectionId);
       if (submitted.outcome !== 'created') throw new Error('run expected');
       await f.service.dispatchAll();
       const tool = (await f.store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
@@ -913,8 +910,8 @@ describe('connector dispatch E2E (T6)', () => {
     const f = e2eFixture();
     try {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
-      await f.f.service.revoke(TENANT, USER, auth.authorizationId);
-      const submitted = await f.submit(f.key('e2e-refused'), auth.authorizationId);
+      await f.f.service.disconnect(TENANT, USER, auth.connectionId);
+      const submitted = await f.submit(f.key('e2e-refused'), auth.connectionId);
       expect(submitted.outcome).toBe('refused');
       if (submitted.outcome === 'refused') expect(submitted.reason).toBe('connector_unauthorized');
     } finally {
@@ -930,7 +927,7 @@ describe('connector dispatch E2E (T6)', () => {
     });
     try {
       const auth = await f.f.connect({ account: { operations: ['wait'] } });
-      const submitted = await f.submit(f.key('e2e-cancel'), auth.authorizationId, ['wait']);
+      const submitted = await f.submit(f.key('e2e-cancel'), auth.connectionId, ['wait']);
       if (submitted.outcome !== 'created') throw new Error('run expected');
       const dispatching = f.service.dispatchAll();
       await until(() => f.f.handle.controller.invokeCount() >= 1);
@@ -954,7 +951,7 @@ describe('sealed connector pin guard: buildExecutionBinding', () => {
     const f = e2eFixture();
     try {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
-      const submitted = await f.submit(f.key('guard-base'), auth.authorizationId);
+      const submitted = await f.submit(f.key('guard-base'), auth.connectionId);
       if (submitted.outcome !== 'created') throw new Error('run expected');
       await f.service.dispatchAll();
       const sealed = (await f.store.getRun(submitted.run.id))?.binding;
@@ -972,8 +969,15 @@ describe('sealed connector pin guard: buildExecutionBinding', () => {
       if (indexOfConnector === -1) throw new Error('connector tool expected in sealed binding');
 
       type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-      const tampered = (mutate: (binding: Mutable<ExecutionBinding>) => void): void => {
-        const clone = structuredClone(sealed) as Mutable<ExecutionBinding>;
+      type MutableBinding = Omit<ExecutionBinding, 'tools'> & {
+        tools: Array<
+          Omit<Mutable<ExecutionBinding['tools'][number]>, 'connector'> & {
+            connector?: Mutable<NonNullable<ExecutionBinding['tools'][number]['connector']>>;
+          }
+        >;
+      };
+      const tampered = (mutate: (binding: MutableBinding) => void): void => {
+        const clone = structuredClone(sealed) as MutableBinding;
         mutate(clone);
         const {
           schemaVersion: _ss,
@@ -1027,7 +1031,7 @@ describe('sealed connector pin guard: buildExecutionBinding', () => {
       // visibility vocabulary is closed.
       expect(() =>
         tampered((binding) => {
-          binding.tools[indexOfConnector]!.connector!.visibility = 'team';
+          binding.tools[indexOfConnector]!.connector!.visibility = 'team' as never;
         })
       ).toThrow(/visibility/);
       // an empty consent set is structurally invalid.
@@ -1081,7 +1085,7 @@ describe('http-request connector adapter (T6 first service)', () => {
     });
   });
 
-  it('requires an origin for new consent and refuses legacy unscoped credentials', async () => {
+  it('requires a service origin and refuses credentials without a destination', async () => {
     await expect(adapter.connect({ accessToken: 'long-enough-token' })).rejects.toMatchObject({
       code: 'http_request_consent_invalid'
     });

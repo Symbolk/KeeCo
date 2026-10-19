@@ -1,0 +1,9 @@
+{
+  "ready": {
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-e494ba650415"
+  },
+  "sharedContinuationGroupingServed": true,
+  "branchBoundaryServed": true
+}

@@ -13,6 +13,11 @@ runtime/mobile-auth-build
 .codegraph
 docs/site/content
 .vitest
+# Git-worktree scratch copies (browser-cu/doc-office dev trees): machine
+# state beside the deliverable tree, never reviewable source. A01 ruling
+# 2026-10-18 (A05 gate-scope request): format checking covers the
+# deliverable tree only.
+.worktree
 # Scoped upstream stylesheet; regenerate instead of hand-formatting.
 src/client/shared/ui/resourceDocument/upstream.generated.css
 # Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat

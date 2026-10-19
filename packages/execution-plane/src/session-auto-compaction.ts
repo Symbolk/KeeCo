@@ -1,6 +1,6 @@
 import { newEntityId } from '@keeco/ids';
 import type { ExecutionBinding, ExecutionPrincipal } from '@keeco/agent-runtime';
-import type { ContextSection, ContextSnapshot } from '@keeco/session';
+import type { ContextSection, ContextSnapshot } from '@keeco/plugins/builtin/sessions';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 import type { NativeCapacityResolver } from './harness/context.js';
 import type { Pool } from 'pg';
@@ -75,15 +75,26 @@ export function createSessionAutoCompaction(
 ) => Promise<AutomaticSessionSummary | { pending: true } | null> {
   return async (input) => {
     const signal = AbortSignal.timeout(600_000);
-    const capacity = input.model.modelCatalogId ? await capacityOf({
-      modelCatalogId: input.model.modelCatalogId,
-      principal: { tenantId: input.principal.tenantId, userId: input.principal.subject.id },
-      signal
-    }) : null;
+    const capacity = input.model.modelCatalogId
+      ? await capacityOf({
+          modelCatalogId: input.model.modelCatalogId,
+          principal: { tenantId: input.principal.tenantId, userId: input.principal.subject.id },
+          signal
+        })
+      : null;
     // With missing metadata, use a conservative 32K planning window.
     const window = capacity?.contextWindowTokens ?? 32_768;
     const plan = sessionCompactionPlan(input.snapshot.sections, window, input.prompt);
     if (!plan) return null;
+    // Planning-stage impossibility is an expected skip, never a throw: the
+    // caller turns a throw into a TERMINAL refusal of the user's input, and a
+    // history that cannot be compacted now cannot be compacted by retrying
+    // either — the history only grows (run-14: four browser turns crossed the
+    // 64-chunk plan bound and every retry of the fifth input was refused with
+    // zero model requests dispatched). null keeps the original history and the
+    // run proceeds; an over-window input then fails, if at all, at the model's
+    // own budget boundary with a real cause.
+    if (window < 8_192) return null;
     const client = await pool?.connect();
     const lockKey = `session-auto-compaction:${input.principal.tenantId}:${input.sessionId}`;
     let locked = false;
@@ -96,8 +107,6 @@ export function createSessionAutoCompaction(
         locked = lock.rows[0]?.acquired === true;
         if (!locked) return { pending: true };
       }
-      if (window < 8_192)
-        throw new Error('所选模型的上下文容量不足以安全压缩会话，请选择更大容量的模型。');
       const parts = chunks(plan.covered, Math.min(256_000, Math.floor(window * 0.25)));
       const summaryBytes = Math.min(20_000, Math.floor(window * 0.2));
       const summaryCharacters = Math.floor(summaryBytes / 4);
@@ -106,8 +115,10 @@ export function createSessionAutoCompaction(
         Math.floor(summaryBytes / 4),
         capacity?.maxOutputTokens ?? 4_096
       );
-      if (parts.length > 64)
-        throw new Error('会话历史过长，自动压缩暂时无法完成；原始历史已保留。');
+      // Same planning-stage skip as the window gate above: exceeding the
+      // compaction pass's own cost bound (64 chunks) is a property of the
+      // history size, not a retriable fault, and must not kill the input.
+      if (parts.length > 64) return null;
       let summary = '';
       for (const [index, part] of parts.entries()) {
         signal.throwIfAborted();

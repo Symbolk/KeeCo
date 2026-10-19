@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 
 import { App } from 'antd';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import EnterpriseIntegrationPage from './EnterpriseIntegrationPage';
+
+// The new access flow is exercised against real APIs in the isolated browser
+// suite; these tests retain their provider-binding and email-domain boundary.
+vi.mock('./EnterpriseAccessSettings', () => ({ default: () => null }));
 
 const enterpriseState = vi.hoisted(() => ({
   settings: [] as Array<Record<string, unknown>>
@@ -92,9 +96,11 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
 });
 
 function renderPage() {
-  return render(
+  const view = render(
     <App>
       <EnterpriseIntegrationPage />
     </App>
   );
+  fireEvent.click(screen.getByRole('tab', { name: '身份与登录' }));
+  return view;
 }

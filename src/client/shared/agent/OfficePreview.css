@@ -32,13 +32,13 @@
  * locate/inspect role. */
 .office-conversation-review {
   display: grid;
-  grid-template-columns: auto minmax(140px, 1fr) auto auto auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center;
   width: 100%;
   min-width: 0;
   min-height: 42px;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 8px 10px;
   color: var(--app-text, #273142);
   background: color-mix(in srgb, var(--app-primary, #7c3aed) 5%, var(--app-surface, #fff));
   border: 1px solid
@@ -80,7 +80,7 @@
   white-space: nowrap;
 }
 .office-conversation-review-copy strong {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 .office-conversation-review-copy small,
@@ -96,28 +96,36 @@
   gap: 3px;
   white-space: nowrap;
 }
+.office-conversation-review-pagination {
+  grid-column: 3;
+}
+.office-conversation-review-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.office-conversation-review-actions {
+  margin-inline-start: auto;
+}
+.office-conversation-review button {
+  flex-shrink: 0;
+  min-height: 30px;
+  white-space: nowrap;
+}
+.office-conversation-review-footer button {
+  padding-inline: 4px;
+  column-gap: 5px;
+}
 .office-conversation-review-decision {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   color: color-mix(in srgb, var(--app-success, #16a34a) 82%, var(--app-text, #273142));
   font-size: 11px;
 }
 
-@media (max-width: 900px) {
-  .office-conversation-review {
-    grid-template-columns: auto minmax(110px, 1fr) auto;
-  }
-  .office-conversation-review-pagination {
-    grid-column: 3;
-  }
-  .office-conversation-review-tools,
-  .office-conversation-review-actions {
-    grid-column: 2 / -1;
-    justify-self: end;
-  }
-  .office-conversation-review-decision {
-    grid-column: 2 / -1;
-  }
-}
 .office-preview-surface {
   display: flex;
   flex-direction: column;

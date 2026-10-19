@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { InMemoryDocumentStore, type DocumentActor } from '@keeco/document';
+import { XlsxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/xlsx-format.js';
 import { ComputeHost, OfficeService, type OfficeServiceOptions } from '@keeco/office';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'spreadsheet-writer' };
@@ -7,7 +8,8 @@ const hosts: ComputeHost[] = [];
 afterAll(async () => Promise.all(hosts.splice(0).map((host) => host.dispose())));
 
 function setup(
-  onHumanVersionCommitted?: OfficeServiceOptions['onHumanVersionCommitted']
+  onHumanVersionCommitted?: OfficeServiceOptions['onHumanVersionCommitted'],
+  exported?: Uint8Array[]
 ): OfficeService {
   const host = new ComputeHost();
   hosts.push(host);
@@ -18,7 +20,8 @@ function setup(
       async read() {
         throw new Error('No attachment was supplied');
       },
-      async publish(_actor, id, name) {
+      async publish(_actor, id, name, content) {
+        exported?.push(content);
         return { id, name };
       }
     },
@@ -163,6 +166,8 @@ describe('XLSX through the Document-backed Office service', () => {
       'transact',
       JSON.stringify({
         documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
         commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'B2', value: 'inside' }]
       }),
       'xlsx-inside'
@@ -170,4 +175,170 @@ describe('XLSX through the Document-backed Office service', () => {
     expect(saved.version).toBe(2);
     expect(onCommit).not.toHaveBeenCalled();
   });
+});
+
+test('persists native cell and range styles, exports them and restores them through undo', async () => {
+  const exports: Uint8Array[] = [];
+  const office = setup(undefined, exports);
+  const created = (await office.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'xlsx', title: '样式验收' }),
+    'style-create'
+  )) as WorkbookReceipt;
+  const saved = (await office.invoke(
+    actor,
+    'transact',
+    JSON.stringify({
+      documentId: created.documentId,
+      baseVersion: created.version,
+      baseDigest: created.digest,
+      commands: [
+        {
+          type: 'setRangeStyle',
+          sheetId: 's1',
+          range: 'A1:B2',
+          style: { fontName: 'Arial', fontSizePt: 16, fillColor: '#FFEEAA', numberFormat: '0.00' }
+        },
+        { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true, wrapText: true }
+      ]
+    }),
+    'style-save'
+  )) as WorkbookReceipt;
+  expect(saved.version).toBe(2);
+  const reopened = (await office.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: created.documentId }),
+    ''
+  )) as WorkbookReceipt;
+  expect(reopened.metadata.sheets[0]?.cells).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        cell: 'A1',
+        value: '样式验收',
+        format: expect.objectContaining({
+          fontName: 'Arial',
+          fontSizePt: 16,
+          bold: true,
+          wrapText: true,
+          fillColor: '#FFEEAA'
+        })
+      }),
+      expect.objectContaining({
+        cell: 'B2',
+        format: expect.objectContaining({ fontName: 'Arial', fontSizePt: 16, fillColor: '#FFEEAA' })
+      })
+    ])
+  );
+  await office.invoke(
+    actor,
+    'export',
+    JSON.stringify({ documentId: created.documentId, targetVersion: 2 }),
+    'style-export'
+  );
+  expect(exports).toHaveLength(1);
+  expect(new XlsxFormatEngine().inspect(exports[0]!).metadata).toMatchObject({
+    sheets: [
+      {
+        cells: expect.arrayContaining([
+          expect.objectContaining({
+            cell: 'A1',
+            format: expect.objectContaining({ bold: true, fontSizePt: 16 })
+          })
+        ])
+      }
+    ]
+  });
+  await office.invoke(
+    actor,
+    'undo',
+    JSON.stringify({
+      documentId: created.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest
+    }),
+    'style-undo'
+  );
+  const undone = (await office.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: created.documentId }),
+    ''
+  )) as WorkbookReceipt;
+  expect(undone.version).toBe(3);
+  expect(undone.metadata.sheets[0]?.cells).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        cell: 'A1',
+        format: expect.not.objectContaining({ fontName: 'Arial' })
+      })
+    ])
+  );
+});
+
+test.each([
+  {
+    cell: 'B2',
+    outside: { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true },
+    inside: { type: 'setCellStyle', sheetId: 's1', cell: 'B2', bold: true }
+  },
+  {
+    range: 'B2:C3',
+    outside: { type: 'setRangeStyle', sheetId: 's1', range: 'A1:C3', style: { bold: true } },
+    inside: { type: 'setRangeStyle', sheetId: 's1', range: 'B2:C3', style: { bold: true } }
+  }
+])('limits formatting to the sealed selection: %j', async ({ cell, range, inside, outside }) => {
+  const office = setup();
+  const created = (await office.invoke(
+    actor,
+    'create',
+    JSON.stringify({ format: 'xlsx', title: '样式授权' }),
+    'style-scope-create'
+  )) as WorkbookReceipt;
+  const context = {
+    actor,
+    installationId: 'collaboration:test',
+    callId: 'style-scope',
+    turnId: 'attempt-1',
+    source: 'model' as const,
+    reviews: [
+      {
+        documentId: created.documentId,
+        version: created.version,
+        digest: created.digest,
+        format: 'xlsx',
+        sheetId: 's1',
+        ...(cell ? { cell } : range ? { range } : {})
+      }
+    ]
+  };
+  await expect(
+    office.invokeWithContext(
+      context,
+      'transact',
+      JSON.stringify({ documentId: created.documentId, commands: [outside] }),
+      'style-outside'
+    )
+  ).rejects.toMatchObject({ code: 'review_scope_denied' });
+  const unchanged = (await office.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: created.documentId }),
+    ''
+  )) as WorkbookReceipt;
+  expect(unchanged.version).toBe(1);
+  expect(
+    await office.invokeWithContext(
+      context,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [inside]
+      }),
+      'style-inside'
+    )
+  ).toMatchObject({ version: 2 });
 });

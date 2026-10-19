@@ -10,7 +10,7 @@ import {
   type SessionProjectionStore,
   type SessionStore,
   type SessionTenantScope
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 /**
  * US06 session event surface (contract §12.8 / UX §12): the durable tail with

@@ -5,7 +5,7 @@ import {
   type ConversationStarter,
   type StartConversationRequest
 } from '@keeco/channels';
-import type { SessionService, SessionStore } from '@keeco/session';
+import type { SessionService, SessionStore } from '@keeco/plugins/builtin/sessions';
 
 /**
  * US11 channel entry (全入口收敛): the ConversationStarter bridge over the

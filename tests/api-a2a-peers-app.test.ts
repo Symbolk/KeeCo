@@ -1,11 +1,11 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isEntityId } from '@keeco/ids';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
+
 import type { A2AOutboundService, A2ATransportPrincipal } from '@keeco/protocol-a2a';
 import { buildApp } from '../apps/api/src/app.js';
 // @ts-expect-error untyped plain-JS fixture by design
@@ -65,84 +65,39 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('a2a outbound half (PostgreSQL + sealed credentials + independent peer)', () => {
   it('manages approvals and credentials, then sends and revokes for real', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    const runId = randomBytes(4).toString('hex');
-    const peerIdUnderTest = `independent-${runId}`;
-    let identity: IdentityService;
-    let adminId: string;
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      // The injected in-memory identity owns the session; the authorization
-      // plane reads PostgreSQL, so the SAME subject id gets a real directory
-      // row with tenant_admin (0055 seeds a2a.manage for it).
-      identity = new IdentityService({
-        store: new InMemoryIdentityStore(),
-        tenantId: 'local',
-        sessionTtlMs: 8 * 3_600_000,
-        rememberMeTtlMs: 30 * 86_400_000,
-        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-      });
-      const admin = await identity.createUser({
-        email: `a2a-peers-${runId}@example.com`,
-        displayName: 'A2A Peer Admin',
-        password: 'a2a-peers-password-1'
-      });
-      adminId = admin.id;
-      await setup.query(
-        `INSERT INTO identity_users (id, tenant_id, email, display_name, status, roles, password_hash, created_at, updated_at)
-         VALUES ($1, 'local', $2, 'A2A Peer Admin', 'active', '[]', '!', now(), now())`,
-        [admin.id, `a2a-peers-${runId}@example.com`]
-      );
-      await setup.query(
-        `INSERT INTO identity_user_roles (user_id, role_id)
-         SELECT $1, r.id FROM identity_roles r WHERE r.code = 'tenant_admin'`,
-        [admin.id]
-      );
-    } finally {
-      await setup.end();
-    }
-    cleanup.push(async () => {
-      const drop = createPool(fileConfig.database!, () => {});
-      try {
-        await drop.query(`DELETE FROM identity_user_roles WHERE user_id = $1`, [adminId]);
-        await drop.query(`DELETE FROM identity_users WHERE id = $1`, [adminId]);
-        await drop.query(
-          `DELETE FROM a2a_peer_credentials WHERE peer_id = $1 AND tenant_id = 'local'`,
-          [peerIdUnderTest]
-        );
-        await drop.query(
-          `DELETE FROM a2a_approved_peers WHERE peer_id = $1 AND tenant_id = 'local'`,
-          [peerIdUnderTest]
-        );
-      } finally {
-        await drop.end();
-      }
-    });
-
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database,
+    const { built, config, identity, accounts } = await accountWorld(cleanup, 'a2a_peer', {
       secrets: { masterKey: randomBytes(32).toString('base64') }
     });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
-
-    const login = await identity.login({
+    const runId = randomBytes(4).toString('hex');
+    const peerIdUnderTest = `independent-${runId}`;
+    const admin = await identity.createUser({
+      email: `a2a-peers-${runId}@example.com`,
+      displayName: 'A2A Peer Admin',
+      password: 'a2a-peers-password-1',
+      roles: ['tenant_admin']
+    });
+    const login = await accounts.login({
       email: `a2a-peers-${runId}@example.com`,
       password: 'a2a-peers-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
-    const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+    if (!login) throw new Error('test login failed');
+    const cookie = await managementCookie(
+      built.app,
+      `${config.identity.cookieName}=${login.token}`,
+      'a2a-peers-password-1',
+      'local'
+    );
 
     const denied = await built.app.inject({ url: '/api/v1/a2a-peers' });
     expect(denied.statusCode).toBe(401);
     expect(denied.json().error.code).toBe('E100002');
 
-    const empty = await built.app.inject({ url: '/api/v1/a2a-peers', headers: { cookie } });
+    const empty = await built.app.inject({
+      url: '/api/v1/a2a-peers',
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
+    });
     expect(empty.statusCode).toBe(200);
     expect(
       (empty.json().data as { peerId: string }[]).some((entry) => entry.peerId === peerIdUnderTest)
@@ -163,7 +118,7 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
     const approved = await built.app.inject({
       method: 'POST',
       url: '/api/v1/a2a-peers/approve',
-      headers: { cookie },
+      headers: { cookie, 'x-keeco-credential-audience': 'management' },
       payload: approvePayload
     });
     expect(approved.statusCode).toBe(201);
@@ -174,7 +129,7 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
     const reapproved = await built.app.inject({
       method: 'POST',
       url: '/api/v1/a2a-peers/approve',
-      headers: { cookie },
+      headers: { cookie, 'x-keeco-credential-audience': 'management' },
       payload: approvePayload
     });
     expect(reapproved.statusCode).toBe(201);
@@ -184,7 +139,7 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
     const sealed = await built.app.inject({
       method: 'POST',
       url: `/api/v1/a2a-peers/credentials?id=${peerId}`,
-      headers: { cookie },
+      headers: { cookie, 'x-keeco-credential-audience': 'management' },
       payload: { headers: { authorization: peerBearer } }
     });
     expect(sealed.statusCode).toBe(201);
@@ -197,7 +152,7 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
     if (!(outbound instanceof Object)) throw new Error('outbound half is not mounted');
     const principal: A2ATransportPrincipal = {
       kind: 'user',
-      id: adminId,
+      id: admin.id,
       tenantId: 'local',
       workspaceId: 'default',
       authenticatedBy: 'http-session'
@@ -221,7 +176,7 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
     const revoked = await built.app.inject({
       method: 'POST',
       url: `/api/v1/a2a-peers/revoke?id=${peerId}`,
-      headers: { cookie }
+      headers: { cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(revoked.statusCode).toBe(200);
     await expect(

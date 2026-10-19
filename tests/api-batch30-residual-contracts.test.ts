@@ -1,11 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { accountWorld } from './helpers/account-world.js';
+
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, PgIdentityStore, LoginThrottle } from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P19 batch 30 contract: all 44 residual.ts endpoints that were still
@@ -38,58 +35,21 @@ interface ContractCase {
 }
 
 const contracts: ContractCase[] = [
-  {
-    method: 'POST',
-    // Historical resource writers are retired; malformed bodies must not
-    // revive the old resource authority or hide the Session migration code.
-    url: '/api/self/v1/collaboration-resources/reconcile',
-    status: 410,
+  // These legacy collaboration routes have been removed after Session migration.
+  ...[
+    ['POST', '/api/self/v1/collaboration-resources/reconcile'],
+    ['POST', '/api/self/v1/collaboration-runs/delete'],
+    ['GET', '/api/self/v1/collaboration-runs/plugins'],
+    ['POST', '/api/self/v1/collaboration-runs/plugins/revisions'],
+    ['POST', '/api/self/v1/collaborations']
+  ].map(([method, url]) => ({
+    method: method as 'GET' | 'POST',
+    url: url!,
+    status: 404,
     body: {
-      error: {
-        code: 'use_session_resources',
-        message: expect.any(String),
-        requestId: expect.any(String)
-      }
+      error: { code: 'NOT_FOUND', message: expect.any(String), requestId: expect.any(String) }
     }
-  },
-  {
-    method: 'POST',
-    url: '/api/self/v1/collaboration-runs/delete',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
-  },
-  {
-    method: 'GET',
-    url: '/api/self/v1/collaboration-runs/plugins',
-    status: 400,
-    body: {
-      error: {
-        code: 'invalid_query',
-        message: expect.any(String),
-        requestId: expect.any(String)
-      }
-    }
-  },
-  {
-    method: 'POST',
-    url: '/api/self/v1/collaboration-runs/plugins/revisions',
-    status: 400,
-    body: {
-      error: {
-        code: 'invalid_request',
-        message: expect.any(String),
-        requestId: expect.any(String)
-      }
-    }
-  },
-  {
-    method: 'POST',
-    url: '/api/self/v1/collaborations',
-    status: 503,
-    body: {
-      error: { code: 'collaboration_creation_via_self_unavailable', message: expect.any(String) }
-    }
-  },
+  })),
   // entry surface
   {
     method: 'GET',
@@ -103,7 +63,11 @@ const contracts: ContractCase[] = [
     url: '/api/self/v1/entry/resolve',
     status: 200,
     payload: { goal: 'Start independently', requestKey: 'entry-contract', modelPreference: 'auto' },
-    body: { context: [], scene: 'general', reason: '暂不支持自动关联事项，将在新会话中处理本次需求。' }
+    body: {
+      context: [],
+      scene: 'general',
+      reason: '暂不支持自动关联事项，将在新会话中处理本次需求。'
+    }
   },
   {
     method: 'POST',
@@ -114,7 +78,11 @@ const contracts: ContractCase[] = [
       requestKey: 'entry-canonical',
       modelPreference: 'auto'
     },
-    body: { context: [], scene: 'general', reason: '暂不支持自动关联事项，将在新会话中处理本次需求。' }
+    body: {
+      context: [],
+      scene: 'general',
+      reason: '暂不支持自动关联事项，将在新会话中处理本次需求。'
+    }
   },
   // external identities + maas mirrors
   { method: 'GET', url: '/api/self/v1/external-identities', status: 200, body: { data: [] } },
@@ -128,11 +96,15 @@ const contracts: ContractCase[] = [
   {
     method: 'GET',
     url: '/api/self/v1/maas/model-specs',
-    status: 200,
-    body: { data: expect.any(Array) },
-    dataItemShape: { id: expect.any(String), displayName: expect.any(String) }
+    status: 503,
+    body: { error: { code: 'community_model_hub_unavailable', message: expect.any(String) } }
   },
-  { method: 'GET', url: '/api/self/v1/maas/protocol-specs', status: 200, body: { data: [] } },
+  {
+    method: 'GET',
+    url: '/api/self/v1/maas/protocol-specs',
+    status: 503,
+    body: { error: { code: 'community_model_hub_unavailable', message: expect.any(String) } }
+  },
   // matter writes
   {
     method: 'POST',
@@ -156,7 +128,12 @@ const contracts: ContractCase[] = [
   },
   { method: 'GET', url: '/api/self/v1/models/revisions', status: 200, body: { data: [] } },
   // misc self
-  { method: 'GET', url: '/api/self/v1/quota', status: 200, body: { data: [] } },
+  {
+    method: 'GET',
+    url: '/api/self/v1/quota',
+    status: 503,
+    body: { error: { code: 'billing_policy_unavailable', message: 'Quota is unavailable' } }
+  },
   {
     method: 'GET',
     url: '/api/self/v1/workspace/sandbox',
@@ -184,54 +161,64 @@ const contracts: ContractCase[] = [
     method: 'GET',
     url: '/api/v1/gateway/security-policy',
     status: 403,
-    body: { error: { code: 'forbidden', message: expect.any(String) } }
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   {
     method: 'POST',
     url: '/api/v1/gateway/security-policy/upsert',
     status: 403,
-    body: { error: { code: 'forbidden', message: expect.any(String) } }
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   // identity governance
   {
     method: 'GET',
     url: '/api/v1/identity/members-governance',
-    status: 200,
-    body: { overview: [], members: [] }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
-  { method: 'GET', url: '/api/v1/identity/sso-governance', status: 200, body: { overview: [] } },
+  {
+    method: 'GET',
+    url: '/api/v1/identity/sso-governance',
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
+  },
   // org sync
   {
     method: 'POST',
     url: '/api/v1/org/sync/preview',
     status: 403,
-    body: { error: { code: 'forbidden', message: expect.any(String) } }
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   {
     method: 'POST',
     url: '/api/v1/org/sync/apply',
     status: 403,
-    body: { error: { code: 'forbidden', message: expect.any(String) } }
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   // settings
   {
     method: 'GET',
     url: '/api/v1/settings/default-initial-password',
-    status: 200,
-    body: { configured: false }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   {
     method: 'POST',
     url: '/api/v1/settings/default-initial-password/upsert',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
-  { method: 'GET', url: '/api/v1/settings/email-domains', status: 200, body: { domains: [] } },
+  {
+    method: 'GET',
+    url: '/api/v1/settings/email-domains',
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
+  },
   {
     method: 'POST',
     url: '/api/v1/settings/email-domains/upsert',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   // skill imports
   {
@@ -271,16 +258,26 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/v1/usage/exports',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
-  { method: 'GET', url: '/api/v1/usage/exports/detail', status: 200, body: { export: null } },
-  { method: 'GET', url: '/api/v1/usage/health', status: 200, body: { healthy: true, lag: 0 } },
+  {
+    method: 'GET',
+    url: '/api/v1/usage/exports/detail',
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
+  },
+  {
+    method: 'GET',
+    url: '/api/v1/usage/health',
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
+  },
   {
     method: 'POST',
     url: '/api/v1/usage/recalculations',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   // workflow materials
   {
@@ -293,14 +290,14 @@ const contracts: ContractCase[] = [
   {
     method: 'GET',
     url: '/api/center/v1/integrations/feishu/events',
-    status: 200,
-    body: { data: [] }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   {
     method: 'GET',
     url: '/api/center/v1/usage/statistics',
-    status: 200,
-    body: { currentPeriod: {}, previousPeriod: {}, trend: [] }
+    status: 403,
+    body: { error: { code: 'management_session_required', message: expect.any(String) } }
   },
   // runtime misc
   {
@@ -313,44 +310,18 @@ const contracts: ContractCase[] = [
 
 describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)', () => {
   it(`serves all ${contracts.length} residual endpoints with their exact wire shape`, async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const identityPool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => identityPool.end());
-    const email = `member-${randomUUID()}@example.test`;
-    const identity = new IdentityService({
-      store: new PgIdentityStore(identityPool),
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
-    await identity.createUser({
-      email,
-      displayName: 'Member',
-      password: 'member-password-1'
-    });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
-    const login = await identity.login({
+    const { built, config, identity, accounts } = await accountWorld(cleanup, 'residual_contracts');
+    const email = 'member@example.test';
+    await identity.createUser({ email, displayName: 'Member', password: 'member-password-1' });
+    const login = await accounts.login({
       email,
       password: 'member-password-1',
       ip: null,
       userAgent: null,
       rememberMe: false
     });
-    if (!login.ok) throw new Error('test login failed');
-    const authed = { cookie: `${config.identity.cookieName}=${login.sessionToken}` };
+    if (!login) throw new Error('test login failed');
+    const authed = { cookie: `${config.identity.cookieName}=${login.token}` };
 
     for (const contract of contracts) {
       const response = await built.app.inject({
@@ -359,10 +330,12 @@ describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)'
         headers: authed,
         payload: contract.payload ?? {}
       });
-      expect(response.statusCode, `${contract.method} ${contract.url} status`).toBe(
-        contract.status
-      );
-      expect(response.json(), `${contract.method} ${contract.url} body`).toEqual(contract.body);
+      expect
+        .soft(response.statusCode, `${contract.method} ${contract.url} status`)
+        .toBe(contract.status);
+      expect
+        .soft(response.json(), `${contract.method} ${contract.url} body`)
+        .toEqual(contract.body);
       if (contract.dataItemShape) {
         for (const item of (response.json() as { data: unknown[] })['data']) {
           expect(item, `${contract.method} ${contract.url} item shape`).toEqual(

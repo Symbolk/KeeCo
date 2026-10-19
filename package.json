@@ -12,8 +12,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "packages/development-runtime/*",
-    "src/client"
+    "src/client",
+    "packages/plugins/src/builtin/*/*"
   ],
   "overrides": {
     "ajv": {

@@ -1,7 +1,8 @@
 // First-party egress probe. Runs inside the Seatbelt profile and reports, as
 // one JSON line, what the OS and the host-owned proxy actually allowed.
 // argv[2]: JSON { firstPartyPort, approvedHttpPort, tunnelPort }
-/* global setTimeout, clearTimeout */
+// Node runtime globals (timers included) are declared for this directory by
+// eslint.config.js; an in-file /* global */ here would redeclare them.
 import { request } from 'node:http';
 import { connect } from 'node:net';
 

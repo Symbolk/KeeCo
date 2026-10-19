@@ -67,6 +67,18 @@ export async function bindLoginDevice(
   return id;
 }
 
+/**
+ * Facts of the device row a change() touched, read inside the same
+ * transaction: composition uses them to close the paired-node command path
+ * when a device is blocked (deviceKey === claims.deviceId ⇒ key_hash is the
+ * match). deviceKeyHash is null for historical placeholder rows — those can
+ * never be paired, so there is nothing to link.
+ */
+export interface LoginDeviceChangeResult {
+  accountId: string;
+  deviceKeyHash: string | null;
+}
+
 export interface LoginDeviceView {
   id: string;
   name: string;
@@ -128,7 +140,7 @@ interface DeviceSession {
   account_id: string;
   device_id: string;
   id: string;
-  kind: 'account' | 'legacy';
+  kind: 'account';
 }
 /** All authority comes from the session, never a request's account/tenant ID. */
 export class LoginDeviceService {
@@ -140,14 +152,7 @@ export class LoginDeviceService {
       JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
       JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
-      UNION ALL
-      SELECT m.account_id,s.device_id,s.id,'legacy' AS kind FROM identity_sessions s
-      JOIN identity_users u ON u.id=s.user_id AND u.status='active'
-      JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
-      JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.authentication_mode='legacy'
-      LEFT JOIN identity_tenants t ON t.id=u.tenant_id
-      JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
-      WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND (u.tenant_id='' OR t.status='active')`,
+`,
       [hashSessionToken(token)]
     );
     return result.rows[0] ?? null;
@@ -193,7 +198,7 @@ export class LoginDeviceService {
       if (known?.blocked_at) throw new LoginDeviceError('DEVICE_BLOCKED');
       const target = known?.id ?? source.device_id;
       if (known) {
-        const table = source.kind === 'account' ? 'identity_account_sessions' : 'identity_sessions';
+        const table = 'identity_account_sessions';
         await client.query(`UPDATE ${table} SET device_id=$2 WHERE id=$1`, [source.id, target]);
         await client.query(
           'UPDATE identity_device_connections SET device_id=$2 WHERE device_id=$1',
@@ -243,12 +248,7 @@ export class LoginDeviceService {
       JOIN identity_accounts a ON a.id=d.account_id AND a.authentication_mode='account'
       JOIN identity_account_credentials c ON c.account_id=a.id AND c.version=s.credential_version
       WHERE d.account_id=$1 AND d.key_hash IS NULL AND s.revoked_at IS NULL AND s.expires_at>now()
-      UNION ALL SELECT s.id FROM identity_sessions s JOIN identity_login_devices d ON d.id=s.device_id
-      JOIN identity_accounts a ON a.id=d.account_id AND a.authentication_mode='legacy'
-      JOIN identity_users u ON u.id=s.user_id AND u.status='active'
-      LEFT JOIN identity_tenants t ON t.id=u.tenant_id
-      WHERE d.account_id=$1 AND d.key_hash IS NULL AND s.revoked_at IS NULL AND s.expires_at>now()
-      AND (u.tenant_id='' OR t.status='active')
+
     ) historical`,
       [source.account_id]
     );
@@ -265,7 +265,7 @@ export class LoginDeviceService {
       ]);
       const source = await this.session(token, client);
       if (!source) throw new LoginDeviceError('DEVICE_AUTH_REQUIRED', 401);
-      for (const table of ['identity_account_sessions', 'identity_sessions'])
+      for (const table of ['identity_account_sessions'])
         await client.query(
           `UPDATE ${table} s SET revoked_at=now() FROM identity_login_devices d WHERE d.id=s.device_id AND d.account_id=$1 AND d.key_hash IS NULL AND s.revoked_at IS NULL AND s.id<>$2`,
           [source.account_id, source.id]
@@ -331,7 +331,7 @@ export class LoginDeviceService {
     token: string,
     deviceId: string,
     action: 'primary' | 'block' | 'allow'
-  ): Promise<void> {
+  ): Promise<LoginDeviceChangeResult> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -343,8 +343,12 @@ export class LoginDeviceService {
       const source = await this.session(token, client);
       if (!source) throw new LoginDeviceError('DEVICE_AUTH_REQUIRED', 401);
       const target = (
-        await client.query<{ is_primary: boolean; blocked_at: Date | null }>(
-          'SELECT is_primary,blocked_at FROM identity_login_devices WHERE id=$1 AND account_id=$2',
+        await client.query<{
+          is_primary: boolean;
+          blocked_at: Date | null;
+          key_hash: string | null;
+        }>(
+          'SELECT is_primary,blocked_at,key_hash FROM identity_login_devices WHERE id=$1 AND account_id=$2',
           [deviceId, source.account_id]
         )
       ).rows[0];
@@ -386,6 +390,7 @@ export class LoginDeviceService {
         [source.account_id, `account.device.${action}`, deviceId]
       );
       await client.query('COMMIT');
+      return { accountId: source.account_id, deviceKeyHash: target.key_hash };
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;

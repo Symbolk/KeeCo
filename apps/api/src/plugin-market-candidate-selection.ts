@@ -1,4 +1,4 @@
-import type { PluginCatalog, PluginProviderSelectionInput } from '@keeco/agent-platform';
+import type { PluginCatalog, PluginProviderSelectionInput } from '@keeco/plugins/builtin/agents';
 import type { Pool } from 'pg';
 import { reconcileAgentMarketOffers } from './plugin-market-agent-offers.js';
 import { digestOf, isDigest } from './plugin-market-shared.js';

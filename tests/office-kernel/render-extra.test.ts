@@ -1,11 +1,69 @@
 import { expect, test } from 'vitest';
-import { parseEmbeddedFont } from '../../packages/office-kernel/src/render-font.js';
-import { renderMetafile } from '../../packages/office-kernel/src/render-metafile.js';
+import { parseEmbeddedFont } from '../../packages/plugins/src/builtin/office/kernel/src/render-font.js';
+import { renderMetafile } from '../../packages/plugins/src/builtin/office/kernel/src/render-metafile.js';
 import { designedPresentation } from './fixtures.js';
-import { openDocument } from '../../packages/office-kernel/src/document.js';
-import { cssFontFamily, displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
+import { openDocument } from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+import {
+  cssFontFamily,
+  displayList,
+  renderSvg
+} from '../../packages/plugins/src/builtin/office/kernel/src/render.js';
 import { testHost } from './host.js';
-import type { DisplayList } from '../../packages/office-kernel/src/render-tree.js';
+import type { DisplayList } from '../../packages/plugins/src/builtin/office/kernel/src/render-tree.js';
+import { zipFromParts } from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
+
+test('renders SVG-only Office picture extensions through embedded relationships', () => {
+  const opened = openDocument(designedPresentation(), testHost);
+  const parts = new Map(opened.parts);
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const slide = new TextDecoder().decode(parts.get('ppt/slides/slide1.xml'));
+  parts.set(
+    'ppt/slides/slide1.xml',
+    encode(
+      slide.replaceAll(
+        '<a:blip r:embed="rId2"/>',
+        '<a:blip><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdSvg"/></a:ext></a:extLst></a:blip>'
+      )
+    )
+  );
+  const relationships = new TextDecoder().decode(parts.get('ppt/slides/_rels/slide1.xml.rels'));
+  parts.set(
+    'ppt/slides/_rels/slide1.xml.rels',
+    encode(
+      relationships.replace(
+        '</Relationships>',
+        '<Relationship Id="rIdSvg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/stars.svg"/></Relationships>'
+      )
+    )
+  );
+  parts.set(
+    'ppt/slides/media/stars.svg',
+    encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="4" fill="gold"/></svg>'
+    )
+  );
+  const result = openDocument(zipFromParts(Object.fromEntries(parts)), testHost);
+  const list = displayList(result.model, result.model.slides[0]!.slideId, result.parts);
+  expect(list.items.some((item) => item.imageUrl?.startsWith('data:image/svg+xml;base64,'))).toBe(
+    true
+  );
+  expect(renderSvg(list)).toContain('data:image/svg+xml;base64,');
+  parts.set(
+    'ppt/slides/_rels/slide1.xml.rels',
+    encode(
+      relationships.replace(
+        '</Relationships>',
+        '<Relationship Id="rIdSvg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://example.invalid/stars.svg" TargetMode="External"/></Relationships>'
+      )
+    )
+  );
+  const external = openDocument(zipFromParts(Object.fromEntries(parts)), testHost);
+  expect(
+    displayList(external.model, external.model.slides[0]!.slideId, external.parts).items.some(
+      (item) => item.imageUrl?.startsWith('data:image/svg+xml')
+    )
+  ).toBe(false);
+});
 
 test('mixed-script dates flow across font changes without absolute span positions', () => {
   const text = '测试 3 天变为 9/24、9/28、9/29（顺延 1 个工作日）';

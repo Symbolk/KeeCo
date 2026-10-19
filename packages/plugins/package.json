@@ -7,6 +7,22 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./composition": {
+      "types": "./dist/composition/index.d.ts",
+      "import": "./dist/composition/index.js"
+    },
+    "./builtin": {
+      "types": "./dist/builtin/index.d.ts",
+      "import": "./dist/builtin/index.js"
+    },
+    "./builtin/*": {
+      "types": "./dist/builtin/*/index.d.ts",
+      "import": "./dist/builtin/*/index.js"
+    },
+    "./edge": {
+      "types": "./dist/edge/index.d.ts",
+      "import": "./dist/edge/index.js"
     }
   },
   "files": [
@@ -18,19 +34,43 @@
     "@keeco/cordis-plugin-include": "0.1.0",
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/agent-context": "0.1.0",
+    "@keeco/agent-platform": "0.1.0",
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/artifacts": "0.1.0",
     "@keeco/automation": "0.1.0",
+    "@keeco/config": "0.1.0",
+    "@keeco/contracts": "0.1.0",
     "@keeco/conversion": "0.1.0",
+    "@keeco/document": "0.1.0",
+    "@keeco/genui": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/identity": "0.1.0",
+    "@keeco/intent-router": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/knowledge": "0.1.0",
     "@keeco/memory": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
     "@keeco/monitor": "0.1.0",
     "@keeco/office": "0.1.0",
     "@keeco/skills": "0.1.0",
+    "@keeco/session": "0.1.0",
     "@keeco/tags": "0.1.0",
     "@keeco/websearch": "0.1.0",
     "pg": "8.23.0",
     "@keeco/storage": "0.1.0",
-    "@keeco/plugin-platform": "0.1.0"
+    "@keeco/plugin-platform": "0.1.0",
+    "zod": "4.6.5",
+    "@keeco/authoring-guidance": "0.1.0",
+    "@keeco/creator-runtime": "0.1.0",
+    "@keeco/optimization-runtime": "0.1.0",
+    "@modelcontextprotocol/server": "2.0.0",
+    "@keeco/browser-use": "0.1.0",
+    "@keeco/browser-use-playwright": "0.1.0",
+    "@keeco/computer-use": "0.1.0",
+    "@keeco/computer-use-cua": "0.1.0",
+    "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/interaction-runtime": "0.1.0",
+    "@keeco/connections": "0.1.0",
+    "@keeco/credentials": "0.1.0"
   }
 }

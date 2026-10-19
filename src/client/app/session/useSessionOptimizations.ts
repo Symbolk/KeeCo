@@ -84,6 +84,7 @@ export function useSessionOptimizations(input: {
     [jobs.data, input.hasOtherInteraction, decide]
   );
   return {
+    loaded: jobs.isSuccess && jobs.isFetchedAfterMount,
     jobs: jobs.data?.optimizations ?? [],
     catalog: catalog.data,
     busyId,

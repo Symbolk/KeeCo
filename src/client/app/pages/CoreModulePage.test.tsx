@@ -538,7 +538,9 @@ describe('CoreModulePage feedback cards', () => {
         expect.objectContaining({
           name: '我的 DeepSeek 代理',
           baseUrl: 'https://api.deepseek.com',
-          apiKey: 'sk-deepseek'
+          apiKey: 'sk-deepseek',
+          rpmLimit: null,
+          tpmLimit: null
         })
       )
     );
@@ -636,12 +638,22 @@ describe('CoreModulePage feedback cards', () => {
     fireEvent.change(screen.getByDisplayValue('我的 DeepSeek 代理'), {
       target: { value: '我的 DeepSeek 代理 V2' }
     });
+    fireEvent.change(within(providerDialog).getByRole('spinbutton', { name: 'RPM' }), {
+      target: { value: '0' }
+    });
+    fireEvent.change(within(providerDialog).getByRole('spinbutton', { name: 'TPM' }), {
+      target: { value: '0' }
+    });
     fireEvent.click(within(providerDialog).getByRole('button', { name: /保\s*存/ }));
 
     await waitFor(() =>
       expect(updateSelfMaasProvider).toHaveBeenCalledWith({
         id: 'self-provider-1',
-        body: expect.objectContaining({ name: '我的 DeepSeek 代理 V2' })
+        body: expect.objectContaining({
+          name: '我的 DeepSeek 代理 V2',
+          rpmLimit: null,
+          tpmLimit: null
+        })
       })
     );
   });

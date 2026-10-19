@@ -22,6 +22,8 @@ export interface ArtifactMetaStore {
   /** GC-only lookup by raw id (staging reconciliation spans tenants). */
   findById(id: string): Promise<ArtifactRecord | null>;
   findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null>;
+  /** Internal reverse lookup for authoritative legacy publication aliases; never authorizes reads. */
+  readPublicationKey(tenantId: string, id: string): Promise<string | null>;
   /**
    * The tenant's OWN live (available) record for a content digest — the
    * resource proof narrow read ports (E01 round-6 skills) resolve references
@@ -48,4 +50,14 @@ export interface ArtifactMetaStore {
   countLiveByBlobKey(blobKey: string): Promise<number>;
   /** Failed/tombstoned rows still holding a blob key, for cleanup sweeps. */
   listCollectable(limit: number): Promise<ArtifactRecord[]>;
+  /**
+   * Recovery scan across tenants, ordered by id. Optional so existing adapters
+   * stay valid; absent means the service cannot verify available rows in bulk
+   * and reports that capability as unavailable instead of guessing.
+   */
+  scanByStatus?(
+    status: ArtifactRecord['status'],
+    limit: number,
+    afterId?: string
+  ): Promise<ArtifactRecord[]>;
 }

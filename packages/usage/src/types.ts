@@ -20,6 +20,10 @@ export interface TokenUsage {
 }
 
 export interface UsageEventInput {
+  /** Authoritative person and source; PostgreSQL verifies these against the sealed reservation. */
+  readonly accountId?: string | null;
+  readonly fundingSource?: import('./account-budget.js').FundingSource | null;
+  readonly billingMode?: 'platform' | 'provider-direct' | 'legacy';
   readonly id: string;
   readonly tenantId: string;
   /** Idempotency identity of the model request (e.g. `<runId>:<callId>`). */

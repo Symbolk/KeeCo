@@ -1,11 +1,9 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import {
   PluginToolFailure,
   registerPluginToolRoutes,
@@ -220,35 +218,14 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('plugin tool wiring (PostgreSQL + identity)', () => {
-  it('is session-guarded and answers the bounded 503 with the port unwired', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+  it('is session-guarded and refuses an unknown installation through the composed invoker', async () => {
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
       password: 'member-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
 
     const anonymous = await built.app.inject({
       method: 'POST',
@@ -257,22 +234,22 @@ describePg('plugin tool wiring (PostgreSQL + identity)', () => {
     });
     expect(anonymous.statusCode).toBe(401);
 
-    const login = await identity.login({
+    const login = await accounts.login({
       email: 'member@example.com',
       password: 'member-password-1',
       ip: null,
       userAgent: null,
       rememberMe: false
     });
-    if (!login.ok) throw new Error('test login failed');
+    if (!login) throw new Error('test login failed');
     const authed = await built.app.inject({
       method: 'POST',
       url: '/api/self/v1/plugins/inst-1/tools/transact',
-      headers: { cookie: `${config.identity.cookieName}=${login.sessionToken}` },
+      headers: { cookie: `${config.identity.cookieName}=${login.token}` },
       payload: { input: {} }
     });
-    expect(authed.statusCode).toBe(503);
-    expect(authed.json()).toEqual({ code: 'plugin_tool_unavailable' });
+    expect(authed.statusCode).toBe(404);
+    expect(authed.json()).toEqual({ code: 'plugin_tool_not_found' });
   });
 
   it('answers the legacy flat 401 in the trusted-local profile (no identity)', async () => {

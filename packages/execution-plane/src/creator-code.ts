@@ -28,7 +28,7 @@ function closureDigest(pin: CreatorPin): string {
 }
 
 export interface CreatorCodeOptions {
-  artifacts: Pick<ArtifactService, 'put' | 'open'>;
+  artifacts: Pick<ArtifactService, 'put' | 'open' | 'findLiveByDigest'>;
   tenantId: string;
   createdBy: string;
   directory: string;
@@ -75,17 +75,22 @@ export class CreatorCodeArchive {
     );
     const artifacts: NonNullable<CreatorPin['code']>['artifacts'] = [];
     for (const code of codes) {
-      const { record } = await this.options.artifacts.put({
-        tenantId: this.options.tenantId,
-        createdBy: this.options.createdBy,
-        name: `creator-code-${code.name.replaceAll('/', '-')}`,
-        mediaType: 'application/octet-stream',
-        idempotencyKey: `creator-code:${code.digest}`,
-        expectedDigest: code.digest,
-        content: (async function* () {
-          yield code.bytes;
-        })()
-      });
+      // Startup is serialized above. Reuse verified bytes, not an upload attempt:
+      // a failed attempt keeps its receipt and must not poison every later boot.
+      const record =
+        (await this.options.artifacts.findLiveByDigest(this.options.tenantId, code.digest)) ??
+        (
+          await this.options.artifacts.put({
+            tenantId: this.options.tenantId,
+            createdBy: this.options.createdBy,
+            name: `creator-code-${code.name.replaceAll('/', '-')}`,
+            mediaType: 'application/octet-stream',
+            expectedDigest: code.digest,
+            content: (async function* () {
+              yield code.bytes;
+            })()
+          })
+        ).record;
       if (record.digest !== code.digest) throw new CreatorError('creator_code_digest_mismatch');
       artifacts.push({
         name: code.name,

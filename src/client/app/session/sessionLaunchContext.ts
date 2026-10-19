@@ -1,0 +1,42 @@
+/** Entry metadata produces an editable draft, never a second execution path. */
+export function sessionLaunchContext(search: string, raw: unknown): Record<string, unknown> {
+  const state = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const query = new URLSearchParams(search);
+  const text = [query.get('prompt'), state.launchPrompt, state.initialPrompt].find(
+    (value) => typeof value === 'string' && value.trim()
+  );
+  const purpose = query.get('purpose') ?? state.purpose;
+  const fallback =
+    purpose === 'conversion'
+      ? '我想把已有的经验或工作方法转化为可复用的能力，请帮我梳理并选择合适的创建方式。'
+      : purpose === 'automation'
+        ? '我想创建一个定时任务，请帮我确认要做的事、执行时间和所需权限。'
+        : undefined;
+  const agentId = query.get('id')?.trim();
+  return {
+    ...state,
+    ...(agentId ? { mentionAgent: { id: agentId, name: '所选智能体' } } : {}),
+    ...(text || fallback ? { launchPrompt: text ?? fallback } : {})
+  };
+}
+
+/** Navigation keys are UI correlation markers, not entity IDs. Keep consumed
+ * entries across reload/HMR so restoring an unsent draft does not append twice. */
+export function consumeSessionLaunch(
+  userId: string | undefined,
+  scope: string,
+  key: string | number
+): boolean {
+  if (!userId) return true;
+  try {
+    const address = `keeco.session.launch.${userId}.${scope}`;
+    const saved: unknown = JSON.parse(sessionStorage.getItem(address) ?? '[]');
+    const keys = Array.isArray(saved) ? saved.filter((item) => typeof item === 'string') : [];
+    const token = String(key);
+    if (keys.includes(token)) return false;
+    sessionStorage.setItem(address, JSON.stringify([...keys.slice(-63), token]));
+  } catch {
+    /* Drafts remain usable when browser storage is unavailable. */
+  }
+  return true;
+}

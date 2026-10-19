@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -30,11 +31,18 @@ run('personal provider in isolated full API assembly', () => {
     const schema = `personal_native_${randomBytes(8).toString('hex')}`;
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-personal-native-'));
     const cookieName = `test_${schema}`;
-    const database = { ...loaded.database, schema };
+    // The full cloud composition requires a bounded PostgreSQL transaction horizon.
+    // Set it only on this test's connections, never on the shared database/role.
+    const testConnection = new URL(loaded.database.connectionString);
+    testConnection.searchParams.set(
+      'options',
+      `-c search_path=${schema} -c transaction_timeout=30s`
+    );
+    const database = { ...loaded.database, schema, connectionString: testConnection.toString() };
     const pool = createPool(database, () => {});
     const received: { path: string; model: string; auth: string | undefined }[] = [];
     const stream =
-      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":0}}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"synthetic"}}\n\nevent: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":3}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n';
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":0}}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"synthetic"}}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n';
     const upstream = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk) => chunks.push(chunk));
@@ -234,7 +242,7 @@ run('personal provider in isolated full API assembly', () => {
         upstream.closeAllConnections();
         await new Promise<void>((done) => upstream.close(() => done()));
         try {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
           expect(
             (await pool.query('SELECT 1 FROM pg_namespace WHERE nspname=$1', [schema])).rowCount
           ).toBe(0);

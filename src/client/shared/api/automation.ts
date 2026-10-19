@@ -6,7 +6,8 @@ import { apiCommand, apiQuery, apiUpdate } from './client';
  * so a daily 09:00 task stays at 09:00 local across a DST transition.
  */
 
-export type AutomationPermission = 'request_approval' | 'auto_approve' | 'full_access' | 'scoped_research';
+export type AutomationPermission =
+  'request_approval' | 'auto_approve' | 'full_access' | 'scoped_research';
 export type AutomationScheduleKind = 'daily' | 'weekly' | 'monthly' | 'once';
 export type AutomationSource = 'manual' | 'conversation' | 'agent_authored';
 export type AutomationRunStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
@@ -71,6 +72,8 @@ export interface AutomationEnablementRequest {
 }
 
 export interface AutomationRun {
+  sessionId?: string;
+  pendingInteraction?: boolean;
   id: string;
   tenantId: string;
   taskId: string;

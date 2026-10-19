@@ -49,6 +49,7 @@ interface LiveBinding {
   packageKey: string | null;
   /** The approval this binding serves (set once prepare binds it); drives revocation teardown. */
   approvalId: string | null;
+  principal: InstalledMcpPrincipal | null;
   tools: McpTool[];
   leaseUntilMs: number | null;
   leaseTimer: ReturnType<typeof setTimeout> | null;
@@ -769,6 +770,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       ready: false,
       packageKey: null,
       approvalId: null,
+      principal: null,
       tools: [],
       leaseUntilMs: null,
       leaseTimer: null,
@@ -888,6 +890,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       await this.recheck(live);
       live.packageKey = packageKey;
       live.approvalId = approval.id;
+      live.principal = structuredClone(principal);
       live.runtime = new McpClientRuntime({
         store: this.options.intents,
         authority: {
@@ -1330,6 +1333,17 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       )
         continue;
       rows.push({
+        ...(live.principal
+          ? {
+              principal: {
+                tenantId: live.principal.tenantId,
+                workspaceId: live.principal.workspaceId,
+                subjectKind: live.principal.subjectKind,
+                subjectId: live.principal.subjectId,
+                source: live.principal.source
+              }
+            }
+          : {}),
         tenantId: live.context.actor.tenantId,
         installationId: live.context.installationId,
         controlVersion: live.context.controlVersion,

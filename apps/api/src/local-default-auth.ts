@@ -3,6 +3,23 @@ import { AccountIdentityError, type AccountIdentityService } from '@keeco/identi
 import { readSessionToken } from './session-auth.js';
 import { loginDeviceMetadata } from './login-devices.js';
 
+/**
+ * The account surface local-default auth actually consumes. The full
+ * AccountIdentityService satisfies this structurally; the personal-local entry
+ * passes a facade over A02's AccountIdentityStorePort (interfaces.md §7) —
+ * same calls, no team-space machinery on a single-user host.
+ */
+export interface LocalDefaultAccountFacade {
+  localDefault(metadata: {
+    ip: string | null;
+    userAgent: string | null;
+    deviceKey?: string | undefined;
+  }): Promise<{ login: import('@keeco/identity').AccountLogin; tenantId: string }>;
+  resolve(token: string): Promise<import('@keeco/identity').AccountPrincipal | null>;
+  canResumeClaimedDefault?(token: string): Promise<boolean>;
+  canResumeLocalDefault?(token: string): Promise<boolean>;
+}
+
 const loopback = (address: string) =>
   ['127.0.0.1', '::1', '[::1]'].includes(address.replace(/^::ffff:/, ''));
 
@@ -22,7 +39,8 @@ export function registerLocalDefaultAuth(
     mode: 'managed' | 'local-default';
     host: string;
     origin: string;
-    accounts: AccountIdentityService | null;
+    additionalOrigins?: readonly string[];
+    accounts: AccountIdentityService | LocalDefaultAccountFacade | null;
     cookie: { name: string; secure: boolean };
   }
 ) {
@@ -44,16 +62,31 @@ export function registerLocalDefaultAuth(
       'local-default requires persistent identity and a loopback-only origin/listener'
     );
 
+  const origins = [origin, ...(options.additionalOrigins ?? []).map((value) => new URL(value))];
+  for (const alias of enabled ? origins : []) {
+    if (
+      (!loopback(alias.hostname) && alias.hostname !== 'localhost') ||
+      !['http:', 'https:'].includes(alias.protocol) ||
+      alias.pathname !== '/' ||
+      alias.search ||
+      alias.hash ||
+      alias.username ||
+      alias.password
+    )
+      throw new Error('Local origin aliases must be explicit loopback origins');
+  }
+  const requestOrigin = (request: FastifyRequest) =>
+    origins.find((candidate) => candidate.host === request.headers.host);
   const localRequest = (request: FastifyRequest) => {
     const forwarded = request.headers['x-forwarded-for'];
     return (
       loopback(request.socket.remoteAddress ?? '') &&
-      request.headers.host === origin.host &&
+      requestOrigin(request) !== undefined &&
       !request.headers.forwarded &&
       (!forwarded ||
         (typeof forwarded === 'string' &&
           forwarded.split(',').every((ip) => loopback(ip.trim())))) &&
-      (!request.headers.origin || request.headers.origin === origin.origin)
+      (!request.headers.origin || request.headers.origin === requestOrigin(request)?.origin)
     );
   };
   if (enabled)
@@ -74,7 +107,7 @@ export function registerLocalDefaultAuth(
       return reply.code(404).send({ error: { code: 'local_default_disabled' } });
     if (
       !localRequest(request) ||
-      request.headers.origin !== origin.origin ||
+      request.headers.origin !== requestOrigin(request)?.origin ||
       request.headers['x-keeco-local-bootstrap'] !== '1'
     )
       return reply.code(403).send({ error: { code: 'local_origin_required' } });
@@ -82,8 +115,11 @@ export function registerLocalDefaultAuth(
     const existing = readSessionToken(request.headers.cookie, options.cookie.name);
     if (existing) {
       const account = await options.accounts.resolve(existing);
-      if (!account) return reply.code(401).send({ error: { code: 'account_unavailable' } });
-      return { accountId: account.authentication.accountId };
+      if (account) return { accountId: account.authentication.accountId };
+      const recovery = options.accounts as LocalDefaultAccountFacade;
+      const canResume = recovery.canResumeLocalDefault ?? recovery.canResumeClaimedDefault;
+      if (!(await canResume?.call(recovery, existing)))
+        return reply.code(401).send({ error: { code: 'account_unavailable' } });
     }
     let result;
     try {

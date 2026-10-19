@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
-import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
+import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
 
 const encoder = new TextEncoder();
 

@@ -1,0 +1,461 @@
+.connection-sources {
+  --connection-accent: #217567;
+  width: min(100%, 1060px);
+  margin-inline: auto;
+  padding: 12px 12px 40px;
+  color: var(--app-text, #243244);
+}
+.connection-sources-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.connection-sources-heading h1 {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
+  margin: 0;
+  color: var(--app-heading, #182d30);
+}
+.connection-sources-intro {
+  margin: 0 0 22px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--app-muted, #64748b);
+}
+.connection-sources-summary {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding: 0 0 18px;
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+}
+.connection-sources-summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.connection-sources-summary b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--app-heading, #203336);
+  font-variant-numeric: tabular-nums;
+}
+.connection-sources-failure {
+  margin-bottom: 16px;
+}
+.connection-sources-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.connection-source {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--app-border, #e2e8ec);
+  border-radius: 14px;
+  background: var(--app-surface, white);
+}
+.connection-source-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--connection-accent) 9%, transparent);
+  color: var(--connection-accent);
+}
+.connection-source-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.connection-source-body strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-heading, #203336);
+}
+.connection-source-body small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--app-muted, #64748b);
+}
+.connection-source-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+}
+.connection-source-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.connection-source-status[data-tone='ready'] {
+  color: #1f7a4d;
+}
+.connection-source-status[data-tone='pending'] {
+  color: #8a6d1f;
+}
+.connection-source-status[data-tone='warning'] {
+  color: #b0691a;
+}
+.connection-source-status[data-tone='offline'] {
+  color: #9aa4ae;
+}
+.connection-sources-empty {
+  padding-top: 12px;
+}
+.connection-sources-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.connection-sources-actions > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.connection-pairing {
+  margin-bottom: 16px;
+}
+.connection-pairing-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.connection-pairing-code {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--app-surface-strong, rgba(15, 23, 42, 0.06));
+  font-family: var(--app-mono-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+.connection-pairing-actions {
+  display: inline-flex;
+  gap: 8px;
+}
+.account-connection {
+  margin-block: 20px 28px;
+  color: var(--app-text, #243244);
+}
+.account-connection-heading,
+.account-connection-card-heading,
+.account-connection-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.account-connection-heading,
+.account-connection-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.account-connection-heading h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.account-connection-intro,
+.account-connection-footer p,
+.account-connection-memberships small,
+.account-connection-details {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.account-connection-card {
+  margin-top: 12px;
+  padding: 18px;
+  border: 1px solid var(--app-border, #e2e8ec);
+  border-radius: 14px;
+  background: var(--app-surface, white);
+}
+.account-connection-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.account-connection-facts > span {
+  color: var(--app-muted, #64748b);
+}
+.account-connection code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.account-connection-memberships {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.account-connection-memberships small {
+  display: block;
+}
+.account-connection-footer {
+  margin-top: 10px;
+}
+.account-connection-footer p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+.account-connection-history {
+  margin-top: 16px;
+}
+.account-connection summary {
+  cursor: pointer;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  padding-block: 8px;
+}
+.account-connection summary:focus-visible {
+  outline: 2px solid var(--app-primary, #217567);
+  outline-offset: 2px;
+}
+.connection-history-toggle {
+  margin-top: 14px;
+}
+
+.connected-enterprises {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+.connected-enterprise {
+  border-top: 1px solid var(--app-border, #e2e8ec);
+  padding-top: 22px;
+}
+.connected-enterprise h4 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.connected-enterprise small,
+.connection-empty-membership {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+.connection-resource-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  margin: 24px 0 12px;
+}
+.connection-resource-group h4 small {
+  margin-left: auto;
+  color: var(--app-muted, #64748b);
+}
+.connection-resource-group ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.connection-resource-group li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--app-border, #e2e8ec);
+}
+.connection-resource-group li strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.connection-resource-group li span,
+.connection-resource-group > p {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* The personal account overview shares the application's typography and accent. */
+.profile-main-column > .profile-local-account {
+  width: 100%;
+  max-width: 760px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 16px 12px 48px;
+  --connection-accent: var(--app-primary, #7c3aed);
+}
+.profile-local-account-title > span {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+.profile-local-account-title h1 {
+  margin: 10px 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.profile-local-account-title p {
+  margin: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.profile-local-account .account-connection {
+  margin-top: 32px;
+}
+.profile-local-account .account-connection-heading h3 {
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+  font-weight: 500;
+}
+.profile-local-account .account-connection-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.profile-local-account .account-connection-card-heading {
+  padding-block: 16px;
+}
+.profile-local-account .connected-enterprises {
+  margin-top: 12px;
+  gap: 16px;
+}
+.profile-local-account .connected-enterprise {
+  padding: 24px;
+  border: 1px solid var(--app-border, #e2e8ec);
+  border-radius: 18px;
+  background: var(--app-surface, white);
+  box-shadow: 0 3px 14px rgb(25 35 60 / 3%);
+}
+.profile-local-account .connected-enterprise h4 {
+  font-size: 19px;
+  letter-spacing: -0.015em;
+}
+.profile-local-account .account-connection-footer {
+  margin-top: 16px;
+  gap: 8px;
+}
+.profile-local-account .account-connection-details {
+  margin-top: 4px;
+}
+.connection-resource-group li {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 16px;
+}
+.connection-resource-group li strong {
+  overflow-wrap: anywhere;
+}
+.connection-resource-group li span {
+  text-align: right;
+}
+@media (max-width: 600px) {
+  .profile-local-account {
+    padding: 8px 0 32px;
+  }
+  .profile-local-account .connected-enterprise {
+    padding: 18px;
+  }
+  .profile-local-account .connected-enterprise h4 {
+    font-size: 17px;
+  }
+  .connection-resource-group li {
+    flex-direction: column;
+    gap: 5px;
+  }
+  .connection-resource-group li span {
+    text-align: left;
+  }
+}
+
+/* Compact resource rows; the whole row opens the resource catalog. */
+.connected-enterprise-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 18px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.connected-enterprise-open:hover {
+  background: var(--app-hover, rgba(100, 116, 139, 0.06));
+}
+.connected-enterprise-open:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+.connected-enterprise-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.connected-enterprise-copy strong {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.profile-local-account .connected-enterprise,
+.connected-enterprise {
+  padding: 0;
+  border: 1px solid var(--app-border, #e2e8ec);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.profile-local-account .account-connection {
+  margin-top: 24px;
+}
+.profile-local-account-title h1 {
+  font-size: 24px;
+  margin: 8px 0 0;
+}
+@media (max-width: 600px) {
+  .connected-enterprise-open {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px;
+  }
+  .connected-enterprise-copy {
+    flex-basis: calc(100% - 66px);
+  }
+  .connected-enterprise-open .connection-source-status {
+    margin-left: 54px;
+  }
+}
+
+.connection-resource-group li {
+  flex-direction: row;
+  align-items: center;
+}
+.connection-resource-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.connection-resource-copy span {
+  text-align: left;
+  overflow-wrap: anywhere;
+}

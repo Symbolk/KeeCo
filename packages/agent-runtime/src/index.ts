@@ -49,3 +49,16 @@ export * from './context-input.js';
 export * from './context-budget.js';
 export * from './model-call-budget.js';
 export { validNativeReferenceRevision } from './native-reference-revision.js';
+// A04 edge-cloud B batch: local SQLite run ledger (personal/edge profile).
+// The session_questions/session_delegations tables are NOT created here —
+// schema ownership ruling in .local/edge-cloud-agents/interfaces.md §10:
+// sole owner is the sessions domain (packages/plugins sessions v2).
+export { SqliteRunStore } from './store/sqlite.js';
+// Structural owner-database seams (M2 mobile injection — any SqliteDriverPort
+// implementation satisfies them; the nominal Node SqliteDatabase also does).
+export type { SqliteStoreDatabase, SqliteStoreSchemaDatabase } from './store/sqlite.js';
+export { RUN_STORE_SCHEMA_VERSION } from './store/sqlite-schema.js';
+export {
+  PgMirroringSessionLedgerQueries,
+  type SqliteSessionLedgerQueries
+} from './store/sqlite-session-ledger.js';

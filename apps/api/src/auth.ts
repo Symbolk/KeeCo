@@ -7,7 +7,6 @@ import {
   changePasswordRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
-  provisionPersonalSpaceSchema,
   recreatePersonalSpaceSchema,
   enterPersonalSpaceSchema,
   accountProfileSchema,
@@ -102,9 +101,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const token = readToken(request);
     let principal;
     try {
-      principal = token
-        ? await (options.resolveSession ?? identity.resolveSession.bind(identity))(token)
-        : null;
+      principal = token ? await options.resolveSession?.(token) : null;
     } catch (error) {
       if (!(error instanceof ParticipationError)) throw error;
       await flatError(
@@ -124,13 +121,13 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
 
   function toMe(user: UserRecord): MeResponse {
     return {
+      productSurface: 'web',
       id: user.id,
       tenantId: user.tenantId,
       email: user.email,
       displayName: user.displayName,
       status: user.status,
-      roles: user.roles as MeResponse['roles'],
-      ...(user.passwordChangeRequired ? { passwordChangeRequired: true } : {})
+      roles: user.roles as MeResponse['roles']
     };
   }
 
@@ -160,56 +157,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         throw error;
       }
     }
-    const principal = await requirePrincipal(request, reply);
-    if (!principal || !identity) return;
-    const parsed = provisionPersonalSpaceSchema.safeParse(request.body);
-    if (!parsed.success)
-      return flatError(reply, 400, 'invalid_registration', 'Invalid enrollment request');
-    try {
-      const result = await identity.provisionPersonalSpace({
-        userId: principal.user.id,
-        ...parsed.data,
-        ...loginDeviceMetadata(request)
-      });
-      if (!result.ok)
-        return flatError(
-          reply,
-          result.code === REGISTRATION_ERRORS.emailAlreadyRegistered ? 409 : 400,
-          result.code,
-          result.message
-        );
-      const ttl = Math.floor(
-        (Date.parse(result.session.expiresAt) - Date.parse(result.session.createdAt)) / 1000
-      );
-      setSessionCookie(reply, result.sessionToken, ttl);
-      const promoted = await options.accounts?.activatePersonal(
-        result.user.id,
-        parsed.data.password,
-        loginDeviceMetadata(request)
-      );
-      if (promoted) setAccountCookie(reply, promoted);
-      return reply.code(201).send({ contextId: result.user.id, tenantId: result.user.tenantId });
-    } catch (error) {
-      if (!(error instanceof PersonalSpaceProvisionError)) throw error;
-      return flatError(
-        reply,
-        error.code === 'personal_space_exists'
-          ? 409
-          : error.code === 'personal_provision_unavailable'
-            ? 503
-            : 403,
-        error.code,
-        error.message
-      );
-    }
+    return flatError(reply, 401, 'account_authentication_required', '请先登录账号');
   };
   app.post('/api/v1/account/credentials', enrollCredentials);
-  // Compatibility entry for older clients; no workspace navigation is implied.
-  app.post('/api/v1/account/personal-space', enrollCredentials);
 
   function setAccountCookie(reply: FastifyReply, login: AccountLogin): void {
-    // Fastify accumulates Set-Cookie headers; retire the just-minted legacy
-    // cookie instead of sending two cookies with the same name.
+    // Keep one authoritative account session cookie on the response.
     reply.removeHeader('set-cookie');
     setSessionCookie(
       reply,
@@ -228,36 +181,13 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       return flatError(reply, 503, 'personal_provision_unavailable', '账号服务暂不可用');
     const parsed = enterPersonalSpaceSchema.safeParse(request.body ?? {});
     if (!parsed.success) return flatError(reply, 400, 'invalid_request', '请输入个人账号密码');
-    let login: AccountLogin | null = null;
-    let accepted = false;
+    const account = request.accountPrincipal;
+    if (!account) return flatError(reply, 401, 'account_authentication_required', '请先登录账号');
     try {
-      let account = request.accountPrincipal;
-      if (!account) {
-        const source = await requirePrincipal(request, reply);
-        if (!source) return;
-        if (!parsed.data.password)
-          return flatError(reply, 400, 'password_required', '请输入个人账号密码');
-        login = await options.accounts.login({
-          email: source.user.email,
-          password: parsed.data.password,
-          ...loginDeviceMetadata(request)
-        });
-        if (
-          !login ||
-          !('accountId' in source) ||
-          login.principal.authentication.accountId !== source.accountId
-        ) {
-          options.accounts.recordLoginFailure(source.user.email, request.ip ?? null);
-          return flatError(reply, 401, 'invalid_credentials', '个人账号密码不正确');
-        }
-        account = login.principal;
-      }
       const contextId = await options.accounts.ensureOwnerContext(account.authentication);
       const user = contextId ? await identity.userById(contextId) : null;
       if (!user || user.status !== 'active')
         return flatError(reply, 409, 'account_unavailable', '账号暂时不可用，请重新登录');
-      if (login) setAccountCookie(reply, login);
-      accepted = true;
       return { contextId: user.id, tenantId: user.tenantId };
     } catch (error) {
       if (!(error instanceof AccountIdentityError)) throw error;
@@ -267,12 +197,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         error.code,
         error.code === 'login_locked' ? '尝试次数过多，请稍后重试' : '个人账号暂不可用'
       );
-    } finally {
-      if (login && !accepted) await options.accounts.logout(login.token);
     }
   };
   app.post('/api/v1/account/credentials/authenticate', authenticateAccount);
-  app.post('/api/v1/account/personal-space/enter', authenticateAccount);
 
   app.get('/api/v1/account/profile', async (request, reply) => {
     const account = request.accountPrincipal;
@@ -400,8 +327,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
    * D8 self-service registration (default ToC posture, no prerequisites):
    * one atomic transaction lands the personal tenant + user (tenant_admin) +
    * directory binding, and the response mints the session — register and land
-   * directly in the workspace. The response shape mirrors login so the legacy
-   * AuthProcessingPage flow (/api/v1/auth/active) applies unchanged.
+   * directly in the workspace using the same account session as password login.
    */
   app.post('/api/v1/auth/register', async (request, reply) => {
     if (!identity) {
@@ -448,50 +374,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         throw error;
       }
     }
-    const result = await identity.registerPersonalAccount({
-      email: parsed.data.email,
-      password: parsed.data.password,
-      ...(parsed.data.displayName !== undefined ? { displayName: parsed.data.displayName } : {}),
-      ...loginDeviceMetadata(request)
-    });
-    if (!result.ok) {
-      const status = result.code === REGISTRATION_ERRORS.emailAlreadyRegistered ? 409 : 400;
-      monitor.record({
-        layer: 'L1',
-        level: 'warn',
-        component: 'identity',
-        name: 'auth.register_failed',
-        message: `Registration failed (${result.code})`,
-        requestId: request.id
-      });
-      return flatError(reply, status, result.code, result.message);
-    }
-    const ttlSeconds = Math.floor(
-      (Date.parse(result.session.expiresAt) - Date.parse(result.session.createdAt)) / 1000
-    );
-    setSessionCookie(reply, result.sessionToken, ttlSeconds);
-    monitor.record({
-      layer: 'L1',
-      level: 'info',
-      component: 'identity',
-      name: 'auth.register_succeeded',
-      message: `Personal account registered (${result.user.id}, tenant ${result.user.tenantId})`,
-      requestId: request.id
-    });
-    reply.code(201);
-    return {
-      tenantId: result.user.tenantId,
-      activeSurface: 'app' as const,
-      requiresSelection: false,
-      candidates: [
-        {
-          tenantId: result.user.tenantId,
-          tenantName: result.user.tenantId,
-          role: 'tenant_admin',
-          surface: 'app' as const
-        }
-      ]
-    };
+    return flatError(reply, 503, 'account_unavailable', '账号服务暂不可用');
   });
 
   app.post('/api/v1/auth/login', async (request, reply) => {
@@ -507,7 +390,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     if (!parsed.success) {
       return flatError(reply, 400, IDENTITY_ERRORS.invalidLogin, 'Invalid login request');
     }
-    let accountLocked = false;
+
     try {
       const account = await options.accounts?.login({
         ...parsed.data,
@@ -543,99 +426,34 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       }
     } catch (error) {
       if (!(error instanceof AccountIdentityError)) throw error;
-      if (error.code !== 'login_locked') {
-        await options.writeLoginEvent?.(request, {
-          method: 'password',
-          result: 'failure',
-          email: parsed.data.email,
-          reason: error.code
-        });
-        return flatError(reply, 401, error.code, error.message);
-      }
-      accountLocked = true;
-    }
-    const result = await identity.login({
-      email: parsed.data.email,
-      password: parsed.data.password,
-      rememberMe: parsed.data.rememberMe,
-      ...loginDeviceMetadata(request)
-    });
-    if (!result.ok) {
       await options.writeLoginEvent?.(request, {
         method: 'password',
-        result:
-          accountLocked || result.code === IDENTITY_ERRORS.loginLocked ? 'limited' : 'failure',
+        result: error.code === 'login_locked' ? 'limited' : 'failure',
         email: parsed.data.email,
-        reason: result.code,
-        remainingAttempts: result.attempt?.remaining ?? 0,
-        failureCount: result.attempt ? result.attempt.maximum - result.attempt.remaining : 0
+        reason: error.code
       });
-      options.accounts?.recordLoginFailure(parsed.data.email, request.ip ?? null);
-      if (accountLocked)
-        return flatError(
-          reply,
-          429,
-          IDENTITY_ERRORS.loginLocked,
-          'Too many failed attempts; try again later'
-        );
-      monitor.record({
-        layer: 'L1',
-        level: 'warn',
-        component: 'identity',
-        name: 'auth.login_failed',
-        message: `Login failed (${result.code})`,
-        requestId: request.id
-      });
-      const status = result.code === IDENTITY_ERRORS.loginLocked ? 429 : 401;
-      return flatError(reply, status, result.code, result.message, result.attempt);
+      return flatError(
+        reply,
+        error.code === 'login_locked' ? 429 : 401,
+        error.code,
+        error.message,
+        options.accounts?.loginAttemptStatus(parsed.data.email, request.loginDeviceIp ?? null)
+      );
     }
-    const ttlSeconds = Math.floor(
-      (Date.parse(result.session.expiresAt) - Date.parse(result.session.createdAt)) / 1000
-    );
-    const promoted = await options.accounts?.activatePersonal(
-      result.user.id,
-      parsed.data.password,
-      {
-        ...loginDeviceMetadata(request),
-        rememberMe: parsed.data.rememberMe
-      }
-    );
+    options.accounts?.recordLoginFailure(parsed.data.email, request.loginDeviceIp ?? null);
     await options.writeLoginEvent?.(request, {
       method: 'password',
-      result: 'success',
-      userId: result.user.id
+      result: 'failure',
+      email: parsed.data.email,
+      reason: 'invalid_credentials'
     });
-    setSessionCookie(reply, result.sessionToken, ttlSeconds);
-    if (promoted) setAccountCookie(reply, promoted);
-    monitor.record({
-      layer: 'L1',
-      level: 'info',
-      component: 'identity',
-      name: 'auth.login_succeeded',
-      message: `User signed in (${result.user.id})`,
-      requestId: request.id
-    });
-    // The legacy client requires a non-empty candidates list and always
-    // continues through POST /api/v1/auth/active (AuthProcessingPage). The
-    // single-tenant profile returns exactly one candidate, which the client
-    // auto-activates without showing a picker.
-    return {
-      accountId:
-        promoted?.principal.authentication.accountId ??
-        (await options.accounts?.accountIdForUser(result.user.id)),
-      tenantId: result.user.tenantId,
-      activeSurface: 'app' as const,
-      requiresSelection: false,
-      candidates: [
-        {
-          tenantId: result.user.tenantId,
-          tenantName: result.user.tenantId,
-          role: result.user.roles[0] ?? 'member',
-          surface: 'app' as const
-        }
-      ],
-      ...(result.user.passwordChangeRequired ? { passwordChangeRequired: true } : {})
-    };
+    return flatError(
+      reply,
+      401,
+      'invalid_credentials',
+      '账号或密码不正确',
+      options.accounts?.loginAttemptStatus(parsed.data.email, request.loginDeviceIp ?? null)
+    );
   });
 
   // Legacy two-step login: login mints the session cookie; /auth/active
@@ -663,14 +481,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     }
     return {
       tenantId: principal.user.tenantId,
-      activeSurface: surface,
-      ...(principal.user.passwordChangeRequired ? { passwordChangeRequired: true } : {})
+      activeSurface: surface
     };
   });
 
   const logout = async (request: FastifyRequest, reply: FastifyReply) => {
     const token = readToken(request);
-    if (identity && token) await identity.logout(token);
     if (token) await options.accounts?.logout(token);
     clearSessionCookie(reply);
     return {};
@@ -681,9 +497,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   const meHandler = async (request: FastifyRequest, reply: FastifyReply) => {
     const principal = await requirePrincipal(request, reply);
     if (!principal) return reply;
-    const accountId =
-      ('accountId' in principal ? principal.accountId : undefined) ??
-      (await options.accounts?.accountIdForUser(principal.user.id));
+    const accountId = principal.accountId;
     if (options.accounts && !accountId)
       return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
     return { ...toMe(principal.user), ...(accountId ? { accountId } : {}) };
@@ -712,24 +526,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         return flatError(reply, 400, error.code, error.message);
       }
     }
-    const result = await identity!.changePassword({
-      userId: principal.user.id,
-      sessionId: principal.session.id,
-      currentPassword: parsed.data.currentPassword,
-      newPassword: parsed.data.newPassword
-    });
-    if (!result.ok) {
-      return flatError(reply, 400, result.code, result.message);
-    }
-    monitor.record({
-      layer: 'L1',
-      level: 'info',
-      component: 'identity',
-      name: 'auth.password_changed',
-      message: `Password changed (${principal.user.id})`,
-      requestId: request.id
-    });
-    return { passwordChangeRequired: false };
+    return flatError(reply, 401, 'account_authentication_required', '请先登录账号');
   };
   app.post('/api/v1/auth/change-password', changePassword);
   app.post('/api/center/v1/auth/change-password', changePassword);

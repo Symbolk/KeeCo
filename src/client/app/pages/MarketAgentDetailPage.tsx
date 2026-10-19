@@ -40,6 +40,7 @@ export default function MarketAgentDetailPage() {
             return (
               <MarketDetailLayout
                 name={profile.name}
+                enterpriseProvided={item.enterpriseProvided}
                 description={profile.subtitle}
                 icon={
                   profile.avatarUrl ? (

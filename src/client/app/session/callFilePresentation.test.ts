@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { callFile, callOutputText } from './callFilePresentation';
-import { presentCall } from './callPresentation';
+import { officeArtifactReceipt, officeDocumentName, presentCall } from './callPresentation';
 import type { SessionItemView } from './types';
 const item = (payload: unknown): SessionItemView => ({
   itemId: 'call',
@@ -54,6 +54,55 @@ describe('file targets from call receipts', () => {
         []
       )
     ).toMatchObject({ name: '演示.pptx', path: '演示.pptx', documentId: 'doc-1' });
+  });
+  it('presents native Office receipts as the same document and committed revision', () => {
+    const saved = item({
+      tool: 'office.create',
+      status: 'succeeded',
+      detail: JSON.stringify({
+        parameters: JSON.stringify({ arguments: { title: '验收清单', format: 'docx' } }),
+        output: JSON.stringify({
+          isError: false,
+          content: [],
+          value: {
+            documentId: 'saved-document',
+            sourceName: '验收清单.docx',
+            version: 1,
+            digest: 'a'.repeat(64),
+            metadata: { blocks: [{ text: '待验证' }] }
+          }
+        })
+      })
+    });
+    expect(presentCall(saved.payload)).toMatchObject({ label: '创建文档', documentText: '待验证' });
+    expect(callFile(saved, [saved])).toMatchObject({
+      documentId: 'saved-document',
+      name: '验收清单.docx'
+    });
+    expect(officeArtifactReceipt(saved)).toEqual({
+      resourceId: 'document:saved-document',
+      versionRef: 'v1',
+      digest: 'sha256:' + 'a'.repeat(64)
+    });
+    expect(officeDocumentName('saved-document', 'session', [saved])).toBe('验收清单.docx');
+    expect(officeDocumentName('saved-document', 'another-session', [saved])).toBeUndefined();
+    const failed = item({
+      tool: 'office.create',
+      status: 'succeeded',
+      receipt: {
+        output: {
+          isError: true,
+          value: {
+            documentId: 'invented',
+            sourceName: '不存在.docx',
+            version: 1,
+            digest: 'a'.repeat(64)
+          }
+        }
+      }
+    });
+    expect(officeArtifactReceipt(failed)).toBeUndefined();
+    expect(callFile(failed, [])).toBeUndefined();
   });
   it('does not turn paths in arbitrary tool output into file links', () => {
     expect(

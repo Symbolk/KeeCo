@@ -1,0 +1,18 @@
+{
+  "observationId": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  "resourceId": "0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192",
+  "activationId": "0192f6a1-2b3c-7d4e-ab3d-5e6f7a81923a",
+  "generation": 1,
+  "capturedAt": "2026-10-14T09:00:00.000Z",
+  "revision": 12,
+  "targetRef": "tab:0",
+  "parts": [
+    {
+      "mode": "dom",
+      "frameRef": "frame:main",
+      "nodes": [{ "ref": "dom:btn", "role": "button", "actionable": true }],
+      "truncated": false
+    }
+  ],
+  "truncated": false
+}

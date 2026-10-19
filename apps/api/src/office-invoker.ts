@@ -1,10 +1,14 @@
 import { documentDigest } from '@keeco/document';
-import { OfficeServiceError, isMutation, type OfficeErrorCode } from '@keeco/office';
+import {
+  OfficeServiceError,
+  isMutation,
+  type OfficeErrorCode
+} from '@keeco/plugins/builtin/office';
 import {
   isOfficeOperation,
   OFFICE_DEPLOYMENT_INSTALLATION,
   type OfficeInvocationPort
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/builtin/office';
 import { PluginToolFailure, type PluginToolInvoker } from './plugin-tools.js';
 export {
   createOfficePluginExecutor,
@@ -15,13 +19,13 @@ export {
   isOfficeOperation,
   OFFICE_PLUGIN_KEY,
   OFFICE_DEPLOYMENT_INSTALLATION
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/builtin/office';
 export type {
   OfficeExecutorOptions,
   OfficeExecutorRuntime,
   OfficeExecutorBinding,
   OfficeInvocationPort
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/builtin/office';
 
 /**
  * Frontend `invokeOffice` installation id (src/client/shared/api/office.ts) —
@@ -40,6 +44,7 @@ const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
   invalid_request: 400,
   not_found: 404,
   version_conflict: 409,
+  identity_conflict: 409,
   idempotency_conflict: 409,
   review_scope_denied: 403,
   unsupported_feature: 400,

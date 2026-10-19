@@ -1,15 +1,13 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { configSchema } from '@keeco/config';
+
 import {
   ChannelBindingService,
-  IdentityService,
   InMemoryChannelBindingCodeStore,
-  LoginThrottle,
-  PgExternalIdentityBindingRepository,
-  PgIdentityStore
+  PgExternalIdentityBindingRepository
 } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -54,24 +52,7 @@ function sessionCookie(response: { headers: Record<string, unknown> }): string {
 
 describePg('channel identity binding plane wired end to end (PostgreSQL)', () => {
   it('issues a code, binds through the webhook, rejects replay, and admits the identity gate', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-
-    const identity = new IdentityService({
-      store: new PgIdentityStore(pool),
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { pool, config: baseConfig, identity } = await accountWorld(cleanup, 'channel_binding');
     await identity.createUser({
       email: 'binding@example.com',
       displayName: 'Binding User',
@@ -126,8 +107,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     };
 
     const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database,
+      ...baseConfig,
       // The model-gateway (credentials live encrypted in the database) — the
       // catalog routes this suite seeds through exist only with the master key.
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
@@ -146,16 +126,6 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
        ON CONFLICT (tenant_id, provider) DO UPDATE SET app_id = EXCLUDED.app_id`,
       [BOT_TOKEN]
     );
-    cleanup.push(async () => {
-      await pool.query(`DELETE FROM channel_credentials WHERE provider = 'telegram'`);
-      await pool.query(`DELETE FROM identity_external_identities WHERE provider = 'telegram'`);
-      await pool.query(
-        `DELETE FROM identity_sessions WHERE user_id IN (SELECT id FROM identity_users WHERE email IN ('binding@example.com', 'binding-2@example.com'))`
-      );
-      await pool.query(
-        `DELETE FROM identity_users WHERE email IN ('binding@example.com', 'binding-2@example.com')`
-      );
-    });
 
     // Sign in through the real login flow.
     const login = await built.app.inject({
@@ -192,10 +162,11 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
        ON CONFLICT DO NOTHING`,
       [adminId]
     );
+    const adminCookie = await managementCookie(built.app, cookie, 'binding-password-1', 'local');
     const seedProvider = await built.app.inject({
       method: 'POST',
       url: '/api/v1/model-providers',
-      headers: { cookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: {
         providerKey: 'binding-seed',
         name: 'Binding Seed',
@@ -207,7 +178,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     const seedModel = await built.app.inject({
       method: 'POST',
       url: '/api/v1/models',
-      headers: { cookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: {
         providerId: seedProvider.json().data.id,
         modelId: 'binding-default',

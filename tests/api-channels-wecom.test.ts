@@ -1,10 +1,8 @@
+import { accountWorld } from './helpers/account-world.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
+
 import { wecomEncrypt, wecomSignature } from '../apps/api/src/channels-wecom.js';
 
 /**
@@ -49,35 +47,13 @@ describePg(
   'wecom channel adapter — legacy fidelity over the credentials plane (PostgreSQL)',
   () => {
     it('fails closed unconfigured; verifies; echoes the challenge; admits bounded', async () => {
-      const fileConfig = await loadConfig(databaseConfig);
-      if (!fileConfig.database) throw new Error('Integration database is not configured');
-      const setup = createPool(fileConfig.database, () => {});
-      try {
-        await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      } finally {
-        await setup.end();
-      }
-      const identity = new IdentityService({
-        store: new InMemoryIdentityStore(),
-        tenantId: 'local',
-        sessionTtlMs: 8 * 3_600_000,
-        rememberMeTtlMs: 30 * 86_400_000,
-        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-      });
+      const { built, pool, identity } = await accountWorld(cleanup, 'channel_wecom');
       await identity.createUser({
         email: 'member@example.com',
         displayName: 'Member',
         password: 'member-password-1'
       });
-      const config = configSchema.parse({
-        logging: { level: 'silent' },
-        database: fileConfig.database
-      });
-      const built = await buildApp(config, { identity });
-      cleanup.push(() => built.app.close());
 
-      const pool = createPool(fileConfig.database, () => {});
-      cleanup.push(() => pool.end());
       await pool.query(`DELETE FROM channel_credentials WHERE provider = 'wecom'`);
 
       const text = signedEnvelope(INNER_TEXT);

@@ -110,6 +110,76 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     return actor;
   };
 
+  // Enterprise metadata is scoped by the verified management principal, never
+  // by a tenant ID supplied in the body or URL. Existing grants stay unchanged.
+  app.get('/api/v1/org/profile', async (request, reply) => {
+    const actor = await requirePermission(request, 'workspace.access', reply);
+    if (!actor) return reply;
+    const row = (
+      await pool.query('SELECT id,name FROM identity_tenants WHERE id=$1', [actor.tenantId])
+    ).rows[0];
+    return row ? reply.send(row) : reply.code(404).send({ error: 'enterprise_unavailable' });
+  });
+  app.post('/api/v1/org/profile', async (request, reply) => {
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
+    let sameOrigin = false;
+    try {
+      sameOrigin =
+        typeof request.headers.origin === 'string' &&
+        new URL(request.headers.origin).origin ===
+          new URL(`${request.protocol}://${request.host}`).origin;
+    } catch {
+      /* Invalid origins are refused. */
+    }
+    if (!sameOrigin) return reply.code(403).send({ error: 'same_origin_required' });
+    const body = request.body as Record<string, unknown> | null;
+    if (
+      !body ||
+      typeof body.name !== 'string' ||
+      Object.keys(body).some((key) => key !== 'name') ||
+      !body.name.trim() ||
+      body.name.trim().length > 120
+    )
+      return reply.code(400).send({ error: 'invalid_enterprise_name' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const before = (
+        await client.query('SELECT id,name FROM identity_tenants WHERE id=$1 FOR UPDATE', [
+          actor.tenantId
+        ])
+      ).rows[0];
+      if (!before) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: 'enterprise_unavailable' });
+      }
+      const updated = (
+        await client.query(
+          'UPDATE identity_tenants SET name=$2,updated_at=now() WHERE id=$1 RETURNING id,name',
+          [actor.tenantId, body.name.trim()]
+        )
+      ).rows[0];
+      await client.query(
+        `INSERT INTO identity_audit_log(id,tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
+        VALUES($1,$2,$3,'enterprise.profile.updated','tenant',$2,$4,now())`,
+        [
+          newEntityId(),
+          actor.tenantId,
+          actor.userId,
+          JSON.stringify({ before: before.name, after: updated.name })
+        ]
+      );
+      await client.query('COMMIT');
+      return reply.send(updated);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
   // ---- CRUD ----
   app.get('/api/center/v1/tenants', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);

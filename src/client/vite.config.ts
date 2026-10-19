@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './apiProxyTarget';
 import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe';
 import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets';
+import { pdfAssetsPlugin } from './pdfAssets';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(__dirname, '../..');
@@ -78,6 +79,7 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      pdfAssetsPlugin(),
       {
         name: 'keeco-branding-assets',
         transformIndexHtml: {

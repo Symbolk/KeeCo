@@ -1,6 +1,18 @@
 /* Component-owned appearance for the app/shells/AppConsoleNavigation.css host. Page CSS contains layout only. */
 
 .self-theme
+  :is(
+    .market-filter-button,
+    .core-module-left-rail button,
+    .usage-side-nav-item,
+    .profile-side-nav-item,
+    .agent-collaboration-group button
+  ).keeco-button.ant-btn {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.self-theme
   :where(
     .app-console-nav-item,
     .app-mobile-nav-link,

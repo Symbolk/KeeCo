@@ -1,4 +1,5 @@
 import { FileEditingTab } from './FileEditingState';
+import { EditorDraftScope, EditorDraftContinuation } from './editorDraftStorage';
 import { SplitHandle } from '@keeco/components/basic';
 import type { DocumentCollaborationState } from '@keeco/contracts';
 import { Button, Popover } from '@keeco/components/basic';
@@ -14,12 +15,20 @@ import {
   type ReactNode
 } from 'react';
 import {
+  invokeOffice,
+  prepareOfficeAnnotation,
+  officeAnnotationSelections,
+  officeAnnotationMatches,
+  sameOfficeSelections,
   sameOfficeSelection,
   type OfficeModificationAnnotation,
+  type OfficeAnnotationSaveResult,
   type OfficeReviewScope,
   type OfficeSelection
 } from '../api/office';
 import { createClientCorrelationToken } from '../api/idempotency';
+import { officeFailureMessage } from './officeFailureMessage';
+import { OfficeViewActive } from './officeViewState';
 import {
   OfficeDocumentEditor,
   officeProposalSummary,
@@ -60,16 +69,21 @@ export interface OfficeReviewDecisionResult {
 interface SubmittedAnnotationSnapshot {
   id: string;
   selection: OfficeSelection;
+  selections?: OfficeSelection[];
+  remainingSelections?: OfficeSelection[];
   updatedAt: string;
 }
 interface WorkspaceValue {
+  instance: object;
   openOfficePreview: (file: PreviewFile) => boolean | Promise<boolean>;
+  openError?: string;
   docFile?: PreviewFile;
   resolvedDocumentId?: string;
   setResolvedDocumentId: (id: string | undefined) => void;
   previewVisible: boolean;
   openRevision: number;
   closeDoc: () => void;
+  cancelPendingOpen: () => void;
   canLeave: () => boolean | Promise<boolean>;
   registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
   retainDocuments: (enabled: boolean) => void;
@@ -81,7 +95,10 @@ interface WorkspaceValue {
     selection: OfficeSelection,
     annotations?: OfficeModificationAnnotation[]
   ) => void;
-  requestAgentEdits: (selections: OfficeSelection[]) => void;
+  requestAgentEdits: (
+    selections: OfficeSelection[],
+    annotations?: OfficeModificationAnnotation[]
+  ) => void;
   focusSelection: (selection: OfficeSelection) => void;
   focusRequest?: OfficeFocusRequest;
   collaborationId?: string;
@@ -92,12 +109,14 @@ interface WorkspaceValue {
   restoreCollaborationState: (documentId: string, state: DocumentCollaborationState) => void;
   addAnnotation: (
     selection: OfficeSelection,
-    text: string
-  ) => OfficeModificationAnnotation | undefined;
+    text: string,
+    selections?: OfficeSelection[]
+  ) => OfficeAnnotationSaveResult;
   updateAnnotation: (id: string, text: string) => OfficeModificationAnnotation | undefined;
   rebindAnnotation: (
     id: string,
-    selection: OfficeSelection
+    selection: OfficeSelection,
+    selections?: OfficeSelection[]
   ) => OfficeModificationAnnotation | undefined;
   deleteAnnotation: (id: string) => void;
   resolveAnnotations: (ids: string[]) => void;
@@ -227,7 +246,25 @@ function validAnnotation(value: unknown): value is OfficeModificationAnnotation 
     typeof item.selection?.digest === 'string' &&
     typeof item.selection?.format === 'string' &&
     typeof item.selection?.name === 'string' &&
-    typeof item.selection?.label === 'string'
+    typeof item.selection?.label === 'string' &&
+    (item.selections === undefined ||
+      (Array.isArray(item.selections) &&
+        item.selections.length >= 2 &&
+        item.selections.length <= 16 &&
+        item.selections.every(
+          (target) =>
+            target &&
+            target.documentId === item.selection?.documentId &&
+            target.version === item.selection?.version &&
+            target.digest === item.selection?.digest &&
+            target.format === 'docx' &&
+            typeof target.blockId === 'string' &&
+            Number.isInteger(target.startCharacter) &&
+            Number.isInteger(target.endCharacter) &&
+            target.startCharacter! >= 0 &&
+            target.endCharacter! > target.startCharacter!
+        ) &&
+        sameOfficeSelection(item.selection!, item.selections[0]!)))
   );
 }
 
@@ -258,19 +295,17 @@ function writeAnnotations(
   }
 }
 
-function submittedAnnotationMatchesDecision(
+function selectionMatchesDecision(
   snapshot: SubmittedAnnotationSnapshot,
+  selection: OfficeSelection,
   scope: OfficeReviewDecisionScope
 ): boolean {
-  if (
-    snapshot.selection.documentId !== scope.documentId ||
-    snapshot.selection.version !== scope.baseVersion
-  )
+  if (selection.documentId !== scope.documentId || selection.version !== scope.baseVersion)
     return false;
   if (!scope.reviewScopes?.length) return true;
   return scope.reviewScopes.some(
     (reviewScope) =>
-      sameOfficeSelection(snapshot.selection, reviewScope) &&
+      sameOfficeSelection(selection, reviewScope) &&
       (reviewScope.reviewAnnotations === undefined ||
         reviewScope.reviewAnnotations.some(
           (annotation) =>
@@ -278,11 +313,28 @@ function submittedAnnotationMatchesDecision(
         ))
   );
 }
+function submittedAnnotationMatchesDecision(
+  snapshot: SubmittedAnnotationSnapshot,
+  scope: OfficeReviewDecisionScope
+): boolean {
+  return (snapshot.remainingSelections ?? officeAnnotationSelections(snapshot)).some((selection) =>
+    selectionMatchesDecision(snapshot, selection, scope)
+  );
+}
 
 /** One document workspace for the whole conversation. Switching attachments
  * respects unsaved human edits; it never creates an independent editor state. */
 export function OfficePreviewProvider({ children }: { children: ReactNode }) {
+  const instance = useRef({}).current;
   const [file, setFile] = useState<PreviewFile>();
+  const [openError, setOpenError] = useState('');
+  const openSequence = useRef(0);
+  useEffect(
+    () => () => {
+      openSequence.current++;
+    },
+    []
+  );
   const [resolvedDocumentId, setResolvedDocumentId] = useState<string>();
   const [previewVisible, setPreviewVisible] = useState(false);
   const [openRevision, setOpenRevision] = useState(0);
@@ -319,13 +371,34 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   fileRef.current = file;
   collaborationIdRef.current = collaborationId;
   const openOfficePreview = useCallback(async (next: PreviewFile) => {
+    const sequence = ++openSequence.current;
+    const scope = collaborationIdRef.current;
+    setOpenError('');
+    if (!next.documentId && next.attachmentId) {
+      try {
+        const resolved = await invokeOffice(
+          'open',
+          { attachmentId: next.attachmentId },
+          createClientCorrelationToken()
+        );
+        if (sequence !== openSequence.current || scope !== collaborationIdRef.current) return false;
+        if (!resolved.documentId) throw new Error('Missing document identity');
+        next = { ...next, documentId: resolved.documentId, name: resolved.name || next.name };
+      } catch (reason) {
+        if (sequence === openSequence.current)
+          setOpenError(officeFailureMessage(reason, '无法打开这份文档，请检查文件权限后重试。'));
+        return false;
+      }
+    }
     if (previewIdentity(next) && previewIdentity(next) === previewIdentity(fileRef.current)) {
+      setFile(next);
       setOpenRevision((value) => value + 1);
       setPreviewVisible(true);
       writePreviewFile(collaborationIdRef.current, next);
       return true;
     }
     if (!retaining.current && closeGuard.current && !(await closeGuard.current())) return false;
+    if (sequence !== openSequence.current || scope !== collaborationIdRef.current) return false;
     setOpenRevision((value) => value + 1);
     setSelection(undefined);
     setFocusRequest(undefined);
@@ -336,7 +409,12 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     writePreviewFile(collaborationIdRef.current, next);
     return true;
   }, []);
+  const cancelPendingOpen = useCallback(() => {
+    // Switching to another tab cancels activation, not the mounted document or its draft.
+    openSequence.current++;
+  }, []);
   const closeDoc = useCallback(() => {
+    openSequence.current++;
     // Keep the live document session mounted so a pending local proposal stays
     // actionable from the conversation after the document pane is closed.
     setPreviewVisible(false);
@@ -350,25 +428,35 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     },
     []
   );
-  const setCollaborationId = useCallback((next?: string, options?: { restorePreview: boolean }) => {
-    const normalized = next?.trim();
-    if (normalized === collaborationIdRef.current) return;
-    collaborationIdRef.current = normalized || undefined;
-    setActiveCollaborationId(normalized || undefined);
-    setAnnotations(normalized ? readAnnotations(normalized) : []);
-    const restoredFile =
-      normalized && options?.restorePreview !== false ? readPreviewFile(normalized) : undefined;
-    setResolvedDocumentId(restoredFile?.documentId);
-    setFile(restoredFile);
-    setPreviewVisible(Boolean(restoredFile));
-    setProposalReview(undefined);
-    proposalReviewActions.current = undefined;
-    setSelection(undefined);
-    setAgentRequest(undefined);
-    setFocusRequest(undefined);
-    submittedAnnotations.current.clear();
-    setSubmittedAnnotationsRevision((value) => value + 1);
-  }, []);
+  const setCollaborationId = useCallback(
+    (next?: string, options?: { restorePreview: boolean }) => {
+      const normalized = next?.trim();
+      if (normalized === collaborationIdRef.current) return;
+      openSequence.current++;
+      setOpenError('');
+      collaborationIdRef.current = normalized || undefined;
+      setActiveCollaborationId(normalized || undefined);
+      setAnnotations(normalized ? readAnnotations(normalized) : []);
+      const restoredFile =
+        normalized && options?.restorePreview !== false ? readPreviewFile(normalized) : undefined;
+      setResolvedDocumentId(restoredFile?.documentId);
+      setFile(restoredFile);
+      setPreviewVisible(Boolean(restoredFile));
+      setProposalReview(undefined);
+      proposalReviewActions.current = undefined;
+      setSelection(undefined);
+      setAgentRequest(undefined);
+      setFocusRequest(undefined);
+      submittedAnnotations.current.clear();
+      setSubmittedAnnotationsRevision((value) => value + 1);
+      if (restoredFile?.attachmentId && !restoredFile.documentId) {
+        setFile(undefined);
+        setPreviewVisible(false);
+        void openOfficePreview(restoredFile);
+      }
+    },
+    [openOfficePreview]
+  );
   const updateAnnotations = useCallback(
     (change: (current: OfficeModificationAnnotation[]) => OfficeModificationAnnotation[]) => {
       setAnnotations((current) => {
@@ -380,18 +468,12 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     [collaborationId]
   );
   const addAnnotation = useCallback(
-    (target: OfficeSelection, rawText: string) => {
+    async (target: OfficeSelection, rawText: string, selections?: OfficeSelection[]) => {
       const text = rawText.trim().slice(0, maxAnnotationLength);
-      if (!collaborationId || !text) return;
-      const now = new Date().toISOString();
-      const created: OfficeModificationAnnotation = {
-        id: createClientCorrelationToken(),
-        selection: target,
-        text,
-        status: 'open',
-        createdAt: now,
-        updatedAt: now
-      };
+      const scope = collaborationId;
+      if (!scope || !text) return;
+      const created = await prepareOfficeAnnotation(target, text, selections);
+      if (collaborationIdRef.current !== scope) return;
       updateAnnotations((current) => [...current, created]);
       return created;
     },
@@ -415,12 +497,13 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     [annotations, updateAnnotations]
   );
   const rebindAnnotation = useCallback(
-    (id: string, target: OfficeSelection) => {
+    (id: string, target: OfficeSelection, selections?: OfficeSelection[]) => {
       const existing = annotations.find((item) => item.id === id);
       if (!existing) return;
       const updated: OfficeModificationAnnotation = {
         ...existing,
         selection: target,
+        selections: selections?.length ? selections : undefined,
         status: 'open',
         updatedAt: new Date().toISOString(),
         resolvedAt: undefined
@@ -454,7 +537,7 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   const requestAgentEdit = useCallback(
     (target: OfficeSelection, explicitAnnotations?: OfficeModificationAnnotation[]) => {
       const matching = (explicitAnnotations ?? annotations).filter(
-        (item) => item.status === 'open' && sameOfficeSelection(item.selection, target)
+        (item) => item.status === 'open' && officeAnnotationMatches(item, target)
       );
       setAgentRequest({
         id: createClientCorrelationToken(),
@@ -466,12 +549,12 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     [annotations]
   );
   const requestAgentEdits = useCallback(
-    (targets: OfficeSelection[]) => {
+    (targets: OfficeSelection[], explicitAnnotations?: OfficeModificationAnnotation[]) => {
       if (!targets.length) return;
       const references = targets.map((selection) => ({
         selection,
-        annotations: annotations.filter(
-          (item) => item.status === 'open' && sameOfficeSelection(item.selection, selection)
+        annotations: (explicitAnnotations ?? annotations).filter(
+          (item) => item.status === 'open' && officeAnnotationMatches(item, selection)
         )
       }));
       setAgentRequest({
@@ -501,11 +584,11 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
     let changed = false;
     for (const reference of references) {
       for (const item of reference.annotations) {
-        if (item.status !== 'open' || !sameOfficeSelection(item.selection, reference.selection))
-          continue;
+        if (item.status !== 'open' || !officeAnnotationMatches(item, reference.selection)) continue;
         submittedAnnotations.current.set(item.id, {
           id: item.id,
           selection: item.selection,
+          selections: item.selections,
           updatedAt: item.updatedAt
         });
         changed = true;
@@ -520,7 +603,10 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
         const snapshot = submittedAnnotations.current.get(annotation.id);
         if (
           snapshot?.updatedAt === annotation.updatedAt &&
-          sameOfficeSelection(snapshot.selection, annotation.selection)
+          sameOfficeSelections(
+            officeAnnotationSelections(snapshot),
+            officeAnnotationSelections(annotation)
+          )
         )
           changed = submittedAnnotations.current.delete(annotation.id) || changed;
       }
@@ -541,11 +627,32 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
             return (
               annotation?.status === 'open' &&
               annotation.updatedAt === snapshot.updatedAt &&
-              sameOfficeSelection(annotation.selection, snapshot.selection)
+              sameOfficeSelections(
+                officeAnnotationSelections(annotation),
+                officeAnnotationSelections(snapshot)
+              )
             );
           })
         : [];
-      const resolvedIds = new Set(resolvable.map((snapshot) => snapshot.id));
+      const resolvedIds = new Set<string>();
+      for (const snapshot of matched) {
+        if (!resolvable.includes(snapshot)) {
+          submittedAnnotations.current.delete(snapshot.id);
+          continue;
+        }
+        const remaining = (
+          snapshot.remainingSelections ?? officeAnnotationSelections(snapshot)
+        ).filter((selection) => !selectionMatchesDecision(snapshot, selection, scope));
+        if (remaining.length)
+          submittedAnnotations.current.set(snapshot.id, {
+            ...snapshot,
+            remainingSelections: remaining
+          });
+        else {
+          resolvedIds.add(snapshot.id);
+          submittedAnnotations.current.delete(snapshot.id);
+        }
+      }
       if (resolvedIds.size) {
         const now = new Date().toISOString();
         updateAnnotations((items) =>
@@ -556,7 +663,6 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
           )
         );
       }
-      for (const snapshot of matched) submittedAnnotations.current.delete(snapshot.id);
       if (matched.length) setSubmittedAnnotationsRevision((value) => value + 1);
       return {
         resolved: resolvedIds.size,
@@ -589,7 +695,10 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
         const annotation = annotations.find((item) => item.id === snapshot.id);
         return annotation?.status === 'open' &&
           annotation.updatedAt === snapshot.updatedAt &&
-          sameOfficeSelection(annotation.selection, snapshot.selection)
+          sameOfficeSelections(
+            officeAnnotationSelections(annotation),
+            officeAnnotationSelections(snapshot)
+          )
           ? [snapshot.id]
           : [];
       }),
@@ -665,13 +774,16 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo<WorkspaceValue>(
     () => ({
+      instance,
       openOfficePreview,
+      openError,
       docFile: file,
       resolvedDocumentId,
       setResolvedDocumentId,
       previewVisible,
       openRevision,
       closeDoc,
+      cancelPendingOpen,
       canLeave,
       registerCloseGuard,
       retainDocuments,
@@ -710,12 +822,15 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
       focusOfficeProposalChange
     }),
     [
+      instance,
       openOfficePreview,
+      openError,
       file,
       resolvedDocumentId,
       previewVisible,
       openRevision,
       closeDoc,
+      cancelPendingOpen,
       canLeave,
       registerCloseGuard,
       retainDocuments,
@@ -767,7 +882,19 @@ export function OfficePreviewDock({
   actionsContainer?: HTMLElement | null;
   files?: PreviewFile[];
 }) {
+  const hostActive = useContext(OfficeViewActive);
   const workspace = useContext(WorkspaceContext);
+  const draftScope = useContext(EditorDraftScope) ?? workspace?.collaborationId;
+  const continuation = useContext(EditorDraftContinuation);
+  const [retention, setRetention] = useState({ scope: draftScope, key: draftScope });
+  if (retention.scope !== draftScope)
+    setRetention({
+      scope: draftScope,
+      key:
+        continuation && continuation.from === retention.scope && continuation.to === draftScope
+          ? retention.key
+          : draftScope
+    });
   const drag = useRef<{ x: number; width: number } | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
   const retain = workspace?.retainDocuments;
@@ -777,19 +904,23 @@ export function OfficePreviewDock({
     return () => retain?.(false);
   }, [retain, hasTabHost]);
   if (!workspace || (!workspace.docFile && !files?.length)) return null;
+  const visible = hostActive && workspace.previewVisible;
   const retainedFiles =
     files &&
     (workspace.docFile
       ? [
-          ...files.filter((file) => previewIdentity(file) !== previewIdentity(workspace.docFile)),
+          ...files.filter(
+            (file) =>
+              file.documentId && previewIdentity(file) !== previewIdentity(workspace.docFile)
+          ),
           workspace.docFile
         ]
-      : files);
+      : files.filter((file) => file.documentId));
   return (
     <aside
       className={`office-preview-dock${dragging ? ' is-resizing' : ''}`}
       aria-label="文档工作区"
-      hidden={!workspace.previewVisible}
+      hidden={!visible}
     >
       {resize ? (
         <SplitHandle
@@ -857,23 +988,25 @@ export function OfficePreviewDock({
       {retainedFiles ? (
         retainedFiles.map((file) => (
           <RetainedOfficeDocument
-            key={`${workspace.collaborationId}:${previewIdentity(file)}`}
+            key={`${retention.key}:${previewIdentity(file)}`}
             file={file}
             workspace={workspace}
-            active={previewIdentity(file) === previewIdentity(workspace.docFile)}
+            active={visible && previewIdentity(file) === previewIdentity(workspace.docFile)}
             agentEditing={agentEditing}
             actionsContainer={actionsContainer}
           />
         ))
       ) : workspace.docFile ? (
-        <OfficePreviewSurface
-          key={previewIdentity(workspace.docFile)}
-          {...workspace.docFile}
-          agentEditing={agentEditing}
-          actionsContainer={actionsContainer}
-          onClose={workspace.closeDoc}
-          docked
-        />
+        <OfficeViewActive.Provider value={visible}>
+          <OfficePreviewSurface
+            key={previewIdentity(workspace.docFile)}
+            {...workspace.docFile}
+            agentEditing={agentEditing}
+            actionsContainer={visible ? actionsContainer : null}
+            onClose={workspace.closeDoc}
+            docked
+          />
+        </OfficeViewActive.Provider>
       ) : null}
     </aside>
   );
@@ -930,7 +1063,7 @@ function RetainedOfficeDocument({
     host.setSelection(cache.current.selection);
     host.setProposalReview(cache.current.review);
     host.registerProposalReviewActions(cache.current.actions);
-  }, [active]);
+  }, [active, workspace.collaborationId]);
   const value = {
     ...workspace,
     docFile: file,
@@ -944,19 +1077,21 @@ function RetainedOfficeDocument({
   };
   return (
     <div className="office-retained-document" hidden={!active}>
-      <WorkspaceContext.Provider value={value}>
-        <FileEditingTab
-          tabKey={`${file.documentId ? 'document' : 'attachment'}:${file.documentId || file.attachmentId}`}
-        >
-          <OfficePreviewSurface
-            {...file}
-            onClose={workspace.closeDoc}
-            docked
-            agentEditing={agentEditing && active}
-            actionsContainer={active ? actionsContainer : null}
-          />
-        </FileEditingTab>
-      </WorkspaceContext.Provider>
+      <OfficeViewActive.Provider value={active}>
+        <WorkspaceContext.Provider value={value}>
+          <FileEditingTab
+            tabKey={`${file.documentId ? 'document' : 'attachment'}:${file.documentId || file.attachmentId}`}
+          >
+            <OfficePreviewSurface
+              {...file}
+              onClose={workspace.closeDoc}
+              docked
+              agentEditing={agentEditing && active}
+              actionsContainer={active ? actionsContainer : null}
+            />
+          </FileEditingTab>
+        </WorkspaceContext.Provider>
+      </OfficeViewActive.Provider>
     </div>
   );
 }
@@ -972,19 +1107,22 @@ export function useOfficePreview() {
         (source.attachmentId && Object.hasOwn(documentReferences, source.attachmentId)
           ? documentReferences[source.attachmentId]
           : undefined);
-      return open(documentId ? { ...source, documentId, attachmentId: undefined } : source);
+      return open(documentId ? { ...source, documentId } : source);
     },
     [documentReferences, open]
   );
   return {
     openOfficePreview,
     closeOfficePreview: workspace?.closeDoc ?? noopOfficePreview,
+    cancelPendingOfficeOpen: workspace?.cancelPendingOpen ?? noopOfficePreview,
     officePreviewOpen: Boolean(workspace?.docFile && workspace.previewVisible),
     officeOpenRevision: workspace?.openRevision ?? 0,
+    officeOpenError: workspace?.openError,
     officeSelection: workspace?.selection,
     officeFile: workspace?.docFile,
     officeDocumentId: workspace?.resolvedDocumentId,
     officeWorkspaceAvailable: Boolean(workspace),
+    officeWorkspaceInstance: workspace?.instance,
     canLeaveOfficeDocument: workspace?.canLeave,
     canCloseOfficeDocument: workspace?.canCloseDocument,
     officeCollaborationKey: workspace?.collaborationId,
@@ -1114,60 +1252,69 @@ export function OfficeConversationReview() {
           />
         </span>
       ) : null}
-      <span className="office-conversation-review-tools">
-        <Button
-          type="text"
-          size="small"
-          onClick={() => workspace.focusOfficeProposal(proposal.proposalId)}
-          icon={<FileSearch size={14} />}
-        >
-          在文档中查看
-        </Button>
-        <Popover
-          trigger="click"
-          placement="top"
-          destroyOnHidden
-          classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
-          title="修改详情"
-          content={
-            <section aria-label="提案修改详情">
-              <OfficeProposalChanges
-                before={review.before}
-                after={proposal.candidate}
-                stale={stale}
-                onNavigate={(key) => workspace.focusOfficeProposalChange(proposal.proposalId, key)}
-              />
-            </section>
-          }
-        >
-          <Button type="text" size="small">
-            {stale ? '查看候选内容' : changeCount ? `${changeCount} 处改动` : '查看改动'}
+      <div className="office-conversation-review-footer">
+        <span className="office-conversation-review-tools">
+          <Button
+            type="text"
+            size="small"
+            onClick={() => workspace.focusOfficeProposal(proposal.proposalId)}
+            icon={<FileSearch size={14} />}
+          >
+            在文档中查看
           </Button>
-        </Popover>
-      </span>
-      <span className="office-conversation-review-actions">
-        <Button
-          size="small"
-          disabled={disabled}
-          loading={review.busy === 'reject'}
-          danger={stale}
-          onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
-        >
-          {stale ? '移除' : '不采用'}
-        </Button>
-        {!stale ? (
+          <Popover
+            trigger="click"
+            placement="top"
+            destroyOnHidden
+            classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
+            title="修改详情"
+            content={
+              <section aria-label="提案修改详情">
+                <OfficeProposalChanges
+                  before={review.before}
+                  after={proposal.candidate}
+                  stale={stale}
+                  activeChangeKey={
+                    review.focusedChange?.proposalId === proposal.proposalId
+                      ? review.focusedChange.changeKey
+                      : undefined
+                  }
+                  onNavigate={(key) =>
+                    workspace.focusOfficeProposalChange(proposal.proposalId, key)
+                  }
+                />
+              </section>
+            }
+          >
+            <Button type="text" size="small">
+              {stale ? '查看候选内容' : changeCount ? `${changeCount} 处改动` : '查看改动'}
+            </Button>
+          </Popover>
+        </span>
+        <span className="office-conversation-review-actions">
           <Button
             size="small"
-            type="primary"
             disabled={disabled}
-            loading={review.busy === 'confirm'}
-            onClick={() => void workspace.confirmOfficeProposal(proposal.proposalId)}
-            icon={<Check size={14} />}
+            loading={review.busy === 'reject'}
+            danger={stale}
+            onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
           >
-            采纳
+            {stale ? '移除' : '不采用'}
           </Button>
-        ) : null}
-      </span>
+          {!stale ? (
+            <Button
+              size="small"
+              type="primary"
+              disabled={disabled}
+              loading={review.busy === 'confirm'}
+              onClick={() => void workspace.confirmOfficeProposal(proposal.proposalId)}
+              icon={<Check size={14} />}
+            >
+              采纳
+            </Button>
+          ) : null}
+        </span>
+      </div>
       {review.decision ? (
         <span
           className="office-conversation-review-decision"
@@ -1197,6 +1344,7 @@ export function OfficePreviewSurface({
   return (
     <OfficeDocumentEditor
       {...props}
+      attachmentId={props.documentId ? undefined : props.attachmentId}
       hideVersionInfo={Boolean(workspace)}
       onDocumentReady={workspace?.setResolvedDocumentId}
       onSelection={workspace?.setSelection}

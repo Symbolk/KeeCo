@@ -4,6 +4,7 @@ export type WorkspaceLayout = {
   tabs: SessionTab[];
   active: string | null;
   full: boolean;
+  lastActive?: string;
   ratio?: number;
 };
 export const workspaceLayoutKey = (scope: string) => `keeco:workspace-layout:v1:${scope}`;
@@ -15,12 +16,33 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  // Legacy file-manager tabs are retired; resource tabs remain recoverable.
+  if (kind === 'artifacts') return;
   if (
-    ['artifacts', 'changes', 'highlights', 'goals', 'participants', 'fork', 'start'].includes(
-      String(kind)
-    )
+    [
+      'changes',
+      'goals',
+      'participants',
+      'fork',
+      'start',
+      'interaction',
+      'browser',
+      'computer'
+    ].includes(String(kind))
   )
     return { key, title, kind } as SessionTab;
+  if (
+    kind === 'interaction-resource' &&
+    text(value.resourceId) &&
+    ['browser', 'computer'].includes(String(value.resourceKind))
+  )
+    return {
+      key: `interaction:${value.resourceId}`,
+      title,
+      kind,
+      resourceId: value.resourceId,
+      resourceKind: value.resourceKind as 'browser' | 'computer'
+    };
   if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
     return { key, title, kind, projectId: value.projectId, path: value.path };
   if (kind === 'git' && text(value.projectId))
@@ -69,12 +91,18 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     const value: unknown = JSON.parse(raw);
     if (!object(value) || value.version !== 1 || !Array.isArray(value.tabs)) return;
     const seen = new Set<string>();
-    const tabs = value.tabs.slice(0, 200).flatMap((item) => {
+    const decoded = value.tabs.slice(0, 200).flatMap((item) => {
       const tab = descriptor(item);
       if (!tab || seen.has(tab.key)) return [];
       seen.add(tab.key);
       return [tab];
     });
+    const tabs = decoded.filter(
+      (tab) =>
+        tab.kind !== 'start' ||
+        tab.key === value.active ||
+        (value.active === null && tab.key === value.lastActive)
+    );
     const active =
       value.active === null
         ? null
@@ -82,6 +110,9 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     return {
       tabs,
       active,
+      ...(tabs.some((tab) => tab.key === value.lastActive)
+        ? { lastActive: value.lastActive as string }
+        : {}),
       full: Boolean(active && value.full === true),
       ratio:
         typeof value.ratio === 'number' &&

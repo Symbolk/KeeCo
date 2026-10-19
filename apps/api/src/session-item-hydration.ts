@@ -1,4 +1,4 @@
-import { type GenuiStore } from '@keeco/genui';
+import { type GenuiStore } from '@keeco/plugins/builtin/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { Pool } from 'pg';
 import type { SessionItemView } from '@keeco/contracts';
@@ -8,7 +8,7 @@ import {
   sessionModelMessageItemId
 } from '@keeco/execution-plane';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { SessionAdmissionStore, SessionTenantScope } from '@keeco/session';
+import type { SessionAdmissionStore, SessionTenantScope } from '@keeco/plugins/builtin/sessions';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
@@ -144,8 +144,11 @@ export async function hydrateSessionItems(
         // Older terminal runs can retain an unexecuted approval intent. It
         // cannot be approved or dispatched; repair the read projection without
         // rewriting the historical approval decision or executing its effect.
-        if (item.kind === 'call' && ['succeeded', 'failed', 'canceled'].includes(run.status) &&
-            payload['status'] === 'intended') {
+        if (
+          item.kind === 'call' &&
+          ['succeeded', 'failed', 'canceled'].includes(run.status) &&
+          payload['status'] === 'intended'
+        ) {
           payload = { ...payload, status: 'canceled' };
         }
         item = { ...item, payload };

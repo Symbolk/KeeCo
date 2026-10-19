@@ -1,8 +1,39 @@
-import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
+import { Select as AntSelect, Button as TextButton, Popover } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
-import { Grid2X2, LayoutTemplate, MessageSquareText } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Plus,
+  Grid2X2,
+  PanelBottom,
+  ChevronDown,
+  Search,
+  PaintRoller,
+  Eraser,
+  LayoutTemplate,
+  Printer,
+  WandSparkles,
+  Link,
+  Music,
+  Video
+} from 'lucide-react';
+import {
+  OfficePptToolbarModeMenu,
+  OfficePptToolbarRestore,
+  OfficePptCompactTools,
+  type OfficePptToolbarMode
+} from './OfficePptToolbarMode';
+import { OfficePptToolbarFrame, OfficePptStandaloneInsert } from './OfficePptToolbarLayout';
+import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
+import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
+import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
+import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { OfficePptFontTools } from './OfficePptFontTools';
+import {
+  OfficePptParagraphTools,
+  OfficePptDrawingTools,
+  OfficePptPageSettings
+} from './OfficePptStartMenus';
+import { useState, type ReactNode } from 'react';
 import { createClientCorrelationToken } from '../api/idempotency';
 import type { OfficeElement, OfficeSlide } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
@@ -29,7 +60,16 @@ export function OfficePptAdvancedTools({
   session,
   slide,
   element,
-  theme
+  theme,
+  leadingActions,
+  insertActions,
+  imageAction,
+  textBoxAction,
+  fontTools,
+  alignmentActions,
+  fillAction,
+  onPresent,
+  toolbarContainer
 }: {
   session: OfficeSession;
   slide: OfficeSlide;
@@ -37,22 +77,126 @@ export function OfficePptAdvancedTools({
   pageWidth: number;
   pageHeight: number;
   theme: string;
+  leadingActions?: ReactNode;
+  insertActions?: ReactNode;
+  imageAction?: ReactNode;
+  textBoxAction?: ReactNode;
+  fontTools?: ReactNode;
+  alignmentActions?: ReactNode;
+  fillAction?: ReactNode;
+  onPresent?: (fromStart: boolean) => void;
+  toolbarContainer?: HTMLElement | null;
 }) {
+  const [activeTab, setActiveTab] = useState('开始');
   const [notesOpen, setNotesOpen] = useState(false);
+  const [toolbarHidden, setToolbarHidden] = useState(false);
+  const [toolbarMode, setToolbarMode] = useState<OfficePptToolbarMode>('professional');
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const key = `notes:${slide.slideId}`;
+  const insertContent = (
+    <div className="office-ppt-insert-menu">
+      {textBoxAction ?? insertActions}
+      <OfficeShapeGallery inline />
+      {imageAction}
+      <OfficePendingCommand label="音频" icon={Music} />
+      <OfficePendingCommand label="视频" icon={Video} />
+      <OfficePptTableMenu inline />
+      <OfficePendingCommand label="链接" icon={Link} />
+      <OfficePendingCommand label="页脚" icon={PanelBottom} />
+      <OfficePptChartMenu inline />
+    </div>
+  );
   return (
     <>
-      <div
-        className="office-edit-toolbar office-ppt-layout-tools office-context-actions office-hover-actions"
-        aria-label="幻灯片版式与排布"
+      <OfficePptToolbarFrame
+        hidden={toolbarHidden}
+        compact={toolbarMode === 'compact'}
+        container={toolbarContainer}
       >
+        {toolbarHidden ? (
+          <OfficePptToolbarRestore onRestore={() => setToolbarHidden(false)} />
+        ) : toolbarMode === 'compact' ? (
+          <OfficePptCompactTools
+            leadingActions={leadingActions}
+            insertContent={insertContent}
+            fontTools={fontTools}
+            alignmentActions={alignmentActions}
+            fillAction={fillAction}
+            presentDisabled={locked || Boolean(session.dirty) || !onPresent}
+            onPresent={onPresent}
+          />
+        ) : (
+          <OfficeToolbarTabs
+            tabs={['开始', '插入', '美化', '切换', '动画', '放映', '视图']}
+            active={activeTab}
+            onChange={setActiveTab}
+            label="PPT 工具栏"
+          >
+            {activeTab === '开始' && !toolbarHidden ? (
+              <div
+                className="office-ppt-start-toolbar"
+                role="toolbar"
+                aria-label="幻灯片版式与排布"
+              >
+                <div className="office-ppt-history-tools">
+                  {leadingActions}
+                  <OfficePendingCommand label="格式刷" icon={PaintRoller} compact />
+                  <OfficePendingCommand label="清除格式" icon={Eraser} compact />
+                </div>
+                <Popover trigger="click" placement="bottomLeft" content={insertContent}>
+                  <TextButton type="text" className="office-ppt-command" aria-label="幻灯片插入">
+                    <Plus size={18} />
+                    <span>插入</span>
+                    <ChevronDown className="office-ppt-command-arrow" size={10} />
+                  </TextButton>
+                </Popover>
+                <OfficePptStandaloneInsert>
+                  {textBoxAction}
+                  <OfficeShapeGallery />
+                </OfficePptStandaloneInsert>
+                {!toolbarHidden ? (fontTools ?? <OfficePptFontTools />) : null}
+                {!toolbarHidden ? (
+                  <OfficePptParagraphTools alignmentActions={alignmentActions} />
+                ) : null}
+                {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
+                <OfficePendingCommand label="动画" icon={WandSparkles} />
+                {!toolbarHidden ? <OfficePptPageSettings /> : null}
+                <OfficePendingCommand label="打印" icon={Printer} />
+              </div>
+            ) : null}
+            {activeTab !== '开始' && !toolbarHidden ? (
+              <OfficePptRibbonPanels
+                active={activeTab}
+                textBoxAction={textBoxAction}
+                imageAction={imageAction}
+                presentDisabled={locked || Boolean(session.dirty) || !onPresent}
+                onPresent={onPresent}
+                notesOpen={notesOpen}
+                onNotes={() => setNotesOpen(!notesOpen)}
+              />
+            ) : null}
+          </OfficeToolbarTabs>
+        )}
+        {!toolbarHidden ? (
+          <div className="office-ppt-toolbar-quick">
+            <OfficePendingCommand label="查找和替换" icon={Search} compact />
+            <OfficePptToolbarModeMenu
+              mode={toolbarMode}
+              onChange={setToolbarMode}
+              onHide={() => setToolbarHidden(true)}
+            />
+          </div>
+        ) : null}
+      </OfficePptToolbarFrame>
+      <div className="office-ppt-page-actions">
         <span className="office-ribbon-group">
           <LayoutTemplate size={14} aria-hidden />
           <AntSelect
             aria-label="新建幻灯片版式"
+            size="small"
+            variant="borderless"
             disabled={locked}
             value=""
             onChange={(selectedValue) =>
@@ -77,17 +221,6 @@ export function OfficePptAdvancedTools({
             ]}
           />
         </span>
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label="演讲者备注"
-          title="演讲者备注"
-          aria-pressed={notesOpen}
-          onClick={() => setNotesOpen(!notesOpen)}
-          type="text"
-        >
-          <MessageSquareText size={14} />
-        </TextButton>
       </div>
       {notesOpen ? (
         <label className="office-speaker-notes">

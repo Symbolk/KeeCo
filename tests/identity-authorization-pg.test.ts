@@ -122,16 +122,12 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         roles: ['tenant_admin'],
         passwordHash: 'legacy-hash'
       });
-      await legacyUsers.createSession({
-        id: 'sess-legacy',
-        userId: 'legacy-employee',
-        tenantId: TENANT,
-        tokenHash: 'tok-p01b-legacy',
-        rememberMe: false,
-        expiresAt: '2030-01-01T00:00:00Z',
-        ip: '127.0.0.1',
-        userAgent: 'p01b'
-      });
+      await pool.query(
+        `INSERT INTO identity_sessions
+        (id,user_id,tenant_id,token_hash,remember_me,expires_at,ip,user_agent,created_at)
+        VALUES ('sess-legacy','legacy-employee',$1,'tok-p01b-legacy',false,'2030-01-01T00:00:00Z','127.0.0.1','p01b',now())`,
+        [TENANT]
+      );
       // Historical projection drift the strict create path can no longer
       // produce: an unknown code plus a platform role name on a tenant user.
       await pool.query(
@@ -246,8 +242,12 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         roles: ['member'],
         passwordHash: 'legacy-hash'
       });
-      const session = await world.users.getSessionByTokenHash('tok-p01b-legacy');
-      expect(session).toMatchObject({ id: 'sess-legacy', revokedAt: null });
+      const session = (
+        await world.pool.query('SELECT id,revoked_at FROM identity_sessions WHERE token_hash=$1', [
+          'tok-p01b-legacy'
+        ])
+      ).rows[0];
+      expect(session).toMatchObject({ id: 'sess-legacy', revoked_at: null });
     });
 
     it('seeds the exact frozen matrix', async () => {

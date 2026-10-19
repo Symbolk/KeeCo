@@ -1,8 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
 import {
   documentCollaborationStateSchema,
+  sessionDocumentAnnotationSchema,
+  sessionDocumentSelectionSchema,
   type DocumentCollaborationState
 } from '@keeco/contracts';
 import { DocumentError, type DocumentActor, type DocumentStore } from '@keeco/document';
@@ -33,6 +36,35 @@ export class PgDocumentCollaboration {
     return row
       ? { revision: Number(row.revision), state: documentCollaborationStateSchema.parse(row.state) }
       : { revision: 0, state: empty };
+  }
+
+  async prepareAnnotation(actor: DocumentActor, documentId: string, raw: unknown) {
+    const input = z
+      .strictObject({
+        selection: sessionDocumentSelectionSchema,
+        selections: z.array(sessionDocumentSelectionSchema).min(2).max(16).optional(),
+        text: z.string().trim().min(1).max(1000)
+      })
+      .parse(raw);
+    const document = await this.documents.readDocument(actor, documentId, 0);
+    if (input.selection.documentId !== documentId)
+      throw new z.ZodError([
+        { code: 'custom', path: ['selection'], message: '批注必须属于当前文档' }
+      ]);
+    if (
+      input.selection.version !== document.version ||
+      input.selection.digest !== document.digest ||
+      input.selection.format !== document.format
+    )
+      throw new DocumentCollaborationConflict('文档已更新，请重新选择批注范围。');
+    const now = new Date().toISOString();
+    return sessionDocumentAnnotationSchema.parse({
+      ...input,
+      id: newEntityId(),
+      status: 'open',
+      createdAt: now,
+      updatedAt: now
+    });
   }
 
   async write(actor: DocumentActor, documentId: string, raw: unknown) {
@@ -91,7 +123,7 @@ export function registerDocumentCollaborationRoutes(
           code: 'document_collaboration_failed',
           message:
             status === 409
-              ? '批注已在其他窗口更新，请重新加载后重试。'
+              ? (error as Error).message || '批注已在其他窗口更新，请重新加载后重试。'
               : status === 404
                 ? '文档不存在或不可访问。'
                 : status === 400
@@ -115,6 +147,13 @@ export function registerDocumentCollaborationRoutes(
       const { store, actor, documentId } = scope(request);
       return store.read(actor, documentId);
     });
+    routes.post(
+      '/api/v1/documents/:documentId/collaboration/annotation-drafts',
+      async (request) => {
+        const { store, actor, documentId } = scope(request);
+        return store.prepareAnnotation(actor, documentId, request.body);
+      }
+    );
     routes.patch('/api/v1/documents/:documentId/collaboration', async (request) => {
       const { store, actor, documentId } = scope(request);
       return store.write(actor, documentId, request.body);

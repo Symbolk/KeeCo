@@ -2,6 +2,7 @@ import {
   decodeCallValue,
   formatCallValue,
   officeTargetName,
+  officeCallReceipt,
   presentCall,
   record
 } from './callPresentation';
@@ -28,15 +29,25 @@ export function callFile(
 ): CallFile | undefined {
   const payload = record(item.payload);
   const receipt = record(decodeCallValue(payload?.receipt ?? payload?.detail));
-  const parameters = record(decodeCallValue(receipt?.parameters));
+  const officeReceipt = officeCallReceipt(payload);
+  const parameters = officeReceipt?.parameters ?? record(decodeCallValue(receipt?.parameters));
   const args = record(decodeCallValue(parameters?.arguments)) ?? parameters;
-  const output = decodeCallValue(receipt?.output);
+  const output = officeReceipt ? officeReceipt.output : decodeCallValue(receipt?.output);
   const fields = record(output);
   const view = presentCall(item.payload);
-  if (view.identity === 'report.html' && view.status === 'succeeded' && fields?.saved === true &&
-    typeof fields.artifactId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(fields.artifactId))
-    return { name: string(fields.title) ?? 'HTML 报告', path: '已保存的 HTML 报告', reportId: fields.artifactId };
-  const office = ['session.office', 'plugin.keeco-office'].includes(String(payload?.tool));
+  if (
+    view.identity === 'report.html' &&
+    view.status === 'succeeded' &&
+    fields?.saved === true &&
+    typeof fields.artifactId === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(fields.artifactId)
+  )
+    return {
+      name: string(fields.title) ?? 'HTML 报告',
+      path: '已保存的 HTML 报告',
+      reportId: fields.artifactId
+    };
+  const office = Boolean(officeReceipt);
   const documentId = office ? string(fields?.documentId ?? args?.documentId) : undefined;
   const resource = ['session.resource.read', 'session.resource.link'].includes(view.identity);
   const resourceId = resource ? string(args?.resourceId) : undefined;

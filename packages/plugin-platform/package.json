@@ -19,6 +19,8 @@
     "pg": "8.23.0",
     "semver": "7.8.5",
     "zod": "4.6.5",
-    "@keeco/storage": "0.1.0"
+    "@keeco/storage": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/agent-runtime": "0.1.0"
   }
 }

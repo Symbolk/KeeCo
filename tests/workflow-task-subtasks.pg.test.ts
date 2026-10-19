@@ -267,7 +267,8 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
       policy,
       new PgModelPublicationRevisionStore(pool)
     );
-    const captured = await publicationRevisions.capture(own, model.id);
+    if (!own.userId) throw new Error('Expected authenticated model owner');
+    const captured = await publicationRevisions.capture({ ...own, userId: own.userId }, model.id);
     const modelAuthority = modelAuthorityOf(catalog, policy, credentials);
     const dispatchClient = createDispatchModelClient({
       store: catalog,

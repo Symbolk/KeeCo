@@ -1,15 +1,24 @@
 import {
   defaultAgentDriver,
+  sameSteerParts,
   type DriverPendingTool,
   type DriverTranscriptEntry,
+  type ModelContentPart,
   type ModelResponse,
+  type SteerSupplementPart,
   type ToolReceiptOutcome
 } from '../domain/driver.js';
 import type { CallRecord, RunRecord } from '../domain/state.js';
 import { GRAPH_DRIVER_VERSION, type GraphDriverState } from './driver-state.js';
 import { graphSequenceCallKey } from './request-key.js';
 
-export type AgentStepSteer = { inputId: string; text: string; ready?: boolean | undefined };
+export type AgentStepSteer = {
+  inputId: string;
+  text: string;
+  ready?: boolean | undefined;
+  /** Attachment-sourced supplement parts (WP09 §10.3 step 4). */
+  parts?: readonly SteerSupplementPart[] | undefined;
+};
 
 /** A queued supplement is not proof that a model received it. Only a settled
  * model call from this generation and exact node attempt supplies that proof. */
@@ -31,10 +40,23 @@ export function adoptedGraphSteerInputIds(run: RunRecord, calls: readonly CallRe
           Number.isSafeInteger(request.sequence) &&
           call.idempotencyKey === graphSequenceCallKey(steer.requestKey, request.sequence!) &&
           Array.isArray(inputs) &&
-          inputs.some((entry) => entry?.inputId === steer.inputId && entry?.text === steer.text) &&
+          inputs.some(
+            (entry) =>
+              entry?.inputId === steer.inputId &&
+              entry?.text === steer.text &&
+              // The receipt must carry the SAME parts — a supplement whose
+              // attachments were dropped on the way to the model was not
+              // delivered as accepted.
+              sameSteerParts(entry?.parts, steer.parts)
+          ) &&
           Array.isArray(call.input.transcript) &&
           call.input.transcript.some(
-            (entry) => entry?.role === 'user' && entry?.content === steer.text
+            (entry) =>
+              entry?.role === 'user' &&
+              entry?.content === steer.text &&
+              (!steer.parts?.length ||
+                (Array.isArray(entry?.contentParts) &&
+                  entry.contentParts.length === steer.parts.length))
           )
         );
       })
@@ -107,12 +129,24 @@ export function nextAgentStepDecision(
           typeof candidate.text !== 'string' ||
           consumed.has(candidate.inputId) ||
           !steers.some(
-            (entry) => entry.inputId === candidate.inputId && entry.text === candidate.text
+            (entry) =>
+              entry.inputId === candidate.inputId &&
+              entry.text === candidate.text &&
+              // Parts are part of the supplement's identity: a receipt whose
+              // attachments diverged from the accepted input is tampering.
+              sameSteerParts((candidate as AgentStepSteer).parts, entry.parts)
           )
         )
           return invalid('Agent node steer evidence does not match accepted input');
         consumed.add(candidate.inputId);
-        steerInputs.push({ inputId: candidate.inputId, text: candidate.text });
+        const accepted = steers.find(
+          (entry) => entry.inputId === candidate.inputId && entry.text === candidate.text
+        )!;
+        steerInputs.push({
+          inputId: candidate.inputId,
+          text: candidate.text,
+          ...(accepted.parts?.length ? { parts: accepted.parts } : {})
+        });
       }
       if (steerInputs.length) {
         // Preserve an already received answer before continuing with input
@@ -130,7 +164,13 @@ export function nextAgentStepDecision(
           finalOutput: null,
           transcript: [
             ...state.transcript,
-            ...steerInputs.map((entry) => ({ role: 'user' as const, content: entry.text }))
+            ...steerInputs.map((entry) => ({
+              role: 'user' as const,
+              content: entry.text,
+              ...(entry.parts?.length
+                ? { contentParts: [...entry.parts] as ModelContentPart[] }
+                : {})
+            }))
           ]
         };
       }

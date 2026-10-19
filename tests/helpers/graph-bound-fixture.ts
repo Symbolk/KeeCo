@@ -61,7 +61,10 @@ export function twoModelPlan(parameters?: ModelParameters): GraphPlan {
 export function graphReleaseFixture(
   plan: GraphPlan,
   models: ResolvedModelView[]
-): InstalledReleaseView {
+): InstalledReleaseView & {
+  graph: NonNullable<InstalledReleaseView['graph']>;
+  configuration: NonNullable<InstalledReleaseView['configuration']>;
+} {
   return {
     installation: { id: graphAgent.installationId, version: 1, releaseId: 'release-fixture' },
     release: {

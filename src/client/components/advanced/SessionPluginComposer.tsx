@@ -1,3 +1,4 @@
+import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -189,6 +190,12 @@ export function SessionPluginComposer({
                       ) : null}
                       {!item.selectable ? <small>{item.statusDetail}</small> : null}
                     </div>
+                    <EnterpriseResourceMark
+                      enterprise={
+                        item.enterpriseProvided === true ||
+                        item.cordisDocument?.product.distributionSource === 'enterprise'
+                      }
+                    />
                     <IconButton
                       label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
                       icon={chosen ? <Check size={18} /> : <Plus size={18} />}
@@ -211,6 +218,12 @@ export function SessionPluginComposer({
               return (
                 <li key={key}>
                   <div className="session-plugin-composer__selected">
+                    <EnterpriseResourceMark
+                      enterprise={
+                        item?.enterpriseProvided === true ||
+                        item?.cordisDocument?.product.distributionSource === 'enterprise'
+                      }
+                    />
                     <strong>{item?.name ?? '不可用插件'}</strong>
                     <span className="session-plugin-composer__actions">
                       <IconButton

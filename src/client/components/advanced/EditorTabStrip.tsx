@@ -1,4 +1,11 @@
-import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type HTMLAttributes,
+  type ReactNode
+} from 'react';
 import { X } from 'lucide-react';
 import { Dropdown, type ButtonProps, type DropdownProps } from '../basic';
 import { Button } from '../basic/Controls';
@@ -18,10 +25,44 @@ export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElemen
 
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {
+    const list = useRef<HTMLDivElement>(null);
+    useImperativeHandle(ref, () => list.current!, []);
+    useEffect(() => {
+      const element = list.current;
+      if (!element) return;
+      const scroll = (event: WheelEvent) => {
+        // Preserve browser zoom and native horizontal trackpad gestures. A mouse
+        // wheel browses overflowed tabs without moving the document underneath.
+        if (
+          event.ctrlKey ||
+          event.metaKey ||
+          event.defaultPrevented ||
+          Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+          element.scrollWidth <= element.clientWidth + 1
+        )
+          return;
+        event.preventDefault();
+        const unit =
+          event.deltaMode === 1
+            ? parseFloat(getComputedStyle(element).lineHeight) || 16
+            : event.deltaMode === 2
+              ? element.clientWidth
+              : 1;
+        element.scrollLeft = Math.max(
+          0,
+          Math.min(
+            element.scrollWidth - element.clientWidth,
+            element.scrollLeft + event.deltaY * unit
+          )
+        );
+      };
+      element.addEventListener('wheel', scroll, { passive: false });
+      return () => element.removeEventListener('wheel', scroll);
+    }, []);
     return (
       <div
         {...props}
-        ref={ref}
+        ref={list}
         role="tablist"
         className={['keeco-editor-tab-list', className].filter(Boolean).join(' ')}
       />
@@ -41,7 +82,7 @@ export const EditorTab = forwardRef<
     onClose: () => void;
   }
 >(function EditorTab(
-  { title, icon, selected, dirty, tabProps, onClose, className, ...props },
+  { title, icon, selected, dirty, tabProps, onClose, onMouseDown, onAuxClick, className, ...props },
   ref
 ) {
   return (
@@ -51,6 +92,17 @@ export const EditorTab = forwardRef<
       className={['keeco-editor-tab', className].filter(Boolean).join(' ')}
       data-active={selected}
       data-dirty={dirty || undefined}
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        if (event.button === 1) event.preventDefault();
+      }}
+      onAuxClick={(event) => {
+        onAuxClick?.(event);
+        if (event.button !== 1 || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
     >
       <Button
         {...tabProps}

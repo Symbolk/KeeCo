@@ -1,5 +1,6 @@
+import type { BoundSessionEntry } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { AgentPlatformError, type AgentLifecycleService } from '@keeco/agent-platform';
+import { AgentPlatformError, type AgentLifecycleService } from '@keeco/plugins/builtin/agents';
 import { runSubmitSchema } from '@keeco/contracts';
 import {
   AgentRunService,
@@ -135,7 +136,11 @@ export async function launchAgentRuntimeSession(
 ): Promise<LaunchResult> {
   let installed;
   try {
-    installed = await lifecycle.resolveInstalledConfig({ tenantId: actor.tenantId, agentId });
+    installed = await lifecycle.resolveInstalledConfig({
+      tenantId: actor.tenantId,
+      agentId,
+      allowGraph: true
+    });
   } catch (error) {
     if (error instanceof AgentPlatformError)
       return { ok: false, status: 409, code: error.code, message: error.message };
@@ -241,6 +246,7 @@ export class AgentRuntimeTrigger {
   constructor(
     private readonly options: {
       pool: Pool;
+      sessionEntry?: () => BoundSessionEntry | null;
       store: AgentRuntimeSessionStore;
       ledger: RunStore;
       runs: AgentRunService;
@@ -285,6 +291,28 @@ export class AgentRuntimeTrigger {
     }
   ) {}
 
+  async openConversation(actor: { tenantId: string; userId: string }, runtimeSessionId: string) {
+    const session = await this.options.store.get(actor, runtimeSessionId);
+    if (!session || !sessionUsable(session)) throw new Error('runtime_session_unavailable');
+    const installed = await this.options.lifecycle.resolveInstalledConfig({
+      tenantId: actor.tenantId,
+      agentId: session.agentId,
+      allowGraph: true
+    });
+    if (installed.installation.id !== session.installationId)
+      throw new Error('installation_changed');
+    const entry = this.options.sessionEntry?.();
+    if (!entry) throw new Error('session_entry_unavailable');
+    const sessionId = await entry.open({
+      tenantId: actor.tenantId,
+      workspaceId: this.options.workspaceId,
+      sourceId: session.conversationId,
+      ownerUserId: actor.userId,
+      title: '智能体会话'
+    });
+    return { sessionId, agentId: session.agentId };
+  }
+
   private keyOf(sessionId: string, requestKey: string): string {
     return `agent-execution:${sessionId}:${requestKey}`;
   }
@@ -301,6 +329,7 @@ export class AgentRuntimeTrigger {
     ownerUserId: string,
     prompt: string
   ): Promise<void> {
+    if (run.input.sessionContext?.sessionId) return;
     await this.options.sessionProjection?.projectTriggeredRun({
       run,
       conversationId: session.conversationId,
@@ -369,7 +398,11 @@ export class AgentRuntimeTrigger {
   }
 
   async trigger(
-    actor: { tenantId: string; userId: string },
+    actor: {
+      tenantId: string;
+      userId: string;
+      accountAuthentication?: import('@keeco/agent-runtime').ExecutionPrincipal['accountAuthentication'];
+    },
     rawBody: unknown
   ): Promise<TriggerResult> {
     const parsed = triggerBodySchema.safeParse(rawBody);
@@ -401,16 +434,17 @@ export class AgentRuntimeTrigger {
     try {
       installed = await this.options.lifecycle.resolveInstalledConfig({
         tenantId: actor.tenantId,
-        agentId: session.agentId
+        agentId: session.agentId,
+        allowGraph: Boolean(this.options.sessionEntry)
       });
     } catch (error) {
       if (error instanceof AgentPlatformError)
         return { ok: false, status: 409, code: error.code, message: error.message };
       throw error;
     }
-    // A session pins the publication its launch resolved; executing a moved
-    // publication under an old session identity would defeat the pin.
-    if (installed.revision.id !== session.runtimeRevisionId)
+    // Keep the installed application identity. New tasks resolve its current
+    // publication; admitted tasks retain their sealed execution binding.
+    if (installed.installation.id !== session.installationId)
       return {
         ok: false,
         status: 409,
@@ -418,10 +452,16 @@ export class AgentRuntimeTrigger {
         message: 'The installed publication changed after this session; launch again.'
       };
     const principal = {
+      ...(actor.accountAuthentication
+        ? { accountAuthentication: actor.accountAuthentication }
+        : {}),
       tenantId: actor.tenantId,
       workspaceId: this.options.workspaceId,
       subject: { kind: 'user' as const, id: actor.userId },
-      source: 'http-session' as const,
+      source:
+        actor.accountAuthentication?.kind === 'device-resource'
+          ? ('http-device' as const)
+          : ('http-session' as const),
       delegatedBy: null
     };
     const prompt = promptFromPayload(body.payload);
@@ -445,7 +485,8 @@ export class AgentRuntimeTrigger {
     if (existing) {
       if (
         existing.binding?.agent?.installationId !== session.installationId ||
-        existing.input.principal?.subject.id !== actor.userId
+        existing.input.principal?.subject.id !== actor.userId ||
+        existing.idempotencyDigest !== AgentRunService.digest(submission.data, principal)
       )
         return {
           ok: false,
@@ -455,7 +496,9 @@ export class AgentRuntimeTrigger {
         };
       // Replay also (re)projects: a first attempt may have failed between
       // the durable accept and the session binding.
+      await this.options.routeRun?.({ id: existing.id, tenantId: existing.tenantId });
       await this.project(existing, session, actor.userId, prompt);
+      this.options.onProjected?.();
       return {
         ok: true,
         executionId: await this.record({
@@ -535,12 +578,43 @@ export class AgentRuntimeTrigger {
           message: 'A selected plugin is not part of the installed publication.'
         };
     }
-    const admitted = await this.options.runs.submit(submission.data, {
-      principal,
-      approvalMode: submission.data.approvalMode!,
-      agent: binding.agent!,
-      existingBinding: binding
-    });
+    const entry = this.options.sessionEntry?.();
+    if (this.options.sessionEntry && !entry)
+      return {
+        ok: false,
+        status: 503,
+        code: 'session_entry_unavailable',
+        message: '会话执行暂不可用，请稍后重试。'
+      };
+    let sessionRun: RunRecord | undefined;
+    if (entry) {
+      try {
+        sessionRun = await entry.submit({
+          sourceId: session.conversationId,
+          submission: submission.data,
+          binding
+        });
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.startsWith('session_entry_')) throw error;
+        return {
+          ok: false,
+          status: error.message === 'session_entry_pending' ? 503 : 409,
+          code: error.message.split(':')[0]!,
+          message:
+            error.message === 'session_entry_pending'
+              ? '输入已保存，正在等待会话执行；请使用同一请求重试。'
+              : '本次请求与已保存的会话输入或授权不一致。'
+        };
+      }
+    }
+    const admitted = entry
+      ? { outcome: 'created' as const, run: sessionRun! }
+      : await this.options.runs.submit(submission.data, {
+          principal,
+          approvalMode: submission.data.approvalMode!,
+          agent: binding.agent!,
+          existingBinding: binding
+        });
     if (admitted.outcome === 'refused') {
       if (admitted.reason === 'missing_service' || admitted.reason === 'unknown_capability')
         return {

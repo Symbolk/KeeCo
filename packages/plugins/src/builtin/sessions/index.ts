@@ -1,0 +1,13 @@
+/**
+ * `sessions` — the seventeen `agent.*` / `session.*` operations.
+ *
+ * The module owns the model-facing surface only: exact ids, descriptions,
+ * schemas, side effects, ordering and error strings. The runtime owners
+ * (`GenuiService`, `SessionDelegation`, `SessionResources`, the media and
+ * evidence readers) are supplied by the host through the structural ports in
+ * `tools.ts`; nothing here constructs or replaces them.
+ */
+export * from './tools.js';
+export * from './discovery.js';
+
+export * from '@keeco/session';

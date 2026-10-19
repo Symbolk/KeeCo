@@ -1,0 +1,178 @@
+import {
+  ExecutionBindingAuthority,
+  type AgentRunService,
+  type ExecutionTarget,
+  type ExecutionBindingAuthorityDeps,
+  type ModelAuthority,
+  type RunScope,
+  type SubmissionResolver
+} from '@keeco/agent-runtime';
+import {
+  TenantScopeModelAccessPolicy,
+  type ModelAccessPolicy,
+  type ModelCatalogStore,
+  type ModelPrincipal,
+  type ProviderCredentialResolver
+} from '@keeco/model-gateway';
+import type {
+  SessionAdmissionStore,
+  SessionDelegationStore,
+  SessionService,
+  SessionStore
+} from '@keeco/plugins/builtin/sessions';
+import { modelAuthorityOf } from './adapters.js';
+import {
+  createPersonalLocalExecutionPump,
+  type PersonalLocalExecutionPump
+} from './personal-local-execution.js';
+import { SessionAdvance, type RunFactsPort } from './session-advance.js';
+import { SessionScheduler } from './session-scheduler.js';
+
+/**
+ * Personal-local admission and scheduling reuse ExecutionBindingAuthority,
+ * SessionAdvance and SessionScheduler. The host supplies its actual model,
+ * identity and plugin facts; unavailable resource domains remain fail-closed.
+ * The execution target selected by the host owns the shared Harness bridge.
+ */
+
+export interface PersonalLocalSubmissionResolverOptions {
+  /** Same composition authority used by Web; only host-owned registrations are offered. */
+  readonly sessionComposition?: ExecutionBindingAuthorityDeps['sessionComposition'];
+  /** Host-composed authority for local and explicitly connected resources. */
+  readonly modelAuthority?: ModelAuthority;
+  /** The host's own catalog (personal-local: SqliteModelCatalogStore). */
+  readonly catalog: ModelCatalogStore;
+  /**
+   * The SAME credential resolver the dispatch model target holds: the
+   * authority proves a usable sealed credential at submission time and the
+   * dispatch client re-resolves it per call — rotation between the two is
+   * absorbed by design, never cached into the binding.
+   */
+  readonly credentials: ProviderCredentialResolver;
+  /**
+   * Access policy. Default: tenant-scope semantics with the principal as its
+   * own only subject — the same default the model target uses, so submission
+   * admission and dispatch resolution can never disagree about who may use a
+   * model.
+   */
+  readonly policy?: ModelAccessPolicy;
+  /** Extra subjects for the default policy (ignored when `policy` is given). */
+  readonly subjects?: (principal: ModelPrincipal) => Promise<readonly ModelPrincipal[]>;
+  /**
+   * Account liveness over the host's identity directory (A02's
+   * SqliteIdentityStore satisfies this structurally via getUser). A missing
+   * or non-active account refuses — the local host never invents an alive
+   * principal.
+   */
+  readonly identity: {
+    getUser(userId: string): Promise<{ readonly status: string } | null>;
+  };
+  /**
+   * The SAME target instances the dispatcher executes on. The authority
+   * checks declared capabilities against them, so a binding can never seal a
+   * tool this host cannot execute.
+   */
+  readonly targets: readonly ExecutionTarget[];
+  /** The run service's scope (tenant/workspace this node executes in). */
+  readonly scope: RunScope;
+}
+
+/**
+ * The personal-local SubmissionResolver: `ExecutionBindingAuthority` composed
+ * with exactly the authorities a personal host owns. Null authorities are
+ * load-bearing honesty — `services: null` refuses service-kind subjects
+ * (none are wired on this host), `agents`/`skills`/`plugins` null refuse unsupported installed resources.
+ * Optional session composition resolves only modules actually mounted by the
+ * host, including their live operation checks on inherited bindings.
+ */
+export function createPersonalLocalSubmissionResolver(
+  options: PersonalLocalSubmissionResolverOptions
+): SubmissionResolver {
+  const policy =
+    options.policy ??
+    new TenantScopeModelAccessPolicy(
+      options.catalog,
+      options.subjects ?? (async (principal) => [principal])
+    );
+  return new ExecutionBindingAuthority({
+    account: {
+      userById: (userId) => options.identity.getUser(userId)
+    },
+    services: null,
+    agents: null,
+    model: options.modelAuthority ?? modelAuthorityOf(options.catalog, policy, options.credentials),
+    skills: null,
+    plugins: null,
+    ...(options.sessionComposition
+      ? {
+          sessionComposition: options.sessionComposition,
+          sessionPlugins: async (principal, selections) =>
+            (await options.sessionComposition!(principal, selections)).tools
+        }
+      : {}),
+    targets: options.targets,
+    scope: options.scope
+  });
+}
+
+export interface PersonalLocalSessionLoopOptions {
+  /** The run service (or the composition's lazy facade over it). */
+  readonly runs: Pick<AgentRunService, 'recover' | 'dispatchReady'>;
+  /** The SessionService mounted with the real execution port and kick. */
+  readonly service: SessionService;
+  readonly admission: SessionAdmissionStore;
+  readonly store: SessionStore;
+  /** Run facts over the same SQLite owner (T11: createSqliteRunFactsPort). */
+  readonly runFacts: RunFactsPort;
+  /**
+   * Delegation projection passthrough (SqliteSessionDelegationStore
+   * satisfies this structurally). Absent ⇒ delegation trace projection is an
+   * honest no-op this composition — the durable rows stay untouched.
+   */
+  readonly delegations?: Pick<SessionDelegationStore, 'listDelegations'>;
+  /** Upper bound on sessions advanced per pass (SessionScheduler default 50). */
+  readonly schedulerLimit?: number;
+  /** Per-session fault isolation hook (durable facts stay queued on error). */
+  readonly onSessionError?: (sessionId: string, error: unknown) => void;
+  /** Pump tick interval (default 5000ms — derive from the lease TTL). */
+  readonly intervalMs?: number;
+  /** Detach the timer from the event loop (default true, like both pumps). */
+  readonly unref?: boolean;
+  /** Pass-reporting hook; phases: schedule (the session lane), recover, dispatch. */
+  readonly onError?: (error: unknown, phase: 'schedule' | 'recover' | 'dispatch') => void;
+}
+
+/**
+ * The personal-local session loop: SessionAdvance + SessionScheduler driven
+ * as the schedule phase of the single-flight pump. One pass owns the whole
+ * lane — claim queued input → submit run (model-call intent lands in the
+ * outbox) → recover crashed attempts → claim and execute the intents. The
+ * SessionAdvance here is the minimal honest composition: no steer port
+ * (steer inputs keep their deferred evidence), no title generation, no
+ * artifact reconcile — each is a wiring question for its own slice, never a
+ * silent behavior change here.
+ */
+export function createPersonalLocalSessionLoop(
+  options: PersonalLocalSessionLoopOptions
+): PersonalLocalExecutionPump {
+  const advance = new SessionAdvance({
+    service: options.service,
+    admission: options.admission,
+    store: options.store,
+    runs: options.runFacts,
+    ...(options.delegations ? { delegations: options.delegations } : {})
+  });
+  const scheduler = new SessionScheduler({
+    admission: options.admission,
+    advance,
+    ...(options.schedulerLimit !== undefined ? { limit: options.schedulerLimit } : {}),
+    ...(options.onSessionError ? { onError: options.onSessionError } : {})
+  });
+  return createPersonalLocalExecutionPump({
+    service: options.runs,
+    schedule: () => scheduler.pump(),
+    ...(options.intervalMs !== undefined ? { intervalMs: options.intervalMs } : {}),
+    ...(options.unref !== false ? {} : { unref: false }),
+    ...(options.onError ? { onError: options.onError } : {})
+  });
+}

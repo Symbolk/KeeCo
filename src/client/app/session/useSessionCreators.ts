@@ -191,6 +191,7 @@ export function useSessionCreators(input: {
     [base, scope, refetch]
   );
   return {
+    loaded: jobs.isSuccess && jobs.isFetchedAfterMount,
     commands: commands.data?.commands ?? [],
     creations: jobs.data?.creations ?? [],
     busyId,

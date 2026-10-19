@@ -1,7 +1,7 @@
 # 本地采用代码与上游来源记录
 
 > 2026-09-28 重写。本文记录已有采用与回退事实，不作为整包迁入计划。
-> 当前设计：[研发规格](../KEECO-RUNTIME-HANDOFF.md)；采用规则：[复用清单](ADOPTION-MAP.md)。
+> 当前设计：研发规格（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`）；采用规则：[复用清单](ADOPTION-MAP.md)。
 
 ## 当前保留的源码
 
@@ -16,7 +16,7 @@
 
 原逐字节复制、manifest 改写、额外编译闭包及当时的后续安排已保存在本轮文档历史快照和回退备份。它们仅用于追溯，不要求恢复这些目录、补齐原 exports 或继续编译上游完整包图。
 
-来源清单中 plan、M01/M02 和 verification 字段记录当时来源采集/迁移事实，属于历史证据，不是当前执行计划或本轮重新验证的结果。当前执行顺序见[P01—P16](../KEECO-RUNTIME-DEVELOPMENT-PLAN.md)。
+来源清单中 plan、M01/M02 和 verification 字段记录当时来源采集/迁移事实，属于历史证据，不是当前执行计划或本轮重新验证的结果。当前执行顺序见P01—P16（历史文档已清理：`KEECO-RUNTIME-DEVELOPMENT-PLAN.md`）。
 
 ## 后续选择性吸收的记录模板
 

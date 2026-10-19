@@ -42,15 +42,19 @@ import type {
   SessionForkOriginView,
   SessionAttachmentRef,
   SessionPluginSelection,
-  SessionStreamEnvelope
+  SessionStreamEnvelope,
+  SessionTargetAnnotationMark
 } from './types';
 import { seedSessionPreferences } from './sessionDraft';
+import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
 
 const TIMELINE_PAGE_SIZE = 40;
 
 export interface SessionSubmitInput {
   text: string;
   attachments: SessionAttachmentRef[];
+  /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
+  annotations?: SessionTargetAnnotationMark[];
   plugins?: SessionPluginSelection[];
   modelId?: string;
   agentId?: string;
@@ -610,7 +614,12 @@ export function useSessionView(
   const submit = useCallback(
     async (input: SessionSubmitInput): Promise<SessionSubmitResult> => {
       const text = input.text.trim();
-      if (!text) return { ok: false, error: '请输入内容后再发送。' };
+      // Ordinary send always advances/queues; steering is an explicit gesture.
+      // An annotation-only steer is a real input (§12.3): marked targets carry
+      // the instruction without user prose.
+      const kind = input.kind ?? 'advance';
+      if (!text && !(kind === 'steer' && (input.annotations?.length ?? 0) > 0))
+        return { ok: false, error: '请输入内容后再发送。' };
       if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
       inflight.current = true;
       setSubmitting(true);
@@ -624,10 +633,28 @@ export function useSessionView(
       const key = userId ? `${userId}:${scope}` : '';
       try {
         const liveRun = state.liveRun as { runId?: string } | null;
-        // Ordinary send always advances/queues; steering is an explicit gesture.
-        const kind = input.kind ?? 'advance';
         const result = await sendSessionInput(key, {
           text,
+          // Steer content object rides only when annotations are attached;
+          // display-only fields (targetName) never cross the wire — the
+          // Session boundary strict-validates every annotation field.
+          ...(kind === 'steer' && input.annotations?.length
+            ? {
+                content: {
+                  text,
+                  annotations: input.annotations.map((mark) => ({
+                    resourceId: mark.resourceId,
+                    targetRef: mark.targetRef,
+                    observationId: mark.observationId,
+                    revision: mark.revision,
+                    ...(mark.transformRevision === undefined
+                      ? {}
+                      : { transformRevision: mark.transformRevision }),
+                    ...(mark.note ? { note: mark.note } : {})
+                  }))
+                }
+              }
+            : {}),
           attachmentVersionIds: input.attachments.map((file) => file.fileId),
           plugins: input.plugins ?? [],
           kind,
@@ -671,9 +698,15 @@ export function useSessionView(
             input.skills ?? []
           );
           const query = new URLSearchParams(location.search);
+          const workspaceContinuation = adoptSessionWorkspace(
+            identity,
+            location.search,
+            result.sessionId
+          );
           query.delete('project');
           navigate(`/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`, {
-            replace: true
+            replace: true,
+            state: { workspaceContinuation }
           });
           return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
         }
@@ -695,7 +728,16 @@ export function useSessionView(
         setSubmitting(false);
       }
     },
-    [sessionId, userId, navigate, location.search, loadDetail, state.liveRun, state.session]
+    [
+      sessionId,
+      userId,
+      identity,
+      navigate,
+      location.search,
+      loadDetail,
+      state.liveRun,
+      state.session
+    ]
   );
 
   // ---- Control ---------------------------------------------------------------------

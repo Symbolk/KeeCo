@@ -26,7 +26,13 @@ function Location() {
 
 const systemAdmin = {
   status: 'authenticated',
-  user: { id: 'user-1', tenantId: 'tenant-1', name: '管理员', roles: ['system_admin'] }
+  user: {
+    id: 'user-1',
+    tenantId: 'tenant-1',
+    name: '管理员',
+    roles: ['system_admin'],
+    productSurface: 'web'
+  }
 };
 
 function setup(path: string, options: { foreground?: boolean } = {}) {

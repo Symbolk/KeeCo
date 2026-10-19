@@ -104,6 +104,22 @@ export class SqliteBudgetReservations
       requestId: row['requestId'] === null ? null : String(row['requestId'])
     }));
   }
+  async findPending(id: string): Promise<PendingBudgetReservation | null> {
+    const result = await this.database.query(
+      `SELECT id,tenant_id AS tenantId,bucket,amount,request_id AS requestId
+      FROM resource_budget_reservations WHERE id=? AND settled=0`,
+      [id]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: String(row['id']),
+      tenantId: String(row['tenantId']),
+      bucket: String(row['bucket']),
+      amount: Number(row['amount']),
+      requestId: row['requestId'] === null ? null : String(row['requestId'])
+    };
+  }
   async confirmEnded(id: string) {
     const result = await this.database.query(
       `UPDATE resource_budget_reservations SET actual=amount,settled=1,

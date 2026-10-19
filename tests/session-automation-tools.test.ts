@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
-import { createAutomationCreatorPlugin } from '@keeco/automation';
 import {
+  createAutomationCreatorPlugin,
   createSessionAutomationTools,
-  conversationAutomationSchema,
-  createSessionApprovalPolicy
-} from '@keeco/execution-plane';
+  conversationAutomationSchema
+} from '@keeco/plugins/builtin/automation';
+import { createSessionApprovalPolicy } from '@keeco/execution-plane';
 
 const actor = { tenantId: 'tenant', userId: 'owner' };
 const input = {

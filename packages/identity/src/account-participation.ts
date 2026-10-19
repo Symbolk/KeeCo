@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import {
   authenticationAudit,
   readAuthenticatedAccount,
+  type AccountAuthentication,
   type IdentityAuthentication
 } from './account-authentication.js';
 
@@ -110,6 +111,56 @@ export class AccountParticipationService {
           .map(({ id, name }) => ({ id, name }))
       }))
     };
+  }
+
+  /**
+   * Authoritative account of a linked legacy user — the read-only compat
+   * resolution domains sealed a user subject against before the unified
+   * account identity existed (AGENTS.md: 旧 userId 只作成员及历史引用，兼容
+   * 入口必须显式解析权威 accountId). Null means unresolvable: the caller
+   * must refuse, never fall back to the user id. Read-only admission rule —
+   * exactly accountFor(), no context selection, no creation.
+   */
+  async accountOfUser(userId: string): Promise<string | null> {
+    try {
+      const { accountId } = await this.accountFor(userId);
+      return accountId;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Server-side recheck of an account-session proof → the authoritative
+   * account id. The proof was verified at login; this re-reads the account,
+   * the persistent session and its credential version so a revoked or
+   * disabled account resolves to null (refuse, never a stale proof).
+   */
+  async accountOfAuthentication(source: AccountAuthentication): Promise<string | null> {
+    const account = await readAuthenticatedAccount(this.pool, source);
+    return account ? account.account_id : null;
+  }
+
+  /**
+   * The account's canonical owner context — the sanctioned conversion for
+   * legacy USER-scoped planes (artifact attribution, tenant placement) that
+   * an account-keyed domain must cross at an explicit compat boundary.
+   * Read-only: unlike ensureOwnerContext this never creates a user; null
+   * means the account has no active linked owner context and the caller
+   * must refuse.
+   */
+  async ownerContextOfAccount(
+    accountId: string
+  ): Promise<{ userId: string; tenantId: string } | null> {
+    const result = await this.pool.query<{ user_id: string; tenant_id: string }>(
+      `SELECT u.id AS user_id, u.tenant_id FROM identity_accounts a
+       JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
+       JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.status='linked'
+       WHERE a.id=$1 AND a.status='active'`,
+      [accountId]
+    );
+    const row = result.rows[0];
+    return row ? { userId: row.user_id, tenantId: row.tenant_id } : null;
   }
 
   async resolve(

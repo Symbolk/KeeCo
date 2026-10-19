@@ -1,6 +1,6 @@
 import { Context } from '@keeco/cordis';
 import { expect, it } from 'vitest';
-import { openComposition } from '../packages/plugins/src/mount.js';
+import { openComposition } from '../packages/plugins/src/composition/mount.js';
 
 it('projects market availability from actual Loader Fiber state', async () => {
   const context = new Context();

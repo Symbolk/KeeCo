@@ -1,68 +1,161 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode
+} from 'react';
 import type { DocxBlock } from '../../shared/api/office';
+import { OfficeWordContent, type WordImage } from './OfficeWordContent';
+import { wordTextStyle, applyWordFormatChange, type WordFormatChange } from './OfficeWordStyle';
+export { wordFontFamily, wordTextStyle } from './OfficeWordStyle';
 
-export type WordTextRange = { start: number; count: number };
+import type { WordTextRange } from './OfficeWordStyle';
+export type { WordTextRange } from './OfficeWordStyle';
 type TextFormat = NonNullable<DocxBlock['format']>;
+
+/** Reconcile the native caret when undo/redo changes text outside an input event. */
+export function wordRangeAfterTextChange(
+  before: string,
+  after: string,
+  range: WordTextRange
+): WordTextRange {
+  const oldChars = [...before],
+    newChars = [...after];
+  const delta = newChars.length - oldChars.length;
+  const candidate = range.start + delta;
+  if (!range.count && candidate >= 0 && candidate <= newChars.length) {
+    const common = Math.min(range.start, candidate);
+    if (
+      oldChars.slice(0, common).join('') === newChars.slice(0, common).join('') &&
+      oldChars.slice(range.start).join('') === newChars.slice(candidate).join('')
+    )
+      return { start: candidate, count: 0 };
+  }
+  let prefix = 0,
+    suffix = 0;
+  while (
+    prefix < oldChars.length &&
+    prefix < newChars.length &&
+    oldChars[prefix] === newChars[prefix]
+  )
+    prefix++;
+  while (
+    suffix < oldChars.length - prefix &&
+    suffix < newChars.length - prefix &&
+    oldChars.at(-1 - suffix) === newChars.at(-1 - suffix)
+  )
+    suffix++;
+  const oldEnd = oldChars.length - suffix,
+    newEnd = newChars.length - suffix;
+  const map = (point: number) => (point < prefix ? point : point > oldEnd ? point + delta : newEnd);
+  const start = Math.max(0, Math.min(newChars.length, map(range.start)));
+  return {
+    start,
+    count: Math.max(0, Math.min(newChars.length, map(range.start + range.count)) - start)
+  };
+}
 
 /** The editor uses stable block IDs internally, but readers locate a
  * paragraph by its position in the inspected document. */
 export function wordParagraphLabel(blockId: string, blocks: readonly DocxBlock[]): string {
+  const block = blocks.find((entry) => entry.blockId === blockId);
+  if (
+    block?.type === 'cell' &&
+    block.table &&
+    block.row !== undefined &&
+    block.column !== undefined
+  ) {
+    const tableIndex = blocks
+      .filter((entry) => entry.type === 'table')
+      .findIndex((entry) => entry.blockId === block.table);
+    return `表格 ${tableIndex + 1} 第 ${block.row + 1} 行第 ${block.column + 1} 列`;
+  }
   const index = blocks
     .filter((block) => block.type === 'paragraph')
     .findIndex((block) => block.blockId === blockId);
   return index < 0 ? '段落' : `第 ${index + 1} 段`;
 }
 
-const EAST_ASIAN_FONT_FALLBACKS: Record<string, string[]> = {
-  宋体: ['Songti SC', 'SimSun'],
-  黑体: ['Heiti SC', 'SimHei'],
-  楷体: ['Kaiti SC', 'KaiTi'],
-  仿宋: ['FangSong', 'STFangsong'],
-  微软雅黑: ['Microsoft YaHei', 'PingFang SC']
-};
+const RUN_FORMAT_FIELDS = [
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'highlight',
+  'verticalAlign',
+  'fontSizePt',
+  'fontEa',
+  'fontLatin',
+  'textColor'
+] as const;
+export type WordFormatToggle = 'bold' | 'italic' | 'underline';
 
-export function wordFontFamily(format: TextFormat): string {
-  const latin = format.fontLatin ? [format.fontLatin] : ['Calibri', 'Arial'];
-  const eastAsian = format.fontEa
-    ? (EAST_ASIAN_FONT_FALLBACKS[format.fontEa] ?? [format.fontEa])
-    : ['Songti SC', 'SimSun'];
-  return [...latin, ...eastAsian].map((font) => JSON.stringify(font)).join(', ') + ', serif';
-}
-
-export function wordSelectionFormat(
+/** Read the entire selected range, including staged overlaps, instead of trusting its first run. */
+export function wordSelectionStyle(
   block: DocxBlock,
   selection: WordTextRange,
-  changes: Array<TextFormat & Partial<WordTextRange>>
-): TextFormat {
-  const position = Math.min(selection.start, Math.max(0, [...(block.text ?? '')].length - 1));
-  const format = { ...block.format };
+  changes: WordFormatChange[]
+): { format: TextFormat; mixed: Set<keyof TextFormat> } {
+  const length = [...(block.text ?? '')].length;
+  const start = Math.min(
+    selection.count ? selection.start : Math.max(0, selection.start - 1),
+    Math.max(0, length - 1)
+  );
+  const end = Math.min(length, start + Math.max(1, selection.count));
+  const cuts = new Set([start, end]);
   let offset = 0;
-  for (const run of block.runs ?? []) {
-    const end = offset + [...run.text].length;
-    if (position >= offset && position < end) Object.assign(format, run.format);
-    offset = end;
-  }
+  const runs = (block.runs ?? []).map((run) => {
+    const from = offset;
+    offset += [...run.text].length;
+    if (from > start && from < end) cuts.add(from);
+    if (offset > start && offset < end) cuts.add(offset);
+    return { from, to: offset, format: run.format };
+  });
   for (const change of changes) {
-    if (
-      change.start === undefined ||
-      change.count === undefined ||
-      (position >= change.start && position < change.start + change.count)
-    )
-      Object.assign(format, change);
+    if (change.start === undefined || change.count === undefined) continue;
+    for (const point of [change.start, change.start + change.count])
+      if (point > start && point < end) cuts.add(point);
   }
-  return format;
-}
-
-export function wordTextStyle(format: TextFormat): CSSProperties {
-  return {
-    fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-    fontWeight: format.bold === undefined ? undefined : format.bold ? 700 : 400,
-    fontStyle: format.italic === undefined ? undefined : format.italic ? 'italic' : 'normal',
-    textDecoration:
-      format.underline === undefined ? undefined : format.underline ? 'underline' : 'none',
-    color: format.textColor,
-    fontFamily: wordFontFamily(format)
-  };
+  const points = [...cuts].sort((a, b) => a - b).filter((point) => point < end);
+  const mixed = new Set<keyof TextFormat>();
+  let common: TextFormat | undefined;
+  let runIndex = 0;
+  const comparable = (key: keyof TextFormat, value: unknown) =>
+    ['bold', 'italic', 'underline', 'strike'].includes(key)
+      ? Boolean(value)
+      : key === 'highlight'
+        ? (value ?? 'none')
+        : key === 'verticalAlign'
+          ? (value ?? 'baseline')
+          : key === 'textColor' && typeof value === 'string'
+            ? value.toLowerCase()
+            : value;
+  for (const position of points.length ? points : [start]) {
+    while (runs[runIndex] && runs[runIndex]!.to <= position) runIndex++;
+    const run = runs[runIndex];
+    const current = {
+      ...(block.textBaseFormat ?? block.format),
+      ...(run && run.from <= position ? run.format : {})
+    };
+    for (const change of changes)
+      if (
+        change.start === undefined ||
+        change.count === undefined ||
+        (position >= change.start && position < change.start + change.count)
+      )
+        applyWordFormatChange(current, change, block.textBaseFormat ?? {});
+    if (!common) {
+      common = current;
+      continue;
+    }
+    for (const key of RUN_FORMAT_FIELDS)
+      if (comparable(key, common[key]) !== comparable(key, current[key])) mixed.add(key);
+  }
+  const format = { ...common };
+  for (const key of mixed) delete format[key];
+  return { format, mixed };
 }
 
 function textRange(element: HTMLElement): WordTextRange | undefined {
@@ -76,12 +169,20 @@ function textRange(element: HTMLElement): WordTextRange | undefined {
   return { start: [...prefix.toString()].length, count: [...range.toString()].length };
 }
 
-function restoreRange(element: HTMLElement, selected: WordTextRange) {
+export function restoreWordRange(element: HTMLElement, selected: WordTextRange) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   let cursor = 0;
   const range = document.createRange();
+  if (!nodes.length && selected.start === 0 && selected.count === 0) {
+    range.selectNodeContents(element);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return;
+  }
   let started = false;
   for (const node of nodes) {
     const length = [...node.data].length;
@@ -107,7 +208,127 @@ function restoreRange(element: HTMLElement, selected: WordTextRange) {
 }
 
 /** Editable text uses DOM text nodes only. Imported HTML is never persisted. */
-export function OfficeWordText({
+export function OfficeWordText(
+  props: Parameters<typeof EditableOfficeWordText>[0] & {
+    renderImage?: (image: WordImage, index: number) => ReactNode;
+    segmentValues?: string[];
+    onSegmentChange?: (index: number, text: string, caret?: WordTextRange) => void;
+  }
+) {
+  if (
+    props.block.images?.length &&
+    props.block.editable === true &&
+    props.onSegmentChange &&
+    props.block.textSegments?.length === props.block.images.length + 1
+  )
+    return <MixedOfficeWordText {...props} />;
+  if (props.block.images?.length)
+    return (
+      <div
+        role="group"
+        aria-label={props.label}
+        className={props.className}
+        style={props.style}
+        tabIndex={0}
+        onFocus={(event) => props.onFocus(event.currentTarget)}
+      >
+        <OfficeWordContent block={props.block} renderImage={props.renderImage} />
+        {props.block.text ? (
+          <small className="office-word-object-notice">
+            含图片的段落暂为只读，原件内容已保留。
+          </small>
+        ) : null}
+      </div>
+    );
+  return <EditableOfficeWordText {...props} />;
+}
+
+function MixedOfficeWordText(props: Parameters<typeof OfficeWordText>[0]) {
+  const group = useRef<HTMLDivElement>(null);
+  const original = props.block.textSegments!;
+  const values = original.map((text, index) => props.segmentValues?.[index] ?? text);
+  let sourceOffset = 0,
+    draftOffset = 0;
+  return (
+    <div
+      ref={group}
+      role="group"
+      aria-label={props.label}
+      className={props.className}
+      style={props.style}
+    >
+      {original.map((text, index) => {
+        const start = sourceOffset,
+          end = start + [...text].length,
+          draftStart = draftOffset;
+        sourceOffset = end;
+        draftOffset += [...values[index]!].length;
+        let offset = 0;
+        const runs = (props.block.runs ?? []).flatMap((run) => {
+          const chars = [...run.text],
+            from = Math.max(0, start - offset),
+            to = Math.min(chars.length, end - offset);
+          offset += chars.length;
+          return from < to ? [{ ...run, text: chars.slice(from, to).join('') }] : [];
+        });
+        const side =
+          index === 0
+            ? '图片前文字'
+            : original.length === 2
+              ? '图片后文字'
+              : `第 ${index} 张图片后文字`;
+        return (
+          <span key={index}>
+            <EditableOfficeWordText
+              {...props}
+              inline
+              textStart={draftStart}
+              label={`${props.label} · ${side}`}
+              className="office-word-text-segment"
+              style={{}}
+              block={{ ...props.block, text, runs }}
+              value={values[index]!}
+              onSplit={undefined}
+              runChanges={props.runChanges?.map((change) =>
+                change.start === undefined ? change : { ...change, start: change.start - start }
+              )}
+              highlightRange={
+                props.highlightRange
+                  ? { ...props.highlightRange, start: props.highlightRange.start - draftStart }
+                  : undefined
+              }
+              onRange={(range) => props.onRange({ ...range, start: draftStart + range.start })}
+              onFormat={(field, range) =>
+                props.onFormat?.(field, { ...range, start: draftStart + range.start })
+              }
+              onChange={(value, caret) => props.onSegmentChange?.(index, value, caret)}
+              onNavigate={(direction) => {
+                const editors = [
+                  ...(group.current?.querySelectorAll<HTMLElement>('[role="textbox"]') ?? [])
+                ];
+                const target = editors[index + (direction === 'next' ? 1 : -1)];
+                if (!target) return props.onNavigate?.(direction) ?? false;
+                target.focus();
+                restoreWordRange(target, {
+                  start: direction === 'next' ? 0 : [...(target.textContent ?? '')].length,
+                  count: 0
+                });
+                return true;
+              }}
+            />
+            {props.block.images?.[index] ? (
+              <span className="office-word-inline-image" contentEditable={false}>
+                {props.renderImage?.(props.block.images[index]!, index)}
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function EditableOfficeWordText({
   block,
   label,
   value,
@@ -119,7 +340,11 @@ export function OfficeWordText({
   onRange,
   onNavigate,
   onSplit,
-  runChanges = []
+  onFormat,
+  inline = false,
+  textStart,
+  runChanges = [],
+  highlightRange
 }: {
   block: DocxBlock;
   label: string;
@@ -127,14 +352,21 @@ export function OfficeWordText({
   className: string;
   style: CSSProperties;
   disabled: boolean;
-  onFocus: () => void;
-  onChange: (value: string) => void;
+  onFocus: (element: HTMLElement) => void;
+  onChange: (value: string, caret?: WordTextRange) => void;
   onRange: (range: WordTextRange) => void;
   onNavigate?: (direction: 'previous' | 'next') => boolean;
   onSplit?: (range: WordTextRange, text: string) => boolean;
-  runChanges?: Array<TextFormat & Partial<WordTextRange>>;
+  onFormat?: (field: WordFormatToggle, range: WordTextRange) => void;
+  runChanges?: WordFormatChange[];
+  highlightRange?: WordTextRange;
+  inline?: boolean;
+  textStart?: number;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
+  const composing = useRef(false);
+  const [compositionRevision, setCompositionRevision] = useState(0);
+  const previousFormatting = useRef<string | undefined>(undefined);
   useEffect(() => {
     const report = () => {
       const selected = ref.current && textRange(ref.current);
@@ -143,13 +375,33 @@ export function OfficeWordText({
     document.addEventListener('selectionchange', report);
     return () => document.removeEventListener('selectionchange', report);
   }, [onRange]);
-  const signature = JSON.stringify([value, block.runs, runChanges]);
+  const signature = JSON.stringify([
+    value,
+    block.format,
+    block.textBaseFormat,
+    block.runs,
+    runChanges,
+    highlightRange
+  ]);
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!element || composing.current) return;
     // Preserve the browser's active composition and caret while typing.
-    if (element.textContent === value && value !== block.text) return;
-    const selected = textRange(element);
+    const formatting = JSON.stringify([
+      block.format,
+      block.textBaseFormat,
+      block.runs,
+      runChanges,
+      highlightRange
+    ]);
+    const formattingChanged = previousFormatting.current !== formatting;
+    previousFormatting.current = formatting;
+    if (element.textContent === value && value !== block.text && !formattingChanged) return;
+    const nativeRange = textRange(element);
+    const selected =
+      nativeRange && element.textContent !== value
+        ? wordRangeAfterTextChange(element.textContent ?? '', value, nativeRange)
+        : nativeRange;
     const runs =
       value === block.text && block.runs?.length ? block.runs : [{ text: value, format: {} }];
     let offset = 0;
@@ -163,21 +415,40 @@ export function OfficeWordText({
           cuts.add(Math.max(0, Math.min(characters.length, change.start + change.count - offset)));
         }
       }
+      if (highlightRange) {
+        cuts.add(Math.max(0, Math.min(characters.length, highlightRange.start - offset)));
+        cuts.add(
+          Math.max(
+            0,
+            Math.min(characters.length, highlightRange.start + highlightRange.count - offset)
+          )
+        );
+      }
       const points = [...cuts].sort((a, b) => a - b);
       for (let i = 0; i < points.length - 1; i++) {
         const start = points[i]!;
         const end = points[i + 1]!;
-        const format = { ...run.format };
+        const format = { ...(block.textBaseFormat ?? block.format), ...run.format };
         for (const change of runChanges) {
           if (
             change.start === undefined ||
             change.count === undefined ||
             (start + offset >= change.start && end + offset <= change.start + change.count)
           )
-            Object.assign(format, change);
+            applyWordFormatChange(format, change, block.textBaseFormat ?? {});
         }
         const span = document.createElement('span');
         span.textContent = characters.slice(start, end).join('');
+        if (run.link) {
+          span.classList.add('office-word-hyperlink');
+          span.title = `${run.link} · Ctrl/⌘+K 编辑链接`;
+        }
+        if (
+          highlightRange &&
+          start + offset >= highlightRange.start &&
+          end + offset <= highlightRange.start + highlightRange.count
+        )
+          span.classList.add('office-word-reference-highlight');
         const css = wordTextStyle(format);
         for (const [key, value] of Object.entries(css))
           if (value !== undefined)
@@ -190,8 +461,8 @@ export function OfficeWordText({
       offset += characters.length;
     }
     element.replaceChildren(fragment);
-    if (selected) restoreRange(element, selected);
-  }, [signature, block.text]);
+    if (selected) restoreWordRange(element, selected);
+  }, [signature, block.text, compositionRevision]);
   const insertText = (text: string) => {
     const element = ref.current;
     const selection = window.getSelection();
@@ -205,16 +476,29 @@ export function OfficeWordText({
     range.collapse(true);
     selection.removeAllRanges();
     selection.addRange(range);
-    onChange(element.textContent ?? '');
+    onChange(element.textContent ?? '', textRange(element));
   };
   const reportRange = () => {
     if (!ref.current) return;
     const selected = textRange(ref.current);
     if (selected) onRange(selected);
   };
+  const selectionLeavesEditor = () => {
+    const selection = window.getSelection();
+    if (!inline || !ref.current || !selection?.rangeCount) return false;
+    const range = selection.getRangeAt(0);
+    return (
+      !range.collapsed &&
+      (!ref.current.contains(range.startContainer) || !ref.current.contains(range.endContainer))
+    );
+  };
+  const Tag = inline ? 'span' : 'div';
   return (
-    <div
-      ref={ref}
+    <Tag
+      ref={(node) => {
+        ref.current = node;
+      }}
+      data-office-text-start={textStart}
       role="textbox"
       aria-multiline="true"
       aria-label={`编辑${label}`}
@@ -224,11 +508,49 @@ export function OfficeWordText({
       className={className}
       style={style}
       tabIndex={disabled ? -1 : 0}
-      onFocus={onFocus}
-      onInput={(event) => onChange(event.currentTarget.textContent ?? '')}
+      onFocus={(event) => onFocus(event.currentTarget)}
+      onInput={(event) =>
+        onChange(event.currentTarget.textContent ?? '', textRange(event.currentTarget))
+      }
+      onCompositionStart={() => {
+        composing.current = true;
+      }}
+      onCompositionEnd={() => {
+        composing.current = false;
+        setCompositionRevision((revision) => revision + 1);
+      }}
+      onBeforeInput={(event) => {
+        if (selectionLeavesEditor()) event.preventDefault();
+      }}
+      onCut={(event) => {
+        if (selectionLeavesEditor()) event.preventDefault();
+      }}
+      onDrop={(event) => event.preventDefault()}
       onMouseUp={reportRange}
       onKeyUp={reportRange}
       onKeyDown={(event) => {
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          !event.nativeEvent.isComposing &&
+          ['b', 'i', 'u'].includes(event.key.toLowerCase())
+        ) {
+          event.preventDefault();
+          const selected = ref.current && textRange(ref.current);
+          if (!disabled && selected && !selectionLeavesEditor())
+            onFormat?.(
+              ({ b: 'bold', i: 'italic', u: 'underline' } as const)[
+                event.key.toLowerCase() as 'b' | 'i' | 'u'
+              ],
+              selected
+            );
+          return;
+        }
+        if (['Backspace', 'Delete'].includes(event.key) && selectionLeavesEditor()) {
+          event.preventDefault();
+          return;
+        }
         if (
           !event.nativeEvent.isComposing &&
           ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)

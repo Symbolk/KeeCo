@@ -1,12 +1,10 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -44,48 +42,30 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
 
   async function appWithNotifications(): Promise<{
     server: FastifyInstance;
+    pool: import('pg').Pool;
     cookie: () => Promise<string>;
     userId: string;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     const created = await identity.createUser({
       email,
       displayName: 'Member',
       password: 'member-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     return {
+      pool,
       server: built.app,
       cookie: async () => {
-        const login = await identity.login({
+        const login = await accounts.login({
           email,
           password: 'member-password-1',
           ip: null,
           userAgent: null
         });
-        if (!login.ok) throw new Error('test login failed');
-        return `${config.identity.cookieName}=${login.sessionToken}`;
+        if (!login) throw new Error('test login failed');
+        return `${config.identity.cookieName}=${login.token}`;
       },
       userId: created.id
     };
@@ -101,7 +81,7 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
   });
 
   it('lists and marks read with the legacy wire shape', async () => {
-    const { server, cookie, userId } = await appWithNotifications();
+    const { server, cookie, userId, pool: seed } = await appWithNotifications();
     const session = await cookie();
     const empty = await server.inject({
       url: '/api/self/v1/notifications',
@@ -112,8 +92,6 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
 
     // The authentication fixture already mirrors the owner and account link.
     // Seed only the notifications belonging to that persisted subject.
-    const seed = createPool((await loadConfig(databaseConfig)).database!, () => {});
-    cleanup.push(() => seed.end());
     const firstId = `n${randomBytes(5).toString('hex')}1`.slice(0, 12);
     const secondId = `n${randomBytes(5).toString('hex')}2`.slice(0, 12);
     await seed.query(

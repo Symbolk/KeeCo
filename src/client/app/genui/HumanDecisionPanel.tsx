@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button } from '@keeco/components/basic/Controls';
+import { apiCommand, apiGet } from '@keeco/shared/api';
+import type {
+  HumanDecisionPreferences,
+  HumanDecisionView,
+  AutomaticDecisionView
+} from '@keeco/contracts';
+import './HumanDecisionPanel.css';
+import { decisionChoiceLabels } from './decisionPresentation';
+export { decisionChoiceLabels } from './decisionPresentation';
+type Snapshot = {
+  automatic?: AutomaticDecisionView[];
+  items: HumanDecisionView[];
+  preferences: HumanDecisionPreferences;
+};
+
+/** Replies echo the server's exact identity and candidates, never free-text commands or UI IDs. */
+export default function HumanDecisionPanel({
+  sessionId,
+  active = true,
+  onWaiting
+}: {
+  sessionId: string;
+  active?: boolean;
+  onWaiting?: (waiting: boolean) => void;
+}) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const inflight = useRef(false);
+  const mounted = useRef(true);
+  const base = `/api/v1/sessions/${encodeURIComponent(sessionId)}/human-decisions`;
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const next = await apiGet<Snapshot>(base, signal ? { signal } : undefined);
+      if (mounted.current && !signal?.aborted) {
+        setSnapshot(next);
+        setReadError('');
+      }
+    },
+    [base]
+  );
+  useEffect(() => {
+    mounted.current = true;
+    const controller = new AbortController();
+    let fetching = false;
+    let missing = false;
+    const poll = async () => {
+      if (fetching || missing || document.visibilityState === 'hidden') return;
+      fetching = true;
+      try {
+        await refresh(controller.signal);
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          const status =
+            cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
+          if (status === 404) {
+            missing = true;
+            setUnavailable(true);
+            setSnapshot(null);
+          } else {
+            if (status === 401 || status === 403) setSnapshot(null);
+            setReadError(cause instanceof Error ? cause.message : '暂时无法读取待决策事项');
+          }
+        }
+      } finally {
+        fetching = false;
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    void poll();
+    const timer = setInterval(
+      () => {
+        void poll();
+      },
+      active ? 2000 : 30_000
+    );
+    return () => {
+      mounted.current = false;
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refresh, active]);
+  const pending =
+    snapshot?.items.filter((item) => item.status === 'pending' || item.status === 'answered') ?? [];
+  useEffect(() => {
+    onWaiting?.(pending.length > 0);
+  }, [pending.length, onWaiting]);
+  const act = async (id: string, job: () => Promise<unknown>) => {
+    if (inflight.current) return;
+    inflight.current = true;
+    setBusy(id);
+    setError('');
+    try {
+      await job();
+      await refresh();
+    } catch (cause) {
+      if (mounted.current)
+        setError(cause instanceof Error ? cause.message : '操作失败，请刷新后重试');
+    } finally {
+      inflight.current = false;
+      if (mounted.current) setBusy(null);
+    }
+  };
+  if (unavailable || (!error && !readError && !pending.length)) return null;
+  return (
+    <section className="human-decision-panel" aria-label="任务决策">
+      {(error || readError) && <p role="alert">{error || readError}</p>}
+      {pending.map((item) => (
+        <article
+          key={item.id}
+          aria-label={
+            item.point === 'agent.turn.complete' ? '确认任务是否完成' : '决定如何处理失败'
+          }
+        >
+          <strong>
+            {item.point === 'agent.turn.complete'
+              ? '任务是否已经完成？'
+              : '执行遇到问题，接下来怎么处理？'}
+          </strong>
+          <p>
+            {item.status === 'answered'
+              ? '你的选择已保存，正在恢复任务。关闭页面不会丢失答复。'
+              : '任务已暂停等待你的决定，关闭页面或重启后仍可继续处理。'}
+          </p>
+          {item.context && (
+            <details>
+              <summary>查看本次结果与失败信息</summary>
+              <pre>{item.context}</pre>
+            </details>
+          )}
+          <small>有效期至 {new Date(item.expiresAt).toLocaleString()}</small>
+          {item.status === 'pending' ? (
+            <div className="human-decision-actions">
+              {item.candidates.map((choice) => (
+                <Button
+                  key={choice}
+                  htmlType="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    void act(item.id, () =>
+                      apiCommand(`${base}/${encodeURIComponent(item.id)}/answer`, {
+                        digest: item.digest,
+                        choice
+                      })
+                    );
+                  }}
+                >
+                  {busy === item.id ? '正在提交…' : (decisionChoiceLabels[choice] ?? choice)}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <p>已选择：{decisionChoiceLabels[item.choice ?? ''] ?? item.choice}</p>
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}

@@ -1,14 +1,13 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -68,26 +67,8 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     server: FastifyInstance;
     cookie: (email: string) => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const schema = `model_wiring_${randomBytes(8).toString('hex')}`;
-    const database = { ...fileConfig.database, schema };
-    const setup = createPool(database, () => {});
-    cleanup.push(async () => {
-      try {
-        await setup.query(`DROP SCHEMA "${schema}" CASCADE`);
-      } finally {
-        await setup.end();
-      }
-    });
-    await migrate(setup, resolve('migrations'), schema);
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+    const { built, config, identity, accounts } = await accountWorld(cleanup, 'model_catalog', {
+      secrets: { masterKey: TEST_MASTER_KEY }
     });
     await identity.createUser({
       email: 'member@example.com',
@@ -100,26 +81,18 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subjects into the PG directory the
-    // authorization plane inside buildApp reads (the admin-bit collection
-    // reads model.manage from these facts).
-    await mirrorDirectorySubjects(database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database,
-      secrets: { masterKey: TEST_MASTER_KEY }
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
     const cookie = async (email: string): Promise<string> => {
-      const login = await identity.login({
+      const login = await accounts.login({
         email,
         password: email.startsWith('admin') ? 'admin-password-1' : 'member-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('test login failed');
+      const use = `${config.identity.cookieName}=${login.token}`;
+      return email.startsWith('admin')
+        ? managementCookie(built.app, use, 'admin-password-1', 'local')
+        : use;
     };
     return { server: built.app, cookie };
   }
@@ -218,7 +191,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     const providerResponse = await server.inject({
       method: 'POST',
       url: '/api/v1/model-providers',
-      headers: { cookie: adminCookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: {
         providerKey: 'loopback',
         name: 'Loopback',
@@ -234,7 +207,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     const modelResponse = await server.inject({
       method: 'POST',
       url: '/api/v1/models',
-      headers: { cookie: adminCookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: {
         providerId: provider['id'],
         modelId: 'wiring-model',
@@ -263,43 +236,31 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     expect(seen.model).toBe('wiring-model-upstream');
     const detail = await server.inject({
       url: `/api/v1/runs/${run.runId}`,
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(JSON.stringify(detail.json())).not.toContain(CANARY);
   });
 
   it('keeps catalog routes unregistered when secrets are not configured', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { built, config, identity, accounts } = await accountWorld(
+      cleanup,
+      'model_catalog_keyless'
+    );
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
       password: 'member-password-1'
     });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(
-      configSchema.parse({ logging: { level: 'silent' }, database: fileConfig.database }),
-      { identity }
-    );
-    cleanup.push(() => built.app.close());
-    const login = await identity.login({
+    const login = await accounts.login({
       email: 'member@example.com',
       password: 'member-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
+    if (!login) throw new Error('test login failed');
     const response = await built.app.inject({
       url: '/api/self/v1/models',
-      headers: { cookie: `keeco_session=${login.sessionToken}` }
+      headers: { cookie: `${config.identity.cookieName}=${login.token}` }
     });
     expect(response.statusCode).toBe(404);
     const status = (await built.app.inject({ url: '/api/v1/system' })).json() as {

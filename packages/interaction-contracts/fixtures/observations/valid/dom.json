@@ -1,0 +1,41 @@
+{
+  "observationId": "0192f6a1-2b3c-7d4e-9a1b-3c4d5e6f7a81",
+  "resourceId": "0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192",
+  "activationId": "0192f6a1-2b3c-7d4e-ab3d-5e6f7a81923a",
+  "generation": 1,
+  "capturedAt": "2026-10-14T09:00:00.000Z",
+  "revision": 12,
+  "targetRef": "tab:0",
+  "parts": [
+    {
+      "mode": "dom",
+      "frameRef": "frame:main",
+      "url": "https://example.test/form",
+      "nodes": [
+        {
+          "ref": "dom:h1-title",
+          "role": "heading",
+          "name": "报销申请",
+          "actionable": false
+        },
+        {
+          "ref": "dom:input-name",
+          "role": "textbox",
+          "name": "姓名",
+          "actionable": true,
+          "parentRef": "dom:form-main"
+        },
+        {
+          "ref": "dom:btn-submit",
+          "role": "button",
+          "name": "提交",
+          "actionable": true,
+          "parentRef": "dom:form-main",
+          "box": { "x": 40, "y": 300, "width": 96, "height": 32 }
+        }
+      ],
+      "truncated": false
+    }
+  ],
+  "truncated": false
+}

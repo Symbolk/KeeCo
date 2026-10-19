@@ -1,0 +1,439 @@
+import type { Context, Plugin } from '@keeco/cordis';
+import {
+  AgentRunService,
+  SqliteRunStore,
+  PgMirroringSessionLedgerQueries,
+  type ExecutionTarget,
+  type ExecutionPrincipal,
+  type RunScope,
+  type SubmissionResolver
+} from '@keeco/agent-runtime';
+import type { RunSubmit } from '@keeco/contracts';
+import {
+  SqliteModelCatalogStore,
+  SqliteModelPublicationRevisionStore,
+  type CatalogAccountResolver
+} from '@keeco/model-gateway';
+import {
+  createAgentRunDelegationExecution,
+  SqliteAdmissionRunPort,
+  SqliteRunBindingPort,
+  SqliteSessionAdmission,
+  SqliteProjects,
+  SqliteSessionDelegationStore,
+  SqliteSessionResourceStore,
+  SqliteSessionStore,
+  type RemoteDelegationExecutionPort,
+  type SessionAdmissionRunPort,
+  type SessionExecutionPort,
+  type SessionRunBindingPort,
+  type SessionRunBindingResult,
+  type SessionSqliteDatabase
+} from '@keeco/session';
+import { createCompositionPlugin, createCompositionRevision } from './preset.js';
+import { personalLocalProfile, type CompositionEntry } from './profiles/index.js';
+import { sqliteOwnerRegistration } from './sqlite-owner.js';
+import type { PluginRegistration } from './mount.js';
+
+/**
+ * Personal-local composition (edge-cloud stage A, interfaces.md §7): the
+ * desktop/local host's data slice over the single SQLite owner. The A1 shape
+ * mounts storage + session data adapters with honest no-ledger run ports —
+ * drafts and pending input persist, submissions are refused, never accepted.
+ * The A2 slice swaps the run ports for the real SQLite ledger (A04) and adds
+ * the model catalog rows. One composition, one owner, no second registry.
+ */
+
+export interface PersonalLocalSessionServices {
+  readonly store: SqliteSessionStore;
+  readonly admission: SqliteSessionAdmission;
+  readonly resources: SqliteSessionResourceStore;
+  /** EC-06a first slice: durable local delegation storage (A04). */
+  readonly delegations: SqliteSessionDelegationStore;
+}
+
+export interface PersonalLocalModelCatalogServices {
+  readonly catalog: SqliteModelCatalogStore;
+  readonly revisions: SqliteModelPublicationRevisionStore;
+}
+
+/**
+ * A2 run ledger (A04 request 9, rounds 5/10/11): the agent-runtime domain over
+ * the SAME SQLite owner — its tables back the real binding/admission ports,
+ * and the delegation execution seam binds `AgentRunService.submit` above it.
+ * `agent()` is lazy because the run scope needs the host's singleton actor,
+ * which exists only after first bootstrap: it answers null until then, and
+ * the execution seam turns that into the designed `missing_service` refusal
+ * (⇒ unavailable ⇒ durable `execution_unavailable`, never a fake accept).
+ */
+export interface PersonalLocalRunLedgerServices {
+  readonly store: SqliteRunStore;
+  readonly execution: RemoteDelegationExecutionPort;
+  agent(): Promise<AgentRunService | null>;
+}
+
+declare module '@keeco/cordis' {
+  interface Context {
+    personalLocalSessions: PersonalLocalSessionServices;
+    personalLocalModelCatalog: PersonalLocalModelCatalogServices;
+    personalLocalRuns?: PersonalLocalRunLedgerServices;
+  }
+}
+
+/**
+ * A1 binding port: a host with no run ledger truthfully reports that the run
+ * does not exist here — it never binds a phantom run to a session.
+ */
+export class UnavailableSessionRunBindingPort implements SessionRunBindingPort {
+  async bindSessionRun(): Promise<SessionRunBindingResult> {
+    return { outcome: 'run_not_found' };
+  }
+}
+
+/**
+ * A1 admission run port. Every value is a TRUE statement about a host without
+ * a run ledger: nothing is live, no run exists, execution is not owned here.
+ * `ownsExecution=false` keeps submission an honest refusal
+ * (execution_service_conflict) instead of parking a fake accepted input (L10).
+ */
+export class UnavailableSessionAdmissionRunPort implements SessionAdmissionRunPort {
+  async ownsExecution(): Promise<boolean> {
+    return false;
+  }
+  async tryAdoptExecution(): Promise<boolean> {
+    return false;
+  }
+  async liveRootExists(): Promise<boolean> {
+    return false;
+  }
+  async targetRun(): Promise<null> {
+    return null;
+  }
+  async liveRunIds(): Promise<string[]> {
+    return [];
+  }
+  async latestMainlineStatus(): Promise<null> {
+    return null;
+  }
+  async liveRootRun(): Promise<null> {
+    return null;
+  }
+  async mainlineRun(): Promise<null> {
+    return null;
+  }
+  async liveRuns(): Promise<string[]> {
+    return [];
+  }
+  async inputRun(): Promise<null> {
+    return null;
+  }
+  async sessionHasLiveRuns(): Promise<boolean> {
+    return false;
+  }
+}
+
+/** A belt-and-braces execution port: admission never accepts in A1, so this
+ * port only fires if a caller bypasses admission — it refuses there too. */
+export class UnavailableSessionExecutionPort implements SessionExecutionPort {
+  async preflight(): Promise<{ ok: false; reason: string }> {
+    return { ok: false, reason: 'capability_unavailable:execution' };
+  }
+  async submitRun(): Promise<{ outcome: 'refused'; reason: string }> {
+    return { outcome: 'refused', reason: 'capability_unavailable:execution' };
+  }
+  async cancelRun(): Promise<boolean> {
+    return false;
+  }
+  async runStatus(): Promise<null> {
+    return null;
+  }
+}
+
+/** The A1 defaults together; A2 replaces them with real ledger-backed ports. */
+export function unavailableSessionRunPorts(): {
+  binding: SessionRunBindingPort;
+  admission: SessionAdmissionRunPort;
+  execution: SessionExecutionPort;
+} {
+  return {
+    binding: new UnavailableSessionRunBindingPort(),
+    admission: new UnavailableSessionAdmissionRunPort(),
+    execution: new UnavailableSessionExecutionPort()
+  };
+}
+
+export interface PersonalLocalRunPorts {
+  readonly binding: SessionRunBindingPort;
+  readonly admission: SessionAdmissionRunPort;
+}
+
+export interface PersonalLocalPluginOptions {
+  /** A1 default: honest no-ledger ports. A2: ports over the SQLite run ledger. */
+  readonly runPorts?: PersonalLocalRunPorts;
+  /**
+   * A2 switch (A04 request 9, rounds 10/11): compose the REAL ledger ports
+   * over this owner's SQLite database — `SqliteRunBindingPort` for binding
+   * and `SqliteAdmissionRunPort` for admission CAS. Ignored when runPorts is
+   * given explicitly (the host stays in charge of its own ports). Zero
+   * regression face for A1: session-input-driven submit goes through
+   * admission, never bindSessionRun, so the A1 stubs keep refusing exactly
+   * as before.
+   */
+  readonly admissionRuns?: boolean;
+  /** The local entry mounted a real persistent harness generation. */
+  readonly harnessExecution?: boolean;
+  /**
+   * Run scope for the A2 ledger's `AgentRunService` (delegation orders and
+   * session submissions land under it — `principalScope` stays off, so the
+   * service scope is the host's singleton actor). Called lazily on first
+   * submission; null keeps the service uncomposed and every submit refused
+   * `missing_service`. Required for a working `admissionRuns` composition;
+   * without it the ledger mounts but nothing can honestly run.
+   */
+  readonly runScope?: () => Promise<RunScope | null>;
+  /** Trusted local owner after the delegation transport has authorized the device. */
+  readonly delegationPrincipal?: () => Promise<ExecutionPrincipal | null>;
+  /**
+   * A2 model-target binding (user priority ④, 2026-10-18): a LAZY
+   * ExecutionTarget accessor the ledger's AgentRunService mounts as its
+   * only target. Called on the same first-submission path as `runScope`;
+   * null keeps the service targetless and every model-call intent pending —
+   * never a fabricated result. The host builds it from
+   * execution-plane's `createPersonalLocalModelTarget` (its ModelClient
+   * re-resolves model→route→provider→baseUrl+sealed credential per
+   * generate, so rotation is absorbed and a drifted provider refuses with
+   * zero requests). Absent ⇒ `targets: []`, exactly the pre-binding honest
+   * shape.
+   */
+  readonly modelTarget?: () => Promise<ExecutionTarget | null>;
+  /**
+   * A04 request 15a (A2 session execution lane, 2026-10-18): LAZY factory for
+   * the ledger AgentRunService's `resolver` — a real ExecutionBindingAuthority
+   * over the host's own facts (the entry composes it from
+   * execution-plane's `createPersonalLocalSubmissionResolver`). Called exactly
+   * once, on the same first-submission path as `modelTarget`, and handed the
+   * SAME target instance the service mounts plus the scope it resolved — so
+   * the binding authority and the dispatcher can never disagree about
+   * capabilities or about who may use a model. A null answer (or an absent
+   * option — an A1 host, or a host without the model slice) keeps the service
+   * resolver-less: the documented trusted-local profile where submits carry
+   * no binding and convergence happens at dispatch, exactly as before this
+   * seam existed.
+   */
+  readonly submissionResolver?: (deps: {
+    readonly target: ExecutionTarget;
+    readonly scope: RunScope;
+  }) => Promise<SubmissionResolver | null>;
+  /**
+   * A04 request 18 wake seam (2026-10-18): fired by the delegation execution
+   * after every durable submit (created AND duplicate), best-effort. The
+   * entry wires it to the execution pump's kick and the bridge router's
+   * route — never awaited, never allowed to fail the admit.
+   */
+  readonly onSubmitted?: (runId: string) => void;
+  /** A2 slice: mount the model catalog and publication revision stores. */
+  readonly modelCatalog?: boolean;
+  /** A02 account resolution for per-account model preferences. */
+  readonly catalogAccounts?: CatalogAccountResolver;
+}
+
+/**
+ * The personal-local registrations for a runtime-level mountAll (the local
+ * entry resolves ONE profile — platform + personal-local — and mounts these
+ * beside the foundation trio). Array order is MOUNT order: the storage owner
+ * mounts first so reverse-order disposal closes the database after its
+ * borrowers (adapters dispose before the owner, interfaces.md §6).
+ */
+export function personalLocalRegistrations(
+  filename: string,
+  options: PersonalLocalPluginOptions = {}
+): PluginRegistration[] {
+  const registrations: PluginRegistration[] = [
+    sqliteOwnerRegistration(filename),
+    ...(options.admissionRuns === true
+      ? ([
+          {
+            name: '@keeco/personal-local-runs',
+            plugin: {
+              name: 'keeco-personal-local-runs',
+              inject: ['sqliteDatabase'],
+              provide: ['personalLocalRuns'],
+              async apply(ctx: Context) {
+                // The agent-runtime domain (agent_runs + the v1 one-live-root
+                // partial unique index) over the single owner — opened BEFORE
+                // the sessions registration's real ports can ever be queried.
+                const store = await SqliteRunStore.open(ctx.sqliteDatabase, {
+                  sessions: new PgMirroringSessionLedgerQueries(ctx.sqliteDatabase)
+                });
+                let agent: AgentRunService | null = null;
+                const resolveAgent = async (): Promise<AgentRunService | null> => {
+                  if (agent) return agent;
+                  const scope = options.runScope ? await options.runScope() : null;
+                  if (!scope) return null;
+                  // A2 model-target binding: the host's LAZY target joins the
+                  // service exactly once (same lifetime as the service —
+                  // credential rotation is absorbed INSIDE the client, which
+                  // re-resolves per generate, so a pinned instance never
+                  // outlives its authority). null/absent ⇒ targetless, and
+                  // every model-call intent stays pending in the durable
+                  // ledger — never a fabricated result.
+                  const target =
+                    options.modelTarget === undefined ? null : await options.modelTarget();
+                  // A04 request 15a: the submission resolver joins the SAME
+                  // service, over the SAME target instance — a binding can
+                  // never seal a capability this host cannot execute.
+                  // Behavior interaction (A04 二十二轮 note): with a resolver
+                  // present, EVERY submit path resolves its binding at accept
+                  // time — including delegation admits through the execution
+                  // seam — so an empty catalog or missing credential refuses
+                  // `model_unavailable` AT SUBMIT rather than converging a
+                  // durable failure receipt at dispatch. Both are honest; the
+                  // former is stricter and cheaper in durable rows. Hosts
+                  // without the model slice keep the resolver-less shape and
+                  // the old dispatch-time convergence, unchanged.
+                  const resolver =
+                    target !== null && options.submissionResolver !== undefined
+                      ? await options.submissionResolver({ target, scope })
+                      : null;
+                  agent = new AgentRunService({
+                    store,
+                    targets: target === null ? [] : [target],
+                    ...(resolver === null ? {} : { resolver }),
+                    ...(options.harnessExecution
+                      ? { defaultExecutionKind: () => 'harness' as const }
+                      : {}),
+                    authority: 'personal-local',
+                    scope
+                  });
+                  return agent;
+                };
+                // Pick<AgentRunService, 'submit'>: the no-scope host answers
+                // through the ledger's own missing_service refusal — the seam
+                // maps that to unavailable, the facade to a durable
+                // execution_unavailable receipt (the designed channel).
+                const lazyService = {
+                  submit: async (input: RunSubmit) => {
+                    const service = await resolveAgent();
+                    if (!service) {
+                      return {
+                        outcome: 'refused' as const,
+                        reason: 'missing_service' as const,
+                        message: 'No local actor yet: the run scope is unresolved'
+                      };
+                    }
+                    return service.submit(input, {
+                      principal: (await options.delegationPrincipal?.()) ?? null
+                    });
+                  }
+                };
+                const execution = createAgentRunDelegationExecution({
+                  service: lazyService,
+                  store,
+                  // A04 request 18 (bridge-router wiring, 2026-10-18): the
+                  // wake seam the execution seam has carried since A2 — the
+                  // entry now fills it (pump kick + bridge route), so a
+                  // durable admit converges immediately instead of waiting
+                  // the pump interval. Best-effort by the seam's own
+                  // contract: a throwing hook never fails an admitted order.
+                  ...(options.onSubmitted === undefined ? {} : { onSubmitted: options.onSubmitted })
+                });
+                ctx.provide('personalLocalRuns', {
+                  store,
+                  execution,
+                  agent: resolveAgent
+                } satisfies PersonalLocalRunLedgerServices);
+              }
+            }
+          }
+        ] satisfies PluginRegistration[])
+      : []),
+    {
+      name: '@keeco/personal-local-sessions',
+      plugin: {
+        name: 'keeco-personal-local-sessions',
+        inject: ['sqliteDatabase'],
+        provide: ['personalLocalSessions'],
+        async apply(ctx: Context) {
+          const database: SessionSqliteDatabase = ctx.sqliteDatabase;
+          const runPorts =
+            options.runPorts ??
+            (options.admissionRuns === true
+              ? {
+                  // A2 real-ledger ports (A04 request 9): both over the SAME
+                  // SQLite owner — binding CAS and admission share the
+                  // agent-runtime tables, one live-root enforced by the v1
+                  // partial unique index.
+                  binding: new SqliteRunBindingPort(database),
+                  admission: new SqliteAdmissionRunPort(database)
+                }
+              : unavailableSessionRunPorts());
+          const store = new SqliteSessionStore(database, runPorts.binding);
+          const projects = new SqliteProjects(database);
+          const admission = new SqliteSessionAdmission(database, runPorts.admission, projects);
+          const resources = new SqliteSessionResourceStore(database);
+          const delegations = new SqliteSessionDelegationStore(database);
+          await store.initialize();
+          await SqliteProjects.open(database);
+          await resources.initialize();
+          // Sessions-domain v2 DDL must exist first; the delegation store
+          // fail-closes (DelegationStoreUnavailableError) when the three
+          // tables are missing (interfaces.md §10 collision ruling).
+          await delegations.initialize();
+          ctx.provide('personalLocalSessions', {
+            store,
+            admission,
+            resources,
+            delegations
+          } satisfies PersonalLocalSessionServices);
+        }
+      }
+    }
+  ];
+  if (options.modelCatalog === true) {
+    registrations.push({
+      name: '@keeco/personal-local-model-catalog',
+      plugin: {
+        name: 'keeco-personal-local-model-catalog',
+        inject: ['sqliteDatabase'],
+        provide: ['personalLocalModelCatalog'],
+        async apply(ctx: Context) {
+          const catalog = new SqliteModelCatalogStore(ctx.sqliteDatabase, options.catalogAccounts);
+          const revisions = new SqliteModelPublicationRevisionStore(ctx.sqliteDatabase);
+          await catalog.initialize();
+          await revisions.initialize();
+          ctx.provide('personalLocalModelCatalog', {
+            catalog,
+            revisions
+          } satisfies PersonalLocalModelCatalogServices);
+        }
+      }
+    });
+  }
+  return registrations;
+}
+
+/** Standalone preset form for hosts that mount the slice as one plugin. */
+export function createPersonalLocalPlugin(
+  filename: string,
+  options: PersonalLocalPluginOptions = {}
+): Plugin {
+  const mountCatalog = options.modelCatalog === true;
+  // The preset form mounts ONLY profile rows (createCompositionPlugin looks
+  // registrations up by profile entry), so the A2 runs row must join the
+  // revision when the switch is on — before the sessions row it backs. The
+  // frozen three-row profile constant itself is untouched (A1 default).
+  const baseEntries: CompositionEntry[] = personalLocalProfile.flatMap((entry) =>
+    options.admissionRuns === true && entry.id === 'personal-local-sessions'
+      ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, { ...entry }]
+      : [{ ...entry }]
+  );
+  const entries: CompositionEntry[] = baseEntries.map((entry) =>
+    entry.id === 'personal-local-model-catalog' && !mountCatalog
+      ? { ...entry, disabled: true }
+      : { ...entry }
+  );
+  return createCompositionPlugin(
+    createCompositionRevision('personal-local', entries),
+    personalLocalRegistrations(filename, options)
+  );
+}

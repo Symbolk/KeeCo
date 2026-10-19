@@ -1,9 +1,10 @@
+import { accountWorld } from './helpers/account-world.js';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 const cleanup: Array<() => Promise<unknown>> = [];
@@ -27,41 +28,29 @@ async function fixture(dev = false) {
   await writeFile(join(directory, 'outside.txt'), 'outside documentation root');
   await symlink(join(directory, 'outside.txt'), join(docs, 'assets/outside.txt'));
   await writeFile(join(ui, 'index.html'), '<html>Product SPA</html>');
-  const identity = new IdentityService({
-    store: new InMemoryIdentityStore(),
-    tenantId: 'docs-unit',
-    sessionTtlMs: 60_000,
-    rememberMeTtlMs: 60_000,
-    throttle: new LoginThrottle({ maxAttempts: 10, lockoutMs: 1000 })
-  });
+  const { app, config, identity, accounts } = await accountWorld(
+    cleanup,
+    'documentation',
+    dev ? { dev: { ui: { upstream: 'http://127.0.0.1:9' } } } : {},
+    { uiDirectory: ui, documentationDirectory: docs }
+  );
   await identity.createUser({
     email: 'docs@example.test',
     displayName: 'Docs',
     password: 'documentation-test-password'
   });
-  const login = await identity.login({
+  const login = await accounts.login({
     email: 'docs@example.test',
     password: 'documentation-test-password',
     ip: null,
     userAgent: null
   });
-  if (!login.ok) throw new Error('Fixture login failed');
-  const config = configSchema.parse({
-    logging: { level: 'silent' },
-    identity: { cookieName: 'docs_unit' },
-    ...(dev ? { dev: { ui: { upstream: 'http://127.0.0.1:9' } } } : {})
-  });
-  const { app } = await buildApp(config, {
-    identity,
-    uiDirectory: ui,
-    documentationDirectory: docs
-  });
-  cleanup.push(() => app.close());
+  if (!login) throw new Error('Fixture login failed');
   return {
     app,
-    identity,
-    token: login.sessionToken,
-    headers: { cookie: `docs_unit=${login.sessionToken}`, accept: 'text/html' }
+    identity: accounts,
+    token: login.token,
+    headers: { cookie: `${config.identity.cookieName}=${login.token}`, accept: 'text/html' }
   };
 }
 

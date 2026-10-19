@@ -42,7 +42,15 @@ function fixture(override: Partial<OpenSandboxOptions> = {}) {
     return {
       getEgressPolicy: vi.fn(async () => ({ defaultAction: 'deny', egress: [] })),
       commands: {
-        runStream: vi.fn(async function* (_cmd: string, _opts?: unknown, _signal?: AbortSignal) {
+        runStream: vi.fn(async function* (
+          _cmd: string,
+          _opts?: unknown,
+          _signal?: AbortSignal
+        ): AsyncGenerator<
+          { type: string; text?: string; error?: { value: string } },
+          void,
+          unknown
+        > {
           yield { type: 'stdout', text: 'hello' };
           yield { type: 'execution_complete' };
           throw new Error('consumer must stop at completion instead of waiting for EOF');

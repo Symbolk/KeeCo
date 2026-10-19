@@ -33,6 +33,54 @@ async function setup() {
 }
 
 describe('ctx.genui', () => {
+  it('retires old prompt writes while preserving historical action receipts', async () => {
+    const { ctx, sessionId, data } = await setup();
+    const prepared = ctx.genui.prepare(
+      ctx.genui.list().find((p) => p.protocol === 'user.prompt')!.example
+    );
+    const surfaceId = newEntityId();
+    const action = {
+      actionKey: 'session.input',
+      label: '回应',
+      actionToken: 'old-prompt-token',
+      expiresAt: new Date(Date.now() + 60000).toISOString()
+    };
+    await data.insertSurface({
+      ...scope,
+      sessionId,
+      surfaceId,
+      schemaVersion: 1,
+      dataRevision: 0,
+      rendererKey: prepared.rendererKey,
+      components: prepared.components,
+      actions: [action],
+      now: new Date()
+    });
+    expect(await ctx.genui.get(scope, actor, surfaceId)).toMatchObject({ surfaceId });
+    const request = {
+      actionKey: action.actionKey,
+      actionToken: action.actionToken,
+      baseDataRevision: 0,
+      params: { text: '旧回答' }
+    };
+    expect(await ctx.genui.act(scope, actor, surfaceId, request)).toEqual({ outcome: 'rejected' });
+    await data.recordExecution({
+      ...scope,
+      sessionId,
+      surfaceId,
+      actionToken: action.actionToken,
+      actionKey: action.actionKey,
+      draftParams: null,
+      baseDataRevision: 0,
+      outcome: 'accepted',
+      inputRef: 'historical-input',
+      now: new Date()
+    });
+    expect(await ctx.genui.act(scope, actor, surfaceId, request)).toEqual({
+      outcome: 'duplicate',
+      inputRef: 'historical-input'
+    });
+  });
   it('owns the catalog, exact version compilation, publication and history', async () => {
     const { ctx, sessionId, data } = await setup();
     expect(ctx.genui.list().map((p) => p.protocol)).toEqual([

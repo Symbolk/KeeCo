@@ -1,0 +1,220 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
+import { readSessionOfficeSnapshot } from './sessionApi';
+import type { OfficeDocument } from '../../shared/api/office';
+
+const open = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../../shared/agent/OfficePreview', () => ({
+  useOfficePreview: () => ({ officeWorkspaceAvailable: true, openOfficePreview: open })
+}));
+vi.mock('./sessionApi', () => ({ readSessionOfficeSnapshot: vi.fn() }));
+const digest = 'a'.repeat(64);
+const description = {
+  documentId: 'doc',
+  documentVersion: 1,
+  name: '方案.docx',
+  digest: `sha256:${digest}`,
+  contentLength: 100
+};
+const version = (version = 1): OfficeDocument => ({
+  documentId: 'doc',
+  version,
+  digest,
+  format: 'docx',
+  result: {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: version === 1 ? '第一版的原始内容' : '当前版本的新内容'
+        }
+      ]
+    }
+  }
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(readSessionOfficeSnapshot).mockResolvedValue(version());
+});
+afterEach(cleanup);
+
+it('shows the exact read-only Word revision and opens its existing live document only when requested', async () => {
+  render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={description}
+    />
+  );
+  await screen.findByText('第一版的原始内容');
+  expect(screen.getByText('文档快照 · v1 · 只读')).toBeTruthy();
+  expect(document.querySelector('[contenteditable]')).toBeNull();
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+  expect(readSessionOfficeSnapshot).toHaveBeenCalledWith(
+    'session',
+    'document:doc',
+    'v1',
+    'inspect',
+    undefined,
+    expect.any(AbortSignal)
+  );
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '打开当前文档' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith({ documentId: 'doc', name: '方案.docx' }));
+});
+
+it('refuses a live revision returned in place of the requested snapshot', async () => {
+  vi.mocked(readSessionOfficeSnapshot).mockResolvedValue(version(2));
+  render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={description}
+    />
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain('暂时无法读取这份快照');
+  expect(screen.queryByText('当前版本的新内容')).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('recovers from a read failure by requesting the same immutable version', async () => {
+  vi.mocked(readSessionOfficeSnapshot).mockRejectedValueOnce(new Error('offline'));
+  render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={description}
+    />
+  );
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: '重试读取快照' }));
+  await screen.findByText('第一版的原始内容');
+  expect(readSessionOfficeSnapshot).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(readSessionOfficeSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
+    true
+  );
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('navigates distant spreadsheet regions and worksheets within the same snapshot without editable cells', async () => {
+  const book: OfficeDocument = {
+    ...version(),
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 'sheet1', name: '预算', rowCount: 100, cells: [] },
+          { sheetId: 'sheet2', name: '说明', rowCount: 100, cells: [] }
+        ]
+      }
+    }
+  };
+  vi.mocked(readSessionOfficeSnapshot).mockImplementation(async (_s, _r, _v, _op, target) => {
+    if (!target?.target || !('sheetId' in target.target)) return book;
+    const sheetTarget = target.target;
+    const sheet = book.result!.inspect!.sheets!.find(
+      (item) => item.sheetId === sheetTarget.sheetId
+    )!;
+    return {
+      ...book,
+      result: {
+        inspect: {
+          kind: 'xlsx',
+          sheets: [
+            {
+              ...sheet,
+              cells: [
+                {
+                  cell: sheetTarget.rowStart === 51 ? 'AA77' : 'A1',
+                  value: `${sheet.name}第一版原值`,
+                  editable: false
+                }
+              ]
+            }
+          ]
+        }
+      }
+    };
+  });
+  render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={{ ...description, name: '预算.xlsx' }}
+    />
+  );
+  await screen.findByText('预算第一版原值');
+  fireEvent.change(screen.getByRole('textbox', { name: '快照单元格地址' }), {
+    target: { value: 'AA77' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '定位' }));
+  await waitFor(() =>
+    expect(readSessionOfficeSnapshot).toHaveBeenLastCalledWith(
+      'session',
+      'document:doc',
+      'v1',
+      'inspect',
+      {
+        target: { sheetId: 'sheet1', rowStart: 51, columnStart: 21, rowCount: 50, columnCount: 20 }
+      },
+      expect.any(AbortSignal)
+    )
+  );
+  await screen.findByText('预算第一版原值');
+  fireEvent.click(screen.getByRole('button', { name: '说明' }));
+  await screen.findByText('说明第一版原值');
+  expect(document.querySelector('[contenteditable]')).toBeNull();
+  expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  expect(vi.mocked(readSessionOfficeSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
+    true
+  );
+});
+
+it('keeps PPT renders pinned and ignores an older page arriving after navigation', async () => {
+  let finish!: (view: OfficeDocument) => void;
+  const deck: OfficeDocument = {
+    ...version(),
+    format: 'pptx',
+    result: {
+      inspect: {
+        kind: 'pptx',
+        slides: [
+          { slideId: 'one', elements: [] },
+          { slideId: 'two', elements: [] }
+        ]
+      }
+    }
+  };
+  vi.mocked(readSessionOfficeSnapshot).mockImplementation(async (_s, _r, _v, operation, target) => {
+    if (operation === 'inspect') return deck;
+    if (target?.slideId === 'one')
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    return { ...deck, result: { svg: '<svg>旧版第二页</svg>' } };
+  });
+  render(
+    <OfficeSnapshotPreview
+      sessionId="session"
+      resourceId="document:doc"
+      versionRef="v1"
+      description={{ ...description, name: '方案.pptx' }}
+    />
+  );
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+  const image = await screen.findByRole('img', { name: '快照第 2 页' });
+  await act(async () => finish({ ...deck, result: { svg: '<svg>旧版第一页</svg>' } }));
+  expect(decodeURIComponent(image.getAttribute('src')!)).toContain('旧版第二页');
+  expect(vi.mocked(readSessionOfficeSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
+    true
+  );
+});

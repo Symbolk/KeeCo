@@ -75,6 +75,7 @@ export interface PluginAvailabilityEvidence {
 }
 
 export interface PluginCatalogItem {
+  enterpriseProvided?: boolean;
   display: PluginOfferDisplay;
   latestKnown: ExactOfferRef;
   source: PluginOfferSource;
@@ -299,6 +300,7 @@ export interface PluginOfferRevision {
 }
 
 export interface PluginOfferDetail {
+  enterpriseProvided?: boolean;
   offer: PluginOfferRevision;
   availability?: PluginAvailabilityEvidence;
   createdAt: string;
@@ -1126,13 +1128,14 @@ function problemViolations(body: unknown): PluginViolation[] {
     if (!value || typeof value !== 'object') return [];
     const item = value as Record<string, unknown>;
     if (typeof item.code !== 'string' || typeof item.message !== 'string') return [];
+    const offerRef = exactOfferRefFromUnknown(item.offerRef);
     return [
       {
         code: item.code,
         message: item.message,
-        slotId: typeof item.slotId === 'string' ? item.slotId : undefined,
-        ruleId: typeof item.ruleId === 'string' ? item.ruleId : undefined,
-        offerRef: exactOfferRefFromUnknown(item.offerRef)
+        ...(typeof item.slotId === 'string' ? { slotId: item.slotId } : {}),
+        ...(typeof item.ruleId === 'string' ? { ruleId: item.ruleId } : {}),
+        ...(offerRef ? { offerRef } : {})
       }
     ];
   });

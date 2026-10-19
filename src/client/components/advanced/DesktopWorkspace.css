@@ -1372,3 +1372,39 @@ html.theme-dark .desktop-workspace-switchbar {
 .desktop-workspace.has-active-window .os-desktop::before {
   opacity: 0.35;
 }
+
+/* Every desktop composer stays above the bottom edge/navigation, including the
+   empty desktop. Recent conversations belong to the scrollable content area. */
+.os-desktop.os-desktop-centered .os-desktop-compose-dock {
+  position: fixed;
+  top: auto;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  width: min(840px, calc(100% - 160px));
+  max-width: none;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.os-desktop.os-desktop-centered .os-recent-sessions {
+  grid-column: 1 / -1;
+  grid-row: 2 / 10;
+  align-self: center;
+  width: min(840px, 100%);
+  margin: 0 auto;
+}
+.os-desktop:is(.os-ios, .os-android) .os-desktop-compose-dock {
+  position: fixed;
+  top: auto;
+  left: 8px;
+  bottom: max(
+    calc(78px + env(safe-area-inset-bottom, 0px)),
+    calc(var(--mobile-keyboard-inset, 0px) + 8px)
+  );
+  width: calc(100% - 16px);
+  max-width: none;
+  transform: none;
+  z-index: 5;
+}
+.os-desktop:is(.os-ios, .os-android) .os-desktop-content {
+  padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+}

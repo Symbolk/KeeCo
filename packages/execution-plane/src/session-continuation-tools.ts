@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { readResourceIdentity } from '@keeco/identity';
-import { readPersonalCompanion } from '@keeco/session';
+import { readPersonalCompanion } from '@keeco/plugins/builtin/sessions';
 
 /** Read-only recommendations. Opening one fills a draft; it never sends a message. */
 export function createSessionContinuationTools(pool: Pool) {
@@ -17,7 +17,8 @@ export function createSessionContinuationTools(pool: Pool) {
     });
     if (!identity) throw new Error('session_access_denied');
     const subjects = identity.members.map((member) => ({
-      tenantId: member.tenant_id, userId: member.id
+      tenantId: member.tenant_id,
+      userId: member.id
     }));
     // Titles only: do not bypass per-message audience/history grants by searching bodies.
     const result = await pool.query<{ id: string; title: string; shared: boolean }>(
@@ -39,7 +40,9 @@ export function createSessionContinuationTools(pool: Pool) {
     return {
       newSession: { href: '/session' + fragment },
       existingSessions: result.rows.map(({ id, title, shared }) => ({
-        sessionId: id, title, shared,
+        sessionId: id,
+        title,
+        shared,
         // Shared destinations require the user to choose what to share there.
         href: '/session/' + encodeURIComponent(id) + (shared ? '' : fragment)
       })),

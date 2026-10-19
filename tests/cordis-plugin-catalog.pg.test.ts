@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -18,7 +19,11 @@ import {
   cordisPluginAuthority
 } from '../apps/api/src/cordis-native-text.js';
 import { registerCollaborationPluginRoutes } from '../apps/api/src/session-plugins.js';
-import { resolveSessionPlugins, resolveSessionPluginComposition, resolveSealedSessionModule } from '../apps/api/src/cordis-session-binding.js';
+import {
+  resolveSessionPlugins,
+  resolveSessionPluginComposition,
+  resolveSealedSessionModule
+} from '../apps/api/src/cordis-session-binding.js';
 import { withSessionExecutions } from '../apps/api/src/cordis-plugin-views.js';
 import { nativeExecutorResolver } from '../apps/api/src/cordis-native-executor.js';
 import { registerPluginMarketLifecycle } from '../apps/api/src/plugin-market-lifecycle.js';
@@ -53,10 +58,12 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('Test database required');
     const schema = `cordis_catalog_${randomBytes(8).toString('hex')}`;
-    const database = { ...config.database, schema };
+    const connection = new URL(config.database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    const database = { ...config.database, schema, connectionString: connection.toString() };
     const pool = createPool(database, () => {});
     cleanup.push(async () => {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     });
     await migrate(pool, 'migrations', schema);
@@ -159,7 +166,14 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       controlVersion: before.effectiveVersion ?? before.controlVersion,
       operations: ['text.normalize']
     };
-    const assembly = await resolveSessionPluginComposition(options, targets, principal, [selection], readCatalog, s.runtime.composition);
+    const assembly = await resolveSessionPluginComposition(
+      options,
+      targets,
+      principal,
+      [selection],
+      readCatalog,
+      s.runtime.composition
+    );
     expect(assembly.composition).toHaveLength(1);
     const sealed = assembly.composition[0]!;
     expect(sealed.native?.installationId).toBe(before.id);
@@ -297,7 +311,10 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.json().document.context.health).toBe('available');
     expect(detail.json().document.product.documentation).toContain('NFKC');
-    expect(detail.json().documentationFiles.map((file: { path: string }) => file.path)).toEqual(['README.md', 'configuration.md']);
+    expect(detail.json().documentationFiles.map((file: { path: string }) => file.path)).toEqual([
+      'README.md',
+      'configuration.md'
+    ]);
     const list = await app.inject({
       url: '/api/v1/plugin-market/offers?tenantId=local&pageSize=200'
     });
@@ -381,7 +398,10 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
         sessionCatalog
           .json()
           .items.find((item: { packageKey: string }) => item.packageKey === 'memory')
-      ).toMatchObject({ selectable: true, selection: { cordis: { sourceNamespace: 'bundled', packageKey: 'memory' } } });
+      ).toMatchObject({
+        selectable: true,
+        selection: { cordis: { sourceNamespace: 'bundled', packageKey: 'memory' } }
+      });
     }
     const memory = await app.inject({
       method: 'POST',

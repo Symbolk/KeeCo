@@ -1329,7 +1329,7 @@
 .agent-home-model-provider-option,
 .agent-home-model-choice {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 18px;
+  grid-template-columns: 30px minmax(0, 1fr) max-content 16px;
   align-items: center;
   width: 100%;
   min-height: 48px;
@@ -1357,7 +1357,13 @@
 
 .agent-home-model-provider-option > svg,
 .agent-home-model-choice > svg {
+  grid-column: 4;
   color: var(--app-primary, #7c3aed);
+}
+
+.agent-home-model-provider-option > .enterprise-resource-mark,
+.agent-home-model-choice > .enterprise-resource-mark {
+  grid-column: 3;
 }
 
 .agent-home-model-choice:disabled {
@@ -1927,6 +1933,22 @@
 }
 
 @media (max-width: 640px) {
+  .agent-home-model-cascade-columns {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .agent-home-model-cascade-columns > nav {
+    max-height: 144px;
+    padding: 0 0 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  }
+
+  .agent-home-model-cascade-models {
+    padding: 6px 0 0;
+  }
+
   .agent-home-permission-label,
   .agent-home-permission .lucide-chevron-down,
   .agent-home-model-config-name,
@@ -2152,7 +2174,7 @@ html:is([data-system-style='ios'], [data-system-style='android']) .agent-home-mo
 }
 html:is([data-system-style='ios'], [data-system-style='android'])
   .agent-home-model-cascade-columns {
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1fr);
   min-height: 160px;
 }
 html:is([data-system-style='ios'], [data-system-style='android'])
@@ -2245,4 +2267,119 @@ html:is([data-system-style='ios'], [data-system-style='android'])
 .agent-home-command-selection:hover .agent-home-command-selection-remove,
 .agent-home-command-selection:focus-visible .agent-home-command-selection-remove {
   opacity: 1;
+}
+
+/* Mobile uses the same controls and handlers, with a one-line editing row. */
+.agent-home-input-context {
+  display: contents;
+}
+.agent-home-input-context:empty {
+  display: none;
+}
+.agent-input-composer[data-mobile] .agent-home-composer.agent-composer__surface {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  align-items: center;
+  gap: 0 2px;
+  min-height: 56px;
+  padding: 5px;
+}
+.agent-input-composer[data-mobile] .agent-home-composer > * {
+  grid-column: 1 / -1;
+}
+.agent-input-composer[data-mobile] .agent-home-composer-input-stack,
+.agent-input-composer[data-mobile] .agent-home-composer-actions.agent-composer__toolbar {
+  display: contents;
+}
+.agent-input-composer[data-mobile] .agent-home-input-context {
+  display: block;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  max-height: min(30dvh, 180px);
+  overflow: auto;
+}
+.agent-input-composer[data-mobile] .agent-home-input-context:empty {
+  display: none;
+}
+.agent-input-composer[data-mobile] .agent-composer__text-surface {
+  grid-column: 2;
+  grid-row: 3;
+  min-width: 0;
+}
+.agent-input-composer[data-mobile] .agent-home-composer textarea.agent-composer__input {
+  min-height: 0;
+  max-height: none;
+  padding: 6px 2px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.agent-input-composer[data-mobile] .agent-home-composer-actions > .agent-composer__actions {
+  grid-row: 3;
+  gap: 0;
+}
+.agent-input-composer[data-mobile]
+  .agent-home-composer-actions
+  > .agent-composer__actions:first-child {
+  grid-column: 1;
+}
+.agent-input-composer[data-mobile]
+  .agent-home-composer-actions
+  > .agent-composer__actions:last-child {
+  grid-column: 3;
+}
+.agent-input-composer[data-mobile]
+  .agent-home-composer-actions
+  :is(.agent-home-circle-action, .agent-home-send) {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
+}
+.agent-home-mobile-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding: 8px 4px;
+  max-height: min(35dvh, 240px);
+  overflow-y: auto;
+  border-bottom: 1px solid var(--agent-composer-line);
+}
+.agent-home-mobile-options :is(button, .agent-home-model-config) {
+  min-height: 44px;
+}
+.agent-home-mobile-options .agent-home-permission-label,
+.agent-home-mobile-options .agent-home-model-config-name {
+  display: inline;
+}
+.agent-home-mobile-options :is(.agent-home-permission, .agent-home-model-config) {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+  padding-inline: 8px;
+}
+.agent-home-mobile-options .agent-home-model-config-icon {
+  display: none;
+}
+.agent-home-mobile-options .agent-home-extension-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding-inline: 8px;
+}
+.agent-home-mobile-options .agent-home-extension-trigger > span {
+  font-size: 13px;
+}
+
+/* Empty conversations keep their introduction in the scrollable content area. */
+.agent-conversation-welcome {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 32px 28px;
 }

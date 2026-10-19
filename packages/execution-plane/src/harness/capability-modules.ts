@@ -22,7 +22,7 @@ import {
   createWebSearchPlugin,
   createWebSearchUsageAdapter,
   type WebSearchService
-} from '@keeco/websearch';
+} from '@keeco/plugins/builtin/websearch';
 import { PgUsageStore, PgUsageOutboxStore } from '@keeco/usage';
 import { SecretsBox } from '@keeco/secrets';
 import {
@@ -35,8 +35,8 @@ import {
 import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { createBudgetPlugin, type BudgetHost } from '../budget-plugin.js';
 import { createNativeAgentToolsPlugin } from '../native-agent-tools.js';
-import type { AgentMemorySource } from '../agent-memory-context.js';
-import type { MemoryCommands } from '@keeco/memory';
+import type { AgentMemorySource } from '@keeco/plugins/builtin/memory';
+import type { MemoryCommands } from '@keeco/plugins/builtin/memory';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { ExecutionInstructionProvider, ExecutionTarget } from '@keeco/agent-runtime';
 import { PgHistoricalRunContexts } from '../historical-run-contexts.js';
@@ -208,7 +208,7 @@ export interface WorkerCapabilityRegistrations {
       capabilities: readonly string[];
       contribute(
         tools: readonly import('../native-agent-tools.js').NativeAgentToolContribution[]
-      ): void;
+      ): void | Promise<void>;
       bind(refs: NativeToolRefs): void;
     };
   };
@@ -347,6 +347,7 @@ export function buildWorkerCapabilityRegistrations(
         | {
             target: ExecutionTarget & {
               readonly capabilities: readonly string[];
+              mountOwners?: () => Promise<void>;
               bindContributions?: (
                 tools: readonly import('../native-agent-tools.js').NativeAgentToolContribution[]
               ) => void;
@@ -365,12 +366,13 @@ export function buildWorkerCapabilityRegistrations(
                 get capabilities() {
                   return nativeToolsHost.target.capabilities;
                 },
-                contribute(
+                async contribute(
                   tools: readonly import('../native-agent-tools.js').NativeAgentToolContribution[]
                 ) {
                   if (!nativeToolsHost.target.bindContributions)
                     throw new Error('creator_tool_owner_binding_unavailable');
                   nativeToolsHost.target.bindContributions(tools);
+                  await nativeToolsHost.target.mountOwners?.();
                 },
                 bind: bindNativeRefs
               }

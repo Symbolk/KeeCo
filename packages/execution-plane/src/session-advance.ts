@@ -1,9 +1,20 @@
-import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/session';
-import { SessionRunProjection, type RunSettlementFacts } from '@keeco/session';
+import type {
+  SessionAdmissionStore,
+  SessionService,
+  SessionStore
+} from '@keeco/plugins/builtin/sessions';
+import {
+  SessionRunProjection,
+  steerTextOf,
+  validateSteerAnnotations,
+  type RunSettlementFacts
+} from '@keeco/plugins/builtin/sessions';
+import type { ModelContentPart } from '@keeco/agent-runtime';
 import {
   projectSessionModelMessage,
   projectLegacySessionModelMessage
 } from './session-messages.js';
+import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
 
 /**
@@ -29,11 +40,13 @@ export interface RunFacts {
   readonly nativeApprovals?: readonly NativeApprovalFacts[];
   readonly approvalMode?: import('@keeco/contracts').ToolApprovalMode;
   readonly tools?: readonly import('@keeco/agent-runtime').BoundTool[];
+  readonly enterpriseToolCapabilities?: readonly string[];
   readonly skills?: readonly {
     skillId: string;
     revisionId: string;
     name?: string;
     description?: string;
+    enterpriseProvided?: boolean;
   }[];
   readonly failure: { readonly code: string; readonly message: string } | null;
   /** The submitting user, when the run acts for one. */
@@ -42,6 +55,7 @@ export interface RunFacts {
   readonly modelIdentifier?: string;
   /** Actual upstream model name, without provider routing metadata. */
   readonly modelName?: string;
+  readonly modelEnterpriseProvided?: boolean;
 }
 
 export interface NativeApprovalFacts {
@@ -85,7 +99,87 @@ export interface SteerDeliveryPort {
     runId: string;
     inputId: string;
     text: string;
+    /**
+     * WP09 §10.3 step 4 — attachment-sourced model parts prepared under the
+     * input's principal (the steer's 附图). Ports that cannot carry parts
+     * refuse an input that has them instead of silently dropping them.
+     */
+    parts?: readonly ModelContentPart[];
   }): Promise<SteerDeliveryOutcome>;
+}
+
+/**
+ * Owner-scoped attachment access for steer supplements: the same ports the
+ * run-request path uses (`DocumentAttachments.read` under the human actor),
+ * narrowed to what supplement preparation needs.
+ */
+export interface SteerAttachmentPorts {
+  read(
+    actor: import('@keeco/document').DocumentActor,
+    id: string
+  ): Promise<import('@keeco/document').DocumentAttachment>;
+  understand?(
+    actor: import('@keeco/document').DocumentActor,
+    id: string
+  ): Promise<import('@keeco/plugins/builtin/office').AttachmentUnderstanding>;
+  extractText?(
+    actor: import('@keeco/document').DocumentActor,
+    id: string
+  ): Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
+}
+
+/** The sealed binding a steer input carries in its authority ceiling. */
+interface SealedSteerBinding {
+  model?: { routeProtocol?: unknown } | null;
+}
+
+/**
+ * Prepare one steer supplement's attachment parts under the input's own actor
+ * and its sealed model route. Returns undefined when the parts cannot be
+ * prepared YET (missing binding, unreadable attachment, failed understanding)
+ * — the caller keeps the input's deferred evidence and retries.
+ */
+async function prepareSteerAttachments(input: {
+  ports: SteerAttachmentPorts;
+  tenantId: string;
+  actor: { type: string; id: string };
+  authorityCeiling: unknown;
+  attachmentVersionIds: readonly string[];
+}): Promise<readonly ModelContentPart[] | undefined> {
+  // The steer's authority ceiling seals the target run's binding (the same
+  // fact submitRun refuses without); the route protocol decides PDF handling.
+  const ceiling = input.authorityCeiling as { executionBinding?: SealedSteerBinding } | undefined;
+  const protocol = ceiling?.executionBinding?.model?.routeProtocol;
+  if (typeof protocol !== 'string' || protocol.length === 0) return undefined;
+  // Human consent surface: attachments on a steer are the submitting human's
+  // own files, read under their own account — no lane widens this.
+  if (input.actor.type !== 'human') return undefined;
+  const actor = { tenantId: input.tenantId, userId: input.actor.id };
+  const parts: ModelContentPart[] = [];
+  for (const attachmentId of input.attachmentVersionIds) {
+    let attachment;
+    try {
+      attachment = await input.ports.read(actor, attachmentId);
+    } catch {
+      return undefined;
+    }
+    try {
+      const prepared = await prepareAttachmentInput({
+        attachment,
+        protocol,
+        ...(input.ports.understand
+          ? { understand: () => input.ports.understand!(actor, attachmentId) }
+          : {}),
+        ...(input.ports.extractText
+          ? { extractText: () => input.ports.extractText!(actor, attachmentId) }
+          : {})
+      });
+      parts.push(...prepared.contentParts);
+    } catch {
+      return undefined;
+    }
+  }
+  return parts.length > 0 ? parts : undefined;
 }
 
 export interface SessionAdvanceOptions {
@@ -95,7 +189,17 @@ export interface SessionAdvanceOptions {
   readonly runs: RunFactsPort;
   /** Absent ⇒ steer inputs keep their deferred evidence (honest no-op). */
   readonly steer?: SteerDeliveryPort | undefined;
-  readonly delegations?: Pick<import('@keeco/session').SessionDelegationStore, 'listDelegations'>;
+  /**
+   * WP09 §10.3 step 4 — owner-scoped attachment reads for steer supplements
+   * (the steer's 附图). Absent ⇒ steer inputs WITH attachments keep their
+   * deferred evidence (honest no-op), exactly like an absent steer port;
+   * text-only steers deliver normally either way.
+   */
+  readonly steerAttachments?: SteerAttachmentPorts | undefined;
+  readonly delegations?: Pick<
+    import('@keeco/plugins/builtin/sessions').SessionDelegationStore,
+    'listDelegations'
+  >;
   /**
    * G1 convergence: fan multi-agent inputs whose inline fan-out was lost
    * (crash between run submit and delegation create) out to their per-agent
@@ -119,40 +223,122 @@ export interface SessionAdvanceOptions {
 
 const TERMINAL = new Set(['succeeded', 'failed', 'canceled']);
 
+/**
+ * T11 neutral seam for skill display metadata: how a composition names the
+ * skills a run pinned. PG roots keep passing their pool (the union member
+ * below — existing call sites compile unchanged); the personal-local SQLite
+ * owner passes an adapter over its own skills store, or nothing (pins render
+ * without names). Read-only enrichment for timeline titles — never a second
+ * skills authority.
+ */
+export interface SkillMetadataPort {
+  describe(
+    tenantId: string,
+    skillIds: readonly string[]
+  ): Promise<
+    ReadonlyMap<string, { name: string; description: string; enterpriseProvided?: boolean }>
+  >;
+}
+
+/** Structural slice of pg.Pool.query so a pool satisfies the seam without
+ * importing the driver into the port's contract. */
+export interface PgPoolLike {
+  query<Row extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    values?: readonly unknown[]
+  ): Promise<{ rows: Row[] }>;
+}
+
+/** The PG adapter: same statement the composition roots ran inline before. */
+export function createPgSkillMetadataSource(
+  pool: PgPoolLike | import('pg').Pool
+): SkillMetadataPort {
+  return {
+    async describe(tenantId, skillIds) {
+      if (!skillIds.length) return new Map();
+      const result = await (pool as PgPoolLike).query<{
+        id: string;
+        name: string;
+        description: string;
+        enterprise_provided: boolean;
+      }>(
+        "SELECT s.id, s.name, s.description, EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=s.tenant_id AND t.kind='organization') AS enterprise_provided FROM skills s WHERE s.tenant_id=$1 AND s.id=ANY($2::text[])",
+        [tenantId, [...skillIds]]
+      );
+      return new Map(
+        result.rows.map((row) => [
+          row.id,
+          {
+            name: row.name,
+            description: row.description,
+            enterpriseProvided: row.enterprise_provided
+          }
+        ])
+      );
+    }
+  };
+}
+
 /** Capture human-readable skill metadata when adoption is recorded, not on every render. */
 export async function describeSessionSkills(
-  pool: import('pg').Pool,
+  skills: SkillMetadataPort | PgPoolLike | import('pg').Pool,
   tenantId: string,
   pins: readonly { skillId: string; revisionId: string }[]
 ): Promise<
-  readonly { skillId: string; revisionId: string; name?: string; description?: string }[]
+  readonly {
+    skillId: string;
+    revisionId: string;
+    name?: string;
+    description?: string;
+    enterpriseProvided?: boolean;
+  }[]
 > {
   if (!pins.length) return pins;
-  const result = await pool.query<{ id: string; name: string; description: string }>(
-    'SELECT id, name, description FROM skills WHERE tenant_id=$1 AND id=ANY($2::text[])',
-    [tenantId, pins.map((pin) => pin.skillId)]
+  const port =
+    typeof (skills as Partial<SkillMetadataPort>).describe === 'function'
+      ? (skills as SkillMetadataPort)
+      : createPgSkillMetadataSource(skills as PgPoolLike);
+  const metadata = await port.describe(
+    tenantId,
+    pins.map((pin) => pin.skillId)
   );
-  const metadata = new Map(result.rows.map((row) => [row.id, row]));
   return pins.map((pin) => ({
     ...pin,
     ...(metadata.has(pin.skillId)
       ? {
           name: metadata.get(pin.skillId)!.name,
+          enterpriseProvided: metadata.get(pin.skillId)!.enterpriseProvided,
           description: metadata.get(pin.skillId)!.description
         }
       : {})
   }));
 }
 
+/** The neutral no-metadata port: describe finds nothing, so pins pass
+ *  through unchanged — honest degradation, never invented names. The shared
+ *  constant so the PG lane, the SQLite run-facts twin and the bridge router
+ *  degrade identically. */
+export const EMPTY_SKILL_METADATA: SkillMetadataPort = {
+  async describe() {
+    return new Map();
+  }
+};
+
 export async function recordSessionSkillAdoption(
-  store: SessionStore,
+  store: Pick<SessionStore, 'appendEvents'>,
   input: {
     tenantId: string;
     runId: string;
     context?: { sessionId: string; sourceInputSeq?: number; answeringInputSeq?: number };
     occurredAt?: Date;
     parentItemId?: string;
-    skills: readonly { skillId: string; revisionId: string; name?: string; description?: string }[];
+    skills: readonly {
+      skillId: string;
+      revisionId: string;
+      name?: string;
+      description?: string;
+      enterpriseProvided?: boolean;
+    }[];
   }
 ): Promise<void> {
   const context = input.context;
@@ -170,6 +356,7 @@ export async function recordSessionSkillAdoption(
           ...(input.parentItemId ? { parentItemId: input.parentItemId } : {}),
           runId: input.runId,
           title: skill.name ? `载入技能 ${skill.name}` : '载入技能',
+          enterpriseProvided: skill.enterpriseProvided === true,
           status: 'succeeded',
           ...(input.occurredAt ? { timelineAt: input.occurredAt.toISOString() } : {}),
           sourceInputSeq: context.sourceInputSeq ?? null,
@@ -251,6 +438,7 @@ export class SessionAdvance {
   private readonly store: SessionStore;
   private readonly runs: RunFactsPort;
   private readonly steer: SteerDeliveryPort | undefined;
+  private readonly steerAttachments: SteerAttachmentPorts | undefined;
   private readonly delegations: SessionAdvanceOptions['delegations'];
   private readonly fanoutAgents: SessionAdvanceOptions['fanoutAgents'];
   private readonly titles: SessionAdvanceOptions['titles'];
@@ -269,6 +457,7 @@ export class SessionAdvance {
     this.store = options.store;
     this.runs = options.runs;
     this.steer = options.steer;
+    this.steerAttachments = options.steerAttachments;
     this.delegations = options.delegations;
     this.fanoutAgents = options.fanoutAgents;
     this.titles = options.titles;
@@ -582,13 +771,24 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.id,
             tool: call.capabilityId,
+            ...(call.kind !== 'model'
+              ? {
+                  enterpriseProvided:
+                    run.enterpriseToolCapabilities?.includes(call.capabilityId) === true
+                }
+              : {}),
             ...(run.tools?.find((tool) => tool.capability === call.capabilityId)?.display
               ? {
                   toolDisplay: run.tools.find((tool) => tool.capability === call.capabilityId)!
                     .display
                 }
               : {}),
-            ...(call.kind === 'model' && run.modelName ? { modelName: run.modelName } : {}),
+            ...(call.kind === 'model' && run.modelName
+              ? {
+                  modelName: run.modelName,
+                  enterpriseProvided: run.modelEnterpriseProvided === true
+                }
+              : {}),
             status: call.status,
             attemptCount: call.attemptCount,
             timelineAt: call.createdAt.toISOString(),
@@ -704,6 +904,9 @@ export class SessionAdvance {
         (a.intentRecordedAt ?? '').localeCompare(b.intentRecordedAt ?? '') ||
         a.callId.localeCompare(b.callId)
     )) {
+      // Bridge settlement records execution bookkeeping, not another model
+      // request. Projecting it after the answer makes the UI bury that answer.
+      if (call.providerOrTool === 'bridge-settlement') continue;
       const approval = run.nativeApprovals?.find(
         (candidate) =>
           `tool:${candidate.callId}` === call.callId || candidate.callId === call.callId
@@ -738,8 +941,19 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.callId,
             tool: call.providerOrTool,
+            ...(call.kind !== 'model'
+              ? {
+                  enterpriseProvided:
+                    run.enterpriseToolCapabilities?.includes(call.providerOrTool) === true
+                }
+              : {}),
             ...(call.intent?.display ? { toolDisplay: call.intent.display } : {}),
-            ...(call.kind === 'model' && run.modelName ? { modelName: run.modelName } : {}),
+            ...(call.kind === 'model' && run.modelName
+              ? {
+                  modelName: run.modelName,
+                  enterpriseProvided: run.modelEnterpriseProvided === true
+                }
+              : {}),
             status,
             kind: call.kind,
             attemptCount: 1,
@@ -863,7 +1077,7 @@ export class SessionAdvance {
   }
 
   private async allInputs(scope: { tenantId: string }, sessionId: string) {
-    const inputs: import('@keeco/session').SessionInputRecord[] = [];
+    const inputs: import('@keeco/plugins/builtin/sessions').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
       const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
@@ -900,18 +1114,40 @@ export class SessionAdvance {
     for (const input of inputs) {
       if (input.kind !== 'steer' || input.status !== 'accepted' || input.claim !== null) continue;
       if (!input.targetRunId) continue;
-      const content = input.content as { text?: string } | string | null;
-      const text =
-        content && typeof content === 'object' && typeof content.text === 'string'
-          ? content.text
-          : typeof content === 'string'
-            ? content
-            : '';
+      const content = input.content;
+      const text = steerTextOf(content);
+      // 元素标注 (WP09 §10.3 step 4): render the validated annotation block
+      // into the delivered text — the supplement the model receives keeps the
+      // source observation id, its revision and the frame transform version.
+      // A malformed block on a legacy row renders nothing (the submission
+      // boundary refuses new ones) — never fabricated marks.
+      const annotations = validateSteerAnnotations(content) ?? undefined;
+      const deliveredText = annotations
+        ? `${text}\n\n[target annotations]\n${JSON.stringify(annotations)}`
+        : text;
+      // 附图: prepare attachment-sourced parts under the input's own actor.
+      // Without the ports (or a readable sealed binding) the input keeps its
+      // deferred evidence — the same honest no-op as an absent steer port.
+      const attachments = input.attachmentVersionIds;
+      let parts: readonly ModelContentPart[] | undefined;
+      if (attachments.length > 0) {
+        if (!this.steerAttachments) continue;
+        const prepared = await prepareSteerAttachments({
+          ports: this.steerAttachments,
+          tenantId: scope.tenantId,
+          actor: { type: input.actorType, id: input.actorId },
+          authorityCeiling: input.authorityCeiling,
+          attachmentVersionIds: attachments
+        });
+        if (!prepared) continue; // unreadable now — deferred, retried later
+        parts = prepared;
+      }
       const outcome = await this.steer.deliver({
         tenantId: scope.tenantId,
         runId: input.targetRunId,
         inputId: input.id,
-        text
+        text: deliveredText,
+        ...(parts ? { parts } : {})
       });
       if (outcome === 'steer_not_supported') {
         const rejected = await this.admission.markInputEvidence(

@@ -713,12 +713,16 @@ function bindingOf(outcome: SubmissionResolution): ExecutionBinding {
  * then claim from the in-memory ledger. */
 async function claimRun(
   fixture: AuthorityFixture,
-  options: { key?: string; agent?: { agentId: string; installationId: string } | null } = {}
+  options: {
+    key?: string;
+    principal?: ExecutionPrincipal;
+    agent?: { agentId: string; installationId: string } | null;
+  } = {}
 ): Promise<DispatchClaim> {
   const submitted = await fixture.service.submit(
     { idempotencyKey: options.key ?? 'harness-claim-0001', prompt: 'hello' },
     {
-      principal: PRINCIPAL,
+      principal: options.principal ?? PRINCIPAL,
       agent: options.agent === undefined ? null : options.agent
     }
   );
@@ -1021,7 +1025,10 @@ describe('execution-binding authority: model authority is mandatory (round-4 def
     const tool = {
       capability: 'session.office',
       capabilityVersion: '1.0.0',
-      sessionPlugin: { cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['session.office#inspect'] },
+      sessionPlugin: {
+        cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+        operations: ['session.office#inspect']
+      },
       plugin: null,
       operations: ['inspect']
     };
@@ -1038,7 +1045,12 @@ describe('execution-binding authority: model authority is mandatory (round-4 def
       { idempotencyKey: 'office-selection', prompt: 'inspect', tools: ['session.office'] },
       {
         principal: PRINCIPAL,
-        plugins: [{ cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['session.office#inspect'] }]
+        plugins: [
+          {
+            cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
+            operations: ['session.office#inspect']
+          }
+        ]
       }
     );
     expect(result.outcome).toBe('created');
@@ -1090,6 +1102,41 @@ describe('execution-binding authority: principal and scope (fail closed)', () =>
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: account liveness', () => {
+  it('rechecks device transport authority after admission, even with an active user and unchanged model grant', async () => {
+    let active = true;
+    const principal: ExecutionPrincipal = {
+      ...PRINCIPAL,
+      source: 'http-device',
+      accountAuthentication: {
+        kind: 'device-resource',
+        accountId: 'account',
+        deviceId: 'device',
+        generation: 1
+      }
+    };
+    const fixture = makeAuthority({
+      deps: () => ({
+        account: {
+          userById: async () => ({ status: 'active' }),
+          resourceProofActive: async () => active
+        }
+      })
+    });
+    const claim = await claimRun(fixture, { principal });
+    active = false;
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'credential_revoked'
+    });
+    expect(fixture.state.modelCalls).toEqual([]);
+    expect(refusalOf(await submit(makeAuthority(), { principal })).reason).toBe(
+      'credential_revoked'
+    );
+    const { accountAuthentication: _proof, ...withoutProof } = principal;
+    expect(refusalOf(await submit(fixture, { principal: withoutProof })).reason).toBe(
+      'credential_revoked'
+    );
+  });
   it('refuses disabled and unknown accounts at submission', async () => {
     const fixture = makeAuthority();
     fixture.state.accounts.set(PRINCIPAL.subject.id, 'disabled');
@@ -1239,7 +1286,7 @@ describe('execution-binding authority: release configuration is honored (round-4
   it('resolves saved Agent connector references through live account authorization', async () => {
     const selection = {
       connectorId: 'test-service',
-      authorizationId: '019a1234-1234-7123-8123-123456789abc',
+      connectionId: '019a1234-1234-7123-8123-123456789abc',
       operations: ['read']
     };
     const calls: unknown[] = [];
@@ -1258,7 +1305,7 @@ describe('execution-binding authority: release configuration is honored (round-4
               plugin: null,
               connector: {
                 ...selection,
-                ownerUserId: PRINCIPAL.subject.id,
+                ownerAccountId: '019a1234-1234-7123-8123-123456789def',
                 visibility: 'personal',
                 accountLabel: 'Research',
                 grantedOperations: ['read']
@@ -1271,7 +1318,7 @@ describe('execution-binding authority: release configuration is honored (round-4
     const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
     const binding = bindingOf(await submit(fixture, { agent }));
     expect(binding.tools).toMatchObject([
-      { connector: { authorizationId: selection.authorizationId, grantedOperations: ['read'] } }
+      { connector: { connectionId: selection.connectionId, grantedOperations: ['read'] } }
     ]);
     expect(calls).toEqual([{ principal: PRINCIPAL, selections: [selection] }]);
     expect(binding.agentDebug).toBeUndefined();
@@ -1379,7 +1426,7 @@ describe('execution-binding authority: release configuration is honored (round-4
             throw new Error('Published model has no default fallback');
           },
           async resolveAuthorized(_principal, _identifier, catalogId) {
-            selected.push(catalogId);
+            selected.push(catalogId ?? undefined);
             return catalogId === VIEW_B.modelCatalogId ? VIEW_B : VIEW_A;
           }
         }
@@ -2491,7 +2538,11 @@ describe('execution-binding authority: current operation grants at dispatch (rou
         { content: 'done after smuggling refusal', toolCalls: [] }
       ]
     });
-    const result = await driveAgentRun(fixture, 'r5-smuggle-0001');
+    const result = await driveAgentRun(fixture, 'r5-smuggle-0001', {
+      idempotencyKey: 'r5-smuggle-0001',
+      prompt: 'hello',
+      approvalMode: 'full_access'
+    });
     expect(result.run.status).toBe('succeeded');
     // fs.write was callable on the executor and allowed by nobody — the
     // per-call operation bound refused it; the handler never ran.
@@ -3603,7 +3654,11 @@ describe('plugin execution target: neutral unknown-effect declaration (round-8 R
       ],
       executor: outcomeRecordExecutor('unknown', handlerRuns)
     });
-    const result = await driveAgentRun(fixture, 'r8-unknown-0001');
+    const result = await driveAgentRun(fixture, 'r8-unknown-0001', {
+      idempotencyKey: 'r8-unknown-0001',
+      prompt: 'hello',
+      approvalMode: 'full_access'
+    });
     expect(result.run.status).toBe('failed');
     expect(result.run.failure?.code).toBe('unknown_side_effect');
     // The executor's declaration ran exactly once and settled exactly once.
@@ -3732,6 +3787,7 @@ describe('explicit model selection admission', () => {
         }
       })
     });
+    if (!VIEW_A.modelCatalogId) throw new Error('Expected published catalog identity');
     fixture.state.resolvedViews.set(VIEW_A.modelCatalogId, VIEW_A);
     const result = await fixture.service.submit(
       {

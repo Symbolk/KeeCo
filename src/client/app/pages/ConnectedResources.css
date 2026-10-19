@@ -1,0 +1,105 @@
+.connected-resources {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--app-border, #e2e8ec);
+  margin-bottom: 20px;
+}
+.connected-resources > header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.connected-resources h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.connected-resources > header > span {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+.connected-resources > header > button {
+  margin-left: auto;
+}
+.connected-resource-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.connected-resource-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.connected-resource-title > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connected-resource-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.connected-resource-source > span,
+.connected-resource-note,
+.connected-resources-empty,
+.connected-resource-submit > span {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.connected-resource-note {
+  margin: 0;
+}
+.connected-resource-label {
+  font-size: 13px;
+}
+.connected-resource-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.connected-resource-submit button {
+  color: var(--app-primary, #217567);
+}
+.connected-resource-result {
+  border-top: 1px solid var(--app-border, #e2e8ec);
+  padding-top: 16px;
+}
+.connected-resource-result h4,
+.connected-resource-receipts h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.connected-resource-result > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  font-size: 14px;
+}
+.connected-resource-receipts {
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border, #e2e8ec);
+}
+.connected-resource-receipts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.connected-resource-search {
+  margin-bottom: 16px;
+}
+.connected-resource-result pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.connected-resource-result p {
+  margin: 0 0 10px;
+}

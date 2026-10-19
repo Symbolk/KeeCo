@@ -1,3 +1,6 @@
+import { accountAuthority } from './helpers/account-world.js';
+
+import type { SessionPrincipal } from '../apps/api/src/session-auth.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
@@ -8,7 +11,10 @@ import {
   builtinTestCapabilities,
   type ModelClient
 } from '@keeco/agent-runtime';
-import { CollaborationService, InMemoryCollaborationStore } from './helpers/retired-collaboration/index.js';
+import {
+  CollaborationService,
+  InMemoryCollaborationStore
+} from './helpers/retired-collaboration/index.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -19,11 +25,9 @@ import { SkillService, InMemorySkillStore } from '@keeco/skills';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
   IdentityAuthorizationService,
-  IdentityService,
   InMemoryIdentityAuditLog,
   InMemoryIdentityStore,
   InMemoryRoleDirectoryStore,
-  LoginThrottle,
   MemoryIdentityTransactor
 } from '@keeco/identity';
 import { MatterService } from './helpers/retired-matter/index.js';
@@ -69,8 +73,10 @@ const TENANT = 'tenant-1';
 const NOW = new Date('2026-01-01T00:00:00Z');
 
 const cleanup: FastifyInstance[] = [];
+const authCleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   for (const app of cleanup.splice(0).reverse()) await app.close();
+  for (const close of authCleanup.splice(0).reverse()) await close();
 });
 
 const echoModel: ModelClient = {
@@ -102,7 +108,7 @@ interface Stack {
   service: ConversionService;
   conversionStore: InMemoryConversionStore;
   audit: InMemoryConversionAuditLog;
-  identity: IdentityService;
+  identity: { resolveSession: (token: string) => Promise<SessionPrincipal | null> };
   authorization: IdentityAuthorizationService;
   collaboration: CollaborationService;
   runs: AgentRunService;
@@ -118,40 +124,40 @@ interface Stack {
 
 async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Stack> {
   // Identity: real users + sessions + the role directory for agent.manage.
+  const {
+    identity: accountDirectory,
+    accounts,
+    guard
+  } = await accountAuthority(authCleanup, TENANT);
+  const identity = { resolveSession: guard.resolve };
   const identityStore = new InMemoryIdentityStore();
-  const identity = new IdentityService({
-    store: identityStore,
-    tenantId: TENANT,
-    sessionTtlMs: 3_600_000,
-    rememberMeTtlMs: 86_400_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000, now: () => NOW.getTime() }),
-    now: () => NOW
-  });
-  const user = await identity.createUser({
+  const user = await accountDirectory.createUser({
     email: 'user@example.com',
     displayName: 'User',
     password: 'password-12345',
     roles: ['member']
   });
-  const admin = await identity.createUser({
+  const admin = await accountDirectory.createUser({
     email: 'admin@example.com',
     displayName: 'Admin',
     password: 'password-12345',
     roles: ['tenant_admin']
   });
-  const userLogin = await identity.login({
+  const userLogin = await accounts.login({
     email: 'user@example.com',
     password: 'password-12345',
     ip: '127.0.0.1',
     userAgent: 'vitest'
   });
-  const adminLogin = await identity.login({
+  const adminLogin = await accounts.login({
     email: 'admin@example.com',
     password: 'password-12345',
     ip: '127.0.0.1',
     userAgent: 'vitest'
   });
-  if (!userLogin.ok || !adminLogin.ok) throw new Error('test logins must succeed');
+  if (!userLogin || !adminLogin) throw new Error('test logins must succeed');
+  await identityStore.createUser(user);
+  await identityStore.createUser(admin);
   const directory = new InMemoryRoleDirectoryStore(identityStore, () => NOW);
   directory.defineTenantStatus(TENANT, 'active');
   const authorization = new IdentityAuthorizationService({
@@ -277,13 +283,13 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
     artifacts,
     matter,
     constructionAgentId: agent.id,
-    tokens: { user: userLogin.sessionToken, admin: adminLogin.sessionToken },
+    tokens: { user: userLogin.token, admin: adminLogin.token },
     users: { user: user.id, admin: admin.id }
   };
 }
 
 interface TestRequest extends FastifyRequest {
-  testPrincipal: Awaited<ReturnType<IdentityService['resolveSession']>>;
+  testPrincipal: SessionPrincipal | null;
 }
 
 function makeHttp(stack: Stack): FastifyInstance {

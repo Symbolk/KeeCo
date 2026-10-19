@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { CoreMemory, CoreMemoryError } from '@keeco/memory';
+import { CoreMemory, CoreMemoryError } from '@keeco/plugins/builtin/memory';
 import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {
   memoryScopeRefSchema,

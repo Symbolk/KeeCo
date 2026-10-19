@@ -23,8 +23,25 @@ export interface DocumentTransaction {
   proposals(): Promise<DocumentProposal[]>;
 }
 
+export interface DocumentIdentityAlias {
+  readonly aliasDigest: string;
+  readonly legacyDocumentId: string;
+}
+
 export interface DocumentStore {
   checkReady(): Promise<void>;
+  /**
+   * Resolve a trusted owner's import/idempotency alias to a durable document ID.
+   * The digest is a lookup key, never an entity ID. New bindings allocate UUIDv7;
+   * an existing historical revision keeps its original ID and references.
+   * A reservation survives failed creation so a retry and plugin remount agree.
+   */
+  resolveIdentity(
+    actor: DocumentActor,
+    aliasDigest: string,
+    legacyDocumentId: string,
+    aliases?: readonly DocumentIdentityAlias[]
+  ): Promise<string>;
   /**
    * Legacy Transact: key '' = read-only observe (no lock, commit forbidden);
    * otherwise serialized per (tenant, owner, document) with receipt replay —

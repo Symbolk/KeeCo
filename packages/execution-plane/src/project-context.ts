@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { ProjectContextSnapshot, ProjectWorkspaceFactsSnapshot } from '@keeco/contracts';
-import { projectContextSnapshot, projectWorkspaceFacts } from '@keeco/session';
+import { projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/builtin/sessions';
 import { isDeepStrictEqual } from 'node:util';
 
 /** Owner-scoped read of the bounded project context; PG in production, stubs in tests. */
@@ -92,7 +92,9 @@ export type ProjectWorkspaceFactsSource = (
   signal?: AbortSignal
 ) => Promise<ProjectWorkspaceFactsSnapshot | null>;
 
-export function pgProjectWorkspaceFactsSource(pool: Pick<Pool, 'query'>): ProjectWorkspaceFactsSource {
+export function pgProjectWorkspaceFactsSource(
+  pool: Pick<Pool, 'query'>
+): ProjectWorkspaceFactsSource {
   return async (actor, sessionId) => {
     const snapshot = await projectWorkspaceFacts(pool, actor, sessionId);
     return snapshot && !('unavailable' in snapshot) ? snapshot : null;

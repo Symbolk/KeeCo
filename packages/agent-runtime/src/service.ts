@@ -9,7 +9,11 @@ import {
   createContextPackManifest,
   type ContextPackManifest
 } from './context-pack.js';
-import { validateModelDispatch, type ModelGenerateRequest } from './execution/model.js';
+import {
+  MODEL_EXECUTION_TIMEOUT_MS,
+  validateModelDispatch,
+  type ModelGenerateRequest
+} from './execution/model.js';
 import { assertHistoryAdoption } from './context-history.js';
 import { projectReferenceAssembly, ReferenceMaterialChangedError } from './context-references.js';
 import { newEntityId } from '@keeco/ids';
@@ -17,15 +21,19 @@ import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
 import { runBudgetSchema, toolApprovalModeSchema } from '@keeco/contracts';
 import {
+  assertSteerParts,
   defaultAgentDriver,
   driverRecoveryOf,
   restartOnlyExecutorOf,
+  sameSteerParts,
   type AgentDriver,
   type DriverAction,
   isDriverState,
   type DriverState,
   type DriverTranscriptEntry,
-  type ModelResponse
+  type ModelContentPart,
+  type ModelResponse,
+  type SteerSupplementPart
 } from './domain/driver.js';
 import {
   coerceToolArguments,
@@ -323,6 +331,10 @@ export class AgentRunService {
   private readonly principalScope: boolean;
   private readonly skipUnserviceable: boolean;
   private dispatchPass: Promise<unknown> = Promise.resolve();
+  private readonly modelAssemblies = new Map<
+    string,
+    ReturnType<AgentRunService['assembleModelCall']>
+  >();
   private readonly workerId: string;
   /**
    * H-1 (review 2026-10-09 #2): identity of THIS service instance, pinned
@@ -893,6 +905,40 @@ export class AgentRunService {
         typeof discoveryProperties === 'object' &&
         'query' in discoveryProperties &&
         'names' in discoveryProperties;
+      // A sealed question continuation should not spend another inference
+      // round rediscovering tools. Carry visibility only; the current binding
+      // and normal dispatch revalidation still own permission and versions.
+      let discoveredTools: string[] = [];
+      const context = run.input.sessionContext;
+      if (
+        discoverable &&
+        context?.continuationRunId &&
+        context.questionResponseMode !== 'respond'
+      ) {
+        const prior = await this.store.getRun(context.continuationRunId);
+        if (
+          prior &&
+          prior.id !== run.id &&
+          prior.tenantId === run.tenantId &&
+          prior.input.sessionContext?.sessionId === context.sessionId &&
+          prior.input.principal?.workspaceId === run.input.principal?.workspaceId &&
+          prior.input.principal?.subject.kind === 'user' &&
+          run.input.principal?.subject.kind === 'user' &&
+          prior.input.principal.subject.id === run.input.principal.subject.id &&
+          ['succeeded', 'failed', 'canceled'].includes(prior.status) &&
+          isDriverState(prior.driverState)
+        ) {
+          const allowed = new Set(run.binding?.tools.map((tool) => tool.capability));
+          discoveredTools = [
+            ...new Set([
+              ...(prior.driverState.discoveredTools ?? []),
+              ...prior.driverState.transcript.flatMap((entry) =>
+                (entry.toolCalls ?? []).map((call) => call.name)
+              )
+            ])
+          ].filter((name) => allowed.has(name));
+        }
+      }
       initial = this.pinDriver({
         ...this.driver.initialize(run.input.prompt),
         ...(this.driver.id === 'keeco.agent-loop' &&
@@ -901,7 +947,7 @@ export class AgentRunService {
             ? { completionPolicy: 'when-planned' as const }
             : { requireCompletion: true }
           : {}),
-        ...(discoverable ? { toolDiscovery: 'search-v1' as const } : {})
+        ...(discoverable ? { toolDiscovery: 'search-v1' as const, discoveredTools } : {})
       });
     } catch {
       await this.failRun(run, 'internal_error', 'Agent driver initialization failed');
@@ -987,12 +1033,18 @@ export class AgentRunService {
         return;
       }
       if (action.action === 'create-model-call') {
+        // A persisted intent may already be waiting for dispatch or a receipt.
+        // Recovery polls must inspect that intent before reading and validating
+        // the entire context again. CAS below remains the authority when two
+        // workers race to create the first intent; dispatch still revalidates
+        // the saved input against current permissions and source revisions.
+        if (await this.resumeExistingModelCall(run, action.iteration)) return;
         // E01 round-5: the SEALED BINDING decides the run's tool surface —
         // exactly the capabilities it sealed (release configuration for
         // installed agents, the wire declaration for free runs). The request
         // `tools` field never widens what the model is offered, what admission
         // allows, or what recovery rebuilds.
-        const prepared = await this.assembleModelCall(run, action.transcript, action.iteration);
+        const prepared = await this.assembleModelIntent(run, action.transcript, action.iteration);
         if (!prepared) return;
         const { assembled } = prepared;
         const committed = await this.store.commitDriver({
@@ -1034,26 +1086,7 @@ export class AgentRunService {
           }
           if (created.reason === 'run-missing') return;
           if (created.reason === 'duplicate') {
-            const existing = (
-              await this.store.listCalls(runId, undefined, {
-                kind: 'model',
-                generation: run.leaseGeneration,
-                round: action.iteration
-              })
-            ).find(
-              (call) =>
-                call.kind === 'model' &&
-                call.generation === run.leaseGeneration &&
-                call.input.round === action.iteration
-            );
-            if (
-              existing &&
-              (existing.status === 'succeeded' ||
-                existing.status === 'failed' ||
-                existing.status === 'unknown')
-            ) {
-              await this.continueFromSettledCall(runId, existing);
-            }
+            await this.resumeExistingModelCall(run, action.iteration);
           }
           return;
         }
@@ -1208,18 +1241,56 @@ export class AgentRunService {
   }
 
   /** A policy failure keeps the call pending: approval is only ever waived, never lost. */
+  private async assembleModelIntent(
+    run: RunRecord,
+    transcript: readonly DriverTranscriptEntry[],
+    iteration: number
+  ) {
+    // Coalesce simultaneous local recovery/receipt nudges for the same sealed
+    // driver version. Never reuse this for dispatch-time source reassembly.
+    const key = JSON.stringify([run.id, run.driverVersion, run.leaseGeneration, iteration]);
+    const pending = this.modelAssemblies.get(key);
+    if (pending) return pending;
+    const assembly = this.assembleModelCall(run, transcript, iteration);
+    this.modelAssemblies.set(key, assembly);
+    try {
+      return await assembly;
+    } finally {
+      if (this.modelAssemblies.get(key) === assembly) this.modelAssemblies.delete(key);
+    }
+  }
+
+  private async resumeExistingModelCall(run: RunRecord, iteration: number): Promise<boolean> {
+    const existing = (
+      await this.store.listCalls(run.id, undefined, {
+        kind: 'model',
+        generation: run.leaseGeneration,
+        round: iteration
+      })
+    ).find(
+      (call) =>
+        call.kind === 'model' &&
+        call.generation === run.leaseGeneration &&
+        call.input.round === iteration
+    );
+    if (!existing) return false;
+    if (['succeeded', 'failed', 'unknown'].includes(existing.status))
+      await this.continueFromSettledCall(run.id, existing);
+    return true;
+  }
+
   private async approvalWaiverOf(
     run: RunRecord,
     capabilityId: string,
     input: Record<string, unknown>
   ): Promise<ApprovalWaiver | null> {
     const mode = effectiveApprovalMode(run);
-    if (!this.approvalPolicy || !mode || mode === 'full_access') return null;
+    if (!this.approvalPolicy) return null;
     try {
       return await this.approvalPolicy.waiver({
         runId: run.id,
         tenantId: run.tenantId,
-        mode,
+        mode: mode ?? 'on_demand',
         capabilityId,
         arguments: toolUserArguments(input)
       });
@@ -1234,7 +1305,7 @@ export class AgentRunService {
         })`,
         runId: run.id
       });
-      return null;
+      return 'authorization-required';
     }
   }
 
@@ -2096,13 +2167,31 @@ export class AgentRunService {
     // so the executor — model wire call or plugin operation — can stop.
     const controller = new AbortController();
     if (this.shutdownAbort) controller.abort(PROCESS_SHUTDOWN_ABORT);
-    const executionTimer = boundedTool
-      ? setTimeout(
-          () =>
-            controller.abort(new DOMException('Tool execution deadline exceeded', 'TimeoutError')),
-          Math.max(1, claim.command.deadlineMs)
-        )
-      : undefined;
+    // The 60s saved-input preparation fence is not the model's streaming
+    // lifetime. Renew ownership for the same absolute generation budget used
+    // by provider adapters, still bounded by an explicit call/run deadline.
+    const modelExecutionMs =
+      claim.call.kind === 'model'
+        ? Math.min(
+            MODEL_EXECUTION_TIMEOUT_MS,
+            claim.call.deadlineAt
+              ? claim.call.deadlineAt.getTime() - this.now().getTime()
+              : Infinity,
+            claim.run.budget.runDeadlineMs === null
+              ? Infinity
+              : claim.run.createdAt.getTime() +
+                  claim.run.budget.runDeadlineMs -
+                  this.now().getTime()
+          )
+        : null;
+    const executionBudgetMs = modelExecutionMs ?? claim.command.deadlineMs;
+    const executionTimer =
+      boundedTool || modelExecutionMs !== null
+        ? setTimeout(
+            () => controller.abort(new DOMException('Execution deadline exceeded', 'TimeoutError')),
+            Math.max(1, executionBudgetMs)
+          )
+        : undefined;
     executionTimer?.unref();
     const runControllers = this.inflight.get(claim.run.id) ?? new Set<AbortController>();
     this.inflight.set(claim.run.id, runControllers);
@@ -2115,8 +2204,7 @@ export class AgentRunService {
     // deadline plus one lease TTL of grace: an executor that ignores every
     // signal loses its lease to the recovery scan (external-unknown is
     // never blindly retried).
-    const stopRenewAt =
-      this.now().getTime() + Math.max(0, claim.command.deadlineMs) + this.leaseTtlMs;
+    const stopRenewAt = this.now().getTime() + Math.max(0, executionBudgetMs) + this.leaseTtlMs;
     const leaseRenewals = new Set<Promise<void>>();
     const heartbeat = setInterval(() => {
       if (this.now().getTime() >= stopRenewAt) {
@@ -2722,6 +2810,18 @@ export class AgentRunService {
           'Tool call has not been approved'
         );
     }
+    if (claim.call.approval?.decidedBy === 'policy:persistent-grant') {
+      const live = await this.approvalWaiverOf(
+        claim.run,
+        claim.call.capabilityId,
+        claim.call.input
+      );
+      if (live !== 'persistent-grant' && live !== 'session-owned')
+        return failed(
+          'capability_grant_revoked',
+          'Persistent authorization changed before dispatch'
+        );
+    }
     const decision = await this.admission.check({
       runId: claim.run.id,
       authority: claim.run.authority,
@@ -3137,10 +3237,7 @@ export class AgentRunService {
     }
   }
 
-  async cancel(
-    runId: string,
-    expectedVersion?: number
-  ): Promise<ReturnType<RunStore['cancelRun']>> {
+  async cancel(runId: string, expectedVersion?: number): ReturnType<RunStore['cancelRun']> {
     const result = await this.store.cancelRun(runId, this.now(), expectedVersion);
     if (result.outcome !== 'rejected') {
       // E01 round-6: an accepted cancel aborts this process's in-flight
@@ -3172,8 +3269,20 @@ export class AgentRunService {
       const state = structuredClone(run.driverState);
       if (isDriverState(state)) {
         if (!state.pendingSteers?.length) return;
+        // WP09 §10.3 step 4: adopted supplements enter the transcript as
+        // multimodal user messages — the parts ride as contentParts so the
+        // next model call (and only that call's context) carries the
+        // supplement's attachments.
         state.transcript.push(
-          ...state.pendingSteers.map(({ text }) => ({ role: 'user' as const, content: text }))
+          ...state.pendingSteers.map((supplement) => ({
+            role: 'user' as const,
+            content: supplement.text,
+            ...(supplement.parts?.length
+              ? {
+                  contentParts: structuredClone([...supplement.parts]) as ModelContentPart[]
+                }
+              : {})
+          }))
         );
         state.adoptedSteers = [...(state.adoptedSteers ?? []), ...state.pendingSteers];
         state.pendingSteers = [];
@@ -3211,7 +3320,7 @@ export class AgentRunService {
    */
   async steerInput(
     runId: string,
-    input: { inputId: string; text: string }
+    input: { inputId: string; text: string; parts?: readonly ModelContentPart[] }
   ): Promise<
     | { outcome: 'appended'; runId: string }
     | { outcome: 'run_not_found' }
@@ -3222,6 +3331,10 @@ export class AgentRunService {
     | { outcome: 'steer_not_supported' }
   > {
     const text = input.text.trim();
+    // WP09 §10.3 step 4: the supplement's attachment parts. Trusted-seam
+    // validation — the delivery seam prepares attachment-only parts, so a
+    // violation here is a caller defect, not a delivery outcome.
+    if (input.parts?.length) assertSteerParts(input.parts);
     for (let guard = 0; guard < 8; guard++) {
       const run = await this.store.getRun(runId);
       if (!run) return { outcome: 'run_not_found' };
@@ -3233,13 +3346,18 @@ export class AgentRunService {
           ...(run.driverState.pendingSteers ?? [])
         ].find((receipt) => receipt.inputId === input.inputId);
         if (prior)
-          return prior.text === text
+          return prior.text === text && sameSteerParts(prior.parts, input.parts)
             ? { outcome: 'appended', runId }
             : { outcome: 'steer_conflict' };
       }
       if (hasGraphDriverState(run.driverState))
         return this.graph
-          ? this.graph.steerInput(runId, { inputId: input.inputId, text })
+          ? this.graph.steerInput(runId, {
+              inputId: input.inputId,
+              text,
+              // The supplement's parts ride the graph receipt unchanged.
+              ...(input.parts?.length ? { parts: input.parts } : {})
+            })
           : { outcome: 'run_not_driver' };
       // Empty input is a no-op, but cannot overwrite a previous nonempty receipt.
       if (text === '') return { outcome: 'appended', runId };
@@ -3254,7 +3372,17 @@ export class AgentRunService {
       if (state.phase === 'done') return { outcome: 'run_finalizing' };
       const next = this.pinDriver({
         ...structuredClone(state),
-        pendingSteers: [...(state.pendingSteers ?? []), { inputId: input.inputId, text }]
+        pendingSteers: [
+          ...(state.pendingSteers ?? []),
+          {
+            inputId: input.inputId,
+            text,
+            // Keep the no-parts receipt byte-identical to the pre-parts shape.
+            ...(input.parts?.length
+              ? { parts: structuredClone([...input.parts]) as SteerSupplementPart[] }
+              : {})
+          }
+        ]
       });
       const updated = await this.store.advanceDriver(
         runId,
@@ -3280,7 +3408,7 @@ export class AgentRunService {
     return { outcome: 'steer_conflict' };
   }
 
-  async rewind(runId: string, checkpointId: string): Promise<ReturnType<RunStore['rewindRun']>> {
+  async rewind(runId: string, checkpointId: string): ReturnType<RunStore['rewindRun']> {
     const result = await this.store.rewindRun(runId, checkpointId, this.now());
     if (result.outcome === 'rewound') {
       this.observe({

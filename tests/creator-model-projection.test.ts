@@ -1,14 +1,19 @@
 import { expect, it } from 'vitest';
 import type { CreatorJob } from '@keeco/creator-runtime';
-import {
-  creatorModelJob,
-  creatorModelReceipt
-} from '../packages/execution-plane/src/creator-tools.js';
+import { creatorModelJob, creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
 
 it('replays legacy repair receipts that only retained verdict metadata', () => {
-  const job = { id: 'job', pins: {}, repairs: [{ baseline: { id: 'old-evidence', passed: false },
-    evidence: { id: 'new-evidence', passed: true } }], artifacts: [{ draft: { name: 'agent' },
-    evidence: { id: 'artifact-evidence', passed: true } }] } as unknown as CreatorJob;
+  const job = {
+    id: 'job',
+    pins: {},
+    repairs: [
+      {
+        baseline: { id: 'old-evidence', passed: false },
+        evidence: { id: 'new-evidence', passed: true }
+      }
+    ],
+    artifacts: [{ draft: { name: 'agent' }, evidence: { id: 'artifact-evidence', passed: true } }]
+  } as unknown as CreatorJob;
   const first = creatorModelReceipt('agent_creator_test', { creation: job });
   expect(creatorModelReceipt('agent_creator_test', first)).toEqual(first);
   expect(JSON.stringify(first)).toContain('old-evidence');

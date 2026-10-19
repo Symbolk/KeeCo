@@ -20,9 +20,9 @@ import type { OfficeInvocationContext } from '@keeco/office';
 import {
   COLLABORATION_OFFICE_CAPABILITY,
   createCollaborationOfficeTarget,
-  firstPartyOfficeAuthorizer,
   type OfficeReleaseReporter
 } from '@keeco/execution-plane';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
 
 function command(attemptId = 'attempt-1'): ExecutionCommand {
   return {

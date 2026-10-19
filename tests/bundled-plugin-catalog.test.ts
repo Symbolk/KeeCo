@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDisplay } from '@linkeedeck/plugin-contracts';
-import { apiProfile, platformProfile } from '../packages/plugins/src/profile.js';
+import { apiProfile, platformProfile } from '../packages/plugins/src/composition/profiles/index.js';
 import { cordisHost, lockProfile, resolveProfile } from '@keeco/plugins';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 
@@ -28,7 +28,7 @@ describe('bundled Cordis plugin market projection', () => {
   it('shows exact retained code only for an active API entry in a verified release', () => {
     const entries = [
       { id: 'keeco-monitor', name: '@keeco/monitor' },
-      { id: 'keeco-office', name: '@keeco/office', disabled: true }
+      { id: 'keeco-office', name: '@keeco/plugins/builtin/office', disabled: true }
     ];
     const resolved = resolveProfile(
       [{ id: 'test-bundle', version: '1.0.0', entries, peers: cordisHost }],
@@ -87,7 +87,7 @@ it('projects actual packaged authoring READMEs with meaningful names and safe re
       { id: `keeco-${key}`, name: `@keeco/${key}`, active: true }
     ])[0]!;
     const readme = await readFile(
-      new URL(`../packages/development-runtime/${key}/README.md`, import.meta.url),
+      new URL(`../packages/plugins/src/builtin/authoring/${key}/README.md`, import.meta.url),
       'utf8'
     );
     expect(document.product.documentation).toBe(readme);

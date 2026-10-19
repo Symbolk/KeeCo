@@ -1,0 +1,357 @@
+/**
+ * Browser frame source (WP07 slice B, design §12.1) — the capture runner that
+ * bridges the driver's CDP screencast into the view stack's FrameHub.
+ *
+ * Per resource: on session-started (browser.open / restart replacement) it
+ * attaches a screencast; every capture is rate-gated (headless frames are
+ * invalidation-driven, so the gate bounds artifact churn, not liveness),
+ * written as an owner-attributed attachment, and ingested with the live
+ * surface revision and a derived coordinate transform. Session-stopped
+ * (close/restart) detaches and forgets per-resource state. A use-boundary
+ * guard (enterprise revocation) is re-verified throttled on the frame path:
+ * refusal stops the cast and hands the resource to the composition's
+ * invalidation sweep — capture must not outlive its authority.
+ *
+ * Honesty notes (recorded in the WP07 ledger): the frame `revision` is the
+ * registry's surface revision — it moves on navigation/topology/viewport
+ * change, NOT on scroll; scroll-driven view revision is a later slice. Frame
+ * attachments beyond the reap window (2× ring capacity) are removed
+ * best-effort via the attachment port's optional remove — a plane without
+ * removal keeps them (bounded by the rate gate), never silently.
+ */
+
+import { newEntityId } from '@keeco/ids';
+import {
+  imageDimensions,
+  type InteractionStore,
+  type OwnedAttachmentPort
+} from '@keeco/interaction-runtime';
+import { OBSERVATION_IMAGE_MAX_EDGE_PX } from '@keeco/interaction-contracts';
+import type { ScreenFrame } from '@keeco/interaction-view';
+import type {
+  ScreencastCapture,
+  ScreencastHandle,
+  SessionChange
+} from '@keeco/browser-use-playwright';
+
+/** The driver surface this source needs (PlaywrightProvider implements it). */
+export interface ScreencastCapableProvider {
+  onSessionChange(listener: (change: SessionChange) => void): () => void;
+  startScreencast(
+    resourceId: string,
+    onCapture: (capture: ScreencastCapture) => void
+  ): Promise<ScreencastHandle | null>;
+  surfaceRevision(resourceId: string): number | null;
+}
+
+export interface BrowserFrameSourceDeps {
+  readonly store: InteractionStore;
+  readonly provider: ScreencastCapableProvider;
+  readonly attachments: OwnedAttachmentPort;
+  /** Minimum spacing between INGESTED frames (default 250ms). */
+  readonly minFrameIntervalMs?: number;
+  /**
+   * Bounded drop diagnostics (composition wires a rate-limited log): every
+   * silent-drop path reports a precise reason. Dropping frames is by design
+   * (liveness over completeness); being INVISIBLE about it is not — the
+   * 2026-10-15 S3 investigation cost hours against a fully silent chain.
+   */
+  readonly onDropped?: (reason: string) => void;
+  /**
+   * Enterprise use-boundary for CONTINUED production (2026-10-16 revocation
+   * gap): admission-time checks guard browser.open, but an ESTABLISHED cast
+   * keeps capturing until someone looks. Each resource's frames re-verify
+   * throttled; refusal stops that resource's cast AND hands it to
+   * onUnauthorized — the composition runs the same tombstone + lease-revoke +
+   * fence sweep as endpoint DELETE, so established watchers are cut by the
+   * fence move, not just future negotiations. Absent = no enterprise overlay
+   * (unsealed resources are allowed by the guard anyway — personal browsers
+   * never see a refusal).
+   */
+  readonly useGuard?: (input: {
+    accountId: string;
+    resourceId: string;
+  }) => Promise<{ allowed: true } | { refused: { code: string } }>;
+  /** Throttle window for the use re-check (default 1000ms — bounded staleness). */
+  readonly guardRecheckIntervalMs?: number;
+  /** Refusal callback: composition-side invalidation sweep (may throw → logged). */
+  readonly onUnauthorized?: (resourceId: string, code: string) => void;
+}
+
+interface ResourceCast {
+  handle: ScreencastHandle;
+  /** Frames are processed one-at-a-time per resource (keep-latest upstream). */
+  chain: Promise<void>;
+  lastIngestedAt: number;
+  /** Last use-boundary re-check (revocation gate); 0 = check on first frame. */
+  lastGuardCheckedAt: number;
+  lastAttachmentId: string | null;
+  frameSessionId: string;
+  sequence: number;
+  /**
+   * Attachment ids this resource's ring still serves, oldest first. Frames
+   * falling out of the window are reaped (best-effort) — §15: capture bytes
+   * must not accumulate without bound while a resource is live.
+   */
+  liveAttachmentIds: string[];
+}
+
+/**
+ * Reap window: twice the FrameRing capacity (8) — a viewer resuming from a
+ * slightly stale cursor still finds its frame; anything older is honestly
+ * gone and the client resyncs (A27 keep-latest discipline).
+ */
+const REAP_WINDOW = 16;
+/** Cast attach retries against a tab still mid-navigation (see attach()). */
+const ATTACH_RETRY_LIMIT = 4;
+const ATTACH_RETRY_DELAY_MS = 500;
+
+export class BrowserFrameSource {
+  private readonly casts = new Map<string, ResourceCast>();
+  private unsubscribe: (() => void) | null = null;
+  private readonly minFrameIntervalMs: number;
+  private readonly guardRecheckIntervalMs: number;
+
+  constructor(
+    private readonly deps: BrowserFrameSourceDeps,
+    /** FrameHub.ingest — the single sink ingested frames reach. */
+    private readonly ingest: (resourceId: string, frame: Omit<ScreenFrame, 'frameId'>) => void
+  ) {
+    this.minFrameIntervalMs = deps.minFrameIntervalMs ?? 250;
+    this.guardRecheckIntervalMs = deps.guardRecheckIntervalMs ?? 1_000;
+  }
+
+  /**
+   * Subscribe to the session lifecycle. Call BEFORE the first browser.open:
+   * the driver exposes no live-session enumeration, and in production the
+   * source starts at composition time, ahead of any session.
+   */
+  start(): void {
+    if (this.unsubscribe) return;
+    this.unsubscribe = this.deps.provider.onSessionChange((change) => {
+      // attach() handles its own failures (retry, honest drop) — but never
+      // let ANY rejection escape the lifecycle listener: an unhandled
+      // rejection here crashes the host process (2026-10-16 revocation
+      // acceptance run 6: Page.startScreencast raced a page navigation).
+      if (change.kind === 'started')
+        void this.attach(change.resourceId).catch((error: unknown) => {
+          this.deps.onDropped?.(
+            'attach-error:' +
+              change.resourceId +
+              ':' +
+              String(error instanceof Error ? error.message : error)
+          );
+        });
+      else void this.detach(change.resourceId).catch(() => undefined);
+    });
+  }
+
+  /** Stop every cast (process shutdown); the provider disposes its sessions. */
+  async stop(): Promise<void> {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    await Promise.allSettled([...this.casts.keys()].map((resourceId) => this.detach(resourceId)));
+  }
+
+  private async attach(resourceId: string): Promise<void> {
+    if (this.casts.has(resourceId)) return;
+    const entry: ResourceCast = {
+      handle: { stop: async () => undefined },
+      chain: Promise.resolve(),
+      lastIngestedAt: 0,
+      lastGuardCheckedAt: 0,
+      lastAttachmentId: null,
+      frameSessionId: newEntityId(),
+      sequence: 0,
+      liveAttachmentIds: []
+    };
+    // Reserve the slot BEFORE the async attach so a rapid started→stopped
+    // sequence cannot leak a second cast for the same resource.
+    this.casts.set(resourceId, entry);
+    // The attach races the tool's own navigation: the session 'started' event
+    // fires while the tab is still settling on its target URL, and a CDP
+    // session created mid-navigation refuses Page.startScreencast. Retry
+    // bounded; a permanent failure drops the reserved slot honestly (the
+    // resource lives, view negotiation reports no live transport) instead of
+    // wedging the slot with a dead cast.
+    let handle: ScreencastHandle | null = null;
+    let failure = '';
+    for (let attempt = 0; attempt < ATTACH_RETRY_LIMIT; attempt += 1) {
+      if (this.casts.get(resourceId) !== entry) return; // a stop raced us out
+      try {
+        handle = await this.deps.provider.startScreencast(resourceId, (capture) => {
+          this.onCapture(resourceId, entry, capture);
+        });
+        break;
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+        if (attempt < ATTACH_RETRY_LIMIT - 1) {
+          this.deps.onDropped?.('attach-retry:' + resourceId + ':' + failure);
+          await new Promise((done) => setTimeout(done, ATTACH_RETRY_DELAY_MS));
+        }
+      }
+    }
+    if (!handle && failure) {
+      this.casts.delete(resourceId);
+      this.deps.onDropped?.('attach-failed:' + resourceId + ':' + failure);
+      return;
+    }
+    if (!handle) {
+      // The session ended between the event and the attach — forget the slot.
+      this.casts.delete(resourceId);
+      this.deps.onDropped?.('attach-no-live-session:' + resourceId);
+      return;
+    }
+    if (this.casts.get(resourceId) !== entry) {
+      // A stop raced the attach; do not leave a live cast untracked.
+      await handle.stop();
+      return;
+    }
+    entry.handle = handle;
+  }
+
+  private async detach(resourceId: string): Promise<void> {
+    const entry = this.casts.get(resourceId);
+    if (!entry) return;
+    this.casts.delete(resourceId);
+    await entry.handle.stop().catch(() => undefined);
+  }
+
+  private onCapture(resourceId: string, entry: ResourceCast, capture: ScreencastCapture): void {
+    // Serialize per resource: a slow attachment write never reorders frames.
+    entry.chain = entry.chain.then(
+      () => this.processCapture(resourceId, entry, capture),
+      () => this.processCapture(resourceId, entry, capture)
+    );
+  }
+
+  private async processCapture(
+    resourceId: string,
+    entry: ResourceCast,
+    capture: ScreencastCapture
+  ): Promise<void> {
+    try {
+      if (this.casts.get(resourceId) !== entry) return;
+      // Rate gate: drop frames that arrive inside the minimum interval. The
+      // CDP ack already happened in the driver — Chromium keeps casting.
+      if (Date.now() - entry.lastIngestedAt < this.minFrameIntervalMs) return;
+      const resource = await this.deps.store.getResource(resourceId);
+      if (!resource) {
+        this.deps.onDropped?.('resource-unknown:' + resourceId);
+        return;
+      }
+      // Use-boundary re-check (revocation gate): throttled, on the frame path
+      // itself — an established cast must stop producing when the enterprise
+      // authority behind it dies, regardless of when any client reconnects.
+      // Frames are owner-attributed, so the principal is the resource owner.
+      if (
+        this.deps.useGuard &&
+        Date.now() - entry.lastGuardCheckedAt >= this.guardRecheckIntervalMs
+      ) {
+        entry.lastGuardCheckedAt = Date.now();
+        let verdict: { allowed: true } | { refused: { code: string } };
+        try {
+          verdict = await this.deps.useGuard({
+            accountId: resource.ownerAccountId,
+            resourceId
+          });
+        } catch (error) {
+          // A guard outage is NOT permission: the frame drops (fail-closed on
+          // production) with its own reason; the cast lives and the next
+          // window retries — availability, not a silent bypass.
+          this.deps.onDropped?.(
+            'use-guard-error:' +
+              resourceId +
+              ':' +
+              String(error instanceof Error ? error.message : error)
+          );
+          return;
+        }
+        if ('refused' in verdict) {
+          // Stop THIS cast, then invalidate the resource through the callback
+          // (tombstone + lease revoke + fence move): established watchers are
+          // cut by the fence, and future negotiations refuse at viewFacts —
+          // revocation is not allowed to live on as "owner history".
+          this.deps.onDropped?.('use-unauthorized:' + resourceId + ':' + verdict.refused.code);
+          void this.detach(resourceId);
+          this.deps.onUnauthorized?.(resourceId, verdict.refused.code);
+          return;
+        }
+      }
+      const dimensions = imageDimensions(capture.mimeType, capture.bytes);
+      if (!dimensions || capture.deviceWidth <= 0 || capture.deviceHeight <= 0) {
+        this.deps.onDropped?.(
+          'frame-unreadable:' +
+            resourceId +
+            (dimensions ? '' : `:${capture.mimeType}`) +
+            (capture.deviceWidth > 0 && capture.deviceHeight > 0 ? '' : ':no-device-metadata')
+        );
+        return;
+      }
+      if (
+        dimensions.width > OBSERVATION_IMAGE_MAX_EDGE_PX ||
+        dimensions.height > OBSERVATION_IMAGE_MAX_EDGE_PX
+      ) {
+        this.deps.onDropped?.(
+          `frame-oversized:${resourceId}:${dimensions.width}x${dimensions.height}`
+        );
+        return;
+      }
+      const written = await this.deps.attachments.write({
+        ownerAccountId: resource.ownerAccountId,
+        runId: entry.frameSessionId,
+        mimeType: capture.mimeType,
+        byteSize: capture.byteSize,
+        digest: capture.digest,
+        bytes: capture.bytes
+      });
+      if (this.casts.get(resourceId) !== entry) return;
+      entry.sequence += 1;
+      entry.lastIngestedAt = Date.now();
+      entry.lastAttachmentId = written.attachmentId;
+      // Reap window maintenance: a repeated digest keeps one id (content
+      // addressing dedupes); ids leaving the window are removed best-effort.
+      // Reaping never blocks the frame — a failed remove drops to the next
+      // frame's sweep, and absence of a remove port means "keep everything".
+      const window = entry.liveAttachmentIds.filter((id) => id !== written.attachmentId);
+      window.push(written.attachmentId);
+      const reaped = window.splice(0, Math.max(0, window.length - REAP_WINDOW));
+      entry.liveAttachmentIds = window;
+      if (reaped.length > 0 && this.deps.attachments.remove) {
+        for (const attachmentId of reaped) {
+          await this.deps.attachments
+            .remove({ attachmentId, ownerAccountId: resource.ownerAccountId })
+            .catch(() => undefined);
+        }
+      }
+      const surfaceRevision = this.deps.provider.surfaceRevision(resourceId);
+      this.ingest(resourceId, {
+        revision: surfaceRevision ?? 1,
+        frameRef: `cdp:${resourceId}:${entry.sequence}`,
+        mimeType: capture.mimeType,
+        byteSize: capture.byteSize,
+        dataRef: written.attachmentId,
+        transform: {
+          transformRevision: surfaceRevision ?? 1,
+          origin: { x: 0, y: 0 },
+          scale: dimensions.width / capture.deviceWidth,
+          rotation: '0',
+          capturedWidthPx: dimensions.width,
+          capturedHeightPx: dimensions.height,
+          logicalWidth: capture.deviceWidth,
+          logicalHeight: capture.deviceHeight
+        },
+        capturedAt: capture.capturedAt
+      });
+    } catch (error) {
+      // A failed frame pipeline step drops that frame; casting continues —
+      // but never invisibly: the composition's rate-limited log hears it.
+      this.deps.onDropped?.(
+        'frame-write-failed:' +
+          resourceId +
+          ':' +
+          String(error instanceof Error ? error.message : error)
+      );
+    }
+  }
+}

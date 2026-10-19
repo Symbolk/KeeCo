@@ -1,20 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { IdentityService, InMemoryIdentityStore } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 
-/**
- * Legacy /api/self/v1 collaboration read models, US11 slice (a) no-database
- * profile: the surface resolves through the session-backed compat layer, and
- * without a database there is no compat — so every route degrades honestly
- * with the bounded 503 (never a fabricated translation, never an in-memory
- * collaboration aggregate). With identity active the session gate still runs
- * FIRST: anonymous stays 401, and an authenticated session gets the honest
- * 503. The view-shape fidelity lives in the PG suite
- * (api-collaboration-legacy.pg.test.ts) where the compat can be composed.
- *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
- */
+// Retired compatibility routes remain absent in a no-database composition.
+// Account-backed boundary checks live in api-collaborations.pg.test.ts.
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -39,8 +29,8 @@ const WRITE_PATHS = [
   { method: 'POST' as const, url: '/api/self/v1/collaborators/remove' }
 ];
 
-describe('legacy collaboration REST (no database): honest bounded degradation', () => {
-  it('requires a principal on every read path even without identity wiring', async () => {
+describe('legacy collaboration REST (no database): retired surface', () => {
+  it('does not expose retired reads without identity wiring', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
     for (const path of SURFACE_PATHS) {
@@ -48,14 +38,12 @@ describe('legacy collaboration REST (no database): honest bounded degradation', 
         url: path,
         ...(path === '/api/self/v1/collaborations' ? {} : { query: { collaborationId: 'x' } })
       });
-      // Paths that require collaborationId still reach the handler because
-      // the compat check precedes request-shape validation (surface first).
-      expect(response.statusCode, path).toBe(401);
-      expect(response.json().error.code, path).toBe('AUTHENTICATION_REQUIRED');
+      expect(response.statusCode, path).toBe(404);
+      expect(response.json().error.code, path).toBe('NOT_FOUND');
     }
   });
 
-  it('requires a principal for membership writes too', async () => {
+  it('does not expose retired membership writes', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
     for (const write of WRITE_PATHS) {
@@ -64,18 +52,15 @@ describe('legacy collaboration REST (no database): honest bounded degradation', 
         url: write.url,
         payload: { collaborationId: 'x' }
       });
-      expect(response.statusCode, write.url).toBe(401);
-      expect(response.json().error.code, write.url).toBe('AUTHENTICATION_REQUIRED');
+      expect(response.statusCode, write.url).toBe(404);
+      expect(response.json().error.code, write.url).toBe('NOT_FOUND');
     }
   });
 
   it('keeps the session gate first once identity is active', async () => {
     const identity = new IdentityService({
       store: new InMemoryIdentityStore(),
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+      tenantId: 'local'
     });
     await identity.createUser({
       email: 'legacy@example.com',
@@ -91,21 +76,13 @@ describe('legacy collaboration REST (no database): honest bounded degradation', 
     const anonymous = await built.app.inject({ url: '/api/self/v1/collaborations' });
     expect(anonymous.statusCode).toBe(401);
 
-    // Authenticated but no database: the honest 503 (the request passed the
-    // gate and reached the handler — the compat itself is what is missing).
+    // A directory row is not an account credential and cannot mint a session.
     const login = await built.app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
       payload: { email: 'legacy@example.com', password: 'legacy-password-1' }
     });
-    expect(login.statusCode).toBe(200);
-    const header = login.headers['set-cookie'];
-    const cookie = (Array.isArray(header) ? header[0]! : (header as string)).split(';')[0]!;
-    const authenticated = await built.app.inject({
-      url: '/api/self/v1/collaborations',
-      headers: { cookie }
-    });
-    expect(authenticated.statusCode).toBe(503);
-    expect(authenticated.json().error.code).toBe('collaboration_surface_unavailable');
+    expect(login.statusCode).toBe(401);
+    expect(login.cookies).toEqual([]);
   });
 });

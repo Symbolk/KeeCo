@@ -1,0 +1,9 @@
+{
+  "operationId": "0192f6a1-2b3c-7d4e-bb5f-7a81923a4b5c",
+  "key": {
+    "authorityDomain": "keeco.local",
+    "nodeId": "0192f6a1-2b3c-7d4e-9b4e-6f7a81923a4b",
+    "invocationId": "0192f6a1-2b3c-7d4e-8c6a-81923a4b5c6d"
+  },
+  "argsDigest": "not-a-sha256-digest"
+}

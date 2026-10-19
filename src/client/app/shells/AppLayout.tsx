@@ -35,6 +35,7 @@ import {
   useAuth,
   useAuthChallenge
 } from '@keeco/shared/auth';
+import { hasManagementSurface } from '../../shared/auth/productSurface';
 import PlatformFeedback from '../components/PlatformFeedback';
 import { appSiteConfig, createAppChromeStyle, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';
@@ -206,6 +207,7 @@ export default function AppLayout() {
   const isSessionSurface =
     location.pathname === '/session' || location.pathname.startsWith('/session/');
   const showAppNav =
+    !windowContext?.navigationProvided &&
     !isSandboxWorkspace &&
     !isFocusedSurface &&
     !isOsDesktop &&
@@ -275,8 +277,16 @@ export default function AppLayout() {
   const userName = user?.name ?? '成员';
   const headerNavItems = headerNavCatalog;
   const activeNavKey = computeHeaderNavKey(location.pathname);
-  const consoleAccess = useMemo(() => consoleAccessFromRoles(user?.roles ?? []), [user?.roles]);
+  const managementEnabled = hasManagementSurface(user);
+  const consoleAccess = useMemo(
+    () =>
+      managementEnabled
+        ? consoleAccessFromRoles(user?.roles ?? [])
+        : { admin: false, platform: false },
+    [managementEnabled, user?.roles]
+  );
   const availableContexts = useMemo(() => {
+    if (!managementEnabled) return [];
     const seen = new Set<string>();
     return readLoginContexts().filter((candidate) => {
       if (!candidate.tenantId || candidate.tenantId === (user?.tenantId ?? '')) return false;
@@ -284,7 +294,7 @@ export default function AppLayout() {
       seen.add(candidate.tenantId);
       return true;
     });
-  }, [user?.tenantId]);
+  }, [managementEnabled, user?.tenantId]);
 
   const handleLogout = () => {
     setLogoutConfirmOpen(false);
@@ -398,6 +408,7 @@ export default function AppLayout() {
   }
 
   const handleSwitchSurface = (candidate: LoginCandidate) => {
+    if (!managementEnabled) return;
     setOpenDropdown(null);
     void activateLogin(candidate.surface, candidate.tenantId)
       .then(() => {
@@ -407,6 +418,7 @@ export default function AppLayout() {
   };
 
   const handleOpenConsole = (surface: 'admin' | 'platform') => {
+    if (!managementEnabled) return;
     setOpenDropdown(null);
     window.location.assign(loginSurfacePath(surface));
   };
@@ -715,7 +727,13 @@ export default function AppLayout() {
               </Content>
             </div>
             <AgentWorkspaceDock
-              hidden={isOsDesktop || isWorkspaceHome || isSessionSurface || !user}
+              hidden={
+                windowContext?.navigationProvided ||
+                isOsDesktop ||
+                isWorkspaceHome ||
+                isSessionSurface ||
+                !user
+              }
             />
             <PlatformFeedback variant="host" open={feedbackOpen} onOpenChange={setFeedbackOpen} />
             <Modal

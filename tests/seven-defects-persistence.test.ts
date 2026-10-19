@@ -1,3 +1,5 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { Context } from '@keeco/cordis';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -8,7 +10,6 @@ import { loadConfig, type AppConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   IdentityService,
-  LoginThrottle,
   PgIdentityStore,
   OrgSyncService,
   type OrgSnapshot
@@ -39,8 +40,11 @@ describePg('seven defects: durable business behavior', () => {
     await migrate(pool, resolve('migrations'), schema);
   });
   afterAll(async () => {
-    await pool?.query(`DROP SCHEMA "${schema}" CASCADE`);
-    await pool?.end();
+    try {
+      if (pool) await dropTestSchema(pool, schema);
+    } finally {
+      await pool?.end();
+    }
   });
 
   it('persists tenant security policy and enforces tools, body limits and DLP', async () => {
@@ -181,19 +185,21 @@ describePg('seven defects: durable business behavior', () => {
   it('purges WebSearch, Document, credentials and artifact metadata; byte failure remains retryable', async () => {
     const identity = new IdentityService({
       store: new PgIdentityStore(pool),
-      tenantId: 'local',
-      sessionTtlMs: 3600000,
-      rememberMeTtlMs: 3600000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60000 })
+      tenantId: 'local'
     });
-    const registered = await identity.registerPersonalAccount({
+    const accounts = new AccountIdentityService(pool, {
+      sessionTtlMs: 3_600_000,
+      rememberMeTtlMs: 86_400_000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+    });
+    const registered = await accounts.register({
       email: 'purge-regression@example.test',
       password: 'purge-password-123',
       ip: null,
       userAgent: null
     });
-    if (!registered.ok) throw new Error('Registration failed');
-    const { tenantId, id } = registered.user;
+    const tenantId = registered.tenantId;
+    const id = await accounts.ensureOwnerContext(registered.login.principal.authentication);
     await pool.query(
       'INSERT INTO websearch_policies (tenant_id,policy,revision) VALUES ($1,$2,1)',
       [tenantId, {}]
@@ -265,7 +271,10 @@ describePg('seven defects: durable business behavior', () => {
         [tenantId]
       )
     ).rejects.toThrow('deleted');
-    expect(await identity.resolveSession(registered.sessionToken)).toBeNull();
+    expect((await accounts.resolve(registered.login.token))?.authentication.accountId).toBe(
+      registered.login.principal.authentication.accountId
+    );
+    accounts.close();
     const blobs = new InMemoryBlobStore();
     blobs.blobs.set('objects/orphan', Buffer.from('private'));
     blobs.blobs.set('objects/shared', Buffer.from('shared'));

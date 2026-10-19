@@ -41,17 +41,18 @@ export async function listOrganizationMembers(pool: Pool, tenantId: string) {
   if (!quota) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
   const month = billingPeriod(new Date(), quota.billing_cycle_day).key;
   const rows = await pool.query<QueryResultRow>(
-    `SELECT u.id,u.tenant_id,u.email,u.display_name,u.status,u.roles,u.created_at,u.updated_at,
+    `SELECT u.id,u.tenant_id,ba.account_id,u.email,u.display_name,u.status,u.roles,u.created_at,u.updated_at,
       COALESCE(m.team_ids,ARRAY[]::text[]) AS team_ids,COALESCE(m.team_names,ARRAY[]::text[]) AS team_names,
       m.primary_team_id,m.primary_team_name,
-      COALESCE(p.token_limit,q.token_limit,inherited.tokens,$3::bigint) AS quota_tokens,
-      COALESCE(p.cost_limit,q.cost_limit,inherited.cost,$4::numeric) AS quota_cost,
+      COALESCE(q.token_limit,CASE WHEN p.status='active' AND p.token_limit>0 THEN p.token_limit+p.temporary_allowance_tokens END,inherited.tokens,$3::bigint) AS quota_tokens,
+      COALESCE(q.cost_limit,CASE WHEN p.status='active' AND p.cost_limit>0 THEN p.cost_limit+p.temporary_allowance_cost END,inherited.cost,$4::numeric) AS quota_cost,
       COALESCE(q.used_tokens,0) AS used_tokens,COALESCE(q.used_cost,0) AS used_cost,
-      p.warning_thresholds,p.overage_policy,
+      CASE WHEN p.status='active' THEN p.warning_thresholds END AS warning_thresholds,CASE WHEN p.status='active' THEN p.overage_policy END AS overage_policy,COALESCE(p.policy_conflict,false) AS quota_conflict,
       (SELECT count(*)::int FROM gateway_api_keys k WHERE k.tenant_id=u.tenant_id AND k.user_id=u.id
         AND NOT k.deleted AND k.status='active' AND k.revoked_at IS NULL
         AND (k.expires_at IS NULL OR k.expires_at>now())) AS api_key_count
      FROM identity_users u
+     LEFT JOIN billing_account_subjects ba ON ba.user_id=u.id AND ba.tenant_id=u.tenant_id
      LEFT JOIN LATERAL (
        SELECT array_agg(t.id ORDER BY t.id) AS team_ids,array_agg(t.name ORDER BY t.id) AS team_names,
          (array_agg(t.id ORDER BY t.id) FILTER (WHERE tm.is_primary))[1] AS primary_team_id,
@@ -69,8 +70,21 @@ export async function listOrganizationMembers(pool: Pool, tenantId: string) {
          (SELECT member_monthly_token_limit FROM chain WHERE member_monthly_token_limit>0 ORDER BY depth,id LIMIT 1) AS tokens,
          (SELECT member_monthly_cost_limit FROM chain WHERE member_monthly_cost_limit>0 ORDER BY depth,id LIMIT 1) AS cost
      ) inherited ON true
-     LEFT JOIN monthly_quotas q ON q.tenant_id=u.tenant_id AND q.subject_type='user' AND q.subject_id=u.id AND q.month=$2
-     LEFT JOIN monthly_quota_policies p ON p.tenant_id=u.tenant_id AND p.subject_type='user' AND p.subject_id=u.id AND p.status='active'
+     LEFT JOIN monthly_quotas_effective q ON q.tenant_id=u.tenant_id AND q.subject_type=CASE WHEN ba.account_id IS NULL THEN 'user' ELSE 'account' END AND q.subject_id=COALESCE(ba.account_id,u.id) AND q.month=$2
+     LEFT JOIN LATERAL (SELECT p.*,
+       (p.subject_type='user' AND EXISTS (
+         SELECT 1 FROM monthly_quota_policies other JOIN billing_account_subjects os
+         ON os.tenant_id=other.tenant_id AND os.user_id=other.subject_id
+         WHERE other.tenant_id=u.tenant_id AND other.subject_type='user' AND os.account_id=ba.account_id
+         AND (other.token_limit,other.cost_limit,other.temporary_allowance_tokens,other.temporary_allowance_cost,
+              other.overage_policy,other.status,other.warning_thresholds)
+           IS DISTINCT FROM (p.token_limit,p.cost_limit,p.temporary_allowance_tokens,p.temporary_allowance_cost,
+              p.overage_policy,p.status,p.warning_thresholds))) AS policy_conflict
+       FROM monthly_quota_policies p WHERE p.tenant_id=u.tenant_id
+       AND ((p.subject_type='account' AND p.subject_id=ba.account_id) OR (p.subject_type='user' AND
+         (p.subject_id=u.id OR EXISTS (SELECT 1 FROM billing_account_subjects old
+          WHERE old.tenant_id=p.tenant_id AND old.user_id=p.subject_id AND old.account_id=ba.account_id))))
+       ORDER BY (p.subject_type='account') DESC,p.id LIMIT 1) p ON true
      WHERE u.tenant_id=$1 AND u.status<>'deleted' ORDER BY u.created_at,u.id`,
     [tenantId, month, quota.member_monthly_token_limit, quota.member_monthly_cost_limit]
   );
@@ -81,6 +95,7 @@ export async function listOrganizationMembers(pool: Pool, tenantId: string) {
     generatedAt: new Date().toISOString(),
     members: rows.rows.map((r) => ({
       id: r.id,
+      accountId: r.account_id ?? null,
       tenantId: r.tenant_id,
       email: r.email,
       displayName: r.display_name,
@@ -97,7 +112,7 @@ export async function listOrganizationMembers(pool: Pool, tenantId: string) {
       quotaCostLimitYuan: Number(r.quota_cost),
       quotaWarningThresholds: r.warning_thresholds ?? [],
       quotaOveragePolicy: r.overage_policy ?? 'block',
-      quotaStatus: 'active',
+      quotaStatus: r.quota_conflict ? 'unavailable' : 'active',
       apiKeyCount: r.api_key_count,
       risks: [],
       createdAt: new Date(r.created_at).toISOString(),

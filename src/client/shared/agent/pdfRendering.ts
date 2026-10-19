@@ -1,6 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState } from 'react';
+import './PdfTextLayer.css';
+import { indexPdfText, type PdfTextIndex } from './pdfTextSelection';
 
 export async function loadPdf(bytes: Uint8Array) {
   const engine = await import('pdfjs-dist');
@@ -9,6 +11,10 @@ export async function loadPdf(bytes: Uint8Array) {
     data: bytes,
     enableXfa: false,
     useSystemFonts: true,
+    cMapUrl: '/office-pdf-assets/cmaps/',
+    cMapPacked: true,
+    standardFontDataUrl: '/office-pdf-assets/standard_fonts/',
+    wasmUrl: '/office-pdf-assets/wasm/',
     stopAtErrors: true,
     maxImageSize: 32_000_000
   });
@@ -19,9 +25,16 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
   const [viewport, setViewport] = useState<ReturnType<PDFPageProxy['getViewport']>>();
   const [rendering, setRendering] = useState(true);
   const [renderError, setRenderError] = useState('');
+  const [textError, setTextError] = useState('');
+  const [indexedPage, setIndexedPage] = useState<{
+    pdf: PDFDocumentProxy;
+    page: number;
+    index: PdfTextIndex | undefined;
+  }>();
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const textLayer = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setViewport(undefined);
     setRenderError('');
@@ -32,7 +45,12 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
     if (!element) return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
-      if (rect) setBounds({ width: rect.width, height: rect.height });
+      if (rect)
+        setBounds((current) =>
+          current.width === rect.width && current.height === rect.height
+            ? current
+            : { width: rect.width, height: rect.height }
+        );
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -42,8 +60,13 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
     if (!pdf || !canvas.current || !bounds.width || !bounds.height) return;
     let active = true;
     let cancel: (() => void) | undefined;
+    let cancelText: (() => void) | undefined;
+    const textContainer = textLayer.current;
+    textContainer?.replaceChildren();
+    setIndexedPage(undefined);
     setRendering(true);
     setRenderError('');
+    setTextError('');
     void (async () => {
       const pdfPage = await pdf.getPage(currentPage);
       if (!active || !canvas.current) return;
@@ -74,6 +97,27 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
         setViewport(next);
         setRendering(false);
       }
+      if (!active || !textContainer) return;
+      try {
+        const { TextLayer } = await import('pdfjs-dist');
+        if (!active) return;
+        textContainer.style.setProperty('--total-scale-factor', String(next.scale));
+        const layer = new TextLayer({
+          textContentSource: pdfPage.streamTextContent(),
+          container: textContainer,
+          viewport: next
+        });
+        cancelText = () => layer.cancel();
+        await layer.render();
+        if (active)
+          setIndexedPage({
+            pdf,
+            page: currentPage,
+            index: indexPdfText(textContainer, layer.textDivs, layer.textContentItemsStr)
+          });
+      } catch {
+        if (active) setTextError('此页文字层无法载入，仍可阅读原件。');
+      }
     })().catch((reason) => {
       if (active) {
         setRenderError(reason instanceof Error ? reason.message : '页面渲染失败。');
@@ -83,8 +127,20 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
     return () => {
       active = false;
       cancel?.();
+      cancelText?.();
+      textContainer?.replaceChildren();
     };
   }, [pdf, currentPage, bounds]);
 
-  return { viewport, rendering, renderError, frame, canvas };
+  return {
+    viewport,
+    rendering,
+    renderError,
+    textError,
+    frame,
+    canvas,
+    textLayer,
+    textIndex:
+      indexedPage?.pdf === pdf && indexedPage?.page === currentPage ? indexedPage.index : undefined
+  };
 }

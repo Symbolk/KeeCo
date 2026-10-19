@@ -6,6 +6,12 @@ import { setupI18n } from '@keeco/shared/domain';
 import ProfilePage from './ProfilePage';
 import { ConfigProvider } from '@keeco/components/basic';
 
+const connectionMock = vi.hoisted(() => vi.fn());
+vi.mock('./ProfileUnifiedConnection', () => ({
+  useAccountConnection: connectionMock,
+  ProfileUnifiedConnection: () => null
+}));
+
 vi.mock('@keeco/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
@@ -95,6 +101,7 @@ describe('ProfilePage', () => {
   const submitFeedback = vi.fn();
 
   beforeEach(async () => {
+    connectionMock.mockReturnValue({ data: { mode: 'cloud', connections: [] } });
     await setupI18n('zh-CN').changeLanguage('zh-CN');
     submitFeedback.mockReset();
     submitFeedback.mockResolvedValue({});
@@ -156,21 +163,29 @@ describe('ProfilePage', () => {
         email: 'zhangxiaoming@example.test',
         displayName: '张小明',
         status: 'active',
-        roles: ['member'],
+        roles: ['member']
       }
     });
     sharedMock.useAccountQuotas.mockReturnValue({
       isLoading: false,
-      data: [{ tenantId: "tenant-a", tenantName: "测试企业", kind: "organization", status: "available", quota: {
-        tenantId: 'tenant-a',
-        subjectType: 'user',
-        subjectId: 'user-12345678',
-        month: '2026-06',
-        tokenLimit: 5000000,
-        costLimitCents: 50000,
-        usedTokens: 2350000,
-        usedCostCents: 26800
-      }}]
+      data: [
+        {
+          tenantId: 'tenant-a',
+          tenantName: '测试企业',
+          kind: 'organization',
+          status: 'available',
+          quota: {
+            tenantId: 'tenant-a',
+            subjectType: 'user',
+            subjectId: 'user-12345678',
+            month: '2026-06',
+            tokenLimit: 5000000,
+            costLimitCents: 50000,
+            usedTokens: 2350000,
+            usedCostCents: 26800
+          }
+        }
+      ]
     });
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
@@ -470,7 +485,7 @@ describe('ProfilePage', () => {
     expect(postcard).toBeTruthy();
     expect(container.querySelector('.profile-postcard-avatar')?.textContent).toBe('小明');
     expect(within(postcard).getByText('zhangxiaoming@example.test')).toBeTruthy();
-    expect(within(postcard).getByText('成员')).toBeTruthy();
+    expect(within(postcard).getByText('个人账号')).toBeTruthy();
     expect(within(postcard).getByText('测试企业 / 全职')).toBeTruthy();
     expect(within(postcard).queryByText('个人明信片')).toBeNull();
     expect(within(postcard).queryByText('用户 ID')).toBeNull();
@@ -702,22 +717,43 @@ describe('ProfilePage', () => {
     expect(writeText).not.toHaveBeenCalledWith('user-12345678');
   });
 
+  it('does not present the legacy local owner as a unified account', () => {
+    connectionMock.mockReturnValue({ data: { mode: 'local', connections: [] } });
+    renderProfile();
+    const copy = screen.getByRole('button', { name: '复制账号 ID' }) as HTMLButtonElement;
+    expect(copy.textContent).toBe('尚未连接统一账号');
+    expect(copy.disabled).toBe(true);
+  });
+
+  it('shows the verified linked account without rewriting local membership', () => {
+    connectionMock.mockReturnValue({
+      data: {
+        mode: 'local',
+        connections: [{ state: 'connected', accountId: '019f5aa1-1234-7000-8000-123456789abc' }]
+      }
+    });
+    renderProfile();
+    expect(screen.getByRole('button', { name: '复制账号 ID' }).textContent).toBe(
+      '019f5aa1-1234-7000-8000-123456789abc'
+    );
+  });
+
   it.each([
     [{ isLoading: true }, '正在读取账号 ID…'],
     [{ isError: true }, '账号 ID 读取失败'],
     [{ data: { contexts: [] } }, '账号 ID 暂不可用'],
-    [
-      { isError: true, data: { accountId: 'stale-account', contexts: [] } },
-      '账号 ID 读取失败'
-    ]
-  ])('does not substitute a member ID when account identity is unavailable (%j)', (state, label) => {
-    sharedMock.useAccountWorkContexts.mockReturnValue(state);
-    renderProfile();
-    const copy = screen.getByRole('button', { name: '复制账号 ID' }) as HTMLButtonElement;
-    expect(copy.disabled).toBe(true);
-    expect(copy.textContent).toBe(label);
-    expect(copy.textContent).not.toContain('user-12345678');
-  });
+    [{ isError: true, data: { accountId: 'stale-account', contexts: [] } }, '账号 ID 读取失败']
+  ])(
+    'does not substitute a member ID when account identity is unavailable (%j)',
+    (state, label) => {
+      sharedMock.useAccountWorkContexts.mockReturnValue(state);
+      renderProfile();
+      const copy = screen.getByRole('button', { name: '复制账号 ID' }) as HTMLButtonElement;
+      expect(copy.disabled).toBe(true);
+      expect(copy.textContent).toBe(label);
+      expect(copy.textContent).not.toContain('user-12345678');
+    }
+  );
 
   it('renders personal providers and models in the model-access profile route', async () => {
     renderProfile('/profile/model-access');

@@ -1,8 +1,12 @@
 import { resolveNativeBinding } from '@keeco/model-gateway';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
-import type { UserRecord } from '@keeco/identity';
-import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/agent-platform';
-import { AgentPlatformError, isGraphAgentSpec } from '@keeco/agent-platform';
+import { readResourceIdentity, type UserRecord } from '@keeco/identity';
+import type { Pool } from 'pg';
+import type {
+  AgentLifecycleService,
+  CandidateConfigurationService
+} from '@keeco/plugins/builtin/agents';
+import { AgentPlatformError, isGraphAgentSpec } from '@keeco/plugins/builtin/agents';
 import {
   assertExecutableGraphPlan,
   compileSealedPlan,
@@ -14,7 +18,7 @@ import {
   type SkillArtifactAccess,
   type SkillArtifactByteStream,
   type SkillService
-} from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
 import {
   CatalogError,
   ProviderCredentialResolver,
@@ -47,10 +51,24 @@ import {
  */
 
 /** IdentityService satisfies AccountAuthority structurally (userById → status). */
-export function accountAuthorityOf(identity: {
-  userById(userId: string): Promise<UserRecord | null>;
-}): AccountAuthority {
-  return identity;
+export function accountAuthorityOf(
+  identity: {
+    userById(userId: string): Promise<UserRecord | null>;
+  },
+  pool?: Pool | null
+): AccountAuthority {
+  return {
+    userById: (id) => identity.userById(id),
+    resourceProofActive: async (principal) =>
+      Boolean(
+        pool &&
+        principal.accountAuthentication &&
+        (await readResourceIdentity(pool, {
+          account: principal.accountAuthentication,
+          user: { id: principal.subject.id, tenantId: principal.tenantId }
+        }))
+      )
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +160,10 @@ export function agentPinAuthorityOf(
   configurations: CandidateConfigurationService | null,
   /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
   sandbox?: import('./harness/workflow-runtime.js').SandboxLaneResolver | null,
-  workflows?: () => Pick<import('./harness/workflow-runtime.js').PgWorkflowRuntime, 'admitProduction' | 'admitProductionRevision'> | null
+  workflows?: () => Pick<
+    import('./harness/workflow-runtime.js').PgWorkflowRuntime,
+    'admitProduction' | 'admitProductionRevision'
+  > | null
 ): AgentPinAuthority {
   return {
     async resolveInstalledRelease({ tenantId, agentId, workflowPins }) {
@@ -223,14 +244,20 @@ export function agentPinAuthorityOf(
         const runtime = workflows?.();
         if (!runtime || !configuration) throw new Error('工作流执行服务或发布配置不可用');
         const pinned = workflowPins?.[0];
-        if (workflowPins && (workflowPins.length !== 1 || pinned?.workflowId !== graphSpec.workflowId))
+        if (
+          workflowPins &&
+          (workflowPins.length !== 1 || pinned?.workflowId !== graphSpec.workflowId)
+        )
           throw new Error('工作流绑定与智能体发布配置不一致');
         const admitted = pinned
           ? await runtime.admitProductionRevision(tenantId, pinned.runtimeRevisionId)
           : await runtime.admitProduction(tenantId, graphSpec.workflowId);
-        if (admitted.workflowId !== graphSpec.workflowId || (pinned && (
-            admitted.runtimeRevisionDigest !== pinned.runtimeRevisionDigest ||
-            admitted.workflowPlanDigest !== pinned.workflowPlanDigest)))
+        if (
+          admitted.workflowId !== graphSpec.workflowId ||
+          (pinned &&
+            (admitted.runtimeRevisionDigest !== pinned.runtimeRevisionDigest ||
+              admitted.workflowPlanDigest !== pinned.workflowPlanDigest))
+        )
           throw new Error('固定的工作流版本已失效');
         configuration = { ...configuration, workflows: [admitted] };
       } else if (workflowPins?.length) throw new Error('发布配置未授权工作流');
@@ -247,7 +274,10 @@ export function agentPinAuthorityOf(
               graph: {
                 plan,
                 artifactRevisionDigest: resolved.revision.revisionDigest,
-                runtimeRequirements: graphRuntimeRequirements(graphSpec.executionRequirements, sandbox)
+                runtimeRequirements: graphRuntimeRequirements(
+                  graphSpec.executionRequirements,
+                  sandbox
+                )
               }
             }
           : {})
@@ -282,6 +312,11 @@ export function modelAuthorityOf(
           throw new ModelAuthorityError('model_unavailable', 'Personal provider binding changed');
         credentials.resolve(resolved.provider);
         return {
+          enterpriseProvided:
+            resolved.model.id !== null &&
+            (await policy.isEnterpriseResource?.(
+              resolved.model as import('@keeco/model-gateway').ModelRecord
+            )) === true,
           modelCatalogId: resolved.model.id,
           routeId: resolved.route.id,
           providerId: resolved.provider.id,

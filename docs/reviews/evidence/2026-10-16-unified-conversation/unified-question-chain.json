@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "deterministicProtocol": true,
+  "sessionId": "01a144b4-efd3-73c9-bf4f-bca756a75555",
+  "promptOwner": "Session",
+  "questionId": "01a144b4-f24a-7799-ba66-ce3d9e5c996b",
+  "answerReplayDeduplicated": true,
+  "sourceIdentityPreserved": true,
+  "greetingRestrictionReleased": true,
+  "h2hRestrictionPreserved": true
+}

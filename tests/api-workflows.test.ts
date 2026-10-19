@@ -1,11 +1,9 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -66,39 +64,12 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 describePg('workflow authoring wiring (PostgreSQL)', () => {
   async function appWithWorkflows(): Promise<{
     server: FastifyInstance;
+    pool: import('pg').Pool;
     cookie: () => Promise<string>;
     adminCookie: () => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, workflow_debug_runtime_revisions, workflow_runtime_revisions, workflow_release_revocations,
-         workflow_production_releases, workflow_admission_decisions,
-         workflow_validation_evidence, workflow_candidates, workflow_authoring_snapshots,
-         workflow_revisions, workflow_editor_documents, workflow_drafts, workflows,
-         agent_installations, agent_release_revocations, agent_releases,
-         agent_admission_decisions, agent_candidates, agent_revisions,
-         agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-      );
-    } finally {
-      await setup.end();
-    }
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     await identity.createUser({
       email: 'author@example.com',
       displayName: 'Author',
@@ -110,24 +81,23 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subjects into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     const loginCookie = async (email: string, password: string): Promise<string> => {
-      const login = await identity.login({ email, password, ip: null, userAgent: null });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      const login = await accounts.login({ email, password, ip: null, userAgent: null });
+      if (!login) throw new Error('test login failed');
+      return `${config.identity.cookieName}=${login.token}`;
     };
     return {
+      pool,
       server: built.app,
       cookie: () => loginCookie('author@example.com', 'author-password-1'),
-      adminCookie: () => loginCookie('admin@example.com', 'admin-password-1')
+      adminCookie: async () =>
+        managementCookie(
+          app,
+          await loginCookie('admin@example.com', 'admin-password-1'),
+          'admin-password-1',
+          'local'
+        )
     };
   }
 
@@ -491,7 +461,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
   });
 
   it('admits a workflow debug execution as a real tracked row with runtime authority debug', async () => {
-    const { server, cookie } = await appWithWorkflows();
+    const { server, cookie, pool: check } = await appWithWorkflows();
     const session = await cookie();
     const workflowId = await createWorkflow(server, session);
 
@@ -535,9 +505,6 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
     expect(body.runtimeRevisionDigest).toBe(revision.revisionDigest);
     expect(body.created).toBe(true);
 
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const check = createPool(fileConfig.database, () => {});
     try {
       const row = (
         await check.query(
@@ -564,7 +531,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
       expect(row!.trigger_id).toBe(revision.triggers[0]!.triggerId);
       expect(row!.status).toBe('pending');
     } finally {
-      await check.end();
+      // The fixture closes this pool after the app.
     }
 
     const missingPayload = await server.inject({
@@ -609,7 +576,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
     const updated = await server.inject({
       method: 'POST',
       url: '/api/v1/workflows/authorization-mode',
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { mode: 'enforce' }
     });
     expect(updated.statusCode).toBe(200);
@@ -628,7 +595,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
     const invalid = await server.inject({
       method: 'POST',
       url: '/api/v1/workflows/authorization-mode',
-      headers: { cookie: admin },
+      headers: { cookie: admin, 'x-keeco-credential-audience': 'management' },
       payload: { mode: 'disabled' }
     });
     expect(invalid.statusCode).toBe(400);

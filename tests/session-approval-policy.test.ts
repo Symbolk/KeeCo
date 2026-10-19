@@ -32,6 +32,38 @@ const ask = (capabilityId: string, args: Record<string, unknown> = {}) => ({
 });
 
 describe('session approval policy', () => {
+  it('uses the sealed explicit edit authorization without a second on-demand prompt', async () => {
+    const subject = createSessionApprovalPolicy({
+      createdInSession: async () => false,
+      selectedEditAuthorized: async ({ documentId, baseVersion, baseDigest }) =>
+        documentId === 'selected' && baseVersion === 3 && baseDigest === 'trusted'
+    });
+    const input = ask('session.office', {
+      operation: 'transact',
+      arguments: {
+        documentId: 'selected',
+        baseVersion: 3,
+        baseDigest: 'trusted',
+        commands: []
+      }
+    });
+    expect(await subject.waiver(input)).toBe('session-owned');
+    expect(await subject.waiver({ ...input, mode: 'always_ask' })).toBeNull();
+    expect(
+      await subject.waiver(
+        ask('session.office', {
+          operation: 'transact',
+          arguments: {
+            documentId: 'selected',
+            baseVersion: 4,
+            baseDigest: 'trusted',
+            commands: []
+          }
+        })
+      )
+    ).toBeNull();
+  });
+
   it('waives session bookkeeping and conversation surfaces', async () => {
     const { policy: subject } = policy();
     for (const tool of [

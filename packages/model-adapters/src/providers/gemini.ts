@@ -72,7 +72,9 @@ function geminiFinishOf(payload: Record<string, unknown>): string | undefined {
 
 async function consumeGeminiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta']
+  onDelta?: AdapterGenerateRequest['onDelta'],
+  _wireBody?: Record<string, unknown>,
+  onMediaProgress?: () => void
 ): Promise<ProviderTurn> {
   let text = '';
   const media: import('@keeco/agent-protocol').ModelContentPart[] = [];
@@ -86,7 +88,9 @@ async function consumeGeminiSse(
     usage = usageFromUnknown(payload['usageMetadata'], 'gemini') ?? usage;
     try {
       const parsed = parseGeminiBody(payload);
-      media.push(...(parsed.contentParts?.filter((part) => part.type !== 'text') ?? []));
+      const emitted = parsed.contentParts?.filter((part) => part.type !== 'text') ?? [];
+      media.push(...emitted);
+      if (emitted.length) onMediaProgress?.();
       if (parsed.content) {
         const piece = parsed.content.startsWith(text)
           ? parsed.content.slice(text.length)

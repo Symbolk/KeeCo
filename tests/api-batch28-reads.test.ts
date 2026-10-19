@@ -1,11 +1,7 @@
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P19 batch 28 contract: the final nine formerly-pending migration reads —
@@ -27,43 +23,23 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('batch 28 read projections and honest boundaries (PostgreSQL + identity)', () => {
   it('serves every formerly-pending surface with its exact contract', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const participationStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: participationStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
       password: 'member-password-1'
     });
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
-    const login = await identity.login({
+
+    const login = await accounts.login({
       email: 'member@example.com',
       password: 'member-password-1',
       ip: null,
       userAgent: null,
       rememberMe: false
     });
-    if (!login.ok) throw new Error('test login failed');
-    const authed = { cookie: `${config.identity.cookieName}=${login.sessionToken}` };
+    if (!login) throw new Error('test login failed');
+    const authed = { cookie: `${config.identity.cookieName}=${login.token}` };
 
     const collaborationId = 'col_contract_1';
 
@@ -72,32 +48,32 @@ describePg('batch 28 read projections and honest boundaries (PostgreSQL + identi
       url: `/api/self/v1/collaboration-activities?collaborationId=${collaborationId}&runId=run_1&limit=50`,
       headers: authed
     });
-    expect(activities.statusCode).toBe(403);
-    expect(activities.json().error.code).toBe('collaboration_access_denied');
+    expect(activities.statusCode).toBe(404);
+    expect(activities.json().error.code).toBe('NOT_FOUND');
 
     const resources = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-resources?collaborationId=${collaborationId}&kind=artifact&offset=0&limit=100`,
       headers: authed
     });
-    expect(resources.statusCode).toBe(403);
-    expect(resources.json().error.code).toBe('collaboration_access_denied');
+    expect(resources.statusCode).toBe(404);
+    expect(resources.json().error.code).toBe('NOT_FOUND');
 
     const history = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-resource-history?collaborationId=${collaborationId}&resourceId=res_1`,
       headers: authed
     });
-    expect(history.statusCode).toBe(403);
-    expect(history.json().error.code).toBe('collaboration_access_denied');
+    expect(history.statusCode).toBe(404);
+    expect(history.json().error.code).toBe('NOT_FOUND');
 
     const usage = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-usage?collaborationId=${collaborationId}`,
       headers: authed
     });
-    expect(usage.statusCode).toBe(403);
-    expect(usage.json().error.code).toBe('collaboration_access_denied');
+    expect(usage.statusCode).toBe(404);
+    expect(usage.json().error.code).toBe('NOT_FOUND');
 
     const impact = await built.app.inject({
       method: 'GET',

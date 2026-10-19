@@ -1,0 +1,80 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { generateMasterKey } from '@keeco/secrets';
+import { buildApp } from '../../apps/api/src/app.js';
+
+export async function cloudCredentialWorld() {
+  const loaded = await loadConfig('.local/test-database.yaml');
+  if (!loaded.database) throw new Error('Independent TEST database required');
+  const schema = `management_credentials_${randomBytes(8).toString('hex')}`;
+  const root = await mkdtemp(join(tmpdir(), 'keeco-management-test-'));
+  const connection = new URL(loaded.database.connectionString);
+  connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+  const database = { ...loaded.database, schema, connectionString: connection.toString() };
+  const pool = createPool(database, () => {});
+  const cookieName = `test_${schema}`;
+  const cleanup = async () => {
+    try {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } catch (error) {
+        // Large migrated schemas may exceed the test server's lock table.
+        // Release locks between tables; never broaden cleanup past this run.
+        if ((error as { code?: string }).code !== '53200') throw error;
+        const tables = await pool.query<{ tablename: string }>(
+          'SELECT tablename FROM pg_tables WHERE schemaname=$1',
+          [schema]
+        );
+        for (const { tablename } of tables.rows)
+          await pool.query(
+            `DROP TABLE IF EXISTS "${schema}"."${tablename.replaceAll('"', '""')}" CASCADE`
+          );
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      }
+    } finally {
+      await pool.end();
+      await rm(root, { recursive: true, force: true });
+    }
+  };
+  try {
+    await migrate(pool, resolve('migrations'), schema);
+    const { app } = await buildApp(
+      configSchema.parse({
+        database,
+        artifacts: { directory: root },
+        identity: { cookieName },
+        logging: { level: 'silent' },
+        secrets: { masterKey: generateMasterKey() }
+      })
+    );
+    const cookieOf = (response: { headers: Record<string, unknown> }, management = false) => {
+      const value = response.headers['set-cookie'];
+      const name = management ? `${cookieName}_management` : cookieName;
+      const cookie = (Array.isArray(value) ? value : [value]).find(
+        (item): item is string => typeof item === 'string' && item.startsWith(`${name}=`)
+      );
+      if (!cookie) throw new Error('Missing expected credential cookie');
+      return cookie.split(';')[0]!;
+    };
+    return {
+      app,
+      pool,
+      cookieName,
+      cookieOf,
+      close: async () => {
+        try {
+          await app.close();
+        } finally {
+          await cleanup();
+        }
+      }
+    };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}

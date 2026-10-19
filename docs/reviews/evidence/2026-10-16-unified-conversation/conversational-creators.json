@@ -1,0 +1,64 @@
+{
+  "questionContinuation": {
+    "sessionId": "01a144b8-7c96-7328-8878-db3c3f4d1919",
+    "runStatuses": ["succeeded", "succeeded"],
+    "principalResealed": true,
+    "modelPinned": true
+  },
+  "verified": true,
+  "collaboration": false,
+  "model": "deterministic-protocol-fixture",
+  "splitPublication": false,
+  "cancelDuringTest": false,
+  "pauseDuringTest": false,
+  "resumeAfterCancel": false,
+  "privateChecks": true,
+  "teamBoundaryRequested": false,
+  "scenarios": [
+    {
+      "command": "skill-creator",
+      "sessionId": "01a144b8-8298-712a-87c4-cd90a7e0f300",
+      "jobId": "01a144b8-82b1-73da-8976-1925b23463f9",
+      "commandInputId": "01a144b8-829b-74ae-ba4e-30e1096b27a0",
+      "artifacts": [
+        {
+          "kind": "skill",
+          "id": "01a144b8-88ba-71ee-b083-3a7a03450af7",
+          "revisionId": "01a144b8-901a-70ea-8af5-fd0e6074f02f"
+        }
+      ],
+      "testExecutions": ["01a144b8-8b03-74cf-bdf2-dc5a1bf9e2f4"],
+      "usageRunId": "01a144b8-90a6-70ed-a8e5-8e93e2215fd7",
+      "usageStatus": "succeeded",
+      "usageOutput": "100%",
+      "usedInSameConversation": true
+    },
+    {
+      "command": "agent-creator",
+      "sessionId": "01a144b8-9384-77cc-8108-62577db0dbfd",
+      "jobId": "01a144b8-939d-7278-80ae-42e79b6c5795",
+      "commandInputId": "01a144b8-9387-760c-bd60-159f28b752c3",
+      "artifacts": [
+        {
+          "kind": "skill",
+          "id": "01a144b8-9970-759e-8ed4-db206c7453b1",
+          "revisionId": "01a144b8-a177-74b2-bcbf-78cfb86c6b11"
+        },
+        {
+          "kind": "agent",
+          "id": "01a144b8-9994-723f-838d-9005628020ab",
+          "revisionId": "01a144b8-a1fc-7014-994d-634c7b5368fd"
+        }
+      ],
+      "testExecutions": [
+        "01a144b8-9b93-772b-ad44-55615d5be650",
+        "01a144b8-9bfd-774c-97ce-5740fa32732b"
+      ],
+      "usageRunId": "01a144b8-a2c8-75df-8c75-24fd6911fccc",
+      "usageStatus": "succeeded",
+      "usageOutput": "{\"answer\":\"100%\"}",
+      "usedInSameConversation": true
+    }
+  ],
+  "modelRequests": 25
+}

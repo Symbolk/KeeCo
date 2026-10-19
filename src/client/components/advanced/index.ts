@@ -1,3 +1,4 @@
+export { AgentConversationLayout } from './AgentConversationLayout';
 export type {
   AppearanceDensity,
   AppearanceFontId,

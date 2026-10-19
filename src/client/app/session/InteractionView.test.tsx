@@ -1,0 +1,703 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InteractionView } from './InteractionView';
+
+/**
+ * WP06 交互控制面组合：state → 观看协商 → 三 lane 的真实接线（fetch 与
+ * WebSocket 均为测试替身，替的是传输而不是组件逻辑）。诚实路径也在测：
+ * transport 'none' 时不建连接；Esc 是键盘停止入口。
+ */
+
+const fetchMock = vi.fn();
+
+class FakeWebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 3;
+  static instances: FakeWebSocket[] = [];
+
+  readyState = FakeWebSocket.CONNECTING;
+  readonly protocol: string;
+  readonly sent: string[] = [];
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  onerror?: () => void;
+  onclose?: (event: { code: number; reason: string }) => void;
+
+  constructor(_url: string | URL, protocols?: string | string[]) {
+    this.protocol = Array.isArray(protocols) ? (protocols[0] ?? '') : (protocols ?? '');
+    FakeWebSocket.instances.push(this);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  serverOpen(): void {
+    this.readyState = FakeWebSocket.OPEN;
+    this.onopen?.();
+  }
+
+  receive(value: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(value) });
+  }
+
+  close(): void {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.onclose?.({ code: 1000, reason: '' });
+  }
+}
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status });
+
+interface TestRoutes {
+  transport: string;
+  mode: 'agent' | 'human';
+  waitingOn: 'human_input' | 'agent_step' | 'nothing';
+}
+
+function installFetchRoutes(routes: TestRoutes): string[] {
+  const calls: string[] = [];
+  fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    if (url.pathname.endsWith('/navigation'))
+      return jsonResponse(
+        init?.method === 'POST'
+          ? { navigated: true }
+          : { url: 'https://example.test/', title: 'Example', canGoBack: true, canGoForward: false }
+      );
+    if (url.pathname.endsWith('/state'))
+      return jsonResponse({
+        resourceId: 'r1',
+        controlMode: routes.mode,
+        controller: null,
+        waitingOn: routes.waitingOn,
+        fence: 3,
+        revision: 4,
+        eventCursor: 'e1',
+        lastFrameAt: null
+      });
+    if (url.pathname.endsWith('/observe'))
+      return jsonResponse({
+        observationId: 'obs-1',
+        resourceId: 'r1',
+        activationId: 'a1',
+        generation: 1,
+        capturedAt: '2026-10-14T00:00:00Z',
+        revision: 6,
+        parts: [
+          {
+            mode: 'dom',
+            nodes: [
+              { ref: 'dom:btn', role: 'button', name: '提交' },
+              { ref: 'dom:name', role: 'textbox', name: '姓名' }
+            ]
+          }
+        ]
+      });
+    if (url.pathname.endsWith('/view'))
+      return jsonResponse({
+        transport: routes.transport,
+        ticketRef: 'ticket-1',
+        expiresAt: '2026-10-14T01:00:00Z',
+        presentationFeatures: []
+      });
+    if (url.pathname.endsWith('/takeover'))
+      return jsonResponse({
+        controlMode: 'human',
+        nodeConfirmed: true,
+        inFlightUnknown: []
+      });
+    if (url.pathname.endsWith('/controller-token'))
+      return jsonResponse({ controllerToken: 'tok-1' });
+    if (url.pathname.endsWith('/resume'))
+      return jsonResponse({
+        controlMode: 'agent',
+        fence: 5,
+        observationId: 'obs-2',
+        regrantedLeaseId: null
+      });
+    if (url.pathname.endsWith('/stop'))
+      return jsonResponse({ stopped: true, stopConfirmed: true, leftovers: [] });
+    if (url.pathname.endsWith('/action'))
+      return jsonResponse({ receipt: { execution: 'completed' } });
+    if (url.pathname.endsWith('/annotations') && init?.method === 'POST')
+      return jsonResponse({ recorded: 1 });
+    if (url.pathname.endsWith('/deliveries')) return jsonResponse({ deliveries: [] });
+    return jsonResponse({ error: 'unmatched' }, 500);
+  });
+  return calls;
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+  FakeWebSocket.instances = [];
+  vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('InteractionView', () => {
+  it('连接三 lane：watch 凭票入场，帧元数据可见且逐帧 ack', async () => {
+    const calls = installFetchRoutes({
+      transport: 'cdp-screencast',
+      mode: 'agent',
+      waitingOn: 'agent_step'
+    });
+    render(<InteractionView resourceId="r1" />);
+
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.receive({
+        wireVersion: 1,
+        lane: 'view',
+        resourceId: 'r1',
+        frameId: 3,
+        revision: 4,
+        dataRef: 'att-3',
+        mimeType: 'image/png',
+        byteSize: 512,
+        capturedAt: '2026-10-14T00:00:00Z'
+      });
+    });
+
+    await waitFor(() => expect(screen.getByText(/#3（rev 4，512 B/)).toBeTruthy());
+    expect(screen.getByText('att-3')).toBeTruthy();
+    const sent = socket.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>);
+    expect(sent[0]).toMatchObject({ lane: 'watch', ticketRef: 'ticket-1' });
+    expect(sent.at(-1)).toEqual({ wireVersion: 1, lane: 'ack', resourceId: 'r1', upToFrameId: 3 });
+    // 协商先于连接：state → observe → view → WSS（交付索引独立加载）。
+    expect(calls.filter((call) => !call.endsWith('/deliveries'))).toEqual([
+      'GET /api/v1/interactions/r1/state',
+      'GET /api/v1/interactions/r1/observe',
+      'POST /api/v1/interactions/r1/view'
+    ]);
+    expect(calls).toContain('GET /api/v1/interactions/r1/deliveries');
+    // 帧像素经属主帧端点渲染（lane 只带 dataRef 元数据）。
+    const image = screen.getByRole('img', { name: '交互画面第 3 帧' }) as HTMLImageElement;
+    expect(image.src).toBe('http://localhost/api/v1/interactions/r1/frames/att-3');
+    // 观察目标进入选择器（真实观察，不再恒空）。
+    expect(screen.getByLabelText(/提交/)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('代理执行中');
+  });
+
+  it('transport none 时如实呈现“无画面传输”，不建连接', async () => {
+    installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'agent_step' });
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(
+      screen.getByText('正在等待画面；若资源已停止，请从新标签页打开其他页面或桌面。')
+    ).toBeTruthy();
+  });
+
+  it('人工接管取控制器令牌，交还后回到代理态', async () => {
+    const routes = {
+      transport: 'none',
+      mode: 'agent' as 'agent' | 'human',
+      waitingOn: 'agent_step' as TestRoutes['waitingOn']
+    };
+    const calls = installFetchRoutes(routes);
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
+
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    fireEvent.click(screen.getByRole('button', { name: '人工接管' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy());
+    expect(calls).toContain('POST /api/v1/interactions/r1/takeover');
+    expect(calls).toContain('POST /api/v1/interactions/r1/controller-token');
+    expect(screen.getByRole('status').textContent).toBe('人工接管中，等待输入');
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    fireEvent.click(screen.getByRole('button', { name: '交还代理' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '人工接管' })).toBeTruthy());
+    expect(calls).toContain('POST /api/v1/interactions/r1/resume');
+  });
+
+  it('Esc 是键盘停止入口，携带 client_stop 原因', async () => {
+    const routes: TestRoutes = { transport: 'none', mode: 'human', waitingOn: 'human_input' };
+    installFetchRoutes(routes);
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('人工接管中，等待输入')
+    );
+
+    fireEvent.keyDown(screen.getByRole('region', { name: '交互控制' }), { key: 'Escape' });
+    await waitFor(() => expect(callsOfStopBody()).toEqual([{ reason: 'client_stop' }]));
+  });
+
+  it('人工接管后点击画面：按帧尺寸换算逻辑坐标提交 pointer 动作', async () => {
+    const routes: TestRoutes = { transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' };
+    installFetchRoutes(routes);
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.receive({
+        wireVersion: 1,
+        lane: 'view',
+        resourceId: 'r1',
+        frameId: 5,
+        revision: 6,
+        dataRef: 'att-5',
+        mimeType: 'image/jpeg',
+        byteSize: 256,
+        frameRef: 'cdp:r1:5',
+        transform: {
+          transformRevision: 6,
+          origin: { x: 0, y: 0 },
+          scale: 0.5,
+          rotation: '0',
+          capturedWidthPx: 400,
+          capturedHeightPx: 300,
+          logicalWidth: 800,
+          logicalHeight: 600
+        },
+        capturedAt: '2026-10-14T00:00:00Z'
+      });
+    });
+    const image = (await waitFor(() =>
+      screen.getByRole('img', { name: '交互画面第 5 帧' })
+    )) as HTMLImageElement;
+
+    // 未接管时点击画面：诚实提示，不发动作。
+    fireEvent.click(image);
+    await waitFor(() => expect(screen.getByText('未接管：点击操作需要先人工接管。')).toBeTruthy());
+
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    fireEvent.click(screen.getByRole('button', { name: '人工接管' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy());
+
+    // 显示 400×300，逻辑 800×600：点击 (100, 75) → 逻辑 (200, 150)。
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 400,
+      bottom: 300,
+      width: 400,
+      height: 300,
+      toJSON: () => ({})
+    } as DOMRect);
+    fireEvent.click(image, { clientX: 100, clientY: 75 });
+    rectSpy.mockRestore();
+
+    await waitFor(() => expect(actionBodies()).toHaveLength(1));
+    expect(actionBodies()[0]).toMatchObject({
+      controllerToken: 'tok-1',
+      action: {
+        kind: 'pointer',
+        target: { observationId: 'obs-1', targetRef: 'dom:any', revision: 6 },
+        frameRef: 'cdp:r1:5',
+        transformRevision: 6,
+        x: 200,
+        y: 150,
+        action: 'click'
+      }
+    });
+    expect(screen.getByText('已执行：completed')).toBeTruthy();
+  });
+
+  it('④-4 位置标注：接管态下画面点击改为捕获像素位置，二拍确认记录 image ref', async () => {
+    const routes: TestRoutes = { transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' };
+    installFetchRoutes(routes);
+    const onAnnotate = vi.fn();
+    render(<InteractionView resourceId="r1" onAnnotate={onAnnotate} />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.receive({
+        wireVersion: 1,
+        lane: 'view',
+        resourceId: 'r1',
+        frameId: 5,
+        revision: 6,
+        dataRef: 'att-5',
+        mimeType: 'image/jpeg',
+        byteSize: 256,
+        frameRef: 'cdp:r1:5',
+        transform: {
+          transformRevision: 6,
+          origin: { x: 0, y: 0 },
+          scale: 0.5,
+          rotation: '0',
+          capturedWidthPx: 400,
+          capturedHeightPx: 300,
+          logicalWidth: 800,
+          logicalHeight: 600
+        },
+        capturedAt: '2026-10-14T00:00:00Z'
+      });
+    });
+    const image = (await waitFor(() =>
+      screen.getByRole('img', { name: '交互画面第 5 帧' })
+    )) as HTMLImageElement;
+
+    // 位置标注不需要接管——但模式开启时即便已接管，画面点击也不执行动作。
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    fireEvent.click(screen.getByRole('button', { name: '人工接管' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: '标注画面位置' }));
+    expect(screen.getByText('点击画面选择位置（只标注，不执行动作，无需接管）。')).toBeTruthy();
+
+    // 显示 400×300，逻辑 800×600：点击 (100, 75) → 逻辑 (200, 150)。
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 400,
+      bottom: 300,
+      width: 400,
+      height: 300,
+      toJSON: () => ({})
+    } as DOMRect);
+    fireEvent.click(image, { clientX: 100, clientY: 75 });
+    rectSpy.mockRestore();
+
+    // 模式优先于执行：不提交 pointer 动作，只捕获待确认位置。
+    await waitFor(() =>
+      expect(screen.getByText(/已选画面位置 \(200, 150\)——填写说明后标记给智能体。/)).toBeTruthy()
+    );
+    expect(actionBodies()).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText('标注说明'), { target: { value: '轮播图第 3 张' } });
+    fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
+
+    await waitFor(() => expect(onAnnotate).toHaveBeenCalledTimes(1));
+    expect(onAnnotate).toHaveBeenCalledWith({
+      resourceId: 'r1',
+      targetRef: 'image:x=200,y=150',
+      observationId: 'obs-1',
+      revision: 6,
+      transformRevision: 6,
+      note: '轮播图第 3 张',
+      targetName: '画面位置 (200, 150)'
+    });
+    const body = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes('/annotations'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+    expect(body[0]).toEqual({
+      annotations: [
+        {
+          targetRef: 'image:x=200,y=150',
+          observationId: 'obs-1',
+          revision: 6,
+          note: '轮播图第 3 张',
+          transformRevision: 6
+        }
+      ]
+    });
+    expect(screen.getByText('已记录标注：画面位置 (200, 150)')).toBeTruthy();
+    // 单次手势语义：记录成功后退出位置标注模式。
+    await waitFor(() => expect(screen.getByRole('button', { name: '标注画面位置' })).toBeTruthy());
+  });
+
+  it('④-4 位置标注：点选后几何纪元变化即失效，如实拒绝不落记录', async () => {
+    const routes: TestRoutes = { transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' };
+    installFetchRoutes(routes);
+    render(<InteractionView resourceId="r1" onAnnotate={() => {}} />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    const frameWith = (frameId: number, transformRevision: number) => ({
+      wireVersion: 1,
+      lane: 'view',
+      resourceId: 'r1',
+      frameId,
+      revision: 6,
+      dataRef: `att-${frameId}`,
+      mimeType: 'image/jpeg',
+      byteSize: 256,
+      frameRef: `cdp:r1:${frameId}`,
+      transform: {
+        transformRevision,
+        origin: { x: 0, y: 0 },
+        scale: 0.5,
+        rotation: '0',
+        capturedWidthPx: 400,
+        capturedHeightPx: 300,
+        logicalWidth: 800,
+        logicalHeight: 600
+      },
+      capturedAt: '2026-10-14T00:00:00Z'
+    });
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.receive(frameWith(5, 6));
+    });
+    const image = (await waitFor(() =>
+      screen.getByRole('img', { name: '交互画面第 5 帧' })
+    )) as HTMLImageElement;
+
+    fireEvent.click(screen.getByRole('button', { name: '标注画面位置' }));
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 400,
+      bottom: 300,
+      width: 400,
+      height: 300,
+      toJSON: () => ({})
+    } as DOMRect);
+    fireEvent.click(image, { clientX: 100, clientY: 75 });
+
+    // 点选后窗口尺寸变化（transformRevision 6 → 7）：坐标已错位。
+    await act(async () => {
+      socket.receive(frameWith(6, 7));
+    });
+    fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
+    rectSpy.mockRestore();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('画面尺寸或拓扑已变化，位置标注未记录——请重新点选位置。')
+      ).toBeTruthy()
+    );
+    const annotationPosts = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes('/annotations')
+    );
+    expect(annotationPosts).toHaveLength(0);
+    // 模式保持开启且待选位置已清空——直接重新点选即可。
+    expect(screen.getByText('点击画面选择位置（只标注，不执行动作，无需接管）。')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '退出位置标注' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '标记给智能体' })).toHaveProperty('disabled', true);
+  });
+
+  it('标注手势：记录绑定观察 revision 的标记并上抛宿主（无帧则不带变换纪元）', async () => {
+    const calls = installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+    const onAnnotate = vi.fn();
+    render(<InteractionView resourceId="r1" onAnnotate={onAnnotate} />);
+    await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText(/提交/));
+    fireEvent.change(screen.getByLabelText('标注说明'), { target: { value: '确认按钮' } });
+    fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
+
+    await waitFor(() => expect(onAnnotate).toHaveBeenCalledTimes(1));
+    expect(onAnnotate).toHaveBeenCalledWith({
+      resourceId: 'r1',
+      targetRef: 'dom:btn',
+      observationId: 'obs-1',
+      revision: 6,
+      note: '确认按钮',
+      targetName: '提交'
+    });
+    expect(calls).toContain('POST /api/v1/interactions/r1/annotations');
+    const body = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes('/annotations'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+    expect(body[0]).toEqual({
+      annotations: [{ targetRef: 'dom:btn', observationId: 'obs-1', revision: 6, note: '确认按钮' }]
+    });
+    expect(screen.getByText('已记录标注：提交')).toBeTruthy();
+  });
+
+  it('标注遇 409 observation_stale：重新观察并提示重选，不上抛宿主', async () => {
+    installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+    fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/annotations') && init?.method === 'POST')
+        return jsonResponse(
+          {
+            error: {
+              code: 'observation_stale',
+              message: '页面已变化。',
+              detail: { currentRevision: 7 }
+            }
+          },
+          409
+        );
+      if (url.pathname.endsWith('/state'))
+        return jsonResponse({
+          resourceId: 'r1',
+          controlMode: 'agent',
+          controller: null,
+          waitingOn: 'nothing',
+          fence: 3,
+          revision: 4,
+          eventCursor: 'e1',
+          lastFrameAt: null
+        });
+      if (url.pathname.endsWith('/observe'))
+        return jsonResponse({
+          observationId: 'obs-1',
+          resourceId: 'r1',
+          activationId: 'a1',
+          generation: 1,
+          capturedAt: '2026-10-14T00:00:00Z',
+          revision: 7,
+          parts: [{ mode: 'dom', nodes: [{ ref: 'dom:btn', role: 'button', name: '提交' }] }]
+        });
+      if (url.pathname.endsWith('/view'))
+        return jsonResponse({
+          transport: 'none',
+          ticketRef: 'ticket-1',
+          expiresAt: '2026-10-14T01:00:00Z',
+          presentationFeatures: []
+        });
+      return jsonResponse({ error: 'unmatched' }, 500);
+    });
+    const onAnnotate = vi.fn();
+    render(<InteractionView resourceId="r1" onAnnotate={onAnnotate} />);
+    await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText(/提交/));
+    fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
+
+    await waitFor(() =>
+      expect(screen.getByText('页面已变化，标注未记录——已重新观察，请重新选择目标。')).toBeTruthy()
+    );
+    expect(onAnnotate).not.toHaveBeenCalled();
+    const observes = fetchMock.mock.calls.filter(([input]) => String(input).includes('/observe'));
+    expect(observes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('交付文件列表：读取属主索引并呈现文件名与大小', async () => {
+    installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/deliveries'))
+        return jsonResponse({
+          deliveries: [
+            {
+              deliveryId: 'call-9',
+              resourceId: 'r1',
+              attachmentRef: 'att-f1',
+              displayName: 'report.pdf',
+              byteSize: 2048,
+              createdAt: '2026-10-15T01:02:03Z'
+            }
+          ]
+        });
+      if (url.pathname.endsWith('/state'))
+        return jsonResponse({
+          resourceId: 'r1',
+          controlMode: 'agent',
+          controller: null,
+          waitingOn: 'nothing',
+          fence: 3,
+          revision: 4,
+          eventCursor: 'e1',
+          lastFrameAt: null
+        });
+      if (url.pathname.endsWith('/observe'))
+        return jsonResponse({ observationId: 'obs-1', revision: 6, parts: [] });
+      if (url.pathname.endsWith('/view'))
+        return jsonResponse({
+          transport: 'none',
+          ticketRef: 'ticket-1',
+          expiresAt: '2026-10-14T01:00:00Z',
+          presentationFeatures: []
+        });
+      return jsonResponse({ error: 'unmatched' }, 500);
+    });
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(screen.getByText('report.pdf · 2.0 KB')).toBeTruthy());
+  });
+});
+
+function actionBodies(): Array<Record<string, unknown>> {
+  return fetchMock.mock.calls
+    .filter(([input]) => String(input).includes('/action'))
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+}
+
+function callsOfStopBody(): Array<{ reason: string }> {
+  return fetchMock.mock.calls
+    .filter(([input]) => String(input).includes('/stop'))
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { reason: string });
+}
+
+it('resource tabs expose a browser surface without diagnostic controls or an extra typing form', async () => {
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await screen.findByRole('textbox', { name: '浏览器地址' });
+  await waitFor(() => expect(screen.getByRole('button', { name: '更多操作' })).toBeTruthy());
+  for (const name of ['重新观察', '重新连接画面', '释放控制', '停止（Esc）', '执行动作', '输入'])
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.queryByText('目标操作与标注')).toBeNull();
+  expect(screen.queryByText('连接详情')).toBeNull();
+  fireEvent.keyDown(screen.getByRole('region', { name: '浏览器窗口' }), { key: 'Escape' });
+  expect(callsOfStopBody()).toHaveLength(0);
+});
+
+it('switching tabs disconnects viewing without stopping the resource; returning renegotiates', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+  const view = render(
+    <InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />
+  );
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  await act(async () => {
+    FakeWebSocket.instances[0]!.serverOpen();
+    FakeWebSocket.instances[0]!.receive({
+      wireVersion: 1,
+      lane: 'watch_result',
+      resourceId: 'r1',
+      admitted: true
+    });
+  });
+  view.rerender(
+    <InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active={false} />
+  );
+  expect(FakeWebSocket.instances[0]!.readyState).toBe(FakeWebSocket.CLOSED);
+  expect(callsOfStopBody()).toHaveLength(0);
+  view.rerender(
+    <InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />
+  );
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+  expect(callsOfStopBody()).toHaveLength(0);
+});
+
+it('browser toolbar uses server history facts and sends authenticated commands', async () => {
+  installFetchRoutes({ transport: 'none', mode: 'human', waitingOn: 'human_input' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  const back = await screen.findByRole('button', { name: '后退' });
+  await waitFor(() => expect((back as HTMLButtonElement).disabled).toBe(false));
+  expect((screen.getByRole('button', { name: '前进' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(back);
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/navigation') &&
+          JSON.parse(String((init as RequestInit)?.body || '{}')).command === 'back'
+      )
+    ).toBe(true)
+  );
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '刷新' }) as HTMLButtonElement).disabled).toBe(false)
+  );
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/navigation') &&
+          JSON.parse(String((init as RequestInit)?.body || '{}')).command === 'reload'
+      )
+    ).toBe(true)
+  );
+});

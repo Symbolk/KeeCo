@@ -2,18 +2,18 @@ import {
   ConversationContentButton,
   ConversationFileSurface
 } from '@keeco/components/advanced/ConversationContent';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useState } from 'react';
-import { createHighlight } from '../../shared/api/highlights';
-import { notifyHighlightsChanged } from './highlightsShared';
 /**
  * 统一 Session — a file produced in the conversation, as it appears in the
  * timeline. The card shows the revision delivered in its turn; images and SVG
- * show themselves, everything opens in the artifact panel. Names come from
+ * show themselves; ordinary Office opens use the current document, while the
+ * version menu explicitly opens the delivered snapshot. Names come from
  * the authorized description, never prose.
  */
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { Dropdown } from '@keeco/components/basic';
+import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import { artifactImageType, artifactKind, artifactTypeLabel } from './artifactPayload';
 import { ArtifactIcon, useResourceDescription, useResourceObjectUrl } from './ArtifactPreview';
 import type { SessionItemView } from './types';
@@ -28,9 +28,8 @@ export function ArtifactCard({
   /** The artifact revision delivered in this turn. */
   item: SessionItemView;
   compact?: boolean;
-  onOpen?: (resourceId: string, versionRef: string) => void;
+  onOpen?: OpenSessionArtifact;
 }) {
-  const [markState, setMarkState] = useState('');
   const payload = (item.payload && typeof item.payload === 'object' ? item.payload : {}) as {
     resourceId?: string;
     versionRef?: string;
@@ -86,7 +85,7 @@ export function ArtifactCard({
       </ConversationFileSurface>
     );
   return (
-    <div data-item-id={item.itemId}>
+    <div data-item-id={item.itemId} className="sess-file-card-actions">
       <ConversationContentButton
         kind="file"
         compact={compact}
@@ -97,26 +96,23 @@ export function ArtifactCard({
       >
         {content}
       </ConversationContentButton>
-      <ControlButton
-        className="sess-hl-link"
-        disabled={markState === '正在标记'}
-        onClick={() => {
-          setMarkState('正在标记');
-          void createHighlight({
-            scope: { kind: 'session', sessionId: item.sessionId },
-            type: 'file',
-            source: { kind: 'artifact_version', sessionId: item.sessionId, resourceId, versionRef },
-            title: name
-          })
-            .then(() => {
-              setMarkState('已添加到收藏夹');
-              notifyHighlightsChanged();
-            })
-            .catch(() => setMarkState('标记失败，请重试'));
-        }}
-      >
-        {markState || '添加到收藏夹'}
-      </ControlButton>
+      {description?.documentId && description.documentVersion ? (
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [{ key: 'snapshot', label: `查看生成时版本 v${description.documentVersion}` }],
+            onClick: () => onOpen(resourceId, versionRef, 'snapshot')
+          }}
+        >
+          <ControlButton
+            htmlType="button"
+            className="sess-icon-button"
+            aria-label={`${name} 的版本操作`}
+          >
+            <MoreHorizontal size={16} />
+          </ControlButton>
+        </Dropdown>
+      ) : null}
     </div>
   );
 }

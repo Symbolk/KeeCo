@@ -49,3 +49,51 @@
 .system-overview-status[data-tone='warning'] i {
   background: #dc7046;
 }
+.system-overview-host,
+.system-overview-sync,
+.system-overview-runtime,
+.system-overview-connections {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 10px;
+  padding-left: 12px;
+  border-left: 1px solid var(--os-divider, #e4e8ef);
+  color: var(--os-muted, #68789d);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.system-overview-host i,
+.system-overview-sync i,
+.system-overview-runtime i,
+.system-overview-connections i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--os-muted, #68789d);
+}
+.system-overview-host[data-tone='ready'] i,
+.system-overview-sync[data-tone='ready'] i,
+.system-overview-runtime[data-tone='ready'] i,
+.system-overview-connections[data-tone='ready'] i {
+  background: #229568;
+}
+.system-overview-host[data-tone='pending'] i,
+.system-overview-sync[data-tone='pending'] i,
+.system-overview-runtime[data-tone='pending'] i,
+.system-overview-connections[data-tone='pending'] i {
+  background: #d89527;
+}
+.system-overview-host[data-tone='warning'] i,
+.system-overview-sync[data-tone='warning'] i,
+.system-overview-runtime[data-tone='warning'] i,
+.system-overview-connections[data-tone='warning'] i {
+  background: #dc7046;
+}
+.system-overview-host[data-tone='offline'] i,
+.system-overview-sync[data-tone='offline'] i,
+.system-overview-runtime[data-tone='offline'] i,
+.system-overview-connections[data-tone='offline'] i {
+  background: #9aa6bd;
+}

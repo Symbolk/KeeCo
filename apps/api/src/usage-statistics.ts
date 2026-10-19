@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { billingPeriod, decimalToPicos, formatPicos } from '@keeco/usage';
+import { AccountParticipationService } from '@keeco/identity';
 
 /**
  * Usage statistics over the usage ledger (native + preserved legacy_* columns
@@ -191,8 +192,22 @@ export function registerUsageStatisticsRoutes(
         range.to.toISOString()
       ];
       if (scope === 'self') {
-        params.push(principal.user.id);
-        conditions.push(`e.subject_user_id = $${params.length}`);
+        const accountId = await new AccountParticipationService(pool).accountOfUser(
+          principal.user.id
+        );
+        if (!accountId)
+          return reply.code(403).send({ error: { code: 'account_authentication_required' } });
+        params.push(accountId);
+        // Still restricted to this authorized source; account identity does not
+        // grant access to another enterprise or reveal the person's private usage.
+        conditions.push(`(e.account_id = $${params.length} OR (e.account_id IS NULL AND EXISTS (
+          SELECT 1 FROM billing_account_subjects bs WHERE bs.user_id=e.subject_user_id
+          AND bs.tenant_id=e.tenant_id AND bs.account_id=$${params.length})))`);
+      } else if (query['accountId']) {
+        params.push(query['accountId']);
+        conditions.push(`(e.account_id = $${params.length} OR (e.account_id IS NULL AND EXISTS (
+          SELECT 1 FROM billing_account_subjects bs WHERE bs.user_id=e.subject_user_id
+          AND bs.tenant_id=e.tenant_id AND bs.account_id=$${params.length})))`);
       } else if (query['userId']) {
         params.push(query['userId']);
         conditions.push(`e.subject_user_id = $${params.length}`);

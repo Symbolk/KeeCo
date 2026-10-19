@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunService,
@@ -64,6 +65,132 @@ function setup(
 }
 
 describe('native Agent tools through the execution ledger', () => {
+  it('preserves business name arguments in the harness path without accepting runtime metadata', async () => {
+    const handler = vi.fn(async (input: Record<string, unknown>) => ({ name: input['name'] }));
+    const { target, service } = setup(
+      {
+        id: 'unused',
+        async generate() {
+          throw new Error('unused');
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        coreToolIds: [],
+        contributions: [
+          {
+            id: 'fixture.named',
+            description: 'named operation',
+            schema: z.strictObject({ name: z.string() }),
+            run: handler
+          }
+        ]
+      }
+    );
+    const submitted = await service.submit(
+      { idempotencyKey: 'named-harness', prompt: 'task', tools: ['fixture.named'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    try {
+      expect(
+        await target.invokeTool('fixture.named', { name: '真实名称' }, submitted.run, undefined, {
+          callId: 'named-call'
+        })
+      ).toEqual({ name: '真实名称' });
+      await expect(
+        target.invokeTool(
+          'fixture.named',
+          { name: '真实名称', invocation: { principal: 'forged' } },
+          submitted.run
+        )
+      ).rejects.toThrow();
+      expect(handler).toHaveBeenCalledTimes(1);
+    } finally {
+      await target.close();
+    }
+  });
+
+  it('returns the authority-pinned Office read after a binary resource read, without importing a copy', async () => {
+    const ledger = new InMemoryRunStore();
+    vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+    const read = vi.fn().mockResolvedValue({
+      bytes: new Uint8Array([255, 0, 1]),
+      digest: 'sha256:fixed',
+      documentId: 'existing-doc',
+      documentVersion: 1
+    });
+    let turn = 0;
+    const { service, store } = setup(
+      {
+        id: 'fixed-resource-test',
+        async generate() {
+          return turn++ === 0
+            ? {
+                content: null,
+                toolCalls: [
+                  {
+                    id: 'read-old',
+                    name: 'session.resource.read',
+                    arguments: JSON.stringify({
+                      resourceId: 'document:existing-doc',
+                      versionRef: 'v1'
+                    })
+                  }
+                ]
+              }
+            : { content: 'read metadata', toolCalls: [] };
+        }
+      },
+      ledger,
+      {
+        session: () => ({
+          resources: { read } as never,
+          delegations: {} as never,
+          genui: {} as never
+        })
+      }
+    );
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'fixed-resource-read',
+        prompt: 'Read the old file',
+        tools: ['session.resource.read']
+      },
+      {
+        principal,
+        sessionContext: {
+          sessionId: 'sealed-session',
+          sourceInputSeq: 1,
+          policyRevision: 1,
+          digest: 'test',
+          sections: []
+        }
+      }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    const call = (await store.listCalls(submitted.run.id)).find(
+      (call) => call.capabilityId === 'session.resource.read'
+    );
+    expect(call?.status).toBe('succeeded');
+    expect(call?.result).toMatchObject({
+      resourceId: 'document:existing-doc',
+      versionRef: 'v1',
+      format: 'binary',
+      next: {
+        tool: 'session.office',
+        input: { operation: 'inspect', arguments: { documentId: 'existing-doc', targetVersion: 1 } }
+      }
+    });
+    expect(read).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: 'owner' }),
+      'sealed-session',
+      'document:existing-doc',
+      'v1'
+    );
+  });
   it('binds memory.read to the sealed Session instead of broader self memory', async () => {
     const ledger = new InMemoryRunStore();
     vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });

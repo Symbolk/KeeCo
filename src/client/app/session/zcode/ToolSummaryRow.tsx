@@ -1,4 +1,5 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 /** Adapted from zai-org/ZCode ToolSummaryRow.tsx; Apache-2.0, see provenance.md. */
 import type { ReactNode } from 'react';
 import {
@@ -35,6 +36,7 @@ export function toolIcon(category: string): typeof Wrench {
 }
 export default function ToolSummaryRow({
   label,
+  enterpriseProvided,
   title,
   category,
   status,
@@ -45,6 +47,7 @@ export default function ToolSummaryRow({
   fileLink
 }: {
   label: string;
+  enterpriseProvided?: boolean;
   title?: string;
   category: string;
   status?: string;
@@ -72,6 +75,7 @@ export default function ToolSummaryRow({
         }}
       >
         <Icon size={16} aria-hidden />
+        <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
         <span className="sess-zcode-primary" data-running={running || undefined}>
           {children}
         </span>

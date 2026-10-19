@@ -439,13 +439,10 @@ try {
   // Exercise the real app session guard, not only an isolated route plugin:
   // authenticated connector routes must resolve the same principal as Agent/Session.
   const connectorCatalog = await get('/api/v1/connectors');
-  const connectorAccounts = await get('/api/v1/connector-authorizations');
-  if (
-    !Array.isArray(connectorCatalog.connectors) ||
-    !Array.isArray(connectorAccounts.authorizations)
-  )
+  const connectorAccounts = await get('/api/v1/connections');
+  if (!Array.isArray(connectorCatalog.connectors) || !Array.isArray(connectorAccounts.connections))
     throw Error('Authenticated connector catalog/accounts are unavailable');
-  for (const path of ['/api/v1/connectors', '/api/v1/connector-authorizations']) {
+  for (const path of ['/api/v1/connectors', '/api/v1/connections']) {
     const anonymous = await app.inject({ method: 'GET', url: path });
     if (anonymous.statusCode !== 401) throw Error('Connector route accepted an anonymous request');
   }

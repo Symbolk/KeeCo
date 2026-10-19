@@ -16,6 +16,7 @@ export interface NativeGatewayOptions {
 export interface NativeGatewayActor {
   tenantId: string;
   userId: string;
+  accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
   authorizeModel?: (model: string, protocol: string) => Promise<void>;
 }
 
@@ -214,6 +215,12 @@ export async function nativeGatewayInference(
         : undefined;
     const statusCode = status >= 400 && status <= 599 ? status : 502;
     const messages: Record<string, string> = {
+      monthly_quota_exceeded:
+        'Monthly quota is insufficient: consumed usage and pending usage reservations count toward your limit. Check usage/reconciliation or ask your administrator to adjust the quota. Retrying unchanged will not help. 本月可用额度不足（含待确认用量预占），请查看用量与对账状态或联系管理员调整额度，请勿重复重试。',
+      quota_exceeded:
+        'Request rate or provider budget limit reached. Respect Retry-After when present.',
+      billing_dispatch_expired:
+        'The request reservation expired before dispatch. No upstream request was sent; submit a new request.',
       model_protocol_mismatch:
         'This model has no route for the requested API protocol. Use a model with a matching route or configure a supported route; retrying this request will not help.',
       model_route_unavailable: 'This model has no available route to an active provider.',
@@ -235,6 +242,9 @@ export async function nativeGatewayInference(
     return reply.code(statusCode).send({
       error: {
         code,
+        ...(code === 'monthly_quota_exceeded'
+          ? { type: 'insufficient_quota', retryable: false }
+          : {}),
         message: messages[code] ?? 'The model gateway could not complete this operation.',
         ...(publicDetails ? { details: publicDetails } : {})
       }

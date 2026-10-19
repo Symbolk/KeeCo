@@ -104,7 +104,10 @@ const tenantMenuLayout: MenuNode[] = [
       { itemKey: 'login-events' },
       { itemKey: 'default-password' },
       { itemKey: 'teams' },
-      { itemKey: 'enterprise-integration' }
+      { itemKey: 'enterprise-integration' },
+      { itemKey: 'interaction-endpoints' },
+      { itemKey: 'interaction-devices' },
+      { itemKey: 'node-pairing' }
     ]
   },
   {
@@ -117,10 +120,17 @@ const tenantMenuLayout: MenuNode[] = [
     key: 'operations',
     label: '运行与运维',
     icon: Activity,
-    children: ['instances', 'sandboxes', 'capacity', 'observability', 'runtime-events'].map(
-      (itemKey) => ({ itemKey })
-    )
+    children: [
+      'interaction-ops',
+      'computer-use-guide',
+      'instances',
+      'sandboxes',
+      'capacity',
+      'observability',
+      'runtime-events'
+    ].map((itemKey) => ({ itemKey }))
   },
+  { itemKey: 'capability-policies' },
   { itemKey: 'audit' }
 ];
 

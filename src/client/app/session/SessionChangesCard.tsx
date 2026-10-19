@@ -18,7 +18,7 @@ export function SessionChangesCard({
   artifacts: SessionItemView[];
   children?: ReactNode;
   hidden?: boolean;
-  onOpen: (resourceId: string, versionRef: string) => void;
+  onOpen: (resourceId: string, versionRef: string, mode?: 'snapshot') => void;
   onClose: () => void;
   onOpenWorkingFile: () => void;
 }) {

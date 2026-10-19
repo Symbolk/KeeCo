@@ -1,3 +1,4 @@
+import { accountWorld } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -5,10 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
+
 import {
   AsrService,
   MemoryAsrStore,
@@ -377,48 +376,27 @@ describe('asr wiring without database or secrets', () => {
 
 describePg('asr wiring (PostgreSQL + secrets + session identity)', () => {
   it('serves the self preference behind the session guard', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
-    const runId = randomBytes(4).toString('hex');
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'resource_api', {
+      secrets: { masterKey: randomBytes(32).toString('base64') }
     });
+    const built = { app };
+    const runId = randomBytes(4).toString('hex');
     await identity.createUser({
       email: `asr-${runId}@example.com`,
       displayName: 'Member',
       password: 'member-password-1'
     });
-    // Round 23: mirror the injected subject into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database,
-      secrets: { masterKey: randomBytes(32).toString('base64') }
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     // Unauthenticated requests are refused by the session guard.
     expect((await built.app.inject({ url: '/api/self/v1/asr-preference' })).statusCode).toBe(401);
-    const login = await identity.login({
+    const login = await accounts.login({
       email: `asr-${runId}@example.com`,
       password: 'member-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
-    const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
+    if (!login) throw new Error('test login failed');
+    const cookie = `${config.identity.cookieName}=${login.token}`;
     const response = await built.app.inject({
       url: '/api/self/v1/asr-preference',
       headers: { cookie }

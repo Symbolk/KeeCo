@@ -13,9 +13,16 @@ const documents = bundledPluginCatalog([
   { id: 'identity', name: '@keeco/identity', active: true },
   {
     id: 'office',
-    name: '@keeco/office',
+    name: '@keeco/plugins/builtin/office',
     active: true,
-    session: { entryId: 'office', name: '@keeco/office', capabilities: ['session.office'], inject: ['sessionCapabilities'], provide: [], configurable: false }
+    session: {
+      entryId: 'office',
+      name: '@keeco/plugins/builtin/office',
+      capabilities: ['session.office'],
+      inject: ['sessionCapabilities'],
+      provide: [],
+      configurable: false
+    }
   }
 ]);
 const target = createSessionOfficeTarget({ pool: {} as Pool, invoke: async () => ({}) });

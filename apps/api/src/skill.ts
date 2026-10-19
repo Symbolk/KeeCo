@@ -8,8 +8,8 @@ import {
   type SkillRevisionRecord,
   type SkillRevocationRecord,
   type SkillService
-} from '@keeco/skills';
-import type { SkillPublicationService } from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
+import type { SkillPublicationService } from '@keeco/plugins/builtin/skills';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per
@@ -22,6 +22,7 @@ import type { SkillPublicationService } from '@keeco/skills';
  */
 
 export interface SkillRouteOptions {
+  enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: SkillService | null;
   publications?: SkillPublicationService | null;
   standard?: StandardPluginService | null;
@@ -178,7 +179,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
           }
         })
       );
-      return reply.send({ data });
+      const enterpriseProvided = (await options.enterpriseSource?.(actor.tenantId)) === true;
+      return reply.send({ data: data.map((item) => ({ ...item, enterpriseProvided })) });
     } catch (error) {
       return sendError(error, reply);
     }
@@ -319,7 +321,10 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
       const skill = await requireService().getSkill(actor.tenantId, { id });
       if (!skill) return fail(reply, 'skill_not_found', 'Skill not found.', 404);
-      return reply.send(skillWire(skill));
+      return reply.send({
+        ...skillWire(skill),
+        enterpriseProvided: (await options.enterpriseSource?.(skill.tenantId)) === true
+      });
     } catch (error) {
       return sendError(error, reply);
     }

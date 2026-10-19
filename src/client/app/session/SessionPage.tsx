@@ -1,12 +1,21 @@
+import HumanDecisionPanel from '../genui/HumanDecisionPanel';
+import { sessionLaunchContext } from './sessionLaunchContext';
+import { useOpenSessionArtifact } from './useOpenSessionArtifact';
+import { useGeneratedOfficeNotice } from './useGeneratedOfficeNotice';
+import { useSessionProgressNotices } from './useSessionProgressNotices';
+import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
-import { highlightSourcePath } from './HighlightsList';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
 import { PersonalCompanionPanel } from './PersonalCompanionPanel';
 import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
+import {
+  consumeWorkspaceDocumentLink,
+  consumedWorkspaceDocumentLink
+} from '../workspace/workspaceDocumentLink';
 import { apiQuery } from '../../shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
 import { FileOpenProvider, fileEntryKey, projectFileTabKey } from '../workspace/FileOpenContext';
@@ -16,11 +25,14 @@ import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
 import { FileEditingProvider } from '../../shared/agent/FileEditingState';
 import { filePreviewPresentation } from '../workspace/FilePreviewContent';
 import { FilePreviewTab } from '../workspace/FilePreviewTab';
-import { SessionFilesPane } from './SessionFilesPane';
+import { OpenDocumentDialog } from '../workspace/OpenDocumentDialog';
 import { useDocumentSplit } from '../pages/useDocumentSplit';
 import { DocumentCollaborationSync } from './DocumentCollaborationSync';
 import { SessionDocumentPane } from './SessionDocumentPane';
-import { SessionTabs, SessionTabStart, SessionNewTabButton } from './SessionTabs';
+import { SessionTabs, SessionTabStart } from './SessionTabs';
+import { InteractionView } from './InteractionView';
+import { useInteractionTabs } from './useInteractionTabs';
+import { InteractionResourcesPane } from './InteractionResourcesPane';
 import { useSessionTabs, documentTabKey, type SessionTab } from './useSessionTabs';
 import '../pages/AgentDocumentLayout.css';
 import { createPortal } from 'react-dom';
@@ -29,11 +41,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dropdown, Input, Modal } from '@keeco/components/basic';
 import {
   Archive,
+  AppWindow,
   Files,
   Split,
-  Bookmark,
   MoreHorizontal,
   PanelLeft,
+  PanelRightOpen,
   ListFilter,
   Target,
   Users
@@ -62,15 +75,7 @@ import InteractionDock from '../genui/InteractionDock';
 import { pendingApprovals } from '../genui/approvalPresentation';
 import ArtifactPane from './ArtifactPane';
 import { SessionChangesCard } from './SessionChangesCard';
-import { SessionHighlightsCard } from './SessionHighlightsCard';
-import { useSessionHighlightsCount } from './useSessionHighlightsCount';
-import { useHighlightSelection } from './useHighlightSelection';
-import {
-  markSessionItemHighlight,
-  revealHighlightSource,
-  unmarkHighlight
-} from './highlightsShared';
-import type { HighlightView } from '@keeco/contracts';
+import { revealHighlightSource } from './highlightsShared';
 import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
@@ -88,10 +93,10 @@ import {
   type SessionDraftScope
 } from './sessionDraft';
 import { artifactItems, openQuestions, orderedItems, queuedInputs } from './sessionReducer';
-import type { SessionItemView } from './types';
+import type { SessionItemView, SessionTargetAnnotationMark } from './types';
 import type { SessionLayoutContext } from './SessionLayout';
 
-type Panel = 'artifacts' | 'participants' | 'goals' | 'fork';
+type Panel = 'participants' | 'goals' | 'fork';
 
 export default function SessionPage() {
   const { user } = useAuth();
@@ -140,8 +145,9 @@ function SessionPageContent() {
   const documentQuery = new URLSearchParams(location.search);
   const requestedDocumentId = documentQuery.get('documentId') || '';
   const requestedAttachmentId = documentQuery.get('attachmentId') || '';
-  const documentScope =
-    requestedDocumentId || requestedAttachmentId
+  const documentScope = sessionId
+    ? `${user?.tenantId}:${user?.id}:session:${sessionId}`
+    : requestedDocumentId || requestedAttachmentId
       ? `${user?.tenantId}:${user?.id}:document:${requestedDocumentId || requestedAttachmentId}`
       : `${user?.tenantId}:${user?.id}:session:${sessionId || (projectId ? 'project:' + projectId : 'new')}`;
   const { setOfficeCollaborationId } = office;
@@ -149,10 +155,7 @@ function SessionPageContent() {
   const [documentOpenError, setDocumentOpenError] = useState('');
   const workingDocumentId = office.officeFile?.documentId || office.officeDocumentId;
 
-  const launchState =
-    location.state && typeof location.state === 'object'
-      ? (location.state as { launchPrompt?: unknown })
-      : {};
+  const launchState = sessionLaunchContext(location.search, location.state);
   const launchPrompt =
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
@@ -161,7 +164,7 @@ function SessionPageContent() {
     .array()
     .safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
   const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
-  const launchAgent = readAgentMentionNavigationState(location.state);
+  const launchAgent = readAgentMentionNavigationState(launchState);
   const launchSkill = readSkillLaunchNavigationState(location.state);
   const [agentSelection, setAgentSelection] = useState<{
     locationKey: string;
@@ -174,34 +177,69 @@ function SessionPageContent() {
   const workspaceScope = sessionId
     ? `${user?.tenantId}:${user?.id}:session:${sessionId}`
     : documentScope;
+  const transfer = (
+    location.state as { workspaceContinuation?: { from?: unknown; to?: unknown } } | null
+  )?.workspaceContinuation;
+  const continuation =
+    user &&
+    typeof transfer?.from === 'string' &&
+    transfer.from.startsWith(`${user.tenantId}:${user.id}:`) &&
+    transfer.to === workspaceScope
+      ? { from: transfer.from, to: workspaceScope, key: location.key }
+      : undefined;
   const tabs = useSessionTabs(
     workspaceScope + (session.state.connection === 'revoked' ? ':revoked' : ''),
-    Boolean(user && session.state.connection !== 'revoked')
+    Boolean(user && session.state.connection !== 'revoked'),
+    continuation,
+    false
   );
+  const openInteractionResource = useInteractionTabs({
+    sessionId: sessionId ?? undefined,
+    enabled: session.state.connection !== 'revoked',
+    isCurrent: tabs.isCurrent,
+    open: tabs.open
+  });
   useEffect(() => {
-    setOfficeCollaborationId(documentScope, { restorePreview: !tabs.restored });
-  }, [setOfficeCollaborationId, documentScope, tabs.restored]);
-  const restoredOfficeScope = useRef<string | undefined>(undefined);
+    setOfficeCollaborationId(documentScope, { restorePreview: false });
+  }, [setOfficeCollaborationId, documentScope]);
+  const restoredOfficeScope = useRef<{ scope: string; instance?: object } | undefined>(undefined);
   useEffect(() => {
     if (
       office.officeCollaborationKey !== documentScope ||
-      restoredOfficeScope.current === documentScope
+      (restoredOfficeScope.current?.scope === documentScope &&
+        restoredOfficeScope.current.instance === office.officeWorkspaceInstance)
     )
       return;
-    restoredOfficeScope.current = documentScope;
-    if (!tabs.restored || session.state.connection === 'revoked') return;
+    restoredOfficeScope.current = {
+      scope: documentScope,
+      instance: office.officeWorkspaceInstance
+    };
+    if (session.state.connection === 'revoked') return;
     const selected = tabs.tabs.find((tab) => tab.key === tabs.active);
     if (selected?.kind === 'document') void office.openOfficePreview(selected.file);
   }, [
     documentScope,
     office.officeCollaborationKey,
+    office.officeWorkspaceInstance,
     office.openOfficePreview,
     tabs.restored,
     tabs.tabs,
     tabs.active,
     session.state.connection
   ]);
+  const hasActiveDocument = tabs.tabs.some(
+    (tab) => tab.key === tabs.active && tab.kind === 'document'
+  );
+  useEffect(() => {
+    if (!hasActiveDocument) office.cancelPendingOfficeOpen();
+  }, [tabs.active, hasActiveDocument, office.cancelPendingOfficeOpen]);
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
+  const latestOffice = useRef(office);
+  latestOffice.current = office;
   const { open: openTab, openTool, close: closeTab, hideIfActive } = tabs;
+  const [openDocument, setOpenDocument] = useState(false);
+  useEffect(() => setOpenDocument(false), [workspaceScope]);
   const workspaceGuards = useWorkspaceGuards();
   const projectOpen = useMemo(
     () => ({
@@ -219,7 +257,6 @@ function SessionPageContent() {
     [openTab]
   );
   const changesOpen = tabs.active === 'changes';
-  const highlightsOpen = tabs.active === 'highlights';
   const setChangesOpen = useCallback(
     (open: boolean) => {
       if (open) openTool('changes');
@@ -227,16 +264,27 @@ function SessionPageContent() {
     },
     [openTool, hideIfActive]
   );
-  const setHighlightsOpen = useCallback(
-    (open: boolean) => {
-      if (open) openTool('highlights');
-      else hideIfActive('highlights');
-    },
-    [openTool, hideIfActive]
-  );
   const activeDocumentTab = office.officeFile ? documentTabKey(office.officeFile) : undefined;
+  const officeActivation = JSON.stringify([
+    documentScope,
+    activeDocumentTab,
+    office.officeOpenRevision,
+    office.officePreviewOpen,
+    session.state.connection === 'revoked'
+  ]);
+  // A newly mounted page may inherit an already-open provider. Its existing
+  // preview is a baseline, not a new request to replace the restored active tab.
+  const consumedOfficeActivation = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (office.officeCollaborationKey !== documentScope || !office.officeFile) return;
+    if (office.officeCollaborationKey !== documentScope) return;
+    // Callback refreshes are not new open requests. In particular, replaying
+    // this effect must not replace a start tab or reopen a collapsed workspace.
+    if (consumedOfficeActivation.current === officeActivation) return;
+    const inherited =
+      consumedOfficeActivation.current === undefined &&
+      tabs.tabs.some((tab) => tab.kind === 'document' && tab.key === activeDocumentTab);
+    consumedOfficeActivation.current = officeActivation;
+    if (!office.officeFile || inherited) return;
     if (office.officePreviewOpen && session.state.connection !== 'revoked') {
       openTab({
         key: documentTabKey(office.officeFile),
@@ -251,6 +299,8 @@ function SessionPageContent() {
     office.officeOpenRevision,
     office.officeCollaborationKey,
     documentScope,
+    activeDocumentTab,
+    officeActivation,
     openTab,
     closeTab,
     session.state.connection
@@ -269,8 +319,16 @@ function SessionPageContent() {
     },
     [office.openOfficePreview, openTab, session.state.connection]
   );
+  const consumedDocumentLink = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!user || (!requestedDocumentId && !requestedAttachmentId)) return;
+    const link = JSON.stringify([
+      documentScope,
+      location.key,
+      requestedDocumentId,
+      requestedAttachmentId
+    ]);
+    if (consumedDocumentLink.current === link || consumedWorkspaceDocumentLink(link)) return;
     const controller = new AbortController();
     void apiQuery<FileEntry>('/api/v1/files/entry', {
       query: {
@@ -279,36 +337,52 @@ function SessionPageContent() {
       },
       signal: controller.signal
     })
-      .then((entry) => {
-        if (!controller.signal.aborted) openFileEntry(entry);
+      .then(async (entry) => {
+        if (controller.signal.aborted) return;
+        if ((await openFileEntry(entry)) !== false && !controller.signal.aborted) {
+          consumedDocumentLink.current = link;
+          consumeWorkspaceDocumentLink(link);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted)
           setDocumentOpenError('无法打开这份文档，请检查文件权限后重试。');
       });
     return () => controller.abort();
-  }, [user?.id, user?.tenantId, requestedDocumentId, requestedAttachmentId, openFileEntry]);
+  }, [
+    user?.id,
+    user?.tenantId,
+    documentScope,
+    location.key,
+    requestedDocumentId,
+    requestedAttachmentId,
+    openFileEntry
+  ]);
   const selectTab = async (key: string) => {
-    const tab = tabs.tabs.find((item) => item.key === key);
-    if (tab?.kind === 'document' && (await office.openOfficePreview(tab.file)) === false)
+    if (!tabs.isCurrent()) return false;
+    const tab = latestTabs.current.tabs.find((item) => item.key === key);
+    if (!tab) return false;
+    if (tab.kind !== 'document') office.cancelPendingOfficeOpen();
+    if (tab.kind === 'document' && (await office.openOfficePreview(tab.file)) === false)
       return false;
+    if (!tabs.isCurrent()) return false;
     tabs.select(key);
     return true;
   };
-  const reopeningTab = useRef(false);
+  const reopeningTab = useRef<object | null>(null);
   const reopenClosedTab = async () => {
     const entry = tabs.lastClosed;
-    if (!entry || reopeningTab.current) return;
-    reopeningTab.current = true;
+    if (!entry || reopeningTab.current === tabs.scopeToken || !tabs.isCurrent()) return;
+    reopeningTab.current = tabs.scopeToken;
     try {
       if (
         entry.tab.kind === 'document' &&
         (await office.openOfficePreview(entry.tab.file)) === false
       )
         return;
-      tabs.restoreClosed(entry);
+      if (tabs.isCurrent()) tabs.restoreClosed(entry);
     } finally {
-      reopeningTab.current = false;
+      if (reopeningTab.current === tabs.scopeToken) reopeningTab.current = null;
     }
   };
   const onWorkspaceKeyDown = (event: React.KeyboardEvent) => {
@@ -324,32 +398,39 @@ function SessionPageContent() {
   };
   const closeSelectedTabs = async (keys: string[]) => {
     const approved = await approvedTabCloses(keys, async (key) => {
-      if (!(await workspaceGuards.canClose(key))) return false;
-      const closing = tabs.tabs.find((tab) => tab.key === key);
+      if (!tabs.isCurrent() || !(await workspaceGuards.canClose(key))) return false;
+      if (!tabs.isCurrent()) return false;
+      const closing = latestTabs.current.tabs.find((tab) => tab.key === key);
       return (
         closing?.kind !== 'document' ||
         (await office.canCloseOfficeDocument?.(closing.file)) !== false
       );
     });
-    if (!approved.length) return false;
-    const remaining = tabs.tabs.filter((tab) => !approved.includes(tab.key));
-    const index = tabs.tabs.findIndex((tab) => tab.key === tabs.active);
+    if (!tabs.isCurrent() || !approved.length) return false;
+    // The user may have selected, hidden, opened or reordered tabs while saving.
+    // Choose a neighbour from the current layout, never from the click-time snapshot.
+    const current = latestTabs.current;
+    const remaining = current.tabs.filter((tab) => !approved.includes(tab.key));
+    const index = current.tabs.findIndex((tab) => tab.key === current.active);
     const next =
-      tabs.tabs.slice(index + 1).find((tab) => !approved.includes(tab.key)) ?? remaining.at(-1);
-    if (tabs.active && approved.includes(tabs.active) && next && !(await selectTab(next.key)))
+      current.tabs.slice(index + 1).find((tab) => !approved.includes(tab.key)) ?? remaining.at(-1);
+    if (current.active && approved.includes(current.active) && next && !(await selectTab(next.key)))
       return false;
+    if (!tabs.isCurrent()) return false;
+    const currentOffice = latestOffice.current;
+    const currentDocumentKey = currentOffice.officeFile && documentTabKey(currentOffice.officeFile);
     if (
-      activeDocumentTab &&
-      approved.includes(activeDocumentTab) &&
-      (tabs.active !== activeDocumentTab || next?.kind !== 'document')
+      currentDocumentKey &&
+      approved.includes(currentDocumentKey) &&
+      !(current.active && approved.includes(current.active) && next?.kind === 'document')
     )
-      office.closeOfficePreview();
+      currentOffice.closeOfficePreview();
     tabs.closeMany(approved);
     return approved.length === keys.length;
   };
   const closeSelectedTab = (key: string) => closeSelectedTabs([key]);
   const [highlightNotice, setHighlightNotice] = useState<
-    { text: string; undoId?: string; key: number } | undefined
+    { text: string; key: number } | undefined
   >();
   const highlightNoticeSeq = useRef(0);
   const documentSplit = useDocumentSplit(Boolean(tabs.active) && !tabs.full, 'right', true, {
@@ -362,19 +443,39 @@ function SessionPageContent() {
     sessionId: string;
     resourceReference: { resourceId: string; versionRef: string };
   }>();
-  const openArtifact = useCallback(
-    (resourceId: string, versionRef: string) => {
+  const openArtifactSnapshot = useCallback(
+    async (resourceId: string, versionRef: string) => {
       openTab({
         key: 'artifact:' + resourceId + ':' + versionRef,
         kind: 'artifact',
-        title: '文件 · ' + versionRef,
+        title: '文件快照 · ' + versionRef,
         resourceId,
         versionRef
       });
     },
     [openTab]
   );
+  const openArtifact = useOpenSessionArtifact({
+    sessionId: sessionId ?? undefined,
+    scope: workspaceScope,
+    revoked: session.state.connection === 'revoked',
+    isCurrent: tabs.isCurrent,
+    openDocument: office.openOfficePreview,
+    openSnapshot: openArtifactSnapshot,
+    onError: setDocumentOpenError
+  });
   const [archiveError, setArchiveError] = useState<string>();
+  // 交互面板标记的目标（§12.3）：等待随下一次补充（steer）发送；同一观察
+  // 重复标记同一目标时替换（更新说明），上限 16 条（与服务端一致）。
+  const [pendingAnnotations, setPendingAnnotations] = useState<SessionTargetAnnotationMark[]>([]);
+  const addPendingAnnotation = useCallback((mark: SessionTargetAnnotationMark) => {
+    setPendingAnnotations((prior) => {
+      const key = (entry: SessionTargetAnnotationMark) =>
+        `${entry.resourceId}:${entry.observationId}:${entry.targetRef}`;
+      const next = [...prior.filter((entry) => key(entry) !== key(mark)), mark];
+      return next.length > 16 ? next.slice(next.length - 16) : next;
+    });
+  }, []);
   const [editingTitle, setEditingTitle] = useState(false);
   const [projectAction, setProjectAction] = useState<'choose' | 'remove'>();
   const [titleDraft, setTitleDraft] = useState('');
@@ -494,59 +595,54 @@ function SessionPageContent() {
   const queue = useMemo(() => queuedInputs(state), [state]);
   const artifacts = useMemo(() => artifactItems(state), [state]);
   const questions = useMemo(() => openQuestions(state), [state]);
+  const [waitingDecision, setWaitingDecision] = useState(false);
+  useEffect(() => setWaitingDecision(false), [sessionId]);
   const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state]);
   const creators = useSessionCreators({
     identity: user ? `${user.tenantId}:${user.id}` : null,
     sessionId,
     enabled:
-      Boolean(user) && state.connection !== 'revoked' && (!sessionId || state.role === 'owner'),
+      Boolean(user) &&
+      !user?.unavailableFeatures?.includes('sessionAuthoring') &&
+      state.connection !== 'revoked' &&
+      (!sessionId || state.role === 'owner'),
     eventHead: state.eventHead,
-    hasOtherInteraction: questions.length > 0 || approvals.length > 0
+    hasOtherInteraction: waitingDecision || questions.length > 0 || approvals.length > 0
   });
   const optimizers = useSessionOptimizations({
     identity: user ? `${user.tenantId}:${user.id}` : null,
     sessionId,
     enabled:
-      Boolean(user) && state.connection !== 'revoked' && (!sessionId || state.role === 'owner'),
+      Boolean(user) &&
+      !user?.unavailableFeatures?.includes('sessionAuthoring') &&
+      state.connection !== 'revoked' &&
+      (!sessionId || state.role === 'owner'),
     eventHead: state.eventHead,
-    hasOtherInteraction: questions.length > 0 || approvals.length > 0
+    hasOtherInteraction: waitingDecision || questions.length > 0 || approvals.length > 0
   });
 
   const canViewAuthoring =
     Boolean(user) && state.connection !== 'revoked' && state.role === 'owner';
   const hasAuthoring =
     canViewAuthoring && (creators.creations.length > 0 || optimizers.jobs.length > 0);
-  const outputKeys = JSON.stringify([
-    ...new Set(
-      artifacts.map(
-        (item) => (item.payload as { resourceId?: string } | null)?.resourceId ?? item.itemId
-      )
-    ),
-    ...(canViewAuthoring
-      ? creators.creations.flatMap((job) => [
-          `creation:${job.id}`,
-          ...(job.confirmation ? [`creation-confirmation:${job.confirmation.id}`] : [])
-        ])
-      : []),
-    ...(canViewAuthoring
-      ? optimizers.jobs.flatMap((job) => [
-          `optimization:${job.id}`,
-          ...(job.review ? [`optimization-review:${job.review.id}`] : [])
-        ])
-      : [])
-  ]);
-  const seenOutputs = useRef<{ scope: string; keys: Set<string> }>({ scope: '', keys: new Set() });
-  useEffect(() => {
-    const keys = new Set<string>(JSON.parse(outputKeys));
-    const previous = seenOutputs.current;
-    if (
-      keys.size &&
-      (previous.scope !== documentScope || [...keys].some((key) => !previous.keys.has(key)))
-    ) {
-      setChangesOpen(true);
-    }
-    seenOutputs.current = { scope: documentScope, keys };
-  }, [documentScope, outputKeys]);
+  const authoringReady =
+    canViewAuthoring && state.status === 'ready' && state.session?.id === sessionId;
+  const progress = useSessionProgressNotices({
+    scope: workspaceScope,
+    creations: creators.creations,
+    creationsLoaded: authoringReady && creators.loaded,
+    optimizations: optimizers.jobs,
+    optimizationsLoaded: authoringReady && optimizers.loaded
+  });
+  const progressNotices = progress.notices.filter((notice) => notice.file || canViewAuthoring);
+  useGeneratedOfficeNotice({
+    sessionId,
+    scope: workspaceScope,
+    state,
+    artifacts,
+    isCurrent: tabs.isCurrent,
+    onGenerated: progress.addOffice
+  });
 
   const waiting = questions.some(
     (item) => (item.payload as { blocking?: string } | null)?.blocking === 'run'
@@ -586,92 +682,23 @@ function SessionPageContent() {
     runId: string,
     callId: string,
     requestDigest: string,
-    decision: 'approved' | 'rejected'
+    decision: 'approved' | 'rejected' | 'remember',
+    offerDigest?: string
   ) => {
     // A failure (stale digest, already-decided, run ended) surfaces through
     // refresh: the item payload then carries the durable truth.
     try {
-      await decideRunApproval(runId, callId, { requestDigest, decision });
+      await decideRunApproval(runId, callId, { requestDigest, decision, offerDigest });
     } finally {
       await session.refresh();
     }
   };
   const changePanel = (value: Panel) => openTool(value);
-  // ---- highlights (收藏夹) -------------------------------------------------------------------
-  const highlightsCount = useSessionHighlightsCount(sessionId ?? null);
-  const canMarkHighlights = Boolean(sessionId) && Boolean(user) && state.connection !== 'revoked';
   useEffect(() => {
     if (!highlightNotice) return;
     const timer = window.setTimeout(() => setHighlightNotice(undefined), 6000);
     return () => window.clearTimeout(timer);
   }, [highlightNotice]);
-  const markHighlight = useCallback(
-    async (itemId: string, quote?: string) => {
-      if (!sessionId) return;
-      try {
-        const view = await markSessionItemHighlight({ sessionId, itemId, quote });
-        if (activeSession.current !== sessionId) return;
-        setHighlightNotice({
-          text: '已添加到收藏夹',
-          undoId: view.id,
-          key: ++highlightNoticeSeq.current
-        });
-      } catch (cause) {
-        if (activeSession.current !== sessionId) return;
-        setHighlightNotice({
-          text:
-            cause instanceof ApiError && cause.status === 400
-              ? quote
-                ? '无法精确标记所选文本，请重新选择。'
-                : '这条消息暂时无法添加到收藏夹。'
-              : '标记没有完成，请稍后重试。',
-          key: ++highlightNoticeSeq.current
-        });
-      }
-    },
-    [sessionId]
-  );
-  const openHighlightSource = (view: HighlightView) => {
-    if (!view.source.available) {
-      setHighlightNotice({ text: '来源已不可用，无法打开。', key: ++highlightNoticeSeq.current });
-      return;
-    }
-    if (view.source.sessionId && view.source.sessionId !== sessionId) {
-      const path = highlightSourcePath(view);
-      if (path) navigate(path);
-      return;
-    }
-    if (view.source.kind === 'memory_record') {
-      const path = highlightSourcePath(view);
-      if (path) navigate(path);
-      return;
-    }
-    if (view.source.kind === 'tool_approval') {
-      setHighlightsOpen(false);
-      return;
-    }
-    if (view.source.kind === 'artifact_version') {
-      const resourceId = view.source.locator?.resourceId;
-      const versionRef = view.source.locator?.versionRef;
-      if (resourceId && versionRef) {
-        openArtifact(resourceId, versionRef);
-        setHighlightsOpen(false);
-      }
-      return;
-    }
-    if (view.source.kind === 'session_item') {
-      setHighlightsOpen(false);
-      const path = highlightSourcePath(view);
-      if (path) navigate(path);
-      const itemId = view.source.locator?.itemId ?? view.source.id;
-      if (!revealHighlightSource(itemId)) {
-        setHighlightNotice({
-          text: '这条内容当前不在时间线中，可加载更早的消息后再试。',
-          key: ++highlightNoticeSeq.current
-        });
-      }
-    }
-  };
   const sourceJumpDone = useRef('');
   useEffect(() => {
     const query = new URLSearchParams(location.search);
@@ -681,7 +708,7 @@ function SessionPageContent() {
     const key = sessionId + location.search;
     if (sourceJumpDone.current === key || !state.session) return;
     if (resourceId && versionRef) {
-      openArtifact(resourceId, versionRef);
+      openArtifact(resourceId, versionRef, 'snapshot');
       sourceJumpDone.current = key;
       return;
     }
@@ -707,15 +734,11 @@ function SessionPageContent() {
     session.loadingOlder,
     session.loadOlder
   ]);
-  const selectionBar = useHighlightSelection(
-    canMarkHighlights && state.session?.lifecycle !== 'archived',
-    (itemId, quote) => void markHighlight(itemId, quote)
-  );
   const referenceArtifact = (resourceReference: { resourceId: string; versionRef: string }) => {
     if (!sessionId) return;
     setCreatorPrefill(undefined);
     setArtifactPrefill((prior) => ({
-      text: '继续修改这份文件：',
+      text: '基于这份文件的所选版本：',
       key: (prior?.key ?? 0) + 1,
       sessionId,
       resourceReference
@@ -742,6 +765,7 @@ function SessionPageContent() {
           hasSession={Boolean(sessionId)}
           personalCompanion={state.session?.personalCompanion}
           onOpen={openTool}
+          onOpenFile={() => setOpenDocument(true)}
         />
       );
     if (tab.kind === 'changes')
@@ -751,8 +775,8 @@ function SessionPageContent() {
           artifacts={artifacts}
           onOpenWorkingFile={() => {}}
           onClose={() => setChangesOpen(false)}
-          onOpen={(resourceId, versionRef) => {
-            openArtifact(resourceId, versionRef);
+          onOpen={(resourceId, versionRef, mode) => {
+            openArtifact(resourceId, versionRef, mode);
             setChangesOpen(false);
           }}
         >
@@ -805,12 +829,23 @@ function SessionPageContent() {
           ) : null}
         </SessionChangesCard>
       );
-    if (tab.kind === 'highlights' && sessionId)
+    if (tab.kind === 'interaction-resource')
       return (
-        <SessionHighlightsCard
-          sessionId={sessionId}
-          onClose={tabs.hide}
-          onOpenSource={openHighlightSource}
+        <InteractionView
+          resourceId={tab.resourceId}
+          layout="workspace"
+          active={tabs.active === tab.key}
+          resourceKind={tab.resourceKind}
+          onAnnotate={addPendingAnnotation}
+        />
+      );
+    if (tab.kind === 'interaction' || tab.kind === 'browser' || tab.kind === 'computer')
+      return (
+        <InteractionResourcesPane
+          sessionId={sessionId ?? undefined}
+          kind={tab.kind === 'interaction' ? undefined : tab.kind}
+          onOpenResource={openInteractionResource}
+          onAnnotate={addPendingAnnotation}
         />
       );
     if (tab.kind === 'file')
@@ -821,20 +856,10 @@ function SessionPageContent() {
           onClose={() => closeSelectedTab(tab.key)}
         />
       );
-    if (tab.kind === 'artifacts')
-      return (
-        <SessionFilesPane projectId={state.session?.projectId ?? projectId ?? undefined}>
-          <ArtifactPane
-            artifacts={artifacts}
-            browseOnly
-            onOpen={openArtifact}
-            onReference={referenceArtifact}
-          />
-        </SessionFilesPane>
-      );
     if (tab.kind === 'artifact')
       return (
         <ArtifactPane
+          sessionId={sessionId ?? undefined}
           artifacts={artifacts}
           focus={
             tab.kind === 'artifact'
@@ -843,7 +868,7 @@ function SessionPageContent() {
           }
           actionsContainer={actionsContainer}
           onTitle={(title) => tabs.rename(tab.key, title)}
-          onBrowse={() => openTool('artifacts')}
+          onBrowse={() => openTool('changes')}
           onOpen={openArtifact}
           onReference={referenceArtifact}
         />
@@ -919,6 +944,8 @@ function SessionPageContent() {
           <span className="sess-status">已归档</span>
         ) : state.session?.dispatchPaused ? (
           <span className="sess-status">已暂停</span>
+        ) : waitingDecision ? (
+          <span className="sess-status">等待你的决策</span>
         ) : approvals.length ? (
           <span className="sess-status">等待确认</span>
         ) : waiting ? (
@@ -931,37 +958,26 @@ function SessionPageContent() {
         ) : null}
       </div>
       <div className="sess-header-actions">
-        <SessionNewTabButton
-          onNew={tabs.newTab}
-          onReopen={tabs.lastClosed ? () => void reopenClosedTab() : undefined}
-        />
-        {!tabs.active && tabs.tabs.length ? (
+        {!tabs.active ? (
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label="恢复标签页"
-            title="恢复标签页"
-            onClick={() => selectTab(tabs.tabs[tabs.tabs.length - 1]!.key)}
+            aria-label={tabs.resumeKey ? '恢复工作区' : '打开工作区'}
+            title={tabs.resumeKey ? '恢复工作区' : '打开工作区'}
+            onClick={() => (tabs.resumeKey ? void selectTab(tabs.resumeKey) : tabs.newTab())}
           >
-            <Files size={18} />
+            <PanelRightOpen size={18} />
           </ControlButton>
         ) : null}
-        {sessionId ? (
-          <ControlButton
-            htmlType="button"
-            className="sess-icon-button sess-hl-toggle"
-            aria-label={highlightsOpen ? '收起收藏夹' : '查看收藏夹'}
-            title="收藏夹"
-            aria-expanded={highlightsOpen}
-            aria-controls="session-highlights"
-            onClick={() => {
-              setHighlightsOpen(!highlightsOpen);
-            }}
-          >
-            <Bookmark size={18} />
-            {highlightsCount ? <span className="sess-hl-badge">{highlightsCount}</span> : null}
-          </ControlButton>
-        ) : null}
+        <ControlButton
+          htmlType="button"
+          className="sess-icon-button"
+          aria-label="打开浏览器交互"
+          title="浏览器交互"
+          onClick={() => openTool('interaction')}
+        >
+          <AppWindow size={18} />
+        </ControlButton>
         {artifacts.length || office.officeFile || hasAuthoring ? (
           <ControlButton
             htmlType="button"
@@ -1001,7 +1017,7 @@ function SessionPageContent() {
             placement="bottomRight"
             menu={{
               items: [
-                { key: 'artifacts', label: '浏览文件', icon: <Files size={15} /> },
+                { key: 'open-document', label: '打开文档…', icon: <Files size={15} /> },
                 { key: 'goals', label: '目标与续行', icon: <Target size={15} /> },
                 { key: 'fork', label: '建立分支', icon: <Split size={15} /> },
                 { key: 'participants', label: '参与与权限', icon: <Users size={15} /> },
@@ -1078,7 +1094,8 @@ function SessionPageContent() {
                 } else if (key === 'compact') {
                   setSummaryRange(state.eventHead);
                   setSummaryError(undefined);
-                } else changePanel(key as Panel);
+                } else if (key === 'open-document') setOpenDocument(true);
+                else changePanel(key as Panel);
               }
             }}
           >
@@ -1091,13 +1108,13 @@ function SessionPageContent() {
     </header>
   );
   return (
-    <FileEditingProvider draftScope={user ? workspaceScope : undefined}>
+    <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
       {lifecycleModalHolder}
       <FileOpenProvider openFile={openFileEntry} project={projectOpen}>
         <DocumentCollaborationSync documentId={workingDocumentId}>
-          {documentOpenError ? (
+          {documentOpenError || office.officeOpenError ? (
             <p role="alert" className="sess-notice">
-              {documentOpenError}
+              {documentOpenError || office.officeOpenError}
             </p>
           ) : null}
           {desktopWindow?.embedded
@@ -1112,6 +1129,21 @@ function SessionPageContent() {
           ) : null}
           <div className="sess-content">
             <div className="sess-content-layout">
+              {user &&
+              state.connection !== 'revoked' &&
+              !tabs.active &&
+              progressNotices.length > 0 ? (
+                <SessionProgressCard
+                  notices={progressNotices}
+                  onClose={() => progress.dismiss()}
+                  onOpen={async (notice) => {
+                    if (notice.file) {
+                      if ((await office.openOfficePreview(notice.file)) === false) return;
+                    } else openTool('changes');
+                    progress.dismiss(notice.key);
+                  }}
+                />
+              ) : null}
               <section
                 ref={documentSplit.ref}
                 className="sess-collaboration"
@@ -1171,9 +1203,7 @@ function SessionPageContent() {
                         loadingOlder={session.loadingOlder}
                         onLoadOlder={session.loadOlder}
                         onSurfaceApplied={() => void session.refresh()}
-                        onOpenArtifact={(resourceId, versionRef) => {
-                          openArtifact(resourceId, versionRef);
-                        }}
+                        onOpenArtifact={openArtifact}
                         onBranch={
                           user && state.connection !== 'revoked'
                             ? (from) => void branch(from)
@@ -1201,11 +1231,6 @@ function SessionPageContent() {
                         restoring={recovering ? recoveryRequest?.inputSeq : undefined}
                         restoreDisabled={!!state.liveRun || queuedInputs(state).length > 0}
                         onOpenSession={(id) => navigate(`/session/${id}`)}
-                        onMarkHighlight={
-                          canMarkHighlights && state.session?.lifecycle !== 'archived'
-                            ? (item) => markHighlight(item.itemId)
-                            : undefined
-                        }
                       >
                         {user &&
                         sessionId &&
@@ -1222,6 +1247,14 @@ function SessionPageContent() {
                             onSettled={session.refresh}
                           />
                         ) : null}
+                        {user && state.connection !== 'revoked' && sessionId && (
+                          <HumanDecisionPanel
+                            key={sessionId}
+                            sessionId={sessionId}
+                            active={Boolean(state.liveRun) || session.submitting}
+                            onWaiting={setWaitingDecision}
+                          />
+                        )}
                       </SessionTimeline>
                     )}
                     <div className="sess-composer-context">
@@ -1300,9 +1333,19 @@ function SessionPageContent() {
                           : artifactPrefill && artifactPrefill.sessionId === sessionId
                             ? artifactPrefill
                             : launchSkill
-                              ? { text: '', key: location.key, skillReference: launchSkill }
+                              ? {
+                                  text: '',
+                                  key: location.key,
+                                  skillReference: launchSkill,
+                                  oncePerNavigation: true
+                                }
                               : launchPrompt
-                                ? { text: launchPrompt, key: location.key, plugins: launchPlugins }
+                                ? {
+                                    text: launchPrompt,
+                                    key: location.key,
+                                    plugins: launchPlugins,
+                                    oncePerNavigation: true
+                                  }
                                 : undefined
                       }
                       locked={
@@ -1311,29 +1354,36 @@ function SessionPageContent() {
                         state.session?.lifecycle === 'archived' ||
                         state.connection === 'revoked'
                       }
+                      pendingAnnotations={pendingAnnotations}
+                      onRemoveAnnotation={(index) =>
+                        setPendingAnnotations((prior) => prior.filter((_, i) => i !== index))
+                      }
+                      onAnnotationsSent={() => setPendingAnnotations([])}
                       attachedTop={
-                        user &&
-                        state.connection !== 'revoked' &&
-                        (questions.length || approvals.length) ? (
-                          <InteractionDock
-                            questions={questions}
-                            approvals={approvals}
-                            onAnswer={answer}
-                            onDecideApproval={(request, decision) =>
-                              decideApproval(
-                                request.runId,
-                                request.callId,
-                                request.requestDigest,
-                                decision
-                              )
-                            }
-                          />
+                        user && state.connection !== 'revoked' && sessionId ? (
+                          <>
+                            <InteractionDock
+                              questions={questions}
+                              approvals={approvals}
+                              onAnswer={answer}
+                              onDecideApproval={(request, decision, offerDigest) =>
+                                decideApproval(
+                                  request.runId,
+                                  request.callId,
+                                  request.requestDigest,
+                                  decision,
+                                  offerDigest
+                                )
+                              }
+                            />
+                          </>
                         ) : null
                       }
                     />
                   </div>
                 </div>
                 <SessionTabs
+                  scopeToken={tabs.scopeToken}
                   tabs={tabs.tabs}
                   active={tabs.active}
                   full={tabs.full}
@@ -1341,12 +1391,16 @@ function SessionPageContent() {
                   onSelect={selectTab}
                   onReorder={tabs.reorder}
                   onReopen={tabs.lastClosed ? () => void reopenClosedTab() : undefined}
-                  onNew={tabs.newTab}
+                  onNewResource={(kind) => tabs.openTool(kind)}
+                  onNew={(full) => {
+                    office.cancelPendingOfficeOpen();
+                    tabs.newTab(full);
+                  }}
                   onHide={tabs.hide}
                   onToggleFull={tabs.toggleFull}
                   onClose={closeSelectedTab}
                   onCloseMany={closeSelectedTabs}
-                  onOpen={() => openTool('artifacts')}
+                  onOpen={() => setOpenDocument(true)}
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}
                   documentPane={(actionsContainer) => (
@@ -1367,6 +1421,13 @@ function SessionPageContent() {
               </section>
             </div>
           </div>
+          {openDocument && state.connection !== 'revoked' ? (
+            <OpenDocumentDialog
+              key={workspaceScope}
+              onOpen={openFileEntry}
+              onClose={() => setOpenDocument(false)}
+            />
+          ) : null}
           <Modal
             title="回到此检查点？"
             open={!!recoveryRequest}
@@ -1482,29 +1543,9 @@ function SessionPageContent() {
             />
             {summaryError ? <p role="alert">{summaryError}</p> : null}
           </Modal>
-          {selectionBar}
           {highlightNotice ? (
             <div className="sess-hl-toast" role="status" key={highlightNotice.key}>
               <span>{highlightNotice.text}</span>
-              {highlightNotice.undoId ? (
-                <ControlButton
-                  htmlType="button"
-                  className="sess-hl-link"
-                  onClick={() => {
-                    const undoId = highlightNotice.undoId;
-                    if (!undoId) return;
-                    setHighlightNotice(undefined);
-                    void unmarkHighlight(undoId).catch(() =>
-                      setHighlightNotice({
-                        text: '撤销没有完成，请稍后重试。',
-                        key: ++highlightNoticeSeq.current
-                      })
-                    );
-                  }}
-                >
-                  撤销
-                </ControlButton>
-              ) : null}
             </div>
           ) : null}
         </DocumentCollaborationSync>

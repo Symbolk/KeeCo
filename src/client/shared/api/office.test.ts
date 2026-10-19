@@ -116,5 +116,39 @@ describe.each(['native', 'portable'])(
       expect(view.result).not.toHaveProperty('pdfBase64');
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
+
+    it.each(['image/png', 'image/jpeg'] as const)(
+      'hydrates a protected Word %s preview without exposing it as document text',
+      async (mediaType) => {
+        const bytes = new Uint8Array([0, 128, 255, 42]);
+        fetchMock.mockResolvedValueOnce(
+          Response.json({
+            documentId: 'word',
+            version: 1,
+            digest: 'a'.repeat(64),
+            format: 'docx',
+            result: {
+              preview: {
+                attachmentId: 'preview-a',
+                mediaType,
+                sizeBytes: bytes.length,
+                digest: createHash('sha256').update(bytes).digest('hex')
+              }
+            }
+          })
+        );
+        fetchMock.mockResolvedValueOnce(new Response(bytes));
+        const view = await invokeOffice('render', {
+          documentId: 'word',
+          targetVersion: 1,
+          target: { blockId: 'p3', imageId: 'rId4' }
+        });
+        expect(view.result?.imageBytes).toEqual(bytes);
+        expect(view.result?.imageMediaType).toBe(mediaType);
+        expect(view.result).not.toHaveProperty('svg');
+        expect(view.result).not.toHaveProperty('pdfBytes');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      }
+    );
   }
 );

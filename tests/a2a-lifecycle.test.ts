@@ -6,8 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { AgentCard, Role, TaskState } from '@a2a-js/sdk';
 import type { Task } from '@a2a-js/sdk';
 import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
-import type { Client } from '@a2a-js/sdk/client';
-import type { IdentityService } from '@keeco/identity';
+
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -166,7 +165,7 @@ const BOB_SAME_SCOPE: A2ATransportPrincipal = {
  * authorize() for user principals never resolves sessions or peer approvals,
  * so a never-called identity stub satisfies the dependency shape honestly.
  */
-const IDENTITY_STUB = { resolveSession: async () => null } as unknown as IdentityService;
+const IDENTITY_STUB = { resolveSession: async () => null };
 
 function makeDeployment(h: PlatformHarness) {
   const scope = { tenantId: 't1', workspaceId: 'ws-1' };
@@ -219,7 +218,11 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
       reasonCode: 'removed-from-store',
       actor: 'publisher-1'
     });
-    const resolved = await h.lifecycle.resolveInstalledConfig({ allowGraph: true, tenantId: 't1', agentId: agent.id });
+    const resolved = await h.lifecycle.resolveInstalledConfig({
+      allowGraph: true,
+      tenantId: 't1',
+      agentId: agent.id
+    });
     expect(resolved.release.id).toBe(personalRelease.id);
     expect(resolved.canonicalSpec.metadata.name).toBe('Support Bot');
   });
@@ -259,7 +262,11 @@ describe('T7 lifecycle: audience separation and personal-use activation', () => 
     expect(updated.replayed).toBe(false);
     expect(updated.release.id).not.toBe(first.release.id);
     expect(updated.installation.version).toBe(2);
-    const resolved = await h.lifecycle.resolveInstalledConfig({ allowGraph: true, tenantId: 't1', agentId: agent.id });
+    const resolved = await h.lifecycle.resolveInstalledConfig({
+      allowGraph: true,
+      tenantId: 't1',
+      agentId: agent.id
+    });
     expect(resolved.release.id).toBe(updated.release.id);
   });
 
@@ -403,7 +410,11 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
     });
 
     // Ordinary calls keep using the installed configuration, never the draft.
-    const resolved = await h.lifecycle.resolveInstalledConfig({ allowGraph: true, tenantId: 't1', agentId: agent.id });
+    const resolved = await h.lifecycle.resolveInstalledConfig({
+      allowGraph: true,
+      tenantId: 't1',
+      agentId: agent.id
+    });
     expect(resolved.canonicalSpec.metadata.name).toBe('Support Bot');
   });
 });
@@ -496,7 +507,11 @@ async function startBudgetsHarness(): Promise<BudgetsHarness> {
           operation.owner.tenantId !== principal.tenantId ||
           operation.owner.workspaceId !== principal.workspaceId)
       ) {
-        return { allowed: false, code: 'not-task-owner', message: 'task belongs to another subject' };
+        return {
+          allowed: false,
+          code: 'not-task-owner',
+          message: 'task belongs to another subject'
+        };
       }
       return { allowed: true };
     },
@@ -649,9 +664,12 @@ describe('T7 inbound budgets: rate limit, recursion depth, sealed run budget', (
 
       // A present but non-integer stamp is malformed (-32602), never coerced.
       const malformed = await alice.client
-        .sendMessage(sendParams('depth-2', 'malformed stamp', { [A2A_DEPTH_METADATA_KEY]: 'two' }), {
-          serviceParameters: alice.serviceParameters
-        })
+        .sendMessage(
+          sendParams('depth-2', 'malformed stamp', { [A2A_DEPTH_METADATA_KEY]: 'two' }),
+          {
+            serviceParameters: alice.serviceParameters
+          }
+        )
         .catch((error: unknown) => error);
       expect(envelopeCode(malformed)).toBe(-32602);
 

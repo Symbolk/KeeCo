@@ -1,0 +1,396 @@
+{
+  "format": "keeco-source-audit-v1",
+  "capturedAt": "2026-10-17T03:56:44.836322+00:00",
+  "userDate": "2026-10-17",
+  "timezone": "Asia/Shanghai",
+  "branch": "test",
+  "head": "be623cfd7c2236cd5097035f4591b29a49d86811",
+  "scope": "Current workspace bytes including uncommitted changes. Static review only; no live database, deployment or model validation.",
+  "limitations": "References cover reviewed primary evidence, not every transitive implementation. Hashes identify the final source snapshot; later concurrent edits require re-review.",
+  "reports": [
+    "docs/reviews/2026-10-17-agent-business-capability-inventory.md",
+    "docs/plans/2026-10-17-agent-friendly-business-capabilities-design.md"
+  ],
+  "sources": [
+    {
+      "path": "apps/api/src/account-contexts.ts",
+      "sha256": "4af47eeb27587c53252677270101592c7b0d6adedd4509fa7b785cabaadc5713",
+      "lines": 54
+    },
+    {
+      "path": "apps/api/src/account-quotas.ts",
+      "sha256": "4d7db9de558dd2b4472ad72d5376b9f375cf39bde6f9deb8a117e55b0dba178e",
+      "lines": 69
+    },
+    {
+      "path": "apps/api/src/admin-surfaces.ts",
+      "sha256": "043a21468ec7be57a8d3451e77b067cf985c8dd2654d9114dbeda1daa6f8553c",
+      "lines": 368
+    },
+    {
+      "path": "apps/api/src/agent-center.ts",
+      "sha256": "e6e551d6f6723fd513f6a4840221b8cac33e95c6726a263534ceee488ac689f3",
+      "lines": 167
+    },
+    {
+      "path": "apps/api/src/agent-lifecycle.ts",
+      "sha256": "eb707dce71a17ef74125d7d4d65d80d35a9239dd4ed77a9c6ab647afe6229913",
+      "lines": 431
+    },
+    {
+      "path": "apps/api/src/automations.ts",
+      "sha256": "f46de8dc09b1e040fbd38573b6215af293e159ce759a9d6a593868c2fe31d683",
+      "lines": 149
+    },
+    {
+      "path": "apps/api/src/branding.ts",
+      "sha256": "ed3acf13fc575e96321acb0e48a5653fe84316a8d253f4b92dd4ba5f7824f801",
+      "lines": 364
+    },
+    {
+      "path": "apps/api/src/channel-conversations.ts",
+      "sha256": "6f7f2364fe7850767ffbb1959be4608c44f3bb3f95cd76e8d33430da32675133",
+      "lines": 171
+    },
+    {
+      "path": "apps/api/src/channel-delivery.ts",
+      "sha256": "9b5f12248d93814a63435f2483276941d1f1c4365754c840113cf5841834fd77",
+      "lines": 78
+    },
+    {
+      "path": "apps/api/src/connectors.ts",
+      "sha256": "721f964af54dd9b8cc4bfb2432e1d3a5acf390b8349ffcb152fa8b7a0da57bc9",
+      "lines": 181
+    },
+    {
+      "path": "apps/api/src/conversion.ts",
+      "sha256": "a2c082cdeb5475af375091f137fc341208455105748d6a5e702e195c0cd5d8cd",
+      "lines": 329
+    },
+    {
+      "path": "apps/api/src/core-memory.ts",
+      "sha256": "f794e3863459a2f605d724fc9ac311ac993289fc97860804d04348499e32327e",
+      "lines": 130
+    },
+    {
+      "path": "apps/api/src/document-collaboration.ts",
+      "sha256": "b77ad9d07a840ff425845138c89fab7c2c461d47dcbb334ef4b766c1f3c7cc3b",
+      "lines": 162
+    },
+    {
+      "path": "apps/api/src/enterprise-auth.ts",
+      "sha256": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+      "lines": 367
+    },
+    {
+      "path": "apps/api/src/file-operations.ts",
+      "sha256": "c0e87f2cdea31efd35580c038ec1e93b913d018b938e396c7cde475271fa3880",
+      "lines": 227
+    },
+    {
+      "path": "apps/api/src/files.ts",
+      "sha256": "0f8b7188ff00318f50757f292173fafa57c67e013b8ad369e99f7f4b869a2fe1",
+      "lines": 314
+    },
+    {
+      "path": "apps/api/src/genui.ts",
+      "sha256": "286794f2f03c30424b0452d4deaae60fb0c3a357150e847863d92a0d384fa916",
+      "lines": 230
+    },
+    {
+      "path": "apps/api/src/highlights.ts",
+      "sha256": "dff62d4a04c49df2d90b4fcdadae8f995a881902fb3295203aa6fbb1eece45b2",
+      "lines": 237
+    },
+    {
+      "path": "apps/api/src/imports.ts",
+      "sha256": "edb20d7b50662653c72008cdb096681d14dfbe8ac6fd0dd9c545858fb374a705",
+      "lines": 248
+    },
+    {
+      "path": "apps/api/src/knowledge.ts",
+      "sha256": "84a79342733c5fb0dc132cd846a5af6458e79000e9632c1d100a970db25f37ad",
+      "lines": 567
+    },
+    {
+      "path": "apps/api/src/matter-history.ts",
+      "sha256": "2b0b36513a6e67e5ee09223239907046ce4e9901add875c1d5d1ca9c16495cee",
+      "lines": 463
+    },
+    {
+      "path": "apps/api/src/model-catalog.ts",
+      "sha256": "1f5b1c00f8c9a78b0b3f2f687188059954b87a511b24942e88f2dc051950406a",
+      "lines": 810
+    },
+    {
+      "path": "apps/api/src/notifications.ts",
+      "sha256": "688a37172f96161f8e3b6a7d4b09b96345442d196056d78796dfc35a9a7d4125",
+      "lines": 91
+    },
+    {
+      "path": "apps/api/src/ops.ts",
+      "sha256": "d7b01ec9552744a263ab954ba95c0a0fcffbc405b3d65622035641b47a8acab1",
+      "lines": 190
+    },
+    {
+      "path": "apps/api/src/org-sync-source.ts",
+      "sha256": "fbf051180f9a8ffd359d02fc4772a5a59e046d87900aea90de9b3dbdc72acc2e",
+      "lines": 289
+    },
+    {
+      "path": "apps/api/src/organization-directory.ts",
+      "sha256": "952be99e414ceb36cedfb506c48430b5366622ac30fc4c330c9a222bef25b628",
+      "lines": 107
+    },
+    {
+      "path": "apps/api/src/plugin-market-lifecycle.ts",
+      "sha256": "55ba5356a50209bdd4aa885eae72dd4dccd0a4d033ceb696d0e108e67cce7aff",
+      "lines": 833
+    },
+    {
+      "path": "apps/api/src/projects.ts",
+      "sha256": "4d7d58ef24a0f7b25df887ead8bc994ffc0fc953894263b118de6e9987d02720",
+      "lines": 304
+    },
+    {
+      "path": "apps/api/src/reports.ts",
+      "sha256": "53f75c510755e75cc8e530cad43732654c1ec617732789a99245d7c098f2ceed",
+      "lines": 42
+    },
+    {
+      "path": "apps/api/src/sandboxes.ts",
+      "sha256": "987823a3a528b04f9a33a0197080979f449de2e5dacfc3446a473d15bd908a4f",
+      "lines": 153
+    },
+    {
+      "path": "apps/api/src/service-accounts.ts",
+      "sha256": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+      "lines": 459
+    },
+    {
+      "path": "apps/api/src/session-feedback.ts",
+      "sha256": "6691a0e796a97eb904bbb042d5dc9b721dd63517d4f690672503deb620250faf",
+      "lines": 128
+    },
+    {
+      "path": "apps/api/src/session-goals.ts",
+      "sha256": "9fe41d04bde7020c7669ea900a85e3b85b647dd2990c61dacdd53f0cb36c8135",
+      "lines": 141
+    },
+    {
+      "path": "apps/api/src/session-members.ts",
+      "sha256": "78bbdfbe06cf3feaf2e1ade4c04fd0ad41ff3d5a786929539c4d13e8e56962c8",
+      "lines": 538
+    },
+    {
+      "path": "apps/api/src/session-recommendations.ts",
+      "sha256": "50d4fb17a52ff22ca6a4f60ce670137430042cd408c8080977eb5b2b49bf6d12",
+      "lines": 129
+    },
+    {
+      "path": "apps/api/src/skill-hub.ts",
+      "sha256": "2c327a8e49c6440e42a56dac8378f83a37c978946f0f038bd277998d2fa24456",
+      "lines": 552
+    },
+    {
+      "path": "apps/api/src/standard-mcp-catalog.ts",
+      "sha256": "10582a8c7931f866eb419d7fee8158450de74839d9672819572581aa1c6c1cb2",
+      "lines": 285
+    },
+    {
+      "path": "apps/api/src/tags.ts",
+      "sha256": "eb99a2e5605436f7ea2ac384d75221ad7e92cd1008ce350699b02d312284d62b",
+      "lines": 210
+    },
+    {
+      "path": "apps/api/src/team-spaces.ts",
+      "sha256": "b46e801bcfdcee688dfd8c13aa167a3a741c673cd5868158c6c848b35324f92b",
+      "lines": 108
+    },
+    {
+      "path": "apps/api/src/traces.ts",
+      "sha256": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+      "lines": 206
+    },
+    {
+      "path": "apps/api/src/usage-statistics.ts",
+      "sha256": "28f085a53394443784bb3b44fab096c90bab4ae614d0afdd0c124faf01247145",
+      "lines": 365
+    },
+    {
+      "path": "apps/api/src/workflows.ts",
+      "sha256": "85b0163f7dd1302f63fb55224cf7dd31736eff214c48eafdd9f7166f165570c2",
+      "lines": 996
+    },
+    {
+      "path": "apps/api/src/workspace-search.ts",
+      "sha256": "71512c7582ecd52a5796d64229bbe62380abb9c8c1f45dbd1cc81d4cb1b165ba",
+      "lines": 408
+    },
+    {
+      "path": "apps/cli/src/worker.ts",
+      "sha256": "968cb13c1326d69f6cde530a54e0faf0e77d056e4bc0561e8d696ab7270efdcf",
+      "lines": 1414
+    },
+    {
+      "path": "packages/agent-runtime/src/graph/plan.ts",
+      "sha256": "5c1df53dc270cd52fc3233eab19e151f1937c0bb61835826929c8bf802a2fe91",
+      "lines": 585
+    },
+    {
+      "path": "packages/agent-runtime/src/service.ts",
+      "sha256": "964e6f4f005232f587830a96b204d343f0d7893fe183404d88082d18a0077a16",
+      "lines": 3465
+    },
+    {
+      "path": "packages/automation/src/creator.ts",
+      "sha256": "ea878fa2bec8a4eb8d0861e1667a0e79b3025dc2e22c586662c425a7ebfb75ac",
+      "lines": 96
+    },
+    {
+      "path": "packages/credentials/src/connectors.ts",
+      "sha256": "6157e2e95c5deac3d2b0d4de30e5bcc862136beb3af20a0009e547602f1e22a1",
+      "lines": 598
+    },
+    {
+      "path": "packages/execution-plane/src/collaboration-office.ts",
+      "sha256": "d4415cdcf88395fa950df2da9c519e0d213a31e7ca292fea0d184bacc4c3e9a3",
+      "lines": 864
+    },
+    {
+      "path": "packages/execution-plane/src/core-memory-provider.ts",
+      "sha256": "43372de7d3c2df3267185c2c15e9e7fde91ef6a007b2dc0488015ba25466bbd8",
+      "lines": 276
+    },
+    {
+      "path": "packages/execution-plane/src/creator-platform.ts",
+      "sha256": "9b61979ba8e2a34a523c9ac39a99229c4edbea0be92e7a4e589f0a4ede966268",
+      "lines": 738
+    },
+    {
+      "path": "packages/execution-plane/src/creator-tools.ts",
+      "sha256": "64e7b889a469cbfe1b77b6b2a2d7037c3957bb413820734fbc1332d4131a1751",
+      "lines": 440
+    },
+    {
+      "path": "packages/execution-plane/src/harness/session-plugins.ts",
+      "sha256": "f545fdc750a965b59f3a3b6eedfe8bbfcf8f76ba5af54efd81f03c79eef3370c",
+      "lines": 268
+    },
+    {
+      "path": "packages/execution-plane/src/harness/workflow-runtime.ts",
+      "sha256": "c7b63a9fb77b13f4c53d7094e56711cbfe0f90f61839905da732e8e4fc1cbaf8",
+      "lines": 2426
+    },
+    {
+      "path": "packages/execution-plane/src/native-agent-tools.ts",
+      "sha256": "88273c240c0fada30515175dc128ce9d1e2745880b847f86278b4ec86950010e",
+      "lines": 1947
+    },
+    {
+      "path": "packages/execution-plane/src/optimization-platform.ts",
+      "sha256": "e136bef630b29908106e3dc859b38d56708e0a82de0dca60f946885e1dc5bd77",
+      "lines": 800
+    },
+    {
+      "path": "packages/execution-plane/src/optimization-tools.ts",
+      "sha256": "00fe8e0fa5394f1260bdd7d5122223ea296be3c34c985bbfa5ab62e62a84765a",
+      "lines": 164
+    },
+    {
+      "path": "packages/execution-plane/src/project-file-tools.ts",
+      "sha256": "03cdef8bc1147fcffbad4612ec27b9fcc8e9cb5f2de418f687cf4189e6a83865",
+      "lines": 168
+    },
+    {
+      "path": "packages/execution-plane/src/project-process-tools.ts",
+      "sha256": "dcd1aa1843233cee6e1cfcd2804d784c63aa9dde02304bdd68026ad41b4ffe8a",
+      "lines": 160
+    },
+    {
+      "path": "packages/execution-plane/src/project-tools.ts",
+      "sha256": "c0951f1b74aab57c0ac0fc46c0cd11941f27371f1f3594b5e061ef9171778866",
+      "lines": 131
+    },
+    {
+      "path": "packages/execution-plane/src/research-tools.ts",
+      "sha256": "d6977e04cf8c846a6b01adba03616bdc5fe6eb04778515d6e197b28ec50afcbd",
+      "lines": 220
+    },
+    {
+      "path": "packages/execution-plane/src/session-automation-tools.ts",
+      "sha256": "4f61c651e5cf5377070287080f709056a4985e55cc1584e3f692780561f07198",
+      "lines": 120
+    },
+    {
+      "path": "packages/execution-plane/src/session-document-context.ts",
+      "sha256": "8c1bf841035f9524c288e6daa05005547ca755daabd7ba5718763105e2049cba",
+      "lines": 92
+    },
+    {
+      "path": "packages/execution-plane/src/session-run-port.ts",
+      "sha256": "1aab4dd4134e2800154506cf753fb955ed4e81e90ebd85f109b4201f0cf2e6cf",
+      "lines": 1372
+    },
+    {
+      "path": "packages/execution-plane/src/tool-discovery.ts",
+      "sha256": "bd60b4cf84b6e5e0d299e4a9fcb5daff014e7b2e9517e1010133a89ebdd858b1",
+      "lines": 38
+    },
+    {
+      "path": "packages/execution-plane/src/worker.ts",
+      "sha256": "61079d8c5e8f9ac525d039bb49a2abfc51ebd93e60b7d6a4dba9dab0cd8ce0b4",
+      "lines": 2496
+    },
+    {
+      "path": "packages/identity/src/account-identity.ts",
+      "sha256": "ac22c9364143b96c8dba6d43f97406db83d76e8060c2f631bd77eab457ba9753",
+      "lines": 1090
+    },
+    {
+      "path": "packages/identity/src/team-spaces.ts",
+      "sha256": "1db52875c98857564e6426277e9c25731229eebbc2e73568c56c4b37d68c1967",
+      "lines": 450
+    },
+    {
+      "path": "packages/intent-router/src/index.ts",
+      "sha256": "5aa5f1a439cf8d46f2ee2a2eb3d60169a55ba245f6f60992fe987e0b762a9931",
+      "lines": 326
+    },
+    {
+      "path": "packages/knowledge/src/service.ts",
+      "sha256": "f870a8034041cc5f67bef2e2bdf423ed2cba6b140ba425210694eaab1e26437b",
+      "lines": 693
+    },
+    {
+      "path": "packages/office/src/plugin.ts",
+      "sha256": "b357531952654b370976ec64e9ad2faf7ef4f65b95f2437ce08e9e11458f4f5b",
+      "lines": 311
+    },
+    {
+      "path": "packages/office/src/tools.ts",
+      "sha256": "88931b4a118305dd1dec25dfc8205cf88399f6ab4da6c2862e31ad77a141cf05",
+      "lines": 59
+    },
+    {
+      "path": "packages/session/src/projects-pg.ts",
+      "sha256": "1b9b47a370daccf2d100d32d549f988a902c83f5d98bb339e0001115bd1304bd",
+      "lines": 324
+    },
+    {
+      "path": "packages/tags/src/plugin.ts",
+      "sha256": "da9da0829e5aaa82d071eb04e2044591e04203981069f92a7c2c65311f0388c0",
+      "lines": 64
+    },
+    {
+      "path": "scripts/acceptance/README.md",
+      "sha256": "505b461cce8173028234293729519ad1f3e920ac5fea3845c673d4c09b0eaf58",
+      "lines": 251
+    },
+    {
+      "path": "src/client/shared/menu/registry.ts",
+      "sha256": "63575dbe4ad215f3eb651ec60b5994f89d4be52b8b94e57507f6c74c1efee16c",
+      "lines": 456
+    }
+  ]
+}

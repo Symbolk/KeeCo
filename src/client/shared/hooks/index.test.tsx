@@ -33,6 +33,10 @@ function wrapper(qc: QueryClient) {
   );
 }
 
+// These tests exercise query-level retries; transport recovery has its own suite.
+vi.mock('../api/readRecovery', () => ({
+  fetchReadWithRecovery: (url: string, init: RequestInit) => fetch(url, init)
+}));
 const fetchMock = vi.fn();
 
 describe('H2 hooks', () => {

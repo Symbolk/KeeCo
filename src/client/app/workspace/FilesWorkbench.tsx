@@ -33,7 +33,11 @@ export function FilesWorkbench({ children }: { children: ReactNode }) {
     [open]
   );
   const closeFiles = async (keys: string[]) => {
-    const approved = await approvedTabCloses(keys, guards.canClose);
+    const approved = await approvedTabCloses(
+      keys,
+      (key) => tabs.isCurrent() && guards.canClose(key)
+    );
+    if (!tabs.isCurrent()) return false;
     closeMany(approved);
     return approved.length === keys.length;
   };

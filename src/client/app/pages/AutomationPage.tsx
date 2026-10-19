@@ -577,30 +577,26 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
                   run.status === 'succeeded' ? 'green' : run.status === 'failed' ? 'red' : 'blue'
                 }
               >
-                {
-                  {
-                    pending: '等待执行',
-                    running: '执行中',
-                    succeeded: '已完成',
-                    failed: '失败',
-                    skipped: '已跳过'
-                  }[run.status]
-                }
+                {run.pendingInteraction
+                  ? '待你处理'
+                  : {
+                      pending: '等待执行',
+                      running: '执行中',
+                      succeeded: '已完成',
+                      failed: '失败',
+                      skipped: '已跳过'
+                    }[run.status]}
               </Tag>
               {run.reason ? <Text type="secondary">{run.reason}</Text> : null}
-              {run.executionId && run.status === 'succeeded' ? (
-                <Button type="link" onClick={() => setSelected(run)}>
-                  查看结果
-                </Button>
-              ) : run.sessionId && run.conversationId ? (
+              {run.sessionId ? (
                 <Button
                   type="link"
-                  onClick={() =>
-                    navigate(
-                      `/agent?sid=${encodeURIComponent(run.sessionId!)}&cid=${encodeURIComponent(run.conversationId!)}`
-                    )
-                  }
+                  onClick={() => navigate(`/session/${encodeURIComponent(run.sessionId!)}`)}
                 >
+                  {run.pendingInteraction ? '前往处理' : '打开会话'}
+                </Button>
+              ) : run.executionId && run.status === 'succeeded' ? (
+                <Button type="link" onClick={() => setSelected(run)}>
                   查看结果
                 </Button>
               ) : null}

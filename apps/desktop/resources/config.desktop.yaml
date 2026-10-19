@@ -1,0 +1,47 @@
+# KeeCo desktop host — first-run configuration template.
+#
+# PROVISIONAL (A05, 2026-10-17): the storage section below is defined by A02's
+# local profile (SQLite owner + FsBlobStore). Until it lands, this template is
+# infrastructure-only and the backend refuses local-default identity without
+# persistent storage. A01 replaces the `database`/storage block when the local
+# profile is frozen. Never put model providers, credentials, catalogs or grants
+# here — those live in the local database.
+#
+# Values substituted by apps/desktop/src/config-bootstrap.ts:
+#   {{port}}     dynamic loopback port
+#   {{dataRoot}} quoted data-root path (A02 personal layout, interfaces.md §1)
+
+server:
+  host: 127.0.0.1
+  port: { { port } }
+logging:
+  level: info
+runtime:
+  authority: keeco-desktop
+  workerId: desktop-local
+  deploymentMode: single-process-trial
+identity:
+  mode: local-default
+  localOrigin: 'http://127.0.0.1:{{port}}'
+  cookieName: keeco_desktop
+  cookieSecure: false
+# No dev fallback: the master key comes from the OS keychain via the private
+# host-control channel (`--host-control`). `null` keeps SecretsBox closed when
+# the keychain is unavailable instead of inventing a key.
+secrets: null
+# A02 local profile: the single SQLite owner database lives at
+# <dataRoot>/data/keeco.sqlite3 (resolved by the backend entry through
+# resolvePersonalDataRoot, interfaces.md §1). The host passes only the root.
+#
+# `admissionRuns` (A01 ruling 2026-10-18, config field): the product desktop
+# composes the A2 Session slice — the admission ledger plus the Session
+# execution loop — instead of the A1-only surface. The field is optional and
+# defaults to A1 for hand-written configs; this template is the host config
+# surface and opts in.
+personal:
+  dataRoot: { { dataRoot } }
+  admissionRuns: true
+# The local entry ignores the PostgreSQL `database` section; it stays null so a
+# desktop config can never point at a remote database by accident.
+database: null
+artifacts: null

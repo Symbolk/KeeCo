@@ -60,6 +60,7 @@ export function MarketProductCard({
       selected={selected}
       item={{
         title: product.name,
+        enterpriseProvided: product.enterpriseProvided,
         description: product.description,
         icon: <Icon size={22} strokeWidth={1.75} />,
         source: openSkillSource ?? (kind === 'skill' ? '技能' : '插件'),

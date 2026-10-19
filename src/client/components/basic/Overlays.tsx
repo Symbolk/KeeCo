@@ -42,7 +42,7 @@ export function overlayButtonProps(props?: ButtonProps, primary = false): Button
 }
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {
   overlaySize?: OverlaySize;
-  bodyLayout?: 'scroll' | 'canvas';
+  bodyLayout?: 'scroll' | 'canvas' | 'fixed';
   headerHidden?: boolean;
 }
 function ResponsiveModal({
@@ -73,6 +73,7 @@ function ResponsiveModal({
           className,
           overlaySize === 'screen' && 'keeco-overlay-screen',
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',
+          bodyLayout === 'fixed' && 'keeco-overlay-fixed',
           headerHidden && 'keeco-overlay-header-hidden'
         ]
           .filter(Boolean)

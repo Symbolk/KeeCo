@@ -1,3 +1,4 @@
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -17,7 +18,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
     if (!loaded.database) throw Error('Test database required');
     const schema = `gateway_media_${randomBytes(8).toString('hex')}`;
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-gateway-media-'));
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     const received: Record<string, unknown>[] = [];
     const server = createServer((req, res) => {
@@ -258,7 +259,8 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       const quota = await api.app.inject({ url: '/api/self/v1/quota?period=billing', headers });
       expect(quota.statusCode, quota.body).toBe(200);
       expect(quota.json()).toMatchObject({
-        subjectId: subject.id,
+        subjectId: (await api.app.inject({ url: '/api/v1/account/profile', headers })).json()
+          .accountId,
         usedTokens: 2,
         usedCostCents: 2,
         usedCost: '0.020000000000'
@@ -294,14 +296,19 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         (await pool.query('SELECT state,actual_tokens,actual_cost FROM monthly_quota_reservations'))
           .rows
       ).toEqual([{ state: 'settled', actual_tokens: '2', actual_cost: '0.020000000000' }]);
-      await pool.query("UPDATE monthly_quotas SET token_limit=1 WHERE subject_type='user'");
+      await pool.query("UPDATE monthly_quotas SET token_limit=1 WHERE subject_type='account'");
       const refused = await api.app.inject({
         method: 'POST',
         url: '/api/self/v1/gateway/embeddings',
         headers,
         payload: { model: 'embedding', input: 'refuse', dimensions: 2 }
       });
-      expect(refused.statusCode, refused.body).toBe(429);
+      expect(refused.statusCode, refused.body).toBe(402);
+      expect(refused.json().error).toMatchObject({
+        code: 'monthly_quota_exceeded',
+        type: 'insufficient_quota',
+        retryable: false
+      });
       expect(received).toHaveLength(3);
       expect(
         (await pool.query('SELECT used_tokens,reserved_tokens FROM monthly_quotas')).rows
@@ -354,7 +361,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));
         try {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
           rmSync(directory, { recursive: true, force: true });

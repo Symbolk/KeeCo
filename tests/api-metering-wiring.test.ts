@@ -1,14 +1,10 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
-import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P09 batch 3 assembly: a database-resolved model run is metered end to end —
@@ -48,51 +44,32 @@ async function waitForRun(
 
 describePg('metered model call path (PostgreSQL)', () => {
   async function setup(): Promise<{ server: FastifyInstance; adminCookie: string }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setupPool = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setupPool, resolve('migrations'), fileConfig.database.schema);
-      await setupPool.query(
-        'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, usage_events, usage_outbox, gateway_api_keys'
-      );
-    } finally {
-      await setupPool.end();
-    }
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'resource_api', {
+      secrets: { masterKey: TEST_MASTER_KEY }
     });
+    const built = { app };
     await identity.createUser({
       email: 'admin@example.com',
       displayName: 'Admin',
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subject into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database,
-      secrets: { masterKey: TEST_MASTER_KEY }
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
-    const login = await identity.login({
+
+    const login = await accounts.login({
       email: 'admin@example.com',
       password: 'admin-password-1',
       ip: null,
       userAgent: null
     });
-    if (!login.ok) throw new Error('test login failed');
+    if (!login) throw new Error('test login failed');
     return {
       server: built.app,
-      adminCookie: `${config.identity.cookieName}=${login.sessionToken}`
+      adminCookie: await managementCookie(
+        app,
+        `${config.identity.cookieName}=${login.token}`,
+        'admin-password-1',
+        'local'
+      )
     };
   }
 
@@ -131,7 +108,7 @@ describePg('metered model call path (PostgreSQL)', () => {
     const provider = await server.inject({
       method: 'POST',
       url: '/api/v1/model-providers',
-      headers: { cookie: adminCookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: {
         providerKey: 'loopback',
         name: 'Loopback',
@@ -145,7 +122,7 @@ describePg('metered model call path (PostgreSQL)', () => {
     const model = await server.inject({
       method: 'POST',
       url: '/api/v1/models',
-      headers: { cookie: adminCookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: {
         providerId,
         modelId: 'metered-model',
@@ -175,7 +152,7 @@ describePg('metered model call path (PostgreSQL)', () => {
 
     const events = await server.inject({
       url: '/api/v1/usage/events',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     const rows = (events.json() as { data: Record<string, unknown>[] }).data;
     expect(rows).toHaveLength(1);
@@ -192,7 +169,7 @@ describePg('metered model call path (PostgreSQL)', () => {
 
     const totals = await server.inject({
       url: '/api/v1/usage/totals',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     const data = (totals.json() as { data: Record<string, unknown> }).data;
     expect(data['requests']).toBe(1);
@@ -231,7 +208,7 @@ describePg('metered model call path (PostgreSQL)', () => {
 
     const events = await server.inject({
       url: '/api/v1/usage/events',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect((events.json() as { data: unknown[] }).data).toHaveLength(1);
   });

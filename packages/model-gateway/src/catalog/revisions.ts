@@ -111,6 +111,17 @@ function revisionOf(tenantId: string, pin: ModelPublicationPin): ModelPublicatio
   return { ...normalized, revisionDigest: digest(['model-publication/v1', tenantId, normalized]) };
 }
 
+/**
+ * Normalize a persisted snapshot back into a wire revision. Shared by every
+ * revision store so digest rules cannot drift between hosts.
+ */
+export function modelPublicationRevisionOf(
+  tenantId: string,
+  snapshot: unknown
+): ModelPublicationRevision {
+  return revisionOf(tenantId, pinSchema.parse(snapshot));
+}
+
 export interface ModelPublicationRevisionStore {
   save(tenantId: string, revision: ModelPublicationRevision): Promise<void>;
   read(tenantId: string, revisionDigest: string): Promise<ModelPublicationRevision | null>;

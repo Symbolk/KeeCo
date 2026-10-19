@@ -1,4 +1,3 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — shows a pinned file revision in the page. Every read goes
  * through the authorized resource-content route; HTML runs only in the
@@ -13,7 +12,7 @@ import {
   FileVisualPreview,
   filePreviewKind
 } from '../workspace/FileVisualPreview';
-import { OfficePreviewSurface, useOfficePreview } from '../../shared/agent/OfficePreview';
+import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
 import { artifactImageType, artifactKind, type ArtifactKind } from './artifactPayload';
 import {
   describeSessionResource,
@@ -192,55 +191,31 @@ function PdfPreview({
   sessionId,
   resourceId,
   versionRef,
-  name
+  name,
+  sizeBytes
 }: {
   sessionId: string;
   resourceId: string;
   versionRef: string;
   name: string;
+  sizeBytes: number;
 }) {
-  const { url, error } = useResourceObjectUrl(sessionId, resourceId, versionRef, 'application/pdf');
-  if (error) return <Failure message={error} />;
-  if (!url) return <Loading />;
-  return <FileMediaPreview name={name} kind="pdf" url={url} />;
-}
-
-function DocumentPreview({
-  documentId,
-  name,
-  onOfficeOpen,
-  onClose
-}: {
-  documentId: string;
-  name: string;
-  onOfficeOpen?: () => void;
-  onClose: () => void;
-}) {
-  const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
-  if (!officeWorkspaceAvailable)
-    return (
-      <div className="sess-artifact-office">
-        <OfficePreviewSurface
-          documentId={documentId}
-          name={name}
-          onClose={onClose}
-          agentEditing={false}
-        />
-      </div>
-    );
-  return (
-    <div className="sess-artifact-placeholder">
-      <p>在文档标签页查看和编辑当前内容。</p>
-      <ControlButton
-        htmlType="button"
-        className="sess-text-button"
-        onClick={async () => {
-          if ((await openOfficePreview({ documentId, name })) !== false) onOfficeOpen?.();
-        }}
-      >
-        打开当前文档
-      </ControlButton>
-    </div>
+  const [error, setError] = useState('');
+  const loadBlob = useCallback(
+    (signal: AbortSignal) =>
+      readSessionResourceBlob(sessionId, resourceId, versionRef, 'application/pdf', signal),
+    [sessionId, resourceId, versionRef]
+  );
+  return error ? (
+    <Failure message={error} />
+  ) : (
+    <FileVisualPreview
+      name={name}
+      mediaType="application/pdf"
+      sizeBytes={sizeBytes}
+      loadBlob={loadBlob}
+      onFailure={setError}
+    />
   );
 }
 
@@ -285,10 +260,7 @@ export function ArtifactPreview({
   resourceId,
   versionRef,
   description,
-  mode,
-  historical = false,
-  onOfficeOpen,
-  onClose
+  mode
 }: {
   sessionId: string;
   resourceId: string;
@@ -331,17 +303,28 @@ export function ArtifactPreview({
         mode={mode}
       />
     );
-  if (historical && ['word', 'sheet', 'slides'].includes(kind))
+  if (
+    description.documentId &&
+    description.documentVersion &&
+    ['pdf', 'word', 'sheet', 'slides'].includes(kind)
+  )
     return (
-      <p className="sess-artifact-placeholder">这份文件快照请下载查看；文档区显示的是当前内容。</p>
-    );
-  if (!historical && description.documentId && ['pdf', 'word', 'sheet', 'slides'].includes(kind))
-    return (
-      <DocumentPreview
-        documentId={description.documentId}
-        name={name}
-        onClose={onClose}
-        onOfficeOpen={onOfficeOpen}
+      <OfficeSnapshotPreview
+        sessionId={sessionId}
+        resourceId={resourceId}
+        versionRef={versionRef}
+        description={description}
+        pdf={
+          kind === 'pdf' ? (
+            <PdfPreview
+              sessionId={sessionId}
+              resourceId={resourceId}
+              versionRef={versionRef}
+              name={name}
+              sizeBytes={description.contentLength}
+            />
+          ) : undefined
+        }
       />
     );
   if (kind === 'pdf')
@@ -351,6 +334,7 @@ export function ArtifactPreview({
         resourceId={resourceId}
         versionRef={versionRef}
         name={name}
+        sizeBytes={description.contentLength}
       />
     );
   return (

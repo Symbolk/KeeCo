@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { registerSessionCreatorRoutes } from '../apps/api/src/session-creators.js';
 import { evaluationFixture } from './evaluation-fixture.js';
-import { creatorModelJob } from '../packages/execution-plane/src/creator-tools.js';
+import { creatorModelJob } from '@keeco/plugins/builtin/authoring';
 import type { CreatorServiceOptions } from '@keeco/creator-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';

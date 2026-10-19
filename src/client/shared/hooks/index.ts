@@ -18,6 +18,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/useCurrentUser';
+import { useHostFeature } from '../host/useHostFeature';
 import { discoveredComposerModel, type ComposerExecutionModel } from './composerModelDiscovery';
 import {
   feedbackApi,
@@ -565,11 +566,13 @@ export function useUpdateAgentInstallation(
 }
 
 export function useAgentCatalog(search?: string, options?: QueryOpts<AgentCatalogView[]>) {
+  const available = useHostFeature('agentCatalog');
   const params = { search: search?.trim() || undefined };
   return useQuery<AgentCatalogView[], ApiError>({
     queryKey: queryKeys.agentCenter.selfAgents(params),
     queryFn: async () => unwrap(await agentCenterApi.listSelfAgents(params)),
-    ...options
+    ...options,
+    enabled: available ? options?.enabled : false
   });
 }
 
@@ -4033,7 +4036,8 @@ export function useSelfExecutionModels(
   const directory = useQuery<AuthorizedModel[], ApiError>({
     queryKey: [...queryKeys.selfModels, 'execution', ...(scopeKey ? [scopeKey] : [])],
     queryFn: async () => unwrap(await selfModelsApi.listExecution()),
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
     ...queryOptions
   });
   const enabled = includePersonalProviders && queryOptions.enabled !== false;
@@ -4659,15 +4663,21 @@ export function useUpdateTenantQuota(
 
 export function useCatalogDefault() {
   const { user } = useAuth();
-  return useQuery({ queryKey: ['models', 'catalog-default', user?.tenantId], queryFn: catalogDefaultApi.get });
+  return useQuery({
+    queryKey: ['models', 'catalog-default', user?.tenantId],
+    queryFn: catalogDefaultApi.get
+  });
 }
 export function useSetCatalogDefault() {
   const { user } = useAuth();
   const client = useQueryClient();
-  return useMutation({ mutationFn: catalogDefaultApi.set, onSuccess: (data) => {
-    client.setQueryData(['models', 'catalog-default', user?.tenantId], data);
-    void client.invalidateQueries({ queryKey: ['account'] });
-  } });
+  return useMutation({
+    mutationFn: catalogDefaultApi.set,
+    onSuccess: (data) => {
+      client.setQueryData(['models', 'catalog-default', user?.tenantId], data);
+      void client.invalidateQueries({ queryKey: ['account'] });
+    }
+  });
 }
 
 export function useAccountQuotas(options?: QueryOpts<AccountQuota[]>) {

@@ -6,7 +6,11 @@ import {
   decimalToPicos,
   formatPicos,
   MonthlyBudgetError,
-  MonthlyBudgetService
+  MonthlyBudgetService,
+  resolveBudgetAccount,
+  accountBudgetPolicy,
+  accountBudgetRows,
+  PgMonthlyReconciliation
 } from '@keeco/usage';
 import type { AdminRouteOptions } from './admin-surfaces.js';
 
@@ -112,6 +116,20 @@ async function audit(
 async function subject(client: PoolClient, actor: Actor, body: Record<string, unknown>) {
   const type = body.subjectType;
   const id = type === 'tenant' && !body.subjectId ? actor.tenantId : String(body.subjectId ?? '');
+  if (type === 'user' || type === 'account') {
+    const member = (
+      await client.query(
+        `SELECT m.user_id FROM identity_account_memberships m JOIN identity_users u
+       ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+       WHERE m.tenant_id=$1 AND m.status='linked' AND
+       (($2='user' AND m.user_id=$3) OR ($2='account' AND m.account_id=$3))`,
+        [actor.tenantId, type, id]
+      )
+    ).rows[0];
+    if (!member) throw new MonthlyBudgetError('quota_subject_unavailable', 404);
+    const binding = await resolveBudgetAccount(client, actor.tenantId, member.user_id);
+    return { type: 'account', id: binding.accountId };
+  }
   const query =
     type === 'tenant'
       ? 'SELECT id FROM identity_tenants WHERE id=$1 AND id=$2'
@@ -150,6 +168,45 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
     if (!row) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
     return row;
   };
+  app.get(
+    '/api/v1/quota/reconciliation',
+    route('quota.manage', async (actor, request) => {
+      const after = (request.query as { after?: unknown }).after;
+      if (after !== undefined && (typeof after !== 'string' || after.length > 128)) return fail();
+      return new PgMonthlyReconciliation(pool).list(
+        actor.tenantId,
+        typeof after === 'string' ? after : null
+      );
+    })
+  );
+  app.post(
+    '/api/v1/quota/reconciliation/:id/retry',
+    route('quota.manage', async (actor, request) =>
+      transaction(pool, actor, async (client) => {
+        const { id } = request.params as { id: string };
+        const previous = (
+          await client.query(
+            'SELECT reconciliation_error FROM monthly_quota_reservations WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+            [actor.tenantId, id]
+          )
+        ).rows[0];
+        if (!previous) throw new MonthlyBudgetError('billing_reservation_missing', 404);
+        const result = await client.query(
+          `UPDATE monthly_quota_reservations SET reconciliation_state='pending',reconciliation_attempts=0,
+         reconciliation_next_at=now(),reconciliation_error=NULL,reconciliation_lease=NULL,reconciliation_lease_until=NULL
+         WHERE tenant_id=$1 AND id=$2 AND reconciliation_state='manual' AND state IN ('reserved','uncertain')
+         AND (reconciliation_lease_until IS NULL OR reconciliation_lease_until<now()) RETURNING id`,
+          [actor.tenantId, id]
+        );
+        if (!result.rowCount)
+          throw new MonthlyBudgetError('billing_reconciliation_not_retryable', 409);
+        await audit(client, actor, 'monthly_quota.reconciliation.retry', id, {
+          previousError: previous.reconciliation_error
+        });
+        return { id, status: 'pending' };
+      })
+    )
+  );
   app.get(
     '/api/v1/quota',
     route('workspace.access', async (actor) => tenantView(await quota(pool, actor.tenantId)))
@@ -209,12 +266,28 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
       transaction(pool, actor, async (client) => {
         const body = (request.body ?? {}) as Record<string, unknown>;
         const target = await subject(client, actor, body);
-        const previous = (
-          await client.query(
-            'SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3',
-            [actor.tenantId, target.type, target.id]
-          )
-        ).rows[0];
+        let previous;
+        if (target.type === 'account') {
+          try {
+            previous = await accountBudgetPolicy(client, actor.tenantId, target.id);
+          } catch (error) {
+            // An explicit complete replacement resolves ambiguous old policies;
+            // partial edits must not silently discard their unspecified values.
+            if (
+              !(error instanceof MonthlyBudgetError) ||
+              error.code !== 'billing_legacy_policy_conflict' ||
+              body.tokenLimit === undefined ||
+              (body.costLimitYuan === undefined && body.costLimitCents === undefined)
+            )
+              throw error;
+          }
+        } else
+          previous = (
+            await client.query(
+              'SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3',
+              [actor.tenantId, target.type, target.id]
+            )
+          ).rows[0];
         const policy = {
           tokenLimit:
             body.tokenLimit === undefined
@@ -255,7 +328,7 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
       temporary_allowance_tokens=EXCLUDED.temporary_allowance_tokens,temporary_allowance_cost=EXCLUDED.temporary_allowance_cost,status=EXCLUDED.status,
       updated_by=EXCLUDED.updated_by,updated_at=now() RETURNING *`,
             [
-              previous?.id ?? newEntityId(),
+              (previous?.subject_type === target.type ? previous?.id : null) ?? newEntityId(),
               actor.tenantId,
               target.type,
               target.id,
@@ -332,6 +405,13 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
             [actor.tenantId, target.type, target.id, month]
           )
         ).rows[0];
+        if (
+          target.type === 'account' &&
+          (await accountBudgetRows(client, actor.tenantId, target.id, month)).some(
+            (row) => row.subject_type === 'user'
+          )
+        )
+          throw new MonthlyBudgetError('quota_historical_usage_requires_adjustment', 409);
         if (!before) throw new MonthlyBudgetError('quota_not_found', 404);
         if (BigInt(before.reserved_tokens) || decimalToPicos(before.reserved_cost))
           throw new MonthlyBudgetError('quota_has_pending_usage', 409);
@@ -363,8 +443,12 @@ export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRo
       const rows = (
         await pool.query(
           `SELECT q.*,COALESCE(p.overage_policy,'block') overage_policy,COALESCE(p.warning_thresholds,ARRAY[80,90,100]) warning_thresholds,
-      COALESCE(u.display_name,t.name,it.name,q.subject_id) subject_label FROM monthly_quotas q
-      LEFT JOIN monthly_quota_policies p ON p.tenant_id=q.tenant_id AND p.subject_type=q.subject_type AND p.subject_id=q.subject_id AND p.status='active'
+      COALESCE(ac.display_name,u.display_name,t.name,it.name,q.subject_id) subject_label FROM monthly_quotas_effective q
+      LEFT JOIN LATERAL (SELECT p.* FROM monthly_quota_policies p WHERE p.tenant_id=q.tenant_id AND
+        ((p.subject_type=q.subject_type AND p.subject_id=q.subject_id) OR (q.subject_type='account' AND p.subject_type='user'
+          AND EXISTS (SELECT 1 FROM billing_account_subjects bs WHERE bs.tenant_id=p.tenant_id AND bs.user_id=p.subject_id AND bs.account_id=q.subject_id)))
+        ORDER BY (p.subject_type=q.subject_type) DESC,p.id LIMIT 1) p ON p.status='active'
+      LEFT JOIN identity_account_credentials ac ON q.subject_type='account' AND ac.account_id=q.subject_id
       LEFT JOIN identity_users u ON q.subject_type='user' AND u.id=q.subject_id LEFT JOIN teams t ON q.subject_type='team' AND t.id=q.subject_id
       LEFT JOIN identity_tenants it ON q.subject_type='tenant' AND it.id=q.subject_id WHERE q.tenant_id=$1 AND q.month=$2`,
           [actor.tenantId, month]

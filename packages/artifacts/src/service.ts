@@ -1,8 +1,10 @@
 import { newEntityId } from '@keeco/ids';
+import { createHash } from 'node:crypto';
 import { ArtifactError } from './types.js';
 import type { ArtifactRecord } from './types.js';
 import type { ArtifactBlobStore, ArtifactByteReader } from './blob.js';
 import type { ArtifactMetaStore } from './store.js';
+import type { ArtifactReferenceFact, ArtifactReferenceRetainer } from './references.js';
 import { blobKeyForDigest } from './blob.js';
 
 const newId = () => newEntityId();
@@ -39,7 +41,13 @@ export class ArtifactService {
     private readonly meta: ArtifactMetaStore,
     private readonly blobs: ArtifactBlobStore,
     private readonly now: () => Date = () => new Date(),
-    private readonly limits: ArtifactLimits = DEFAULT_LIMITS
+    private readonly limits: ArtifactLimits = DEFAULT_LIMITS,
+    /**
+     * Reference protection (T05): consulted before ANY destructive byte step.
+     * Absent means only artifact-row refcounts protect bytes, which is correct
+     * for a deployment where no other domain pins artifact versions.
+     */
+    private readonly references?: ArtifactReferenceRetainer
   ) {}
 
   async put(input: {
@@ -223,7 +231,13 @@ export class ArtifactService {
     return { record, blobKey };
   }
 
-  /** Tombstone + refcounted blob release. */
+  /**
+   * Tombstone + refcounted blob release. A tombstone never waits for other
+   * domains — the record stops being readable immediately — but its BYTES are
+   * released only when neither artifact rows nor any declared/derived external
+   * reference still resolves them; otherwise the deleted row keeps its blob
+   * key so a later sweep can release it.
+   */
   async remove(tenantId: string, id: string): Promise<ArtifactRecord> {
     return this.meta.coordinate(`record:${id}`, async (store) => {
       const record = await store.get(tenantId, id);
@@ -231,8 +245,9 @@ export class ArtifactService {
       const now = this.now();
       await store.updateStatus(tenantId, id, { status: 'deleted', deletedAt: now }, now);
       if (record.blobKey !== null) {
-        await this.releaseBlobIfOrphaned(record.blobKey, store);
-        await store.updateStatus(tenantId, id, { status: 'deleted', blobKey: null }, now);
+        const released = await this.releaseBlobIfOrphaned(record.blobKey, store, record);
+        if (released)
+          await store.updateStatus(tenantId, id, { status: 'deleted', blobKey: null }, now);
       }
       const updated = await store.get(tenantId, id);
       return updated ?? { ...record, status: 'deleted', deletedAt: now };
@@ -255,6 +270,15 @@ export class ArtifactService {
    */
   findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null> {
     return this.meta.findLiveByDigest(tenantId, digest);
+  }
+
+  /**
+   * Receipt lookup for a single material submission (EC-05a). The idempotency
+   * key IS the receipt identity: a retried submission resolves to the same
+   * record or to nothing, never to a second upload.
+   */
+  findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null> {
+    return this.meta.findByIdempotencyKey(tenantId, key);
   }
 
   list(tenantId: string, options: { limit?: number; status?: string } = {}) {
@@ -333,7 +357,7 @@ export class ArtifactService {
 
     for (const row of await this.meta.listCollectable(limit)) {
       if (row.blobKey === null) continue;
-      await this.releaseBlobIfOrphaned(row.blobKey);
+      if (!(await this.releaseBlobIfOrphaned(row.blobKey, this.meta, row))) continue;
       await this.meta.updateStatus(
         row.tenantId,
         row.id,
@@ -356,9 +380,197 @@ export class ArtifactService {
     return { stagingDiscarded, blobsDeleted, rowsReleased };
   }
 
-  private async releaseBlobIfOrphaned(blobKey: string, store = this.meta): Promise<boolean> {
-    const digest = blobKey.split('/')[3]?.split('.')[0];
-    return store.coordinate(`blob:${digest}`, async (locked) => {
+  /**
+   * Byte/metadata failure recovery (T05). Bounded and repeat-safe:
+   *
+   * - `verifying` rows (the commit was recorded, publication was not) whose
+   *   blob is present are published; if the blob is gone but the staged bytes
+   *   survived and still hash to the recorded digest, they are committed and
+   *   published instead of discarded;
+   * - everything else that cannot be proven is retired as `failed` with the
+   *   real reason, never silently left advertised;
+   * - `available` rows whose blob disappeared are repointed to a surviving
+   *   live copy of the same digest (content addressing makes this a repair,
+   *   not a copy) or retired as `bytes_missing`;
+   * - with `verifyDigest`, available bytes are re-hashed; a mismatch uses the
+   *   same repair rule.
+   */
+  async reconcile(options: { limit?: number; verifyDigest?: boolean } = {}): Promise<{
+    promoted: number;
+    repointed: number;
+    failed: number;
+    verified: number;
+    unsupported: boolean;
+  }> {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const before = new Date(this.now().getTime() - 15 * 60_000);
+    let promoted = 0;
+    let repointed = 0;
+    let failed = 0;
+    let verified = 0;
+    const unsupported = false;
+
+    for (const row of await this.meta.listInterrupted(before, limit)) {
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.findById(row.id);
+        if (!live || live.status !== 'verifying' || live.updatedAt >= before) return;
+        const digest =
+          live.digest ??
+          (live.blobKey ? `sha256:${live.blobKey.split('/')[3]?.split('.')[0]}` : null);
+        if (!digest || !digestPattern.test(digest)) {
+          await store.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'failed', failureReason: 'digest_missing' },
+            this.now()
+          );
+          failed += 1;
+          return;
+        }
+        const digestHex = digest.slice(DIGEST_PREFIX.length);
+        if (live.blobKey && (await this.blobPresent(live.blobKey))) {
+          if (
+            await store.updateStatus(
+              live.tenantId,
+              live.id,
+              { status: 'available', failureReason: null },
+              this.now()
+            )
+          )
+            promoted += 1;
+          return;
+        }
+        const staged = (await this.blobs.inspectStaging?.(live.id)) ?? null;
+        if (staged && staged.digestHex === digestHex) {
+          try {
+            const existing = await store.findLiveBlob(digest);
+            const blobKey = existing ?? blobKeyForDigest(digestHex, live.id);
+            if (existing) await this.blobs.discardStaging(live.id);
+            else await this.blobs.commit(live.id, digestHex);
+            if (
+              await store.updateStatus(
+                live.tenantId,
+                live.id,
+                {
+                  status: 'available',
+                  digest,
+                  sizeBytes: staged.sizeBytes,
+                  blobKey,
+                  failureReason: null
+                },
+                this.now()
+              )
+            )
+              promoted += 1;
+            return;
+          } catch {
+            /* fall through to retirement: bytes never became confirmable */
+          }
+        }
+        await this.blobs.discardStaging(live.id).catch(() => {});
+        await store.updateStatus(
+          live.tenantId,
+          live.id,
+          { status: 'failed', failureReason: 'bytes_missing' },
+          this.now()
+        );
+        failed += 1;
+      });
+    }
+
+    if (!this.meta.scanByStatus)
+      return { promoted, repointed, failed, verified, unsupported: true };
+    const available = await this.meta.scanByStatus('available', limit);
+    for (const row of available) {
+      await this.meta.coordinate(`record:${row.id}`, async (store) => {
+        const live = await store.get(row.tenantId, row.id);
+        if (!live || live.status !== 'available') return;
+        const digest = live.digest;
+        if (!digest || !digestPattern.test(digest)) {
+          await store.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'failed', failureReason: 'digest_missing' },
+            this.now()
+          );
+          failed += 1;
+          return;
+        }
+        const present = live.blobKey === null ? false : await this.blobPresent(live.blobKey);
+        let healthy = present;
+        if (present && options.verifyDigest && live.blobKey !== null) {
+          healthy = (await this.hashBlob(live.blobKey)) === digest;
+          if (healthy) verified += 1;
+        }
+        if (healthy) return;
+        // Repair: another live row for the same digest may still hold bytes.
+        const survivor = await store.findLiveBlob(digest);
+        if (survivor !== null && survivor !== live.blobKey && (await this.blobPresent(survivor))) {
+          if (
+            await store.updateStatus(
+              live.tenantId,
+              live.id,
+              { status: 'available', blobKey: survivor, failureReason: null },
+              this.now()
+            )
+          )
+            repointed += 1;
+          return;
+        }
+        await store.updateStatus(
+          live.tenantId,
+          live.id,
+          {
+            status: 'failed',
+            failureReason: options.verifyDigest && present ? 'digest_mismatch' : 'bytes_missing'
+          },
+          this.now()
+        );
+        failed += 1;
+      });
+    }
+    return { promoted, repointed, failed, verified, unsupported };
+  }
+
+  private async blobPresent(blobKey: string): Promise<boolean> {
+    if (this.blobs.blobInfo) return (await this.blobs.blobInfo(blobKey)) !== null;
+    try {
+      const stream = await this.blobs.openRead(blobKey);
+      const iterator = stream[Symbol.asyncIterator]();
+      await iterator.return?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async hashBlob(blobKey: string): Promise<string | null> {
+    try {
+      const hash = createHash('sha256');
+      for await (const chunk of await this.blobs.openRead(blobKey)) hash.update(chunk);
+      return `${DIGEST_PREFIX}${hash.digest('hex')}`;
+    } catch {
+      return null;
+    }
+  }
+
+  private async releaseBlobIfOrphaned(
+    blobKey: string,
+    store: ArtifactMetaStore = this.meta,
+    record?: Pick<ArtifactRecord, 'tenantId' | 'id' | 'digest'>
+  ): Promise<boolean> {
+    const digestHex = blobKey.split('/')[3]?.split('.')[0];
+    const digest = digestHex ? `sha256:${digestHex}` : null;
+    const fact: ArtifactReferenceFact = {
+      tenantId: record?.tenantId ?? '',
+      artifactId: record?.id ?? '',
+      digest: record?.digest ?? digest,
+      blobKey
+    };
+    // Reference protection is checked INSIDE the blob lock so a concurrent
+    // retain cannot slip between the check and the deletion.
+    return store.coordinate(`blob:${digestHex}`, async (locked) => {
+      if (this.references && (await this.references.retained(fact))) return false;
       if ((await locked.countLiveByBlobKey(blobKey)) === 0) {
         await this.blobs.deleteBlob(blobKey);
         return true;

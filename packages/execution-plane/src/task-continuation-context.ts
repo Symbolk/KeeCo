@@ -30,15 +30,33 @@ export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess 
       !context ||
       context.parentRunId ||
       !['http-session', 'ws-session', 'automation'].includes(principal.source) ||
-      (principal.source === 'automation' && !context.continuationRunId) ||
       !Number.isSafeInteger(context.sourceInputSeq) ||
       context.sourceInputSeq < 0
     )
       return null;
-    const identity = await readResourceIdentity(this.pool, principal.accountAuthentication
-      ? { account: principal.accountAuthentication }
-      : { user: { id: principal.subject.id, tenantId: principal.tenantId } });
-    if (!identity?.personal || !identity.members.some((member) => member.id === principal.subject.id && member.tenant_id === run.tenantId)) return null;
+    // Scheduled tasks now enter Session too. An initial automation run may
+    // contribute only when the trusted entry's durable input actually owns it.
+    if (principal.source === 'automation' && !context.continuationRunId) {
+      const admitted = await this.pool.query(
+        `SELECT 1 FROM session_inputs WHERE tenant_id=$1 AND session_id=$2
+         AND actor_type='service' AND actor_id='execution-entry' AND claim->>'claimedByRun'=$3`,
+        [run.tenantId, context.sessionId, run.id]
+      );
+      if (admitted.rowCount !== 1) return null;
+    }
+    const identity = await readResourceIdentity(
+      this.pool,
+      principal.accountAuthentication
+        ? { account: principal.accountAuthentication }
+        : { user: { id: principal.subject.id, tenantId: principal.tenantId } }
+    );
+    if (
+      !identity?.personal ||
+      !identity.members.some(
+        (member) => member.id === principal.subject.id && member.tenant_id === run.tenantId
+      )
+    )
+      return null;
     const result = await this.pool.query<{ account_id: string }>(
       `SELECT a.id AS account_id FROM identity_accounts a
        JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'

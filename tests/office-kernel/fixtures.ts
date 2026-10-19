@@ -1,5 +1,5 @@
-import { utf8Encode } from '../../packages/office-kernel/src/bytes.js';
-import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
+import { utf8Encode } from '../../packages/plugins/src/builtin/office/kernel/src/bytes.js';
+import { zipFromParts } from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
 
 function xml(lines: string[]): Uint8Array {
   return utf8Encode(lines.join(''));

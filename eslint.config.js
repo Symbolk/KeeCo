@@ -8,6 +8,23 @@ export default tseslint.config(
       '**/node_modules/**',
       'public/**',
       '.local/**',
+      // Local investigation scratch files are not application sources.
+      'tmp/**',
+      // Local caches (.gitignore line /.cache/): downloaded datasets and
+      // tool caches, never source surface. The T′ isolation copy carried
+      // this gitignored directory into the tree, so H22 linted vendored
+      // dataset scripts that no workflow here authors or builds.
+      '.cache/**',
+      // Local engagement output (.gitignore line output/): ad-hoc review
+      // captures and rehearsal scripts written into the ignored directory by
+      // earlier sessions, never tracked (0 files in the index) and never
+      // built by any workflow here. The isolation copy carries them, so H22
+      // linted output/session-start-review/browser.cjs as if it were source.
+      'output/**',
+      // Disposable engagement worktrees (full repo copies under .worktree/):
+      // never part of this tree's acceptance face, and their tsconfig.json
+      // makes typescript-eslint's tsconfigRootDir inference ambiguous.
+      '.worktree/**',
       // Generated mobile-auth preview bundle (the source workspace is linted separately).
       'runtime/mobile-auth-build/**',
       // The client workspace and docs site lint with their own pinned toolchain.
@@ -22,14 +39,29 @@ export default tseslint.config(
       'docs/design/unified-application-system/**',
       // Research notes material (docs/research): captured probe/replay scripts
       // for external-system study — reference artifacts, never product code.
-      'docs/research/**'
+      'docs/research/**',
+      // Same category, added by later engagements (H22 first lint run): one-off
+      // marketing/site build scripts, frozen review-evidence captures, and
+      // material drafts — reference artifacts, never product code.
+      'docs/marketing/**',
+      'docs/灵玑/**',
+      'docs/reviews/**',
+      'docs/sucai/**',
+      'docs/handoffs/**',
+      'docs/market-detail-preview/**'
     ]
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{js,mjs,ts,tsx}'],
-    languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly' } },
+    languageOptions: {
+      globals: { console: 'readonly', process: 'readonly', URL: 'readonly' },
+      // Pin the project root explicitly (H22 first-run defect): without this,
+      // any sibling tsconfig-bearing copy (e.g. .worktree/*) makes the parser
+      // infer multiple candidate roots and every file fails to parse.
+      parserOptions: { tsconfigRootDir: import.meta.dirname }
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'error',
@@ -44,6 +76,75 @@ export default tseslint.config(
         }
       ]
     }
+  },
+  {
+    // Operator/acceptance/audit/maintenance scripts (plain Node 24, no build
+    // step): these run under the real Node runtime globals — fetch, timers,
+    // Buffer, web streams — declared here for no-undef. Same discipline as
+    // the us14 block below; scopes by directory, not blanket-global.
+    files: [
+      'scripts/acceptance/**/*.mjs',
+      'scripts/audit/**/*.{cjs,js,mjs}',
+      'scripts/maintenance/**/*.mjs',
+      'scripts/migrate-data/**/*.mjs',
+      // Child-process fixtures: real Node scripts spawned by tests, so the
+      // Node runtime globals below are the honest environment.
+      'tests/fixtures/**/*.mjs'
+    ],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+        URL: 'readonly',
+        fetch: 'readonly',
+        AbortController: 'readonly',
+        AbortSignal: 'readonly',
+        TextDecoder: 'readonly',
+        TextEncoder: 'readonly',
+        structuredClone: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        queueMicrotask: 'readonly',
+        Buffer: 'readonly',
+        Response: 'readonly'
+      }
+    }
+  },
+  {
+    // CommonJS module system: `require`, `module`, and `__dirname` are the
+    // language's own bindings in .cjs files, not globals that need importing.
+    files: ['**/*.cjs'],
+    languageOptions: {
+      globals: {
+        require: 'readonly',
+        module: 'readonly',
+        exports: 'readonly',
+        __dirname: 'readonly',
+        __filename: 'readonly'
+      }
+    }
+  },
+  {
+    // Presentation build scripts under docs/architecture run on Node with the
+    // artifact-build toolchain (Buffer, process); they are doc artifacts, but
+    // still linted for syntax rather than blanket-ignored.
+    files: ['docs/architecture/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+        URL: 'readonly',
+        Buffer: 'readonly'
+      }
+    }
+  },
+  {
+    // CJS audit scripts: `require()` is the module system of .cjs files —
+    // the no-require-imports rule targets ESM files mixing require, not CJS.
+    files: ['scripts/audit/**/*.cjs', 'scripts/**/*.cjs'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' }
   },
   {
     files: ['scripts/maintenance/documentation-host.mjs'],

@@ -370,7 +370,15 @@ describe('bounded Session history loading', () => {
         })
       ).toMatchObject({ ok: true, sessionId: 'created' });
     });
-    expect(mocks.navigate).toHaveBeenCalledWith('/session/created?panel=files', { replace: true });
+    expect(mocks.navigate).toHaveBeenCalledWith('/session/created?panel=files', {
+      replace: true,
+      state: {
+        workspaceContinuation: {
+          from: 'tenant:owner:session:new',
+          to: 'tenant:owner:session:created'
+        }
+      }
+    });
     expect(localStorage.getItem('keeco.session.attachments.owner.session:created')).toBeNull();
     expect(localStorage.getItem('keeco.session.references.owner.session:created')).toBeNull();
     expect(loadSessionCapabilities('other-user', 'session:created').modelId).toBe('auto');

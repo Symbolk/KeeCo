@@ -52,6 +52,36 @@ const surface = (overrides: Partial<SessionSurfaceView> = {}): SessionSurfaceVie
 });
 
 describe('SurfaceRenderer', () => {
+  it('keeps old prompts readable without reviving their separate answer form', () => {
+    const current = surface({
+      rendererKey: 'genui:user.prompt@1.0.0',
+      components: [
+        {
+          component: 'a2ui',
+          jsonl: JSON.stringify({
+            updateComponents: {
+              components: [{ id: 'question', component: 'Text', text: '想先推进什么？' }]
+            }
+          })
+        }
+      ],
+      actions: [
+        {
+          actionKey: 'session.input',
+          actionToken: 'old-token',
+          label: '回应',
+          expiresAt: new Date(Date.now() + 60000).toISOString()
+        }
+      ]
+    });
+    get.mockResolvedValue({ surface: current });
+    render(<SurfaceRenderer surface={current} />);
+    expect(screen.getByText('想先推进什么？')).toBeTruthy();
+    expect(screen.getByText('这次提问已结束，可以在输入框继续聊。')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(act).not.toHaveBeenCalled();
+  });
   it.each(['accepted', 'pending'] as const)(
     'checks an expired A2UI action with %s evidence without submitting it again',
     async (state) => {

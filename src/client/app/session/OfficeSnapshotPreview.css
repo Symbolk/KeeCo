@@ -1,0 +1,130 @@
+.office-snapshot {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--app-surface, #fff);
+}
+.office-snapshot > header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  color: var(--app-text-secondary, #667085);
+  font-size: 12px;
+  flex: none;
+}
+.office-snapshot > p {
+  padding: 16px;
+}
+.office-snapshot-word {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 20px;
+  background: var(--app-canvas, #eef1f5);
+}
+.office-snapshot-word article {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 650px;
+  margin: 0 auto 20px;
+  padding: 56px 60px;
+  color: #111;
+  background: #fff;
+  box-shadow: 0 2px 10px #2534490c;
+}
+.office-snapshot-word p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  position: relative;
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+.office-snapshot-list-label {
+  position: absolute;
+  right: calc(100% + 8px);
+}
+.office-snapshot-word table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.office-snapshot-word td {
+  border: 1px solid #d1d5db;
+  padding: 6px 8px;
+}
+.office-snapshot-word td p {
+  margin: 0;
+}
+.office-snapshot-slides {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  flex: 1;
+  padding: 12px;
+  background: var(--app-canvas, #eef1f5);
+}
+.office-snapshot-slides nav,
+.office-snapshot-sheet nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.office-snapshot-slides img {
+  display: block;
+  min-height: 0;
+  max-width: 100%;
+  max-height: calc(100% - 38px);
+  object-fit: contain;
+  flex: 1;
+}
+.office-snapshot-sheet {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.office-snapshot-sheet nav,
+.office-snapshot-sheet form {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+.office-snapshot-sheet form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.office-snapshot-sheet form input {
+  width: 110px;
+}
+.office-snapshot-grid {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.office-snapshot-grid table {
+  border-collapse: collapse;
+  white-space: pre;
+}
+.office-snapshot-grid td,
+.office-snapshot-grid th {
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  height: 26px;
+  min-width: 90px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.office-snapshot-grid th {
+  position: sticky;
+  top: 0;
+  background: var(--app-canvas, #eef1f5);
+  min-width: 42px;
+}

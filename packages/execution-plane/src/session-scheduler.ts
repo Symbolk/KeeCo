@@ -1,4 +1,4 @@
-import type { SessionAdmissionStore } from '@keeco/session';
+import type { SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
 import { SessionAdvance } from './session-advance.js';
 
 /**

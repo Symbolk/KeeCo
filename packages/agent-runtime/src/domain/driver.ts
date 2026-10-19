@@ -1,5 +1,6 @@
-import type { DriverTranscriptEntry, ModelResponse } from '@keeco/agent-protocol';
+import type { DriverTranscriptEntry, ModelContentPart, ModelResponse } from '@keeco/agent-protocol';
 import { toolMediaParts } from '@keeco/agent-protocol';
+import { isDeepStrictEqual } from 'node:util';
 import { isPlanWorkTool, proposedPlan, PLAN_PROGRESS_CHECKPOINT } from './plan-progress.js';
 export { toolMediaParts } from '@keeco/agent-protocol';
 export type { ModelContentPart, ModelMediaSource } from '@keeco/agent-protocol';
@@ -47,9 +48,9 @@ export interface DriverState {
   finalOutput: string | null;
   finalContentParts?: ModelResponse['contentParts'];
   /** Durable adoption receipts, committed with the transcript under its version CAS. */
-  adoptedSteers?: { inputId: string; text: string }[];
+  adoptedSteers?: SteerSupplement[];
   /** Accepted supplements awaiting an actual tool dispatch, without waking the loop. */
-  pendingSteers?: { inputId: string; text: string }[];
+  pendingSteers?: SteerSupplement[];
   /** Only successful plan receipts from this run; never inferred from prose. */
   plan?: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
   /** Work receipts since the last explicit review. Persisted for restart/retry, scoped to this Run. */
@@ -67,6 +68,105 @@ export interface DriverState {
 }
 
 export const DRIVER_STATE_VERSION = 2;
+
+/**
+ * The attachment-only media source a steer supplement part may reference —
+ * structurally the protocol's attachment source so the runtime subset stays
+ * assignable to ModelContentPart in both directions.
+ */
+export interface SteerAttachmentSource {
+  kind: 'attachment';
+  attachmentId: string;
+  digest?: string;
+  mediaType: string;
+  name?: string;
+  byteSize?: number;
+}
+
+/**
+ * The attachment-only subset of ModelContentPart a steer supplement admits
+ * (WP09 §10.3 step 4): native parts, inline bytes, URLs and provider files
+ * are not supplement carriers — the model-gateway resolves the attachment
+ * reference at dispatch, so the durable receipt stays small and revocable.
+ */
+export type SteerSupplementPart =
+  | { type: 'text'; text: string; source?: SteerAttachmentSource }
+  | {
+      type: 'image' | 'audio' | 'video' | 'file';
+      source: SteerAttachmentSource;
+      name?: string;
+      detail?: 'auto' | 'low' | 'high' | 'original';
+    };
+
+/**
+ * One accepted steer supplement (WP09 §10.3 step 4). `parts` carries
+ * attachment-sourced model content prepared under the submitting principal at
+ * the delivery seam — the supplement's own 附图.
+ */
+export interface SteerSupplement {
+  inputId: string;
+  text: string;
+  parts?: readonly SteerSupplementPart[];
+}
+
+/** Bounds shared by both steer paths (legacy loop and graph checkpoints). */
+export const STEER_PARTS_MAX = 8;
+const STEER_PART_TEXT_MAX = 20_000;
+const STEER_PART_REF_MAX = 512;
+
+/**
+ * Validate steer parts against the attachment-only subset. A violation is a
+ * caller defect at this trusted seam (the delivery seam prepares the parts),
+ * so it throws instead of mapping onto a delivery outcome — the same way a
+ * malformed driver state does.
+ */
+export function assertSteerParts(
+  parts: readonly ModelContentPart[]
+): asserts parts is readonly SteerSupplementPart[] {
+  if (parts.length > STEER_PARTS_MAX) {
+    throw new Error(`steer_parts_invalid: at most ${STEER_PARTS_MAX} parts per supplement`);
+  }
+  for (const part of parts) {
+    if (part.type === 'text') {
+      if (typeof part.text !== 'string' || part.text.length > STEER_PART_TEXT_MAX)
+        throw new Error('steer_parts_invalid: text part exceeds its bound');
+      if (part.source !== undefined && part.source.kind !== 'attachment')
+        throw new Error('steer_parts_invalid: only attachment sources are allowed');
+    } else if (
+      part.type === 'image' ||
+      part.type === 'audio' ||
+      part.type === 'video' ||
+      part.type === 'file'
+    ) {
+      if (part.source.kind !== 'attachment')
+        throw new Error('steer_parts_invalid: only attachment sources are allowed');
+      if (
+        part.source.attachmentId.length === 0 ||
+        part.source.attachmentId.length > STEER_PART_REF_MAX
+      )
+        throw new Error('steer_parts_invalid: attachment reference exceeds its bound');
+      if (part.source.mediaType.length === 0 || part.source.mediaType.length > 255)
+        throw new Error('steer_parts_invalid: attachment media type exceeds its bound');
+      if (part.name !== undefined && part.name.length > STEER_PART_REF_MAX)
+        throw new Error('steer_parts_invalid: attachment name exceeds its bound');
+    } else {
+      throw new Error('steer_parts_invalid: native parts are not steer supplements');
+    }
+  }
+}
+
+/** Exact receipt identity for replay dedupe: same text AND same parts. */
+export function sameSteerParts(
+  left: readonly (ModelContentPart | SteerSupplementPart)[] | undefined,
+  right: readonly (ModelContentPart | SteerSupplementPart)[] | undefined
+): boolean {
+  if (left === undefined || left.length === 0) return right === undefined || right.length === 0;
+  if (right === undefined || right.length === 0) return false;
+  if (left.length !== right.length) return false;
+  return left.every((part, index) =>
+    isDeepStrictEqual(part as unknown as object, right[index] as unknown as object)
+  );
+}
 
 /**
  * H-1 recovery capability of an executor, declared by the driver and pinned

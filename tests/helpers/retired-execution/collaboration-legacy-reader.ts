@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { AgentMemoryContexts } from '../../../packages/execution-plane/src/agent-memory-context.js';
+import type { AgentMemoryContexts } from '@keeco/plugins/builtin/memory';
 import type { OuterBranch, OuterRunPrincipal } from './collaboration-legacy-vocabulary.js';
 
 /**

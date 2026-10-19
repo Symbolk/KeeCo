@@ -1,32 +1,57 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { configSchema } from '@keeco/config';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-
+const tenants = new WeakMap<FastifyInstance, string>();
 async function appWithIdentity(maxAttempts = 3): Promise<FastifyInstance> {
-  const store = new InMemoryIdentityStore();
-  const identity = new IdentityService({
-    store,
-    tenantId: 'local',
-    sessionTtlMs: 8 * 3_600_000,
-    rememberMeTtlMs: 30 * 86_400_000,
-    throttle: new LoginThrottle({ maxAttempts, lockoutMs: 900_000 })
+  const config = await loadConfig('.local/test-database.yaml');
+  if (!config.database) throw new Error('Independent TEST database required');
+  const schema = `credential_auth_${randomBytes(8).toString('hex')}`;
+  const connection = new URL(config.database.connectionString);
+  connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+  const database = { ...config.database, schema, connectionString: connection.toString() };
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-credential-auth-'));
+  const pool = createPool(database, () => {});
+  cleanup.push(async () => {
+    try {
+      await dropTestSchema(pool, schema);
+    } finally {
+      await pool.end();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
-  await identity.createUser({
-    email: 'user@example.com',
-    displayName: 'Test User',
-    password: 'user-password-1'
-  });
-  const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), {
-    identity
-  });
+  await migrate(pool, resolve('migrations'), schema);
+  const built = await buildApp(
+    configSchema.parse({
+      database,
+      artifacts: { directory },
+      logging: { level: 'silent' },
+      identity: {
+        cookieName: `keeco_session_${schema}`,
+        maxLoginAttempts: maxAttempts,
+        lockoutMs: 900_000
+      }
+    })
+  );
   cleanup.push(() => built.app.close());
+  const registered = await built.app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email: 'user@example.com', displayName: 'Test User', password: 'user-password-1' }
+  });
+  expect(registered.statusCode, registered.body).toBe(201);
+  tenants.set(built.app, registered.json().tenantId);
   return built.app;
 }
 
@@ -39,11 +64,11 @@ function sessionCookie(response: { headers: Record<string, unknown> }): string {
 
 describe('auth API (legacy frontend contract)', () => {
   it.each([
-    '/api/v1/skills/hub/sources',
-    '/api/v1/skills/hub/installed',
-    '/api/v1/skills/hub/use-facts',
-    '/api/v1/skills/hub/credentials'
-  ])('authenticates the native skill boundary before routing %s', async (url) => {
+    ['/api/v1/skills/hub/sources', 404],
+    ['/api/v1/skills/hub/installed', 200],
+    ['/api/v1/skills/hub/use-facts', 200],
+    ['/api/v1/skills/hub/credentials', 400]
+  ])('authenticates the native skill boundary before routing %s', async (url, expectedStatus) => {
     const server = await appWithIdentity();
     expect((await server.inject({ url })).statusCode).toBe(401);
     const login = await server.inject({
@@ -51,10 +76,13 @@ describe('auth API (legacy frontend contract)', () => {
       url: '/api/v1/auth/login',
       payload: { email: 'user@example.com', password: 'user-password-1' }
     });
-    // This fixture has no database, so the skill routes remain unavailable.
-    // A valid login must reach that boundary instead of being treated as anonymous.
+    // This fixture uses the unified account authority in an isolated TEST schema.
+    // A valid account login reaches the native personal skill boundary.
     const response = await server.inject({ url, headers: { cookie: sessionCookie(login) } });
-    expect(response.statusCode).toBe(404);
+    expect(response.statusCode).toBe(expectedStatus);
+    if (expectedStatus === 404)
+      expect(response.json().error.code).toBe('hub_source_not_configured');
+    if (expectedStatus === 400) expect(response.json().error.code).toBe('hub_invalid_request');
   });
 
   it('advertises password login only; social and OTP stay disabled', async () => {
@@ -78,20 +106,25 @@ describe('auth API (legacy frontend contract)', () => {
     });
     expect(login.statusCode).toBe(200);
     const body = login.json();
-    expect(body.tenantId).toBe('local');
+    expect(body.tenantId).toBe(tenants.get(server));
     expect(body.activeSurface).toBe('app');
     expect(body.requiresSelection).toBe(false);
     // The legacy client requires a non-empty candidates list and always
     // continues through /api/v1/auth/active before landing.
     expect(body.candidates).toEqual([
-      { tenantId: 'local', tenantName: 'local', role: 'member', surface: 'app' }
+      {
+        tenantId: tenants.get(server),
+        tenantName: tenants.get(server),
+        role: 'tenant_admin',
+        surface: 'app'
+      }
     ]);
     expect(body.passwordChangeRequired).toBeUndefined();
     const cookie = sessionCookie(login);
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Strict');
     expect(cookie).toContain('Max-Age=');
-    expect(cookie).toContain('keeco_session=');
+    expect(cookie).toContain('keeco_session_');
     // The token must not leak into the JSON body.
     expect(JSON.stringify(body)).not.toContain(cookie.split('=')[1]!.split(';')[0]!);
 
@@ -101,7 +134,7 @@ describe('auth API (legacy frontend contract)', () => {
       const profile = me.json();
       expect(profile.email).toBe('user@example.com');
       expect(profile.displayName).toBe('Test User');
-      expect(profile.roles).toEqual(['member']);
+      expect(profile.roles).toEqual(['tenant_admin']);
     }
   });
 
@@ -117,15 +150,15 @@ describe('auth API (legacy frontend contract)', () => {
       method: 'POST',
       url: '/api/v1/auth/active',
       headers: { cookie },
-      payload: { surface: 'app', tenantId: 'local' }
+      payload: { surface: 'app', tenantId: tenants.get(server) }
     });
     expect(activated.statusCode).toBe(200);
-    expect(activated.json()).toEqual({ tenantId: 'local', activeSurface: 'app' });
+    expect(activated.json()).toEqual({ tenantId: tenants.get(server), activeSurface: 'app' });
     // Anonymous activation is rejected.
     const anonymous = await server.inject({
       method: 'POST',
       url: '/api/v1/auth/active',
-      payload: { surface: 'app', tenantId: 'local' }
+      payload: { surface: 'app', tenantId: tenants.get(server) }
     });
     expect(anonymous.statusCode).toBe(401);
     // A session can never activate into a different tenant.
@@ -157,7 +190,7 @@ describe('auth API (legacy frontend contract)', () => {
     expect(response.statusCode).toBe(401);
     const body = response.json();
     expect(typeof body.error).toBe('string');
-    expect(body.code).toBe('E100002');
+    expect(body.code).toBe('invalid_credentials');
     expect(body.loginAttempt).toEqual({ remaining: 2, maximum: 3, retryAfterSeconds: 0 });
   });
 
@@ -177,7 +210,7 @@ describe('auth API (legacy frontend contract)', () => {
     });
     expect(locked.statusCode).toBe(429);
     const body = locked.json();
-    expect(body.code).toBe('E100007');
+    expect(body.code).toBe('login_locked');
     expect(body.loginAttempt.remaining).toBe(0);
     expect(body.loginAttempt.retryAfterSeconds).toBeGreaterThan(0);
   });

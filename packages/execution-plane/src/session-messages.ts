@@ -1,13 +1,171 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { SessionStore } from '@keeco/session';
+import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import type { Pool } from 'pg';
 import type { CallRecord } from '@keeco/agent-runtime';
-import { creatorModelReceipt } from './creator-tools.js';
+import { creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
+
+/**
+ * A model dispatch owns its reply. Run settlement never replaces it with
+ * the last reply of a different dispatch in the same execution.
+ *
+ * Host-neutral: all dialect-specific reads live behind
+ * `SessionMessageEvidenceSource`. `PgSessionModelMessages` is the cloud
+ * wrapper; the desktop composes the same class with a SQLite evidence
+ * source and the same `RunLedgerPort`.
+ */
+
+/** One legacy `agent_calls` row, in the shape the message readers expect. */
+export type SessionMessageLegacyCall = Pick<
+  CallRecord,
+  'kind' | 'status' | 'result' | 'error' | 'input'
+> & {
+  id: string;
+  runId?: string;
+  capabilityId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export interface SessionMessageRunCandidate {
+  runId: string;
+  runRole: string;
+  sourceInputSeq?: number;
+  answeringInputSeq?: number;
+}
+
+/** Read-only ledger evidence. It never writes and never mutates run state. */
+export interface SessionMessageEvidenceSource {
+  /** Run ids among `runIds` that are bound to this tenant/session and are not children. */
+  boundRunIds(
+    scope: { tenantId: string },
+    sessionId: string,
+    runIds: readonly string[]
+  ): Promise<string[]>;
+  loadLegacyCalls(runId: string, callIds?: readonly string[]): Promise<SessionMessageLegacyCall[]>;
+  loadLegacyCallsBatch(
+    pairs: readonly { runId: string; callId: string }[]
+  ): Promise<SessionMessageLegacyCall[]>;
+  /** Non-child runs with an unprojected completed/terminal model call, ordered by run id. */
+  runsAwaitingProjection(
+    scope: { tenantId: string },
+    sessionId: string,
+    afterId: string,
+    limit: number
+  ): Promise<SessionMessageRunCandidate[]>;
+  /** Terminal model calls for one run (legacy path). */
+  terminalModelCalls(runId: string): Promise<SessionMessageLegacyCall[]>;
+}
+
+/** Postgres `agent_runs` / `agent_calls` — the cloud evidence source. */
+export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSource {
+  constructor(private readonly pool: Pool) {}
+
+  async boundRunIds(
+    scope: { tenantId: string },
+    sessionId: string,
+    runIds: readonly string[]
+  ): Promise<string[]> {
+    if (!runIds.length) return [];
+    const bound = await this.pool.query<{ id: string }>(
+      "SELECT id FROM agent_runs WHERE id=ANY($1::text[]) AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
+      [[...new Set(runIds)], scope.tenantId, sessionId]
+    );
+    return bound.rows.map((row) => row.id);
+  }
+
+  async loadLegacyCalls(
+    runId: string,
+    callIds?: readonly string[]
+  ): Promise<SessionMessageLegacyCall[]> {
+    const result = await this.pool.query<SessionMessageLegacyCall>(
+      `SELECT id, kind, status, result, error,
+       CASE WHEN kind='tool' THEN jsonb_build_object(
+         'toolCallId', input->'toolCallId', 'rawArguments', input->'rawArguments'
+       ) ELSE '{}'::jsonb END AS input,
+       capability_id AS "capabilityId", created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM agent_calls WHERE run_id=$1${callIds === undefined ? '' : ' AND id = ANY($2::text[])'}`,
+      callIds === undefined ? [runId] : [runId, [...callIds]]
+    );
+    return result.rows;
+  }
+
+  async loadLegacyCallsBatch(
+    pairs: readonly { runId: string; callId: string }[]
+  ): Promise<SessionMessageLegacyCall[]> {
+    if (!pairs.length) return [];
+    const result = await this.pool.query<SessionMessageLegacyCall & { runId: string }>(
+      `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error,
+        CASE WHEN c.kind='tool' THEN jsonb_build_object(
+          'toolCallId', c.input->'toolCallId', 'rawArguments', c.input->'rawArguments'
+        ) ELSE '{}'::jsonb END AS input,
+        c.capability_id AS "capabilityId", c.created_at AS "createdAt", c.updated_at AS "updatedAt"
+       FROM unnest($1::text[], $2::text[]) AS requested(run_id, call_id)
+       JOIN agent_calls c ON c.run_id=requested.run_id AND c.id=requested.call_id`,
+      [pairs.map((pair) => pair.runId), pairs.map((pair) => pair.callId)]
+    );
+    return result.rows;
+  }
+
+  async runsAwaitingProjection(
+    scope: { tenantId: string },
+    sessionId: string,
+    afterId: string,
+    limit: number
+  ): Promise<SessionMessageRunCandidate[]> {
+    const page = await this.pool.query<{
+      id: string;
+      run_role: string;
+      source_input_seq: number | null;
+      answering_input_seq: number | null;
+    }>(
+      `SELECT r.id, r.run_role,
+         r.input->'sessionContext'->'sourceInputSeq' AS source_input_seq,
+         r.input->'sessionContext'->'answeringInputSeq' AS answering_input_seq
+       FROM agent_runs r
+       WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.id>$3 AND r.run_role<>'child'
+       AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.kind='model'
+         AND c.dispatch_state='completed'
+         AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR COALESCE(c.receipt->'result'->>'reasoning','')<>'' OR EXISTS (
+           SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.receipt->'blocks')='array'
+             THEN c.receipt->'blocks' ELSE '[]'::jsonb END) b
+           WHERE b->>'type' IN ('text','reasoning') AND COALESCE(b->>'text','')<>''))
+         AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
+           AND e.source_kind='run' AND e.source_id=r.id
+           AND e.source_event_id='message:' || r.id || ':' || c.call_id || ':receipt'))
+       OR EXISTS (SELECT 1 FROM agent_calls c WHERE c.run_id=r.id AND c.kind='model'
+         AND c.status IN ('succeeded','failed','canceled')
+         AND (COALESCE(c.result->>'content','')<>'' OR COALESCE(c.result->>'reasoning','')<>'')
+         AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
+           AND e.source_kind='run' AND e.source_id=r.id
+           AND e.source_event_id='message:' || r.id || ':' || c.id || ':receipt')))
+       ORDER BY r.id LIMIT $4`,
+      [scope.tenantId, sessionId, afterId, limit]
+    );
+    return page.rows.map((row) => ({
+      runId: row.id,
+      runRole: row.run_role,
+      ...(typeof row.source_input_seq === 'number' ? { sourceInputSeq: row.source_input_seq } : {}),
+      ...(typeof row.answering_input_seq === 'number'
+        ? { answeringInputSeq: row.answering_input_seq }
+        : {})
+    }));
+  }
+
+  async terminalModelCalls(runId: string): Promise<SessionMessageLegacyCall[]> {
+    const legacy = await this.pool.query<SessionMessageLegacyCall>(
+      `SELECT id, kind, status, result, error, created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM agent_calls WHERE run_id=$1 AND kind='model' AND status IN ('succeeded','failed','canceled')
+       ORDER BY created_at, id`,
+      [runId]
+    );
+    return legacy.rows;
+  }
+}
 
 /** Shared read/recovery adapter for HTTP and worker composition. */
-export class PgSessionModelMessages {
+export class SessionModelMessages {
   constructor(
-    private readonly pool: Pool,
+    private readonly evidence: SessionMessageEvidenceSource,
     private readonly ledger: Pick<
       import('@keeco/harness').RunLedgerPort,
       'loadCorrelations' | 'loadCorrelationsBatch'
@@ -35,21 +193,16 @@ export class PgSessionModelMessages {
       ids.add(call.callId);
       selected!.set(call.runId, ids);
     }
-    type LegacyCall = Pick<CallRecord, 'kind' | 'status' | 'result' | 'error' | 'input'> & {
-      id: string;
-      capabilityId: string;
-      updatedAt: Date;
-    };
     const reads = new Map<
       string,
       Promise<{
         correlations: Map<string, CallCorrelationRecord>;
-        legacy: Map<string, LegacyCall>;
+        legacy: Map<string, SessionMessageLegacyCall>;
       } | null>
     >();
     type Snapshot = {
       correlations: Map<string, CallCorrelationRecord>;
-      legacy: Map<string, LegacyCall>;
+      legacy: Map<string, SessionMessageLegacyCall>;
     };
     let selectedRead: Promise<Map<string, Snapshot>> | undefined;
     const loadSelected = async (): Promise<Map<string, Snapshot>> => {
@@ -59,11 +212,12 @@ export class PgSessionModelMessages {
       );
       for (let offset = 0; offset < pairs.length; offset += 256) {
         const batch = pairs.slice(offset, offset + 256);
-        const bound = await this.pool.query<{ id: string }>(
-          "SELECT id FROM agent_runs WHERE id=ANY($1::text[]) AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
-          [[...new Set(batch.map((call) => call.runId))], tenantId, sessionId]
+        const bound = await this.evidence.boundRunIds(
+          { tenantId },
+          sessionId,
+          batch.map((call) => call.runId)
         );
-        const allowed = new Set(bound.rows.map((row) => row.id));
+        const allowed = new Set(bound);
         const calls = batch.filter((call) => allowed.has(call.runId));
         if (!calls.length) continue;
         const requested = new Set(calls.map((call) => JSON.stringify([call.runId, call.callId])));
@@ -72,16 +226,7 @@ export class PgSessionModelMessages {
             snapshots.set(runId, { correlations: new Map(), legacy: new Map() });
         const [correlations, legacy] = await Promise.all([
           this.ledger.loadCorrelationsBatch!(calls),
-          this.pool.query<LegacyCall & { runId: string }>(
-            `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error,
-              CASE WHEN c.kind='tool' THEN jsonb_build_object(
-                'toolCallId', c.input->'toolCallId', 'rawArguments', c.input->'rawArguments'
-              ) ELSE '{}'::jsonb END AS input,
-              c.capability_id AS "capabilityId", c.updated_at AS "updatedAt"
-             FROM unnest($1::text[], $2::text[]) AS requested(run_id, call_id)
-             JOIN agent_calls c ON c.run_id=requested.run_id AND c.id=requested.call_id`,
-            [calls.map((call) => call.runId), calls.map((call) => call.callId)]
-          )
+          this.evidence.loadLegacyCallsBatch(calls)
         ]);
         for (const call of correlations) {
           const snapshot = snapshots.get(call.runId);
@@ -93,9 +238,10 @@ export class PgSessionModelMessages {
             throw new Error('session_context_batch_mismatch');
           snapshot.correlations.set(call.callId, call);
         }
-        for (const call of legacy.rows) {
-          const snapshot = snapshots.get(call.runId);
+        for (const call of legacy) {
+          const snapshot = call.runId === undefined ? undefined : snapshots.get(call.runId);
           if (
+            call.runId === undefined ||
             !requested.has(JSON.stringify([call.runId, call.id])) ||
             !snapshot ||
             snapshot.legacy.has(call.id)
@@ -116,26 +262,15 @@ export class PgSessionModelMessages {
       let pending = reads.get(runId);
       if (!pending) {
         pending = (async () => {
-          const bound = await this.pool.query(
-            "SELECT 1 FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
-            [runId, tenantId, sessionId]
-          );
-          if (!bound.rowCount) return null;
+          const bound = await this.evidence.boundRunIds({ tenantId }, sessionId, [runId]);
+          if (!bound.length) return null;
           const [correlations, legacy] = await Promise.all([
             this.ledger.loadCorrelations(runId, ids ? [...ids] : undefined),
-            this.pool.query<LegacyCall>(
-              `SELECT id, kind, status, result, error,
-               CASE WHEN kind='tool' THEN jsonb_build_object(
-                 'toolCallId', input->'toolCallId', 'rawArguments', input->'rawArguments'
-               ) ELSE '{}'::jsonb END AS input,
-               capability_id AS "capabilityId", updated_at AS "updatedAt"
-               FROM agent_calls WHERE run_id=$1${ids === undefined ? '' : ' AND id = ANY($2::text[])'}`,
-              ids === undefined ? [runId] : [runId, [...ids]]
-            )
+            this.evidence.loadLegacyCalls(runId, ids ? [...ids] : undefined)
           ]);
           return {
             correlations: new Map(correlations.map((call) => [call.callId, call])),
-            legacy: new Map(legacy.rows.map((call) => [call.id, call]))
+            legacy: new Map(legacy.map((call) => [call.id, call]))
           };
         })();
         reads.set(runId, pending);
@@ -235,84 +370,37 @@ export class PgSessionModelMessages {
   async reconcile(scope: { tenantId: string }, sessionId: string): Promise<void> {
     let afterId = '';
     for (;;) {
-      const page = await this.pool.query<{
-        id: string;
-        run_role: string;
-        input: import('@keeco/agent-runtime').RunRecord['input'];
-      }>(
-        `SELECT r.id, r.run_role, r.input FROM agent_runs r
-         WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.id>$3 AND r.run_role<>'child'
-         AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.kind='model'
-           AND c.dispatch_state='completed'
-           AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR COALESCE(c.receipt->'result'->>'reasoning','')<>'' OR EXISTS (
-             SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.receipt->'blocks')='array'
-               THEN c.receipt->'blocks' ELSE '[]'::jsonb END) b
-             WHERE b->>'type' IN ('text','reasoning') AND COALESCE(b->>'text','')<>''))
-           AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
-             AND e.source_kind='run' AND e.source_id=r.id
-             AND e.source_event_id='message:' || r.id || ':' || c.call_id || ':receipt'))
-         OR EXISTS (SELECT 1 FROM agent_calls c WHERE c.run_id=r.id AND c.kind='model'
-           AND c.status IN ('succeeded','failed','canceled')
-           AND (COALESCE(c.result->>'content','')<>'' OR COALESCE(c.result->>'reasoning','')<>'')
-           AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
-             AND e.source_kind='run' AND e.source_id=r.id
-             AND e.source_event_id='message:' || r.id || ':' || c.id || ':receipt')))
-         ORDER BY r.id LIMIT 100`,
-        [scope.tenantId, sessionId, afterId]
-      );
-      for (const run of page.rows) {
-        const correlations = await this.ledger.loadCorrelations(run.id);
+      const page = await this.evidence.runsAwaitingProjection(scope, sessionId, afterId, 100);
+      for (const run of page) {
+        const correlations = await this.ledger.loadCorrelations(run.runId);
         for (const call of correlations)
-          await projectSessionModelMessage(
-            this.store,
-            scope,
-            sessionId,
-            {
-              runId: run.id,
-              runRole: run.run_role,
-              ...(run.input.sessionContext?.sourceInputSeq !== undefined
-                ? {
-                    sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-                    answeringInputSeq: run.input.sessionContext.answeringInputSeq
-                  }
-                : {})
-            },
-            call
-          );
-        const legacy = await this.pool.query<LegacyMessageCall>(
-          `SELECT id, kind, status, result, error, created_at AS "createdAt", updated_at AS "updatedAt"
-           FROM agent_calls WHERE run_id=$1 AND kind='model' AND status IN ('succeeded','failed','canceled')
-           ORDER BY created_at, id`,
-          [run.id]
-        );
-        for (const call of legacy.rows) {
+          await projectSessionModelMessage(this.store, scope, sessionId, run, call);
+        const legacy = await this.evidence.terminalModelCalls(run.runId);
+        for (const call of legacy) {
           if (correlations.some((correlation) => correlation.callId === call.id)) continue;
-          await projectLegacySessionModelMessage(
-            this.store,
-            scope,
-            sessionId,
-            {
-              runId: run.id,
-              runRole: run.run_role,
-              ...(run.input.sessionContext?.sourceInputSeq !== undefined
-                ? {
-                    sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-                    answeringInputSeq: run.input.sessionContext.answeringInputSeq
-                  }
-                : {})
-            },
-            call
-          );
+          await projectLegacySessionModelMessage(this.store, scope, sessionId, run, call);
         }
       }
-      if (page.rows.length < 100) break;
-      afterId = page.rows[page.rows.length - 1]!.id;
+      if (page.length < 100) break;
+      afterId = page[page.length - 1]!.runId;
     }
   }
 }
 
-/** A model dispatch owns its reply. Run settlement never replaces it with
- * the last reply of a different dispatch in the same execution. */
+/** Compatibility wrapper for existing cloud composition (same behavior as before). */
+export class PgSessionModelMessages extends SessionModelMessages {
+  constructor(
+    pool: Pool,
+    ledger: Pick<
+      import('@keeco/harness').RunLedgerPort,
+      'loadCorrelations' | 'loadCorrelationsBatch'
+    >,
+    store: SessionStore
+  ) {
+    super(new PgSessionMessageEvidenceSource(pool), ledger, store);
+  }
+}
+
 export const sessionModelMessageItemId = (runId: string, callId: string): string =>
   `message:${runId}:${callId}`;
 

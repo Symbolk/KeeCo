@@ -50,6 +50,24 @@ export function runMatchesComposition(run: RunRecord, localPublicationId: string
   return run.composition != null && run.composition.publicationId === localPublicationId;
 }
 
+/**
+ * True when every capability the run sealed is executable by the local target
+ * set. Runs are sealed by the submitting process's own hub, so the sealer can
+ * always serve them; a process whose composition lacks a sealed capability
+ * (the worker does not compose browser-use — browser resources are
+ * process-local to the API, design §"一 resource 一 browser process") must
+ * LEAVE the run pending for a capable process instead of claiming it and
+ * failing every such call with no_execution_target.
+ */
+export function runToolsServableLocally(
+  run: RunRecord,
+  targets: readonly { canExecute(capabilityId: string): boolean }[]
+): boolean {
+  return run.input.tools.every((capability) =>
+    targets.some((target) => target.canExecute(capability))
+  );
+}
+
 /** Server-owned Session dispatch identity, committed with the Run itself. */
 export interface SessionRunAdmission {
   sessionId: string;
@@ -207,6 +225,15 @@ export type RewindResult =
         'run-missing' | 'terminal' | 'barrier-active' | 'checkpoint-missing' | 'checkpoint-foreign';
     };
 
+/**
+ * R08 (EC-06b) in-flight budget extension. 'extended' covers the
+ * already-satisfied no-op and returns the final ENFORCED value (null =
+ * unbounded) — callers must not need to know whether this call raised it.
+ */
+export type ExtendRunBudgetResult =
+  | { outcome: 'extended'; runDeadlineMs: number | null }
+  | { outcome: 'rejected'; reason: 'run-missing' | 'terminal' | 'version-conflict' };
+
 export type RecoveryAction =
   | { action: 're-dispatched'; runId: string; callId: string }
   | { action: 'call-failed'; runId: string; callId: string; code: string }
@@ -233,7 +260,9 @@ export interface EventsPage {
 }
 
 export interface RunStore {
-  changeApprovalMode?(input: import('../domain/approval.js').ApprovalModeChange): Promise<import('../domain/approval.js').ApprovalModeChangeResult>;
+  changeApprovalMode?(
+    input: import('../domain/approval.js').ApprovalModeChange
+  ): Promise<import('../domain/approval.js').ApprovalModeChangeResult>;
   /** Optional for replacement stores: absence disables saved-input refresh.
    * Atomically archives the old input or seals executor entry under lease/input CAS. */
   transitionModelInput?(
@@ -296,6 +325,17 @@ export interface RunStore {
    * than blocking debug submissions.
    */
   countActiveDebugRuns?(scope: RunScope, ownerId: string): Promise<number>;
+
+  /**
+   * EC-05/S14 exit facts: live (pending/running/canceling) runs bound to one
+   * session. Tenant-scoped on purpose — session_id already pins the rows, so
+   * the cloud-exit planner never has to reconstruct a workspace from a
+   * (tenantId, resourceKind, resourceId) fact. Same live-status triple as
+   * countActiveDebugRuns: a run stops counting exactly when it can no longer
+   * execute. Optional — a store without it cannot answer, and the exit-facts
+   * adapter must then report the fact as UNREADABLE (null), never as zero.
+   */
+  countActiveRunsBySession?(tenantId: string, sessionId: string): Promise<number>;
 
   getTask(taskId: string): Promise<TaskRecord | null>;
 
@@ -411,6 +451,25 @@ export interface RunStore {
   }): Promise<ApplyReceiptResult>;
 
   cancelRun(runId: string, now: Date, expectedVersion?: number): Promise<CancelResult>;
+
+  /**
+   * R08 (EC-06b): monotonic in-flight budget extension on a live run.
+   * Raises the ENFORCED budget (run.budget.runDeadlineMs — the column the
+   * deadline guard reads, NOT the immutable input the idempotency digest
+   * covers) to at least minRunDeadlineMs; never lowers; null (unbounded)
+   * stays unbounded. Bumps driver_version and emits 'run.budget_extended'
+   * in the same transaction. Optional — absence disables delegation budget
+   * extension (the 06b ruling stands: a renewal widens the authorization
+   * window while the granted budget stays as submitted). If a future
+   * renewal grants new MONEY, the frozen (a) rule applies — a NEW
+   * per-segment reservation, never a mutable one (see the R08 freeze note
+   * in the delegation budget ledger).
+   */
+  extendRunBudget?(
+    runId: string,
+    minRunDeadlineMs: number,
+    now: Date
+  ): Promise<ExtendRunBudgetResult>;
 
   /**
    * R09.2: explicit terminal refusal for a run an entry cannot legitimately

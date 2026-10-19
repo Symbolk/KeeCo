@@ -47,7 +47,7 @@
 - 主机级和数据库级 HA 依赖后续基础设施，不由设计文档或单机启动证明。
 - CRDT/OT、任意第三方动态 UI、跨租户会话共享不纳入默认实现；版本化文本协同、白名单 GenUI、同租户成员权限必须完整实现。
 
-研发入口：[智能体提示词](UNIFIED-SESSION-AGENT-PROMPT.md)。唯一实施状态：[KEECO-RUNTIME-STATUS.md](../KEECO-RUNTIME-STATUS.md)。
+研发入口：[智能体提示词](UNIFIED-SESSION-AGENT-PROMPT.md)。唯一实施状态：KEECO-RUNTIME-STATUS.md（历史文档已清理：`KEECO-RUNTIME-STATUS.md`）。
 
 ## Harness 全系统综合复核补充
 

@@ -35,17 +35,41 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
   }
   constructor(private readonly database: SqliteDatabase) {}
   async initialize(): Promise<void> {
-    await this.database.migrate('artifacts', 1, [
-      {
-        sql: `CREATE TABLE IF NOT EXISTS artifacts (
+    const version = Number(
+      (
+        await this.database.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'artifacts'
+        ])
+      ).rows[0]?.['version'] ?? 0
+    );
+    if (version <= 1)
+      await this.database.migrate('artifacts', 1, [
+        {
+          sql: `CREATE TABLE IF NOT EXISTS artifacts (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
         status TEXT NOT NULL CHECK(status IN ('uploading','verifying','available','failed','deleted')),
         digest TEXT, blob_key TEXT, updated_at INTEGER NOT NULL, record TEXT NOT NULL CHECK(json_valid(record)),
         UNIQUE(tenant_id,idempotency_key))`
+        },
+        { sql: 'CREATE INDEX IF NOT EXISTS artifacts_digest_live ON artifacts(digest,status)' },
+        { sql: 'CREATE INDEX IF NOT EXISTS artifacts_blob_live ON artifacts(blob_key,status)' },
+        { sql: 'CREATE INDEX IF NOT EXISTS artifacts_interrupted ON artifacts(status,updated_at)' }
+      ]);
+    // Keep the JSON record authoritative; expose its metadata through generated
+    // columns for the shared sync projection without duplicating mutable data.
+    await this.database.migrate('artifacts', 2, [
+      {
+        sql: "ALTER TABLE artifacts ADD COLUMN name TEXT GENERATED ALWAYS AS (json_extract(record,'$.name')) VIRTUAL"
       },
-      { sql: 'CREATE INDEX IF NOT EXISTS artifacts_digest_live ON artifacts(digest,status)' },
-      { sql: 'CREATE INDEX IF NOT EXISTS artifacts_blob_live ON artifacts(blob_key,status)' },
-      { sql: 'CREATE INDEX IF NOT EXISTS artifacts_interrupted ON artifacts(status,updated_at)' }
+      {
+        sql: "ALTER TABLE artifacts ADD COLUMN media_type TEXT GENERATED ALWAYS AS (json_extract(record,'$.mediaType')) VIRTUAL"
+      },
+      {
+        sql: "ALTER TABLE artifacts ADD COLUMN size_bytes INTEGER GENERATED ALWAYS AS (json_extract(record,'$.sizeBytes')) VIRTUAL"
+      },
+      {
+        sql: "ALTER TABLE artifacts ADD COLUMN created_by TEXT GENERATED ALWAYS AS (json_extract(record,'$.createdBy')) VIRTUAL"
+      }
     ]);
   }
   coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
@@ -96,6 +120,14 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
         )
       ).rows[0]
     );
+  }
+  async readPublicationKey(tenantId: string, id: string): Promise<string | null> {
+    const result = await this.database.query(
+      'SELECT idempotency_key FROM artifacts WHERE tenant_id=? AND id=?',
+      [tenantId, id]
+    );
+    const key = result.rows[0]?.['idempotency_key'];
+    return typeof key === 'string' ? key : null;
   }
   async findLiveByDigest(tenantId: string, digest: string) {
     return decode(
@@ -182,6 +214,14 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       await this.database.query(
         "SELECT record FROM artifacts WHERE status IN ('uploading','verifying') AND updated_at<? ORDER BY updated_at,id LIMIT ?",
         [before.getTime(), limit]
+      )
+    ).rows.map((row) => decode(row)!);
+  }
+  async scanByStatus(status: ArtifactRecord['status'], limit: number, afterId = '') {
+    return (
+      await this.database.query(
+        'SELECT record FROM artifacts WHERE status=? AND id>? ORDER BY id LIMIT ?',
+        [status, afterId, limit]
       )
     ).rows.map((row) => decode(row)!);
   }

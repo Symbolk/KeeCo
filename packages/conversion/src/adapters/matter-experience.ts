@@ -67,7 +67,7 @@ function latestAcceptance(events: MatterEvent[]): {
 }
 
 export function createMatterExperienceResolver(
-  matter: MatterHistoryReader
+  matter: Pick<MatterHistoryReader, 'get' | 'memory' | 'events'>
 ): ConversionExperienceResolver {
   return {
     async resolve(tenantId, userId, matterId): Promise<ExperienceSnapshot> {

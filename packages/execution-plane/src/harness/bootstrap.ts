@@ -1,3 +1,6 @@
+import { capabilityPlugins, type CapabilityPlugin } from '../capability-plugins.js';
+import type { ToolRuntime } from '@keeco/harness/runtime/tools';
+import { SystemCapabilityCatalog } from '../system-capability-catalog.js';
 import { awaitScheduling, type FairScheduler } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 /**
@@ -28,6 +31,7 @@ import {
   type GenerationSnapshot,
   type GenerationSpec,
   type HarnessGeneration,
+  type DecisionProvider,
   type HostDrainResult
 } from '@keeco/harness';
 import type { ModuleResolver } from '@keeco/harness';
@@ -62,6 +66,21 @@ export interface ExecutionAssemblyInput {
   readonly modelClient: ModelClient;
   /** Native agent-tools target (API mounts it as its own Cordis plugin row). */
   readonly nativeAgentTools?: ExecutionTarget;
+  /**
+   * Browser-use target (WP07): declares the browser.* capabilities at
+   * binding/sealing time AND executes them for legacy-ledger session runs
+   * (its execute mirrors NativeAgentTools.executeCommand). Composed only
+   * where the browser plane is mounted.
+   */
+  readonly browserToolTarget?: ExecutionTarget;
+  /**
+   * Computer-use target (WP08): declares the computer.* capabilities at
+   * binding/sealing time AND executes them for legacy-ledger session runs.
+   * Composed only where the pinned driver verified and the interaction
+   * planes are mounted (the composition root gates target, session face and
+   * plugin on one condition so the face never seals unservable tools).
+   */
+  readonly computerToolTarget?: ExecutionTarget;
   /** Plugin-platform target (`createPluginTarget(...)`). */
   readonly pluginTarget?: ExecutionTarget;
   /**
@@ -102,6 +121,8 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
   const targets: ExecutionTarget[] = [
     new LocalTrustedTarget(input.modelClient, builtinTestCapabilities()),
     ...(input.nativeAgentTools ? [input.nativeAgentTools] : []),
+    ...(input.browserToolTarget ? [input.browserToolTarget] : []),
+    ...(input.computerToolTarget ? [input.computerToolTarget] : []),
     ...(input.pluginTarget ? [input.pluginTarget] : []),
     ...(input.workflowTaskTarget ? [input.workflowTaskTarget] : []),
     ...(input.connectorTarget ? [input.connectorTarget] : []),
@@ -167,7 +188,20 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
                 }
               };
             }
-            const receipt = await owner.execute(command, runtime);
+            let receipt: Awaited<ReturnType<ExecutionTarget['execute']>>;
+            try {
+              receipt = await owner.execute(command, runtime);
+            } catch (error) {
+              // 2026-10-15 rerun-15-07 lesson: an aborted or timed-out attempt
+              // rejects here, and nothing ever reaps an 'active' dispatch row
+              // whose owner threw — each abandoned attempt leaked one actor
+              // slot until actorLimit (4) wedged the actor for good. The
+              // harness has already abandoned this attempt and re-dispatch
+              // enqueues with fresh ids, so retention prevents nothing; release.
+              // Returned 'external-unknown' receipts still retain capacity.
+              await release();
+              throw error;
+            }
             // Unknown external work retains capacity, including thrown transports.
             if (receipt.outcome !== 'external-unknown') await release();
             return receipt;
@@ -263,8 +297,10 @@ export class HarnessBootstrap {
   /** The applied catalog route set (B04 hot-update swaps this atomically). */
   private catalogRoutes: { registration: GovernedRouteRegistration; dispose?: () => void } | null =
     null;
+  private pendingDecisionProviders: PendingRegistration<DecisionProvider>[] = [];
   private pendingNativeTools: PendingRegistration<readonly ToolDefinition[]>[] = [];
   private pendingContextEntries: PendingRegistration<readonly GenerationContextEntry[]>[] = [];
+  private defaultRuntimeMounted = false;
   private closePromise:
     | Promise<readonly { generationId: string; released: boolean; errors: readonly string[] }[]>
     | undefined;
@@ -520,6 +556,7 @@ export class HarnessBootstrap {
     }
     this.generations.set(key, generation);
     if (key === 'default') {
+      this.defaultRuntimeMounted = true;
       // B04/B05/B07: process-level contributions registered before the
       // default generation existed apply now, each exactly once (R02.2).
       // A failed contribution application unwinds the WHOLE candidate —
@@ -549,16 +586,36 @@ export class HarnessBootstrap {
         await this.applyPending(this.pendingNativeTools, (gen, definitions) =>
           registerNativeToolsOn(gen.internalContext(), definitions)
         );
+        await this.applyPending(this.pendingDecisionProviders, (gen, provider) =>
+          gen.internalContext().decision.registerProvider(provider)
+        );
         await this.applyPending(this.pendingContextEntries, (gen, entries) =>
           registerGenerationContextEntries(gen.internalContext(), entries)
         );
       } catch (error) {
         this.generations.delete(key);
         await this.host.release(generation);
+        this.requeueDefaultContributions();
         throw error;
       }
     }
     return generation;
+  }
+
+  /** Released generations own the old handles; retained contributions belong
+   * to the process and must be applied again to the next generation. */
+  private requeueDefaultContributions(): void {
+    for (const queue of [
+      this.pendingNativeTools,
+      this.pendingContextEntries,
+      this.pendingRoutes,
+      this.pendingDecisionProviders
+    ])
+      for (const entry of queue) {
+        if (entry.state !== 'applied') continue;
+        entry.state = 'queued';
+        delete entry.handle;
+      }
   }
 
   /** Apply queued contributions of one kind; partial failure retracts (R02). */
@@ -626,7 +683,10 @@ export class HarnessBootstrap {
     // R05.6: the pointer clears only on confirmed release; a failed release
     // keeps the generation registered (state release-failed) so diagnostics
     // and retry can still reach it.
-    if (report.released || report.errors.length === 0) this.generations.delete(key);
+    if (report.released || report.errors.length === 0) {
+      this.generations.delete(key);
+      if (key === 'default') this.requeueDefaultContributions();
+    }
     return { released: report.released, errors: report.errors };
   }
 
@@ -647,8 +707,53 @@ export class HarnessBootstrap {
    * and applies at mount time; the returned disposer retracts it (queued or
    * applied alike, idempotently).
    */
+  readonly capabilityCatalog = new SystemCapabilityCatalog(() => {
+    const runtime = this.activeGeneration?.internalContext().get('tools') as
+      ToolRuntime | undefined;
+    return runtime?.definitions() ?? (this.defaultRuntimeMounted ? [] : undefined);
+  });
+
+  /** Native, built-in and installed tools share one registration/lifecycle. */
+  registerCapabilityTools(definitions: readonly ToolDefinition[]): () => void {
+    const handles: (() => void)[] = [];
+    try {
+      for (const plugin of capabilityPlugins(definitions))
+        handles.push(this.registerCapabilityPlugin(plugin));
+    } catch (error) {
+      for (const dispose of handles.reverse()) dispose();
+      throw error;
+    }
+    return () => {
+      for (const dispose of handles.splice(0).reverse()) dispose();
+    };
+  }
+
+  registerCapabilityPlugin(plugin: CapabilityPlugin): () => void {
+    const definitions = plugin.tools.map((tool) => ({
+      ...tool,
+      capabilityProvider: plugin.provider
+    }));
+    const retract = this.capabilityCatalog.register(definitions);
+    try {
+      const dispose = this.registerContribution(this.pendingNativeTools, definitions);
+      return () => {
+        dispose();
+        retract();
+      };
+    } catch (error) {
+      retract();
+      throw error;
+    }
+  }
+
+  /** Compatibility name only; there is no native-only registration path. */
   registerNativeToolDefinitions(definitions: readonly ToolDefinition[]): () => void {
-    return this.registerContribution(this.pendingNativeTools, definitions);
+    return this.registerCapabilityTools(definitions);
+  }
+
+  /** Host providers survive default-generation reload; each generation owns its registration. */
+  registerDecisionProvider(provider: DecisionProvider): () => void {
+    return this.registerContribution(this.pendingDecisionProviders, provider);
   }
 
   private registerContribution<C>(queue: PendingRegistration<C>[], contribution: C): () => void {
@@ -669,6 +774,10 @@ export class HarnessBootstrap {
           generation.internalContext(),
           contribution as readonly GenerationContextEntry[]
         );
+      else if (queue === this.pendingDecisionProviders)
+        entry.handle = generation
+          .internalContext()
+          .decision.registerProvider(contribution as DecisionProvider);
       entry.state = 'applied';
       queue.push(entry);
     }
@@ -687,6 +796,9 @@ export class HarnessBootstrap {
       if (entry.state === 'applied') {
         entry.state = 'disposed';
         entry.handle?.();
+        delete entry.handle;
+        const index = queue.indexOf(entry);
+        if (index >= 0) queue.splice(index, 1);
       }
     };
   }
@@ -720,7 +832,12 @@ export class HarnessBootstrap {
   updateCatalogRoutes(registration: GovernedRouteRegistration): void {
     const previous = this.catalogRoutes;
     this.catalogRoutes = { registration };
-    this.registerGovernedRoutes(registration);
+    try {
+      this.registerGovernedRoutes(registration);
+    } catch (error) {
+      this.catalogRoutes = previous;
+      throw error;
+    }
     if (!previous) return;
     if (previous.dispose) {
       // The previous set applied: retract it only now, after the new
@@ -730,12 +847,11 @@ export class HarnessBootstrap {
       } catch {
         // Fiber-owned handles tolerate double disposal.
       }
-      return;
     }
-    // The previous set never applied — still queued for a future mount.
-    // Drop it from the queue so mount applies exactly the newest set.
+    // Retire the old contribution too: a later generation must restore only
+    // the newest routes, whether the previous set was queued or applied.
     const index = this.pendingRoutes.findIndex(
-      (pending) => pending.contribution === previous.registration && pending.state === 'queued'
+      (pending) => pending.contribution === previous.registration
     );
     if (index >= 0) {
       this.pendingRoutes[index]!.state = 'disposed';

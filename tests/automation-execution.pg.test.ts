@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import {
@@ -7,7 +8,8 @@ import {
   type AutomationExecutionPort
 } from '@keeco/automation';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { NativeAutomationExecution, createSessionAutomationTools } from '@keeco/execution-plane';
+import { NativeAutomationExecution } from '@keeco/execution-plane';
+import { createSessionAutomationTools } from '@keeco/plugins/builtin/automation';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,13 +67,20 @@ describePg('published automation through API and independent worker', () => {
   let agentId: string;
   let directory: string;
   let conversationStep: number | null;
+  let heldModel: Promise<void> | undefined;
+  let releaseModel: (() => void) | undefined;
   beforeEach(async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Test database required');
     schema = `autoexec_${randomBytes(8).toString('hex')}`;
+    const databaseUrl = new URL(loaded.database.connectionString);
+    databaseUrl.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    const database = { ...loaded.database, schema, connectionString: databaseUrl.toString() };
     directory = mkdtempSync(resolve(tmpdir(), 'keeco-autoexec-'));
     conversationStep = null;
-    pool = createPool({ ...loaded.database, schema }, () => {}, configSchema.parse({}).runtime.authority);
+    heldModel = undefined;
+    releaseModel = undefined;
+    pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
     await migrate(pool, resolve('migrations'), schema);
     requests = [];
     provider = createServer(async (req, res) => {
@@ -80,16 +89,84 @@ describePg('published automation through API and independent worker', () => {
       requests.push(body);
       const requestBody = JSON.parse(body);
       let toolCalls;
-      const functions = requestBody.tools?.map((entry: { function: { name: string; description: string } }) => entry.function) ?? [];
-      if (conversationStep !== null && functions.some((entry: { description: string }) => entry.description.includes('Create and enable a real schedule'))) {
-        const descriptions = ['Read authorized installed agents', 'Read the current user’s saved schedules', 'Create and enable a real schedule', 'Finish'];
+      const functions: Array<{ name: string; description: string }> =
+        requestBody.tools?.map(
+          (entry: { function: { name: string; description: string } }) => entry.function
+        ) ?? [];
+      if (
+        conversationStep !== null &&
+        !functions.some((entry) => entry.description.includes('默认用简体中文沟通')) &&
+        functions.some((entry) => entry.name === 'agent_capabilities')
+      ) {
+        toolCalls = [
+          {
+            id: 'discover-schedules',
+            type: 'function',
+            function: {
+              name: 'agent_capabilities',
+              arguments: JSON.stringify({
+                names: [
+                  'automation.catalog',
+                  'automation.list',
+                  'automation.create',
+                  'agent.finish'
+                ]
+              })
+            }
+          }
+        ];
+      } else if (
+        conversationStep !== null &&
+        functions.some((entry: { description: string }) =>
+          entry.description.includes('默认用简体中文沟通')
+        )
+      ) {
+        const descriptions = [
+          '创建定时任务前，读取已授权安装的智能体',
+          '读取当前用户已保存的定时任务',
+          '默认用简体中文沟通',
+          'Finalize this request'
+        ];
         const step = conversationStep++;
-        const selected = functions.find((entry: { name: string; description: string }) => step === 3 ? entry.name.includes('finish') : entry.description.startsWith(descriptions[step]!));
+        const selected = functions.find((entry: { name: string; description: string }) =>
+          step === 3
+            ? entry.name.includes('finish')
+            : entry.description.startsWith(descriptions[step]!)
+        );
         if (!selected || step > 3) throw new Error('Unexpected conversation tool sequence');
-        toolCalls = [{ id: `fixture-call-${step}`, type: 'function', function: { name: selected.name, arguments: JSON.stringify(step < 2 ? {} : step === 2 ? {
-          task: { name: '审批后的周报', agentId, prompt: 'AUTOMATION_PROMPT', schedule: { kind: 'weekly', weekdays: [1], time: '09:00', timezone: 'Asia/Shanghai' } }
-        } : { status: 'completed', summary: '已创建，可以在定时任务中查看下一次执行时间。' }) } }];
+        toolCalls = [
+          {
+            id: `fixture-call-${step}`,
+            type: 'function',
+            function: {
+              name: selected.name,
+              arguments: JSON.stringify(
+                step < 2
+                  ? {}
+                  : step === 2
+                    ? {
+                        task: {
+                          name: '审批后的周报',
+                          agentId,
+                          prompt: 'AUTOMATION_PROMPT',
+                          schedule: {
+                            kind: 'weekly',
+                            weekdays: [1],
+                            time: '09:00',
+                            timezone: 'Asia/Shanghai'
+                          }
+                        }
+                      }
+                    : {
+                        status: 'completed',
+                        summary: '已创建，可以在定时任务中查看下一次执行时间。'
+                      }
+              )
+            }
+          }
+        ];
       }
+      if (heldModel) await heldModel;
       res.setHeader('content-type', 'application/json');
       res.end(
         JSON.stringify({
@@ -99,7 +176,11 @@ describePg('published automation through API and independent worker', () => {
           choices: [
             {
               index: 0,
-              message: { role: 'assistant', content: toolCalls ? null : 'AUTOMATION_RESULT', ...(toolCalls ? { tool_calls: toolCalls } : {}) },
+              message: {
+                role: 'assistant',
+                content: toolCalls ? null : 'AUTOMATION_RESULT',
+                ...(toolCalls ? { tool_calls: toolCalls } : {})
+              },
               finish_reason: toolCalls ? 'tool_calls' : 'stop'
             }
           ],
@@ -111,7 +192,7 @@ describePg('published automation through API and independent worker', () => {
     const address = provider.address();
     if (!address || typeof address === 'string') throw new Error('Provider socket missing');
     config = configSchema.parse({
-      database: { ...loaded.database, schema },
+      database: database,
       artifacts: { directory },
       identity: { cookieName: `keeco_${schema}` },
       logging: { level: 'silent' },
@@ -233,6 +314,7 @@ describePg('published automation through API and independent worker', () => {
     await lifecycle.install({ tenantId, agentId, releaseId: release.id, actor: userId });
   });
   afterEach(async () => {
+    releaseModel?.();
     await worker?.close();
     worker = undefined;
     for (const fiber of fibers.splice(0)) await fiber.dispose();
@@ -244,7 +326,7 @@ describePg('published automation through API and independent worker', () => {
       );
     if (pool) {
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
@@ -273,6 +355,210 @@ describePg('published automation through API and independent worker', () => {
     expect(response.statusCode, response.body).toBe(200);
     return response.json() as { id: string; version: number };
   };
+
+  it.each(['answer', 'cancel'] as const)(
+    'keeps a scheduled Session waiting for its question until %s',
+    async (action) => {
+      heldModel = new Promise<void>((resolve) => {
+        releaseModel = resolve;
+      });
+      const task = await create();
+      await until(async () => requests.length === 1);
+      const run = (await pool.query("SELECT * FROM agent_runs WHERE status='running'")).rows[0]!;
+      const sessionId = run.input.sessionContext.sessionId;
+      const asked = await built!.runtime.context.genui.interactions.ask(
+        { tenantId },
+        { type: 'human', id: userId },
+        sessionId,
+        {
+          sourceKey: 'scheduled-question',
+          question: '需要包含附录吗？',
+          options: ['包含', '不包含'],
+          blocking: 'run',
+          askedByRun: run.id
+        }
+      );
+      heldModel = undefined;
+      releaseModel!();
+      await until(
+        async () =>
+          (
+            await pool.query("SELECT 1 FROM agent_runs WHERE id=$1 AND status='succeeded'", [
+              run.id
+            ])
+          ).rowCount === 1
+      );
+      try {
+        await until(
+          async () =>
+            (
+              await pool.query(
+                "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='running'",
+                [task.id]
+              )
+            ).rowCount === 1
+        );
+      } catch (error) {
+        throw new Error(
+          JSON.stringify({
+            cause: String(error),
+            automation: (
+              await pool.query('SELECT * FROM automation_runs WHERE task_id=$1', [task.id])
+            ).rows
+          }),
+          { cause: error }
+        );
+      }
+      const history = await built!.app.inject({
+        url: '/api/v1/automation-runs?taskId=' + task.id,
+        headers
+      });
+      expect(history.statusCode, history.body).toBe(200);
+      expect(history.json().data[0]).toMatchObject({
+        status: 'running',
+        sessionId,
+        pendingInteraction: true
+      });
+      if (action === 'answer') {
+        const answered = await built!.app.inject({
+          method: 'POST',
+          url: `/api/v1/genui/sessions/${sessionId}/questions/answers`,
+          headers,
+          payload: { answers: [{ questionId: asked.question.questionId, answer: '包含' }] }
+        });
+        expect(answered.statusCode, answered.body).toBe(200);
+        try {
+          await until(
+            async () =>
+              (
+                await pool.query(
+                  "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
+                  [task.id]
+                )
+              ).rowCount === 1
+          );
+        } catch (error) {
+          throw new Error(
+            JSON.stringify({
+              cause: String(error),
+              runs: (
+                await pool.query('SELECT id,status,failure FROM agent_runs WHERE session_id=$1', [
+                  sessionId
+                ])
+              ).rows,
+              observations: (
+                await pool.query(
+                  'SELECT type,payload FROM agent_run_events WHERE run_id IN (SELECT id FROM agent_runs WHERE session_id=$1)',
+                  [sessionId]
+                )
+              ).rows,
+              inputs: (
+                await pool.query(
+                  'SELECT status,claim,blocked_reason FROM session_inputs WHERE session_id=$1',
+                  [sessionId]
+                )
+              ).rows,
+              questions: (
+                await pool.query(
+                  'SELECT status,follow_up_input_id,answer_effects_pending FROM session_questions WHERE session_id=$1',
+                  [sessionId]
+                )
+              ).rows,
+              events: (
+                await pool.query(
+                  "SELECT type,payload FROM session_events WHERE session_id=$1 AND type LIKE 'question.%'",
+                  [sessionId]
+                )
+              ).rows
+            }),
+            { cause: error }
+          );
+        }
+        expect(
+          (await pool.query('SELECT id FROM agent_runs WHERE session_id=$1', [sessionId])).rowCount
+        ).toBe(2);
+      } else {
+        const canceled = await built!.app.inject({
+          method: 'POST',
+          url: '/api/v1/automation-tasks/delete',
+          headers,
+          payload: { id: task.id }
+        });
+        expect(canceled.statusCode, canceled.body).toBe(200);
+        expect(
+          (await pool.query('SELECT dispatch_paused FROM sessions WHERE id=$1', [sessionId]))
+            .rows[0]?.dispatch_paused
+        ).toBe(true);
+      }
+    }
+  );
+
+  it('opens installed applications in Session and submits native triggers through the same input ledger', async () => {
+    const launched = await built!.app.inject({
+      method: 'POST',
+      url: '/api/self/v1/agent-center/agents/launch?id=' + agentId,
+      headers,
+      payload: {}
+    });
+    expect(launched.statusCode, launched.body).toBe(200);
+    const context = launched.json().context;
+    const opened = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/agent-executions/conversation',
+      headers,
+      payload: { runtimeSessionId: context.runtimeSessionId }
+    });
+    expect(opened.statusCode, opened.body).toBe(200);
+    expect(opened.json()).toMatchObject({ agentId, sessionId: expect.any(String) });
+    const sessionId = opened.json().sessionId;
+    const payload = {
+      runtimeSessionId: context.runtimeSessionId,
+      triggerId: context.triggerId,
+      kind: context.triggerKind,
+      requestKey: 'unified-native-entry',
+      payload: { question: 'NATIVE_ENTRY_PROMPT' }
+    };
+    const first = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/agent-executions',
+      headers,
+      payload
+    });
+    expect(first.statusCode, first.body).toBe(201);
+    const replay = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/agent-executions',
+      headers,
+      payload
+    });
+    expect(replay.statusCode, replay.body).toBe(201);
+    expect(replay.json().id).toBe(first.json().id);
+    await until(
+      async () =>
+        (
+          await pool.query("SELECT 1 FROM agent_runs WHERE session_id=$1 AND status='succeeded'", [
+            sessionId
+          ])
+        ).rowCount === 1
+    );
+    const runs = (await pool.query('SELECT input FROM agent_runs WHERE session_id=$1', [sessionId]))
+      .rows;
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.input.sessionContext).toMatchObject({ sessionId, sourceInputSeq: 1 });
+    expect(
+      (await pool.query('SELECT id FROM session_inputs WHERE session_id=$1', [sessionId])).rowCount
+    ).toBe(1);
+    const changed = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/agent-executions',
+      headers,
+      payload: { ...payload, payload: 'changed' }
+    });
+    expect(changed.statusCode).toBeGreaterThanOrEqual(400);
+    expect(
+      (await pool.query('SELECT id FROM session_inputs WHERE session_id=$1', [sessionId])).rowCount
+    ).toBe(1);
+  });
 
   it('persists owner CRUD and drives real published execution, original observations and result', async () => {
     const task = await create({ idempotencyKey: 'create-once' });
@@ -305,6 +591,8 @@ describePg('published automation through API and independent worker', () => {
       url: `/api/v1/automation-runs?taskId=${task.id}`,
       headers
     });
+    expect(history.statusCode, history.body).toBe(200);
+    expect(history.json().data[0].sessionId).toBeTruthy();
     const executionId = history.json().data[0].agentExecutionId as string;
     expect(executionId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -336,6 +624,7 @@ describePg('published automation through API and independent worker', () => {
     });
     expect(result.json()).toEqual({ executionId, payload: 'AUTOMATION_RESULT' });
     const native = (await pool.query('SELECT input,binding FROM agent_runs')).rows[0]!;
+    expect(native.input.sessionContext.sessionId).toBe(history.json().data[0].sessionId);
     expect(native.input.approvalMode).toBe('always_ask');
     expect(native.binding.principal).toMatchObject({
       tenantId,
@@ -376,45 +665,113 @@ describePg('published automation through API and independent worker', () => {
       resolver: built!.runtime.context.executionBinding,
       workspaceId: 'default'
     });
-    const input = { task: { name: '对话创建周报', agentId, prompt: 'AUTOMATION_PROMPT', schedule: {
-      kind: 'once', runAt: new Date(Date.now() + 1500).toISOString(), timezone: 'Asia/Shanghai'
-    } } };
+    const input = {
+      task: {
+        name: '对话创建周报',
+        agentId,
+        prompt: 'AUTOMATION_PROMPT',
+        schedule: {
+          kind: 'once',
+          runAt: new Date(Date.now() + 1500).toISOString(),
+          timezone: 'Asia/Shanghai'
+        }
+      }
+    };
     const actor = { tenantId, userId };
     const [first, replay] = await Promise.all([
-      tools.create(actor, input, 'conversation-run:call'), tools.create(actor, input, 'conversation-run:call')
+      tools.create(actor, input, 'conversation-run:call'),
+      tools.create(actor, input, 'conversation-run:call')
     ]);
     expect(first.task.id).toBe(replay.task.id);
-    expect(first.task).toMatchObject({ source: 'conversation', enabled: true, permission: 'request_approval' });
+    expect(first.task).toMatchObject({
+      source: 'conversation',
+      enabled: true,
+      permission: 'request_approval'
+    });
     expect(first.task.nextDueAt).toBe(input.task.schedule.runAt);
     const read = await built!.app.inject({ url: '/api/v1/automation-tasks', headers });
-    expect(read.json().data).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.task.id })]));
-    await until(async () => (await pool.query("SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'", [first.task.id])).rowCount === 1);
-    expect((await pool.query('SELECT trigger_kind FROM agent_executions')).rows).toEqual([{ trigger_kind: 'conversation_schedule' }]);
+    expect(read.json().data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: first.task.id })])
+    );
+    await until(
+      async () =>
+        (
+          await pool.query(
+            "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
+            [first.task.id]
+          )
+        ).rowCount === 1
+    );
+    expect((await pool.query('SELECT trigger_kind FROM agent_executions')).rows).toEqual([
+      { trigger_kind: 'conversation_schedule' }
+    ]);
     expect(requests).toHaveLength(1);
   });
 
-  it('offers native schedule tools in a real session and saves only after tool approval', async () => {
+  it('offers native schedule tools in a real session and honors account grants without duplicate approval', async () => {
     conversationStep = 0;
-    const draft = await built!.app.inject({ method: 'POST', url: '/api/v1/session-drafts', headers, payload: {} });
-    const response = await built!.app.inject({ method: 'POST', url: '/api/v1/session-inputs', headers, payload: {
-      submissionToken: draft.json().submissionToken, kind: 'advance', text: '请用报告助手每周一北京时间九点生成过去七天的报告，保存在产品内。',
-      modelId: 'automation-model'
-    } });
+    const available = await built!.app.inject({
+      url: '/api/v1/account/capability-authorizations',
+      headers
+    });
+    expect(available.statusCode, available.body).toBe(200);
+    for (const id of [
+      'agent.capabilities',
+      'agent.finish',
+      'automation.catalog',
+      'automation.list',
+      'automation.create'
+    ]) {
+      const capability = available
+        .json()
+        .capabilities.find((item: { id: string }) => item.id === id);
+      expect(capability?.registered, id).toBe(true);
+      const enabled = await built!.app.inject({
+        method: 'POST',
+        url: '/api/v1/account/capability-settings',
+        headers,
+        payload: { capability: id, enabled: true, revision: capability.settingsRevision }
+      });
+      expect(enabled.statusCode, enabled.body).toBe(200);
+    }
+    const draft = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/session-drafts',
+      headers,
+      payload: {}
+    });
+    const response = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/session-inputs',
+      headers,
+      payload: {
+        submissionToken: draft.json().submissionToken,
+        kind: 'advance',
+        text: '请用报告助手每周一北京时间九点生成过去七天的报告，保存在产品内。',
+        modelId: 'automation-model'
+      }
+    });
     expect(response.statusCode, response.body).toBeLessThan(300);
     const sessionId = response.json().sessionId;
-    let pending: { id: string; run_id: string; approval: { requestDigest: string } } | undefined;
-    await until(async () => {
-      pending = (await pool.query("SELECT c.id,c.run_id,c.approval FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='automation.create' AND c.approval->>'status'='pending'", [sessionId])).rows[0];
-      return Boolean(pending);
-    });
-    expect((await pool.query('SELECT id FROM automation_tasks')).rowCount).toBe(0);
-    const approved = await built!.app.inject({ method: 'POST', url: `/api/v1/runs/${pending!.run_id}/approvals/${pending!.id}`, headers,
-      payload: { requestDigest: pending!.approval.requestDigest, decision: 'approved' } });
-    expect(approved.statusCode, approved.body).toBeLessThan(300);
     await until(async () => (await pool.query('SELECT id FROM automation_tasks')).rowCount === 1);
-    const tasks = (await built!.app.inject({ url: '/api/v1/automation-tasks', headers })).json().data;
+    const decisions = await pool.query(
+      "SELECT c.status,c.approval FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='automation.create'",
+      [sessionId]
+    );
+    expect(decisions.rows).toHaveLength(1);
+    expect(decisions.rows[0]).toMatchObject({
+      status: 'succeeded',
+      approval: { status: 'approved', decidedBy: 'policy:persistent-grant' }
+    });
+    const tasks = (await built!.app.inject({ url: '/api/v1/automation-tasks', headers })).json()
+      .data;
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ name: '审批后的周报', source: 'conversation', enabled: true, schedule: { timezone: 'Asia/Shanghai', time: '09:00', weekdays: [1] } });
+    expect(tasks[0]).toMatchObject({
+      name: '审批后的周报',
+      source: 'conversation',
+      enabled: true,
+      schedule: { timezone: 'Asia/Shanghai', time: '09:00', weekdays: [1] }
+    });
     expect(tasks[0].nextDueAt).toBeTruthy();
   });
 
@@ -441,7 +798,12 @@ describePg('published automation through API and independent worker', () => {
       "UPDATE automation_runs SET available_at=now()-interval '1 second',lease_until=NULL WHERE task_id=$1",
       [task.id]
     );
-    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation, mountOffice: cordisOfficeMount() });
+    worker = await composeExecutionWorker({
+      context: new Context(),
+      config,
+      mountAutomation,
+      mountOffice: cordisOfficeMount()
+    });
     expect(worker.automation).toBeTruthy();
     await worker.runOnce();
     await pool.query(
@@ -479,7 +841,12 @@ describePg('published automation through API and independent worker', () => {
       const task = await create();
       await built!.app.close();
       built = undefined;
-      worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation, mountOffice: cordisOfficeMount() });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountAutomation,
+        mountOffice: cordisOfficeMount()
+      });
       const store = new PgAutomationStore(pool, () => new Date(Date.now() + 2000));
       const unsupported = new NativeAutomationExecution({
         pool,
@@ -557,7 +924,12 @@ describePg('published automation through API and independent worker', () => {
     built = undefined;
     await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
     await until(async () => Date.now() > due.getTime());
-    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation, mountOffice: cordisOfficeMount() });
+    worker = await composeExecutionWorker({
+      context: new Context(),
+      config,
+      mountAutomation,
+      mountOffice: cordisOfficeMount()
+    });
     expect(worker.automation).toBeTruthy();
     await worker.runOnce();
     expect(

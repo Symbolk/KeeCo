@@ -4,6 +4,7 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
+  min-height: 40px;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -28,38 +29,5 @@
 }
 .keeco-editor-action-group[data-priority='secondary'] {
   order: 1;
-}
-
-/* Hidden controls must not turn a first-line click into an editor command. */
-.keeco-editor-action-bar[data-floating='true'] {
-  position: absolute;
-  inset-block-start: 58px;
-  inset-inline-end: 12px;
-  z-index: 9;
-  max-width: calc(100% - 24px);
-  padding: 3px;
-  border: 0;
-  border-radius: var(--ant-border-radius-lg);
-  box-shadow: var(--ant-box-shadow-tertiary);
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity 120ms,
-    visibility 0s linear 180ms;
-}
-.keeco-editor-tab-header:is(:hover, :focus-within)
-  ~ .keeco-editor-action-bar[data-floating='true'] {
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 250ms;
-}
-.keeco-editor-action-bar[data-floating='true']:is(:hover, :focus-within) {
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
-}
-[data-resizing='true'] > .keeco-editor-action-bar[data-floating='true'] {
-  opacity: 0;
-  visibility: hidden;
-  transition: none;
+  margin-inline-start: auto;
 }

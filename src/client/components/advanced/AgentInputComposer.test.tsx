@@ -58,6 +58,30 @@ function ComposerHarness({
 describe('AgentInputComposer', () => {
   afterEach(cleanup);
 
+  it('marks an enterprise selected model before its name and keeps a personal model unmarked', () => {
+    const props = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn(), modelId: 'model-1' };
+    const { rerender } = render(
+      <AgentInputComposer
+        {...props}
+        models={[{ modelId: 'model-1', displayName: '工作模型', enterpriseProvided: true }]}
+      />
+    );
+    const trigger = screen.getByRole('button', { name: '配置模型与执行偏好' });
+    const mark = within(trigger).getByRole('img', { name: '企业资源' });
+    expect(mark.querySelectorAll('svg')).toHaveLength(1);
+    expect(
+      mark.compareDocumentPosition(within(trigger).getByText('工作模型')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    rerender(
+      <AgentInputComposer
+        {...props}
+        models={[{ modelId: 'model-1', displayName: '工作模型', enterpriseProvided: false }]}
+      />
+    );
+    expect(within(trigger).queryByRole('img', { name: '企业资源' })).toBeNull();
+  });
+
   it('describes full access as applying immediately to the active task', () => {
     render(
       <AgentInputComposer
@@ -150,6 +174,7 @@ describe('AgentInputComposer', () => {
     const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     try {
       render(<ComposerHarness onFilesSelected={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
       fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
       const palette = screen.getByRole('menu', { name: '添加内容' });
       expect(palette.parentElement).toBe(document.body);
@@ -275,6 +300,49 @@ describe('AgentInputComposer', () => {
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       '保留草稿'
     );
+  });
+
+  it('separates named providers in a legacy connected catalog and preserves the selected resource locator', async () => {
+    const onModelChange = vi.fn();
+    const modelId = 'connected/connection/device/enterprise/sophnet-flash';
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="草稿"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="auto"
+          onModelChange={onModelChange}
+          models={[
+            {
+              modelId,
+              displayName: 'DeepSeek-V4-Flash',
+              providerId: 'connection',
+              providerName: 'SophNet',
+              enterpriseProvided: true
+            },
+            {
+              modelId: 'connected/connection/device/enterprise/direct-flash',
+              displayName: 'DeepSeek-Flash',
+              providerId: 'connection',
+              providerName: 'DeepSeek',
+              enterpriseProvided: true
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*跟随默认模型/ }));
+    expect(screen.getByRole('button', { name: 'DeepSeek，1 个模型' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'SophNet，1 个模型' }));
+    expect(
+      screen.queryByRole('menuitemradio', { name: 'DeepSeek-Flash，供应商：DeepSeek' })
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole('menuitemradio', { name: 'DeepSeek-V4-Flash，供应商：SophNet' })
+    );
+    expect(onModelChange).toHaveBeenCalledWith(modelId);
   });
 
   it('selects a personal upstream model immediately without a catalog import', async () => {

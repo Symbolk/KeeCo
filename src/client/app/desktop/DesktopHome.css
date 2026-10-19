@@ -1,5 +1,5 @@
 @import '@keeco/components/advanced/styles/presets/app/desktop/DesktopHome.css';
-/* An empty desktop starts with a single composer centered in the viewport. */
+/* Desktop content layout; composer positioning is owned by shared components. */
 html .desktop-workspace .os-desktop.os-desktop-guest,
 .os-desktop.os-desktop-guest {
   background: linear-gradient(135deg, #f8faff, #f0f4fa 55%, #f5f3fa);
@@ -12,49 +12,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-desktop.os-desktop-guest::before {
   content: none;
 }
-.os-desktop.os-desktop-centered .os-desktop-compose-dock {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  bottom: auto;
-  width: min(840px, calc(100% - 160px));
-  max-width: none;
-  transform: translate(-50%, -50%);
-}
-.os-desktop.os-desktop-centered .os-session-compose {
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  overflow: visible;
-}
-.os-desktop.os-desktop-centered
-  :is(.os-session-compose-heading, .os-capabilities, .os-suggestions) {
-  display: none;
-}
-.os-desktop.os-desktop-centered .os-home-composer {
-  margin: 0;
-}
-@media (max-width: 767px) {
-  .os-desktop.os-desktop-centered .os-desktop-compose-dock {
-    width: calc(100% - 32px);
-  }
-}
-
-/* Keep the same composer → companion → recommendations order on both mobile styles.
-   Flow layout lets longer recommendations scroll above the fixed navigation. */
-.os-desktop.os-desktop-centered:is(.os-ios, .os-android) .os-desktop-compose-dock {
-  position: relative;
-  top: auto;
-  left: auto;
-  width: 100%;
-  transform: none;
-  padding-block: clamp(32px, 12dvh, 100px) calc(100px + env(safe-area-inset-bottom, 0px));
-}
-
 .os-recent-sessions {
   margin-top: 24px;
   padding: 0 12px;

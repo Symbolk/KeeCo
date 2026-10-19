@@ -78,7 +78,18 @@ export interface GraphDriverState {
   output: GraphValue | null;
   /** Session supplements accepted for one exact live AgentStep attempt. */
   steers?:
-    | { inputId: string; text: string; requestKey: string; ready?: boolean | undefined }[]
+    | {
+        inputId: string;
+        text: string;
+        requestKey: string;
+        ready?: boolean | undefined;
+        /**
+         * Attachment-sourced supplement parts (WP09 §10.3 step 4), shaped by
+         * the checkpoint's own strict schema below — the persisted form is
+         * authoritative.
+         */
+        parts?: readonly import('../domain/driver.js').SteerSupplementPart[] | undefined;
+      }[]
     | undefined;
 }
 
@@ -128,6 +139,32 @@ const frame = z.discriminatedUnion('kind', [
     stopped: z.boolean()
   })
 ]);
+/**
+ * Steer supplement parts (WP09 §10.3 step 4): the attachment-only subset the
+ * delivery seam prepares. Strict on purpose — a checkpoint is durable, so
+ * everything it admits must round-trip byte-exact.
+ */
+const steerPartSource = z.strictObject({
+  kind: z.literal('attachment'),
+  attachmentId: nonempty,
+  mediaType: nonempty,
+  digest: z.string().max(512).optional(),
+  name: z.string().max(512).optional(),
+  byteSize: z.number().int().nonnegative().optional()
+});
+const steerPart = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('text'),
+    text: z.string().min(1).max(20_000),
+    source: steerPartSource.optional()
+  }),
+  z.strictObject({
+    type: z.enum(['image', 'audio', 'video', 'file']),
+    source: steerPartSource,
+    name: z.string().max(512).optional(),
+    detail: z.enum(['auto', 'low', 'high', 'original']).optional()
+  })
+]) as z.ZodType<import('../domain/driver.js').SteerSupplementPart>;
 const stateSchema = z.strictObject({
   version: z.literal(GRAPH_DRIVER_VERSION),
   runId: nonempty,
@@ -156,7 +193,8 @@ const stateSchema = z.strictObject({
         inputId: nonempty,
         text: z.string().min(1).max(100_000),
         requestKey: nonempty,
-        ready: z.boolean().optional()
+        ready: z.boolean().optional(),
+        parts: z.array(steerPart).max(8).optional()
       })
     )
     .max(1000)

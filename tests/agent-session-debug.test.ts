@@ -71,7 +71,16 @@ import {
   type GraphExecutionPort
 } from '@keeco/agent-runtime/graph';
 import type { ModelPublicationRevisionService } from '@keeco/model-gateway';
-import { fixtures, baseNode, compile, definition, edge, end, ref, start } from './helpers/graph-driver-fixtures.js';
+import {
+  fixtures,
+  baseNode,
+  compile,
+  definition,
+  edge,
+  end,
+  ref,
+  start
+} from './helpers/graph-driver-fixtures.js';
 import {
   graphPrincipal,
   graphAgent,
@@ -228,7 +237,9 @@ async function pluginSnapshotFixture() {
   };
 }
 
-type ProviderRevision = Awaited<ReturnType<InMemoryAgentPlatformStore['getPluginProviderRevision']>>;
+type ProviderRevision = Awaited<
+  ReturnType<InMemoryAgentPlatformStore['getPluginProviderRevision']>
+>;
 
 /**
  * Simulates provider death BETWEEN sealing and a later resolve: the in-memory
@@ -341,6 +352,7 @@ describe('debug plugin capability sealing (T2)', () => {
     const resolved = await f.authority.resolve(graphPrincipal, reference);
     // The pin is exactly the shape installed releases seal into their
     // configuration.plugins — same contract, evidence source is the snapshot.
+    if (!resolved.configuration) throw new Error('Expected resolved configuration');
     expect(resolved.configuration.plugins).toEqual([
       {
         dependencyId: DEBUG_PLUGIN_KEY,
@@ -400,10 +412,9 @@ describe('debug plugin capability sealing (T2)', () => {
     // Version pinning never exempts liveness: a provider deleted or revoked
     // after sealing refuses every later debug resolve.
     await expect(
-      f.authorityOver(storeWithProviderMutation(f.store, () => null)).resolve(
-        graphPrincipal,
-        reference
-      )
+      f
+        .authorityOver(storeWithProviderMutation(f.store, () => null))
+        .resolve(graphPrincipal, reference)
     ).rejects.toThrow('授权已失效或变更');
     await expect(
       f
@@ -452,7 +463,7 @@ describe('normal execution remains pinned when debug is enabled', () => {
     const debug = vi.fn(async () => ({
       spec: release.spec,
       configuration: release.configuration,
-      graph: release.graph
+      ...(release.graph ? { graph: release.graph } : {})
     }));
     const authority = new ExecutionBindingAuthority({
       scope: graphPrincipal,
@@ -586,7 +597,7 @@ describe('normal execution remains pinned when debug is enabled', () => {
           }
         ]
       },
-      graph: release.graph
+      ...(release.graph ? { graph: release.graph } : {})
     };
     const debug = vi.fn(async () => structuredClone(view));
     let packageStatus = 'active';
@@ -776,7 +787,7 @@ describe('normal execution remains pinned when debug is enabled', () => {
           }
         ]
       },
-      graph: release.graph
+      ...(release.graph ? { graph: release.graph } : {})
     };
     const debug = vi.fn(async () => structuredClone(view));
     // The live catalog the plugin authority reads; the upgrade swaps version+digest.
@@ -915,14 +926,12 @@ describe('debug plugin full chain (T3)', () => {
     }
   };
 
-  function fullChainFixture(
-    options?: {
-      /** T8 保留槽位: hold the FIRST model generate until releaseModel(). */
-      holdModel?: boolean;
-      maxConcurrentDebugAttempts?: number;
-      onObservation?: (observation: { name: string }) => void;
-    }
-  ) {
+  function fullChainFixture(options?: {
+    /** T8 保留槽位: hold the FIRST model generate until releaseModel(). */
+    holdModel?: boolean;
+    maxConcurrentDebugAttempts?: number;
+    onObservation?: (observation: { name: string }) => void;
+  }) {
     const debugPlugin = {
       key: DEBUG_PLUGIN_KEY,
       packageId: 'pkg_debug0001',
@@ -953,9 +962,7 @@ describe('debug plugin full chain (T3)', () => {
     const modelDependency = parsed.dependencyRequirements.find(
       (dependency) => dependency.kind === 'model'
     )!;
-    const sealedProvider: NonNullable<
-      ReleaseConfigurationView['plugins'][number]['provider']
-    > = {
+    const sealedProvider: NonNullable<ReleaseConfigurationView['plugins'][number]['provider']> = {
       definitionRevisionDigest: debugPlugin.definitionDigest,
       providerRevisionId: 'pprovd_debug001',
       providerRevisionDigest: graphDigest('a'),
@@ -1027,7 +1034,7 @@ describe('debug plugin full chain (T3)', () => {
     const view: GraphConfigurationView = {
       spec: release.spec,
       configuration: release.configuration,
-      graph: release.graph
+      ...(release.graph ? { graph: release.graph } : {})
     };
     const handlerContexts: PluginOperationContext[] = [];
     let writes = 0;
@@ -1180,10 +1187,7 @@ describe('debug plugin full chain (T3)', () => {
         };
       }
     };
-    const targets = [
-      new LocalTrustedTarget(model, []),
-      createPluginTarget([executor])
-    ];
+    const targets = [new LocalTrustedTarget(model, []), createPluginTarget([executor])];
     const models = [
       {
         modelCatalogId: 'catalog-fixture',
@@ -1515,17 +1519,19 @@ describe('debug plugin full chain (T3)', () => {
         ['ordinary', ordinary]
       ] as const)
         if (submitted.outcome !== 'created')
-          throw new Error(
-            `${label} created expected: ${submitted.outcome} (${submitted.reason}: ${submitted.message})`
-          );
+          throw new Error(`${label} created expected: ${JSON.stringify(submitted)}`);
+      if (
+        debugA.outcome !== 'created' ||
+        debugB.outcome !== 'created' ||
+        ordinary.outcome !== 'created'
+      )
+        throw new Error('Expected three created runs');
       const claimed = await f.api.dispatchReady();
       // Debug A takes the single slot; debug B is SKIPPED; the ordinary run
       // still claims — resource isolation must never starve normal work.
       expect(claimed).toBe(2);
       expect(observations.filter((name) => name === 'dispatch.debug_throttled')).toHaveLength(1);
-      const heldCall = (await f.store.listCalls(debugA.run.id)).find(
-        (row) => row.kind === 'model'
-      );
+      const heldCall = (await f.store.listCalls(debugA.run.id)).find((row) => row.kind === 'model');
       if (!heldCall) throw new Error('held model call expected');
       expect(heldCall.status).not.toBe('intended');
       const queuedCall = (await f.store.listCalls(debugB.run.id)).find(
@@ -1790,11 +1796,20 @@ describe('agent session debug: T4 workflow pin sealing', () => {
     const actor = { tenantId: graphPrincipal.tenantId, userId: graphPrincipal.subject.id };
     f.admitLatestProduction.mockResolvedValueOnce({ ...f.pin, workflowId: f.rebound.id });
     const chosen = await f.authority.create(actor, f.agent.id, f.spec, [], f.rebound.id);
-    expect(f.admitLatestProduction).toHaveBeenLastCalledWith({ tenantId: actor.tenantId }, f.rebound.id);
-    expect((await f.authority.resolve(graphPrincipal, chosen)).configuration?.workflows?.[0]?.workflowId).toBe(f.rebound.id);
+    expect(f.admitLatestProduction).toHaveBeenLastCalledWith(
+      { tenantId: actor.tenantId },
+      f.rebound.id
+    );
+    expect(
+      (await f.authority.resolve(graphPrincipal, chosen)).configuration?.workflows?.[0]?.workflowId
+    ).toBe(f.rebound.id);
     const removed = await f.authority.create(actor, f.agent.id, f.spec, [], null);
-    expect((await f.authority.resolve(graphPrincipal, removed)).configuration?.workflows ?? []).toEqual([]);
-    expect((await f.store.getAgent(actor.tenantId, f.agent.id))?.boundWorkflowId).toBe(f.workflow.id);
+    expect(
+      (await f.authority.resolve(graphPrincipal, removed)).configuration?.workflows ?? []
+    ).toEqual([]);
+    expect((await f.store.getAgent(actor.tenantId, f.agent.id))?.boundWorkflowId).toBe(
+      f.workflow.id
+    );
   });
 
   it('refuses bound-workflow drafts when no workflow admission port is wired', async () => {
@@ -1820,7 +1835,7 @@ describe('agent session debug: T4 workflow pin sealing', () => {
     if (!snapshot) throw Error('snapshot expected');
     expect(snapshot.workflowBindings).toEqual([f.pin]);
     const view = await f.authority.resolve(graphPrincipal, reference);
-    expect(view.configuration.workflows).toEqual([f.pin]);
+    expect(view.configuration!.workflows).toEqual([f.pin]);
     expect(f.verifyPinned).toHaveBeenCalledWith(
       { tenantId: graphPrincipal.tenantId, userId: graphPrincipal.subject.id },
       f.pin
@@ -1842,7 +1857,7 @@ describe('agent session debug: T4 workflow pin sealing', () => {
     });
     const view = await f.authority.resolve(graphPrincipal, reference);
     // The sealed pin — not the agent's current binding — is the authority.
-    expect(view.configuration.workflows).toEqual([f.pin]);
+    expect(view.configuration!.workflows).toEqual([f.pin]);
     expect(f.verifyPinned).toHaveBeenCalledWith(
       { tenantId: graphPrincipal.tenantId, userId: graphPrincipal.subject.id },
       f.pin
@@ -1883,7 +1898,9 @@ describe('agent session debug: T4 workflow pin sealing', () => {
     const malformed: AgentAuthoringSnapshotRecord = {
       ...snapshot,
       id: newEntityId(),
-      workflowBindings: [{ workflowId: f.workflow.id }] as unknown as AgentAuthoringSnapshotRecord['workflowBindings']
+      workflowBindings: [
+        { workflowId: f.workflow.id }
+      ] as unknown as AgentAuthoringSnapshotRecord['workflowBindings']
     };
     await f.store.insertAgentSnapshot(malformed);
     await expect(
@@ -1905,7 +1922,10 @@ describe('agent session debug: T4 workflow pin sealing', () => {
       boundWorkflowId: null
     });
     const actor = { tenantId: graphPrincipal.tenantId, userId: graphPrincipal.subject.id };
-    const withPort = f.make({ admitLatestProduction: f.admitLatestProduction, verifyPinned: f.verifyPinned });
+    const withPort = f.make({
+      admitLatestProduction: f.admitLatestProduction,
+      verifyPinned: f.verifyPinned
+    });
     const withoutPort = f.make();
     const a = await withPort.create(actor, f.agent.id, f.spec);
     const b = await withoutPort.create(actor, f.agent.id, f.spec);
@@ -1940,7 +1960,7 @@ describe('execution binding: T4 workflow.task tool sealing', () => {
     return {
       spec: release.spec,
       configuration: { ...release.configuration, workflows: [pin] },
-      graph: release.graph
+      ...(release.graph ? { graph: release.graph } : {})
     };
   }
 
@@ -2007,9 +2027,7 @@ describe('execution binding: T4 workflow.task tool sealing', () => {
       }
     });
     if (!resolved.ok) throw Error(`expected sealed binding: ${resolved.reason}`);
-    const sealed = resolved.binding.tools.find(
-      (tool) => tool.capability === 'workflow.task'
-    );
+    const sealed = resolved.binding.tools.find((tool) => tool.capability === 'workflow.task');
     expect(sealed).toMatchObject({
       capability: 'workflow.task',
       capabilityVersion: '1.0.0',
@@ -2078,7 +2096,6 @@ describe('execution binding: T4 workflow.task tool sealing', () => {
     const installed = buildExecutionBinding({
       principal: graphPrincipal,
       agent: null,
-      agentDebug: undefined,
       model: null,
       tools: [
         {
@@ -2095,7 +2112,23 @@ describe('execution binding: T4 workflow.task tool sealing', () => {
       compilerVersion: BINDING_COMPILER_VERSION
     });
     const verified = await authority.revalidateForDispatch({
-      command: { capabilityId: 'workflow.task' },
+      command: {
+        callId: 'call',
+        attemptId: 'attempt',
+        leaseGeneration: 1,
+        capabilityId: 'workflow.task',
+        capabilityVersion: '1.0.0',
+        input: {},
+        idempotencyKey: 'debug-revalidate',
+        deadlineMs: 30_000,
+        authorization: {
+          tenantId: graphPrincipal.tenantId,
+          workspaceId: graphPrincipal.workspaceId,
+          subject: graphPrincipal.subject.id,
+          grants: ['workflow.task']
+        },
+        target: { id: 'fixture', kind: 'local-trusted' }
+      },
       attempt: {} as Parameters<typeof authority.revalidateForDispatch>[0]['attempt'],
       call: {} as Parameters<typeof authority.revalidateForDispatch>[0]['call'],
       run: {

@@ -32,6 +32,38 @@ export function decodeCallValue(value: unknown): unknown {
 }
 const decode = decodeCallValue;
 
+/** Normalize the two first-party Office transports without changing durable facts. */
+export function officeCallReceipt(
+  value: unknown
+): { operation: string | undefined; parameters: RecordValue; output: unknown } | undefined {
+  const payload = record(value);
+  const tool = String(payload?.tool);
+  const nativeOperation = /^office\.([a-z]+)$/.exec(tool)?.[1];
+  if (
+    !['session.office', 'plugin.keeco-office'].includes(tool) &&
+    !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))
+  )
+    return;
+  const receipt = record(decode(payload?.receipt ?? payload?.detail));
+  const rawParameters = record(decode(receipt?.parameters));
+  const operation =
+    nativeOperation ??
+    (typeof rawParameters?.operation === 'string' ? rawParameters.operation : undefined);
+  const decodedOutput = decode(receipt?.output);
+  const rawOutput = record(decodedOutput);
+  const output =
+    rawOutput?.isError === true
+      ? undefined
+      : rawOutput && typeof rawOutput.isError === 'boolean' && Object.hasOwn(rawOutput, 'value')
+        ? record(rawOutput.value)
+        : decodedOutput;
+  return {
+    operation,
+    parameters: { ...rawParameters, ...(operation ? { operation } : {}) },
+    output
+  };
+}
+
 /** Match only a committed mutation receipt, never a requested document id or prose. */
 export function officeArtifactReceipt(
   item: SessionItemView
@@ -39,12 +71,12 @@ export function officeArtifactReceipt(
   const payload = record(item.payload);
   if (
     item.kind !== 'call' ||
-    !['session.office', 'plugin.keeco-office'].includes(String(payload?.tool)) ||
+    !officeCallReceipt(payload) ||
     !['succeeded', 'completed', 'ok'].includes(String(payload?.status).toLowerCase())
   )
     return;
-  const receipt = record(decode(payload?.receipt ?? payload?.detail));
-  const parameters = record(decode(receipt?.parameters));
+  const office = officeCallReceipt(payload)!;
+  const parameters = office.parameters;
   if (
     ![
       'create',
@@ -58,7 +90,7 @@ export function officeArtifactReceipt(
     ].includes(String(parameters?.operation))
   )
     return;
-  const output = record(decode(receipt?.output));
+  const output = record(office.output);
   if (
     output?.changed === false ||
     typeof output?.documentId !== 'string' ||
@@ -83,10 +115,10 @@ export function officeTargetName(
   items: readonly SessionItemView[]
 ): string | undefined {
   const payload = record(item.payload);
-  if (!['plugin.keeco-office', 'session.office'].includes(String(payload?.tool))) return;
-  const receipt = record(decode(payload?.receipt ?? payload?.detail));
-  const parameters = record(decode(receipt?.parameters));
-  const documentId = record(decode(parameters?.arguments))?.documentId;
+  const office = officeCallReceipt(payload);
+  if (!office) return;
+  const parameters = office.parameters;
+  const documentId = (record(decode(parameters.arguments)) ?? parameters).documentId;
   if (typeof documentId !== 'string') return;
   return officeDocumentName(documentId, item.sessionId, items);
 }
@@ -98,14 +130,14 @@ export function officeDocumentName(
 ): string | undefined {
   for (let index = items.length - 1; index >= 0; index--) {
     const candidate = items[index];
-    if (candidate.sessionId !== sessionId || candidate.kind !== 'call') continue;
+    if (!candidate || candidate.sessionId !== sessionId || candidate.kind !== 'call') continue;
     const facts = record(candidate.payload);
     if (
-      !['plugin.keeco-office', 'session.office'].includes(String(facts?.tool)) ||
+      !officeCallReceipt(facts) ||
       !['succeeded', 'completed', 'ok'].includes(String(facts?.status).toLowerCase())
     )
       continue;
-    const output = record(decode(record(decode(facts?.receipt ?? facts?.detail))?.output));
+    const output = record(officeCallReceipt(facts)?.output);
     if (output?.documentId === documentId && typeof output.sourceName === 'string')
       return output.sourceName;
   }
@@ -356,12 +388,16 @@ export function presentCall(value: unknown) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
   const receipt = record(receiptValue);
-  const parameters = decode(receipt?.parameters);
+  const officeReceipt = officeCallReceipt(payload);
+  const parameters = officeReceipt?.parameters ?? decode(receipt?.parameters);
   const envelope = record(parameters);
   const operation = typeof envelope?.operation === 'string' ? envelope.operation : undefined;
   const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
   const title = typeof payload.title === 'string' ? payload.title : undefined;
-  const identity = operation ?? tool ?? title ?? '调用';
+  const identity =
+    payload.kind === 'model' || receipt?.kind === 'model'
+      ? 'model.generate'
+      : (operation ?? tool ?? title ?? '调用');
   const humanTitle =
     title && /[\u3400-\u9fff]/u.test(title)
       ? (names[title] ?? title.trim().slice(0, 80))
@@ -373,10 +409,11 @@ export function presentCall(value: unknown) {
   const activity = parsedActivity.success ? parsedActivity.data : undefined;
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
-  const office = tool === 'plugin.keeco-office' || tool === 'session.office';
+  const office = Boolean(officeReceipt);
   const officeLabel = office ? (officeActions[operation ?? ''] ?? '处理文档') : undefined;
   const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
   const label =
+    (identity === 'model.generate' ? names[identity] : undefined) ??
     officeLabel ??
     (skillRevisionRead
       ? names[identity]
@@ -393,35 +430,38 @@ export function presentCall(value: unknown) {
             : toolDisplay
               ? toolDisplayLabel(toolDisplay)
               : (names[identity] ?? humanTitle ?? '使用工具'));
-  const category = skillRevisionRead
-    ? 'read'
-    : activity
-      ? activityLabels[activity.action][1]
-      : preparingPlugin
-        ? 'plugin'
-        : preparingSkill
-          ? 'read'
-          : identity === 'model.generate'
-            ? 'model'
-            : identity.startsWith('memory.')
-              ? 'memory'
-              : ['web.search', 'knowledge.retrieve', 'files.scan'].includes(identity)
-                ? 'search'
-                : identity === 'web.fetch'
-                  ? 'web'
-                  : ['files.read', 'read_file', 'skill.read', 'session.resource.read'].includes(
-                        identity
-                      )
-                    ? 'read'
-                    : ['files.write', 'write_file', 'apply_patch'].includes(identity)
-                      ? 'edit'
-                      : ['exec_command', 'shell.execute'].includes(identity)
-                        ? 'command'
-                        : identity === 'session.question'
-                          ? 'question'
-                          : identity.startsWith('session.delegat')
-                            ? 'team'
-                            : 'tool';
+  const category =
+    identity === 'model.generate'
+      ? 'model'
+      : skillRevisionRead
+        ? 'read'
+        : activity
+          ? activityLabels[activity.action][1]
+          : preparingPlugin
+            ? 'plugin'
+            : preparingSkill
+              ? 'read'
+              : identity === 'model.generate'
+                ? 'model'
+                : identity.startsWith('memory.')
+                  ? 'memory'
+                  : ['web.search', 'knowledge.retrieve', 'files.scan'].includes(identity)
+                    ? 'search'
+                    : identity === 'web.fetch'
+                      ? 'web'
+                      : ['files.read', 'read_file', 'skill.read', 'session.resource.read'].includes(
+                            identity
+                          )
+                        ? 'read'
+                        : ['files.write', 'write_file', 'apply_patch'].includes(identity)
+                          ? 'edit'
+                          : ['exec_command', 'shell.execute'].includes(identity)
+                            ? 'command'
+                            : identity === 'session.question'
+                              ? 'question'
+                              : identity.startsWith('session.delegat')
+                                ? 'team'
+                                : 'tool';
   const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
   const approval = record(payload.approval);
   const status: CallStatus =
@@ -445,7 +485,7 @@ export function presentCall(value: unknown) {
     operation && envelope && Object.hasOwn(envelope, 'arguments')
       ? decode(envelope.arguments)
       : parameters;
-  let output = decode(receipt?.output);
+  let output = officeReceipt ? officeReceipt.output : decode(receipt?.output);
   let documentFacts: Record<string, string | number> | undefined;
   let documentText: string | undefined;
   let surfaceStreams: string[] | undefined;

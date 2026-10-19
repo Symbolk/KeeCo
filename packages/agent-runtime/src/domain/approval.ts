@@ -4,7 +4,9 @@ import type { ExecutionPrincipal } from '../execution/binding.js';
 import type { CallRecord, RunRecord } from './state.js';
 import { runDeadlineExceeded } from './state.js';
 
-export function effectiveApprovalMode(run: Pick<RunRecord, 'input' | 'approvalPolicy'>): ToolApprovalMode | undefined {
+export function effectiveApprovalMode(
+  run: Pick<RunRecord, 'input' | 'approvalPolicy'>
+): ToolApprovalMode | undefined {
   return run.approvalPolicy?.mode ?? run.input.approvalMode;
 }
 
@@ -19,13 +21,25 @@ export type ApprovalModeChangeResult =
   | { outcome: 'changed' | 'duplicate'; mode: ToolApprovalMode; revision: number }
   | { outcome: 'rejected'; reason: 'not-found' | 'stale' | 'conflict' };
 
-export function checkApprovalModeChange(run: RunRecord | null, input: ApprovalModeChange): ApprovalModeChangeResult {
+export function checkApprovalModeChange(
+  run: RunRecord | null,
+  input: ApprovalModeChange
+): ApprovalModeChangeResult {
   const owner = run?.input.principal;
-  if (!run || input.principal.subject.kind !== 'user' || owner?.subject.kind !== 'user' ||
-      owner.subject.id !== input.principal.subject.id || run.tenantId !== input.principal.tenantId ||
-      run.workspaceId !== input.principal.workspaceId)
+  if (
+    !run ||
+    input.principal.subject.kind !== 'user' ||
+    owner?.subject.kind !== 'user' ||
+    owner.subject.id !== input.principal.subject.id ||
+    run.tenantId !== input.principal.tenantId ||
+    run.workspaceId !== input.principal.workspaceId
+  )
     return { outcome: 'rejected', reason: 'not-found' };
-  if (!['pending', 'running'].includes(run.status) || run.barrier.active || runDeadlineExceeded(run, input.now))
+  if (
+    !['pending', 'running'].includes(run.status) ||
+    run.barrier.active ||
+    runDeadlineExceeded(run, input.now)
+  )
     return { outcome: 'rejected', reason: 'stale' };
   const revision = run.approvalPolicy?.revision ?? 0;
   const mode = effectiveApprovalMode(run) ?? 'on_demand';
@@ -41,13 +55,23 @@ export const MODE_CHANGE_APPROVER = 'policy:mode-change:';
 
 /** Only unstarted policy approvals change. Rejections and human decisions survive. */
 export function reconcileCallApproval(run: RunRecord, call: CallRecord, now: Date): boolean {
-  if (call.kind !== 'tool' || call.status !== 'intended' || call.generation !== run.leaseGeneration ||
-      call.approval?.status === 'rejected') return false;
+  if (
+    call.kind !== 'tool' ||
+    call.status !== 'intended' ||
+    call.generation !== run.leaseGeneration ||
+    call.approval?.status === 'rejected'
+  )
+    return false;
   const mode = effectiveApprovalMode(run) ?? 'on_demand';
   if (!requiresToolApproval(mode, call)) {
     if (call.approval?.status !== 'pending') return false;
-    call.approval = { ...call.approval, status: 'approved', mode,
-      decidedAt: now.toISOString(), decidedBy: MODE_CHANGE_APPROVER + run.approvalPolicy!.updatedBy };
+    call.approval = {
+      ...call.approval,
+      status: 'approved',
+      mode,
+      decidedAt: now.toISOString(),
+      decidedBy: MODE_CHANGE_APPROVER + run.approvalPolicy!.updatedBy
+    };
     return true;
   }
   if (!call.approval || call.approval.decidedBy?.startsWith(MODE_CHANGE_APPROVER)) {
@@ -69,6 +93,8 @@ export interface CallApproval {
   decidedBy: string | null;
   /** The run's mode that asked; absent on approvals recorded before it was kept. */
   mode?: ToolApprovalMode;
+  /** Explicit capability delegation cannot be waived by a session mode. */
+  requiresAuthorization?: boolean;
 }
 
 export interface ApprovalDecisionInput {
@@ -88,11 +114,13 @@ export type ApprovalDecisionResult =
  * retry-safe write is still a write: idempotence never waives approval. */
 export function requiresToolApproval(
   mode: ToolApprovalMode | undefined,
-  call: Pick<CallRecord, 'kind' | 'sideEffect'>
+  call: Pick<CallRecord, 'kind' | 'sideEffect'> & Partial<Pick<CallRecord, 'approval'>>
 ): boolean {
   return (
     call.kind === 'tool' &&
-    (mode === 'always_ask' || (mode === 'on_demand' && call.sideEffect !== 'none'))
+    (call.approval?.requiresAuthorization === true ||
+      mode === 'always_ask' ||
+      (mode === 'on_demand' && call.sideEffect !== 'none'))
   );
 }
 
@@ -133,7 +161,9 @@ export function approvalDigest(run: RunRecord, call: CallRecord): string {
  * the call only changes state the session itself produced (a document the
  * agent created here, its plan, a question or surface for the user).
  */
-export type ApprovalWaiver = 'session-owned';
+// Legacy port name retained; authorization-required is a mandatory ask, never a waiver.
+export type ApprovalWaiver =
+  'session-owned' | 'persistent-grant' | 'authorization-required' | 'authorization-denied';
 
 export const APPROVAL_POLICY_PREFIX = 'policy:';
 
@@ -157,10 +187,22 @@ export function createCallApproval(
   call: CallRecord,
   waiver?: ApprovalWaiver | null
 ): CallApproval | null {
-  const mode = effectiveApprovalMode(run);
-  if (!mode || !requiresToolApproval(mode, call)) return null;
+  const mode = effectiveApprovalMode(run) ?? 'on_demand';
+  const required = waiver === 'authorization-required';
   const requestedAt = call.createdAt.toISOString();
-  if (waiver)
+  if (waiver === 'authorization-denied')
+    return {
+      requestDigest: approvalDigest(run, call),
+      status: 'rejected',
+      requestedAt,
+      decidedAt: requestedAt,
+      decidedBy: 'policy:authorization-denied',
+      mode
+    };
+  // Persist capability authorization even for reads, so dispatch rechecks revocation.
+  if (!required && waiver !== 'persistent-grant' && (!mode || !requiresToolApproval(mode, call)))
+    return null;
+  if (waiver && !required)
     return {
       requestDigest: approvalDigest(run, call),
       status: 'approved',
@@ -172,6 +214,7 @@ export function createCallApproval(
   return {
     requestDigest: approvalDigest(run, call),
     status: 'pending',
+    ...(required ? { requiresAuthorization: true } : {}),
     requestedAt,
     decidedAt: null,
     decidedBy: null,

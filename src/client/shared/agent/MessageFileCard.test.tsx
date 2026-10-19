@@ -111,7 +111,11 @@ it('shows when cropped PDF text is restricted to visible pages', async () => {
 });
 
 it('opens the embedded document surface without navigating away', async () => {
-  vi.mocked(invokeOffice).mockRejectedValue(new Error('offline'));
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'open')
+      return { documentId: 'opened-document', version: 1, digest: 'sha256:' + 'a'.repeat(64) };
+    throw new Error('offline');
+  });
   render(
     <OfficePreviewProvider>
       <MessageFileCard attachmentId="file" fallbackName="deck.pptx" />
@@ -162,7 +166,11 @@ it('opens a known export as the original working document while downloading the 
 });
 
 it('does not carry an export association into a different collaboration view', async () => {
-  vi.mocked(invokeOffice).mockRejectedValue(new Error('test read'));
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'open')
+      return { documentId: 'opened-document', version: 1, digest: 'sha256:' + 'a'.repeat(64) };
+    throw new Error('test read');
+  });
   const view = (documentsByAttachment: Record<string, string>) => (
     <OfficePreviewProvider>
       <OfficeDocumentReferenceProvider documentsByAttachment={documentsByAttachment}>

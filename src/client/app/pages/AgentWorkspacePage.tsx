@@ -14,7 +14,7 @@ import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import FailedView from './states/FailedView';
 import { ArtifactWorkspaceRuntime } from './ArtifactWorkspaceRuntime';
-import { PlatformAgentRuntime } from './PlatformAgentRuntime';
+import { AgentSessionEntry } from './AgentSessionEntry';
 import StartingView from './states/StartingView';
 import { useManagedWorkspaceRuntime } from './useManagedWorkspaceRuntime';
 
@@ -172,15 +172,7 @@ function AgentWorkspaceRuntime({
             surface={activeSurface}
           />
         ) : (
-          <PlatformAgentRuntime
-            title={activeSurface.title}
-            runtimeRevisionId={runtimeRevisionId}
-            runtimeRevisionDigest={runtimeRevisionDigest}
-            runtimeSessionId={runtimeSessionId}
-            triggerId={triggerId}
-            triggerKind={triggerKind}
-            surface={activeSurface}
-          />
+          <AgentSessionEntry title={activeSurface.title} runtimeSessionId={runtimeSessionId} />
         )}
       </Flex>
     );

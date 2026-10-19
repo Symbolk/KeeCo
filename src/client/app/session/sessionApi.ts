@@ -1,4 +1,5 @@
 import { sessionSseParser } from './sessionSse';
+import { loadOfficeRenderPreview, type OfficeDocument } from '../../shared/api/office';
 /**
  * 统一 Session — typed client for the unified session API (US10).
  *
@@ -30,7 +31,7 @@ import type {
   SessionSubmissionAccepted,
   SessionSubmissionStatus,
   SessionSummary,
-  SessionGoalView,
+  SessionGoalView
 } from './types';
 
 const BASE = '/api/v1';
@@ -42,8 +43,15 @@ export interface RunApprovalModeView {
 export function getRunApprovalMode(runId: string): Promise<RunApprovalModeView> {
   return apiGet(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`);
 }
-export function changeRunApprovalMode(runId: string, mode: RunApprovalModeView['mode'], expectedRevision: number): Promise<RunApprovalModeView> {
-  return apiCommand(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`, { mode, expectedRevision });
+export function changeRunApprovalMode(
+  runId: string,
+  mode: RunApprovalModeView['mode'],
+  expectedRevision: number
+): Promise<RunApprovalModeView> {
+  return apiCommand(`${BASE}/runs/${encodeURIComponent(runId)}/approval-mode`, {
+    mode,
+    expectedRevision
+  });
 }
 
 const replyFeedbackPath = (sessionId: string, itemId: string) =>
@@ -160,6 +168,36 @@ export interface SessionResourceDescription {
   name?: string;
   mediaType?: string;
   documentId?: string;
+  documentVersion?: number;
+}
+
+export function readSessionOfficeSnapshot(
+  sessionId: string,
+  resourceId: string,
+  versionRef: string,
+  operation: 'inspect' | 'render',
+  target?: {
+    slideId?: string;
+    target?:
+      | {
+          sheetId: string;
+          rowStart: number;
+          columnStart: number;
+          rowCount: number;
+          columnCount: number;
+        }
+      | { blockId: string; imageId: string };
+  },
+  signal?: AbortSignal
+): Promise<import('../../shared/api/office').OfficeDocument> {
+  return apiRequest<OfficeDocument>(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-office-view`,
+    {
+      method: 'POST',
+      body: { resourceId, versionRef, operation, ...target },
+      signal
+    }
+  ).then((view) => (operation === 'render' ? loadOfficeRenderPreview(view) : view));
 }
 
 export function describeSessionResource(
@@ -323,6 +361,16 @@ export function getSessionSubmissionStatus(token: string): Promise<SessionSubmis
   );
 }
 
+/** steer content 里的目标标注（wire 形状，与 contracts strict 校验对齐）。 */
+export interface SessionSteerAnnotation {
+  resourceId: string;
+  targetRef: string;
+  observationId: string;
+  revision: number;
+  transformRevision?: number;
+  note?: string;
+}
+
 export interface SessionSubmitInputRequest {
   submissionToken: string;
   sessionId?: string;
@@ -331,6 +379,11 @@ export interface SessionSubmitInputRequest {
   targetRunId?: string;
   expectedControlRevision?: number;
   text: string;
+  /**
+   * 补充内容对象（§12.3）：text 可为空仅当 annotations 非空——服务端在
+   * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
+   */
+  content?: { text?: string; annotations?: SessionSteerAnnotation[] };
   plugins?: SessionPluginSelection[];
   modelId?: string;
   agentId?: string;

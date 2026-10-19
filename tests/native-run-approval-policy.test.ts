@@ -8,6 +8,7 @@ import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { standardMcpPluginKey } from '@keeco/protocol-mcp';
 import {
   AgentRunBridge,
+  type CapabilityPermissions,
   HarnessBootstrap,
   createRunToolApprovalPolicy,
   createSessionApprovalPolicy,
@@ -83,7 +84,11 @@ class Approvals implements RunToolApprovalPort {
   }
 }
 
-async function fixture(mode?: ToolApprovalMode, policyAvailable = true) {
+async function fixture(
+  mode?: ToolApprovalMode,
+  policyAvailable = true,
+  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'>
+) {
   const table = new FixtureSessionTable(),
     ledger = new MemoryRunLedger({ table });
   const id = newEntityId(),
@@ -129,7 +134,7 @@ async function fixture(mode?: ToolApprovalMode, policyAvailable = true) {
   });
   const bridge = new AgentRunBridge(generation, ledger, {
     port,
-    ...(policyAvailable ? { policy: createRunToolApprovalPolicy(store, waivers) } : {})
+    ...(policyAvailable ? { policy: createRunToolApprovalPolicy(store, waivers, permissions) } : {})
   });
   const run = await bridge.start({
     ownership: {
@@ -208,6 +213,13 @@ function mcp(h: Fixture) {
   const installationId = newEntityId();
   const component = {
     tenantId: h.record.tenantId,
+    principal: {
+      tenantId: h.record.tenantId,
+      workspaceId: h.record.input.principal!.workspaceId,
+      subjectId: h.record.input.principal!.subject.id,
+      subjectKind: 'user',
+      source: 'http-session'
+    },
     installationId,
     packageKey: 'approval-mcp',
     packageDigest: 'sha256:fixture',
@@ -279,10 +291,17 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
       const tool = native(h);
       const first = h.execute(tool.name);
       await until(() => h.port.rows.size === 1);
-      h.record.approvalPolicy = { mode: 'full_access', revision: 1, updatedAt: new Date().toISOString(), updatedBy: 'owner' };
+      h.record.approvalPolicy = {
+        mode: 'full_access',
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'owner'
+      };
       h.port.decide('approved');
       expect((await first).isError).toBe(false);
-      expect((await h.execute(tool.name, {}, new AbortController().signal, 'second')).isError).toBe(false);
+      expect((await h.execute(tool.name, {}, new AbortController().signal, 'second')).isError).toBe(
+        false
+      );
       expect(h.port.rows.size).toBe(1);
       expect(tool.body).toHaveBeenCalledTimes(2);
       h.record.approvalPolicy = { ...h.record.approvalPolicy, mode: 'always_ask', revision: 2 };
@@ -293,7 +312,9 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
       h.port.decide('approved');
       expect((await third).isError).toBe(false);
       expect(tool.body).toHaveBeenCalledTimes(3);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   it('rechecks a queued tool when full access is changed before dispatch', async () => {
@@ -301,17 +322,30 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
     try {
       const tool = native(h);
       const scheduler = h.tools[TOOL_RUNTIME_SCHEDULER];
-      const prepared = await scheduler.prepare({ name: tool.name, arguments: {}, signal: new AbortController().signal, callId: 'queued' as never, agent: h.run.agent });
+      const prepared = await scheduler.prepare({
+        name: tool.name,
+        arguments: {},
+        signal: new AbortController().signal,
+        callId: 'queued' as never,
+        agent: h.run.agent
+      });
       expect(prepared.kind).toBe('dispatch');
       if (prepared.kind !== 'dispatch') throw new Error('expected queued execution');
-      h.record.approvalPolicy = { mode: 'always_ask', revision: 1, updatedAt: new Date().toISOString(), updatedBy: 'owner' };
+      h.record.approvalPolicy = {
+        mode: 'always_ask',
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'owner'
+      };
       const dispatched = scheduler.dispatch(prepared.exec);
       await until(() => h.port.rows.size === 1);
       expect(tool.body).not.toHaveBeenCalled();
       h.port.decide('approved');
       expect((await dispatched).result.isError).toBe(false);
       expect(tool.body).toHaveBeenCalledTimes(1);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   it('a human approval cannot reactivate a withdrawn MCP component', async () => {
@@ -476,3 +510,55 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
     }
   });
 });
+
+describe('unified permission delegation boundary', () => {
+  it('uses only ctx.approval and rejects a disabled capability without asking again', async () => {
+    const h = await fixture('full_access', true, {
+      offer: async () => ({
+        capability: 'knowledge.search',
+        title: '检索知识',
+        executorKey: 'builtin:assistant',
+        scope: { kind: 'resources', contextIds: ['personal'] },
+        scopeLabel: '个人资料',
+        canRemember: true
+      }),
+      allows: async () => false
+    });
+    try {
+      expect(h.generation.internalContext().get('permission')).toBeUndefined();
+      expect(h.generation.internalContext().approval).toBeDefined();
+      const tool = native(h, 'none', 'knowledge.search');
+      expect((await h.execute(tool.name)).isError).toBe(true);
+      expect(h.port.rows.size).toBe(0);
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+it.each(['always_ask', 'on_demand', 'full_access'] as const)(
+  'uses the account authorization without a second approval in %s',
+  async (mode) => {
+    const h = await fixture(mode, true, {
+      offer: async () => ({
+        capability: 'knowledge.search',
+        title: '检索知识',
+        executorKey: 'account:agents',
+        scope: { kind: 'resources', contextIds: ['personal'] },
+        scopeLabel: '个人资料',
+        canRemember: false,
+        accountAuthorized: true
+      }),
+      allows: async () => true
+    });
+    try {
+      const tool = native(h, 'none', 'knowledge.search');
+      expect((await h.execute(tool.name)).isError).toBe(false);
+      expect(h.port.rows.size).toBe(0);
+      expect(tool.body).toHaveBeenCalledOnce();
+    } finally {
+      await h.close();
+    }
+  }
+);

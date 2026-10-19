@@ -1,3 +1,4 @@
+import { sessionLaunchContext } from './sessionLaunchContext';
 /** Read-only translation of old URLs. Opening a link never submits a message. */
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
@@ -37,17 +38,7 @@ export default function LegacySessionRedirect() {
       return <Navigate to={`/session/${encodeURIComponent(resolved.sessionId)}`} replace />;
     return <p role="alert">{resolved.error}</p>;
   }
-  const state = location.state && typeof location.state === 'object' ? location.state : {};
-  const agentId = query.get('id')?.trim();
   return (
-    <Navigate
-      to="/session"
-      replace
-      state={{
-        ...state,
-        ...(agentId ? { mentionAgent: { id: agentId, name: '所选智能体' } } : {}),
-        ...(query.get('prompt') ? { launchPrompt: query.get('prompt') } : {})
-      }}
-    />
+    <Navigate to="/session" replace state={sessionLaunchContext(location.search, location.state)} />
   );
 }

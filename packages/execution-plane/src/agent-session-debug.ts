@@ -7,7 +7,7 @@ import {
   parseAgentSpec,
   type AgentDebugPluginSealRecord,
   type AgentPlatformStore
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import { compileGraphSource } from '@keeco/agent-runtime/graph';
 import type {
   AgentDebugAuthority,
@@ -17,7 +17,7 @@ import type {
   GraphConfigurationView
 } from '@keeco/agent-runtime';
 import type { ModelPublicationRevisionService } from '@keeco/model-gateway';
-import type { SkillPublicationService } from '@keeco/skills';
+import type { SkillPublicationService } from '@keeco/plugins/builtin/skills';
 import {
   assertExecutableGraphPlan,
   graphRuntimeRequirements,
@@ -175,8 +175,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
   }): readonly BoundWorkflowTask[] {
     const pins: BoundWorkflowTask[] = [];
     for (const entry of snapshot.workflowBindings) {
-      if (entry === null || typeof entry !== 'object')
-        throw new Error('调试快照工作流证据不完整');
+      if (entry === null || typeof entry !== 'object') throw new Error('调试快照工作流证据不完整');
       const pin = entry as Partial<BoundWorkflowTask>;
       if (
         typeof pin.workflowId !== 'string' ||
@@ -238,10 +237,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
     if (workflowId) {
       if (!this.options.workflows) throw new Error('工作流执行服务不可用，无法调试此智能体');
       workflowPins.push(
-        await this.options.workflows.admitLatestProduction(
-          { tenantId: actor.tenantId },
-          workflowId
-        )
+        await this.options.workflows.admitLatestProduction({ tenantId: actor.tenantId }, workflowId)
       );
     }
     await this.options.store.insertAgentSnapshot({
@@ -355,9 +351,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
     );
     const plugins = await Promise.all(
       prepared.spec.pluginBindings.map(async (binding) => {
-        const seal = snapshot.capabilityResolutions.find(
-          (row) => row.bindingId === binding.id
-        );
+        const seal = snapshot.capabilityResolutions.find((row) => row.bindingId === binding.id);
         if (!seal) throw new Error(`插件绑定 ${binding.id} 没有已封印的能力解析`);
         const dependency = prepared.spec.dependencyRequirements.find(
           (d) => d.id === binding.pluginDependencyId

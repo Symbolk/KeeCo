@@ -8,6 +8,7 @@ import { PanelLeftClose } from 'lucide-react';
 import { ContentState } from '@keeco/components/basic';
 import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
 import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
+import { hasManagementSurface } from '../../shared/auth/productSurface';
 import { defaultApplicationForScope, resolveManagementRoute } from '../../shared/menu/resolve';
 import { menuApplicationById } from '../../shared/menu/registry';
 import { isPageAccessible, visiblePages } from '../../shared/menu/visibility';
@@ -55,6 +56,7 @@ export default function ManagementAppShell({
 
   const tenantId = scope === 'tenant' ? routeTenantId || user?.tenantId || '' : '';
   const accessContext = {
+    managementEnabled: hasManagementSurface(user),
     signedIn: Boolean(user),
     roles: user?.roles ?? [],
     tenantId: tenantId || undefined

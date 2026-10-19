@@ -8,12 +8,14 @@ import {
   type AccountIdentityService,
   type AccountPrincipal,
   type AccountParticipationService,
-  type IdentityService
+  type IdentityService,
+  type UserRecord,
+  type SessionRecord
 } from '@keeco/identity';
 
-export type SessionPrincipal = NonNullable<
-  Awaited<ReturnType<IdentityService['resolveSession']>>
-> & {
+export type SessionPrincipal = {
+  user: UserRecord;
+  session: SessionRecord;
   accountId?: string;
   /** Login subject is preserved while a resource operation uses its authorized membership. */
   authenticatedUserId?: string;
@@ -92,7 +94,8 @@ export function createSessionGuard(options: {
       if (!participation) return null;
       const context = await accounts!.ensureOwnerContext(account.authentication);
       if (!context) throw new ParticipationError('context_unavailable');
-      if (contextId && contextId !== context) throw new ParticipationError('context_switching_removed');
+      if (contextId && contextId !== context)
+        throw new ParticipationError('context_switching_removed');
       const selected = await participation.resolve(account.authentication, context);
       const user = await identity.userById(selected.userId);
       if (!user || user.status !== 'active' || user.tenantId !== selected.tenantId) return null;
@@ -109,22 +112,7 @@ export function createSessionGuard(options: {
         }
       };
     }
-    const original = await identity.resolveSession(token);
-    if (!original) return null;
-    if (contextId && contextId !== original.user.id) throw new ParticipationError('context_switching_removed');
-    if (!participation) return !contextId || contextId === original.user.id ? original : null;
-    const selected = await participation.resolve(original.user.id, original.user.id);
-    const user =
-      selected.userId === original.user.id
-        ? original.user
-        : await identity.userById(selected.userId);
-    if (!user || user.status !== 'active' || user.tenantId !== selected.tenantId) return null;
-    return {
-      user,
-      session: original.session,
-      accountId: selected.accountId,
-      authenticatedUserId: original.user.id
-    };
+    return null;
   };
   return {
     resolve,
@@ -151,9 +139,7 @@ export function createSessionGuard(options: {
             return null;
         }
         principal = token
-          ? accountOperation
-            ? await identity.resolveSession(token)
-            : await resolve(token, requestedContext(request.headers, request.url))
+          ? await resolve(token, requestedContext(request.headers, request.url))
           : null;
       } catch (error) {
         if (!(error instanceof ParticipationError)) throw error;

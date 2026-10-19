@@ -2,7 +2,7 @@ import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
-import { PgSessionStore } from '@keeco/session';
+import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
 import { newEntityId } from '@keeco/ids';
 import {
   AkoService,
@@ -15,7 +15,7 @@ import {
   type SkillService,
   type SkillManifest,
   type AkoSuiteInput
-} from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -28,7 +28,7 @@ import {
   isGraphAgentSpec,
   NATIVE_ARTIFACT_DEPENDENCY,
   type GraphAgentSpec
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import {
   compileGraphSource,
   GraphDriver,
@@ -202,7 +202,9 @@ export function createPersonalOptimizationServices(options: {
 
     const selected = run?.rows[0]?.binding?.model;
     const identifier =
-      selected?.modelCatalogId ?? selected?.identifier ?? await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor);
+      selected?.modelCatalogId ??
+      selected?.identifier ??
+      (await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor));
     if (!identifier) throw new OptimizationError('optimization_model_required');
     const binding = await resolveAuthorizedModelById(
       options.models,

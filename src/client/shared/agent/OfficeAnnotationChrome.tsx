@@ -1,17 +1,27 @@
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Popover, Button as TextButton } from '@keeco/components/basic';
-import { MessageSquareText, Pencil, Plus, Sparkles, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { ArrowLeft, MessageSquareText, Pencil, Plus, Quote, Sparkles, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   sameOfficeSelection,
-  sameOfficeSelectionLocation,
+  sameOfficeSelections,
+  officeAnnotationSelections,
+  type OfficeAnnotationSaveResult,
   type OfficeModificationAnnotation,
   type OfficeReviewScope,
   type OfficeSelection
 } from '../api/office';
 
 type Mode = 'list' | 'compose';
+type AnnotationPanel = {
+  target: OfficeSelection;
+  targets: OfficeSelection[];
+  mode: Mode;
+  text: string;
+  editingId?: string;
+  notice?: string;
+};
 
 export type OfficeCollaborationProps = {
   annotations?: OfficeModificationAnnotation[];
@@ -21,124 +31,400 @@ export type OfficeCollaborationProps = {
   selectionForTarget?: (value: Partial<OfficeSelection>) => OfficeSelection | undefined;
   onAddAnnotation?: (
     selection: OfficeSelection,
-    text: string
-  ) => OfficeModificationAnnotation | undefined;
+    text: string,
+    selections?: OfficeSelection[]
+  ) => OfficeAnnotationSaveResult;
   onUpdateAnnotation?: (id: string, text: string) => OfficeModificationAnnotation | undefined;
   onRebindAnnotation?: (
     id: string,
-    selection: OfficeSelection
+    selection: OfficeSelection,
+    selections?: OfficeSelection[]
   ) => OfficeModificationAnnotation | undefined;
   onDeleteAnnotation?: (id: string) => void;
   onReferenceSelection?: (
     selection: OfficeSelection,
     annotations?: OfficeModificationAnnotation[]
   ) => void;
-  onReferenceSelections?: (selections: OfficeSelection[]) => void;
+  onReferenceSelections?: (
+    selections: OfficeSelection[],
+    annotations?: OfficeModificationAnnotation[]
+  ) => void;
   focus?: Partial<OfficeSelection>;
+  focusRequest?: { id: string; selection: OfficeSelection };
 };
 
 export function OfficeAnnotationChrome({
   target,
+  targets,
   annotations = [],
   submittedAnnotationIds = [],
   proposalReviewScopes = [],
   locked,
+  blockedReason,
   disabled,
   onAdd,
   onUpdate,
   onRebind,
   onDelete,
   onReference,
+  onReferenceSelections,
+  onPanelChange,
+  openRequest,
+  onReturnFocus,
+  keyShortcuts,
+  active = true,
+  contextKey,
   children
 }: {
   target?: OfficeSelection;
+  targets?: OfficeSelection[];
   annotations?: OfficeModificationAnnotation[];
   submittedAnnotationIds?: string[];
   proposalReviewScopes?: OfficeReviewScope[];
   locked?: boolean;
+  blockedReason?: string;
   disabled?: boolean;
-  onAdd?: (selection: OfficeSelection, text: string) => OfficeModificationAnnotation | undefined;
+  onAdd?: (
+    selection: OfficeSelection,
+    text: string,
+    selections?: OfficeSelection[]
+  ) => OfficeAnnotationSaveResult;
   onUpdate?: (id: string, text: string) => OfficeModificationAnnotation | undefined;
-  onRebind?: (id: string, selection: OfficeSelection) => OfficeModificationAnnotation | undefined;
+  onRebind?: (
+    id: string,
+    selection: OfficeSelection,
+    selections?: OfficeSelection[]
+  ) => OfficeModificationAnnotation | undefined;
   onDelete?: (id: string) => void;
   onReference?: (selection: OfficeSelection, annotations?: OfficeModificationAnnotation[]) => void;
+  onReferenceSelections?: (
+    selections: OfficeSelection[],
+    annotations?: OfficeModificationAnnotation[]
+  ) => void;
+  onPanelChange?: (open: boolean) => void;
+  openRequest?: object;
+  onReturnFocus?: () => void;
+  keyShortcuts?: string;
+  active?: boolean;
+  /** Close and retain the draft when a canvas changes its selected object or page. */
+  contextKey?: string;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<Mode>('list');
-  const [text, setText] = useState('');
-  const [editingId, setEditingId] = useState<string>();
-  const located = target
-    ? annotations.filter(
-        (item) => item.status === 'open' && sameOfficeSelectionLocation(item.selection, target)
-      )
-    : [];
-  const underReview = located.some(
+  const [panel, setPanel] = useState<AnnotationPanel>();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const panelVersion = useRef(0);
+  // Ephemeral composer drafts are local UI state, never a document entity.
+  const drafts = useRef<AnnotationPanel[]>([]);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const composer = useRef<HTMLTextAreaElement | null>(null);
+  const panelNode = useRef<HTMLElement | null>(null);
+  const scopeId = useId();
+  const activeTarget = panel?.target ?? target;
+  const targetGroup = targets?.length ? targets : target ? [target] : [];
+  const activeTargets = panel?.targets ?? targetGroup;
+  const canReference =
+    activeTargets.length > 1 ? Boolean(onReferenceSelections) : Boolean(onReference);
+  const referenceNotes = (notes: OfficeModificationAnnotation[]) => {
+    if (activeTargets.length > 1) onReferenceSelections?.(activeTargets, notes);
+    else if (activeTarget) onReference?.(activeTarget, notes);
+  };
+  const mode = panel?.mode ?? 'list';
+  const text = panel?.text ?? '';
+  const editingId = panel?.editingId;
+  useEffect(() => {
+    if (open) (mode === 'compose' ? composer.current : panelNode.current)?.focus();
+  }, [open, mode]);
+  const notesAt = (ranges: OfficeSelection[]) =>
+    annotations.filter(
+      (item) =>
+        item.status === 'open' &&
+        sameOfficeSelections(officeAnnotationSelections(item), ranges, true)
+    );
+  const located = notesAt(activeTargets);
+  const current = located.filter((item) =>
+    sameOfficeSelections(officeAnnotationSelections(item), activeTargets)
+  );
+  const triggerNotes = notesAt(targetGroup);
+  const currentTriggerNotes = triggerNotes.filter((item) =>
+    sameOfficeSelections(officeAnnotationSelections(item), targetGroup)
+  );
+  const underReview = currentTriggerNotes.some(
     (item) =>
       submittedAnnotationIds.includes(item.id) &&
-      proposalReviewScopes.some((scope) => sameOfficeSelection(item.selection, scope))
+      proposalReviewScopes.some((scope) =>
+        officeAnnotationSelections(item).some((selection) => sameOfficeSelection(selection, scope))
+      )
   );
-  const processing = located.some((item) => submittedAnnotationIds.includes(item.id));
-  if (!target || disabled) return children ?? null;
+  const processing = currentTriggerNotes.some((item) => submittedAnnotationIds.includes(item.id));
+  const changed = Boolean(
+    open && activeTarget && (!target || !sameOfficeSelections(activeTargets, targetGroup))
+  );
+  useEffect(() => {
+    // A delayed save can preserve its old-version note, but must not hand that
+    // obsolete selection to the conversation after the source changed.
+    if (changed) panelVersion.current++;
+  }, [changed]);
+  const blocked = Boolean(locked || disabled || changed || saving);
+  const editingAnnotation = editingId ? current.find((item) => item.id === editingId) : undefined;
+  const canSave = Boolean(
+    text.trim() && !blocked && (editingId ? onUpdate && editingAnnotation : onAdd)
+  );
+  const updatePanel = (value: Partial<AnnotationPanel>) => {
+    setPanel((previous) => (previous ? { ...previous, ...value } : previous));
+    setError('');
+  };
+  const forgetDraft = () => {
+    if (activeTarget)
+      drafts.current = drafts.current.filter(
+        (draft) => !sameOfficeSelections(draft.targets, activeTargets, true)
+      );
+  };
+  const close = (restoreFocus = false, discard = false) => {
+    if (savingRef.current && active && !discard) return;
+    panelVersion.current++;
+    forgetDraft();
+    if (!discard && panel?.mode === 'compose' && panel.text.trim())
+      drafts.current = [...drafts.current, panel].slice(-16);
+    setOpen(false);
+    onPanelChange?.(false);
+    if (restoreFocus) {
+      if (onReturnFocus) onReturnFocus();
+      else if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+    }
+  };
+  const previousContext = useRef(contextKey);
+  useEffect(() => {
+    if ((!active || previousContext.current !== contextKey) && open) close();
+    previousContext.current = contextKey;
+  }, [active, contextKey]);
+  const start = () => {
+    if (!target || disabled || savingRef.current) return;
+    panelVersion.current++;
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const draft = drafts.current.find((item) =>
+      sameOfficeSelections(item.targets, targetGroup, true)
+    );
+    const existing = draft?.editingId
+      ? annotations.find((item) => item.id === draft.editingId && item.status === 'open')
+      : undefined;
+    setPanel({
+      target: { ...target, ...(target.region ? { region: { ...target.region } } : {}) },
+      targets: targetGroup.map((item) => ({ ...item })),
+      mode: draft ? 'compose' : notesAt(targetGroup).length ? 'list' : 'compose',
+      text: draft?.text ?? '',
+      ...(existing ? { editingId: existing.id } : {}),
+      ...(draft
+        ? {
+            notice: sameOfficeSelections(draft.targets, targetGroup)
+              ? '已恢复未保存的批注。'
+              : '已恢复批注草稿，文档已更新，请核对对象后保存。'
+          }
+        : {})
+    });
+    setError('');
+    setOpen(true);
+    onPanelChange?.(true);
+  };
+  const consumedOpenRequest = useRef<object | undefined>(undefined);
+  useEffect(() => {
+    if (!openRequest || consumedOpenRequest.current === openRequest) return;
+    consumedOpenRequest.current = openRequest;
+    if (active) start();
+  }, [openRequest, active]);
+  const save = async (reference = false) => {
+    if (!canSave || !activeTarget || savingRef.current || (reference && !canReference)) return;
+    const generation = panelVersion.current;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const result = editingId
+        ? onUpdate?.(editingId, text.trim())
+        : activeTargets.length > 1
+          ? onAdd?.(activeTarget, text.trim(), activeTargets)
+          : onAdd?.(activeTarget, text.trim());
+      const saved = result instanceof Promise ? await result : result;
+      if (!saved) {
+        setError('批注未保存，内容仍保留在这里，请重试。');
+        return;
+      }
+      forgetDraft();
+      if (generation !== panelVersion.current) return;
+      updatePanel({
+        mode: 'list',
+        text: '',
+        editingId: undefined,
+        notice: '批注已保存，尚未添加到对话。'
+      });
+      if (reference) {
+        referenceNotes([...current.filter((item) => item.id !== saved.id), saved]);
+        close(false, true);
+      }
+    } catch {
+      setError('操作未完成，请检查批注后重试。');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+  if ((!target || disabled) && !open) return children ?? null;
   return (
     <Popover
       trigger="click"
-      placement="rightTop"
+      placement="bottomLeft"
       destroyOnHidden
-      open={open}
-      onOpenChange={(value) => {
-        setOpen(value);
-        if (value) {
-          setMode(located.length ? 'list' : 'compose');
-          setText('');
-          setEditingId(undefined);
-        }
+      fresh
+      afterOpenChange={(visible) => {
+        if (visible) (mode === 'compose' ? composer.current : panelNode.current)?.focus();
       }}
+      open={open && active}
+      onOpenChange={(value) => (value ? start() : close())}
       classNames={{ root: 'office-float-overlay office-annotation-popover-overlay' }}
       content={
-        <section className="office-annotation-popover" aria-label="文档批注">
+        <section
+          ref={panelNode}
+          tabIndex={-1}
+          className="office-annotation-popover"
+          aria-label="文档批注"
+          aria-hidden={!open}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              close(true);
+            } else if (event.target !== composer.current) {
+              // Enter on a focused action belongs to that button. Composer
+              // shortcuts must never turn Cancel or Save into a chat reference.
+              return;
+            } else if (
+              mode === 'compose' &&
+              (event.metaKey || event.ctrlKey) &&
+              event.key === 'Enter'
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              save();
+            } else if (
+              mode === 'compose' &&
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              canReference
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              save(true);
+            }
+          }}
+        >
           <header>
             <span>
-              <MessageSquareText size={14} aria-hidden />
-              <strong>{target.label} · 修改批注</strong>
+              <MessageSquareText size={15} aria-hidden />
+              <strong>
+                {mode === 'compose' && panel?.target.format !== 'pdf' ? '修改想法' : '批注'}
+              </strong>
+              {mode === 'list' ? <small>{located.length} 条</small> : null}
             </span>
             <TextButton
-              autoInsertSpace={false}
               htmlType="button"
               aria-label="关闭批注"
-              onClick={() => setOpen(false)}
+              title="关闭并保留草稿 · Esc"
+              onClick={() => close(true)}
               type="text"
             >
-              <X size={14} aria-hidden />
+              <X size={16} aria-hidden />
             </TextButton>
           </header>
-          <small className="office-annotation-scope">AI 只会收到你明确提交的当前对象与批注</small>
+          <div className="office-annotation-target" id={scopeId}>
+            <Quote size={13} aria-hidden />
+            <strong title={`${activeTarget?.name} · ${activeTarget?.label}`}>
+              {activeTargets.length > 1
+                ? `所选 ${activeTargets.length} 段 · ${activeTargets.map((item) => item.label).join('；')}`
+                : activeTarget?.label}
+            </strong>
+          </div>
+          {changed ? (
+            <p className="office-annotation-feedback is-warning" role="status">
+              文档版本或选中对象已变化。请关闭后重新打开批注，草稿会保留。
+            </p>
+          ) : locked ? (
+            <p className="office-annotation-feedback" role="status">
+              {blockedReason ?? '文档暂时无法修改，批注草稿可以继续编辑。'}
+            </p>
+          ) : panel?.notice ? (
+            <p className="office-annotation-feedback" role="status">
+              {panel.notice}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="office-annotation-feedback is-error" role="alert">
+              {error}
+            </p>
+          ) : null}
           {mode === 'compose' ? (
             <div className="office-annotation-composer">
               <label>
                 <span className="sr-only">批注内容</span>
                 <MultilineInput
+                  ref={composer}
                   autoFocus
                   aria-label="批注内容"
+                  readOnly={saving}
+                  aria-describedby={scopeId}
                   maxLength={1000}
-                  rows={3}
-                  placeholder="描述希望 AI 如何调整，例如：这段更简洁，保留现有数据…"
+                  rows={2}
+                  placeholder="说说你想怎么修改…"
                   value={text}
-                  onChange={(event) => setText(event.currentTarget.value)}
+                  onChange={(event) => updatePanel({ text: event.currentTarget.value })}
                 />
               </label>
-              <small>{text.length}/1000</small>
+              <div className="office-annotation-composer-meta">
+                <span>
+                  {canReference ? 'Enter 加入对话 · Shift + Enter 换行' : '⌘ / Ctrl + Enter 保存'}
+                </span>
+                <span>{text.length}/1000</span>
+              </div>
               <div className="office-annotation-composer-actions">
-                {editingId ? (
+                {!text.trim() && canReference ? (
+                  <TextButton
+                    type="text"
+                    htmlType="button"
+                    className="office-annotation-quote"
+                    disabled={blocked}
+                    onClick={() => {
+                      if (blocked || !activeTarget) return;
+                      try {
+                        referenceNotes([]);
+                        close(false, true);
+                      } catch {
+                        setError('未能添加到对话，请重试。');
+                      }
+                    }}
+                  >
+                    <Quote size={13} aria-hidden />
+                    仅引用选区
+                  </TextButton>
+                ) : null}
+                {editingId && onDelete ? (
                   <ConfirmActionButton
                     htmlType="button"
                     className="is-delete"
                     aria-label="删除批注"
+                    disabled={blocked}
                     onConfirm={() => {
-                      onDelete?.(editingId);
-                      setEditingId(undefined);
-                      setText('');
-                      setMode('list');
+                      if (blocked) return;
+                      onDelete(editingId);
+                      forgetDraft();
+                      updatePanel({
+                        mode: 'list',
+                        text: '',
+                        editingId: undefined,
+                        notice: undefined
+                      });
                     }}
                     type="text"
                   >
@@ -146,62 +432,61 @@ export function OfficeAnnotationChrome({
                   </ConfirmActionButton>
                 ) : null}
                 <TextButton
-                  autoInsertSpace={false}
                   htmlType="button"
-                  onClick={() => {
-                    setMode(located.length ? 'list' : 'compose');
-                    setOpen(Boolean(located.length));
-                    setText('');
-                    setEditingId(undefined);
-                  }}
                   type="text"
+                  onClick={() => {
+                    forgetDraft();
+                    updatePanel({
+                      mode: located.length ? 'list' : 'compose',
+                      text: '',
+                      editingId: undefined,
+                      notice: undefined
+                    });
+                    if (!located.length) close(true, true);
+                  }}
                 >
                   取消
                 </TextButton>
-                <TextButton
-                  autoInsertSpace={false}
-                  htmlType="button"
-                  disabled={!text.trim() || locked}
-                  onClick={() => {
-                    const saved = editingId ? onUpdate?.(editingId, text) : onAdd?.(target, text);
-                    if (!saved) return;
-                    setMode('list');
-                    setText('');
-                    setEditingId(undefined);
-                  }}
-                  type="primary"
-                >
-                  保存
-                </TextButton>
-                <TextButton
-                  autoInsertSpace={false}
-                  htmlType="button"
-                  className="is-primary"
-                  disabled={!text.trim() || locked}
-                  onClick={() => {
-                    const saved = editingId ? onUpdate?.(editingId, text) : onAdd?.(target, text);
-                    if (!saved) return;
-                    const next = [...located.filter((item) => item.id !== saved.id), saved];
-                    onReference?.(target, next);
-                    setOpen(false);
-                  }}
-                  type="primary"
-                >
-                  <Sparkles size={12} aria-hidden />
-                  保存并交给 AI
-                </TextButton>
+                {text.trim() || editingId ? (
+                  <TextButton
+                    htmlType="button"
+                    disabled={!canSave}
+                    onClick={() => save()}
+                    type="text"
+                  >
+                    保存批注
+                  </TextButton>
+                ) : null}
+                {canReference && text.trim() ? (
+                  <TextButton
+                    htmlType="button"
+                    className="is-primary"
+                    disabled={!canSave}
+                    onClick={() => save(true)}
+                    type="text"
+                    color="primary"
+                  >
+                    <ArrowLeft size={13} aria-hidden />
+                    添加到对话
+                  </TextButton>
+                ) : null}
               </div>
             </div>
           ) : (
             <>
               <ul>
                 {located.map((annotation) => {
-                  const stale = !sameOfficeSelection(annotation.selection, target);
+                  const stale = !sameOfficeSelections(
+                    officeAnnotationSelections(annotation),
+                    activeTargets
+                  );
                   const submitted = submittedAnnotationIds.includes(annotation.id);
                   const reviewing =
                     submitted &&
                     proposalReviewScopes.some((scope) =>
-                      sameOfficeSelection(annotation.selection, scope)
+                      officeAnnotationSelections(annotation).some((selection) =>
+                        sameOfficeSelection(selection, scope)
+                      )
                     );
                   return (
                     <li key={annotation.id} className={stale ? 'is-stale' : ''}>
@@ -220,7 +505,22 @@ export function OfficeAnnotationChrome({
                             autoInsertSpace={false}
                             htmlType="button"
                             className="is-rebind"
-                            onClick={() => onRebind?.(annotation.id, target)}
+                            disabled={blocked || !onRebind}
+                            onClick={() => {
+                              if (blocked || !activeTarget) return;
+                              try {
+                                if (
+                                  !onRebind?.(
+                                    annotation.id,
+                                    activeTarget,
+                                    activeTargets.length > 1 ? activeTargets : undefined
+                                  )
+                                )
+                                  setError('批注未重新关联，请重试。');
+                              } catch {
+                                setError('批注未重新关联，请重试。');
+                              }
+                            }}
                             type="text"
                           >
                             重新关联
@@ -230,11 +530,15 @@ export function OfficeAnnotationChrome({
                             autoInsertSpace={false}
                             htmlType="button"
                             aria-label={`编辑批注：${annotation.text.slice(0, 24)}`}
-                            onClick={() => {
-                              setMode('compose');
-                              setEditingId(annotation.id);
-                              setText(annotation.text);
-                            }}
+                            disabled={blocked || !onUpdate}
+                            onClick={() =>
+                              updatePanel({
+                                mode: 'compose',
+                                editingId: annotation.id,
+                                text: annotation.text,
+                                notice: undefined
+                              })
+                            }
                             type="text"
                           >
                             <Pencil size={13} aria-hidden />
@@ -250,12 +554,15 @@ export function OfficeAnnotationChrome({
                   autoInsertSpace={false}
                   htmlType="button"
                   className="office-annotation-popover-add"
-                  disabled={locked}
-                  onClick={() => {
-                    setMode('compose');
-                    setEditingId(undefined);
-                    setText('');
-                  }}
+                  disabled={blocked || !onAdd}
+                  onClick={() =>
+                    updatePanel({
+                      mode: 'compose',
+                      editingId: undefined,
+                      text: '',
+                      notice: undefined
+                    })
+                  }
                   type="text"
                 >
                   <Plus size={13} aria-hidden />
@@ -265,15 +572,20 @@ export function OfficeAnnotationChrome({
                   autoInsertSpace={false}
                   htmlType="button"
                   className="office-annotation-ai-action"
-                  disabled={locked || located.length === 0}
+                  disabled={blocked || current.length === 0 || !canReference}
                   onClick={() => {
-                    onReference?.(target, located);
-                    setOpen(false);
+                    if (blocked || !activeTarget || !canReference) return;
+                    try {
+                      referenceNotes(current);
+                      close(false, true);
+                    } catch {
+                      setError('未能添加到对话，请重试。');
+                    }
                   }}
                   type="text"
                 >
                   <Sparkles size={13} aria-hidden />
-                  交给 AI 修改
+                  添加到对话
                 </TextButton>
               </div>
             </>
@@ -285,20 +597,24 @@ export function OfficeAnnotationChrome({
         <TextButton
           autoInsertSpace={false}
           htmlType="button"
-          className={`office-inline-annotation${located.length ? ' has-notes' : ''}${
+          aria-keyshortcuts={keyShortcuts}
+          title={keyShortcuts ? '添加批注 · Ctrl+Alt+M / ⌘+Option+A' : undefined}
+          className={`office-inline-annotation${triggerNotes.length ? ' has-notes' : ''}${
             processing ? ' is-processing' : ''
           }${underReview ? ' is-review' : ''}`}
           aria-label={
-            located.length
-              ? `批注 ${target.label} ${located.length} 条${
+            triggerNotes.length
+              ? `批注 ${target?.label} ${triggerNotes.length} 条${
                   underReview ? '，AI 修改待核对' : processing ? '，AI 正在处理' : ''
                 }`
-              : `给 ${target.label} 添加批注`
+              : targetGroup.length > 1
+                ? `给所选 ${targetGroup.length} 段添加批注`
+                : `给 ${target?.label} 添加批注`
           }
           type="text"
         >
           <MessageSquareText size={13} aria-hidden />
-          <span>{located.length || '批注'}</span>
+          <span>{triggerNotes.length || '批注'}</span>
         </TextButton>
       )}
     </Popover>

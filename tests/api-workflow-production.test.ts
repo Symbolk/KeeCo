@@ -1,11 +1,10 @@
+import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
+import { configSchema } from '@keeco/config';
+
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -55,61 +54,23 @@ describePg('workflow production wiring (PostgreSQL)', () => {
     server: FastifyInstance;
     cookie: () => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, workflow_debug_runtime_revisions, workflow_runtime_revisions, workflow_release_revocations,
-         workflow_production_releases, workflow_admission_decisions,
-         workflow_validation_evidence, workflow_candidates, workflow_authoring_snapshots,
-         workflow_revisions, workflow_editor_documents, workflow_drafts, workflows,
-         agent_installations, agent_release_revocations, agent_releases,
-         agent_admission_decisions, agent_candidates, agent_revisions,
-         agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-      );
-    } finally {
-      await setup.end();
-    }
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, config, identity, accounts } = await accountWorld(cleanup, 'workflow_production');
     await identity.createUser({
       email: 'producer@example.com',
       displayName: 'Producer',
       password: 'producer-password-1'
     });
-    // Round 23: mirror the injected subject into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
     const cookie = async (): Promise<string> => {
-      const login = await identity.login({
+      const login = await accounts.login({
         email: 'producer@example.com',
         password: 'producer-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('test login failed');
+      return `${config.identity.cookieName}=${login.token}`;
     };
-    return { server: built.app, cookie };
+    return { server: app, cookie };
   }
 
   async function admittedRevision(server: FastifyInstance, session: string) {

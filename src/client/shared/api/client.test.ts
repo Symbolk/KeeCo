@@ -1,3 +1,4 @@
+import { setManagementCredentialActive, MANAGEMENT_SESSION_EXPIRED } from './credentialAudience';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiBaseUrl, apiQuery, apiRequest, apiResponse } from './client';
 import { getClientApp, setClientApp } from './clientApp';
@@ -32,12 +33,101 @@ describe('apiRequest', () => {
     setClientApp('admin');
   });
   afterEach(() => {
+    vi.useRealTimers();
     fetchMock.mockReset();
     markSessionAbsent();
     clearSessionHint();
     setActiveTenantScope(null);
     setClientApp('admin');
     vi.unstubAllEnvs();
+  });
+
+  it('restores a local session and replays only a command refused before its handler', async () => {
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } })
+      )
+      .mockResolvedValueOnce(new Response('{"accountId":"same-account"}'))
+      .mockResolvedValueOnce(new Response('{"accepted":true}'));
+    expect(
+      await apiRequest('/api/v1/session-inputs', {
+        method: 'POST',
+        body: { text: 'Continue' },
+        headers: { 'Idempotency-Key': 'same-request' }
+      })
+    ).toEqual({ accepted: true });
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/v1/session-inputs',
+      '/api/v1/auth/local-default',
+      '/api/v1/session-inputs'
+    ]);
+    expect(fetchMock.mock.calls[2]?.[1]).toEqual(fetchMock.mock.calls[0]?.[1]);
+    expect(reasons).toEqual([]);
+    expect(getSessionFlag()).toBe(true);
+    stop();
+  });
+
+  it('does not loop when local renewal is refused or the retried request is still unauthorized', async () => {
+    const denied = () =>
+      new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } });
+    fetchMock
+      .mockResolvedValueOnce(denied())
+      .mockResolvedValueOnce(new Response('', { status: 401 }));
+    await expect(
+      apiRequest('/api/v1/session-inputs', { method: 'POST', body: {} })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockReset();
+    fetchMock
+      .mockResolvedValueOnce(denied())
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(denied());
+    await expect(
+      apiRequest('/api/v1/session-inputs', { method: 'POST', body: {} })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares local renewal across concurrent requests', async () => {
+    let renew!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      renew = resolve;
+    });
+    let count = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/auth/local-default') return pending;
+      if (++count <= 2)
+        return new Response('', { status: 401, headers: { 'x-keeco-local-session': 'required' } });
+      return new Response('{}');
+    });
+    const first = apiRequest('/api/v1/one'),
+      second = apiRequest('/api/v1/two');
+    await vi.waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter((call) => call[0] === '/api/v1/auth/local-default')
+      ).toHaveLength(1)
+    );
+    renew(new Response('{}'));
+    await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('recovers semantic reads without changing credentials, but never replays commands', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"data":[]}', { status: 200 }));
+    const read = apiQuery('/api/self/v1/models');
+    await vi.runAllTimersAsync();
+    expect(await read).toEqual({ data: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
+    await expect(
+      apiRequest('/api/v1/auth/login', { method: 'POST', body: { email: 'test@example.com' } })
+    ).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('sends credentials + JSON body, returns parsed JSON (session via cookie, no bearer)', async () => {
@@ -345,5 +435,39 @@ describe('apiQuery', () => {
       '/api/self/v1/collaboration-runs?limit=20'
     );
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('GET');
+  });
+});
+
+describe('management credential transport', () => {
+  afterEach(() => {
+    setManagementCredentialActive(false);
+    vi.unstubAllGlobals();
+  });
+  it('reports a rejected management credential without replaying the write', async () => {
+    setManagementCredentialActive(true);
+    const listener = vi.fn();
+    window.addEventListener(MANAGEMENT_SESSION_EXPIRED, listener);
+    const transport = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'management_session_required' } }), {
+        status: 403
+      })
+    );
+    vi.stubGlobal('fetch', transport);
+    try {
+      await expect(apiRequest('/api/v1/users', { method: 'POST', body: {} })).rejects.toMatchObject(
+        { status: 403 }
+      );
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(MANAGEMENT_SESSION_EXPIRED, listener);
+    }
+  });
+  it('keeps personal model configuration on use credentials with management open', async () => {
+    setManagementCredentialActive(true);
+    const transport = vi.fn().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', transport);
+    await apiRequest('/api/v1/model-providers', { query: { scope: 'own' }, body: {} });
+    expect(transport.mock.calls[0][1].headers['X-KeeCo-Credential-Audience']).toBe('use');
   });
 });

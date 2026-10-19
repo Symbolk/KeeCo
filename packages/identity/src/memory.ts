@@ -4,7 +4,6 @@ import {
   PersonalSpaceProvisionError,
   normalizeEmail,
   type CreatePersonalAccountInput,
-  type CreateSessionInput,
   type CreateUserInput,
   type IdentityStore,
   type PurgePersonalSpaceInput,
@@ -141,10 +140,6 @@ export class InMemoryIdentityStore implements IdentityStore {
     return first ? { ...first, roles: [...first.roles] } : null;
   }
 
-  async isLoginSubjectActive(id: string): Promise<boolean> {
-    return this.isAccountSubjectActive(id);
-  }
-
   async isAccountSubjectActive(id: string): Promise<boolean> {
     // This single-identity test store has one independent account per user.
     return this.users.has(id);
@@ -183,23 +178,6 @@ export class InMemoryIdentityStore implements IdentityStore {
       .filter((user) => user.tenantId === tenantId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((user) => ({ ...user, roles: [...user.roles] }));
-  }
-
-  async createSession(input: CreateSessionInput): Promise<SessionRecord> {
-    const session: SessionRecord = {
-      ...input,
-      createdAt: new Date().toISOString(),
-      revokedAt: null
-    };
-    this.sessions.set(session.id, session);
-    return { ...session };
-  }
-
-  async getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
-    for (const session of this.sessions.values()) {
-      if (session.tokenHash === tokenHash) return { ...session };
-    }
-    return null;
   }
 
   async revokeSession(id: string, revokedAt: string): Promise<void> {

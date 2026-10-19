@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -24,10 +25,15 @@ async function world(mode: 'managed' | 'local-default' = 'managed') {
   if (!loaded.database) throw new Error('Independent TEST database required');
   const schema = `identity_mainline_${randomBytes(8).toString('hex')}`;
   const directory = mkdtempSync(resolve(tmpdir(), 'keeco-mainline-'));
-  const pool = createPool({ ...loaded.database, schema }, () => {});
+  // Full cloud composition requires a bounded transaction horizon. Restrict
+  // the setting to this test's connections, never a database or role default.
+  const connection = new URL(loaded.database.connectionString);
+  connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+  const database = { ...loaded.database, schema, connectionString: connection.toString() };
+  const pool = createPool(database, () => {});
   disposals.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
@@ -37,7 +43,7 @@ async function world(mode: 'managed' | 'local-default' = 'managed') {
   const masterKey = generateMasterKey();
   const cookieName = `test_${schema}`;
   const config = configSchema.parse({
-    database: { ...loaded.database, schema },
+    database,
     artifacts: { directory },
     identity: { mode, localOrigin: 'http://127.0.0.1:4310', cookieName },
     runtime: { tenantId: newEntityId() },
@@ -334,7 +340,7 @@ suite('identity authentication mainline: isolated full application', () => {
           legacyAccount
         ])
       ).rows[0].authentication_mode
-    ).toBe('legacy');
+    ).toBe('account');
 
     openId = 'new-email-account';
     providerEmail = 'new-person@example.test';
@@ -506,5 +512,64 @@ suite('identity authentication mainline: isolated full application', () => {
     );
     expect((await complete(expired, { action: 'register', confirm: true })).statusCode).toBe(400);
     expect(network).toHaveBeenCalled();
+    // I09: server-verified, uniquely matching email may bind the first
+    // external method, but may not replace the account or its credentials.
+    const email = 'unique-email-owner@example.test';
+    const uniqueRegistered = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email, password }
+    });
+    expect(uniqueRegistered.statusCode, uniqueRegistered.body).toBe(201);
+    const originalId = uniqueRegistered.json().accountId;
+    const credentialsBefore = (
+      await pool.query(
+        'SELECT password_hash FROM identity_account_credentials WHERE account_id=$1',
+        [originalId]
+      )
+    ).rows[0];
+    const countBefore = (await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0]
+      .n;
+    openId = 'unique-email-first-binding';
+    providerEmail = email;
+    const automatic = (await begin()).response;
+    expect(automatic.statusCode, automatic.body).toBe(200);
+    expect(automatic.json().accountId).toBe(originalId);
+    expect(automatic.json().bindingRequired).not.toBe(true);
+    expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(
+      countBefore
+    );
+    expect(
+      (
+        await pool.query(
+          'SELECT password_hash FROM identity_account_credentials WHERE account_id=$1',
+          [originalId]
+        )
+      ).rows[0]
+    ).toEqual(credentialsBefore);
+    const passwordAgain = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email, password }
+    });
+    expect(passwordAgain.json().accountId).toBe(originalId);
+    openId = 'conflicting-second-binding';
+    const conflict = await begin();
+    expect(conflict.response.statusCode, conflict.response.body).toBe(200);
+    expect(conflict.response.json().bindingRequired).toBe(true);
+    expect(conflict.response.json().accountId).toBeUndefined();
+    expect(cookies(conflict.response)).toBe('');
+    expect((await complete(conflict, { action: 'register', confirm: true })).statusCode).toBe(409);
+    expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(
+      countBefore
+    );
+    expect(
+      (
+        await pool.query(
+          "SELECT open_id FROM identity_account_external_identities WHERE provider='feishu' AND account_id=$1",
+          [originalId]
+        )
+      ).rows
+    ).toEqual([{ open_id: 'unique-email-first-binding' }]);
   }, 60000);
 });

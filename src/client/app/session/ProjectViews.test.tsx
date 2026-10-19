@@ -186,17 +186,17 @@ it('reports archive/restore availability and rejects silent success on a stale u
 it('requires confirmation in the project menu and leaves the project intact on cancel', async () => {
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
-    <MemoryRouter>
-      <ProjectActionsMenu
-        project={project}
-        pinned={false}
-        onPin={() => {}}
-        beforeNavigate={() => true}
-        onOpen={() => {}}
-      >
-        {(trigger) => <div>{trigger}</div>}
-      </ProjectActionsMenu>
-    </MemoryRouter>
+      <MemoryRouter>
+        <ProjectActionsMenu
+          project={project}
+          pinned={false}
+          onPin={() => {}}
+          beforeNavigate={() => true}
+          onOpen={() => {}}
+        >
+          {(trigger) => <div>{trigger}</div>}
+        </ProjectActionsMenu>
+      </MemoryRouter>
     </ConfigProvider>
   );
   const openArchive = async () => {
@@ -305,7 +305,15 @@ it('keeps project drafts and send credentials separate and removes project query
     'owner:project:project-a',
     expect.objectContaining({ projectId: 'project-a', text: '继续项目' })
   );
-  expect(mocks.navigate).toHaveBeenCalledWith('/session/accepted-session', { replace: true });
+  expect(mocks.navigate).toHaveBeenCalledWith('/session/accepted-session', {
+    replace: true,
+    state: {
+      workspaceContinuation: {
+        from: 'personal:owner:session:project:project-a',
+        to: 'personal:owner:session:accepted-session'
+      }
+    }
+  });
 });
 it('browses project files one level at a time and reads paginated text', async () => {
   mocks.filesList.mockResolvedValueOnce({

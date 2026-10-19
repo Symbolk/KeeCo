@@ -1,0 +1,6 @@
+{
+  "code": "observation_stale",
+  "message": "quoted revision predates current revision",
+  "recovery": "stop",
+  "retryable": false
+}

@@ -1,5 +1,5 @@
 @import '@keeco/components/advanced/styles/presets/shared/agent/OfficeEditor.css';
-.office-document-editor .office-preview-stage.is-pptx {
+.office-document-editor .office-preview-stage:is(.is-pptx, .is-pdf) {
   padding: 0;
 }
 .office-ppt-editor {
@@ -54,6 +54,11 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.office-pdf-page:is(.is-placing, .is-selecting-region) .office-pdf-text-layer {
+  pointer-events: none;
+  user-select: none;
 }
 .office-pdf-note-marker {
   position: absolute;
@@ -887,36 +892,24 @@
       0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 9%, transparent);
   }
 }
-.office-ppt-annotation-quick-add {
+.office-ppt-object > .office-ppt-hit-target {
   position: absolute;
-  z-index: 6;
-  top: -30px;
-  right: -1px;
-  display: inline-flex;
-  height: 25px;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  animation: office-annotation-action-arrive 130ms ease-out both;
-}
-@keyframes office-annotation-action-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.office-ppt-hit-target {
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  min-height: 0;
   display: block;
   width: 100%;
   height: 100%;
   text-align: left;
   cursor: move;
   touch-action: none;
+}
+.office-ppt-hit-target:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 2px;
 }
 .office-ppt-draft-text {
   display: block;
@@ -961,6 +954,17 @@
 .office-proposal-change {
   padding: 8px 0;
   border-top: 1px solid var(--app-border-soft, #edf0f4);
+}
+.office-proposal-change.is-active-change {
+  border-inline-start: 2px solid var(--app-accent, #7c3aed);
+  padding-inline-start: 8px;
+  background: color-mix(in srgb, var(--app-accent, #7c3aed) 5%, transparent);
+}
+.office-proposal-change.is-active-change > .office-source-current-marker {
+  display: inline-block;
+  margin-inline-start: 8px;
+  font-size: 11px;
+  color: var(--app-accent, #7c3aed);
 }
 .office-proposal-locate {
   float: right;
@@ -1012,34 +1016,44 @@
 .office-word-block {
   position: relative;
 }
-.office-word-block.is-selected .office-word-paragraph {
-  outline: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 45%, #dfe3ea);
-}
-.office-word-block.is-reference-selected .office-word-paragraph {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--app-primary, #7c3aed) 60%, #fff);
-}
 .office-word-block.has-ai-proposal .office-word-paragraph,
 .office-grid-table td.has-ai-proposal {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary, #7c3aed) 55%, #ffffff);
 }
+/* Only existing notes and pending review markers occupy the page gutter. */
 .office-word-block-tools {
   display: flex;
   justify-content: flex-end;
-  min-height: 0;
-  margin-bottom: 2px;
-  opacity: 0;
+  gap: 2px;
 }
-.office-word-block:hover .office-word-block-tools,
-.office-word-block.is-selected .office-word-block-tools,
-.office-word-block-tools:focus-within,
-.office-word-block-tools:has(.has-notes, .is-review, .is-processing) {
-  opacity: 1;
+.office-word-selection-actions,
+.office-pdf-selection-actions {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--app-surface, #fff);
+  box-shadow:
+    0 4px 20px #18233826,
+    0 0 0 1px #1823380d;
 }
-.office-word-block.is-reference-selected .office-word-block-tools {
-  opacity: 1;
+.office-pdf-selection-actions {
+  position: absolute;
+  z-index: 5;
+  max-width: calc(100% - 16px);
+  flex-wrap: wrap;
 }
-.office-word-block.has-ai-proposal .office-word-block-tools {
-  opacity: 1;
+.office-word-selection-actions[hidden],
+.office-pdf-selection-actions[hidden] {
+  display: none;
+}
+.office-word-selection-actions .ant-btn,
+.office-pdf-selection-actions .ant-btn {
+  min-height: 30px;
+  font-size: 12px;
 }
 .office-inline-proposal-trigger {
   display: inline-flex;
@@ -1113,14 +1127,6 @@
   gap: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--app-border-soft, #edf0f4);
-}
-.office-word-reference-select {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  cursor: pointer;
 }
 .office-grid-table td {
   position: relative;
@@ -1201,6 +1207,76 @@
   border: 1px solid #dbe2ea;
   padding: 4px;
   vertical-align: top;
+}
+.office-word-table .office-word-grid-gap {
+  border: 0;
+  padding: 0;
+}
+.office-word-inline-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+}
+.office-word-image-content {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+}
+.office-word-image-content img {
+  display: block;
+}
+.office-word-editable-picture {
+  cursor: pointer;
+  border-radius: 2px;
+}
+.office-word-editable-picture:hover {
+  outline: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 45%, transparent);
+}
+.office-word-editable-picture.is-selected,
+.office-word-editable-picture:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 2px;
+}
+.office-word-picture-tools {
+  flex-wrap: wrap;
+}
+.office-word-picture-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.office-word-picture-tools label input {
+  width: 66px;
+}
+.office-word-picture-tools input[aria-label='图片替代文字'] {
+  width: 150px;
+}
+.office-word-picture-tools small,
+.office-word-picture-insert small {
+  max-width: 260px;
+  white-space: normal;
+}
+.office-word-image-content small {
+  color: var(--tlaic-color-text-secondary, #667085);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.office-word-text-segment {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.office-word-text-segment:empty {
+  display: inline-block;
+  min-width: 0.4em;
+  min-height: 1em;
+  vertical-align: baseline;
+}
+.office-word-text-segment:empty::before {
+  content: '\200b';
+}
+.office-word-text-segment:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 40%, transparent);
 }
 .office-document-editor .office-preview-stage:has(.office-grid-editor) {
   padding: 0;
@@ -1301,8 +1377,11 @@
 }
 .office-annotation-popover {
   display: grid;
-  width: min(340px, calc(100vw - 32px));
+  width: min(320px, calc(100vw - 32px));
   gap: 8px;
+  max-height: min(640px, calc(100dvh - 48px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .office-annotation-popover > header {
   display: flex;
@@ -1318,12 +1397,44 @@
 }
 .office-annotation-popover > header strong {
   color: var(--app-heading, #182235);
+  font-size: 14px;
+}
+.office-annotation-popover > header small {
+  color: var(--app-muted, #7b8492);
   font-size: 12px;
+}
+.office-annotation-target {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  color: var(--app-muted, #7b8492);
+}
+.office-annotation-target > svg {
+  flex-shrink: 0;
+}
+.office-annotation-target > strong {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .office-annotation-scope {
   color: var(--app-muted, #7b8492);
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.office-annotation-popover .office-annotation-feedback {
+  color: var(--app-muted, #7b8492);
+  font-size: 12px;
+}
+.office-annotation-popover .office-annotation-feedback.is-warning {
+  color: var(--app-warning, #9a6700);
+}
+.office-annotation-popover .office-annotation-feedback.is-error {
+  color: var(--app-danger, #dc2626);
 }
 .office-annotation-popover ul {
   display: grid;
@@ -1408,16 +1519,29 @@
   display: grid;
   gap: 6px;
 }
-.office-annotation-composer > small {
-  justify-self: end;
+.office-annotation-composer-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--app-muted, #8b95a4);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 .office-annotation-composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
+  padding-top: 4px;
+}
+.office-annotation-composer-actions > .office-annotation-quote,
+.office-annotation-composer-actions > .is-delete {
+  margin-inline-end: auto;
+}
+.office-annotation-composer-actions > .keeco-button {
+  min-height: 32px;
+  padding-inline: 8px;
+  font-size: 13px;
 }
 .office-modification-annotation-editor {
   display: grid;
@@ -1441,7 +1565,6 @@
   .office-ppt-proposal-review,
   .office-ppt-proposal-decision,
   .office-ppt-handoff-notice,
-  .office-ppt-annotation-quick-add,
   .office-ppt-annotation-bubble.is-processing {
     animation: none;
     transition: none;
@@ -1513,4 +1636,62 @@
   .office-theme-authoring-controls {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Keep a selected source visible while the user writes in the other pane. */
+.office-word-reference-highlight {
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 13%, transparent);
+  border-radius: 2px;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--app-primary, #7c3aed) 38%, transparent);
+}
+
+.office-grid-table td[data-focus-cell]:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: -2px;
+}
+.office-pdf-note-marker[aria-pressed='true'] {
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px var(--app-primary, #7c3aed);
+}
+
+::highlight(office-word-cross-selection) {
+  background: Highlight;
+  color: HighlightText;
+}
+
+/* Selection belongs to the grid. The inner text caret is only active while editing. */
+.office-grid-table td[data-focus-cell] {
+  cursor: cell;
+  user-select: none;
+}
+.office-grid-table td[data-focus-cell] > :is(input, textarea)[readonly] {
+  pointer-events: none;
+  cursor: cell;
+}
+.office-grid-table td[data-editing] > :is(input, textarea) {
+  pointer-events: auto;
+  user-select: text;
+  cursor: text;
+}
+.office-grid-table td[data-focus-cell][aria-selected='true'] {
+  background: color-mix(in srgb, var(--brand-primary, #7c5ac7) 9%, white);
+}
+
+.office-grid-editor {
+  position: relative;
+}
+.office-grid-copy-status {
+  position: absolute;
+  z-index: 8;
+  right: 12px;
+  bottom: 82px;
+  max-width: min(480px, calc(100% - 24px));
+  border: 1px solid var(--app-border-soft, #e3e7ed);
+  border-radius: 8px;
+  background: var(--ant-color-bg-elevated, white);
+  box-shadow: 0 4px 18px #00000012;
+  pointer-events: none;
+}
+.office-grid-copy-status button {
+  pointer-events: auto;
 }

@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { compatPrincipal } from './helpers/compat-principal.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -82,6 +83,66 @@ describePg('durable document review notes', () => {
         revision: 0,
         state: { annotations: [], submitted: [] }
       });
+      const ranges = [0, 1, 2].map((index) => ({
+        ...selection,
+        blockId: `p${index + 1}`,
+        startCharacter: index ? 0 : 2,
+        endCharacter: 5
+      }));
+      const prepare = (payload: unknown, user = 'owner') =>
+        app.inject({
+          url: `${url}/annotation-drafts`,
+          method: 'POST',
+          payload: payload as Record<string, unknown>,
+          headers: { 'x-test-user': user }
+        });
+      const draft = { selection: ranges[0], selections: ranges, text: '统一精简三段' };
+      const prepared = await prepare(draft);
+      expect(prepared.statusCode).toBe(200);
+      expect(prepared.json().id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      );
+      expect(prepared.json()).toMatchObject(draft);
+      expect((await prepare(draft, 'other')).statusCode).toBe(404);
+      expect(
+        (await prepare({ ...draft, selection: { ...ranges[0], version: 2 } })).statusCode
+      ).toBe(409);
+      expect(
+        (
+          await prepare({
+            ...draft,
+            selections: [ranges[0], { ...ranges[1], documentId: 'other' }]
+          })
+        ).statusCode
+      ).toBe(400);
+      expect((await prepare({ ...draft, selections: [ranges[0], ranges[0]] })).statusCode).toBe(
+        400
+      );
+      expect((await prepare({ ...draft, id: 'client-generated-id' })).statusCode).toBe(400);
+      const groupState = {
+        annotations: [prepared.json()],
+        submitted: [
+          {
+            id: prepared.json().id,
+            selection: ranges[0],
+            selections: ranges,
+            remainingSelections: ranges.slice(1),
+            updatedAt: prepared.json().updatedAt
+          }
+        ]
+      };
+      expect(
+        (
+          await app.inject({
+            url,
+            method: 'PATCH',
+            payload: { expectedRevision: 0, state: groupState }
+          })
+        ).json()
+      ).toEqual({ revision: 1 });
+      expect((await app.inject({ url })).json()).toEqual({ revision: 1, state: groupState });
+      // Reset only this isolated fixture so the original CAS checks also cover legacy notes.
+      await pool.query('DELETE FROM document_collaboration_states');
       const write = (expectedRevision: number, nextState = state) =>
         app.inject({ url, method: 'PATCH', payload: { expectedRevision, state: nextState } });
       expect((await write(0)).json()).toEqual({ revision: 1 });
@@ -112,7 +173,7 @@ describePg('durable document review notes', () => {
       ).toBe(400);
     } finally {
       await app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

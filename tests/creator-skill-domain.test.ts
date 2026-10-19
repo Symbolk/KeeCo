@@ -18,8 +18,8 @@ import {
   type CreatorTestEvidence
 } from '@keeco/creator-runtime';
 import { skillCreatorContribution } from '@keeco/skill-creator';
-import { createCreatorSkillDomain } from '../packages/development-runtime/skill-creator/src/domain.js';
-import { createCreatorMcpServer } from '../packages/execution-plane/src/creator-tools.js';
+import { createCreatorSkillDomain } from '../packages/plugins/src/builtin/authoring/skill-creator/src/domain.js';
+import { createCreatorMcpServer } from '@keeco/plugins/builtin/authoring';
 
 function setup() {
   const actor: CreatorActor = {
@@ -217,7 +217,7 @@ describe('Skill Creator domain and MCP integration', () => {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name)).toContain('skill_creator_create');
       expect(tools.tools.find((tool) => tool.name === 'skill_creator_create')?.title).toBe(
-        'Skill Creator · create'
+        '创建技能 · 保存草稿'
       );
       expect(tools.tools.some((tool) => /confirm|commit/.test(tool.name))).toBe(false);
       const result = await client.callTool({

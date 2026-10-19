@@ -5,7 +5,8 @@ import {
   describeSessionResource,
   downloadSessionResource,
   readSessionResourceBlob,
-  readSessionResourceText
+  readSessionResourceText,
+  readSessionOfficeSnapshot
 } from './sessionApi';
 import type { SessionItemView } from './types';
 
@@ -15,7 +16,8 @@ vi.mock('./sessionApi', () => ({
   describeSessionResource: vi.fn(),
   downloadSessionResource: vi.fn(),
   readSessionResourceBlob: vi.fn(),
-  readSessionResourceText: vi.fn()
+  readSessionResourceText: vi.fn(),
+  readSessionOfficeSnapshot: vi.fn()
 }));
 vi.mock('../../shared/agent/OfficePreview', () => ({
   useOfficePreview: () => ({
@@ -34,6 +36,23 @@ const revokeObjectURL = vi.fn();
 beforeEach(() => {
   createObjectURL.mockReturnValue('blob:preview');
   Object.assign(URL, { createObjectURL, revokeObjectURL });
+  vi.mocked(readSessionOfficeSnapshot).mockImplementation(
+    async (sessionId, resourceId, versionRef) => {
+      const description = await describeSessionResource(sessionId, resourceId, versionRef);
+      return {
+        documentId: description.documentId!,
+        version: description.documentVersion!,
+        digest: description.digest.replace(/^sha256:/, ''),
+        format: 'docx',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [{ blockId: 'p1', type: 'paragraph', text: `快照 ${versionRef} 内容` }]
+          }
+        }
+      };
+    }
+  );
 });
 afterEach(() => {
   cleanup();
@@ -226,12 +245,15 @@ describe('ArtifactPane', () => {
     expect(describeSessionResource).not.toHaveBeenCalledWith('session', 'document:doc', 'v1');
   });
   it('pins historical Office downloads and references without presenting the current editor as that revision', async () => {
-    vi.mocked(describeSessionResource).mockResolvedValue({
-      name: '报告.docx',
-      documentId: 'doc',
-      contentLength: 100,
-      digest: 'digest'
-    });
+    vi.mocked(describeSessionResource).mockImplementation(
+      async (_sessionId, _resourceId, versionRef) => ({
+        name: '报告.docx',
+        documentId: 'doc',
+        documentVersion: Number(versionRef.slice(1)),
+        contentLength: 100,
+        digest: `sha256:${'a'.repeat(64)}`
+      })
+    );
     vi.mocked(downloadSessionResource).mockResolvedValue();
     const onReference = vi.fn();
     const { rerender } = render(
@@ -242,13 +264,13 @@ describe('ArtifactPane', () => {
       />
     );
     expect(screen.queryByText(/版本 1/)).toBeNull();
-    await screen.findByText(/这份文件快照请下载查看/);
+    await screen.findByText('快照 v1 内容');
     expect(screen.queryByRole('region', { name: '文档编辑器' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '下载' }));
     await waitFor(() =>
       expect(downloadSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v1')
     );
-    fireEvent.click(screen.getByRole('button', { name: '继续修改' }));
+    fireEvent.click(screen.getByRole('button', { name: '引用此版本' }));
     expect(onReference).toHaveBeenCalledWith({ resourceId: 'document:doc', versionRef: 'v1' });
     rerender(
       <ArtifactPane
@@ -256,7 +278,7 @@ describe('ArtifactPane', () => {
         focus={{ resourceId: 'document:doc', versionRef: 'v6', key: 2 }}
       />
     );
-    expect(await screen.findByRole('region', { name: '文档编辑器' })).toBeTruthy();
+    expect(await screen.findByText('快照 v6 内容')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '下载' }));
     await waitFor(() =>
       expect(downloadSessionResource).toHaveBeenLastCalledWith('session', 'document:doc', 'v6')
@@ -272,23 +294,55 @@ describe('ArtifactPane', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('所选文件当前不可读取');
     expect(screen.queryByRole('button', { name: '下载' })).toBeNull();
   });
+  it('restores a pinned tab without loading the old timeline page and rechecks its access', async () => {
+    vi.mocked(describeSessionResource).mockResolvedValue({
+      name: '报告.docx',
+      documentId: 'doc',
+      documentVersion: 1,
+      contentLength: 100,
+      digest: `sha256:${'a'.repeat(64)}`
+    });
+    const { unmount } = render(
+      <ArtifactPane
+        sessionId="session"
+        artifacts={[]}
+        focus={{ resourceId: 'document:doc', versionRef: 'v1', key: 1 }}
+      />
+    );
+    await screen.findByText('快照 v1 内容');
+    expect(describeSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v1');
+    unmount();
+    vi.clearAllMocks();
+    vi.mocked(describeSessionResource).mockRejectedValue(new Error('permission_revoked'));
+    render(
+      <ArtifactPane
+        sessionId="session"
+        artifacts={[]}
+        focus={{ resourceId: 'document:doc', versionRef: 'v1', key: 1 }}
+      />
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('无法读取这份文件');
+    expect(readSessionOfficeSnapshot).not.toHaveBeenCalled();
+    expect(officeWorkspace.open).not.toHaveBeenCalled();
+  });
   it('previews an Office file inline when the document workspace is not open', async () => {
     vi.mocked(describeSessionResource).mockResolvedValue({
       name: '真实文档.docx',
       documentId: 'doc',
+      documentVersion: 1,
       contentLength: 1234,
-      digest: 'sha256:123'
+      digest: `sha256:${'a'.repeat(64)}`
     });
     vi.mocked(downloadSessionResource).mockResolvedValue();
     const onReference = vi.fn();
     render(<ArtifactPane artifacts={[artifact('v1')]} onReference={onReference} />);
-    expect(await screen.findByRole('region', { name: '文档编辑器' })).toBeTruthy();
+    expect(await screen.findByText('快照 v1 内容')).toBeTruthy();
     expect(screen.queryByText(/sha256:|document:doc/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '下载' }));
     await waitFor(() =>
       expect(downloadSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v1')
     );
-    fireEvent.click(screen.getByRole('button', { name: '继续修改' }));
+    fireEvent.click(screen.getByRole('button', { name: '引用此版本' }));
     expect(onReference).toHaveBeenCalledWith({ resourceId: 'document:doc', versionRef: 'v1' });
   });
   it('hands an Office file to the open document workspace without a second editor', async () => {
@@ -296,8 +350,9 @@ describe('ArtifactPane', () => {
     vi.mocked(describeSessionResource).mockResolvedValue({
       name: '真实文档.docx',
       documentId: 'saved-doc',
+      documentVersion: 1,
       contentLength: 1234,
-      digest: 'digest'
+      digest: `sha256:${'a'.repeat(64)}`
     });
     const onClose = vi.fn();
     render(<ArtifactPane artifacts={[artifact('v1')]} onClose={onClose} />);
@@ -310,7 +365,7 @@ describe('ArtifactPane', () => {
     );
     expect(screen.queryByRole('button', { name: '在文档区打开' })).toBeNull();
     expect(screen.queryByRole('region', { name: '文档编辑器' })).toBeNull();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
   it('never invents a filename or document opening target when metadata is unavailable', async () => {
     vi.mocked(describeSessionResource).mockRejectedValue(new Error('not found'));

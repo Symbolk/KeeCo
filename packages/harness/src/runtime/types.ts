@@ -530,6 +530,8 @@ export type ContextFormed =
  * single declaration site.
  */
 export interface MessageSourceMap {
+  /** Trusted runtime continuation notice referencing a persisted decision. */
+  decision: { kind: 'decision'; decisionId: string };
   /**
    * User-originated input. `inputId` is the durable run-input identity
    * (agent_run_inputs) recorded before delivery (P05): the accept

@@ -25,6 +25,7 @@ import { ToolRuntime } from './runtime/tools.js';
 import { SessionStore, SessionProjectionRegistry } from './runtime/session.js';
 import { AgentRegistry } from './runtime/agent.js';
 import { AgentLoop } from './runtime/agent-loop.js';
+import { agentDecisionPlugin } from './runtime/decision-loop.js';
 import { HarnessErrorCode, HarnessOperationError, sanitizeReason } from './errors.js';
 import type { ModuleResolver } from './packages.js';
 import {
@@ -264,6 +265,7 @@ export class HarnessGeneration {
         ['tools', ToolRuntime, this.spec.toolsConfig],
         ['sessions', SessionStore, undefined],
         ['sessionProjections', SessionProjectionRegistry, undefined],
+        ['decision', agentDecisionPlugin, undefined],
         ['agents', AgentRegistry, undefined],
         ['agentLoop', AgentLoop, this.spec.agentLoopConfig]
       ];
@@ -504,6 +506,7 @@ const defaultRequiredServices = [
   'tools',
   'sessions',
   'sessionProjections',
+  'decision',
   'agents',
   'agentLoop'
 ];

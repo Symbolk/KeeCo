@@ -119,7 +119,10 @@ export interface OfficeSlide {
 
 /** Format-specific inspect views returned by the document engines. */
 export interface DocxBlock {
+  /** Native text regions before/between/after immutable pictures. */
+  textSegments?: string[];
   blockId: string;
+  list?: { label: string; level: number; format: string };
   type: 'paragraph' | 'table' | 'cell';
   style?: string;
   outlineLevel?: number;
@@ -129,15 +132,47 @@ export interface DocxBlock {
   column?: number;
   rows?: number;
   columns?: number;
+  parentTable?: string;
+  gridWidthsPt?: number[];
+  widthPt?: number;
+  layoutWarnings?: string[];
+  cells?: {
+    row: number;
+    column: number;
+    rowSpan: number;
+    columnSpan: number;
+    children: { type: 'paragraph' | 'table'; blockId: string }[];
+    mergedInto?: { row: number; column: number };
+    background?: string;
+    verticalAlign?: 'top' | 'middle' | 'bottom';
+  }[];
   truncated?: boolean;
   editable?: boolean;
+  hasHyperlinks?: boolean;
   pageBreakBefore?: boolean;
-  runs?: { text: string; format?: NonNullable<DocxBlock['format']> }[];
+  /** Inherited paragraph character defaults, excluding the first run's direct style. */
+  textBaseFormat?: NonNullable<DocxBlock['format']>;
+  runs?: { text: string; link?: string; format?: NonNullable<DocxBlock['format']> }[];
+  images?: {
+    imageId: string;
+    imageIndex?: number;
+    editable?: boolean;
+    textOffset: number;
+    alt: string;
+    widthPt?: number;
+    heightPt?: number;
+    placement: 'inline' | 'floating';
+    previewable: boolean;
+    reason?: 'external' | 'unsupported' | 'missing';
+  }[];
   format?: {
     align?: 'left' | 'center' | 'right' | 'justify';
     bold?: boolean;
     italic?: boolean;
     underline?: boolean;
+    strike?: boolean;
+    highlight?: string;
+    verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
     fontLatin?: string;
@@ -156,6 +191,7 @@ export interface XlsxSheet {
   cells: {
     cell: string;
     value: string;
+    displayValue?: string;
     rawValue?: string;
     formula?: string;
     calculation?: '' | 'calculated' | 'deferred';
@@ -219,6 +255,10 @@ export interface OfficeInspectResult {
   readOnlyCode?: string;
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
+  annotationEditable?: boolean;
+  pageRotationEditable?: boolean;
+  pageStructureEditable?: boolean;
+  createdPdfNotes?: { clientRef: string; annotationId: string }[];
   pages?: PdfPage[];
   partial?: boolean;
   encoding?: 'utf-8' | 'utf-8-bom' | 'utf-16le' | 'utf-16be';
@@ -317,12 +357,14 @@ export interface OfficeDocument {
     };
     preview?: {
       attachmentId: string;
-      mediaType: 'image/svg+xml' | 'application/pdf';
+      mediaType: 'image/svg+xml' | 'application/pdf' | 'image/png' | 'image/jpeg';
       sizeBytes: number;
       digest: string;
     };
     pdfBase64?: string;
     pdfBytes?: Uint8Array;
+    imageBytes?: Uint8Array;
+    imageMediaType?: 'image/png' | 'image/jpeg';
     certificate?: { f1: string; f2: string; f3: string };
     allocatedIds?: Record<string, string>;
   };
@@ -337,7 +379,7 @@ export interface OfficeProposalSummary {
   baseVersion: number;
   proposalDigest: string;
   status: 'pending' | 'committed' | 'partially_committed' | 'rejected';
-  candidate?: OfficeInspectResult;
+  candidate?: OfficeInspectResult | undefined;
   reviewScopes?: OfficeReviewScope[];
 }
 
@@ -436,15 +478,58 @@ export type OfficeReviewScope = Pick<
 > & { reviewAnnotations?: { id: string; updatedAt: string }[] };
 
 /** A user-authored collaboration instruction bound to one immutable Office
- * selection. It is review metadata, never document content or authorization. */
+ * selection or a contiguous group of Word selections. It is review metadata, never document content or authorization. */
 export interface OfficeModificationAnnotation {
   id: string;
   selection: OfficeSelection;
+  selections?: OfficeSelection[];
   text: string;
   status: 'open' | 'resolved';
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+}
+
+export type OfficeAnnotationSaveResult =
+  OfficeModificationAnnotation | undefined | Promise<OfficeModificationAnnotation | undefined>;
+
+export const officeAnnotationSelections = (
+  annotation: Pick<OfficeModificationAnnotation, 'selection' | 'selections'>
+): OfficeSelection[] => annotation.selections ?? [annotation.selection];
+
+export function sameOfficeSelections(
+  left: readonly OfficeSelection[],
+  right: readonly OfficeSelection[],
+  locationOnly = false
+) {
+  const same = locationOnly ? sameOfficeSelectionLocation : sameOfficeSelection;
+  return (
+    left.length === right.length && left.every((selection, index) => same(selection, right[index]!))
+  );
+}
+
+export function officeAnnotationMatches(
+  annotation: OfficeModificationAnnotation,
+  selection: OfficeSelection
+) {
+  return officeAnnotationSelections(annotation).some((target) =>
+    sameOfficeSelection(target, selection)
+  );
+}
+
+/** The document owner prepares the authoritative ID; normal collaboration CAS persists it. */
+export async function prepareOfficeAnnotation(
+  selection: OfficeSelection,
+  text: string,
+  selections?: OfficeSelection[]
+) {
+  return apiRequest<OfficeModificationAnnotation>(
+    `/api/v1/documents/${encodeURIComponent(selection.documentId)}/collaboration/annotation-drafts`,
+    {
+      method: 'POST',
+      body: { selection, text, ...(selections && selections.length > 1 ? { selections } : {}) }
+    }
+  );
 }
 
 const officeSelectionFields = [
@@ -512,11 +597,22 @@ export async function invokeOffice(
       headers: requestKey ? { 'Idempotency-Key': requestKey } : undefined
     }
   );
-  if (operation === 'render' && view.result?.preview) {
+  if (operation === 'render') return loadOfficeRenderPreview(view);
+  // Format engines may return their inspect view directly, whereas the PPT
+  // kernel wraps it. Present one typed shape to all editor consumers.
+  const result = view.result as (OfficeDocument['result'] & OfficeInspectResult) | undefined;
+  if (result?.kind && !result.inspect) return { ...view, result: { ...result, inspect: result } };
+  return view;
+}
+
+export async function loadOfficeRenderPreview(view: OfficeDocument): Promise<OfficeDocument> {
+  if (view.result?.preview) {
     const preview = view.result.preview;
     if (
       !preview.attachmentId ||
-      !['image/svg+xml', 'application/pdf'].includes(preview.mediaType) ||
+      !['image/svg+xml', 'application/pdf', 'image/png', 'image/jpeg'].includes(
+        preview.mediaType
+      ) ||
       !/^[a-f0-9]{64}$/.test(preview.digest) ||
       !Number.isSafeInteger(preview.sizeBytes) ||
       preview.sizeBytes < 1 ||
@@ -541,15 +637,16 @@ export async function invokeOffice(
         ...view.result,
         ...(preview.mediaType === 'image/svg+xml'
           ? { svg: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
-          : { pdfBytes: bytes })
+          : preview.mediaType === 'application/pdf'
+            ? { pdfBytes: bytes }
+            : { imageBytes: bytes, imageMediaType: preview.mediaType })
       }
     };
   }
-  // Format engines may return their inspect view directly, whereas the PPT
-  // kernel wraps it. Present one typed shape to all editor consumers.
   const result = view.result as (OfficeDocument['result'] & OfficeInspectResult) | undefined;
-  if (result?.kind && !result.inspect) return { ...view, result: { ...result, inspect: result } };
-  return view;
+  return result?.kind && !result.inspect
+    ? { ...view, result: { ...result, inspect: result } }
+    : view;
 }
 
 export async function listOfficeProposals(documentId: string): Promise<OfficeProposalSummary[]> {

@@ -1,3 +1,4 @@
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import {
 } from '@keeco/execution-plane';
 import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
+import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
@@ -23,8 +25,10 @@ describePg('project workspace: materialization, process sync-back, git and facts
     if (!config.database) throw Error('Dedicated test database required');
     const schema = 'pws_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-pws-'));
-    const workspaceRoot = mkdtempSync(resolve(tmpdir(), 'keeco-pws-tree-'));
-    const database = { ...config.database, schema };
+    // Bind-mounted into the project sandbox container, so it must be
+    // docker-mountable on this machine — see the helper.
+    const workspaceRoot = mkDockerMountableDir('keeco-pws-tree');
+    const database = boundedTestDatabase(config.database, schema);
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {

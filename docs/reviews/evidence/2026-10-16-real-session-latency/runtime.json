@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2026-10-16T14:50:56.384Z",
+  "ready": {
+    "ready": true,
+    "database": "ready",
+    "release": "independent-execution-e494ba650415"
+  },
+  "apiPid": "22938",
+  "cwd": "/Users/zhpeng/workspace/projects/code/company/KeeCo",
+  "workspaceDevUi": true,
+  "sharedQuestionContinuationServed": true,
+  "sharedBranchBoundaryServed": true
+}

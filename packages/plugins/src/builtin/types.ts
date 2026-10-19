@@ -1,0 +1,33 @@
+import type { z } from 'zod';
+import type { ModelToolSpec, RunRecord } from '@keeco/agent-runtime';
+
+/**
+ * The neutral tool-contribution shape a builtin module produces. It is
+ * structurally identical to the host's native tool contribution, but is
+ * declared here so builtin modules never import the execution plane (the
+ * execution plane depends on `@keeco/plugins`, so the reverse import would
+ * create a cycle).
+ */
+export interface BuiltinToolContribution {
+  /** Trusted Cordis ownership; never projected into model arguments or schemas. */
+  readonly lifecycle?: {
+    readonly active: boolean;
+    onDispose(dispose: () => void): () => void;
+  };
+  readonly id: string;
+  readonly description: string;
+  readonly schema: z.ZodObject;
+  readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  readonly executionTimeoutMs?: number;
+  readonly display?: {
+    readonly provider: string;
+    readonly operation: string;
+    readonly summary?: string;
+  };
+  run(
+    input: Record<string, unknown>,
+    run: RunRecord,
+    signal?: AbortSignal,
+    dispatch?: { readonly callId: string; readonly toolCatalog?: readonly ModelToolSpec[] }
+  ): Promise<Record<string, unknown>>;
+}

@@ -34,11 +34,17 @@ async function setup() {
 describe('encrypted online Cordis platform configuration', () => {
   it('requires a real key and an explicit persistent path for production saves', async () => {
     const { store, file } = await setup();
-    vi.stubEnv('NODE_ENV', 'production');
-    expect((await store.view('monitor')).writable).toBe(false);
-    await expect(store.change('monitor', { capacity: 50 }, 1)).rejects.toThrow('持久化');
+    // Production mode is declared in YAML configuration (environment field),
+    // not NODE_ENV — services never read the process environment.
+    const strict = new PlatformPluginConfiguration(store.filename, {
+      ...store.base,
+      environment: 'production'
+    });
+    expect((await strict.view('monitor')).writable).toBe(false);
+    await expect(strict.change('monitor', { capacity: 50 }, 1)).rejects.toThrow('持久化');
     const production = new PlatformPluginConfiguration(store.filename, {
       ...store.base,
+      environment: 'production',
       pluginConfigurationFile: store.filename
     });
     expect((await production.view('monitor')).writable).toBe(true);

@@ -1,5 +1,5 @@
 import type { SessionOfficeScenario } from '@keeco/contracts';
-import type { SkillService } from '@keeco/skills';
+import type { SkillService } from '@keeco/plugins/builtin/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
 import { extendedLibraryDefinitions, LIBRARY_SKILL_ACTOR } from './skill-library-content.js';
 

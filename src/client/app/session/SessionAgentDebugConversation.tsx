@@ -1,3 +1,4 @@
+import HumanDecisionPanel from '../genui/HumanDecisionPanel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
@@ -290,6 +291,9 @@ export default function SessionAgentDebugConversation({
                   intent.current = undefined;
                 }}
               />
+              {sessionId && (
+                <HumanDecisionPanel key={sessionId} sessionId={sessionId} active={busy} />
+              )}
               <InteractionDock
                 questions={questions}
                 approvals={approvals}

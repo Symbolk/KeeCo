@@ -25,6 +25,7 @@ export class DocumentHost extends Service {
     super(ctx, 'document');
     this.store = {
       checkReady: () => this.enter(() => store.checkReady()),
+      resolveIdentity: (...args) => this.enter(() => store.resolveIdentity(...args)),
       transact: (...args) => this.enter(() => store.transact(...args)),
       readDocument: (...args) => this.enter(() => store.readDocument(...args)),
       readProposal: (...args) => this.enter(() => store.readProposal(...args)),

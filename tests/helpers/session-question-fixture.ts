@@ -47,7 +47,12 @@ export async function fixture(
         await database.end();
       }
     });
-    await migrate(pool, 'migrations', schema, { throughVersion: migrationThroughVersion });
+    await migrate(
+      pool,
+      'migrations',
+      schema,
+      migrationThroughVersion ? { throughVersion: migrationThroughVersion } : {}
+    );
   }
   const store = pool ? new PgSessionStore(pool) : new InMemorySessionStore(core);
   const admission = pool ? new PgSessionAdmission(pool) : new InMemorySessionAdmission(core);

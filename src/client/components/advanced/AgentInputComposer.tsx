@@ -1,4 +1,7 @@
+import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { useHostFeature } from '../../shared/host/useHostFeature';
+import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -196,6 +199,7 @@ const defaultFeatures: AgentInputComposerFeatures = {
 };
 
 export interface AgentInputComposerModelSource {
+  enterpriseProvided?: boolean;
   personalDirect?: boolean;
   unavailableReason?: string;
   nativeProtocols?: readonly ModelProtocol[];
@@ -213,6 +217,7 @@ export interface AgentInputComposerModelSource {
 }
 
 interface AgentInputComposerModelOption {
+  enterpriseProvided?: boolean;
   personalDirect?: boolean;
   unavailableReason?: string;
   value: string;
@@ -254,6 +259,7 @@ export interface AgentInputComposerAttachment {
 }
 
 export interface AgentInputComposerAgent {
+  enterpriseProvided?: boolean;
   id: string;
   name: string;
   description?: string;
@@ -331,6 +337,7 @@ export interface AgentInputComposerExtensionAction {
 }
 
 export interface AgentInputComposerCapabilityItem {
+  enterpriseProvided?: boolean;
   id: string;
   name: string;
   description?: string;
@@ -397,6 +404,8 @@ export interface AgentInputComposerProps {
   onCommandSelect?: (command: AgentInputComposerCommand) => void | Promise<void>;
   pluginControl?: AgentInputComposerPluginControl;
   leadingChrome?: ReactNode;
+  /** Context staged with this message, rendered inside the input surface. */
+  inputContext?: ReactNode;
   headerActions?: ReactNode;
   headerActionsAlign?: 'start' | 'end';
   usageMeter?: ReactNode;
@@ -478,6 +487,7 @@ export function AgentInputComposer({
   className,
   pluginControl,
   leadingChrome,
+  inputContext,
   headerActions,
   headerActionsAlign = 'end',
   usageMeter,
@@ -546,6 +556,12 @@ export function AgentInputComposer({
   value
 }: AgentInputComposerProps) {
   const enabled = { ...defaultFeatures, ...features };
+  const { style } = useDesktopStyle();
+  const mobile = style === 'ios' || style === 'android';
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
+  useEffect(() => {
+    setMobileOptionsOpen(false);
+  }, [mobile]);
   const visibleRuntimeMode =
     runtimeModes?.selected?.id !== runtimeModes?.catalog?.defaultId
       ? runtimeModes?.selected
@@ -563,6 +579,15 @@ export function AgentInputComposer({
   const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const foreground = useDesktopWindow()?.foreground;
+  useEffect(() => {
+    if (foreground === false) {
+      setModelMenuOpen(false);
+      setPluginMenuOpen(false);
+      setPermissionOpen(false);
+      setMobileOptionsOpen(false);
+    }
+  }, [foreground]);
   const [modelMenuView, setModelMenuView] = useState<ModelMenuView>('root');
   const [activeParameterId, setActiveParameterId] = useState<string>();
   const [modelProviderKey, setModelProviderKey] = useState<string>();
@@ -587,6 +612,7 @@ export function AgentInputComposer({
   const browserVoice = useSpeechInput({ onTranscriptChange: handleVoiceTranscript });
   const streamVoice = useStreamingSpeechInput({ onTranscriptChange: handleVoiceTranscript });
   const [voiceMode, setVoiceMode] = useState<AsrPreferenceMode>('browser');
+  const asrAvailable = useHostFeature('asr');
   const [voiceHoldActive, setVoiceHoldActive] = useState(false);
   const [voiceHoldLocked, setVoiceHoldLocked] = useState(false);
   const voice = voiceMode === 'stream' ? streamVoice : browserVoice;
@@ -597,7 +623,7 @@ export function AgentInputComposer({
         : 'browser'
       : undefined;
   useEffect(() => {
-    if (!enabled.voice) return;
+    if (!enabled.voice || !asrAvailable) return;
     let cancelled = false;
     fetchAsrPreference()
       .then((preference) => {
@@ -607,7 +633,7 @@ export function AgentInputComposer({
     return () => {
       cancelled = true;
     };
-  }, [enabled.voice]);
+  }, [enabled.voice, asrAvailable]);
 
   const [voiceErrorOpen, setVoiceErrorOpen] = useState(false);
   const voiceErrorShownRef = useRef<string | undefined>(undefined);
@@ -762,7 +788,11 @@ export function AgentInputComposer({
       },
       ...models.map((model) => {
         const providerName = model.providerName || model.modelVendor || '未知供应商';
-        const providerKey = model.providerId || model.providerKey || providerName;
+        // Older connected catalogs expose only the connection ID here. Keep
+        // their named providers separate; this key is UI grouping, never a resource ID.
+        const providerKey = model.modelId.startsWith('connected/')
+          ? JSON.stringify([model.providerId ?? model.providerKey, providerName])
+          : model.providerId || model.providerKey || providerName;
         const logoCandidates = [
           model.displayName,
           model.modelId,
@@ -782,6 +812,7 @@ export function AgentInputComposer({
           providerKey,
           unavailableReason: model.unavailableReason,
           personalDirect: model.personalDirect,
+          enterpriseProvided: model.enterpriseProvided,
           logoCandidates,
           searchText: [label, model.modelId, model.upstreamModelId, providerName]
             .filter(Boolean)
@@ -1485,8 +1516,763 @@ export function AgentInputComposer({
     }
   }
 
+  const hasMobileOptions =
+    enabled.extensions ||
+    enabled.permission ||
+    enabled.model ||
+    Boolean(
+      pluginControl ||
+      usageMeter ||
+      selectedCommand ||
+      (execution?.busy &&
+        actionLayout !== 'single' &&
+        (execution.pause?.visible ||
+          execution.continue?.visible ||
+          (hasComposerContent &&
+            execution.append &&
+            execution.stop &&
+            execution.stop.visible !== false)))
+    );
+  function closeMobileOptions() {
+    setMobileOptionsOpen(false);
+    setPermissionOpen(false);
+    setModelMenuOpen(false);
+    setPluginMenuOpen(false);
+    dismissComposerTrigger();
+  }
+
+  const composerStartControls = (
+    <>
+      {enabled.extensions ? (
+        <button
+          ref={plusTriggerRef}
+          className="agent-home-circle-action agent-home-extension-trigger"
+          type="button"
+          aria-label="打开扩展菜单"
+          aria-expanded={composerTrigger?.kind === 'plus'}
+          onClick={activatePlusTrigger}
+        >
+          <Plus size={20} aria-hidden />
+          {mobile ? <span>添加内容</span> : null}
+        </button>
+      ) : null}
+      {enabled.permission ? (
+        <Popover
+          open={permissionOpen}
+          onOpenChange={setPermissionOpen}
+          trigger="click"
+          placement="topLeft"
+          arrow={false}
+          classNames={{ root: 'agent-home-permission-popover' }}
+          getPopupContainer={() => document.body}
+          content={
+            <div className="agent-home-permission-panel" role="menu" aria-label="执行权限">
+              <header>
+                <h3>应如何批准智能体操作？</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermissionOpen(false);
+                    onOpenPermissionDocs?.();
+                  }}
+                >
+                  了解更多
+                </button>
+              </header>
+              <button
+                type="button"
+                role="menuitemradio"
+                disabled={permissionPending}
+                aria-checked={permission === 'always_ask'}
+                onClick={() => {
+                  onPermissionChange('always_ask');
+                  setPermissionOpen(false);
+                }}
+              >
+                <span className="agent-home-permission-option-icon">
+                  <Hand size={17} aria-hidden />
+                </span>
+                <span className="agent-home-permission-option-copy">
+                  <b>请求批准</b>
+                  <small>会话内部操作之外的工具调用均先询问</small>
+                </span>
+                {permission === 'always_ask' ? <Check size={17} aria-hidden /> : null}
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                disabled={permissionPending}
+                aria-checked={permission === 'on_demand'}
+                onClick={() => {
+                  onPermissionChange('on_demand');
+                  setPermissionOpen(false);
+                }}
+              >
+                <span className="agent-home-permission-option-icon">
+                  <Clock3 size={17} aria-hidden />
+                </span>
+                <span className="agent-home-permission-option-copy">
+                  <b>帮我批准</b>
+                  <small>修改已有数据或产生外部影响时询问</small>
+                </span>
+                {permission === 'on_demand' ? <Check size={17} aria-hidden /> : null}
+              </button>
+              <button
+                className="danger"
+                type="button"
+                role="menuitemradio"
+                disabled={permissionPending}
+                aria-checked={permission === 'full_access'}
+                onClick={requestFullAccess}
+              >
+                <span className="agent-home-permission-option-icon">
+                  <ShieldAlert size={17} aria-hidden />
+                </span>
+                <span className="agent-home-permission-option-copy">
+                  <b>完全访问权限</b>
+                  <small>免除工具调用的批准询问，仍受资源权限和沙箱限制</small>
+                </span>
+                {permission === 'full_access' ? <Check size={17} aria-hidden /> : null}
+              </button>
+            </div>
+          }
+        >
+          <button
+            className={`agent-home-permission${permission === 'full_access' ? ' danger' : ''}`}
+            type="button"
+            aria-label="选择执行权限"
+            aria-expanded={permissionOpen}
+            title={
+              permissionPending
+                ? '正在更新当前任务权限…'
+                : collaborationPermissionLabels[permission]
+            }
+            disabled={permissionPending}
+          >
+            {permission === 'full_access' ? (
+              <ShieldAlert size={16} aria-hidden />
+            ) : (
+              <ShieldCheck size={16} aria-hidden />
+            )}
+            <span className="agent-home-permission-label">
+              {collaborationPermissionLabels[permission]}
+            </span>
+            <ChevronDown size={15} aria-hidden />
+          </button>
+        </Popover>
+      ) : null}
+      {selectedCommand ? (
+        <button
+          type="button"
+          className="agent-home-command-selection"
+          aria-label={`移除指令 ${selectedCommand.item.nameZh ?? selectedCommand.item.name}`}
+          title={`${selectedCommand.item.nameEn ?? selectedCommand.item.name}\n${selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)}\n点击取消选择`}
+          disabled={inputDisabled}
+          onClick={() => {
+            selectedCommand.onRemove();
+            requestAnimationFrame(() => composerInputRef.current?.focus());
+          }}
+        >
+          <TerminalSquare size={16} aria-hidden />
+          <span>{selectedCommand.item.nameZh ?? selectedCommand.item.name}</span>
+          <X size={12} className="agent-home-command-selection-remove" aria-hidden />
+        </button>
+      ) : null}
+    </>
+  );
+  const composerSettingsControls = (
+    <>
+      {usageMeter}
+      {pluginControl ? (
+        <Popover
+          open={Boolean(pluginCapability) && pluginMenuOpen}
+          onOpenChange={(open) => {
+            setPluginMenuOpen(open);
+            if (open) pluginCapability?.onOpen?.();
+          }}
+          trigger="click"
+          placement="topLeft"
+          arrow={false}
+          getPopupContainer={() => document.body}
+          content={
+            pluginCapability ? (
+              <div
+                className="agent-home-plugin-picker"
+                role="listbox"
+                aria-label="本轮插件工具"
+                aria-multiselectable
+              >
+                <ComposerCapabilityList
+                  group={pluginCapability}
+                  onPick={(item) => pickCapability(pluginCapability, item, false)}
+                />
+              </div>
+            ) : null
+          }
+        >
+          <button
+            type="button"
+            className="agent-home-circle-action agent-home-plugin-control"
+            aria-label={
+              pluginControl.accessibleLabel ??
+              `${pluginControl.label ?? '插件'}，当前 ${pluginControl.count} 项`
+            }
+            title={pluginControl.detail}
+            disabled={pluginControl.disabled}
+            onClick={pluginControl.onOpen}
+            aria-haspopup={pluginCapability ? 'listbox' : undefined}
+            aria-expanded={pluginCapability ? pluginMenuOpen : undefined}
+          >
+            <Blocks size={16} aria-hidden />
+          </button>
+        </Popover>
+      ) : null}
+      {enabled.model ? (
+        <Popover
+          open={modelMenuOpen}
+          onOpenChange={(open) => {
+            setModelMenuOpen(open);
+            if (!open) {
+              setModelMenuView('root');
+              setModelSearch('');
+            }
+          }}
+          trigger="click"
+          placement="topLeft"
+          arrow={false}
+          classNames={{ root: 'agent-home-model-popover-shell' }}
+          getPopupContainer={() => document.body}
+          content={
+            <div className="agent-home-model-menu" role="menu" aria-label="任务偏好">
+              {modelMenuView === 'root' || modelMenuView === 'model' ? (
+                <>
+                  <button
+                    className={modelMenuView === 'model' ? 'active' : undefined}
+                    type="button"
+                    role="menuitem"
+                    aria-expanded={modelMenuView === 'model'}
+                    onClick={toggleModelCascade}
+                  >
+                    <b>模型</b>
+                    <span>
+                      {modelsError ? '加载失败' : modelsLoading ? '加载中' : selectedModel}
+                    </span>
+                    <ChevronRight size={16} aria-hidden />
+                  </button>
+                  {parameterControls.map((control) => {
+                    const current = parameterValue(control);
+                    const option = control.options?.find(
+                      (candidate) => candidate.value === String(current)
+                    );
+                    return (
+                      <button
+                        key={control.id}
+                        type="button"
+                        role="menuitem"
+                        title={control.description}
+                        onClick={() => {
+                          setActiveParameterId(control.id);
+                          setModelMenuView('parameter');
+                        }}
+                      >
+                        <b>{control.label}</b>
+                        <span>{option?.label ?? String(current ?? '默认')}</span>
+                        <ChevronRight size={16} aria-hidden />
+                      </button>
+                    );
+                  })}
+                  {parameterProfile ? (
+                    <div className="agent-home-model-advanced">
+                      <span>参数选项由模型配置提供</span>
+                      <ChevronUp size={14} aria-hidden />
+                    </div>
+                  ) : null}
+                  {modelMenuView === 'model' ? (
+                    <section className="agent-home-model-cascade">
+                      <header>
+                        <button
+                          type="button"
+                          aria-label="关闭模型选择"
+                          onClick={() => {
+                            setModelMenuView('root');
+                            setModelSearch('');
+                          }}
+                        >
+                          <ChevronLeft size={16} aria-hidden />
+                        </button>
+                        <h3>选择模型</h3>
+                      </header>
+                      <div className="agent-home-model-cascade-columns">
+                        <nav aria-label="模型供应商">
+                          <button
+                            type="button"
+                            className="agent-home-model-provider-option"
+                            role="menuitemradio"
+                            aria-label={`${defaultModelLabel}，供应商：系统`}
+                            aria-checked={modelId === 'auto'}
+                            onClick={() => {
+                              onModelChange('auto');
+                              setModelMenuView('root');
+                              setModelSearch('');
+                            }}
+                          >
+                            <ModelBrandMark label="系统" logoCandidates={[]} system />
+                            <span className="agent-home-model-option-copy">
+                              <b>跟随默认模型</b>
+                              <small>{defaultModelLabel}</small>
+                            </span>
+                            {modelId === 'auto' ? (
+                              <Check size={16} aria-hidden />
+                            ) : (
+                              <ChevronRight size={16} aria-hidden />
+                            )}
+                          </button>
+                          {modelProviders.map((provider) => (
+                            <button
+                              key={provider.key}
+                              type="button"
+                              className="agent-home-model-provider-option"
+                              aria-label={`${provider.name}，${provider.personal ? '个人供应商' : `${provider.models.length} 个模型`}`}
+                              aria-pressed={activeModelProvider?.key === provider.key}
+                              onClick={() => {
+                                setModelProviderKey(provider.key);
+                                setModelSearch('');
+                                onModelProviderSelect?.(provider.key);
+                              }}
+                            >
+                              <ModelBrandMark
+                                label={provider.name}
+                                logoCandidates={provider.logoCandidates}
+                              />
+                              <span className="agent-home-model-option-copy">
+                                <b>{provider.name}</b>
+                                <small>
+                                  {provider.personal ? '个人 · ' : ''}
+                                  {provider.loading
+                                    ? '加载中…'
+                                    : provider.personal && !provider.modelsLoaded
+                                      ? '点击加载模型'
+                                      : `${provider.models.length} 个模型`}
+                                </small>
+                              </span>
+                              <EnterpriseResourceMark
+                                enterprise={provider.models.some(
+                                  (model) => model.enterpriseProvided === true
+                                )}
+                              />
+                              <ChevronRight size={16} aria-hidden />
+                            </button>
+                          ))}
+                          {modelProvidersError ? (
+                            <div role="alert">
+                              <p>{modelProvidersError}</p>
+                              <button type="button" onClick={onModelProvidersReload}>
+                                重试加载供应商
+                              </button>
+                            </div>
+                          ) : null}
+                        </nav>
+                        <div className="agent-home-model-cascade-models">
+                          <div className="agent-home-model-search">
+                            <UnifiedSearchInput
+                              type="search"
+                              aria-label="搜索模型"
+                              placeholder="搜索模型名称"
+                              value={modelSearch}
+                              onChange={(value) => setModelSearch(value)}
+                              onKeyDown={(event) => event.stopPropagation()}
+                            />
+                          </div>
+                          <div
+                            className="agent-home-model-choice-list"
+                            role="group"
+                            aria-label={
+                              normalizedModelSearch
+                                ? '模型搜索结果'
+                                : (activeModelProvider?.name ?? '模型')
+                            }
+                          >
+                            {!normalizedModelSearch && activeModelProvider?.warning ? (
+                              <p className="agent-home-model-empty" role="alert">
+                                {activeModelProvider.warning}
+                              </p>
+                            ) : null}
+                            {!normalizedModelSearch && activeModelProvider?.loading ? (
+                              <p className="agent-home-model-empty" role="status">
+                                正在加载该供应商的模型…
+                              </p>
+                            ) : !normalizedModelSearch && activeModelProvider?.error ? (
+                              <div className="agent-home-model-empty" role="alert">
+                                <p>{activeModelProvider.error}</p>
+                                <button
+                                  type="button"
+                                  onClick={() => onModelProviderSelect?.(activeModelProvider.key)}
+                                >
+                                  重试加载模型
+                                </button>
+                              </div>
+                            ) : filteredProviderModels.length > 0 ? (
+                              filteredProviderModels.map((option) => (
+                                <button
+                                  key={option.value}
+                                  type="button"
+                                  className="agent-home-model-choice"
+                                  role="menuitemradio"
+                                  aria-label={`${option.label}，供应商：${option.providerName}`}
+                                  aria-checked={modelId === option.value}
+                                  disabled={Boolean(option.unavailableReason)}
+                                  title={option.unavailableReason}
+                                  onClick={() => void selectModelOption(option)}
+                                >
+                                  <ModelBrandMark
+                                    label={option.providerName}
+                                    logoCandidates={option.logoCandidates}
+                                  />
+                                  <span className="agent-home-model-option-copy">
+                                    <b>{option.label}</b>
+                                    <small>
+                                      {option.unavailableReason ??
+                                        (option.personalDirect
+                                          ? '个人供应商 · 直接使用'
+                                          : option.providerName)}
+                                    </small>
+                                  </span>
+                                  <EnterpriseResourceMark
+                                    enterprise={option.enterpriseProvided === true}
+                                  />
+                                  {modelId === option.value ? (
+                                    <Check size={16} aria-hidden />
+                                  ) : null}
+                                </button>
+                              ))
+                            ) : (
+                              <p className="agent-home-model-empty" role="status">
+                                {modelsError
+                                  ? '模型列表加载失败'
+                                  : modelsLoading
+                                    ? '正在加载模型…'
+                                    : normalizedModelSearch
+                                      ? '没有匹配的模型'
+                                      : activeModelProvider?.personal &&
+                                          !activeModelProvider.modelsLoaded
+                                        ? '点击供应商加载模型'
+                                        : activeModelProvider?.personal && !normalizedModelSearch
+                                          ? '供应商暂未返回可用模型，点击供应商可重新加载'
+                                          : activeModelProvider
+                                            ? '没有匹配的模型'
+                                            : '暂无可用模型'}
+                              </p>
+                            )}
+                            {normalizedModelSearch &&
+                            modelProviders.some(
+                              (provider) => provider.personal && !provider.modelsLoaded
+                            ) ? (
+                              <p className="agent-home-model-empty">
+                                搜索已加载的模型；个人供应商可点击加载更多模型。
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
+                </>
+              ) : activeParameter ? (
+                <section className="agent-home-model-submenu">
+                  <header>
+                    <button
+                      type="button"
+                      aria-label="返回任务偏好"
+                      onClick={() => setModelMenuView('root')}
+                    >
+                      <ChevronLeft size={16} aria-hidden />
+                    </button>
+                    <h3>{activeParameter.label}</h3>
+                  </header>
+                  {activeParameter.description ? <p>{activeParameter.description}</p> : null}
+                  {activeParameter.widget === 'select' ? (
+                    (activeParameter.options ?? []).map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={parameterValue(activeParameter) === option.value}
+                        onClick={() => {
+                          selectParameter(activeParameter, option.value);
+                          setModelMenuView('root');
+                        }}
+                      >
+                        <span>{option.label}</span>
+                        {parameterValue(activeParameter) === option.value ? (
+                          <Check size={16} aria-hidden />
+                        ) : null}
+                      </button>
+                    ))
+                  ) : activeParameter.widget === 'toggle' ? (
+                    [true, false].map((option) => (
+                      <button
+                        key={String(option)}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={parameterValue(activeParameter) === option}
+                        onClick={() => {
+                          selectParameter(activeParameter, option);
+                          setModelMenuView('root');
+                        }}
+                      >
+                        <span>{option ? '开启' : '关闭'}</span>
+                        {parameterValue(activeParameter) === option ? (
+                          <Check size={16} aria-hidden />
+                        ) : null}
+                      </button>
+                    ))
+                  ) : (
+                    <label>
+                      <span>{activeParameter.label}</span>
+                      <input
+                        type="number"
+                        min={activeParameter.minimum}
+                        max={activeParameter.maximum}
+                        value={Number(parameterValue(activeParameter) ?? 0)}
+                        onChange={(event) =>
+                          selectParameter(activeParameter, Number(event.target.value))
+                        }
+                      />
+                    </label>
+                  )}
+                </section>
+              ) : null}
+            </div>
+          }
+        >
+          <button
+            className="agent-home-model-config"
+            type="button"
+            aria-label={modelReadOnly ? `当前模型：${selectedModel}` : '配置模型与执行偏好'}
+            disabled={modelReadOnly}
+            aria-expanded={modelMenuOpen}
+            title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
+          >
+            <span className="agent-home-model-config-icon" aria-hidden>
+              <Sparkles size={16} />
+            </span>
+            <EnterpriseResourceMark
+              enterprise={
+                modelOptions.find((option) => option.value === effectiveModelId)
+                  ?.enterpriseProvided === true
+              }
+            />
+            <span className="agent-home-model-config-name">{selectedModel}</span>
+            {primaryParameterSummary ? (
+              <span className="agent-home-model-config-thinking">{primaryParameterSummary}</span>
+            ) : null}
+            {modelReadOnly ? null : <ChevronDown size={14} aria-hidden />}
+          </button>
+        </Popover>
+      ) : null}
+    </>
+  );
+  const composerVoiceControl = (
+    <>
+      {enabled.voice ? (
+        <button
+          className={`agent-home-circle-action agent-home-voice${
+            voice.status === 'listening' ? ' active' : ''
+          }`}
+          type="button"
+          aria-label={
+            voiceMode === 'browser' && !voice.supported
+              ? '语音输入不可用，查看原因'
+              : voice.status === 'listening'
+                ? '停止语音输入'
+                : '开始语音输入'
+          }
+          title={
+            voice.error ??
+            (voiceMode === 'browser' && !voice.supported
+              ? '语音输入不可用，点击查看原因'
+              : voice.status === 'listening'
+                ? '松开结束，上滑录音'
+                : '长按说话')
+          }
+          disabled={inputDisabled}
+          onContextMenu={(event) => event.preventDefault()}
+          onPointerDown={handleVoicePointerDown}
+          onPointerMove={handleVoicePointerMove}
+          onPointerUp={releaseVoiceHold}
+          onPointerCancel={releaseVoiceHold}
+          onClick={toggleVoiceInput}
+        >
+          {voice.status === 'listening' ? (
+            <span className="agent-home-voice-bars" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <Mic size={20} aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+
+  const queueControl = (
+    <>
+      {enabled.submit && execution?.append ? (
+        <button
+          className="agent-home-send"
+          type="button"
+          aria-label={submitLabel}
+          title="发送到候选队列，再选择立即发出或排队"
+          disabled={appendDisabled}
+          onClick={stageComposerDraft}
+        >
+          <ArrowUp size={21} aria-hidden />
+        </button>
+      ) : null}
+    </>
+  );
+  const pauseControl = (
+    <>
+      {execution?.pause?.visible ? (
+        <button
+          className="agent-home-send agent-home-pause-control"
+          type="button"
+          aria-label={
+            execution?.pause.pending
+              ? (execution?.pause.pendingLabel ?? '正在暂停执行')
+              : (execution?.pause.label ?? '暂停执行')
+          }
+          title={execution?.pause.title ?? '当前步骤完成后暂停'}
+          disabled={execution?.pause.disabled}
+          onClick={execution?.pause.onAction}
+        >
+          {execution?.pause.pending ? (
+            <LoaderCircle className="agent-home-spin" size={18} aria-hidden />
+          ) : (
+            <Pause size={18} fill="currentColor" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+  const resumeControl = (
+    <>
+      {execution?.continue?.visible ? (
+        <button
+          className="agent-home-send agent-home-pause-control"
+          type="button"
+          aria-label={
+            execution?.continue.pending
+              ? (execution?.continue.pendingLabel ?? '正在继续执行')
+              : (execution?.continue.label ?? '继续执行')
+          }
+          disabled={execution?.continue.disabled}
+          onClick={execution?.continue.onAction}
+        >
+          {execution?.continue.pending ? (
+            <LoaderCircle className="agent-home-spin" size={18} aria-hidden />
+          ) : (
+            <Play size={18} fill="currentColor" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+  const stopControl = (
+    <>
+      {execution?.stop && execution?.stop.visible !== false ? (
+        <button
+          className="agent-home-send agent-home-stop"
+          type="button"
+          aria-label={
+            execution?.stop.pending
+              ? (execution?.stop.pendingLabel ?? '正在停止当前执行')
+              : (execution?.stop.label ?? '停止当前执行')
+          }
+          title={execution?.stop.title}
+          disabled={execution?.stop.disabled}
+          onClick={execution?.stop.onAction}
+        >
+          {execution?.stop.pending ? (
+            <LoaderCircle className="agent-home-spin" size={18} aria-hidden />
+          ) : (
+            <Square size={16} fill="currentColor" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+  const singleSubmitControl = enabled.submit ? (
+    <button
+      className="agent-home-send"
+      type="button"
+      data-action-state={singleActionDisabled ? 'disabled' : interruptAction ? 'interrupt' : 'send'}
+      aria-label={interruptAction ? '中断执行' : submitLabel}
+      disabled={singleActionDisabled}
+      onClick={() => {
+        if (interruptAction) execution?.stop?.onAction();
+        else void onSubmit();
+      }}
+    >
+      {interruptAction ? (
+        <Square size={16} fill="currentColor" aria-hidden />
+      ) : submitPending ? (
+        <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
+      ) : (
+        <ArrowUp size={21} aria-hidden />
+      )}
+    </button>
+  ) : null;
+  const normalSubmitControl = enabled.submit ? (
+    <button
+      className="agent-home-send"
+      type="button"
+      aria-label={submitLabel}
+      disabled={normalSubmitDisabled}
+      onClick={() => void onSubmit()}
+    >
+      {submitPending ? (
+        <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
+      ) : (
+        <ArrowUp size={21} aria-hidden />
+      )}
+    </button>
+  ) : null;
+  const composerSubmitControls =
+    actionLayout === 'single' ? (
+      singleSubmitControl
+    ) : execution?.busy ? (
+      <>
+        {queueControl}
+        {pauseControl}
+        {resumeControl}
+        {stopControl}
+      </>
+    ) : (
+      normalSubmitControl
+    );
+  const mobileSubmitControl =
+    actionLayout === 'single'
+      ? singleSubmitControl
+      : execution?.busy
+        ? hasComposerContent && execution.append
+          ? queueControl
+          : stopControl
+        : normalSubmitControl;
+  const mobileExecutionControls =
+    actionLayout !== 'single' && execution?.busy ? (
+      <>
+        {pauseControl}
+        {resumeControl}
+        {hasComposerContent && execution.append ? stopControl : null}
+      </>
+    ) : null;
+
   return (
     <div
+      data-mobile={mobile || undefined}
       className={`agent-input-composer${className ? ` ${className}` : ''}${
         fileDropActive ? ' is-dropping-files' : ''
       }`}
@@ -1659,11 +2445,28 @@ export function AgentInputComposer({
                 </button>
               </section>
             ) : null}
+            {mobile && mobileOptionsOpen ? (
+              <div
+                className="agent-home-mobile-options"
+                role="group"
+                aria-label="输入选项"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    closeMobileOptions();
+                    composerInputRef.current?.focus();
+                  }
+                }}
+              >
+                {composerStartControls}
+                {composerSettingsControls}
+                {mobileExecutionControls}
+              </div>
+            ) : null}
             <AgentComposerInput
               ref={composerInputRef}
               inputAriaLabel={inputAriaLabel}
               disabled={inputDisabled}
-              maxRows={8}
+              maxRows={mobile ? 1 : 8}
               minRows={1}
               placeholder={placeholder}
               submitOnEnter={false}
@@ -1671,207 +2474,215 @@ export function AgentInputComposer({
               wrapperClassName="agent-home-composer-input-stack"
               inlineTags={inlineTokens}
               before={
-                visibleRuntimeMode ||
-                chromeCapabilities.length ||
-                contentReferences.length ||
-                messageReferences.length ||
-                attachments.length ? (
-                  <>
-                    {chromeCapabilities.length || visibleRuntimeMode ? (
-                      <div className="agent-home-composer-context" aria-label="本轮使用的能力">
-                        {chromeCapabilities.map(({ group, item, members }) => {
-                          const GroupIcon = group.icon;
-                          return (
+                <div className="agent-home-input-context">
+                  {inputContext}
+                  {visibleRuntimeMode ||
+                  chromeCapabilities.length ||
+                  contentReferences.length ||
+                  messageReferences.length ||
+                  attachments.length ? (
+                    <>
+                      {chromeCapabilities.length || visibleRuntimeMode ? (
+                        <div className="agent-home-composer-context" aria-label="本轮使用的能力">
+                          {chromeCapabilities.map(({ group, item, members }) => {
+                            const GroupIcon = group.icon;
+                            return (
+                              <span
+                                key={`${group.id}:${item.id}`}
+                                className="agent-home-composer-mode agent-home-composer-capability"
+                                data-warning={item.warning ? 'true' : undefined}
+                                title={item.warning ?? item.description ?? item.name}
+                              >
+                                <GroupIcon size={13} aria-hidden />
+                                <span className="agent-home-composer-mode-label">
+                                  {group.label}
+                                </span>
+                                <EnterpriseResourceMark
+                                  enterprise={item.enterpriseProvided === true}
+                                />
+                                <span className="agent-home-composer-mode-name">{item.name}</span>
+                                <button
+                                  type="button"
+                                  className="agent-home-composer-mode-remove"
+                                  aria-label={`移除${group.label} ${item.name}`}
+                                  disabled={inputDisabled}
+                                  onClick={() =>
+                                    members.forEach((member) => group.onToggle(member, false))
+                                  }
+                                >
+                                  <X size={12} aria-hidden />
+                                </button>
+                              </span>
+                            );
+                          })}
+                          {visibleRuntimeMode ? (
                             <span
-                              key={`${group.id}:${item.id}`}
-                              className="agent-home-composer-mode agent-home-composer-capability"
-                              data-warning={item.warning ? 'true' : undefined}
-                              title={item.warning ?? item.description ?? item.name}
+                              className="agent-home-composer-mode"
+                              role="status"
+                              aria-label="已选执行机制"
+                              title={visibleRuntimeMode.mechanism.idea}
                             >
-                              <GroupIcon size={13} aria-hidden />
-                              <span className="agent-home-composer-mode-label">{group.label}</span>
-                              <span className="agent-home-composer-mode-name">{item.name}</span>
-                              <button
-                                type="button"
-                                className="agent-home-composer-mode-remove"
-                                aria-label={`移除${group.label} ${item.name}`}
-                                disabled={inputDisabled}
-                                onClick={() =>
-                                  members.forEach((member) => group.onToggle(member, false))
-                                }
-                              >
-                                <X size={12} aria-hidden />
-                              </button>
-                            </span>
-                          );
-                        })}
-                        {visibleRuntimeMode ? (
-                          <span
-                            className="agent-home-composer-mode"
-                            role="status"
-                            aria-label="已选执行机制"
-                            title={visibleRuntimeMode.mechanism.idea}
-                          >
-                            <WandSparkles size={13} aria-hidden />
-                            <span className="agent-home-composer-mode-label">机制</span>
-                            <span className="agent-home-composer-mode-name">
-                              {visibleRuntimeMode.name}
-                            </span>
-                            {runtimeModes?.onReset ? (
-                              <button
-                                type="button"
-                                className="agent-home-composer-mode-remove"
-                                aria-label={`移除执行机制 ${visibleRuntimeMode.name}，使用默认机制`}
-                                title="使用默认机制"
-                                onClick={runtimeModes.onReset}
-                              >
-                                <X size={12} aria-hidden />
-                              </button>
-                            ) : null}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {contentReferences.length ? (
-                      <section
-                        className="agent-home-content-references"
-                        aria-label="已引用文件内容"
-                      >
-                        <header className="agent-home-content-references-summary">
-                          <span>
-                            <FileText size={13} aria-hidden />
-                            文件内容
-                          </span>
-                          <small>{contentReferences.length} 个引用</small>
-                        </header>
-                        {contentReferences.map((reference, referenceIndex) => {
-                          const expanded = expandedContentReferenceId === reference.id;
-                          const sequence = referenceIndex + 1;
-                          return (
-                            <article
-                              key={reference.id}
-                              className={expanded ? 'is-expanded' : undefined}
-                              aria-label={`文件内容引用 ${sequence}：${reference.location}`}
-                            >
-                              <header>
+                              <WandSparkles size={13} aria-hidden />
+                              <span className="agent-home-composer-mode-label">机制</span>
+                              <span className="agent-home-composer-mode-name">
+                                {visibleRuntimeMode.name}
+                              </span>
+                              {runtimeModes?.onReset ? (
                                 <button
                                   type="button"
-                                  className="agent-home-content-reference-location"
-                                  aria-label={`${expanded ? '收起并定位' : '展开并定位'}引用 ${sequence}：${reference.location}`}
-                                  aria-expanded={expanded}
-                                  onClick={() => {
-                                    setExpandedContentReferenceId((current) =>
-                                      current === reference.id ? undefined : reference.id
-                                    );
-                                    onContentReferenceSelect?.(reference);
-                                  }}
+                                  className="agent-home-composer-mode-remove"
+                                  aria-label={`移除执行机制 ${visibleRuntimeMode.name}，使用默认机制`}
+                                  title="使用默认机制"
+                                  onClick={runtimeModes.onReset}
                                 >
-                                  <span className="agent-home-content-reference-sequence">
-                                    {sequence}
-                                  </span>
-                                  <span>
-                                    <strong>{reference.title}</strong>
-                                    <small>{reference.location}</small>
-                                    <small>
-                                      {reference.items.length
-                                        ? `${reference.items.length} 条批注`
-                                        : '仅引用范围'}
-                                      {reference.detail ? ` · ${reference.detail}` : ''}
-                                    </small>
-                                  </span>
-                                  {expanded ? (
-                                    <ChevronUp size={14} aria-hidden />
-                                  ) : (
-                                    <ChevronDown size={14} aria-hidden />
-                                  )}
+                                  <X size={12} aria-hidden />
                                 </button>
-                                <button
-                                  type="button"
-                                  className="agent-home-content-reference-remove"
-                                  aria-label={`移除文件内容引用 ${sequence}`}
-                                  onClick={() => onContentReferenceRemove?.(reference)}
-                                >
-                                  <X size={14} aria-hidden />
-                                </button>
-                              </header>
-                              {expanded && reference.items.length ? (
-                                <div className="agent-home-content-reference-items">
-                                  {reference.items.map((item, index) => (
-                                    <div key={item.id}>
-                                      <textarea
-                                        aria-label={`编辑引用 ${sequence} 的批注 ${index + 1}`}
-                                        rows={1}
-                                        maxLength={1000}
-                                        value={item.text}
-                                        onChange={(event) =>
-                                          onContentReferenceItemChange?.(
-                                            reference,
-                                            item.id,
-                                            event.target.value
-                                          )
-                                        }
-                                        onBlur={(event) =>
-                                          onContentReferenceItemCommit?.(
-                                            reference,
-                                            item.id,
-                                            event.currentTarget.value
-                                          )
-                                        }
-                                      />
-                                      <button
-                                        type="button"
-                                        aria-label={`移除引用 ${sequence} 的批注 ${index + 1}`}
-                                        onClick={() =>
-                                          onContentReferenceItemRemove?.(reference, item.id)
-                                        }
-                                      >
-                                        <X size={12} aria-hidden />
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : expanded ? (
-                                <small className="agent-home-content-reference-empty">
-                                  未引用批注，可在下方继续描述修改要求
-                                </small>
                               ) : null}
-                            </article>
-                          );
-                        })}
-                      </section>
-                    ) : null}
-                    {messageReferences.length ? (
-                      <div className="agent-home-message-references" aria-label="已引用消息">
-                        <header>
-                          <AtSign size={14} aria-hidden />
-                          <strong>引用上下文</strong>
-                          <small>{messageReferences.length} 条</small>
-                        </header>
-                        <div>
-                          {messageReferences.map((reference) => (
-                            <button
-                              key={reference.id}
-                              type="button"
-                              aria-label={`移除引用 ${reference.author}：${messageReferencePreview(reference.content)}`}
-                              onClick={() => onMessageReferenceRemove?.(reference)}
-                            >
-                              <span>{reference.author}</span>
-                              <small>{messageReferencePreview(reference.content)}</small>
-                              <i aria-hidden>×</i>
-                            </button>
-                          ))}
+                            </span>
+                          ) : null}
                         </div>
-                      </div>
-                    ) : null}
-                    {attachments.length ? (
-                      <ComposerAttachmentList
-                        attachments={attachments}
-                        onAttachmentPreview={onAttachmentPreview}
-                        onAttachmentRemove={onAttachmentRemove}
-                      />
-                    ) : null}
-                  </>
-                ) : null
+                      ) : null}
+                      {contentReferences.length ? (
+                        <section
+                          className="agent-home-content-references"
+                          aria-label="已引用文件内容"
+                        >
+                          <header className="agent-home-content-references-summary">
+                            <span>
+                              <FileText size={13} aria-hidden />
+                              文件内容
+                            </span>
+                            <small>{contentReferences.length} 个引用</small>
+                          </header>
+                          {contentReferences.map((reference, referenceIndex) => {
+                            const expanded = expandedContentReferenceId === reference.id;
+                            const sequence = referenceIndex + 1;
+                            return (
+                              <article
+                                key={reference.id}
+                                className={expanded ? 'is-expanded' : undefined}
+                                aria-label={`文件内容引用 ${sequence}：${reference.location}`}
+                              >
+                                <header>
+                                  <button
+                                    type="button"
+                                    className="agent-home-content-reference-location"
+                                    aria-label={`${expanded ? '收起并定位' : '展开并定位'}引用 ${sequence}：${reference.location}`}
+                                    aria-expanded={expanded}
+                                    onClick={() => {
+                                      setExpandedContentReferenceId((current) =>
+                                        current === reference.id ? undefined : reference.id
+                                      );
+                                      onContentReferenceSelect?.(reference);
+                                    }}
+                                  >
+                                    <span className="agent-home-content-reference-sequence">
+                                      {sequence}
+                                    </span>
+                                    <span>
+                                      <strong>{reference.title}</strong>
+                                      <small>{reference.location}</small>
+                                      <small>
+                                        {reference.items.length
+                                          ? `${reference.items.length} 条批注`
+                                          : '仅引用范围'}
+                                        {reference.detail ? ` · ${reference.detail}` : ''}
+                                      </small>
+                                    </span>
+                                    {expanded ? (
+                                      <ChevronUp size={14} aria-hidden />
+                                    ) : (
+                                      <ChevronDown size={14} aria-hidden />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="agent-home-content-reference-remove"
+                                    aria-label={`移除文件内容引用 ${sequence}`}
+                                    onClick={() => onContentReferenceRemove?.(reference)}
+                                  >
+                                    <X size={14} aria-hidden />
+                                  </button>
+                                </header>
+                                {expanded && reference.items.length ? (
+                                  <div className="agent-home-content-reference-items">
+                                    {reference.items.map((item, index) => (
+                                      <div key={item.id}>
+                                        <textarea
+                                          aria-label={`编辑引用 ${sequence} 的批注 ${index + 1}`}
+                                          rows={1}
+                                          maxLength={1000}
+                                          value={item.text}
+                                          onChange={(event) =>
+                                            onContentReferenceItemChange?.(
+                                              reference,
+                                              item.id,
+                                              event.target.value
+                                            )
+                                          }
+                                          onBlur={(event) =>
+                                            onContentReferenceItemCommit?.(
+                                              reference,
+                                              item.id,
+                                              event.currentTarget.value
+                                            )
+                                          }
+                                        />
+                                        <button
+                                          type="button"
+                                          aria-label={`移除引用 ${sequence} 的批注 ${index + 1}`}
+                                          onClick={() =>
+                                            onContentReferenceItemRemove?.(reference, item.id)
+                                          }
+                                        >
+                                          <X size={12} aria-hidden />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : expanded ? (
+                                  <small className="agent-home-content-reference-empty">
+                                    未引用批注，可在下方继续描述修改要求
+                                  </small>
+                                ) : null}
+                              </article>
+                            );
+                          })}
+                        </section>
+                      ) : null}
+                      {messageReferences.length ? (
+                        <div className="agent-home-message-references" aria-label="已引用消息">
+                          <header>
+                            <AtSign size={14} aria-hidden />
+                            <strong>引用上下文</strong>
+                            <small>{messageReferences.length} 条</small>
+                          </header>
+                          <div>
+                            {messageReferences.map((reference) => (
+                              <button
+                                key={reference.id}
+                                type="button"
+                                aria-label={`移除引用 ${reference.author}：${messageReferencePreview(reference.content)}`}
+                                onClick={() => onMessageReferenceRemove?.(reference)}
+                              >
+                                <span>{reference.author}</span>
+                                <small>{messageReferencePreview(reference.content)}</small>
+                                <i aria-hidden>×</i>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      {attachments.length ? (
+                        <ComposerAttachmentList
+                          attachments={attachments}
+                          onAttachmentPreview={onAttachmentPreview}
+                          onAttachmentRemove={onAttachmentRemove}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
               }
               onClick={rememberComposerCaret}
               onKeyDown={handleComposerKeyDown}
@@ -1927,6 +2738,7 @@ export function AgentInputComposer({
                             key={agent.id}
                             icon={Bot}
                             name={agent.name}
+                            enterpriseProvided={agent.enterpriseProvided}
                             description={agent.description || '指定此智能体完成请求'}
                             selected={selectedParticipants.some(
                               (item) => item.kind === 'agent' && item.id === agent.id
@@ -2019,6 +2831,7 @@ export function AgentInputComposer({
                                   key={agent.id}
                                   icon={Bot}
                                   name={agent.name}
+                                  enterpriseProvided={agent.enterpriseProvided}
                                   description={agent.description || '指定此智能体完成请求'}
                                   selected={selectedParticipants.some(
                                     (item) => item.kind === 'agent' && item.id === agent.id
@@ -2162,685 +2975,29 @@ export function AgentInputComposer({
             <AgentComposerToolbar
               className="agent-home-composer-actions"
               start={
-                <>
-                  {enabled.extensions ? (
+                mobile ? (
+                  hasMobileOptions ? (
                     <button
-                      ref={plusTriggerRef}
-                      className="agent-home-circle-action agent-home-extension-trigger"
                       type="button"
-                      aria-label="打开扩展菜单"
-                      aria-expanded={composerTrigger?.kind === 'plus'}
-                      onClick={activatePlusTrigger}
+                      className="agent-home-circle-action"
+                      aria-label="输入选项"
+                      aria-expanded={mobileOptionsOpen}
+                      onClick={() =>
+                        mobileOptionsOpen ? closeMobileOptions() : setMobileOptionsOpen(true)
+                      }
                     >
                       <Plus size={20} aria-hidden />
                     </button>
-                  ) : null}
-                  {enabled.permission ? (
-                    <Popover
-                      open={permissionOpen}
-                      onOpenChange={setPermissionOpen}
-                      trigger="click"
-                      placement="topLeft"
-                      arrow={false}
-                      classNames={{ root: 'agent-home-permission-popover' }}
-                      getPopupContainer={() => document.body}
-                      content={
-                        <div
-                          className="agent-home-permission-panel"
-                          role="menu"
-                          aria-label="执行权限"
-                        >
-                          <header>
-                            <h3>应如何批准智能体操作？</h3>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPermissionOpen(false);
-                                onOpenPermissionDocs?.();
-                              }}
-                            >
-                              了解更多
-                            </button>
-                          </header>
-                          <button
-                            type="button"
-                            role="menuitemradio"
-                        disabled={permissionPending}
-                            aria-checked={permission === 'always_ask'}
-                            onClick={() => {
-                              onPermissionChange('always_ask');
-                              setPermissionOpen(false);
-                            }}
-                          >
-                            <span className="agent-home-permission-option-icon">
-                              <Hand size={17} aria-hidden />
-                            </span>
-                            <span className="agent-home-permission-option-copy">
-                              <b>请求批准</b>
-                              <small>会话内部操作之外的工具调用均先询问</small>
-                            </span>
-                            {permission === 'always_ask' ? <Check size={17} aria-hidden /> : null}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitemradio"
-                        disabled={permissionPending}
-                            aria-checked={permission === 'on_demand'}
-                            onClick={() => {
-                              onPermissionChange('on_demand');
-                              setPermissionOpen(false);
-                            }}
-                          >
-                            <span className="agent-home-permission-option-icon">
-                              <Clock3 size={17} aria-hidden />
-                            </span>
-                            <span className="agent-home-permission-option-copy">
-                              <b>帮我批准</b>
-                              <small>修改已有数据或产生外部影响时询问</small>
-                            </span>
-                            {permission === 'on_demand' ? <Check size={17} aria-hidden /> : null}
-                          </button>
-                          <button
-                            className="danger"
-                            type="button"
-                            role="menuitemradio"
-                        disabled={permissionPending}
-                            aria-checked={permission === 'full_access'}
-                            onClick={requestFullAccess}
-                          >
-                            <span className="agent-home-permission-option-icon">
-                              <ShieldAlert size={17} aria-hidden />
-                            </span>
-                            <span className="agent-home-permission-option-copy">
-                              <b>完全访问权限</b>
-                              <small>免除工具调用的批准询问，仍受资源权限和沙箱限制</small>
-                            </span>
-                            {permission === 'full_access' ? <Check size={17} aria-hidden /> : null}
-                          </button>
-                        </div>
-                      }
-                    >
-                      <button
-                        className={`agent-home-permission${permission === 'full_access' ? ' danger' : ''}`}
-                        type="button"
-                        aria-label="选择执行权限"
-                        aria-expanded={permissionOpen}
-                        title={permissionPending ? '正在更新当前任务权限…' : collaborationPermissionLabels[permission]}
-                    disabled={permissionPending}
-                      >
-                        {permission === 'full_access' ? (
-                          <ShieldAlert size={16} aria-hidden />
-                        ) : (
-                          <ShieldCheck size={16} aria-hidden />
-                        )}
-                        <span className="agent-home-permission-label">
-                          {collaborationPermissionLabels[permission]}
-                        </span>
-                        <ChevronDown size={15} aria-hidden />
-                      </button>
-                    </Popover>
-                  ) : null}
-                  {selectedCommand ? (
-                    <button
-                      type="button"
-                      className="agent-home-command-selection"
-                      aria-label={`移除指令 ${selectedCommand.item.nameZh ?? selectedCommand.item.name}`}
-                      title={`${selectedCommand.item.nameEn ?? selectedCommand.item.name}\n${selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)}\n点击取消选择`}
-                      disabled={inputDisabled}
-                      onClick={() => {
-                        selectedCommand.onRemove();
-                        requestAnimationFrame(() => composerInputRef.current?.focus());
-                      }}
-                    >
-                      <TerminalSquare size={16} aria-hidden />
-                      <span>{selectedCommand.item.nameZh ?? selectedCommand.item.name}</span>
-                      <X size={12} className="agent-home-command-selection-remove" aria-hidden />
-                    </button>
-                  ) : null}
-                </>
+                  ) : null
+                ) : (
+                  composerStartControls
+                )
               }
               end={
                 <>
-                  {usageMeter}
-                  {pluginControl ? (
-                    <Popover
-                      open={Boolean(pluginCapability) && pluginMenuOpen}
-                      onOpenChange={(open) => {
-                        setPluginMenuOpen(open);
-                        if (open) pluginCapability?.onOpen?.();
-                      }}
-                      trigger="click"
-                      placement="topLeft"
-                      arrow={false}
-                      getPopupContainer={() => document.body}
-                      content={
-                        pluginCapability ? (
-                          <div
-                            className="agent-home-plugin-picker"
-                            role="listbox"
-                            aria-label="本轮插件工具"
-                            aria-multiselectable
-                          >
-                            <ComposerCapabilityList
-                              group={pluginCapability}
-                              onPick={(item) => pickCapability(pluginCapability, item, false)}
-                            />
-                          </div>
-                        ) : null
-                      }
-                    >
-                      <button
-                        type="button"
-                        className="agent-home-circle-action agent-home-plugin-control"
-                        aria-label={
-                          pluginControl.accessibleLabel ??
-                          `${pluginControl.label ?? '插件'}，当前 ${pluginControl.count} 项`
-                        }
-                        title={pluginControl.detail}
-                        disabled={pluginControl.disabled}
-                        onClick={pluginControl.onOpen}
-                        aria-haspopup={pluginCapability ? 'listbox' : undefined}
-                        aria-expanded={pluginCapability ? pluginMenuOpen : undefined}
-                      >
-                        <Blocks size={16} aria-hidden />
-                      </button>
-                    </Popover>
-                  ) : null}
-                  {enabled.model ? (
-                    <Popover
-                      open={modelMenuOpen}
-                      onOpenChange={(open) => {
-                        setModelMenuOpen(open);
-                        if (!open) {
-                          setModelMenuView('root');
-                          setModelSearch('');
-                        }
-                      }}
-                      trigger="click"
-                      placement="topLeft"
-                      arrow={false}
-                      classNames={{ root: 'agent-home-model-popover-shell' }}
-                      getPopupContainer={() => document.body}
-                      content={
-                        <div className="agent-home-model-menu" role="menu" aria-label="任务偏好">
-                          {modelMenuView === 'root' || modelMenuView === 'model' ? (
-                            <>
-                              <button
-                                className={modelMenuView === 'model' ? 'active' : undefined}
-                                type="button"
-                                role="menuitem"
-                                aria-expanded={modelMenuView === 'model'}
-                                onClick={toggleModelCascade}
-                              >
-                                <b>模型</b>
-                                <span>
-                                  {modelsError
-                                    ? '加载失败'
-                                    : modelsLoading
-                                      ? '加载中'
-                                      : selectedModel}
-                                </span>
-                                <ChevronRight size={16} aria-hidden />
-                              </button>
-                              {parameterControls.map((control) => {
-                                const current = parameterValue(control);
-                                const option = control.options?.find(
-                                  (candidate) => candidate.value === String(current)
-                                );
-                                return (
-                                  <button
-                                    key={control.id}
-                                    type="button"
-                                    role="menuitem"
-                                    title={control.description}
-                                    onClick={() => {
-                                      setActiveParameterId(control.id);
-                                      setModelMenuView('parameter');
-                                    }}
-                                  >
-                                    <b>{control.label}</b>
-                                    <span>{option?.label ?? String(current ?? '默认')}</span>
-                                    <ChevronRight size={16} aria-hidden />
-                                  </button>
-                                );
-                              })}
-                              {parameterProfile ? (
-                                <div className="agent-home-model-advanced">
-                                  <span>参数选项由模型配置提供</span>
-                                  <ChevronUp size={14} aria-hidden />
-                                </div>
-                              ) : null}
-                              {modelMenuView === 'model' ? (
-                                <section className="agent-home-model-cascade">
-                                  <header>
-                                    <button
-                                      type="button"
-                                      aria-label="关闭模型选择"
-                                      onClick={() => {
-                                        setModelMenuView('root');
-                                        setModelSearch('');
-                                      }}
-                                    >
-                                      <ChevronLeft size={16} aria-hidden />
-                                    </button>
-                                    <h3>选择模型</h3>
-                                  </header>
-                                  <div className="agent-home-model-cascade-columns">
-                                    <nav aria-label="模型供应商">
-                                      <button
-                                        type="button"
-                                        className="agent-home-model-provider-option"
-                                        role="menuitemradio"
-                                        aria-label={`${defaultModelLabel}，供应商：系统`}
-                                        aria-checked={modelId === 'auto'}
-                                        onClick={() => {
-                                          onModelChange('auto');
-                                          setModelMenuView('root');
-                                          setModelSearch('');
-                                        }}
-                                      >
-                                        <ModelBrandMark label="系统" logoCandidates={[]} system />
-                                        <span className="agent-home-model-option-copy">
-                                          <b>跟随默认模型</b>
-                                          <small>{defaultModelLabel}</small>
-                                        </span>
-                                        {modelId === 'auto' ? (
-                                          <Check size={16} aria-hidden />
-                                        ) : (
-                                          <ChevronRight size={16} aria-hidden />
-                                        )}
-                                      </button>
-                                      {modelProviders.map((provider) => (
-                                        <button
-                                          key={provider.key}
-                                          type="button"
-                                          className="agent-home-model-provider-option"
-                                          aria-label={`${provider.name}，${provider.personal ? '个人供应商' : `${provider.models.length} 个模型`}`}
-                                          aria-pressed={activeModelProvider?.key === provider.key}
-                                          onClick={() => {
-                                            setModelProviderKey(provider.key);
-                                            setModelSearch('');
-                                            onModelProviderSelect?.(provider.key);
-                                          }}
-                                        >
-                                          <ModelBrandMark
-                                            label={provider.name}
-                                            logoCandidates={provider.logoCandidates}
-                                          />
-                                          <span className="agent-home-model-option-copy">
-                                            <b>{provider.name}</b>
-                                            <small>
-                                              {provider.personal ? '个人 · ' : ''}
-                                              {provider.loading
-                                                ? '加载中…'
-                                                : provider.personal && !provider.modelsLoaded
-                                                  ? '点击加载模型'
-                                                  : `${provider.models.length} 个模型`}
-                                            </small>
-                                          </span>
-                                          <ChevronRight size={16} aria-hidden />
-                                        </button>
-                                      ))}
-                                      {modelProvidersError ? (
-                                        <div role="alert">
-                                          <p>{modelProvidersError}</p>
-                                          <button type="button" onClick={onModelProvidersReload}>
-                                            重试加载供应商
-                                          </button>
-                                        </div>
-                                      ) : null}
-                                    </nav>
-                                    <div className="agent-home-model-cascade-models">
-                                      <div className="agent-home-model-search">
-                                        <UnifiedSearchInput
-                                          type="search"
-                                          aria-label="搜索模型"
-                                          placeholder="搜索模型名称"
-                                          value={modelSearch}
-                                          onChange={(value) => setModelSearch(value)}
-                                          onKeyDown={(event) => event.stopPropagation()}
-                                        />
-                                      </div>
-                                      <div
-                                        className="agent-home-model-choice-list"
-                                        role="group"
-                                        aria-label={
-                                          normalizedModelSearch
-                                            ? '模型搜索结果'
-                                            : (activeModelProvider?.name ?? '模型')
-                                        }
-                                      >
-                                        {!normalizedModelSearch && activeModelProvider?.warning ? (
-                                          <p className="agent-home-model-empty" role="alert">
-                                            {activeModelProvider.warning}
-                                          </p>
-                                        ) : null}
-                                        {!normalizedModelSearch && activeModelProvider?.loading ? (
-                                          <p className="agent-home-model-empty" role="status">
-                                            正在加载该供应商的模型…
-                                          </p>
-                                        ) : !normalizedModelSearch && activeModelProvider?.error ? (
-                                          <div className="agent-home-model-empty" role="alert">
-                                            <p>{activeModelProvider.error}</p>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                onModelProviderSelect?.(activeModelProvider.key)
-                                              }
-                                            >
-                                              重试加载模型
-                                            </button>
-                                          </div>
-                                        ) : filteredProviderModels.length > 0 ? (
-                                          filteredProviderModels.map((option) => (
-                                            <button
-                                              key={option.value}
-                                              type="button"
-                                              className="agent-home-model-choice"
-                                              role="menuitemradio"
-                                              aria-label={`${option.label}，供应商：${option.providerName}`}
-                                              aria-checked={modelId === option.value}
-                                              disabled={Boolean(option.unavailableReason)}
-                                              title={option.unavailableReason}
-                                              onClick={() => void selectModelOption(option)}
-                                            >
-                                              <ModelBrandMark
-                                                label={option.providerName}
-                                                logoCandidates={option.logoCandidates}
-                                              />
-                                              <span className="agent-home-model-option-copy">
-                                                <b>{option.label}</b>
-                                                <small>
-                                                  {option.unavailableReason ??
-                                                    (option.personalDirect
-                                                      ? '个人供应商 · 直接使用'
-                                                      : option.providerName)}
-                                                </small>
-                                              </span>
-                                              {modelId === option.value ? (
-                                                <Check size={16} aria-hidden />
-                                              ) : null}
-                                            </button>
-                                          ))
-                                        ) : (
-                                          <p className="agent-home-model-empty" role="status">
-                                            {modelsError
-                                              ? '模型列表加载失败'
-                                              : modelsLoading
-                                                ? '正在加载模型…'
-                                                : normalizedModelSearch
-                                                  ? '没有匹配的模型'
-                                                  : activeModelProvider?.personal &&
-                                                      !activeModelProvider.modelsLoaded
-                                                    ? '点击供应商加载模型'
-                                                    : activeModelProvider?.personal &&
-                                                        !normalizedModelSearch
-                                                      ? '供应商暂未返回可用模型，点击供应商可重新加载'
-                                                      : activeModelProvider
-                                                        ? '没有匹配的模型'
-                                                        : '暂无可用模型'}
-                                          </p>
-                                        )}
-                                        {normalizedModelSearch &&
-                                        modelProviders.some(
-                                          (provider) => provider.personal && !provider.modelsLoaded
-                                        ) ? (
-                                          <p className="agent-home-model-empty">
-                                            搜索已加载的模型；个人供应商可点击加载更多模型。
-                                          </p>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </section>
-                              ) : null}
-                            </>
-                          ) : activeParameter ? (
-                            <section className="agent-home-model-submenu">
-                              <header>
-                                <button
-                                  type="button"
-                                  aria-label="返回任务偏好"
-                                  onClick={() => setModelMenuView('root')}
-                                >
-                                  <ChevronLeft size={16} aria-hidden />
-                                </button>
-                                <h3>{activeParameter.label}</h3>
-                              </header>
-                              {activeParameter.description ? (
-                                <p>{activeParameter.description}</p>
-                              ) : null}
-                              {activeParameter.widget === 'select' ? (
-                                (activeParameter.options ?? []).map((option) => (
-                                  <button
-                                    key={option.value}
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={parameterValue(activeParameter) === option.value}
-                                    onClick={() => {
-                                      selectParameter(activeParameter, option.value);
-                                      setModelMenuView('root');
-                                    }}
-                                  >
-                                    <span>{option.label}</span>
-                                    {parameterValue(activeParameter) === option.value ? (
-                                      <Check size={16} aria-hidden />
-                                    ) : null}
-                                  </button>
-                                ))
-                              ) : activeParameter.widget === 'toggle' ? (
-                                [true, false].map((option) => (
-                                  <button
-                                    key={String(option)}
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={parameterValue(activeParameter) === option}
-                                    onClick={() => {
-                                      selectParameter(activeParameter, option);
-                                      setModelMenuView('root');
-                                    }}
-                                  >
-                                    <span>{option ? '开启' : '关闭'}</span>
-                                    {parameterValue(activeParameter) === option ? (
-                                      <Check size={16} aria-hidden />
-                                    ) : null}
-                                  </button>
-                                ))
-                              ) : (
-                                <label>
-                                  <span>{activeParameter.label}</span>
-                                  <input
-                                    type="number"
-                                    min={activeParameter.minimum}
-                                    max={activeParameter.maximum}
-                                    value={Number(parameterValue(activeParameter) ?? 0)}
-                                    onChange={(event) =>
-                                      selectParameter(activeParameter, Number(event.target.value))
-                                    }
-                                  />
-                                </label>
-                              )}
-                            </section>
-                          ) : null}
-                        </div>
-                      }
-                    >
-                      <button
-                        className="agent-home-model-config"
-                        type="button"
-                        aria-label={
-                          modelReadOnly ? `当前模型：${selectedModel}` : '配置模型与执行偏好'
-                        }
-                        disabled={modelReadOnly}
-                        aria-expanded={modelMenuOpen}
-                        title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
-                      >
-                        <span className="agent-home-model-config-icon" aria-hidden>
-                          <Sparkles size={16} />
-                        </span>
-                        <span className="agent-home-model-config-name">{selectedModel}</span>
-                        {primaryParameterSummary ? (
-                          <span className="agent-home-model-config-thinking">
-                            {primaryParameterSummary}
-                          </span>
-                        ) : null}
-                        {modelReadOnly ? null : <ChevronDown size={14} aria-hidden />}
-                      </button>
-                    </Popover>
-                  ) : null}
-                  {enabled.voice ? (
-                    <button
-                      className={`agent-home-circle-action agent-home-voice${
-                        voice.status === 'listening' ? ' active' : ''
-                      }`}
-                      type="button"
-                      aria-label={
-                        voiceMode === 'browser' && !voice.supported
-                          ? '语音输入不可用，查看原因'
-                          : voice.status === 'listening'
-                            ? '停止语音输入'
-                            : '开始语音输入'
-                      }
-                      title={
-                        voice.error ??
-                        (voiceMode === 'browser' && !voice.supported
-                          ? '语音输入不可用，点击查看原因'
-                          : voice.status === 'listening'
-                            ? '松开结束，上滑录音'
-                            : '长按说话')
-                      }
-                      disabled={inputDisabled}
-                      onContextMenu={(event) => event.preventDefault()}
-                      onPointerDown={handleVoicePointerDown}
-                      onPointerMove={handleVoicePointerMove}
-                      onPointerUp={releaseVoiceHold}
-                      onPointerCancel={releaseVoiceHold}
-                      onClick={toggleVoiceInput}
-                    >
-                      {voice.status === 'listening' ? (
-                        <span className="agent-home-voice-bars" aria-hidden>
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                      ) : (
-                        <Mic size={20} aria-hidden />
-                      )}
-                    </button>
-                  ) : null}
-                  {actionLayout === 'single' ? (
-                    enabled.submit ? (
-                      <button
-                        className="agent-home-send"
-                        type="button"
-                        data-action-state={
-                          singleActionDisabled ? 'disabled' : interruptAction ? 'interrupt' : 'send'
-                        }
-                        aria-label={interruptAction ? '中断执行' : submitLabel}
-                        disabled={singleActionDisabled}
-                        onClick={() => {
-                          if (interruptAction) execution?.stop?.onAction();
-                          else void onSubmit();
-                        }}
-                      >
-                        {interruptAction ? (
-                          <Square size={16} fill="currentColor" aria-hidden />
-                        ) : submitPending ? (
-                          <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
-                        ) : (
-                          <ArrowUp size={21} aria-hidden />
-                        )}
-                      </button>
-                    ) : null
-                  ) : execution?.busy ? (
-                    <>
-                      {enabled.submit && execution.append ? (
-                        <button
-                          className="agent-home-send"
-                          type="button"
-                          aria-label={submitLabel}
-                          title="发送到候选队列，再选择立即发出或排队"
-                          disabled={appendDisabled}
-                          onClick={stageComposerDraft}
-                        >
-                          <ArrowUp size={21} aria-hidden />
-                        </button>
-                      ) : null}
-                      {execution.pause?.visible ? (
-                        <button
-                          className="agent-home-send agent-home-pause-control"
-                          type="button"
-                          aria-label={
-                            execution.pause.pending
-                              ? (execution.pause.pendingLabel ?? '正在暂停执行')
-                              : (execution.pause.label ?? '暂停执行')
-                          }
-                          title={execution.pause.title ?? '当前步骤完成后暂停'}
-                          disabled={execution.pause.disabled}
-                          onClick={execution.pause.onAction}
-                        >
-                          {execution.pause.pending ? (
-                            <LoaderCircle className="agent-home-spin" size={18} aria-hidden />
-                          ) : (
-                            <Pause size={18} fill="currentColor" aria-hidden />
-                          )}
-                        </button>
-                      ) : null}
-                      {execution.continue?.visible ? (
-                        <button
-                          className="agent-home-send agent-home-pause-control"
-                          type="button"
-                          aria-label={
-                            execution.continue.pending
-                              ? (execution.continue.pendingLabel ?? '正在继续执行')
-                              : (execution.continue.label ?? '继续执行')
-                          }
-                          disabled={execution.continue.disabled}
-                          onClick={execution.continue.onAction}
-                        >
-                          {execution.continue.pending ? (
-                            <LoaderCircle className="agent-home-spin" size={18} aria-hidden />
-                          ) : (
-                            <Play size={18} fill="currentColor" aria-hidden />
-                          )}
-                        </button>
-                      ) : null}
-                      {execution.stop && execution.stop.visible !== false ? (
-                        <button
-                          className="agent-home-send agent-home-stop"
-                          type="button"
-                          aria-label={
-                            execution.stop.pending
-                              ? (execution.stop.pendingLabel ?? '正在停止当前执行')
-                              : (execution.stop.label ?? '停止当前执行')
-                          }
-                          title={execution.stop.title}
-                          disabled={execution.stop.disabled}
-                          onClick={execution.stop.onAction}
-                        >
-                          {execution.stop.pending ? (
-                            <LoaderCircle className="agent-home-spin" size={18} aria-hidden />
-                          ) : (
-                            <Square size={16} fill="currentColor" aria-hidden />
-                          )}
-                        </button>
-                      ) : null}
-                    </>
-                  ) : enabled.submit ? (
-                    <button
-                      className="agent-home-send"
-                      type="button"
-                      aria-label={submitLabel}
-                      disabled={normalSubmitDisabled}
-                      onClick={() => void onSubmit()}
-                    >
-                      {submitPending ? (
-                        <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
-                      ) : (
-                        <ArrowUp size={21} aria-hidden />
-                      )}
-                    </button>
-                  ) : null}
+                  {mobile ? null : composerSettingsControls}
+                  {composerVoiceControl}
+                  {mobile ? mobileSubmitControl : composerSubmitControls}
                 </>
               }
             />
@@ -3126,6 +3283,7 @@ function ComposerPlusCascade({
                   key={agent.id}
                   icon={Bot}
                   name={agent.name}
+                  enterpriseProvided={agent.enterpriseProvided}
                   description={agent.description || '指定此智能体完成请求'}
                   selected={selectedParticipants.some(
                     (item) => item.kind === 'agent' && item.id === agent.id
@@ -3255,6 +3413,7 @@ function ComposerPlusCategory({
 }
 
 function ComposerPaletteOption({
+  enterpriseProvided = false,
   checkable = false,
   description,
   disabled = false,
@@ -3264,6 +3423,7 @@ function ComposerPaletteOption({
   title,
   onSelect
 }: {
+  enterpriseProvided?: boolean;
   checkable?: boolean;
   description: string;
   disabled?: boolean;
@@ -3288,6 +3448,7 @@ function ComposerPaletteOption({
         <b>{name}</b>
         {description ? <small>{description}</small> : null}
       </span>
+      <EnterpriseResourceMark enterprise={enterpriseProvided} />
       {checkable ? (
         <span className="agent-home-palette-check" aria-hidden>
           {selected ? <Check size={13} /> : null}
@@ -3367,6 +3528,7 @@ function ComposerCapabilityList({
               <ComposerPaletteOption
                 key={item.id}
                 checkable
+                enterpriseProvided={item.enterpriseProvided}
                 icon={group.icon}
                 name={item.name}
                 description={item.warning ?? item.description ?? ''}

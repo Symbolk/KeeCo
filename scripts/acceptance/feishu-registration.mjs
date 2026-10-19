@@ -1,3 +1,4 @@
+/* global Headers */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -274,7 +275,7 @@ try {
 } finally {
   globalThis.fetch = realFetch;
   await app?.close();
-  let schemasRemoved = false;
+  let schemasRemoved;
   try {
     await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     schemasRemoved =

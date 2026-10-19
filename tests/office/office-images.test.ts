@@ -6,7 +6,7 @@ import {
   validateImage,
   MAX_IMAGE_SIDE,
   MAX_IMAGE_PIXELS
-} from '../../packages/office/src/images.js';
+} from '../../packages/plugins/src/builtin/office/service/src/images.js';
 
 function tinyPng(width = 8, height = 8, corruptCrc = false): Buffer {
   const png = new PNG({ width, height });

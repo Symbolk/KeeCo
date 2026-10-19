@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
@@ -40,6 +40,8 @@ import { SystemOverview } from './SystemOverview';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import '../session/personalCompanion.css';
 import { SessionRecommendations } from '../session/SessionRecommendations';
+import { HomeOverview } from './HomeOverview';
+import './HomeOverview.css';
 
 const apps = (
   ['files', 'knowledge', 'memory', 'highlights', 'agents', 'automation', 'market'] as const
@@ -70,12 +72,14 @@ function ClockWidget({ now }: { now: Date }) {
 }
 
 export default function DesktopHome({
+  unified = false,
   background = false,
   docked = false,
   composerHidden = false,
   minimizedApplicationIds = [],
   windowCards
 }: {
+  unified?: boolean;
   background?: boolean;
   docked?: boolean;
   composerHidden?: boolean;
@@ -110,6 +114,7 @@ export default function DesktopHome({
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>([]);
   const sessionPlugins = useSessionPlugins(selectedPlugins, setSelectedPlugins);
   const navigate = useNavigate();
+  const location = useLocation();
   const [now, setNow] = useState(() => new Date());
   const [prompt, setPrompt] = useState('');
   const [sendError, setSendError] = useState<string>();
@@ -123,19 +128,31 @@ export default function DesktopHome({
   const [dockOverlayHost, setDockOverlayHost] = useState<HTMLElement | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const homeFileInput = useRef<HTMLInputElement>(null);
   const composerDock = useRef<HTMLDivElement>(null);
   const composerScope = useId();
   const composerSequence = useRef(0);
+  useEffect(() => {
+    if (!unified || !location.state?.newConversation || sendingRef.current) return;
+    setPrompt('');
+    setFiles([]);
+    setParticipants([]);
+    setKnowledgeIds([]);
+    setSendError(undefined);
+    composer.current?.focus();
+  }, [unified, location.key, location.state]);
   const mobile = style === 'ios' || style === 'android';
   const centered = !background && minimizedApplicationIds.length === 0;
   const recent = useQuery({
     queryKey: ['sessions', user?.tenantId, user?.id, 'desktop-recent'],
-    queryFn: () => listSessions({ limit: 5 }),
+    queryFn: () => listSessions({ limit: unified ? 12 : 5 }),
     enabled: signedIn && centered,
     retry: false
   });
   const recentSessions =
-    recent.data?.sessions.filter((session) => !session.personalCompanion).slice(0, 4) ?? [];
+    recent.data?.sessions
+      .filter((session) => !session.personalCompanion)
+      .slice(0, unified ? 12 : 4) ?? [];
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -155,7 +172,7 @@ export default function DesktopHome({
     return () => cancelAnimationFrame(frame);
   }, [mobile]);
   useEffect(() => {
-    if (mobile || centered) return;
+    if (mobile) return;
     const dock = composerDock.current;
     const workspace = dock?.closest<HTMLElement>('.desktop-workspace');
     if (!dock || !workspace) return;
@@ -183,6 +200,7 @@ export default function DesktopHome({
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
+    if (unified) return;
     const shortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return;
@@ -193,7 +211,7 @@ export default function DesktopHome({
     };
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, []);
+  }, [unified]);
 
   function closeSearch() {
     setSearchOpen(false);
@@ -361,24 +379,28 @@ export default function DesktopHome({
     </ControlButton>
   );
 
+  const sessionComposeHeading = (
+    <header className="os-session-compose-heading">
+      <ApplicationIcon index={7} className="os-orb" />
+      <div>
+        <h1>
+          {mobile ? (
+            '今天，想做点什么？'
+          ) : (
+            <>
+              和 KeeCo 一起，
+              <br />
+              让想法变成成果<span className="os-caret"> |</span>
+            </>
+          )}
+        </h1>
+      </div>
+    </header>
+  );
+
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label="向 KeeCo 发消息">
-      <header className="os-session-compose-heading">
-        <ApplicationIcon index={7} className="os-orb" />
-        <div>
-          <h1>
-            {mobile ? (
-              '今天，想做点什么？'
-            ) : (
-              <>
-                和 KeeCo 一起，
-                <br />
-                让想法变成成果<span className="os-caret"> |</span>
-              </>
-            )}
-          </h1>
-        </div>
-      </header>
+      {!unified && !mobile && sessionComposeHeading}
       <SubmissionRecovery
         submissionKey={signedIn && user?.id ? `${user.id}:new` : null}
         busy={sending}
@@ -391,7 +413,7 @@ export default function DesktopHome({
         className="os-home-composer"
         actionLayout="single"
         inputRef={composer}
-        inputAriaLabel="桌面消息输入"
+        inputAriaLabel={unified ? '首页消息输入' : '桌面消息输入'}
         headerActions={
           sendError ? (
             <p role="alert" style={{ margin: 0, fontSize: 12, color: '#b33b46' }}>
@@ -515,7 +537,7 @@ export default function DesktopHome({
         submitPending={sending}
         submitDisabled={!prompt.trim() || sending}
       />
-      {signedIn ? (
+      {!unified && signedIn ? (
         <Link className="personal-companion-invite" to="/session/heart-to-heart">
           <span className="personal-companion-invite-icon">
             <Heart size={21} aria-hidden />
@@ -527,11 +549,13 @@ export default function DesktopHome({
           <ChevronRight className="personal-companion-invite-arrow" size={17} aria-hidden />
         </Link>
       ) : null}
-      <SessionRecommendations
-        onSelect={preparePrompt}
-        disabled={!signedIn}
-        identityKey={user?.id}
-      />
+      {!unified && (
+        <SessionRecommendations
+          onSelect={preparePrompt}
+          disabled={!signedIn}
+          identityKey={user?.id}
+        />
+      )}
     </section>
   );
 
@@ -551,6 +575,46 @@ export default function DesktopHome({
     />
   );
 
+  if (unified)
+    return (
+      <>
+        <HomeOverview
+          sessions={recentSessions}
+          signedIn={signedIn}
+          loading={signedIn && recent.isLoading}
+          error={Boolean(recent.error)}
+          onRetry={() => void recent.refetch()}
+          identity={`${user?.accountId ?? user?.id ?? 'guest'}:${user?.tenantId ?? ''}`}
+          composer={sessionComposeCard}
+          draft={prompt}
+          attachmentNames={files.map(({ file }) => file.name)}
+          onStartIdea={() => {
+            setPrompt((current) => (current.trim() ? current : '我有一个想法，想和你一起理一理：'));
+            composer.current?.focus();
+          }}
+          onChooseFiles={() => homeFileInput.current?.click()}
+        />
+        <input
+          ref={homeFileInput}
+          type="file"
+          multiple
+          hidden
+          aria-label="首页选择资料"
+          onChange={(event) => {
+            const selected = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = '';
+            if (!selected.length) return;
+            setFiles((current) => [
+              ...current,
+              ...selected.map((file) => ({ id: nextComposerKey('file'), file }))
+            ]);
+            composer.current?.focus();
+          }}
+        />
+        {searchPanel}
+      </>
+    );
+
   return (
     <main
       className={`os-desktop os-${style}${signedIn ? '' : ' os-desktop-guest'}${centered ? ' os-desktop-centered' : ''}`}
@@ -564,7 +628,10 @@ export default function DesktopHome({
         {!mobile && (
           <div className="os-desktop-header-widgets" inert={background} aria-hidden={background}>
             <div className="os-header-runtime">
-              <SystemOverview signedIn={signedIn} />
+              <SystemOverview
+                signedIn={signedIn}
+                identity={{ tenantId: user?.tenantId, userId: user?.id }}
+              />
               <ClockWidget now={now} />
             </div>
           </div>
@@ -573,6 +640,7 @@ export default function DesktopHome({
         {dockAccountHost && createPortal(dockAccount, dockAccountHost)}
       </header>
       <div className="os-desktop-content">
+        {mobile && sessionComposeHeading}
         {signedIn && !mobile && (
           <div className="os-greeting">
             <div>
@@ -610,42 +678,42 @@ export default function DesktopHome({
             {!mobile && windowCards}
           </div>
         )}
+        {signedIn && centered && (recentSessions.length > 0 || recent.error) && (
+          <section className="os-recent-sessions" aria-label="最近会话">
+            <h2>最近会话</h2>
+            {recent.error && (
+              <p className="os-recent-sessions-error" role="status">
+                暂时无法加载最近会话
+                <ControlButton htmlType="button" onClick={() => void recent.refetch()}>
+                  重试
+                </ControlButton>
+              </p>
+            )}
+            <ul>
+              {recentSessions.map((session) => (
+                <li key={session.id}>
+                  <Link to={`/session/${encodeURIComponent(session.id)}`}>
+                    <MessageSquare size={16} aria-hidden="true" />
+                    <span className="os-recent-session-title">
+                      {session.title.trim() || '未命名会话'}
+                    </span>
+                    {session.updatedAt && (
+                      <time dateTime={session.updatedAt}>
+                        {new Date(session.updatedAt).toLocaleDateString('zh-CN', {
+                          month: 'numeric',
+                          day: 'numeric'
+                        })}
+                      </time>
+                    )}
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
           {sessionComposeCard}
-          {signedIn && centered && (recentSessions.length > 0 || recent.error) && (
-            <section className="os-recent-sessions" aria-label="最近会话">
-              <h2>最近会话</h2>
-              {recent.error && (
-                <p className="os-recent-sessions-error" role="status">
-                  暂时无法加载最近会话
-                  <ControlButton htmlType="button" onClick={() => void recent.refetch()}>
-                    重试
-                  </ControlButton>
-                </p>
-              )}
-              <ul>
-                {recentSessions.map((session) => (
-                  <li key={session.id}>
-                    <Link to={`/session/${encodeURIComponent(session.id)}`}>
-                      <MessageSquare size={16} aria-hidden="true" />
-                      <span className="os-recent-session-title">
-                        {session.title.trim() || '未命名会话'}
-                      </span>
-                      {session.updatedAt && (
-                        <time dateTime={session.updatedAt}>
-                          {new Date(session.updatedAt).toLocaleDateString('zh-CN', {
-                            month: 'numeric',
-                            day: 'numeric'
-                          })}
-                        </time>
-                      )}
-                      <ChevronRight size={14} aria-hidden="true" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </div>
       </div>
       {dockOverlayHost ? createPortal(searchPanel, dockOverlayHost) : searchPanel}

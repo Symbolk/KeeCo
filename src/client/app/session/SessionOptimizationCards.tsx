@@ -10,8 +10,8 @@ import { Bot, Sparkles, Check, Loader2 } from 'lucide-react';
 import type { SessionOptimizationView, OptimizationEvidenceView } from '@keeco/contracts';
 import type { useSessionOptimizations } from './useSessionOptimizations';
 import './SessionOptimizationCards.css';
-type Props = ReturnType<typeof useSessionOptimizations>;
-const labels: Record<SessionOptimizationView['state'], string> = {
+type Props = Omit<ReturnType<typeof useSessionOptimizations>, 'loaded'>;
+export const optimizationStateLabels: Record<SessionOptimizationView['state'], string> = {
   collecting: '待设置',
   ready: '待开始',
   running: '优化中',
@@ -231,7 +231,8 @@ export function SessionOptimizationCards(host: Props) {
               </div>
               <span className="sess-optimization-state" data-state={job.state}>
                 {working && <Loader2 size={13} className="sess-optimization-spin" />}
-                {job.state === 'adopted' && <Check size={13} />} {labels[job.state]}
+                {job.state === 'adopted' && <Check size={13} />}{' '}
+                {optimizationStateLabels[job.state]}
               </span>
             </header>
             <AuthoringRequirements notes={job.requirements} />

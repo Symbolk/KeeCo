@@ -24,9 +24,11 @@ export function tabCloseMenu(tabs: Tab[], key: string): NonNullable<MenuProps['i
       ['close-others', '关闭其他标签页'],
       ['close-all', '关闭所有标签页']
     ] as const
-  )
-    .filter(([action]) => tabCloseTargets(tabs, key, action).length)
-    .map(([key, label]) => ({ key, label }));
+  ).map(([action, label]) => ({
+    key: action,
+    label,
+    disabled: tabCloseTargets(tabs, key, action).length === 0
+  }));
 }
 /** A cancellation/save in progress stops the batch; only approved files may be removed. */
 export async function approvedTabCloses(

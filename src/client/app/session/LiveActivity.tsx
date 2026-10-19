@@ -1,3 +1,4 @@
+import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useMemo, useState, type JSX } from 'react';
@@ -105,6 +106,7 @@ export function liveLabel(live: LiveActivity): { label: string } {
 
 export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: readonly string[]) {
   let modelName: string | undefined;
+  let enterpriseProvided = false;
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
   for (const item of items) {
@@ -120,8 +122,10 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
     }
     if (payload?.kind !== 'model' && detail?.kind !== 'model' && payload?.tool !== 'model.generate')
       continue;
-    if (typeof payload?.modelName === 'string' && payload.modelName.trim())
+    if (typeof payload?.modelName === 'string' && payload.modelName.trim()) {
       modelName = payload.modelName;
+      enterpriseProvided = payload.enterpriseProvided === true;
+    }
     const usage = record(detail?.usage);
     const input = usage?.promptTokens;
     const output = usage?.completionTokens;
@@ -132,6 +136,7 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
   }
   return {
     modelName,
+    enterpriseProvided,
     inputTokens,
     outputTokens
   };
@@ -183,7 +188,7 @@ export function TurnLiveStatus({
   useEffect(() => setChangedAt(Date.now()), [progress]);
   const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
   const { label } = stalled ? { label: '正在准备下一步' } : liveLabel(live);
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
+  const { modelName, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
   );
@@ -196,6 +201,7 @@ export function TurnLiveStatus({
       <span className="sess-live-elapsed">
         {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
       </span>
+      <EnterpriseResourceMark enterprise={enterpriseProvided} />
       <span className="sess-live-model">{modelName ?? '—'}</span>
       <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
     </div>

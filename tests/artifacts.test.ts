@@ -230,6 +230,7 @@ describe('artifact service (metadata commit failure cleanup)', () => {
       get: (t, id) => inner.get(t, id),
       findById: (id) => inner.findById(id),
       findByIdempotencyKey: (t, k) => inner.findByIdempotencyKey(t, k),
+      readPublicationKey: (t, id) => inner.readPublicationKey(t, id),
       list: (t, o) => inner.list(t, o),
       countLiveByBlobKey: (k) => inner.countLiveByBlobKey(k),
       listCollectable: (l) => inner.listCollectable(l),

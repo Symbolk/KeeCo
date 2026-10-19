@@ -24,3 +24,23 @@ scripts/acceptance/resource-document/build/
 runtime/mobile-auth-build/
 .codegraph/
 output/
+
+# Local recordings and generated presentation/video artifacts are not source.
+# Keep them out of Git staging and automatic workspace diff snapshots.
+# Editing scripts, content JSON, subtitles and Markdown remain visible to Git.
+/.cache/
+/docs/sucai/**/*.mov
+/docs/sucai/**/*.mp4
+/docs/sucai/**/*.mkv
+/docs/sucai/**/*.webm
+/docs/sucai/keeco-film/frames/
+/docs/marketing/**/*.zip
+/docs/marketing/**/*.pptx
+/docs/marketing/**/*.pdf
+/docs/marketing/*-build/renders/
+/docs/marketing/*-build/template-renders/
+/docs/灵玑/.build-*/
+/docs/灵玑/output/
+
+# Local investigation scratch files
+/tmp/

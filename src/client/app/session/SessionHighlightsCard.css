@@ -149,27 +149,6 @@
   color: #cf1322;
 }
 
-/* Selection "标为重点" floating action (design §6: 拖选不立即写入). */
-.sess-hl-selection {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid var(--sess-border);
-  background: var(--tlaic-color-bg-container, #fff);
-  box-shadow: 0 4px 16px #22252b1f;
-}
-
-/* Mark button beside 复制 on messages. */
-/* Agent messages gain an actions row only for marking; reveal it the same
-   way user-message actions appear (session.css keys on data-role='user'). */
-.sess-message[data-role='agent']:hover .sess-message-actions,
-.sess-message[data-role='agent'] .sess-message-actions:focus-within {
-  opacity: 1;
-}
-
 /* Source reveal flash. */
 [data-item-id].sess-highlight-flash {
   animation: sess-highlight-flash 2.4s ease-out 1;
@@ -185,26 +164,7 @@
   }
 }
 
-/* Toolbar toggle + count badge. */
-.sess-hl-toggle {
-  position: relative;
-}
-.sess-hl-badge {
-  position: absolute;
-  top: -4px;
-  right: -6px;
-  min-width: 15px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: var(--sess-accent);
-  color: #fff;
-  font-size: 10px;
-  line-height: 15px;
-  text-align: center;
-  pointer-events: none;
-}
-
-/* Marked toast with 撤销 (design §6). */
+/* Source navigation notice. */
 .sess-hl-toast {
   position: fixed;
   left: 50%;

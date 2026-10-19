@@ -1,5 +1,9 @@
 import type { Pool } from 'pg';
-import { PgProjectFiles, ProjectError, ownedSessionProjectFile } from '@keeco/session';
+import {
+  PgProjectFiles,
+  ProjectError,
+  ownedSessionProjectFile
+} from '@keeco/plugins/builtin/sessions';
 
 /** Result shapes derived from the store itself so both sides of the access
  * interface share one resolution of the contracts types. */
@@ -69,10 +73,19 @@ type FileActor = { tenantId: string; userId: string };
  * project → file tree, resolved per call. Shared-session participants keep
  * their own identities and resolve nothing here.
  */
-export function createProjectFileToolsAccess(pool: Pool): ProjectFileToolsAccess {
-  const files = new PgProjectFiles(pool);
+export function createProjectFileToolsAccess(
+  storage:
+    | Pool
+    | {
+        files: Pick<PgProjectFiles, 'list' | 'read' | 'search' | 'write' | 'edit' | 'remove'>;
+        target: (actor: FileActor, sessionId: string) => ReturnType<typeof ownedSessionProjectFile>;
+      }
+): ProjectFileToolsAccess {
+  const files = 'files' in storage ? storage.files : new PgProjectFiles(storage);
   async function target(actor: FileActor, sessionId: string) {
-    const resolved = await ownedSessionProjectFile(pool, actor, sessionId);
+    const resolved = await ('files' in storage
+      ? storage.target(actor, sessionId)
+      : ownedSessionProjectFile(storage, actor, sessionId));
     if (!resolved) throw new Error('project_session_required');
     if ('unavailable' in resolved) throw new Error(resolved.unavailable);
     return resolved;
@@ -92,9 +105,7 @@ export function createProjectFileToolsAccess(pool: Pool): ProjectFileToolsAccess
     async list(input) {
       input.signal?.throwIfAborted();
       const { projectId } = await target(input.actor, input.sessionId);
-      const result = await call(() =>
-        files.list(input.actor, projectId, input.prefix)
-      );
+      const result = await call(() => files.list(input.actor, projectId, input.prefix));
       return {
         projectId,
         ...result,
@@ -127,7 +138,8 @@ export function createProjectFileToolsAccess(pool: Pool): ProjectFileToolsAccess
     async write(input) {
       input.signal?.throwIfAborted();
       const { projectId, lifecycle } = await target(input.actor, input.sessionId);
-      if (lifecycle !== 'active') throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
+      if (lifecycle !== 'active')
+        throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       const file = await call(() =>
         files.write(input.actor, projectId, {
           path: input.path,
@@ -143,7 +155,8 @@ export function createProjectFileToolsAccess(pool: Pool): ProjectFileToolsAccess
     async edit(input) {
       input.signal?.throwIfAborted();
       const { projectId, lifecycle } = await target(input.actor, input.sessionId);
-      if (lifecycle !== 'active') throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
+      if (lifecycle !== 'active')
+        throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       return call(() =>
         files.edit(input.actor, projectId, {
           path: input.path,

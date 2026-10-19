@@ -1,0 +1,846 @@
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import type { ToolDispatchIntent } from '@keeco/harness';
+import { SessionSeq, type SessionEvent } from '@keeco/harness/runtime/session';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import type { RunBudget } from '@keeco/contracts';
+import {
+  LateWriteError,
+  RunInputConflictError,
+  type RunLedgerPort,
+  type RunToolApprovalPort
+} from '@keeco/harness';
+import { SqliteDatabase } from '@keeco/storage';
+import type { SubmitRunInput } from '@keeco/agent-runtime';
+// The T09 SQLite ledger ports and the T08 store now resolve through the
+// package indexes (dist) like every other backend test; the earlier direct
+// ../packages/*/src imports made this whole file fail at module load whenever
+// a source path moved (the T1259 H04/H11/H18/H19 signature).
+import {
+  SqliteRunLedgerPort,
+  SqliteRunToolApprovalPort,
+  sqliteRunCoordinateKey
+} from '@keeco/plugin-platform';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+
+const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
+// The ledger port reads the owner-process clock (SQLite has no server now(),
+// exactly like PG's now()) — there is no injectable clock. So run deadlines
+// and leases must be seeded relative to the REAL current time, never a fixed
+// historical timestamp, or every dispatch would refuse budget_exhausted.
+const T0 = new Date();
+const iso = (date: Date) => date.toISOString();
+
+/**
+ * T09 assertion source (L13/L14/L18): the SQLite RunLedger + tool-approval
+ * ports against the single owner file, seeded through the real T08
+ * SqliteRunStore. The runtime_sessions tables below are the verbatim DDL of
+ * migrations-sqlite/0001_runtime_sessions.sql (A03's domain) so accept/ack
+ * run against the true column contract. NOT executed during development —
+ * A05 runs it in the unified isolated verification stage.
+ */
+describe('personal-local harness ledger (SQLite owner)', () => {
+  let directory: string;
+  let database: SqliteDatabase;
+  let store: SqliteRunStore;
+  let ledger: SqliteRunLedgerPort;
+  let approvals: SqliteRunToolApprovalPort;
+
+  const seed = async (overrides: Partial<SubmitRunInput> = {}) => {
+    const submitted = await store.submitRun({
+      runId: 'run_h1',
+      taskId: 'task_h1',
+      tenantId: 'tenant-a',
+      workspaceId: 'ws-1',
+      authority: 'local',
+      idempotencyKey: 'op-h-1',
+      idempotencyDigest: 'digest-h-1',
+      prompt: 'summarize',
+      tools: [],
+      budget: BUDGET,
+      binding: null,
+      principal: null,
+      history: null,
+      now: T0,
+      ...overrides
+    });
+    if (submitted.outcome !== 'created') throw new Error(`submit rejected: ${submitted.outcome}`);
+    return submitted.run;
+  };
+
+  const claimInput = (runId: string, runtimeSessionId = 'rs-1') => ({
+    tenantId: 'tenant-a',
+    conversationId: 'conv-1',
+    runId,
+    runtimeSessionId,
+    publicationId: 'pub-local',
+    generationId: 'gen-local',
+    createdAt: iso(T0)
+  });
+
+  /** Claim a seeded pending run and return the live ownership record. */
+  const claimRun = async (runId: string, runtimeSessionId = 'rs-1') => {
+    const claim = await ledger.claimQueuedRun(claimInput(runId, runtimeSessionId));
+    if (!claim.claimed) throw new Error(`claim refused: ${JSON.stringify(claim)}`);
+    const ownership = await ledger.resolveRunForSession(runtimeSessionId);
+    if (!ownership) throw new Error('mapping missing after claim');
+    return { claim, ownership };
+  };
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'keeco-harness-ledger-'));
+    database = await SqliteDatabase.open(join(directory, 'authority.db'));
+    store = await SqliteRunStore.open(database);
+    // A03's session-log tables (migrations-sqlite/0001, verbatim), plus the
+    // minimal projection of A03's session_aliases its h2h probe reads. The
+    // deployed owner file carries both domains; revalidateRun's EXISTS on
+    // session_aliases resolves at prepare time even for non-session runs, so
+    // the table must exist or the port fails closed (by design).
+    await database.transaction([
+      {
+        sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (
+          id TEXT PRIMARY KEY, header TEXT NOT NULL, inherited INTEGER NOT NULL CHECK(inherited>=0),
+          event_count INTEGER NOT NULL DEFAULT 0 CHECK(event_count>=0),
+          materialized INTEGER NOT NULL DEFAULT 0, writer TEXT,
+          checkpoint_seq INTEGER, checkpoint_data BLOB, checkpoint_digest TEXT
+        )`,
+        script: false
+      },
+      {
+        sql: `CREATE TABLE IF NOT EXISTS runtime_session_events (
+          session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,
+          seq INTEGER NOT NULL CHECK(seq>=0), event TEXT NOT NULL,
+          PRIMARY KEY(session_id,seq)
+        )`,
+        script: false
+      },
+      {
+        sql: `CREATE TABLE IF NOT EXISTS session_aliases (
+          session_id TEXT NOT NULL, source_kind TEXT NOT NULL
+        )`,
+        script: false
+      }
+    ]);
+    ledger = new SqliteRunLedgerPort(database);
+    approvals = new SqliteRunToolApprovalPort(database, { pollMs: 20 });
+  });
+
+  afterEach(async () => {
+    await database.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('shares the run coordinate key with SqliteRunStore (L18)', async () => {
+    // The literal contract: SqliteRunStore.runLock coordinates on
+    // `agent-run:<id>`; the ledger port must use the SAME key or the
+    // bridge claim and the store's dispatch claim stop excluding each
+    // other (PG closes this with the agent_runs row lock).
+    expect(sqliteRunCoordinateKey('run_x')).toBe('agent-run:run_x');
+    await seed({
+      runId: 'run_x',
+      taskId: 'task_x',
+      idempotencyKey: 'op-x',
+      idempotencyDigest: 'd-x'
+    });
+    // Deterministic serialization probe: a store-key section held open must
+    // gate claimQueuedRun's transition — no check-then-act interleave.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void database
+      .coordinate('agent-run:run_x', async () => {
+        await gate;
+      })
+      .catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const claimPromise = ledger.claimQueuedRun(claimInput('run_x'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const mid = await database.query('SELECT status FROM agent_runs WHERE id = ?', ['run_x']);
+    expect((mid.rows[0] as { status: string }).status).toBe('pending');
+    release();
+    const claim = await claimPromise;
+    expect(claim.claimed).toBe(true);
+    const after = await database.query('SELECT status FROM agent_runs WHERE id = ?', ['run_x']);
+    expect((after.rows[0] as { status: string }).status).toBe('running');
+  });
+
+  it('claimQueuedRun walks the refusal order and only then transitions (L13)', async () => {
+    expect(await ledger.claimQueuedRun(claimInput('run_missing'))).toEqual({
+      claimed: false,
+      reason: 'not-found'
+    });
+    const terminal = await seed({
+      runId: 'run_term',
+      taskId: 'task_term',
+      idempotencyKey: 'op-term',
+      idempotencyDigest: 'd-term'
+    });
+    // pending → succeeded is not a legal transition (RUN_TRANSITIONS): the
+    // terminal fixture walks pending → running → succeeded like real settles.
+    const terminalRunning = await store.advanceDriver(terminal.id, 0, { status: 'running' }, T0);
+    if (!terminalRunning) throw new Error('advance lost race');
+    if (
+      !(await store.advanceDriver(
+        terminal.id,
+        terminalRunning.driverVersion,
+        { status: 'succeeded' },
+        T0
+      ))
+    )
+      throw new Error('advance lost race');
+    expect(await ledger.claimQueuedRun(claimInput('run_term'))).toEqual({
+      claimed: false,
+      reason: 'terminal'
+    });
+    const advancing = await seed({
+      runId: 'run_adv',
+      taskId: 'task_adv',
+      idempotencyKey: 'op-adv',
+      idempotencyDigest: 'd-adv'
+    });
+    if (!(await store.advanceDriver(advancing.id, 0, { status: 'running' }, T0)))
+      throw new Error('advance lost race');
+    // Mapping-less advancing run = legacy dispatch loop property (I-12).
+    expect(await ledger.claimQueuedRun(claimInput('run_adv'))).toEqual({
+      claimed: false,
+      reason: 'already-advancing'
+    });
+    const sealed = await seed({
+      runId: 'run_sealed',
+      taskId: 'task_sealed',
+      idempotencyKey: 'op-sealed',
+      idempotencyDigest: 'd-sealed'
+    });
+    await database.query('UPDATE agent_runs SET composition_publication_id = ? WHERE id = ?', [
+      'sha256:other',
+      sealed.id
+    ]);
+    expect(await ledger.claimQueuedRun(claimInput('run_sealed'))).toEqual({
+      claimed: false,
+      reason: 'wrong-publication',
+      sealedPublicationId: 'sha256:other'
+    });
+    const conflicted = await seed({
+      runId: 'run_conf',
+      taskId: 'task_conf',
+      idempotencyKey: 'op-conf',
+      idempotencyDigest: 'd-conf'
+    });
+    await database.query(
+      `INSERT INTO agent_session_mappings
+         (tenant_id, conversation_id, run_id, runtime_session_id, publication_id, generation_id,
+          writer_fence, lease_expires_at, released_at, created_at, updated_at)
+       VALUES ('tenant-a', 'conv-1', ?, 'rs-conf', 'pub-local', 'gen-local', 'f-foreign', ?, NULL, ?, ?)`,
+      [conflicted.id, iso(new Date(T0.getTime() + 60_000)), iso(T0), iso(T0)]
+    );
+    const refusal = await ledger.claimQueuedRun(claimInput('run_conf', 'rs-conf'));
+    expect(refusal.claimed).toBe(false);
+    if (refusal.claimed) throw new Error('Expected writer conflict');
+    expect(refusal.reason).toBe('writer-conflict');
+    if (!refusal.claimed && refusal.reason === 'writer-conflict')
+      expect(refusal.currentFence).toBe('f-foreign');
+  });
+
+  it('claimQueuedRun transitions, records run.started, bumps generation, demotes foreign in-flight (L13)', async () => {
+    const run = await seed({
+      runId: 'run_claim',
+      taskId: 'task_claim',
+      idempotencyKey: 'op-claim',
+      idempotencyDigest: 'd-claim'
+    });
+    const before = await store.getRun(run.id);
+    await database.query(
+      `INSERT INTO agent_call_correlations
+         (run_id, call_id, attempt_id, provider_or_tool, kind, dispatch_state, writer_fence, intent_recorded_at)
+       VALUES (?, 'call_stale', 'att_stale', 'model', 'model', 'in-flight', 'f-dead', ?)`,
+      [run.id, iso(T0)]
+    );
+    const { claim, ownership } = await claimRun(run.id);
+    expect(claim.transitioned).toBe(true);
+    expect(claim.fence).not.toBe('f-dead');
+    expect(ownership.writerFence).toBe(claim.fence);
+    const row = await database.query(
+      'SELECT status, lease_generation FROM agent_runs WHERE id = ?',
+      [run.id]
+    );
+    expect((row.rows[0] as { status: string }).status).toBe('running');
+    expect(Number((row.rows[0] as { lease_generation: number }).lease_generation)).toBe(
+      (before?.leaseGeneration ?? 0) + 1
+    );
+    const events = await database.query(
+      "SELECT event_seq FROM agent_run_events WHERE run_id = ? AND type = 'run.started'",
+      [run.id]
+    );
+    expect(events.rows.length).toBe(1);
+    const demoted = await database.query(
+      'SELECT dispatch_state FROM agent_call_correlations WHERE run_id = ? AND call_id = ?',
+      [run.id, 'call_stale']
+    );
+    expect((demoted.rows[0] as { dispatch_state: string }).dispatch_state).toBe('external-unknown');
+    const fairness = await database.query(
+      'SELECT actor FROM resource_run_dispatch_fairness WHERE actor = ?',
+      ['tenant-a']
+    );
+    expect(fairness.rows.length).toBe(1);
+  });
+
+  it('claimWriter refuses a live foreign lease and steals released/expired rows (L13)', async () => {
+    const run = await seed({
+      runId: 'run_w',
+      taskId: 'task_w',
+      idempotencyKey: 'op-w',
+      idempotencyDigest: 'd-w'
+    });
+    const first = await ledger.claimWriter(claimInput(run.id, 'rs-w'));
+    expect(first.claimed).toBe(true);
+    const second = await ledger.claimWriter(claimInput(run.id, 'rs-w'));
+    expect(second.claimed).toBe(false);
+    if (!second.claimed) expect(second.currentFence).toBe(first.fence);
+    // The live holder renews; a fence that is not ours never does.
+    const holding = await ledger.resolveRunForSession('rs-w');
+    expect(
+      await ledger.renewWriter({
+        runId: run.id,
+        runtimeSessionId: 'rs-w',
+        writerFence: holding!.writerFence
+      })
+    ).toBe(true);
+    expect(
+      await ledger.renewWriter({
+        runId: run.id,
+        runtimeSessionId: 'rs-w',
+        writerFence: 'f-not-ours'
+      })
+    ).toBe(false);
+    // Released rows adopt a fresh fence.
+    await ledger.releaseWriter(holding!);
+    const reclaimed = await ledger.claimWriter(claimInput(run.id, 'rs-w'));
+    expect(reclaimed.claimed).toBe(true);
+    if (reclaimed.claimed) expect(reclaimed.fence).not.toBe(first.fence);
+    // Expired leases are stealable too.
+    await database.query(
+      'UPDATE agent_session_mappings SET lease_expires_at = ? WHERE runtime_session_id = ?',
+      [iso(new Date(T0.getTime() - 1)), 'rs-w']
+    );
+    const stolen = await ledger.claimWriter(claimInput(run.id, 'rs-w'));
+    expect(stolen.claimed).toBe(true);
+  });
+
+  it('beginDispatch records intents before dispatch and replays recorded receipts (L13)', async () => {
+    const run = await seed({
+      runId: 'run_d',
+      taskId: 'task_d',
+      idempotencyKey: 'op-d',
+      idempotencyDigest: 'd-d'
+    });
+    const { ownership } = await claimRun(run.id);
+    const intent: ToolDispatchIntent = {
+      executionPin: { capability: 'test.echo' },
+      schemaDigest: 'sha256:' + 'a'.repeat(64),
+      sideEffect: 'none',
+      arguments: { text: 'hi' }
+    };
+    const begun = await ledger.beginDispatch({
+      ownership,
+      callId: 'call_d1',
+      attemptId: 'att_d1',
+      providerOrTool: 'test.echo',
+      kind: 'tool',
+      intent
+    });
+    expect(begun).toEqual({ state: 'new', fence: ownership.writerFence });
+    await ledger.recordReceipt(
+      {
+        runId: run.id,
+        callId: 'call_d1',
+        attemptId: 'att_d1',
+        providerOrTool: 'test.echo',
+        kind: 'tool',
+        intent,
+        dispatchState: 'in-flight',
+        writerFence: ownership.writerFence,
+        intentRecordedAt: iso(T0)
+      },
+      { outcome: 'succeeded', result: { text: 'echo:hi' } }
+    );
+    const replay = await ledger.beginDispatch({
+      ownership,
+      callId: 'call_d1',
+      attemptId: 'att_d1',
+      providerOrTool: 'test.echo',
+      kind: 'tool',
+      intent
+    });
+    expect(replay.state).toBe('completed');
+    if (replay.state === 'completed') expect(replay.receipt.outcome).toBe('succeeded');
+    // The receipt write itself is idempotent under the same identity.
+    await ledger.recordReceipt(
+      {
+        runId: run.id,
+        callId: 'call_d1',
+        attemptId: 'att_d1',
+        providerOrTool: 'test.echo',
+        kind: 'tool',
+        intent,
+        dispatchState: 'completed',
+        writerFence: ownership.writerFence,
+        intentRecordedAt: iso(T0)
+      },
+      { outcome: 'succeeded', result: { text: 'echo:hi' } }
+    );
+    // A fenced-out holder's late receipt is a LateWriteError, not a write.
+    await ledger.releaseWriter(ownership);
+    await expect(
+      ledger.recordReceipt(
+        {
+          runId: run.id,
+          callId: 'call_d1',
+          attemptId: 'att_d1',
+          providerOrTool: 'test.echo',
+          kind: 'tool',
+          intent,
+          dispatchState: 'completed',
+          writerFence: ownership.writerFence,
+          intentRecordedAt: iso(T0)
+        },
+        { outcome: 'failed', reason: 'late' }
+      )
+    ).rejects.toThrow(LateWriteError);
+  });
+
+  it('beginDispatch refuses once the call budget is exhausted (L13)', async () => {
+    const run = await seed({
+      runId: 'run_b',
+      taskId: 'task_b',
+      idempotencyKey: 'op-b',
+      idempotencyDigest: 'd-b',
+      budget: { ...BUDGET, maxCalls: 1 }
+    });
+    const { ownership } = await claimRun(run.id);
+    const first = await ledger.beginDispatch({
+      ownership,
+      callId: 'call_b1',
+      attemptId: 'att_b1',
+      providerOrTool: 'test.echo',
+      kind: 'tool',
+      intent: {
+        executionPin: { capability: 'test.echo' },
+        schemaDigest: 'sha256:' + 'a'.repeat(64),
+        sideEffect: 'none',
+        arguments: {}
+      }
+    });
+    expect(first.state).toBe('new');
+    const second = await ledger.beginDispatch({
+      ownership,
+      callId: 'call_b2',
+      attemptId: 'att_b2',
+      providerOrTool: 'test.echo',
+      kind: 'tool',
+      intent: {
+        executionPin: { capability: 'test.echo' },
+        schemaDigest: 'sha256:' + 'a'.repeat(64),
+        sideEffect: 'none',
+        arguments: {}
+      }
+    });
+    expect(second).toEqual({ state: 'refused', reason: 'budget_exhausted' });
+  });
+
+  it('run inputs walk the three P05 states with CAS and fence guards (L13)', async () => {
+    const run = await seed({
+      runId: 'run_in',
+      taskId: 'task_in',
+      idempotencyKey: 'op-in',
+      idempotencyDigest: 'd-in'
+    });
+    const { ownership } = await claimRun(run.id, 'rs-in');
+    await database.query(
+      "INSERT INTO runtime_sessions (id, header, inherited, materialized) VALUES ('rs-in', '{}', 0, 0)"
+    );
+    const recorded = await ledger.recordRunInput({
+      runId: run.id,
+      inputId: 'in-1',
+      content: 'first ask'
+    });
+    expect(recorded.created).toBe(true);
+    expect(recorded.inputSeq).toBe(1);
+    const replayed = await ledger.recordRunInput({
+      runId: run.id,
+      inputId: 'in-1',
+      content: 'first ask'
+    });
+    expect(replayed.created).toBe(false);
+    expect(replayed.inputSeq).toBe(1);
+    await expect(
+      ledger.recordRunInput({ runId: run.id, inputId: 'in-1', content: 'different' })
+    ).rejects.toThrow(RunInputConflictError);
+    const envelope: SessionEvent = {
+      type: 'user/message',
+      time: T0.getTime(),
+      surfaceOp: 'append',
+      seq: SessionSeq(0),
+      data: createUserMessage({
+        source: { kind: 'user', inputId: 'in-1' },
+        content: [{ type: 'text', text: 'first ask' }]
+      })
+    };
+    // Stale expected count refuses with the fresh count.
+    await expect(
+      ledger.acceptRunInput({
+        runId: run.id,
+        runtimeSessionId: 'rs-in',
+        tenantId: 'tenant-a',
+        inputId: 'in-1',
+        writerFence: ownership.writerFence,
+        expectedSessionEventCount: 5,
+        event: { ...envelope, seq: SessionSeq(5) }
+      })
+    ).rejects.toThrow(/session-seq-stale/);
+    const accepted = await ledger.acceptRunInput({
+      runId: run.id,
+      runtimeSessionId: 'rs-in',
+      tenantId: 'tenant-a',
+      inputId: 'in-1',
+      writerFence: ownership.writerFence,
+      expectedSessionEventCount: 0,
+      event: envelope
+    });
+    expect(accepted).toEqual({
+      inputSeq: 1,
+      sessionEventSeq: 0,
+      replay: false,
+      nextSessionEventCount: 1
+    });
+    // Committed-accept replay: the stored receipt IS the verdict, whatever
+    // expected count a crashed caller recomputed.
+    expect(
+      await ledger.acceptRunInput({
+        runId: run.id,
+        runtimeSessionId: 'rs-in',
+        tenantId: 'tenant-a',
+        inputId: 'in-1',
+        writerFence: ownership.writerFence,
+        expectedSessionEventCount: 1,
+        event: { ...envelope, seq: SessionSeq(1) }
+      })
+    ).toEqual({ inputSeq: 1, sessionEventSeq: 0, replay: true, nextSessionEventCount: 1 });
+    // A fenced-out writer cannot accept further inputs.
+    await database.query(
+      'UPDATE agent_session_mappings SET writer_fence = ? WHERE runtime_session_id = ?',
+      ['f-other', 'rs-in']
+    );
+    await expect(
+      ledger.acceptRunInput({
+        runId: run.id,
+        runtimeSessionId: 'rs-in',
+        tenantId: 'tenant-a',
+        inputId: 'in-1',
+        writerFence: ownership.writerFence,
+        expectedSessionEventCount: 1,
+        event: { ...envelope, seq: SessionSeq(1) }
+      })
+    ).rejects.toThrow(LateWriteError);
+    await database.query(
+      'UPDATE agent_session_mappings SET writer_fence = ? WHERE runtime_session_id = ?',
+      [ownership.writerFence, 'rs-in']
+    );
+    // Durable turn completion proves processing (foldInputProcessing shape).
+    await database.transaction([
+      {
+        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 1, ?)",
+        params: [JSON.stringify({ type: 'turn/start', seq: 1, data: { turn: 1 } })]
+      },
+      {
+        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 2, ?)",
+        params: [
+          JSON.stringify({
+            type: 'agent/inbox/spliced',
+            seq: 2,
+            data: {
+              target: 'next-turn',
+              start: 0,
+              removedCount: 0,
+              inserted: [{ source: { kind: 'user', inputId: 'in-1' } }]
+            }
+          })
+        ]
+      },
+      {
+        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 3, ?)",
+        params: [
+          JSON.stringify({
+            type: 'agent/inbox/spliced',
+            seq: 3,
+            data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }
+          })
+        ]
+      },
+      {
+        sql: "INSERT INTO runtime_session_events (session_id, seq, event) VALUES ('rs-in', 4, ?)",
+        params: [
+          JSON.stringify({
+            type: 'turn/end',
+            seq: 4,
+            data: { turn: 1, reason: { kind: 'completed' } }
+          })
+        ]
+      }
+    ]);
+    expect(
+      await ledger.acknowledgeInputProcessed({
+        runId: run.id,
+        runtimeSessionId: 'rs-in',
+        inputId: 'in-1',
+        writerFence: ownership.writerFence
+      })
+    ).toBe(true);
+    expect(
+      await ledger.acknowledgeInputProcessed({
+        runId: run.id,
+        runtimeSessionId: 'rs-in',
+        inputId: 'in-1',
+        writerFence: ownership.writerFence
+      })
+    ).toBe(false);
+    const inputs = await ledger.loadRunInputs(run.id);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toMatchObject({
+      inputId: 'in-1',
+      inputSeq: 1,
+      sessionEventSeq: 0,
+      processedAt: expect.any(String) as string
+    });
+  });
+
+  it('settleBridgedRun blocks on unknown intents, pending inputs and lost holds (L14)', async () => {
+    const run = await seed({
+      runId: 'run_s',
+      taskId: 'task_s',
+      idempotencyKey: 'op-s',
+      idempotencyDigest: 'd-s'
+    });
+    const { ownership } = await claimRun(run.id, 'rs-s');
+    await database.query(
+      `INSERT INTO agent_call_correlations
+         (run_id, call_id, attempt_id, provider_or_tool, kind, dispatch_state, writer_fence, intent_recorded_at)
+       VALUES (?, 'call_s1', 'att_s1', 'test.echo', 'tool', 'in-flight', ?, ?)`,
+      [run.id, ownership.writerFence, iso(T0)]
+    );
+    expect(await ledger.settleBridgedRun(run.id, { output: null })).toEqual({
+      settled: false,
+      outcome: 'failed',
+      blocked: 'in-flight'
+    });
+    await database.query(
+      "UPDATE agent_call_correlations SET dispatch_state = 'external-unknown' WHERE run_id = ? AND call_id = 'call_s1'",
+      [run.id]
+    );
+    expect(await ledger.settleBridgedRun(run.id, { output: null })).toEqual({
+      settled: false,
+      outcome: 'failed',
+      blocked: 'external-unknown'
+    });
+    await database.query(
+      "UPDATE agent_call_correlations SET dispatch_state = 'completed', receipt = ?, receipt_recorded_at = ? WHERE run_id = ? AND call_id = 'call_s1'",
+      [JSON.stringify({ outcome: 'succeeded', result: { text: 'done' } }), iso(T0), run.id]
+    );
+    // An accepted-but-unprocessed input also blocks settlement.
+    await database.query(
+      `INSERT INTO agent_run_inputs
+         (run_id, input_id, role, content, input_seq, session_event_seq, accepted_at, created_at)
+       VALUES (?, 'in-s', 'user', 'later ask', 1, 3, ?, ?)`,
+      [run.id, iso(T0), iso(T0)]
+    );
+    expect(await ledger.settleBridgedRun(run.id, { output: null })).toEqual({
+      settled: false,
+      outcome: 'failed',
+      blocked: 'input-pending'
+    });
+    // The last completed receipt decides; a lost hold can never project.
+    await database.query(
+      "UPDATE agent_call_correlations SET dispatch_state = 'completed', receipt = ?, receipt_recorded_at = ? WHERE run_id = ? AND call_id = 'call_s1'",
+      [JSON.stringify({ outcome: 'succeeded', result: { text: 'done' } }), iso(T0), run.id]
+    );
+    await database.query('DELETE FROM agent_run_inputs WHERE run_id = ?', [run.id]);
+    await ledger.releaseWriter(ownership);
+    expect(
+      await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence })
+    ).toEqual({ settled: false, outcome: 'failed', blocked: 'writer-lost' });
+    const settled = await ledger.settleBridgedRun(run.id, { output: null });
+    expect(settled).toEqual({ settled: true, outcome: 'succeeded' });
+    const row = await database.query('SELECT status, output FROM agent_runs WHERE id = ?', [
+      run.id
+    ]);
+    expect(row.rows[0] as { status: string; output: string | null }).toMatchObject({
+      status: 'succeeded',
+      output: 'done'
+    });
+    // Already-terminal runs converge instead of retrying.
+    expect(await ledger.settleBridgedRun(run.id, { output: null })).toEqual({
+      settled: false,
+      outcome: 'failed',
+      blocked: 'run-not-running'
+    });
+  });
+
+  it('settles failed when no durable receipt exists — idle quiescence is not success (L14)', async () => {
+    const run = await seed({
+      runId: 'run_q',
+      taskId: 'task_q',
+      idempotencyKey: 'op-q',
+      idempotencyDigest: 'd-q'
+    });
+    await claimRun(run.id, 'rs-q');
+    expect(await ledger.settleBridgedRun(run.id, { output: null })).toEqual({
+      settled: true,
+      outcome: 'failed'
+    });
+    const row = await database.query('SELECT status, failure FROM agent_runs WHERE id = ?', [
+      run.id
+    ]);
+    expect((row.rows[0] as { status: string }).status).toBe('failed');
+    expect(JSON.parse((row.rows[0] as { failure: string }).failure)).toEqual({
+      code: 'bridge_receipt_failed'
+    });
+  });
+
+  it('tool approvals: record idempotency, policy auto-approve, decisions, expiry, terminal cancel (L14)', async () => {
+    const run = await seed({
+      runId: 'run_ap',
+      taskId: 'task_ap',
+      idempotencyKey: 'op-ap',
+      idempotencyDigest: 'd-ap'
+    });
+    const { ownership } = await claimRun(run.id, 'rs-ap');
+    const ask = {
+      runId: run.id,
+      runtimeSessionId: 'rs-ap',
+      callId: 'call_ap1',
+      toolName: 'fs.write',
+      argumentsDigest: 'digest-ap-1',
+      argumentsJson: '{"path":"a.txt"}',
+      reason: 'write file',
+      writerFence: ownership.writerFence,
+      expiresAt: new Date(T0.getTime() + 3_600_000)
+    };
+    const recorded = await approvals.recordPendingApproval(ask);
+    expect(recorded.outcome).toBe('recorded');
+    if (recorded.outcome === 'recorded') expect(recorded.record.status).toBe('pending');
+    const resumed = await approvals.recordPendingApproval(ask);
+    expect(resumed.outcome).toBe('resumed');
+    expect(
+      (
+        await approvals.recordPendingApproval({
+          ...ask,
+          argumentsDigest: 'digest-other',
+          argumentsJson: '{"path":"b.txt"}'
+        })
+      ).outcome
+    ).toBe('refused');
+    const decided = await approvals.decideApproval({
+      runId: run.id,
+      callId: 'call_ap1',
+      decision: 'approved',
+      requestDigest: 'digest-ap-1',
+      decidedBy: 'user-1',
+      now: T0
+    });
+    expect(decided.outcome).toBe('decided');
+    // A decided row replays its verdict to the next holder.
+    expect((await approvals.recordPendingApproval(ask)).outcome).toBe('replay');
+    expect(
+      (
+        await approvals.decideApproval({
+          runId: run.id,
+          callId: 'call_ap1',
+          decision: 'rejected',
+          requestDigest: 'digest-ap-1',
+          decidedBy: 'user-1',
+          now: T0
+        })
+      ).outcome
+    ).toBe('refused');
+    // Expiry: the durable deadline decides, the waiter only observes.
+    const expiring = await approvals.recordPendingApproval({
+      ...ask,
+      callId: 'call_ap2',
+      expiresAt: new Date(Date.now() + 80)
+    });
+    if (expiring.outcome !== 'recorded') throw new Error(expiring.outcome);
+    const controller = new AbortController();
+    const waited = await approvals.awaitApproval(run.id, 'call_ap2', controller.signal);
+    expect(waited).toBe('expired');
+    expect(
+      (
+        await approvals.decideApproval({
+          runId: run.id,
+          callId: 'call_ap2',
+          decision: 'approved',
+          requestDigest: 'digest-ap-1',
+          decidedBy: 'user-1',
+          now: new Date()
+        })
+      ).outcome
+    ).toBe('refused');
+    // full_access policy + policyRevision => automatic approval.
+    await database.query('UPDATE agent_runs SET approval_policy = ? WHERE id = ?', [
+      JSON.stringify({ mode: 'full_access', updatedBy: 'owner-1' }),
+      run.id
+    ]);
+    const automatic = await approvals.recordPendingApproval({
+      ...ask,
+      callId: 'call_ap3',
+      policyRevision: 7
+    });
+    expect(automatic.outcome).toBe('recorded');
+    if (automatic.outcome === 'recorded') {
+      expect(automatic.record.status).toBe('approved');
+      expect(automatic.record.decidedBy).toBe('policy:mode-change:owner-1');
+    }
+    // Terminal runs cancel every actionable ask.
+    await approvals.recordPendingApproval({ ...ask, callId: 'call_ap4' });
+    const cancelled = await approvals.cancelPendingApprovals(run.id);
+    expect(cancelled).toBeGreaterThanOrEqual(1);
+    const listed = await approvals.listApprovals(run.id);
+    expect(listed.every((row) => row.status !== 'pending')).toBe(true);
+  });
+
+  it('keeps bridged runs out of the legacy dispatch loop (L18)', async () => {
+    const run = await seed({
+      runId: 'run_ex',
+      taskId: 'task_ex',
+      idempotencyKey: 'op-ex',
+      idempotencyDigest: 'd-ex'
+    });
+    await claimRun(run.id, 'rs-ex');
+    if (!(await store.advanceDriver(run.id, 0, { status: 'running' }, T0)))
+      throw new Error('advance lost race');
+    await store.createCall({
+      runId: run.id,
+      callId: 'call_ex1',
+      kind: 'tool',
+      capabilityId: 'test.echo',
+      capabilityVersion: '1.0.0',
+      input: { toolCallId: 'tc', name: 'test.echo', arguments: '{}' },
+      idempotencyKey: 'idem-ex',
+      sideEffect: 'none',
+      deadlineAt: null,
+      now: T0
+    });
+    // The bridge mapping excludes the run from the store's dispatch claim.
+    expect(await store.claimDispatch({ workerId: 'w1', leaseTtlMs: 60_000, now: T0 })).toBeNull();
+  });
+});
+
+// Compile-time contract reminders: the SQLite ports must remain full ports.
+export type PersonalLocalLedgerIsRunLedgerPort = SqliteRunLedgerPort extends RunLedgerPort
+  ? true
+  : never;
+export const satisfiesRunLedgerPort: PersonalLocalLedgerIsRunLedgerPort = true;
+export type PersonalLocalApprovalsIsRunToolApprovalPort =
+  SqliteRunToolApprovalPort extends RunToolApprovalPort ? true : never;
+export const satisfiesRunToolApprovalPort: PersonalLocalApprovalsIsRunToolApprovalPort = true;

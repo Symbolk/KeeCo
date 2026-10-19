@@ -6,8 +6,8 @@ describe('account member quota summary', () => {
   it('shows each enterprise allowance separately', () => {
     const quota = {
       tenantId: 'org',
-      subjectType: 'user' as const,
-      subjectId: 'member',
+      subjectType: 'account' as const,
+      subjectId: 'account',
       month: '2026-10',
       tokenLimit: 0,
       costLimitCents: 200000,
@@ -35,7 +35,7 @@ describe('account member quota summary', () => {
         ]}
       />
     );
-    expect(screen.getByText('通明湖中心 · 成员额度')).toBeTruthy();
+    expect(screen.getByText('通明湖中心 · 企业提供的额度')).toBeTruthy();
     expect(screen.getByText('￥7.42 / ￥2,000.00')).toBeTruthy();
     expect(screen.getByText('￥7.42 / ￥10.00')).toBeTruthy();
     expect(screen.queryByText(/2,010/)).toBeNull();
@@ -47,6 +47,6 @@ describe('account member quota summary', () => {
   });
   it('supports an independent personal account', () => {
     render(<AccountQuotaSummary hasError={false} data={[]} />);
-    expect(screen.getByText('暂无企业成员额度；个人自配供应商不扣平台额度')).toBeTruthy();
+    expect(screen.getByText('暂无企业提供的额度；个人自配供应商不扣平台额度')).toBeTruthy();
   });
 });

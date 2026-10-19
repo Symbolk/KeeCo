@@ -1,3 +1,4 @@
+import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -105,7 +106,12 @@ suite('account member quotas (isolated TEST)', () => {
         tenantId: enterprise,
         tenantName: 'Enterprise',
         status: 'available',
-        quota: { subjectId: member, costLimitCents: 200000, usedCostCents: 742 }
+        quota: {
+          subjectType: 'account',
+          subjectId: account,
+          costLimitCents: 200000,
+          usedCostCents: 742
+        }
       });
       // Caller-supplied account/tenant IDs cannot redirect the read.
       expect(
@@ -131,7 +137,7 @@ suite('account member quotas (isolated TEST)', () => {
     } finally {
       await app.close();
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

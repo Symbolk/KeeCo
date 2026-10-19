@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import type { DocumentAttachment } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
-import type { AttachmentUnderstanding } from '@keeco/office';
+import type { AttachmentUnderstanding } from '@keeco/plugins/builtin/office';
 
 /** Original media is never gated on a text parser; Office data retains its source structure. */
 export async function prepareAttachmentInput(input: {
   attachment: DocumentAttachment;
   protocol: string;
   understand?: () => Promise<AttachmentUnderstanding>;
-  extractText?: () => Promise<import('@keeco/office').AttachmentTextExtraction>;
+  extractText?: () => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
 }): Promise<{ text: string; contentParts: readonly ModelContentPart[]; contentDigest: string }> {
   const file = input.attachment;
   const mime = file.mediaType.split(';')[0]!.trim().toLowerCase();

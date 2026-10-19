@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery } from '../api/client';
 import { useAuth } from '../auth';
+import { useHostFeature } from '../host/useHostFeature';
 import type { ModelSpecView, ProtocolSpecView } from '../api/types';
 import {
   installModelReferenceCatalog,
@@ -67,12 +68,13 @@ export function CommunityModelHubBootstrap() {
 }
 
 export function useCommunityModelHub() {
+  const available = useHostFeature('communityModelHub');
   const { status } = useAuth();
   const revision = useModelReferenceRevision();
   const query = useQuery({
     queryKey: ['communityModelHub'],
     queryFn: () => apiQuery<CommunityModelHubView>('/api/v1/model-hub'),
-    enabled: status === 'authenticated',
+    enabled: status === 'authenticated' && available,
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     retry: 1

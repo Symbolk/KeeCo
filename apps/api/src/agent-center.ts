@@ -4,7 +4,7 @@ import {
   type AgentAuthoringService,
   type AgentSpec,
   type AgentLifecycleService
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 
 /**
  * Legacy agent-center self-service read surface (`/api/self/v1/agent-center/*`)
@@ -20,6 +20,7 @@ import {
  */
 
 interface AgentCenterRouteOptions {
+  enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: AgentAuthoringService;
   lifecycle: AgentLifecycleService;
   checkGraph?: (spec: AgentSpec) => void;
@@ -33,7 +34,7 @@ export async function executableAgentIds(
   return new Set((await executableAgentConfigs(lifecycle, tenantId, checkGraph)).keys());
 }
 
-async function executableAgentConfigs(
+export async function executableAgentConfigs(
   lifecycle: AgentLifecycleService,
   tenantId: string,
   checkGraph?: (spec: AgentSpec) => void
@@ -149,7 +150,11 @@ export function registerAgentCenterRoutes(
     );
     // Only public metadata from the installed pin. Never expose draft instructions,
     // node configuration, credentials or the complete canonical specification.
-    const data = agents.map((agent) => toAgentView(agent, executable.get(agent.id)));
+    const enterpriseProvided = (await options.enterpriseSource?.(tenantId)) === true;
+    const data = agents.map((agent) => ({
+      ...toAgentView(agent, executable.get(agent.id)),
+      enterpriseProvided
+    }));
     return reply.send({ data, total: data.length, hasMore: false });
   };
 

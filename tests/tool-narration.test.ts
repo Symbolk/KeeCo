@@ -35,8 +35,7 @@ it('does not infer presentation labels for undeclared tools or rewrite user text
 });
 
 it('lists host job IDs separately from resource IDs without exposing hidden cases', async () => {
-  const { optimizationTools } =
-    await import('../packages/execution-plane/dist/optimization-tools.js');
+  const { optimizationTools } = await import('@keeco/plugins/builtin/authoring');
   const host = {
     registry: {
       list: () => [

@@ -1,4 +1,4 @@
-import type { GenuiService } from '@keeco/genui';
+import type { GenuiService } from '@keeco/plugins/builtin/interactions';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -6,7 +6,7 @@ import {
   SessionParticipants,
   type SessionActorRef,
   type SessionDelegation
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 /**
  * 统一 Session 成员/分叉/问题 HTTP 面（US11; contract §6/§8）。
@@ -420,119 +420,130 @@ export function registerSessionMemberRoutes(
         sessionId: string;
         delegationId: string;
       };
-      const abandoned = await delegation.abandonDelegation(
-        { tenantId: tenantOf(actor) },
-        actor,
-        sessionId,
-        delegationId
-      );
-      return reply.code(abandoned ? 200 : 409).send({ abandoned });
+      const scope = { tenantId: tenantOf(actor) };
+      const abandoned = await delegation.abandonDelegation(scope, actor, sessionId, delegationId);
+      // The response carries the SETTLED row: a remote pending abandonment
+      // records `remote_outcome_unknown`, and the operator must be able to
+      // read that terminal fact (and its residual-risk wording) without a
+      // second request. A refusal (409) resolves to null.
+      const settled = abandoned
+        ? await delegation.getDelegation(scope, sessionId, delegationId)
+        : null;
+      return reply.code(abandoned ? 200 : 409).send({ abandoned, delegation: settled });
     }
   );
 
-  for (const url of ['/api/v1/genui/sessions/:sessionId/questions/:questionId/answers', '/api/v1/sessions/:sessionId/questions/:questionId/answers']) app.post(url, async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { sessionId, questionId } = request.params as {
-      sessionId: string;
-      questionId: string;
-    };
-    const parsed = answerRequestSchema.safeParse(request.body ?? {});
-    if (!parsed.success) {
-      return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '回答内容不合法。'
-      });
-    }
-    const result = await options.genui.interactions.answer(
-      { tenantId: tenantOf(actor), workspaceId },
-      actor,
-      sessionId,
-      questionId,
-      {
-        answer: parsed.data.answer,
-        ...(parsed.data.followUp !== undefined ? { followUp: parsed.data.followUp } : {})
+  for (const url of [
+    '/api/v1/genui/sessions/:sessionId/questions/:questionId/answers',
+    '/api/v1/sessions/:sessionId/questions/:questionId/answers'
+  ])
+    app.post(url, async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { sessionId, questionId } = request.params as {
+        sessionId: string;
+        questionId: string;
+      };
+      const parsed = answerRequestSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '回答内容不合法。'
+        });
       }
-    );
-    if (result.outcome === 'answered' || result.outcome === 'replay') {
-      return reply.send({
-        outcome: result.outcome,
-        questionId: result.question.questionId,
-        // A fresh answer reports the minted input; a replay reports the
-        // durable one already recorded on the question.
-        followUpInputId:
-          result.outcome === 'answered' ? result.followUpInputId : result.question.followUpInputId
-      });
-    }
-    const status =
-      result.outcome === 'not_found'
-        ? 404
-        : result.outcome === 'permission_denied'
-          ? 403
-          : result.outcome === 'answer_conflict'
-            ? 409
-            : 400;
-    return sendError(request, reply, {
-      status,
-      code: result.outcome,
-      message: result.message
-    });
-  });
-  for (const url of ['/api/v1/genui/sessions/:sessionId/questions/answers', '/api/v1/sessions/:sessionId/questions/answers']) app.post(url, async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { sessionId } = request.params as {
-      sessionId: string;
-    };
-    const parsed = z
-      .strictObject({
-        answers: z
-          .array(
-            z.strictObject({
-              questionId: z.string().min(1).max(300),
-              answer: z.string().trim().min(1).max(20000)
-            })
-          )
-          .min(1)
-          .max(50)
-      })
-      .safeParse(request.body ?? {});
-    if (!parsed.success) {
+      const result = await options.genui.interactions.answer(
+        { tenantId: tenantOf(actor), workspaceId },
+        actor,
+        sessionId,
+        questionId,
+        {
+          answer: parsed.data.answer,
+          ...(parsed.data.followUp !== undefined ? { followUp: parsed.data.followUp } : {})
+        }
+      );
+      if (result.outcome === 'answered' || result.outcome === 'replay') {
+        return reply.send({
+          outcome: result.outcome,
+          questionId: result.question.questionId,
+          // A fresh answer reports the minted input; a replay reports the
+          // durable one already recorded on the question.
+          followUpInputId:
+            result.outcome === 'answered' ? result.followUpInputId : result.question.followUpInputId
+        });
+      }
+      const status =
+        result.outcome === 'not_found'
+          ? 404
+          : result.outcome === 'permission_denied'
+            ? 403
+            : result.outcome === 'answer_conflict'
+              ? 409
+              : 400;
       return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '回答内容不合法。'
+        status,
+        code: result.outcome,
+        message: result.message
       });
-    }
-    const result = await options.genui.interactions.answerBatch(
-      { tenantId: tenantOf(actor), workspaceId },
-      actor,
-      sessionId,
-      parsed.data.answers
-    );
-    if (result.outcome === 'answered' || result.outcome === 'replay') {
-      return reply.send({
-        outcome: result.outcome,
-        questionId: result.question.questionId,
-        // A fresh answer reports the minted input; a replay reports the
-        // durable one already recorded on the question.
-        followUpInputId:
-          result.outcome === 'answered' ? result.followUpInputId : result.question.followUpInputId
-      });
-    }
-    const status =
-      result.outcome === 'not_found'
-        ? 404
-        : result.outcome === 'permission_denied'
-          ? 403
-          : result.outcome === 'answer_conflict'
-            ? 409
-            : 400;
-    return sendError(request, reply, {
-      status,
-      code: result.outcome,
-      message: result.message
     });
-  });
+  for (const url of [
+    '/api/v1/genui/sessions/:sessionId/questions/answers',
+    '/api/v1/sessions/:sessionId/questions/answers'
+  ])
+    app.post(url, async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { sessionId } = request.params as {
+        sessionId: string;
+      };
+      const parsed = z
+        .strictObject({
+          answers: z
+            .array(
+              z.strictObject({
+                questionId: z.string().min(1).max(300),
+                answer: z.string().trim().min(1).max(20000)
+              })
+            )
+            .min(1)
+            .max(50)
+        })
+        .safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '回答内容不合法。'
+        });
+      }
+      const result = await options.genui.interactions.answerBatch(
+        { tenantId: tenantOf(actor), workspaceId },
+        actor,
+        sessionId,
+        parsed.data.answers
+      );
+      if (result.outcome === 'answered' || result.outcome === 'replay') {
+        return reply.send({
+          outcome: result.outcome,
+          questionId: result.question.questionId,
+          // A fresh answer reports the minted input; a replay reports the
+          // durable one already recorded on the question.
+          followUpInputId:
+            result.outcome === 'answered' ? result.followUpInputId : result.question.followUpInputId
+        });
+      }
+      const status =
+        result.outcome === 'not_found'
+          ? 404
+          : result.outcome === 'permission_denied'
+            ? 403
+            : result.outcome === 'answer_conflict'
+              ? 409
+              : 400;
+      return sendError(request, reply, {
+        status,
+        code: result.outcome,
+        message: result.message
+      });
+    });
 }

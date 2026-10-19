@@ -10,11 +10,13 @@
  * timer-based auto-success and no fake receipt here.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import {
-  type SessionContentRelation,
-  type SessionResourceRelation
-} from '@keeco/contracts';
-import type { SessionActorRef, SessionDelivery, SessionResources } from '@keeco/session';
+import { type SessionContentRelation, type SessionResourceRelation } from '@keeco/contracts';
+import type {
+  SessionActorRef,
+  SessionDelivery,
+  SessionResources
+} from '@keeco/plugins/builtin/sessions';
+import { z } from 'zod';
 
 export interface SessionSurfaceRouteOptions {
   resources: SessionResources;
@@ -22,6 +24,12 @@ export interface SessionSurfaceRouteOptions {
   delivery?: SessionDelivery;
   workspaceId: string;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  readOffice?: (request: {
+    actor: { tenantId: string; userId: string };
+    operation: 'inspect' | 'render';
+    input: Record<string, unknown>;
+    callId: string;
+  }) => Promise<Record<string, unknown>>;
 }
 
 interface RouteFailure {
@@ -44,6 +52,24 @@ const CONTENT_RELATIONS: readonly SessionContentRelation[] = [
   'derivedFrom',
   'validatedAgainst'
 ];
+const officeSnapshotRequest = z.strictObject({
+  resourceId: z.string().min(1).max(200),
+  versionRef: z.string().min(1).max(200),
+  operation: z.enum(['inspect', 'render']),
+  slideId: z.string().min(1).max(256).optional(),
+  target: z
+    .union([
+      z.strictObject({
+        sheetId: z.string().min(1).max(256),
+        rowStart: z.number().int().min(1).max(1048576),
+        columnStart: z.number().int().min(1).max(16384),
+        rowCount: z.number().int().min(1).max(50),
+        columnCount: z.number().int().min(1).max(20)
+      }),
+      z.strictObject({ blockId: z.string().min(1).max(256), imageId: z.string().min(1).max(256) })
+    ])
+    .optional()
+});
 
 export function registerSessionSurfaceRoutes(
   app: FastifyInstance,
@@ -60,7 +86,9 @@ export function registerSessionSurfaceRoutes(
       authorityCeiling: {
         tenantId: principal.tenantId,
         workspaceId,
-        ...(request.sessionPrincipal?.accountAuthentication ? { accountAuthentication: request.sessionPrincipal.accountAuthentication } : {})
+        ...(request.sessionPrincipal?.accountAuthentication
+          ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+          : {})
       }
     };
   };
@@ -199,6 +227,79 @@ export function registerSessionSurfaceRoutes(
         message: '资源版本不存在或不可读。'
       });
     return reply.header('Cache-Control', 'private, no-store').send(description);
+  });
+
+  app.post('/api/v1/sessions/:sessionId/resource-office-view', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const parsed = officeSnapshotRequest.safeParse(request.body);
+    if (!parsed.success)
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '请选择固定文件版本和阅读范围。'
+      });
+    const { sessionId } = request.params as { sessionId: string };
+    const { resourceId, versionRef, operation, slideId, target } = parsed.data;
+    const description = await resources.describe(
+      { tenantId: tenantOf(actor) },
+      actor,
+      sessionId,
+      resourceId,
+      versionRef
+    );
+    if (
+      !description?.documentId ||
+      !description.documentVersion ||
+      !/^sha256:[a-f0-9]{64}$/.test(description.digest)
+    )
+      return sendError(request, reply, {
+        status: 404,
+        code: 'resource_not_found',
+        message: '所选文档版本不存在或不可读。'
+      });
+    if (!options.readOffice)
+      return sendError(request, reply, {
+        status: 503,
+        code: 'office_unavailable',
+        message: '文档预览暂不可用。'
+      });
+    const imageTarget = target && 'imageId' in target;
+    if (
+      (operation === 'inspect' && (slideId || imageTarget)) ||
+      (operation === 'render' && target && !imageTarget)
+    )
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '阅读范围与操作不匹配。'
+      });
+    try {
+      const view = await options.readOffice({
+        actor: { tenantId: tenantOf(actor), userId: actor.id },
+        operation,
+        callId: `snapshot:${request.id}`,
+        input: {
+          documentId: description.documentId,
+          targetVersion: description.documentVersion,
+          ...(target ? { target } : {}),
+          ...(slideId ? { slideId } : {})
+        }
+      });
+      if (
+        view['documentId'] !== description.documentId ||
+        view['version'] !== description.documentVersion ||
+        `sha256:${String(view['digest'])}` !== description.digest
+      )
+        throw new Error('snapshot_revision_mismatch');
+      return reply.header('Cache-Control', 'private, no-store').send(view);
+    } catch {
+      return sendError(request, reply, {
+        status: 503,
+        code: 'snapshot_unavailable',
+        message: '暂时无法读取所选文件版本，请重试。'
+      });
+    }
   });
 
   app.get('/api/v1/sessions/:sessionId/resource-content', async (request, reply) => {

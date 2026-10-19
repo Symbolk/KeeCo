@@ -9,7 +9,7 @@ export async function runResearchScenarios({
   pool,
   app,
   cookie,
-  catalogId,
+  _catalogId,
   model,
   modelRequests,
   browser,
@@ -373,16 +373,27 @@ export async function runResearchScenarios({
         throw Error('Scheduled report has no real HTML link');
       report.dueRun = { ...run, result, kind: 'once-verification' };
     }
-    const scheduledCalls = (await pool.query(
-      `SELECT c.capability_id,c.status,c.result FROM agent_calls c
+    const scheduledCalls = (
+      await pool.query(
+        `SELECT c.capability_id,c.status,c.result FROM agent_calls c
        JOIN agent_executions e ON e.native_run_id=c.run_id
        WHERE e.id=$1 AND c.capability_id IN ('research.fetch','report.html') ORDER BY c.created_at`,
-      [report.dueRun.agentExecutionId]
-    )).rows;
-    const scheduledReport = scheduledCalls.find(call => call.capability_id === 'report.html' && call.status === 'succeeded' && call.result?.saved)?.result;
-    if (!scheduledReport || !scheduledCalls.some(call => call.capability_id === 'research.fetch' && call.status === 'succeeded' && call.result?.ok))
+        [report.dueRun.agentExecutionId]
+      )
+    ).rows;
+    const scheduledReport = scheduledCalls.find(
+      (call) =>
+        call.capability_id === 'report.html' && call.status === 'succeeded' && call.result?.saved
+    )?.result;
+    if (
+      !scheduledReport ||
+      !scheduledCalls.some(
+        (call) =>
+          call.capability_id === 'research.fetch' && call.status === 'succeeded' && call.result?.ok
+      )
+    )
       throw Error('Scheduled execution is missing real fetch or saved-report evidence');
-    for (const kind of ['previewUrl','downloadUrl']) {
+    for (const kind of ['previewUrl', 'downloadUrl']) {
       const response = await app.inject({ url: scheduledReport[kind], headers: { cookie } });
       if (response.statusCode !== 200 || !response.body.startsWith('<!doctype html>'))
         throw Error('Scheduled HTML delivery cannot open');

@@ -1,0 +1,82 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
+const request = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
+const accountId = '019f5aa0-1234-7000-8000-123456789abc';
+const mount = () =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ProfileUnifiedConnection />
+    </QueryClientProvider>
+  );
+beforeEach(() => {
+  request.mockReset();
+});
+
+it('opens a host-generated authorization flow and directs the person to KeeCo Web', async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+    if (path.endsWith('/authorization/start'))
+      return {
+        userCode: 'ABCD-1234-EFGH-5678',
+        expiresAt: '2030-10-18T23:00:00Z',
+        verificationUrl: 'https://enterprise.example.test/device/authorize'
+      };
+    if (path.endsWith('/authorization/status')) return { state: 'pending' };
+    throw Error(path);
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: '连接统一账号' }));
+  fireEvent.change(screen.getByLabelText('KeeCo Web 地址'), {
+    target: { value: 'https://enterprise.example.test' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '生成设备授权码' }));
+  expect(await screen.findByLabelText('设备授权码')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '打开 KeeCo Web 授权' }).getAttribute('href')).toBe(
+    'https://enterprise.example.test/device/authorize'
+  );
+  expect(screen.getByText('等待你在 Web 确认授权…')).toBeTruthy();
+  expect(request).toHaveBeenCalledWith('/api/v1/account/connection/authorization/start', {
+    method: 'POST',
+    body: { origin: 'https://enterprise.example.test' }
+  });
+  expect(screen.queryByText('管理台')).toBeNull();
+});
+
+it('routes Web users to the branded authorization page', async () => {
+  request.mockResolvedValue({ mode: 'cloud', connections: [] });
+  mount();
+  expect((await screen.findByRole('link', { name: '授权一台本地设备' })).getAttribute('href')).toBe(
+    '/device/authorize'
+  );
+  expect(screen.queryByText('生成一次性授权码')).toBeNull();
+});
+
+it('keeps offline revocation pending visible with an explicit retry', async () => {
+  request.mockResolvedValue({
+    mode: 'local',
+    connections: [
+      {
+        id: 'connection',
+        accountId,
+        baseUrl: 'https://enterprise.example.test',
+        state: 'revocation_pending',
+        availability: 'stopped'
+      }
+    ]
+  });
+  mount();
+  expect(await screen.findByText('本机访问已停止，等待云端确认撤销')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试云端撤销' }));
+  expect(screen.getByText(/本机资料、历史额度和用量保留/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/api/v1/account/connection/connection/revoke', {
+      method: 'POST'
+    })
+  );
+});

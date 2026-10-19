@@ -490,6 +490,8 @@ export interface ForgotPasswordResponse {
 }
 
 export interface MeResponse {
+  productSurface?: 'application' | 'web';
+  unavailableFeatures?: string[];
   accountId?: string;
   id: string;
   tenantId?: string;
@@ -1012,6 +1014,7 @@ export type CreateTenantInstallationRequest = CreateAgentGrantRequest;
 export type UpdateTenantInstallationRequest = UpdateAgentGrantRequest;
 
 export interface AgentCatalogView {
+  enterpriseProvided?: boolean;
   id: string;
   tenantId?: string;
   tenantAgentId?: string;
@@ -1072,6 +1075,7 @@ export interface TenantAgentAdminView extends AgentCatalogView {
 }
 
 export interface TenantSkillView {
+  enterpriseProvided?: boolean;
   id: string;
   tenantId: string;
   name: string;
@@ -1573,6 +1577,7 @@ export interface TeamGovernanceNode {
 
 export interface MemberGovernanceItem {
   id: string;
+  accountId?: string | null;
   tenantId: string;
   email: string;
   displayName: string;
@@ -2010,8 +2015,8 @@ export interface CreateProviderRequest {
   kind?: ProviderKind;
   baseUrl: string;
   apiKey: string;
-  rpmLimit?: number;
-  tpmLimit?: number;
+  rpmLimit?: number | null;
+  tpmLimit?: number | null;
 }
 
 export interface UpdateProviderRequest {
@@ -2019,8 +2024,8 @@ export interface UpdateProviderRequest {
   baseUrl?: string;
   /** Omit to leave the stored credential untouched. */
   apiKey?: string;
-  rpmLimit?: number;
-  tpmLimit?: number;
+  rpmLimit?: number | null;
+  tpmLimit?: number | null;
   status?: 'active' | 'disabled';
 }
 
@@ -2496,6 +2501,7 @@ export interface AuthorizedModelAuthoringView {
 }
 
 export interface AuthorizedModel {
+  enterpriseProvided?: boolean;
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;
   /** Catalog row id; preferred key for self protocol-route-graph lookups. */
@@ -3272,16 +3278,25 @@ export interface UpdateTenantQuotaRequest {
 }
 
 export type AccountQuota = {
+  accountId?: string;
+  fundingSource?: { kind: 'enterprise' | 'account'; ownerId: string };
   tenantId: string;
   tenantName: string;
   kind: 'personal' | 'organization' | 'team';
-} & ({ status: 'available'; quota: MonthlyQuota } | {
-  status: 'not_configured' | 'unavailable' | 'authentication_required';
-});
+} & (
+  | { status: 'available'; quota: MonthlyQuota }
+  | {
+      status: 'not_configured' | 'unavailable' | 'authentication_required';
+    }
+);
 
 export interface MonthlyQuota {
+  accountId?: string;
+  fundingSource?: { kind: 'enterprise' | 'account'; ownerId: string };
+  reservedTokens?: string;
+  reservedCost?: string;
   tenantId: string;
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId: string;
   month: string;
   billingPeriod?: UsageBillingPeriod;
@@ -3296,7 +3311,7 @@ export type OveragePolicy = 'notify' | 'limit' | 'block' | 'approve';
 export interface QuotaPolicy {
   id: string;
   tenantId: string;
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId: string;
   tokenLimit: number;
   costLimitYuan: number;
@@ -3313,7 +3328,7 @@ export interface QuotaPolicy {
 }
 
 export interface UpsertQuotaPolicyRequest {
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId?: string;
   tokenLimit?: number;
   costLimitYuan?: number;
@@ -3327,7 +3342,7 @@ export interface UpsertQuotaPolicyRequest {
 }
 
 export interface QuotaUsageResetRequest {
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId: string;
   month?: string;
   reason?: string;
@@ -3336,7 +3351,7 @@ export interface QuotaUsageResetRequest {
 
 export interface QuotaRisk {
   tenantId: string;
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId: string;
   subjectLabel: string;
   month: string;
@@ -3353,7 +3368,7 @@ export interface QuotaRisk {
 }
 
 export interface QuotaActionRequest {
-  subjectType: 'tenant' | 'team' | 'user';
+  subjectType: 'tenant' | 'team' | 'user' | 'account';
   subjectId?: string;
   action: string;
   detail?: QuotaActionDetail;
@@ -4899,6 +4914,7 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  enterpriseProvided?: boolean;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   cordisDocument?: import('../pluginMarket/display').PluginDisplayDocument;
   composition?: {

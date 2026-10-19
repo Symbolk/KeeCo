@@ -1,0 +1,23 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "providerId": "cua",
+  "providerVersion": "0.34.1",
+  "surfaceKinds": ["native-window", "web"],
+  "observationModes": ["ax", "image"],
+  "actions": ["activate", "set_text", "select", "scroll", "key", "pointer", "drag"],
+  "executionModes": ["foreground"],
+  "backgroundActions": [
+    { "appRef": "app:com.apple.TextEdit", "actions": ["set_text", "key"] },
+    { "appRef": "app:com.google.Chrome", "actions": ["activate"] }
+  ],
+  "viewTransports": ["native-frame"],
+  "fileTransfer": { "download": false, "upload": false },
+  "inputModalities": ["mouse", "keyboard"],
+  "platform": { "os": "macos", "arch": "arm64" },
+  "permissionStates": [
+    { "permission": "accessibility", "state": "granted" },
+    { "permission": "screen_capture", "state": "granted" },
+    { "permission": "input_monitoring", "state": "unknown" }
+  ],
+  "available": true
+}

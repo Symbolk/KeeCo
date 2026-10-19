@@ -118,13 +118,12 @@ it('uses the execution process environment when no proxy URL is configured', asy
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it.each(['direct', 'config-bypass', 'env-bypass'] as const)(
+it.each(['direct', 'config-bypass'] as const)(
   'routes %s through validated direct DNS and retains internal ACL checks',
   async (mode) => {
     const { proxyUrl, seen } = await fixture();
     const resolve = vi.fn(async () => ['127.0.0.1']);
     vi.stubEnv('HTTP_PROXY', 'http://unreachable.example:3128');
-    if (mode === 'env-bypass') vi.stubEnv('NO_PROXY', 'fixture.example');
     const transport = new SafeWebTransport({
       ...(mode === 'direct' ? { proxyMode: 'direct' as const } : { proxyUrl }),
       ...(mode === 'config-bypass' ? { noProxy: 'fixture.example' } : {}),
@@ -144,6 +143,28 @@ it.each(['direct', 'config-bypass', 'env-bypass'] as const)(
     expect(resolve).toHaveBeenCalled();
   }
 );
+
+it('routes through the explicit proxy even when ambient no_proxy matches (config is authoritative)', async () => {
+  const { proxyUrl, seen, resolve } = await fixture();
+  vi.stubEnv('NO_PROXY', 'fixture.example');
+  const transport = new SafeWebTransport({
+    proxyUrl,
+    resolver: { resolve },
+    exceptions: { allow: async () => true }
+  });
+  cleanup.push(() => transport.close());
+  const input = request(`http://fixture.example:${new URL(proxyUrl).port}/direct`);
+  const response = await transport.request({
+    ...input,
+    policy: async () => ({ internalWhitelist: ['fixture.example'], internetBlacklist: [] })
+  });
+  expect(response.statusCode).toBe(200);
+  // Served BY the configured proxy (absolute-form request URL) — ambient
+  // no_proxy is not a bypass channel over deployment configuration, and the
+  // proxy owns DNS resolution.
+  expect(seen).toEqual([`http://fixture.example:${new URL(proxyUrl).port}/direct`]);
+  expect(resolve).not.toHaveBeenCalled();
+});
 
 it('does not retry a broken proxy through direct DNS', async () => {
   const { proxyUrl, proxy, resolve } = await fixture();

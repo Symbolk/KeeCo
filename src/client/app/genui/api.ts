@@ -71,11 +71,23 @@ export function answerSessionQuestion(
  * never apply blindly. Approving resumes the parked run through the
  * same durable approvals port the run ledger owns.
  */
-export function decideRunApproval(
+export async function decideRunApproval(
   runId: string,
   callId: string,
-  input: { requestDigest: string; decision: 'approved' | 'rejected' }
+  input: {
+    requestDigest: string;
+    decision: 'approved' | 'rejected' | 'remember';
+    offerDigest?: string;
+  }
 ): Promise<{ outcome: string }> {
+  if (input.decision === 'remember') {
+    const result = await apiCommand<{ outcome: string }>(
+      `/api/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(callId)}/remember`,
+      { requestDigest: input.requestDigest, decision: 'approved', offerDigest: input.offerDigest }
+    );
+    window.dispatchEvent(new Event('keeco:authorizations-changed'));
+    return result;
+  }
   return apiCommand(
     `/api/v1/genui/runs/${encodeURIComponent(runId)}/permissions/${encodeURIComponent(callId)}`,
     input

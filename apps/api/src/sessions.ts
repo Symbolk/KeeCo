@@ -1,11 +1,16 @@
-import { contentVisible, readingPositionOf, type ReadingPosition } from '@keeco/session';
+import {
+  contentVisible,
+  readingPositionOf,
+  type ReadingPosition
+} from '@keeco/plugins/builtin/sessions';
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
-import type { SkillService } from '@keeco/skills';
+import type { SkillService } from '@keeco/plugins/builtin/skills';
 import { ensureRecommendedSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SessionService,
+  answerContinuationOf,
   SessionError,
   type SessionContextService,
   canTransitionSessionLifecycle,
@@ -18,7 +23,7 @@ import {
   type SessionRecord,
   type SessionStore,
   type SessionTitles
-} from '@keeco/session';
+} from '@keeco/plugins/builtin/sessions';
 
 /**
  * 统一 Session HTTP 入口（US03, contract §4 / UX §12）。
@@ -48,9 +53,27 @@ const sessionPatchRequestSchema = z.strictObject({
   archive: z.boolean().optional()
 });
 
+/**
+ * E-CEIL (A02 slice 34): trusted authority facts for the actor's ceiling.
+ * When provided, actorOf builds the ceiling from the identity domain's typed
+ * facts — tenant derived from the subject's active owner user, the offline
+ * hard deadline carried for cache-bound device subjects — instead of the
+ * hand-assembled { tenantId, workspaceId } shape; a typed refusal
+ * fail-closes the request as 403 with the refusal code. Sync by design: the
+ * host resolves the facts per request in its own async preHandler (the
+ * identity port is async) and hands them over here.
+ */
+export interface SessionAuthorityCeilingProvider {
+  readonly factsOf: (
+    request: FastifyRequest
+  ) =>
+    | { ok: true; facts: import('@keeco/identity').AuthorityCeilingFacts }
+    | { ok: false; code: string; message: string };
+}
+
 export interface SessionRouteOptions {
-  personalCompanion?: import('@keeco/session').PgPersonalCompanion;
-  projects?: import('@keeco/session').PgProjects;
+  personalCompanion?: import('@keeco/plugins/builtin/sessions').PgPersonalCompanion;
+  projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
   /** Title writer that announces renames to other readers; absent = silent store rename. */
@@ -60,6 +83,12 @@ export interface SessionRouteOptions {
   admission: SessionAdmissionStore;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   workspaceId: string;
+  /**
+   * E-CEIL: the identity domain as the single authority for ceiling facts.
+   * Absent ⇒ the historical hand-built shape (the cloud PG host has no
+   * SQLite-twin source; it flips the same way once one exists).
+   */
+  authorityCeiling?: SessionAuthorityCeilingProvider;
 }
 
 /**
@@ -79,14 +108,36 @@ interface RouteFailure {
 export function registerSessionRoutes(app: FastifyInstance, options: SessionRouteOptions): void {
   const { service, store, admission, resolveActor, workspaceId } = options;
 
-  const actorOf = (request: FastifyRequest): SessionActorRef | null => {
+  const actorOf = (request: FastifyRequest): SessionActorRef | RouteFailure | null => {
     const principal = resolveActor(request);
     if (!principal) return null;
+    // E-CEIL: typed facts from the identity domain replace the hand-built
+    // shape; a typed refusal fail-closes here (sent by requireActor).
+    if (options.authorityCeiling) {
+      const resolved = options.authorityCeiling.factsOf(request);
+      if (!resolved.ok) {
+        return { status: 403, code: resolved.code, message: resolved.message };
+      }
+      return {
+        type: 'human',
+        id: principal.userId,
+        authorityCeiling: {
+          ...resolved.facts,
+          ...(request.sessionPrincipal?.accountAuthentication
+            ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+            : {})
+        }
+      };
+    }
     return {
       type: 'human',
       id: principal.userId,
-      authorityCeiling: { tenantId: principal.tenantId, workspaceId,
-        ...(request.sessionPrincipal?.accountAuthentication ? { accountAuthentication: request.sessionPrincipal.accountAuthentication } : {})
+      authorityCeiling: {
+        tenantId: principal.tenantId,
+        workspaceId,
+        ...(request.sessionPrincipal?.accountAuthentication
+          ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+          : {})
       }
     };
   };
@@ -115,6 +166,13 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         code: 'AUTHENTICATION_REQUIRED',
         message: 'authentication required'
       };
+    }
+    // A typed ceiling refusal (E-CEIL) is the actor failing closed — surface
+    // it exactly like any other route failure, never a silent fallback to the
+    // untrusted hand-built shape.
+    if ('status' in actor) {
+      sendError(request, reply, actor);
+      return actor;
     }
     return actor;
   };
@@ -326,8 +384,12 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       .filter((block) => block.type === 'text')
       .map((block) => block.text)
       .join('\n');
-    const text = body.text ?? (Array.isArray(body.content) ? blockText : body.content?.text);
-    if (!text?.trim())
+    const contentObject = Array.isArray(body.content) ? undefined : body.content;
+    const text = body.text ?? (Array.isArray(body.content) ? blockText : contentObject?.text) ?? '';
+    // Steer may carry target annotations as its content (WP09 §10.3 step 4):
+    // annotation-only steers are legal (the service re-validates the combined
+    // shape); every other kind still needs non-empty text.
+    if (!text.trim() && !(body.kind === 'steer' && (contentObject?.annotations?.length ?? 0) > 0))
       return sendError(request, reply, {
         status: 400,
         code: 'invalid_request',
@@ -336,7 +398,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const result = await service.submit({ tenantId: tenantOf(actor), workspaceId }, actor, {
       ...body,
       text,
-      content: { text },
+      content: {
+        text,
+        ...(contentObject?.annotations?.length ? { annotations: contentObject.annotations } : {})
+      },
       attachmentVersionIds: [
         ...new Set([
           ...body.attachmentVersionIds,
@@ -435,10 +500,24 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
-    const projectIds = Object.assign({}, ...await Promise.all(subjects.map((subject) =>
-      options.projects?.sessionProjects(subject, page.sessions.filter((session) => session.tenantId === subject.tenantId).map((session) => session.id)) ?? {}
-    )));
-    const companion = await options.personalCompanion?.read({ tenantId: tenantOf(actor), userId: actor.id });
+    const projectIds = Object.assign(
+      {},
+      ...(await Promise.all(
+        subjects.map(
+          (subject) =>
+            options.projects?.sessionProjects(
+              subject,
+              page.sessions
+                .filter((session) => session.tenantId === subject.tenantId)
+                .map((session) => session.id)
+            ) ?? {}
+        )
+      ))
+    );
+    const companion = await options.personalCompanion?.read({
+      tenantId: tenantOf(actor),
+      userId: actor.id
+    });
     return reply.send({
       sessions: page.sessions.map((session) => ({
         personalCompanion: companion?.sessionId === session.id,
@@ -494,7 +573,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ])) ?? {};
     return reply.send({
       session: {
-        personalCompanion: !!(await options.personalCompanion?.read({ tenantId: tenantOf(actor), userId: actor.id }, session.id)),
+        personalCompanion: !!(await options.personalCompanion?.read(
+          { tenantId: tenantOf(actor), userId: actor.id },
+          session.id
+        )),
         id: session.id,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
@@ -546,6 +628,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         status: input.status,
         targetRunId: input.targetRunId,
         claim: input.claim,
+        questionContinuation: answerContinuationOf(
+          { type: input.actorType, id: input.actorId, authorityCeiling: input.authorityCeiling },
+          input.content
+        ),
         blockedReason: input.blockedReason,
         createdAt: input.createdAt.toISOString()
       })),

@@ -5,24 +5,43 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": [
-    "src/**/*.ts"
-  ],
+  "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../../packages/development-runtime/creator-runtime"
+      "path": "../../packages/interaction-node"
     },
     {
-      "path": "../../packages/development-runtime/agent-creator"
+      "path": "../../packages/interaction-view"
     },
     {
-      "path": "../../packages/development-runtime/skill-creator"
+      "path": "../../packages/interaction-runtime"
+    },
+    {
+      "path": "../../packages/interaction-contracts"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/cua"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/computer/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/browser/service"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/creator-runtime"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/agent-creator"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/authoring/skill-creator"
     },
     {
       "path": "../../packages/agent-context"
     },
     {
-      "path": "../../packages/agent-platform"
+      "path": "../../packages/plugins/src/builtin/agents/platform"
     },
     {
       "path": "../../packages/artifacts"
@@ -34,7 +53,7 @@
       "path": "../../packages/channels"
     },
     {
-      "path": "../../packages/credentials"
+      "path": "../../packages/plugins/src/builtin/credentials/service"
     },
     {
       "path": "../../packages/config"
@@ -52,13 +71,13 @@
       "path": "../../packages/ids"
     },
     {
-      "path": "../../packages/knowledge"
+      "path": "../../packages/plugins/src/builtin/knowledge/engine"
     },
     {
       "path": "../../packages/legacy-history"
     },
     {
-      "path": "../../packages/memory"
+      "path": "../../packages/plugins/src/builtin/memory/engine"
     },
     {
       "path": "../../packages/highlights"
@@ -76,10 +95,10 @@
       "path": "../../packages/secrets"
     },
     {
-      "path": "../../packages/session"
+      "path": "../../packages/plugins/src/builtin/sessions/service"
     },
     {
-      "path": "../../packages/skills"
+      "path": "../../packages/plugins/src/builtin/skills/service"
     },
     {
       "path": "../../packages/storage"
@@ -124,43 +143,46 @@
       "path": "../../packages/tags"
     },
     {
-      "path": "../../packages/office"
+      "path": "../../packages/plugins/src/builtin/office/service"
     },
     {
-      "path": "../../packages/websearch"
+      "path": "../../packages/plugins/src/builtin/websearch/service"
     },
     {
       "path": "../../packages/conversion"
     },
     {
-      "path": "../../packages/automation"
+      "path": "../../packages/plugins/src/builtin/automation/scheduler"
     },
     {
       "path": "../../packages/cordis"
     },
     {
-      "path": "../../packages/development-runtime/optimization-runtime"
+      "path": "../../packages/plugins/src/builtin/authoring/optimization-runtime"
     },
     {
-      "path": "../../packages/development-runtime/skill-optimizer"
+      "path": "../../packages/plugins/src/builtin/authoring/skill-optimizer"
     },
     {
-      "path": "../../packages/development-runtime/agent-optimizer"
+      "path": "../../packages/plugins/src/builtin/authoring/agent-optimizer"
     },
     {
-      "path": "../../packages/genui"
+      "path": "../../packages/plugins/src/builtin/interactions/genui"
     },
     {
       "path": "../../packages/h2h"
     },
     {
-      "path": "../../packages/intent-router"
+      "path": "../../packages/plugins/src/builtin/sessions/intent-router"
     },
     {
       "path": "../../packages/evaluation"
     },
     {
       "path": "../../packages/bench-skillsbench"
+    },
+    {
+      "path": "../../packages/plugins/src/builtin/connections/service"
     }
   ]
 }

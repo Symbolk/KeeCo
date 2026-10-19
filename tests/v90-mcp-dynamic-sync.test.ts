@@ -15,6 +15,9 @@
  * The identity-digest determinism unit complement lives in
  * tests/v35-v60-tools-models-context-agent.test.ts (V90 case).
  */
+import type { RunRecord } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
+import { standardMcpPluginKey } from '@keeco/protocol-mcp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import { HarnessHost, ModuleResolver } from '@keeco/harness';
@@ -23,6 +26,9 @@ import {
   COMPONENT_ID,
   PACKAGE_KEY,
   activate,
+  actor,
+  approveConnection,
+  principal,
   harness,
   invocationFor,
   loopbackPeer,
@@ -146,6 +152,98 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       expect(mcpToolIdentity(readyTool())).toBe(firstIdentity);
     } finally {
       sync.stop();
+    }
+  });
+
+  it('routes duplicate installed names to the sealed connection through the real MCP owner', async () => {
+    const first = await activate(h, peer);
+    const installed = await h.service.install(actor, {
+      packageId: first.revision.packageId,
+      idempotencyKey: 'second-instance',
+      scopeKind: 'user',
+      scopeId: actor.subjectId
+    });
+    await approveConnection(h, installed, first.revision, peer.url, {
+      headers: { Authorization: 'Bearer second-connection-fixture' }
+    });
+    const second = await h.service.enable(actor, installed.id, installed.controlVersion);
+    const host = new HarnessHost();
+    const generation = await host.prepare({
+      publicationId: 'multi-instance',
+      entries: [],
+      moduleResolver: stubResolver
+    });
+    const tools = generation.internalContext().tools;
+    const makeRun = (row: typeof second): RunRecord => {
+      const invocation = invocationFor(row, first.revision);
+      const plugin = {
+        ...invocation.tool!.plugin!,
+        provider: {
+          kind: 'package',
+          protocol: 'mcp',
+          sourceId: row.id,
+          sourceRevisionId: COMPONENT_ID
+        }
+      };
+      return {
+        id: newEntityId(),
+        tenantId: principal.tenantId,
+        workspaceId: principal.workspaceId,
+        leaseGeneration: 1,
+        binding: {
+          principal: {
+            tenantId: principal.tenantId,
+            workspaceId: principal.workspaceId,
+            subject: { kind: 'user', id: principal.subjectId },
+            source: principal.source,
+            delegatedBy: null
+          },
+          tools: [
+            {
+              ...invocation.tool,
+              capability: `plugin.${standardMcpPluginKey(PACKAGE_KEY, COMPONENT_ID)}`,
+              plugin
+            }
+          ]
+        }
+      } as unknown as RunRecord;
+    };
+    let run = makeRun(second);
+    const sync = startMcpDshToolSync({
+      owner: h.owner,
+      register: (defs) => tools.register(defs[0]!),
+      runFor: async () => run,
+      pollMs: 0
+    });
+    const execute = (operation: string, args: Record<string, unknown> = {}) =>
+      tools.execute({
+        name: `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.${operation}`,
+        arguments: args,
+        signal: new AbortController().signal,
+        callId: newEntityId() as never
+      });
+    try {
+      expect(h.owner.readyComponents()).toHaveLength(2);
+      expect(sync.registeredCount).toBe(4);
+      const outcome = await execute('whoami');
+      expect(outcome.isError).toBe(false);
+      expect(peer.authorizations.at(-1)).toBe('Bearer second-connection-fixture');
+      expect(JSON.stringify(outcome)).not.toContain('second-connection-fixture'); // credential redaction remains active
+      const before = peer.calls.length;
+      expect((await execute('echo', { wrong: 'not the approved schema' })).isError).toBe(true);
+      expect(peer.calls).toHaveLength(before);
+      await h.service.disable(actor, second.id, second.controlVersion);
+      sync.resync();
+      expect(sync.registeredCount).toBe(4); // first installation remains discoverable
+      expect((await execute('whoami')).isError).toBe(true); // second cannot fall back to first
+      expect(peer.calls).toHaveLength(before);
+      run = makeRun(first.row);
+      const firstResult = await execute('whoami');
+      expect(firstResult.isError).toBe(false);
+      expect(peer.authorizations.at(-1)).not.toBe('Bearer second-connection-fixture');
+    } finally {
+      sync.stop();
+      await host.close();
     }
   });
 

@@ -1,0 +1,106 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { isEntityId } from '@keeco/ids';
+import type { AccountIdentityStorePort, DeviceTrustPort, PgDeviceAccess } from '@keeco/identity';
+
+export function registerWebDeviceAccess(
+  app: FastifyInstance,
+  deps: {
+    accounts: Pick<AccountIdentityStorePort, 'resolve'>;
+    devices: DeviceTrustPort;
+    access: PgDeviceAccess;
+    readCookie(request: FastifyRequest): string | null;
+  }
+) {
+  const bearer = (request: FastifyRequest) =>
+    /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
+  app.get('/api/v1/account/connection', async (request, reply) => {
+    const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
+    if (!principal) return reply.code(401).send();
+    const accountId = principal.authentication.accountId;
+    const devices = await deps.access.list(accountId);
+    return {
+      mode: 'cloud',
+      connections: devices.map((device) => ({
+        id: device.id,
+        deviceId: device.id,
+        accountId,
+        name: device.name,
+        baseUrl: `${request.protocol}://${request.host}`,
+        state: device.revoked ? 'revoked' : 'connected',
+        availability: device.revoked ? 'stopped' : 'available'
+      }))
+    };
+  });
+  app.post('/api/v1/account/device-access/:id/revoke', async (request, reply) => {
+    if (request.headers.origin !== `${request.protocol}://${request.host}`)
+      return reply.code(403).send();
+    const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
+    if (!principal) return reply.code(401).send();
+    const { id } = request.params as { id: string };
+    if (!isEntityId(id) || !(await deps.access.revokeOwned(principal.authentication.accountId, id)))
+      return reply.code(404).send();
+    return { state: 'revoked' };
+  });
+  app.post('/api/v1/account/device-access', async (request, reply) => {
+    const origin = `${request.protocol}://${request.host}`;
+    if (request.headers.origin !== origin)
+      return reply
+        .code(403)
+        .send({ error: { code: 'origin_mismatch', message: '请在当前 Web 页面授权设备。' } });
+    const token = deps.readCookie(request);
+    const principal = token ? await deps.accounts.resolve(token) : null;
+    if (!token || !principal)
+      return reply
+        .code(401)
+        .send({ error: { code: 'web_login_required', message: '请先在 Web 登录。' } });
+    const invitation = await deps.devices.createPairingInvitation({
+      token,
+      purpose: 'device-connect'
+    });
+    const authorizationCode = `keeco-connect:${Buffer.from(JSON.stringify({ version: 1, origin, code: invitation.code })).toString('base64url')}`;
+    return {
+      authorizationCode,
+      invitationId: invitation.invitationId,
+      expiresAt: invitation.expiresAt,
+      accountId: principal.authentication.accountId
+    };
+  });
+  app.post('/api/v1/device-access/preview', async (request, reply) => {
+    const parsed = z
+      .object({ code: z.string().min(1).max(512) })
+      .strict()
+      .safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: { code: 'invalid_code', message: '授权码格式无效。' } });
+    const preview = await deps.access.preview(parsed.data.code);
+    if (!preview)
+      return reply.code(403).send({
+        error: {
+          code: 'authorization_unavailable',
+          message: '授权码已过期、撤销或使用，请在 Web 重新授权。'
+        }
+      });
+    return preview;
+  });
+  app.post('/api/v1/device-access/identity', async (request, reply) => {
+    const identity = await deps.access.identity(bearer(request));
+    if (!identity)
+      return reply
+        .code(401)
+        .send({ error: { code: 'device_access_revoked', message: '设备授权已失效。' } });
+    return identity;
+  });
+  app.post('/api/v1/device-access/revoke', async (request, reply) => {
+    const parsed = z
+      .object({ code: z.string().min(1).max(512).optional() })
+      .strict()
+      .safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send();
+    if (!(await deps.access.revoke(bearer(request), parsed.data.code)))
+      return reply
+        .code(401)
+        .send({ error: { code: 'device_access_revoked', message: '设备授权已失效。' } });
+    return { revoked: true };
+  });
+}

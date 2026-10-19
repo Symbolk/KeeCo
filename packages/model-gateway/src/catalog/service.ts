@@ -117,6 +117,7 @@ export interface ProviderView {
 }
 
 export interface ModelView {
+  readonly enterpriseProvided?: boolean;
   /** Configured gateway protocols; no route or credential details are exposed. */
   readonly nativeProtocols?: readonly string[];
   readonly id: string;
@@ -260,8 +261,11 @@ export class ModelCatalogService {
       scopeOwner(actor, requiredScope(actor))
     );
     if (!updated) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
-    return this.providerView(updated);
+    // An update can rotate the sealed credential or move the base URL; governed
+    // routes must be told before the caller sees the new view, otherwise a
+    // rotated key keeps authenticating through the stale route snapshot.
     this.onProvidersChanged?.();
+    return this.providerView(updated);
   }
 
   async deleteProvider(actor: CatalogActor, id: string): Promise<void> {
@@ -525,7 +529,11 @@ export class ModelCatalogService {
               .map((route) => route.protocol)
           )
         ];
-        visible.push({ ...this.modelView(row), nativeProtocols });
+        visible.push({
+          ...this.modelView(row),
+          enterpriseProvided: (await this.policy.isEnterpriseResource?.(row)) === true,
+          nativeProtocols
+        });
       }
     }
     return visible;
@@ -687,11 +695,23 @@ export class ModelCatalogService {
     requireAdmin(actor);
     const model = await this.store.getModel(actor.tenantId, modelCatalogId);
     if (!model || model.ownerUserId !== null || model.status !== 'enabled')
-      throw new CatalogError('modelhub_invalid_request', 400, 'Default must be an enabled shared catalog model');
-    await resolveAuthorizedModel(this.store, this.policy, {
-      tenantId: actor.tenantId, userId: requireUserId(actor),
-      ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {})
-    }, model.id);
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'Default must be an enabled shared catalog model'
+      );
+    await resolveAuthorizedModel(
+      this.store,
+      this.policy,
+      {
+        tenantId: actor.tenantId,
+        userId: requireUserId(actor),
+        ...(actor.accountAuthentication
+          ? { accountAuthentication: actor.accountAuthentication }
+          : {})
+      },
+      model.id
+    );
     await this.store.setCatalogDefault(actor.tenantId, model.id, requireUserId(actor));
     return this.catalogDefaultView(actor);
   }

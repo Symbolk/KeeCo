@@ -54,11 +54,18 @@ function sources() {
 describe('Session item fact hydration', () => {
   it('removes historical unexecuted approval intents only when their authorized run is terminal', async () => {
     const s = sources();
-    const pending = { ...item('tool'), kind: 'call' as const,
-      payload: { runId: 'run', callId: 'tool', status: 'intended', approval: { status: 'pending' } } };
-    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({ status: 'canceled' });
+    const pending = {
+      ...item('tool'),
+      kind: 'call' as const,
+      payload: { runId: 'run', callId: 'tool', status: 'intended', approval: { status: 'pending' } }
+    };
+    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({
+      status: 'canceled'
+    });
     s.runs.getRun.mockResolvedValue({ ...run(), status: 'running' });
-    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({ status: 'intended' });
+    expect((await hydrateSessionItems(scope, [pending], s))[0]?.payload).toMatchObject({
+      status: 'intended'
+    });
     s.runs.getRun.mockResolvedValue(run('run', 'foreign'));
     expect(await hydrateSessionItems(scope, [pending], s)).toEqual([pending]);
   });
@@ -157,7 +164,7 @@ describe('Session item fact hydration', () => {
         resources: {
           getSurface: async () =>
             surface as unknown as NonNullable<
-              Awaited<ReturnType<import('@keeco/session').GenuiStore['getSurface']>>
+              Awaited<ReturnType<import('@keeco/genui').GenuiStore['getSurface']>>
             >
         }
       }

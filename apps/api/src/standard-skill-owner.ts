@@ -17,7 +17,7 @@ import {
   type SkillManifest,
   type SkillAssetEntry,
   type SkillService
-} from '@keeco/skills';
+} from '@keeco/plugins/builtin/skills';
 
 type OwnerState = 'preparing' | 'active' | 'releasing' | 'released';
 

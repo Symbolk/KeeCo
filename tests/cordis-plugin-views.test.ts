@@ -13,7 +13,7 @@ import {
 } from '../apps/api/src/first-party-office-package.js';
 const documents = bundledPluginCatalog([
   { id: 'keeco-account-identity', name: '@keeco/identity', active: true },
-  { id: 'keeco-office', name: '@keeco/office', active: true }
+  { id: 'keeco-office', name: '@keeco/plugins/builtin/office', active: true }
 ]);
 const office: AgentPluginView = {
   installationHandle: 'office-installation',

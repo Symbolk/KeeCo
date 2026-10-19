@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { companionGreetingPrompt } from '../packages/session/src/companion-greeting.js';
+import { companionGreetingPrompt } from '../packages/plugins/src/builtin/sessions/service/src/companion-greeting.js';
 const compose = (last: string | null, recent = 1, empty = false) =>
   JSON.parse(
     companionGreetingPrompt({

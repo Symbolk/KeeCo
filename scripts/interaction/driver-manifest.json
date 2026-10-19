@@ -1,0 +1,93 @@
+{
+  "manifestVersion": 1,
+  "generatedAt": "2026-10-14T03:25:00.000Z",
+  "designDoc": "docs/plans/2026-10-14-browser-computer-use-plugin-system-design.md",
+  "runtime": {
+    "node": "24.18.0",
+    "npm": "11.16.0",
+    "os": "darwin 25.4.0 (macOS, arm64)",
+    "arch": "arm64"
+  },
+  "components": [
+    {
+      "id": "playwright",
+      "role": "browser-driver-sdk",
+      "kind": "npm",
+      "name": "playwright",
+      "version": "1.64.0",
+      "sourceUrl": "https://registry.npmjs.org/playwright/-/playwright-1.64.0.tgz",
+      "integrity": "sha512-kVzTnYFYEyQ9RGzBjNCd2+yEqWmVbxl3AHPynv3qQ6JTjv4a+kwRcnqQwIpuP3NnrnIrE/Q6wWAIAvMfIE2/Yg==",
+      "license": "Apache-2.0",
+      "status": "verified-spike",
+      "platforms": ["darwin-arm64-headless"],
+      "localPathGlobs": [".local/spikes/wp01/node_modules/playwright/package.json"],
+      "sha256": "76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84",
+      "notes": "Spike .local/spikes/wp01 (isolated npm project, exact pin): one persistent context completed locate, fill, select, CDP human-channel mouse, screenshot, download staging+sha256, CDP screencast, Chinese IME composition, viewport resize and re-observation on a single instance; 13/13 assertions passed 2026-10-14. Registry integrity is tarball provenance; local sha256 pins the installed package.json for on-disk verification."
+    },
+    {
+      "id": "chromium",
+      "role": "browser-build",
+      "kind": "browser-build",
+      "name": "Chrome for Testing",
+      "version": "156.0.8078.4",
+      "revision": "playwright-build-v1248",
+      "sourceUrl": "https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-mac-arm64.zip",
+      "license": "BSD-3-Clause (Chromium) + Chrome for Testing Terms of Service",
+      "status": "verified-spike",
+      "platforms": ["darwin-arm64-headless"],
+      "localPathGlobs": [
+        "~/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+      ],
+      "sha256": "c8509aee32abd6977968e9999769980b7a420dea05402d90042d9e5b41db15ef",
+      "notes": "Pinned by playwright 1.64.0 browsers.json (chromium revision 1248). Headless run; headful runs of the same build are not yet exercised. Headless screencast is invalidation-driven (10 fps observed while the page mutated at 10 Hz), not a vsync clock — view-transport design must not assume wall-clock frame cadence in headless mode."
+    },
+    {
+      "id": "playwright-mcp",
+      "role": "mcp-compat-provider",
+      "kind": "npm",
+      "name": "@playwright/mcp",
+      "version": "0.0.83",
+      "sourceUrl": "https://registry.npmjs.org/@playwright/mcp/-/mcp-0.0.83.tgz",
+      "integrity": "sha512-oNcl+Ae2/IAjhfPeP46BfIkSakfmprY+aOtkv5MjrQ4lPav4/yNtPhL0iq8SlIM90oApWgBDUxaNKvktazUKOg==",
+      "license": "Apache-2.0",
+      "status": "real-server-verified-compat",
+      "notes": "Current registry latest 2026-10-14. DSH reference pinned 0.0.80 (integrity sha512-FOPXHm2SvFhAQylm10jMZ35B/SR2TaMLVkavAlwoG4N2qCb5RqbvhQYcu3zmXNyxR2DW0Ooxe+9XPVt5UjKRCQ==) — upstream pins are references, never KeeCo acceptance. Real-server compatibility verified 2026-10-16 (Browser Use ④-3): isolated install .local/spikes/wp09-mcp-real (not a repo dependency), full production stack (createNodeProcessHost + McpClientRuntime + McpBrowserProvider + BrowserUseService) 4/4 green over a real headless Chrome for Testing v1248 on a 127.0.0.1 synthetic site. Protocol facts: server is official-SDK 1.25.2 era — answers unknown proposals with its latest 2025-11-25, so the approved connection record must carry profile 2025-11-25 against this runtime's default 2026-07-28 pin; browser_tabs renders Markdown; browser_take_screenshot requires scale. Still not a repository dependency — compatibility proven, adoption decided elsewhere."
+    },
+    {
+      "id": "cua-driver",
+      "role": "computer-use-driver",
+      "kind": "native-binary",
+      "name": "cua-driver-rs",
+      "version": "0.34.1",
+      "sourceUrl": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.34.1",
+      "integrity": "sha256-52de49b5046df19245ad02ff9aa89ce9caf69e84988e1d0fac677611dd83e48c",
+      "license": "MIT (Driver component only)",
+      "status": "verified-download-provenance-tcc-gated",
+      "platforms": ["darwin-universal"],
+      "localPathGlobs": [".local/spikes/wp08-cua/dl/cua-driver"],
+      "sha256": "56bc881744bfb956d44386e6f6ccb2f6fc7f5cef47be25cc056e08265cdf4c7d",
+      "notes": "Provenance chain verified 2026-10-16 (re-hashed on disk, not trusted from records): release tarball .local/spikes/wp08-cua/dl/cua-driver.tar.gz sha256 52de49b5… equals the integrity field above (the PilotDeck commit 6afe9c6d pin proved to be the true upstream asset digest); extracted darwin binary cua-driver (72,906,928 bytes, executable) sha256 56bc8817… — THIS digest is the config computerUse.driverSha256 runtime pin (verifyDriverInstallation hashes the on-disk binary once per boot and refuses the whole family on mismatch); sibling libcua_driver_sdk.dylib sha256 b8d9459f6571aa59aba2259247102f79d38ac7eaed9cdace08532158e83ce81e. CLI transport exercised for real: `cua-driver call <tool> '<json>' --json`; exit codes 0/1/75 where 75 = permissions_pending — an honest TCC refusal BEFORE any action, which the provider maps to permission_required/recovery takeover. Real tool schemas captured from the binary (get_window_state structuredContent.elements with element_token/element_index/frame in GLOBAL screen points + window_bounds + capture_id; click consumes capture_id atomically; set_value/type_text; scroll amount 1..50 notches; hotkey/press_key; drag delivery_mode foreground mandatory; launch_app bundle_id|name → pid+windows; get_screen_size needs no TCC). Full real-machine vertical (launch → observe → act on a live app) still gated on the user granting Accessibility + Screen Recording to this unsigned binary — the honest TCC boundary, refusal verified real, success path pending that grant.",
+      "sha256Dylib": "b8d9459f6571aa59aba2259247102f79d38ac7eaed9cdace08532158e83ce81e"
+    },
+    {
+      "id": "macos-helper",
+      "role": "native-helper",
+      "kind": "native-binary",
+      "name": "keeco-macos-helper",
+      "version": "0.0.0",
+      "license": "KeeCo proprietary",
+      "status": "not-started",
+      "notes": "Blocked: no KeeCo code-signing identity available in this environment. WP01 step 4 (TCC attribution, Helper-spawned Driver init, test-app screenshot/input, parent-exit teardown) cannot be honestly executed without it; recorded as open, not claimed."
+    }
+  ],
+  "exclusions": [
+    {
+      "component": "cua Spaces / streaming / Bench",
+      "reason": "FSL-1.1-MIT licensed; deliberately not packaged as a default commercial hosting dependency (design doc 2026-10-14 upstream licensing split)."
+    },
+    {
+      "component": "cua perception extension",
+      "reason": "Optional extension under a license distinct from the MIT Driver; including it would change the distribution license surface. Re-evaluate only with an actual feature requirement and license review."
+    }
+  ]
+}

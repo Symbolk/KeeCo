@@ -170,6 +170,20 @@ export interface RunRecord {
   driverState: unknown;
   /** Optimistic concurrency for driver steps; only the holder of a version may write. */
   driverVersion: number;
+  /**
+   * Session-admission facts sealed on the row at submission. Populated ONLY
+   * by SqliteRunStore.getRun (the personal-local owner surfaces them on the
+   * record so the neutral session-ledger port can build its read set from a
+   * run it just read); the PG store keeps them behind its own
+   * revalidateSessionRun SQL instead, so PG-sourced records carry undefined
+   * here — absent never means "not session-bound", it means "ask the store
+   * that owns the row". Same columns, two surfaced shapes, one authority.
+   */
+  sessionId?: string;
+  parentRunId?: string | null;
+  runRole?: 'root' | 'continuation' | 'child';
+  sessionStopEpoch?: number | null;
+  sealedStrategy?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

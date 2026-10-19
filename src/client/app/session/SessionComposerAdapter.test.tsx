@@ -102,7 +102,7 @@ vi.mock('@keeco/shared/hooks', () => ({
 }));
 const permissionApi = vi.hoisted(() => ({ get: vi.fn(), change: vi.fn() }));
 vi.mock('./sessionApi', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./sessionApi')>(),
+  ...(await importOriginal<typeof import('./sessionApi')>()),
   getRunApprovalMode: permissionApi.get,
   changeRunApprovalMode: permissionApi.change
 }));
@@ -130,6 +130,7 @@ vi.mock('@keeco/components/advanced', () => ({
     onValueChange,
     onSubmit,
     leadingChrome,
+    inputContext,
     attachedTop,
     extensionActions,
     capabilities = [],
@@ -140,7 +141,9 @@ vi.mock('@keeco/components/advanced', () => ({
     agents,
     selectedParticipants = [],
     onSelectedParticipantsChange,
-    permission, permissionPending, onPermissionChange
+    permission,
+    permissionPending,
+    onPermissionChange
   }: {
     permission?: string;
     permissionPending?: boolean;
@@ -149,6 +152,7 @@ vi.mock('@keeco/components/advanced', () => ({
     onValueChange: (value: string) => void;
     onSubmit: () => void;
     leadingChrome?: import('react').ReactNode;
+    inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
@@ -174,11 +178,14 @@ vi.mock('@keeco/components/advanced', () => ({
   }) => (
     <>
       <output data-testid="permission-mode">{permission}</output>
-      <button disabled={permissionPending} onClick={() => onPermissionChange?.('full_access')}>full-access</button>
+      <button disabled={permissionPending} onClick={() => onPermissionChange?.('full_access')}>
+        full-access
+      </button>
       {pluginControl?.panel}
       <button onClick={pluginControl?.onOpen}>edit-plugins</button>
       <output data-testid="plugin-count">{pluginControl?.count}</output>
       {leadingChrome}
+      {inputContext}
       {attachedTop}
       <textarea
         aria-label="message"
@@ -272,6 +279,20 @@ afterEach(() => {
   runtimeModes.current = undefined;
   modelCatalog.current = [];
   localStorage.clear();
+  sessionStorage.clear();
+});
+
+it('consumes a navigation prefill once across remounts while preserving the unsent draft', async () => {
+  const prefill = { text: '创建定时任务', key: 'navigation-1', oncePerNavigation: true };
+  const view = renderWithProps(hookWith(okSubmit()), { prefill });
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('创建定时任务')
+  );
+  view.unmount();
+  renderWithProps(hookWith(okSubmit()), { prefill });
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('创建定时任务')
+  );
 });
 
 const hookWith = (
@@ -1087,7 +1108,7 @@ describe('unified session composer', () => {
     });
     act(() => setMessageAppendMode('immediate', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(await screen.findByText('带附件或文件引用的内容请排入下一轮。')).toBeTruthy();
+    expect(await screen.findByText('带文件引用的内容请排入下一轮。')).toBeTruthy();
     expect(submit).not.toHaveBeenCalled();
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('查看这个版本');
     act(() => setMessageAppendMode('queue', 'user'));
@@ -1096,6 +1117,35 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[0]![0]).toMatchObject({
       kind: 'advance',
       resourceReferences: [resourceReference]
+    });
+  });
+
+  it('steers with a ready attachment instead of forcing it to the next turn', async () => {
+    localStorage.setItem(
+      'keeco.session.attachments.user.new',
+      JSON.stringify([
+        { fileId: 'att_steer01', name: 'shot.png', mimeType: 'image/png', sizeBytes: 8 }
+      ])
+    );
+    attachmentsApi.get.mockResolvedValue({
+      id: 'att_steer01',
+      name: 'shot.png',
+      mediaType: 'image/png',
+      sizeBytes: 8,
+      status: 'ready'
+    });
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), {});
+    expect(await screen.findByText('shot.png:ready')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '看这张截图' } });
+    act(() => setMessageAppendMode('immediate', 'user'));
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '看这张截图',
+      kind: 'steer',
+      attachments: [{ fileId: 'att_steer01' }]
     });
   });
 
@@ -1161,27 +1211,45 @@ describe('unified session composer', () => {
 
   it('persists active-run permissions before updating the selector and does not submit a new message', async () => {
     let resolve!: (value: unknown) => void;
-    permissionApi.change.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    permissionApi.change.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      })
+    );
     const submit = okSubmit();
     renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
     await waitFor(() => expect(permissionApi.get).toHaveBeenCalledWith('run-live-1'));
     fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
-    await waitFor(() => expect(permissionApi.change).toHaveBeenCalledWith('run-live-1', 'full_access', 0));
+    await waitFor(() =>
+      expect(permissionApi.change).toHaveBeenCalledWith('run-live-1', 'full_access', 0)
+    );
     expect(screen.getByTestId('permission-mode').textContent).toBe('on_demand');
-    expect((screen.getByRole('button', { name: 'full-access' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'full-access' }) as HTMLButtonElement).disabled
+    ).toBe(true);
     resolve({ mode: 'full_access', revision: 1 });
-    await waitFor(() => expect(screen.getByTestId('permission-mode').textContent).toBe('full_access'));
+    await waitFor(() =>
+      expect(screen.getByTestId('permission-mode').textContent).toBe('full_access')
+    );
     expect(submit).not.toHaveBeenCalled();
   });
 
   it('does not let a delayed initial read overwrite an acknowledged permission change', async () => {
     let finishRead!: (value: unknown) => void;
-    permissionApi.get.mockReturnValueOnce(new Promise(done => { finishRead = done; }));
+    permissionApi.get.mockReturnValueOnce(
+      new Promise((done) => {
+        finishRead = done;
+      })
+    );
     renderComposer(hookWith(okSubmit(), { liveRun: { id: 'run-live-1' } }));
     await waitFor(() => expect(permissionApi.get).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole('button', { name: 'full-access' }));
-    await waitFor(() => expect(screen.getByTestId('permission-mode').textContent).toBe('full_access'));
-    await act(async () => { finishRead({ mode: 'on_demand', revision: 0 }); });
+    await waitFor(() =>
+      expect(screen.getByTestId('permission-mode').textContent).toBe('full_access')
+    );
+    await act(async () => {
+      finishRead({ mode: 'on_demand', revision: 0 });
+    });
     expect(screen.getByTestId('permission-mode').textContent).toBe('full_access');
   });
 
@@ -1376,15 +1444,30 @@ it('submits the actual selected document baseline and preserves it on refused ad
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
   );
 });
-it('keeps subsequent document requests scoped, and ordinary conversation resumes after closing it', async () => {
+it('keeps browsing independent from sending and scopes only an explicit document reference', async () => {
   const submit = vi.fn().mockResolvedValue({ ok: true });
   renderDocumentComposer(hookWith(submit));
   fireEvent.click(screen.getByText('打开协作文档'));
+  expect(screen.queryByLabelText('引用的文档范围')).toBeNull();
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '普通问题' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(submit.mock.calls[0]?.[0]).not.toHaveProperty('documentReferences');
+  fireEvent.click(screen.getByText('引用第一段'));
   await screen.findByLabelText('引用的文档范围');
+  fireEvent.click(screen.getByLabelText(`引用设置 ${documentSelection.label}`));
+  fireEvent.change(await screen.findByLabelText(`处理方式 ${documentSelection.label}`), {
+    target: { value: 'edit' }
+  });
+  // Adding another idea for the same source must preserve the user's chosen intent.
+  fireEvent.click(screen.getByText('引用第一段'));
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '再精简一些' } });
   fireEvent.click(screen.getByText('send'));
   await waitFor(() =>
-    expect(submit.mock.calls[0]?.[0].documentReferences[0].selection).toEqual(documentSelection)
+    expect(submit.mock.calls[1]?.[0].documentReferences[0]).toMatchObject({
+      selection: documentSelection,
+      intent: 'edit'
+    })
   );
   await waitFor(() =>
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
@@ -1392,8 +1475,8 @@ it('keeps subsequent document requests scoped, and ordinary conversation resumes
   fireEvent.click(screen.getByText('关闭协作文档'));
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '普通问题' } });
   fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-  expect(submit.mock.calls[1]?.[0]).not.toHaveProperty('documentReferences');
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
+  expect(submit.mock.calls[2]?.[0]).not.toHaveProperty('documentReferences');
 });
 
 it('restores checkpoint text, mode and real attachment views without sending, preserving edits on reload', async () => {
@@ -1574,4 +1657,132 @@ it('saves text and restored attachments under the original identity before enter
   expect(draft.loadSessionDraft('user', 'new')).toBe('组织空间中未发送的内容');
 });
 
-vi.mock('../../shared/hooks/useUserDefaultModel', () => ({ useUserDefaultModel: () => ({ data: {defaultModelId:'auto',effectiveModelId:'default-model',displayName:'Default',available:true}, label: 'Default · 默认', save: { mutate: vi.fn() } }) }));
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
+  useUserDefaultModel: () => ({
+    data: {
+      defaultModelId: 'auto',
+      effectiveModelId: 'default-model',
+      displayName: 'Default',
+      available: true
+    },
+    label: 'Default · 默认',
+    save: { mutate: vi.fn() }
+  })
+}));
+
+it('keeps the welcome content outside the bottom composer', () => {
+  const { container } = renderWithProps(hookWith(okSubmit()), { showStart: true });
+  const welcome = container.querySelector('.agent-conversation-welcome');
+  const composer = container.querySelector('.sess-composer-wrap');
+  expect(welcome).toBeTruthy();
+  expect(welcome?.nextElementSibling).toBe(composer);
+  expect(composer?.querySelector('.sess-start')).toBeNull();
+});
+// ---- 交互目标标注（§12.3 / WP09 步骤 4）--------------------------------------
+
+const annotationMark = {
+  resourceId: 'res-1',
+  targetRef: 'dom:btn',
+  observationId: 'obs-9',
+  revision: 6,
+  note: '确认按钮',
+  targetName: '提交'
+};
+
+function renderWithAnnotations(
+  session: UseSessionViewResult,
+  annotations: (typeof annotationMark)[],
+  handlers: {
+    onRemoveAnnotation?: (index: number) => void;
+    onAnnotationsSent?: () => void;
+  } = {}
+) {
+  // Steer only composes with the immediate append mode (default is queue).
+  setMessageAppendMode('immediate', 'user');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <SessionComposerAdapter
+            scope="session:s1"
+            session={session}
+            pendingAnnotations={annotations}
+            onRemoveAnnotation={handlers.onRemoveAnnotation}
+            onAnnotationsSent={handlers.onAnnotationsSent}
+          />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+}
+
+it('shows pending target annotations as removable chips and rides them on a steer send', async () => {
+  const submit = okSubmit();
+  const onRemoveAnnotation = vi.fn();
+  const onAnnotationsSent = vi.fn();
+  renderWithAnnotations(hookWith(submit, { liveRun: { runId: 'run-1' } }), [annotationMark], {
+    onRemoveAnnotation,
+    onAnnotationsSent
+  });
+  expect(screen.getByText(/提交：确认按钮（观察 rev 6）/)).toBeTruthy();
+  expect(screen.getByText('目标标注将随这次补充发送。')).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '点这个按钮' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const call = submit.mock.calls[0]?.[0] as Record<string, unknown>;
+  expect(call['kind']).toBe('steer');
+  expect(call['annotations']).toEqual([annotationMark]);
+  expect(onAnnotationsSent).toHaveBeenCalledTimes(1);
+  expect(onRemoveAnnotation).not.toHaveBeenCalled();
+});
+
+it('an annotation-only steer is a valid send without user prose', async () => {
+  const submit = okSubmit();
+  const onAnnotationsSent = vi.fn();
+  renderWithAnnotations(hookWith(submit, { liveRun: { runId: 'run-1' } }), [annotationMark], {
+    onAnnotationsSent
+  });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const call = submit.mock.calls[0]?.[0] as Record<string, unknown>;
+  expect(call['text']).toBe('');
+  expect(call['annotations']).toEqual([annotationMark]);
+  expect(onAnnotationsSent).toHaveBeenCalledTimes(1);
+});
+
+it('without a live run the send stays a plain advance: annotations wait, chips removable', async () => {
+  const submit = okSubmit();
+  const onRemoveAnnotation = vi.fn();
+  const onAnnotationsSent = vi.fn();
+  renderWithAnnotations(hookWith(submit), [annotationMark], {
+    onRemoveAnnotation,
+    onAnnotationsSent
+  });
+  expect(screen.getByText('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '移除目标标注' }));
+  expect(onRemoveAnnotation).toHaveBeenCalledWith(0);
+
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '新任务' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const call = submit.mock.calls[0]?.[0] as Record<string, unknown>;
+  expect(call['kind']).toBe('advance');
+  expect(call).not.toHaveProperty('annotations');
+  expect(onAnnotationsSent).not.toHaveBeenCalled();
+});
+
+vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
+  useUserDefaultModel: () => ({
+    data: {
+      defaultModelId: 'auto',
+      effectiveModelId: 'default-model',
+      displayName: 'Default',
+      available: true
+    },
+    label: 'Default · 默认',
+    save: { mutate: vi.fn() }
+  })
+}));

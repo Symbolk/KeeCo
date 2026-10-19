@@ -2,27 +2,39 @@ import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as TextButton } from '@keeco/components/basic';
 import {
-  ChevronLeft,
-  ChevronRight,
   MessageSquarePlus,
   Quote,
   RotateCw,
+  Undo2,
+  Redo2,
   ScanSearch,
+  X,
   Trash2
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { loadPdf, usePdfPage } from './pdfRendering';
+import { readPdfTextRange, restorePdfTextRange, type PdfTextRange } from './pdfTextSelection';
 import { createClientCorrelationToken } from '../api/idempotency';
 import { invokeOffice, type OfficeSelection, type PdfRegion } from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import type { OfficeSession } from './useOfficeSession';
+import { useEditorDraft } from './editorDraftStorage';
+import { OfficeViewActive } from './officeViewState';
+import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 
 type Props = {
   session: OfficeSession;
   onSelection: (selection: Partial<OfficeSelection>) => void;
 } & OfficeCollaborationProps;
-type NoteDraft = { xPt: number; yPt: number; text: string; clientRef: string; page: number };
+type NoteDraft = {
+  xPt: number;
+  yPt: number;
+  text: string;
+  clientRef: string;
+  page: number;
+  annotationId?: string;
+};
 type RegionDrag = { pointerId: number; startX: number; startY: number; endX: number; endY: number };
 
 const clamp = (value: number, limit: number) => Math.max(0, Math.min(value, limit));
@@ -41,32 +53,51 @@ export default function OfficePdfEditor({
   onRebindAnnotation,
   onDeleteAnnotation,
   onReferenceSelection,
-  focus
+  focusRequest
 }: Props) {
+  const active = useContext(OfficeViewActive);
+  const document = session.document;
+  const { store: readingStore } = useEditorDraft<{ page: number }>();
+  const readingKey = `pdf-view:${document?.documentId ?? ''}`;
+  const readPage = () => {
+    try {
+      const saved = document && readingStore.read(readingKey)?.page;
+      return typeof saved === 'number' && Number.isSafeInteger(saved) && saved > 0 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  };
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
-  const [page, setPage] = useState(1);
+  const [page, setPageValue] = useState(readPage);
+  useEffect(() => setPageValue(readPage()), [readingKey, readingStore]);
+  const setPage = (next: number) => {
+    setPageValue(next);
+    if (document) readingStore.write(readingKey, { page: next });
+  };
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [placing, setPlacing] = useState(false);
   const [selectingRegion, setSelectingRegion] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<PdfRegion>();
+  const [selectedText, setSelectedText] = useState<PdfTextRange>();
+  const [textRect, setTextRect] = useState<{ left: number; top: number }>();
+  const selectionPanelOpen = useRef(false);
   const [regionDrag, setRegionDrag] = useState<RegionDrag>();
   const [note, setNote] = useState<NoteDraft>();
-  const [selectedNote, setSelectedNote] = useState<number>();
-  const document = session.document;
+  const [selectedNote, setSelectedNote] = useState<string>();
   const inspect = document?.result?.inspect;
   const readOnlyReason =
-    (inspect?.readOnlyCode === 'unsupported'
-      ? '当前 PDF 支持阅读和预览，暂不支持修改页面或文件内批注。'
-      : inspect?.readOnlyReason) ||
-    (inspect?.readOnlyCode === 'encrypted'
+    inspect?.readOnlyCode === 'encrypted'
       ? '加密 PDF 仅预览，编辑前请提供有权修改的未加密副本。'
       : inspect?.readOnlyCode === 'signed'
         ? '已签名 PDF 仅预览，避免编辑破坏签名。'
-        : undefined);
+        : inspect?.readOnlyCode === 'unsupported'
+          ? '此 PDF 当前仅支持阅读，无法安全写入批注。'
+          : inspect?.readOnlyReason;
   const count = inspect?.pageCount ?? 1;
   const currentPage = Math.min(page, count);
-  const { viewport, rendering, renderError, frame, canvas } = usePdfPage(pdf, currentPage);
+  const { viewport, rendering, renderError, textError, frame, canvas, textLayer, textIndex } =
+    usePdfPage(pdf, currentPage);
   const pageData = inspect?.pages?.find((item) => item.page === currentPage);
   const locked = Boolean(
     session.busy ||
@@ -78,22 +109,104 @@ export default function OfficePdfEditor({
   const referenceBlocked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
-  const referenceTarget = selectionForTarget?.({
-    page: currentPage,
-    ...(selectedRegion ? { region: selectedRegion } : {}),
-    label: selectedRegion ? `PDF · 第 ${currentPage} 页区域` : `PDF · 第 ${currentPage} 页`
-  });
   const commands = Object.values(session.staged).flat();
-  const annotations = (pageData?.annotations ?? []).filter(
-    (item) =>
-      !commands.some(
-        (command) => command.type === 'removePdfNote' && command.annotationId === item.annotationId
-      )
-  );
+  const annotations = (pageData?.annotations ?? [])
+    .filter(
+      (item) =>
+        !commands.some(
+          (command) =>
+            command.type === 'removePdfNote' && command.annotationId === item.annotationId
+        )
+    )
+    .map((item) => {
+      const update = commands.find(
+        (command) =>
+          command.type === 'setPdfNote' &&
+          command.page === currentPage &&
+          command.annotationId === item.annotationId
+      );
+      return update ? { ...item, text: String(update.text) } : item;
+    });
   const pendingNotes = commands.filter(
     (command) => command.type === 'addPdfNote' && command.page === currentPage
   );
-  const selected = annotations.find((item) => item.objectNumber === selectedNote);
+  const selected = annotations.find(
+    (item) => (item.annotationId || String(item.objectNumber)) === selectedNote
+  );
+  const referenceTarget = selectionForTarget?.({
+    page: currentPage,
+    ...(selectedText
+      ? selectedText
+      : selectedRegion
+        ? { region: selectedRegion }
+        : selected?.annotationId
+          ? { annotationId: selected.annotationId }
+          : {}),
+    label: selectedText
+      ? `PDF · 第 ${currentPage} 页文字 · ${[...(textIndex?.text ?? '')].slice(selectedText.startCharacter, Math.min(selectedText.endCharacter, selectedText.startCharacter + 32)).join('')}`
+      : selectedRegion
+        ? `PDF · 第 ${currentPage} 页区域`
+        : selected?.annotationId
+          ? `第 ${currentPage} 页原件批注 · ${selected.text.slice(0, 32)}`
+          : `PDF · 第 ${currentPage} 页`
+  });
+  const clearRegion = () => {
+    const selection = window.getSelection();
+    if (selection?.anchorNode && textLayer.current?.contains(selection.anchorNode))
+      selection.removeAllRanges();
+    setSelectingRegion(false);
+    setRegionDrag(undefined);
+    setSelectedRegion(undefined);
+    setSelectedText(undefined);
+    onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+  };
+  const collaboration = {
+    annotations: collaborationAnnotations,
+    submittedAnnotationIds,
+    proposalReviewScopes,
+    locked: referenceBlocked || session.dirty,
+    blockedReason: session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined,
+    onAdd: onAddAnnotation,
+    onUpdate: onUpdateAnnotation,
+    onRebind: onRebindAnnotation,
+    onDelete: onDeleteAnnotation,
+    onReference: onReferenceSelection
+  };
+  useEffect(() => {
+    if (!active) {
+      setSelectingRegion(false);
+      setRegionDrag(undefined);
+      setPlacing(false);
+    }
+  }, [active]);
+  const noteCommands = (draft: NoteDraft) => {
+    if (
+      draft.annotationId &&
+      inspect?.pages
+        ?.find((page) => page.page === draft.page)
+        ?.annotations.find((note) => note.annotationId === draft.annotationId)?.text === draft.text
+    )
+      return [];
+    return draft.annotationId
+      ? [
+          {
+            type: 'setPdfNote',
+            page: draft.page,
+            annotationId: draft.annotationId,
+            text: draft.text
+          }
+        ]
+      : [
+          {
+            type: 'addPdfNote',
+            page: draft.page,
+            xPt: draft.xPt,
+            yPt: draft.yPt,
+            text: draft.text,
+            clientRef: draft.clientRef
+          }
+        ];
+  };
 
   useEffect(() => {
     if (!document) return;
@@ -135,29 +248,190 @@ export default function OfficePdfEditor({
   }, [document?.documentId, document?.version, document?.digest, retry]);
 
   useEffect(() => {
-    if (focus?.page && focus.page !== currentPage) setPage(focus.page);
-  }, [focus?.page]);
-  useEffect(() => {
     setSelectedNote(undefined);
     setNote(undefined);
     setPlacing(false);
     setSelectingRegion(false);
     setSelectedRegion(undefined);
+    setSelectedText(undefined);
     setRegionDrag(undefined);
     onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
-  }, [currentPage, document?.version]);
+  }, [currentPage]);
   useEffect(() => {
-    if (focus?.page === currentPage && focus.region) {
-      setSelectedRegion(focus.region);
-      onSelection({
-        page: currentPage,
-        region: focus.region,
-        label: `PDF · 第 ${currentPage} 页区域`
-      });
-    } else {
-      setSelectedRegion(undefined);
+    setPlacing(false);
+    setRegionDrag(undefined);
+    setSelectedRegion(undefined);
+    setSelectedText(undefined);
+    setSelectedNote(undefined);
+    if (note && !note.annotationId) {
+      const created = inspect?.createdPdfNotes?.find((item) => item.clientRef === note.clientRef);
+      if (created) setNote({ ...note, annotationId: created.annotationId });
     }
-  }, [focus?.page, focus?.region, currentPage]);
+  }, [document?.version]);
+  const appliedFocus = useRef<string | undefined>(undefined);
+  const focusedRequest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const target = focusRequest?.selection;
+    if (!target) {
+      if (appliedFocus.current) {
+        setSelectedRegion(undefined);
+        setSelectedText(undefined);
+        setSelectedNote(undefined);
+        appliedFocus.current = undefined;
+      }
+      return;
+    }
+    if (appliedFocus.current === focusRequest?.id || !target.page || target.page > count) return;
+    if (target.page !== currentPage) {
+      setPage(target.page);
+      return;
+    }
+    if (
+      target.endCharacter &&
+      (!textIndex ||
+        !restorePdfTextRange(textIndex, {
+          startCharacter: target.startCharacter ?? 0,
+          endCharacter: target.endCharacter
+        }))
+    )
+      return;
+    const note = target.annotationId
+      ? annotations.find((item) => item.annotationId === target.annotationId)
+      : undefined;
+    if (target.annotationId && !note) return;
+    setSelectedNote(note?.annotationId);
+    setNote(undefined);
+    setPlacing(false);
+    setSelectingRegion(false);
+    setRegionDrag(undefined);
+    setSelectedRegion(target.region);
+    setSelectedText(
+      target.endCharacter
+        ? { startCharacter: target.startCharacter ?? 0, endCharacter: target.endCharacter }
+        : undefined
+    );
+    onSelection({
+      page: currentPage,
+      ...(target.endCharacter
+        ? { startCharacter: target.startCharacter ?? 0, endCharacter: target.endCharacter }
+        : note
+          ? { annotationId: note.annotationId }
+          : target.region
+            ? { region: target.region }
+            : {}),
+      label: target.label
+    });
+    appliedFocus.current = focusRequest?.id;
+  }, [focusRequest?.id, currentPage, textIndex]);
+  useEffect(() => {
+    const target = focusRequest?.selection;
+    if (
+      !target ||
+      target.page !== currentPage ||
+      !viewport ||
+      rendering ||
+      focusedRequest.current === focusRequest?.id
+    )
+      return;
+    const textRange =
+      target.endCharacter && textIndex
+        ? restorePdfTextRange(textIndex, {
+            startCharacter: target.startCharacter ?? 0,
+            endCharacter: target.endCharacter
+          })
+        : undefined;
+    if (target.endCharacter && !textRange) return;
+    const node = textRange
+      ? textRange.startContainer.parentElement
+      : target.annotationId
+        ? [...(frame.current?.querySelectorAll<HTMLElement>('[data-pdf-annotation]') ?? [])].find(
+            (node) => node.dataset.pdfAnnotation === target.annotationId
+          )
+        : target.region
+          ? frame.current?.querySelector<HTMLElement>('.office-pdf-selected-region')
+          : frame.current;
+    if (!node) return;
+    node.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    (target.annotationId ? node : frame.current)?.focus({ preventScroll: true });
+    if (textRange) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(textRange);
+    }
+    focusedRequest.current = focusRequest?.id;
+  }, [focusRequest?.id, currentPage, viewport, rendering, selectedNote, selectedRegion, textIndex]);
+
+  const onSelectionRef = useRef(onSelection);
+  onSelectionRef.current = onSelection;
+  useEffect(() => {
+    if (!active || !textIndex || selectingRegion || placing) return;
+    let dragging = false;
+    const read = () => {
+      if (dragging || selectionPanelOpen.current) return;
+      const selection = window.getSelection();
+      if (!selection?.rangeCount) return;
+      const target = readPdfTextRange(textIndex, selection.getRangeAt(0));
+      if (!target) {
+        const focused = textIndex.root.ownerDocument.activeElement;
+        if (
+          selection.isCollapsed &&
+          selection.anchorNode &&
+          textIndex.root.contains(selection.anchorNode) &&
+          (focused === frame.current || (focused && textIndex.root.contains(focused)))
+        ) {
+          setSelectedText(undefined);
+          onSelectionRef.current({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+        }
+        return;
+      }
+      setSelectedText(target);
+      setSelectedRegion(undefined);
+      setSelectedNote(undefined);
+      onSelectionRef.current({
+        ...target,
+        page: currentPage,
+        label: `PDF · 第 ${currentPage} 页文字 · ${[...textIndex.text].slice(target.startCharacter, Math.min(target.endCharacter, target.startCharacter + 32)).join('')}`
+      });
+    };
+    const down = () => {
+      dragging = true;
+      setSelectedText(undefined);
+      setSelectedRegion(undefined);
+      onSelectionRef.current({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+    };
+    const up = () => {
+      dragging = false;
+      read();
+    };
+    const owner = textIndex.root.ownerDocument;
+    textIndex.root.addEventListener('pointerdown', down);
+    owner.addEventListener('pointerup', up);
+    owner.addEventListener('selectionchange', read);
+    textIndex.root.addEventListener('keyup', read);
+    return () => {
+      textIndex.root.removeEventListener('pointerdown', down);
+      owner.removeEventListener('pointerup', up);
+      owner.removeEventListener('selectionchange', read);
+      textIndex.root.removeEventListener('keyup', read);
+    };
+  }, [active, textIndex, currentPage, selectingRegion, placing]);
+  useEffect(() => {
+    if (!active || !selectedText || !textIndex) return;
+    const range = restorePdfTextRange(textIndex, selectedText);
+    if (!range) return;
+    const bounds = range.getBoundingClientRect?.();
+    const pageBounds = textIndex.root.getBoundingClientRect();
+    if (bounds)
+      setTextRect({ left: bounds.left - pageBounds.left, top: bounds.top - pageBounds.top });
+    if (typeof Highlight === 'undefined' || typeof CSS === 'undefined' || !CSS.highlights) return;
+    const highlight = new Highlight(range);
+    CSS.highlights.set('office-pdf-text-selection', highlight);
+    return () => {
+      if (CSS.highlights.get('office-pdf-text-selection') === highlight)
+        CSS.highlights.delete('office-pdf-text-selection');
+    };
+  }, [active, textIndex, selectedText]);
+  const hasLocalSelection = Boolean(selectedRegion || selectedText);
 
   const localPoint = (element: HTMLElement, clientX: number, clientY: number) => {
     if (!viewport) return [0, 0] as const;
@@ -192,113 +466,123 @@ export default function OfficePdfEditor({
     return { left: `${Math.min(x1, x2)}px`, top: `${Math.min(y1, y2)}px` };
   };
   return (
-    <div className="office-pdf-editor office-content-surface" tabIndex={-1}>
+    <div
+      className="office-pdf-editor office-content-surface"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || !active) return;
+        if (!selectedText && !selectedRegion && !regionDrag && !selectingRegion && !placing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        clearRegion();
+        setPlacing(false);
+        frame.current?.focus({ preventScroll: true });
+      }}
+    >
       <div
         className="office-edit-toolbar office-context-actions office-hover-actions"
-        aria-label={inspect?.editable === false ? 'PDF 阅读工具' : 'PDF 编辑工具'}
+        aria-label={inspect?.editable === false ? 'PDF 阅读工具' : 'PDF 批注工具'}
+        role="toolbar"
       >
-        {currentPage > 1 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="PDF 上一页"
-            disabled={currentPage <= 1}
-            onClick={() => setPage(currentPage - 1)}
-            type="text"
-          >
-            <ChevronLeft size={14} />
-          </TextButton>
+        {inspect?.editable ? (
+          <>
+            <TextButton
+              type="text"
+              aria-label="撤销"
+              size="small"
+              title="撤销 · Ctrl/⌘ Z"
+              disabled={locked || !session.canUndo}
+              onClick={() => void session.undo()}
+            >
+              <Undo2 size={14} />
+            </TextButton>
+            <TextButton
+              type="text"
+              aria-label="重做"
+              size="small"
+              title="重做 · Ctrl/⌘ Shift Z"
+              disabled={locked || !session.canRedo}
+              onClick={() => void session.redo()}
+            >
+              <Redo2 size={14} />
+            </TextButton>
+          </>
         ) : null}
-        {count > 1 ? (
-          <span>
-            {currentPage} / {count}
-          </span>
-        ) : null}
-        {currentPage < count ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            aria-label="PDF 下一页"
-            disabled={currentPage >= count}
-            onClick={() => setPage(currentPage + 1)}
-            type="text"
-          >
-            <ChevronRight size={14} />
-          </TextButton>
-        ) : null}
-        {!referenceBlocked && !session.dirty && referenceTarget && onReferenceSelection ? (
+        {onReferenceSelection && !hasLocalSelection ? (
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
             disabled={
               referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection
             }
-            title={session.dirty ? '先保存或撤销当前修改再引用' : undefined}
+            aria-label={selected?.annotationId ? '引用此批注' : '引用本页'}
+            title={
+              session.dirty
+                ? '先保存或撤销当前修改再引用'
+                : selected?.annotationId
+                  ? '引用此批注到对话'
+                  : '引用本页到对话'
+            }
             onClick={() => {
               if (referenceTarget) onReferenceSelection?.(referenceTarget);
             }}
             type="text"
           >
             <Quote size={14} />
-            {selectedRegion ? '引用选中区域' : '引用本页'}
+            <span className="office-pdf-command-label">
+              {selected?.annotationId ? '引用此批注' : '引用本页'}
+            </span>
           </TextButton>
         ) : null}
-        {onReferenceSelection && !referenceBlocked && viewport && !rendering ? (
+        {onReferenceSelection ? (
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
             disabled={referenceBlocked || !viewport || rendering}
             aria-pressed={selectingRegion}
+            aria-label="框选引用区域"
+            size="small"
+            title={selectingRegion ? '取消框选 · Esc' : '框选引用区域'}
             onClick={() => {
+              clearRegion();
               setSelectingRegion(!selectingRegion);
-              setRegionDrag(undefined);
-              setSelectedRegion(undefined);
               setPlacing(false);
               setSelectedNote(undefined);
-              onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
             }}
             type="text"
           >
             <ScanSearch size={14} />
-            框选引用区域
+            <span className="office-pdf-command-label">框选引用</span>
           </TextButton>
         ) : null}
-        {selectedRegion ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            onClick={() => {
-              setSelectedRegion(undefined);
-              onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
-            }}
-            type="text"
-          >
-            选择整页
-          </TextButton>
-        ) : null}
-        {!locked && viewport && !rendering ? (
+        {inspect?.editable !== false && inspect?.annotationEditable !== false ? (
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
             disabled={locked || !viewport || rendering}
             aria-pressed={placing}
+            aria-label="添加原件批注"
+            size="small"
+            title={placing ? '点击 PDF 页面添加原件批注 · Esc 取消' : '添加原件批注 · 随 PDF 保存'}
             onClick={() => {
+              clearRegion();
               setPlacing(!placing);
               setSelectedNote(undefined);
-              setSelectingRegion(false);
-              setRegionDrag(undefined);
             }}
             type="text"
           >
             <MessageSquarePlus size={14} />
-            添加批注
+            <span className="office-pdf-command-label">原件批注</span>
           </TextButton>
         ) : null}
-        {!locked && !session.dirty ? (
+        {inspect?.editable !== false && inspect?.pageRotationEditable ? (
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
             disabled={locked || session.dirty}
+            aria-label="旋转页面"
+            size="small"
+            title="顺时针旋转页面 90°"
             onClick={() =>
               void session.run('transact', {
                 commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
@@ -307,12 +591,14 @@ export default function OfficePdfEditor({
             type="text"
           >
             <RotateCw size={14} />
-            旋转页面
+            <span className="office-pdf-command-label">旋转</span>
           </TextButton>
         ) : null}
-        {!locked && !session.dirty && count > 1 ? (
+        {inspect?.editable !== false && count > 1 && inspect?.pageStructureEditable ? (
           <ConfirmActionButton
             htmlType="button"
+            aria-label="删除页面"
+            title="删除当前 PDF 页面"
             disabled={locked || session.dirty || count <= 1}
             onConfirm={async () => {
               const completed = await session.run('transact', {
@@ -323,35 +609,16 @@ export default function OfficePdfEditor({
             type="text"
           >
             <Trash2 size={14} />
-            删除页面
+            <span className="office-pdf-command-label">删除页面</span>
           </ConfirmActionButton>
         ) : null}
-        <OfficeAnnotationChrome
-          target={selectionForTarget?.({
-            page: currentPage,
-            label: `PDF · 第 ${currentPage} 页`
-          })}
-          annotations={collaborationAnnotations}
-          submittedAnnotationIds={submittedAnnotationIds}
-          proposalReviewScopes={proposalReviewScopes}
-          locked={referenceBlocked}
-          onAdd={onAddAnnotation}
-          onUpdate={onUpdateAnnotation}
-          onRebind={onRebindAnnotation}
-          onDelete={onDeleteAnnotation}
-          onReference={onReferenceSelection}
-        />
-        {placing ? <span className="office-edit-hint">点击页面定位批注</span> : null}
-        {selectingRegion ? (
-          <span className="office-edit-hint">在页面上拖拽框选来源区域</span>
-        ) : null}
-        {selectedRegion ? (
-          <span className="office-edit-hint">已选中来源区域，可在上方引用</span>
-        ) : null}
       </div>
-      {readOnlyReason && inspect?.readOnlyCode !== 'unsupported' ? (
-        <p className="office-editor-note">{readOnlyReason}</p>
+      {placing || selectingRegion ? (
+        <p className="office-editor-note" role="status">
+          {placing ? '点击页面定位原件批注 · Esc 取消' : '在页面上拖拽框选来源区域 · Esc 取消'}
+        </p>
       ) : null}
+      {readOnlyReason ? <p className="office-editor-note">{readOnlyReason}</p> : null}
       {error || renderError ? (
         <div role="alert" className="office-pdf-error">
           {error || renderError}
@@ -365,7 +632,17 @@ export default function OfficePdfEditor({
           </TextButton>
         </div>
       ) : null}
-      <div className="office-pdf-page-frame" ref={frame}>
+      {textError ? (
+        <p role="status" className="office-editor-note">
+          {textError}
+        </p>
+      ) : null}
+      <div
+        className="office-pdf-page-frame"
+        ref={frame}
+        tabIndex={-1}
+        aria-label={`PDF 第 ${currentPage} 页阅读区`}
+      >
         {!pdf && !error ? <p role="status">正在载入 PDF 页面…</p> : null}
         <div
           className={`office-pdf-page${placing ? ' is-placing' : ''}${
@@ -434,6 +711,7 @@ export default function OfficePdfEditor({
             onSelection({ page: currentPage, region, label: `PDF · 第 ${currentPage} 页区域` });
           }}
           onPointerCancel={() => setRegionDrag(undefined)}
+          onLostPointerCapture={() => setRegionDrag(undefined)}
         >
           <canvas
             ref={canvas}
@@ -441,26 +719,99 @@ export default function OfficePdfEditor({
             aria-label={`PDF 第 ${currentPage} 页`}
             aria-busy={rendering}
           />
+          <div
+            ref={textLayer}
+            className="office-pdf-text-layer"
+            role="region"
+            aria-label={`PDF 第 ${currentPage} 页文字，可选择复制`}
+            aria-busy={rendering}
+          />
           {regionRect ? (
             <div className="office-pdf-selected-region" style={regionRect} aria-hidden />
           ) : null}
+          <div
+            className="office-pdf-selection-actions"
+            role="toolbar"
+            aria-label="PDF 选区操作"
+            hidden={
+              !active || !hasLocalSelection || rendering || (Boolean(selectedText) && !textIndex)
+            }
+            style={{
+              left: Math.max(
+                8,
+                Math.min(
+                  (selectedText ? textRect?.left : regionRect?.left) ?? 8,
+                  (viewport?.width ?? 0) - 250
+                )
+              ),
+              top: Math.max(8, ((selectedText ? textRect?.top : regionRect?.top) ?? 8) - 44)
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <TextButton
+              type="text"
+              disabled={
+                referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection
+              }
+              title={session.dirty ? '先保存或撤销当前修改再引用' : undefined}
+              onClick={() => {
+                if (referenceTarget) onReferenceSelection?.(referenceTarget);
+              }}
+            >
+              <Quote size={14} aria-hidden />
+              {selectedText ? '引用选中文字' : '引用选中区域'}
+            </TextButton>
+            <OfficeAnnotationChrome
+              {...collaboration}
+              target={hasLocalSelection ? referenceTarget : undefined}
+              active={active && hasLocalSelection}
+              onPanelChange={(open) => {
+                selectionPanelOpen.current = open;
+              }}
+              onReturnFocus={() => {
+                frame.current?.focus({ preventScroll: true });
+                const range =
+                  selectedText && textIndex
+                    ? restorePdfTextRange(textIndex, selectedText)
+                    : undefined;
+                if (range) {
+                  const selection = window.getSelection();
+                  selection?.removeAllRanges();
+                  selection?.addRange(range);
+                }
+              }}
+            />
+            <TextButton
+              type="text"
+              aria-label={selectedText ? '取消 PDF 文字选择' : '取消 PDF 区域选择'}
+              title="取消选择 · Esc"
+              onClick={() => {
+                clearRegion();
+                frame.current?.focus({ preventScroll: true });
+              }}
+            >
+              <X size={14} aria-hidden />
+            </TextButton>
+          </div>
           {annotations
             .filter((item) => item.type === 'Text')
-            .map((item) => (
+            .map((item, index) => (
               <TextButton
                 autoInsertSpace={false}
                 htmlType="button"
                 className="office-pdf-note-marker"
-                key={item.objectNumber}
+                data-pdf-annotation={item.annotationId}
+                key={item.annotationId || `${item.objectNumber}:${index}`}
                 style={markerStyle(item.rect)}
                 title={item.text}
                 aria-label={`批注：${item.text.slice(0, 40)}`}
-                aria-pressed={item.objectNumber === selectedNote}
+                aria-pressed={(item.annotationId || String(item.objectNumber)) === selectedNote}
                 onClick={(event) => {
                   event.stopPropagation();
-                  setSelectedNote(item.objectNumber);
+                  setSelectedNote(item.annotationId || String(item.objectNumber));
                   setNote(undefined);
                   setSelectedRegion(undefined);
+                  setSelectedText(undefined);
                   setSelectingRegion(false);
                   onSelection({
                     page: currentPage,
@@ -485,8 +836,8 @@ export default function OfficePdfEditor({
               style={markerStyle([
                 Number(item.xPt),
                 Number(item.yPt),
-                Number(item.xPt) + 18,
-                Number(item.yPt) + 18
+                Number(item.xPt) + 22,
+                Number(item.yPt) + 22
               ])}
               onClick={(event) => {
                 event.stopPropagation();
@@ -513,11 +864,12 @@ export default function OfficePdfEditor({
           onSubmit={(event) => {
             event.preventDefault();
             if (!locked && note.text.trim()) {
-              session.stage(`pdf-note:${note.clientRef}`, [{ type: 'addPdfNote', ...note }]);
+              session.stage(`pdf-note:${note.clientRef}`, noteCommands(note));
               setNote(undefined);
             }
           }}
         >
+          <p>原件批注 · 随 PDF 保存</p>
           <MultilineInput
             autoFocus
             aria-label="PDF 批注内容"
@@ -530,7 +882,7 @@ export default function OfficePdfEditor({
               setNote(draft);
               session.stage(
                 `pdf-note:${draft.clientRef}`,
-                draft.text.trim() ? [{ type: 'addPdfNote', ...draft }] : []
+                draft.text.trim() ? noteCommands(draft) : []
               );
             }}
           />
@@ -541,7 +893,7 @@ export default function OfficePdfEditor({
               disabled={locked || !note.text.trim()}
               type="text"
             >
-              添加到草稿
+              完成批注
             </TextButton>
             <TextButton
               autoInsertSpace={false}
@@ -558,7 +910,26 @@ export default function OfficePdfEditor({
         </form>
       ) : selected ? (
         <aside className="office-pdf-note-editor">
+          <small>原件批注</small>
           <p>{selected.text}</p>
+          {!locked && selected.editable ? (
+            <TextButton
+              type="text"
+              onClick={() => {
+                setNote({
+                  xPt: selected.rect[0],
+                  yPt: selected.rect[1],
+                  text: selected.text,
+                  page: currentPage,
+                  annotationId: selected.annotationId,
+                  clientRef: createClientCorrelationToken()
+                });
+                setSelectedNote(undefined);
+              }}
+            >
+              编辑批注
+            </TextButton>
+          ) : null}
           {!locked && selected.editable ? (
             <ConfirmActionButton
               htmlType="button"
@@ -575,6 +946,12 @@ export default function OfficePdfEditor({
           ) : null}
         </aside>
       ) : null}
+      <OfficePdfReadingBar
+        page={currentPage}
+        count={count}
+        scale={viewport?.scale}
+        onPageChange={setPage}
+      />
     </div>
   );
 }

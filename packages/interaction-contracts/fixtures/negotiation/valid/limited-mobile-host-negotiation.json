@@ -1,0 +1,17 @@
+{
+  "protocolVersion": { "major": 1, "minor": 0 },
+  "kind": "result",
+  "presentationFeatures": ["files.receive"],
+  "effective": {
+    "providerId": "mobile-host",
+    "actions": ["activate", "set_text", "scroll"],
+    "observationModes": ["ax"],
+    "surfaceKinds": ["mobile-screen"],
+    "exclusions": [
+      { "capability": "image", "reason": "permission_missing" },
+      { "capability": "view.native_frame", "reason": "permission_missing" }
+    ]
+  },
+  "resyncRequired": false,
+  "issuedAt": "2026-10-14T09:00:00.000Z"
+}

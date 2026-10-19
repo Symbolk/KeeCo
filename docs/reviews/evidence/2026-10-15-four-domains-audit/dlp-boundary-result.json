@@ -1,0 +1,28 @@
+{
+  "deterministicProvider": true,
+  "schema": "fdaudit_dlp_03a03c3f6e93541b",
+  "checks": {
+    "gatewayStatus": 403,
+    "gatewayError": "security_rule_denied",
+    "gatewaySentRequests": 0,
+    "markerReachedProvider": true,
+    "sessionAccepted": true,
+    "markerReachedTaskProvider": true,
+    "sessionRunStatuses": ["succeeded"],
+    "dlpBoundaryGapReproduced": true
+  },
+  "modelRequests": 2,
+  "calls": [
+    {
+      "capability": "model.generate",
+      "status": "succeeded"
+    }
+  ],
+  "surfaces": [],
+  "runs": [
+    {
+      "status": "succeeded"
+    }
+  ],
+  "cleaned": true
+}

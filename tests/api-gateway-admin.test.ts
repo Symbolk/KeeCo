@@ -1,12 +1,10 @@
+import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { configSchema } from '@keeco/config';
 import { UsageMeter, PgUsageStore } from '@keeco/usage';
-import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
@@ -42,25 +40,11 @@ describe('gateway admin wiring without a database', () => {
 describePg('gateway admin wiring (PostgreSQL)', () => {
   async function appWithGateway(): Promise<{
     server: FastifyInstance;
+    pool: import('pg').Pool;
     cookie: (email: string) => Promise<string>;
   }> {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query('TRUNCATE gateway_api_keys, usage_events');
-    } finally {
-      await setup.end();
-    }
-    const identityStore = new InMemoryIdentityStore();
-    const identity = new IdentityService({
-      store: identityStore,
-      tenantId: 'local',
-      sessionTtlMs: 8 * 3_600_000,
-      rememberMeTtlMs: 30 * 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
-    });
+    const { app, identity, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
+    const built = { app };
     await identity.createUser({
       email: 'member@example.com',
       displayName: 'Member',
@@ -72,26 +56,21 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
       password: 'admin-password-1',
       roles: ['tenant_admin']
     });
-    // Round 23: mirror the injected subjects into the PG directory the
-    // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
-    const config = configSchema.parse({
-      logging: { level: 'silent' },
-      database: fileConfig.database
-    });
-    const built = await buildApp(config, { identity });
-    cleanup.push(() => built.app.close());
+
     const cookie = async (email: string): Promise<string> => {
-      const login = await identity.login({
+      const login = await accounts.login({
         email,
         password: email.startsWith('admin') ? 'admin-password-1' : 'member-password-1',
         ip: null,
         userAgent: null
       });
-      if (!login.ok) throw new Error('test login failed');
-      return `${config.identity.cookieName}=${login.sessionToken}`;
+      if (!login) throw new Error('test login failed');
+      const cookie = `${config.identity.cookieName}=${login.token}`;
+      return email.startsWith('admin')
+        ? managementCookie(app, cookie, 'admin-password-1', 'local')
+        : cookie;
     };
-    return { server: built.app, cookie };
+    return { pool, server: built.app, cookie };
   }
 
   it('gates every gateway admin path behind the session guard', async () => {
@@ -125,7 +104,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
     const created = await server.inject({
       method: 'POST',
       url: '/api/v1/gateway-keys',
-      headers: { cookie: adminCookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: { name: 'ci-bot', scopes: { endpoints: ['chat'] } }
     });
     expect(created.statusCode).toBe(201);
@@ -136,7 +115,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
 
     const listed = await server.inject({
       url: '/api/v1/gateway-keys',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     const listRows = (listed.json() as { data: Record<string, unknown>[] }).data;
     expect(listRows).toHaveLength(1);
@@ -148,7 +127,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
     const rotated = await server.inject({
       method: 'POST',
       url: `/api/v1/gateway-keys/rotate?id=${createdData['id']}`,
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(rotated.statusCode).toBe(200);
     const rotatedToken = (rotated.json() as { data: { token: string } }).data.token;
@@ -157,7 +136,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
     const revoked = await server.inject({
       method: 'POST',
       url: `/api/v1/gateway-keys/revoke?id=${createdData['id']}`,
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(revoked.statusCode).toBe(200);
     expect((revoked.json() as { data: { status: string } }).data.status).toBe('revoked');
@@ -165,28 +144,24 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
     const missing = await server.inject({
       method: 'POST',
       url: '/api/v1/gateway-keys/revoke?id=gk_missing',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(missing.statusCode).toBe(404);
 
     const invalid = await server.inject({
       method: 'POST',
       url: '/api/v1/gateway-keys',
-      headers: { cookie: adminCookie },
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' },
       payload: { name: '' }
     });
     expect(invalid.statusCode).toBe(400);
   });
 
   it('serves usage events and totals with string-serialized costs and ranges', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const { server, cookie } = await appWithGateway();
+    const { server, cookie, pool } = await appWithGateway();
     const adminCookie = await cookie('admin@example.com');
 
     // Seed the ledger through the real PG store (same pool config the app uses).
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
     const meter = new UsageMeter(new PgUsageStore(pool), {
       pricingFor: async () => ({ currency: 'USD', inputPer1k: '0.002', outputPer1k: '0.01' })
     });
@@ -207,7 +182,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
 
     const events = await server.inject({
       url: '/api/v1/usage/events',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(events.statusCode).toBe(200);
     const rows = (events.json() as { data: Record<string, unknown>[] }).data;
@@ -218,7 +193,7 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
 
     const totals = await server.inject({
       url: '/api/v1/usage/totals',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     const data = (totals.json() as { data: Record<string, unknown> }).data;
     expect(data['requests']).toBe(1);
@@ -226,13 +201,13 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
 
     const empty = await server.inject({
       url: '/api/v1/usage/events?from=2999-01-01T00:00:00.000Z',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect((empty.json() as { data: unknown[] }).data).toHaveLength(0);
 
     const badRange = await server.inject({
       url: '/api/v1/usage/events?from=not-a-date',
-      headers: { cookie: adminCookie }
+      headers: { cookie: adminCookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(badRange.statusCode).toBe(400);
   });

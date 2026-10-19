@@ -6,12 +6,12 @@ import {
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
-import { parseResourceMemoryMaterials } from '@keeco/memory';
+import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory';
 import {
   readAgentMemory,
   type AgentMemorySource,
   type AgentMemoryContexts
-} from './agent-memory-context.js';
+} from '@keeco/plugins/builtin/memory';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
 import {

@@ -12,3 +12,5 @@ export {
 } from './legacy-import.js';
 
 export * from './plugin.js';
+
+export { SqliteDocumentStore } from './sqlite.js';

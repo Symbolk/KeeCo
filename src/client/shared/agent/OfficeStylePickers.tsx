@@ -845,7 +845,7 @@ export function OfficeColorPicker({
         </div>
       }
     >
-      {children}
+      <span className="office-color-picker-trigger">{children}</span>
     </Popover>
   );
 }

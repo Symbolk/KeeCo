@@ -6,7 +6,7 @@ import {
   type PluginCatalog,
   type PluginProviderSelectionInput,
   type WorkflowPluginResolutionRecord
-} from '@keeco/agent-platform';
+} from '@keeco/plugins/builtin/agents';
 import {
   MarketSelectionError,
   marketCandidateSelections

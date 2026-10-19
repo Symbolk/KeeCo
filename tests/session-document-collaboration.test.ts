@@ -9,6 +9,7 @@ import {
 } from '@keeco/execution-plane';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import { verifySessionDocumentReferences } from '../packages/execution-plane/src/session-document-context.js';
+import { PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 
 const actor = { tenantId: 'tenant-1', userId: 'user-1' };
 const hosts: ComputeHost[] = [];
@@ -16,7 +17,7 @@ afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.dispose()));
 });
 
-async function fixture() {
+async function fixture(pdfSource?: Uint8Array) {
   const store = new InMemoryDocumentStore();
   const host = new ComputeHost();
   hosts.push(host);
@@ -26,6 +27,7 @@ async function fixture() {
     installationAuthorizer: { authorize: async () => true },
     attachments: {
       read: async () => {
+        if (pdfSource) return { name: '协作.pdf', content: pdfSource };
         throw new Error('unused');
       },
       publish: async (_actor, id, name) => ({ id, name })
@@ -33,29 +35,33 @@ async function fixture() {
   });
   const created = (await service.invoke(
     actor,
-    'create',
-    JSON.stringify({ title: '协作.txt', format: 'text' }),
+    pdfSource ? 'open' : 'create',
+    JSON.stringify(
+      pdfSource ? { attachmentId: 'pdf-source' } : { title: '协作.txt', format: 'text' }
+    ),
     'create'
   )) as { documentId: string; version: number; digest: string };
-  const saved = (await service.invoke(
-    actor,
-    'transact',
-    JSON.stringify({
-      documentId: created.documentId,
-      baseVersion: created.version,
-      baseDigest: created.digest,
-      commands: [
-        {
-          type: 'patchSourceRange',
-          startCharacter: 0,
-          endCharacter: 1,
-          expectedText: '\n',
-          replacement: 'alpha beta'
-        }
-      ]
-    }),
-    'save'
-  )) as typeof created;
+  const saved = pdfSource
+    ? created
+    : ((await service.invoke(
+        actor,
+        'transact',
+        JSON.stringify({
+          documentId: created.documentId,
+          baseVersion: created.version,
+          baseDigest: created.digest,
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 1,
+              expectedText: '\n',
+              replacement: 'alpha beta'
+            }
+          ]
+        }),
+        'save'
+      )) as typeof created);
   const reference: SessionDocumentReference = {
     selection: {
       documentId: saved.documentId,
@@ -135,6 +141,183 @@ async function fixture() {
 }
 
 describe('document human and AI collaboration boundary', () => {
+  it('labels PDF note reads and write receipts as partial and preserves the other native note', async () => {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([300, 300]);
+    const refs = ['选中的便签', '范围外人工便签'].map((text) =>
+      pdf.context.register(
+        pdf.context.obj({
+          Type: 'Annot',
+          Subtype: 'Text',
+          Rect: [20, 20, 42, 42],
+          Contents: PDFHexString.fromText(text),
+          P: page.ref
+        })
+      )
+    );
+    page.node.set(PDFName.of('Annots'), pdf.context.obj(refs));
+    const { target, reference, saved, command, service } = await fixture(await pdf.save());
+    reference.intent = 'edit';
+    reference.selection = {
+      documentId: saved.documentId,
+      version: saved.version,
+      digest: saved.digest,
+      format: 'pdf',
+      name: '协作.pdf',
+      label: '选中的便签',
+      page: 1,
+      annotationId: `${refs[0]!.objectNumber}R`
+    };
+    const read = await target.execute(command('inspect', { documentId: saved.documentId }));
+    expect(read).toMatchObject({
+      outcome: 'succeeded',
+      output: {
+        metadata: {
+          partial: true,
+          coverage: 'human-selection-only',
+          omittedContent: expect.stringContaining('does not mean absence'),
+          pages: [{ annotations: [{ text: '选中的便签' }] }]
+        }
+      }
+    });
+    expect(JSON.stringify(read)).not.toContain('范围外人工便签');
+    const write = await target.execute(
+      command('transact', {
+        documentId: saved.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        commands: [
+          {
+            type: 'setPdfNote',
+            page: 1,
+            annotationId: reference.selection.annotationId,
+            text: 'Agent 修改'
+          }
+        ]
+      })
+    );
+    expect(write).toMatchObject({
+      outcome: 'succeeded',
+      output: {
+        metadata: {
+          partial: true,
+          coverage: 'human-selection-only',
+          pages: [{ annotations: [{ text: 'Agent 修改' }] }]
+        }
+      }
+    });
+    expect(JSON.stringify(write)).not.toContain('范围外人工便签');
+    const current = await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: saved.documentId }),
+      ''
+    );
+    expect(JSON.stringify(current)).toContain('范围外人工便签');
+  });
+
+  it('commits an explicitly authorized direct edit and replays its receipt without repeating it', async () => {
+    const { store, target, reference, saved, command } = await fixture();
+    reference.intent = 'edit';
+    const edit = command('transact', {
+      documentId: saved.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      commands: [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 5,
+          expectedText: 'alpha',
+          replacement: 'gamma'
+        }
+      ]
+    });
+    const receipt = await target.execute(edit);
+    expect(receipt).toMatchObject({ outcome: 'succeeded', output: { version: saved.version + 1 } });
+    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+      'gamma beta'
+    );
+    expect(await target.execute(edit)).toMatchObject({
+      outcome: 'succeeded',
+      output: receipt.output
+    });
+    expect((await store.readDocument(actor, saved.documentId, 0)).version).toBe(saved.version + 1);
+  });
+
+  it('enforces analysis intent even when the model asks to propose or directly write', async () => {
+    const { store, target, reference, saved, command } = await fixture();
+    reference.intent = 'analyze';
+    for (const operation of ['transact', 'propose']) {
+      expect(
+        await target.execute(
+          command(operation, {
+            documentId: saved.documentId,
+            baseVersion: saved.version,
+            baseDigest: saved.digest,
+            commands: [
+              {
+                type: 'patchSourceRange',
+                startCharacter: 0,
+                endCharacter: 5,
+                expectedText: 'alpha',
+                replacement: 'gamma'
+              }
+            ]
+          })
+        )
+      ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+    }
+    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+      'alpha beta'
+    );
+  });
+
+  it('refuses stale direct edits after a human changes the document', async () => {
+    const { store, service, target, reference, saved, command } = await fixture();
+    reference.intent = 'edit';
+    await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: saved.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        commands: [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 6,
+            endCharacter: 10,
+            expectedText: 'beta',
+            replacement: 'human'
+          }
+        ]
+      }),
+      'human-before-agent'
+    );
+    expect(
+      await target.execute(
+        command('transact', {
+          documentId: saved.documentId,
+          baseVersion: saved.version,
+          baseDigest: saved.digest,
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 5,
+              expectedText: 'alpha',
+              replacement: 'gamma'
+            }
+          ]
+        })
+      )
+    ).toMatchObject({ outcome: 'failed' });
+    expect((await store.readDocument(actor, saved.documentId, 0)).content.toString()).toBe(
+      'alpha human'
+    );
+  });
+
   it('reports missing document IDs and oversized edit batches before review coverage', async () => {
     const { target, saved, command } = await fixture();
     expect(
@@ -393,4 +576,341 @@ describe('document human and AI collaboration boundary', () => {
       })
     ).toMatchObject({ ok: false });
   });
+});
+
+async function wordRangeFixture() {
+  const fixtureValue = await fixture();
+  const { service, reference } = fixtureValue;
+  const saved = (await service.invoke(
+    actor,
+    'create',
+    JSON.stringify({
+      format: 'docx',
+      title: '选区协作',
+      plan: {
+        kind: 'docx',
+        title: '选区协作',
+        blocks: [{ type: 'paragraph', text: '前😀重点私密尾巴' }]
+      }
+    }),
+    'word-range-create'
+  )) as { documentId: string; version: number; digest: string };
+  const read = (await service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: saved.documentId }),
+    ''
+  )) as { metadata: { blocks: { blockId: string; text: string }[] } };
+  const blockId = read.metadata.blocks.find((block) => block.text === '前😀重点私密尾巴')!.blockId;
+  reference.selection = {
+    documentId: saved.documentId,
+    version: saved.version,
+    digest: saved.digest,
+    blockId,
+    format: 'docx',
+    name: '选区协作.docx',
+    label: '重点',
+    startCharacter: 2,
+    endCharacter: 4
+  };
+  reference.intent = 'edit';
+  return { ...fixtureValue, saved, blockId };
+}
+
+it('reads only a Unicode Word selection and tracks growing edits without disclosing neighbours', async () => {
+  const { target, service, command, saved, blockId } = await wordRangeFixture();
+  const read = await target.execute(command('inspect', { documentId: saved.documentId }));
+  expect(read).toMatchObject({
+    outcome: 'succeeded',
+    output: {
+      metadata: {
+        partial: true,
+        blocks: [{ blockId, text: '重点', startCharacter: 2, endCharacter: 4 }]
+      }
+    }
+  });
+  expect(JSON.stringify(read)).not.toContain('私密');
+  const edited = await target.execute(
+    command('transact', {
+      documentId: saved.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      commands: [
+        { type: 'replaceTextRange', blockId, start: 2, count: 2, text: '新句😀' },
+        { type: 'setRunStyle', blockId, start: 2, count: 3, bold: true }
+      ]
+    })
+  );
+  expect(edited).toMatchObject({ outcome: 'succeeded', output: { version: saved.version + 1 } });
+  expect(JSON.stringify(edited)).not.toContain('私密');
+  const current = await service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: saved.documentId }),
+    ''
+  );
+  expect(JSON.stringify(current)).toContain('前😀新句😀私密尾巴');
+  expect(
+    await target.execute(command('inspect', { documentId: saved.documentId }, 'stale-read'))
+  ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+});
+
+it('atomically rejects attempts to escape a shrinking Word selection and whole-paragraph commands', async () => {
+  const { target, service, command, saved, blockId } = await wordRangeFixture();
+  for (const [index, commands] of [
+    [{ type: 'setTextBody', blockId, text: '覆盖整段' }],
+    [{ type: 'setRunStyle', blockId, bold: true }],
+    [
+      { type: 'replaceTextRange', blockId, start: 2, count: 2, text: '新' },
+      { type: 'replaceTextRange', blockId, start: 3, count: 1, text: '越界' }
+    ]
+  ].entries()) {
+    expect(
+      await target.execute(
+        command(
+          'transact',
+          {
+            documentId: saved.documentId,
+            baseVersion: saved.version,
+            baseDigest: saved.digest,
+            commands
+          },
+          `deny-${index}`
+        )
+      )
+    ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+  }
+  const current = await service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: saved.documentId }),
+    ''
+  );
+  expect(JSON.stringify(current)).toContain('前😀重点私密尾巴');
+});
+
+it('keeps sequential Word range edits together when a human partially accepts a proposal', async () => {
+  const { target, service, command, saved, blockId, reference } = await wordRangeFixture();
+  reference.intent = 'suggest';
+  const proposed = await target.execute(
+    command('propose', {
+      documentId: saved.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      commands: [
+        { type: 'replaceTextRange', blockId, start: 2, count: 2, text: '新句😀' },
+        { type: 'setRunStyle', blockId, start: 2, count: 3, bold: true }
+      ]
+    })
+  );
+  expect(proposed.outcome).toBe('succeeded');
+  expect(JSON.stringify(proposed)).not.toContain('私密');
+  const receipt = proposed.output as { proposalId: string; proposalDigest: string };
+  const confirm = {
+    documentId: saved.documentId,
+    ...receipt,
+    baseVersion: saved.version,
+    baseDigest: saved.digest
+  };
+  await expect(
+    service.invoke(
+      actor,
+      'confirm',
+      JSON.stringify({
+        documentId: confirm.documentId,
+        proposalId: receipt.proposalId,
+        proposalDigest: receipt.proposalDigest,
+        baseVersion: saved.version,
+        baseDigest: saved.digest,
+        acceptedCommandIndexes: [1]
+      }),
+      'partial-range'
+    )
+  ).rejects.toMatchObject({ code: 'invalid_request' });
+  const accepted = await service.invoke(
+    actor,
+    'confirm',
+    JSON.stringify({
+      documentId: saved.documentId,
+      proposalId: receipt.proposalId,
+      proposalDigest: receipt.proposalDigest,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      acceptedCommandIndexes: [1, 0]
+    }),
+    'all-range'
+  );
+  expect(JSON.stringify(accepted)).toContain('前😀新句😀私密尾巴');
+});
+
+async function pptRangeFixture() {
+  const context = await fixture();
+  const created = (await context.service.invoke(
+    actor,
+    'create',
+    JSON.stringify({ title: '选区协作', format: 'pptx' }),
+    'ppt-range-create'
+  )) as { documentId: string; version: number; digest: string };
+  const read = (await context.service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: created.documentId }),
+    ''
+  )) as {
+    metadata: {
+      slides: {
+        slideId: string;
+        elements: { elementId: string; paragraphs: { paragraphId: string; text: string }[] }[];
+      }[];
+    };
+  };
+  const slide = read.metadata.slides[0]!,
+    element = slide.elements.find((e) => e.paragraphs?.length)!;
+  const saved = (await context.service.invoke(
+    actor,
+    'transact',
+    JSON.stringify({
+      documentId: created.documentId,
+      baseVersion: created.version,
+      baseDigest: created.digest,
+      commands: [
+        {
+          type: 'setTextBody',
+          elementId: element.elementId,
+          paragraphs: [{ runs: [{ text: '前😀重点私密尾巴' }] }]
+        }
+      ]
+    }),
+    'ppt-text'
+  )) as typeof created;
+  const current = (await context.service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: created.documentId }),
+    ''
+  )) as typeof read;
+  const paragraphId = current.metadata.slides[0]!.elements.find(
+    (e) => e.elementId === element.elementId
+  )!.paragraphs[0]!.paragraphId;
+  context.reference.selection = {
+    documentId: saved.documentId,
+    version: saved.version,
+    digest: saved.digest,
+    format: 'pptx',
+    slideId: slide.slideId,
+    elementId: element.elementId,
+    startCharacter: 2,
+    endCharacter: 4,
+    name: '选区协作.pptx',
+    label: '重点'
+  };
+  context.reference.intent = 'edit';
+  return { ...context, saved, paragraphId, elementId: element.elementId };
+}
+
+it('PPT selected text crosses the actual Cordis gate with exact native edits and no neighbouring disclosure', async () => {
+  const { target, service, command, saved, paragraphId, elementId } = await pptRangeFixture();
+  const read = await target.execute(command('inspect', { documentId: saved.documentId }));
+  expect(read).toMatchObject({
+    outcome: 'succeeded',
+    output: {
+      metadata: {
+        partial: true,
+        slides: [
+          {
+            elements: [
+              {
+                elementId,
+                textRanges: [{ paragraphId, startScalar: 2, endScalar: 4, text: '重点' }]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  expect(JSON.stringify(read)).not.toContain('私密');
+  const edited = await target.execute(
+    command('transact', {
+      documentId: saved.documentId,
+      baseVersion: saved.version,
+      baseDigest: saved.digest,
+      commands: [
+        {
+          type: 'replaceTextRange',
+          stylePolicy: 'inheritRangeStart',
+          elementId,
+          paragraphId,
+          range: { startScalar: 2, endScalar: 4 },
+          expectedText: '重点',
+          text: '新'
+        },
+        {
+          type: 'replaceTextRange',
+          stylePolicy: 'inheritRangeStart',
+          elementId,
+          paragraphId,
+          range: { startScalar: 2, endScalar: 3 },
+          expectedText: '新',
+          text: '完成'
+        }
+      ]
+    })
+  );
+  expect(edited, JSON.stringify(edited)).toMatchObject({
+    outcome: 'succeeded',
+    output: { version: saved.version + 1 }
+  });
+  expect(edited.output).not.toHaveProperty('metadata');
+  expect(JSON.stringify(edited)).not.toContain('私密');
+  const current = await service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: saved.documentId }),
+    ''
+  );
+  expect(JSON.stringify(current)).toContain('前😀完成私密尾巴');
+  expect(
+    await target.execute(command('inspect', { documentId: saved.documentId }, 'stale'))
+  ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+});
+it('PPT selected text refuses object-wide changes and sequential escapes atomically', async () => {
+  const { target, service, command, saved, paragraphId, elementId } = await pptRangeFixture();
+  const edit = {
+    type: 'replaceTextRange',
+    stylePolicy: 'inheritRangeStart',
+    elementId,
+    paragraphId,
+    range: { startScalar: 2, endScalar: 4 },
+    expectedText: '重点',
+    text: '新'
+  };
+  for (const [index, commands] of [
+    [{ type: 'setTextBody', elementId, paragraphs: [{ runs: [{ text: '覆盖' }] }] }],
+    [edit, { ...edit, range: { startScalar: 3, endScalar: 4 }, expectedText: '私', text: '坏' }],
+    [{ ...edit, paragraphId: 'forged' }]
+  ].entries()) {
+    expect(
+      await target.execute(
+        command(
+          'transact',
+          {
+            documentId: saved.documentId,
+            baseVersion: saved.version,
+            baseDigest: saved.digest,
+            commands
+          },
+          `ppt-deny-${index}`
+        )
+      )
+    ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
+  }
+  const current = await service.invoke(
+    actor,
+    'inspect',
+    JSON.stringify({ documentId: saved.documentId }),
+    ''
+  );
+  expect(current).toMatchObject({ version: saved.version });
+  expect(JSON.stringify(current)).toContain('前😀重点私密尾巴');
 });

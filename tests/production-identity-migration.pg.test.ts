@@ -1,3 +1,4 @@
+import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { existsSync } from 'node:fs';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -8,7 +9,7 @@ import { isEntityId } from '@keeco/ids';
 import { migrateProductionIdentity } from '../packages/identity/src/production-migration.js';
 import { importLegacyGatewayKeys } from '../packages/model-gateway/src/access/legacy-import.js';
 import { GatewayKeyService, PgGatewayApiKeyStore } from '@keeco/model-gateway';
-import { IdentityService, LoginThrottle, PgIdentityStore, hashPassword } from '@keeco/identity';
+import { hashPassword } from '@keeco/identity';
 
 const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 run('production identity migration in isolated schemas', () => {
@@ -85,80 +86,21 @@ run('production identity migration in isolated schemas', () => {
       expect((await pool.query('SELECT is_primary FROM team_members')).rows[0].is_primary).toBe(
         true
       );
-      const identity = new IdentityService({
-        store: new PgIdentityStore(pool),
-        tenantId: 'unrelated-runtime-tenant',
+      const accounts = new AccountIdentityService(pool, {
         sessionTtlMs: 3_600_000,
         rememberMeTtlMs: 86_400_000,
-        legacyPasswordPepper: passwordPepper,
-        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
       });
-      for (const [displayName, password] of [
-        ['One', 'Original-user-one-123'],
-        ['Two', 'Original-user-two-123']
-      ]) {
-        const originalUser = users.find((row) => row.display_name === displayName);
-        const result = await identity.login({
-          email: 'same@example.test',
-          password,
-          rememberMe: false,
-          ip: null,
-          userAgent: null
-        });
-        expect(result.ok).toBe(true);
-        if (result.ok) expect(result.user.id).toBe(originalUser.id);
-      }
-      const repeatLogin = await identity.login({
-        email: 'same@example.test',
-        password: 'Original-user-one-123',
-        rememberMe: false,
-        ip: null,
-        userAgent: null
-      });
-      expect(repeatLogin.ok).toBe(true);
-      const archivedLogin = await identity.login({
-        email: 'gone@example.test',
-        password: 'Original-user-one-123',
-        rememberMe: false,
-        ip: null,
-        userAgent: null
-      });
-      expect(archivedLogin.ok).toBe(false);
-      const userTwo = users.find((row) => row.display_name === 'Two');
-      await pool.query("UPDATE identity_tenants SET status='suspended' WHERE id=$1", [
-        userTwo.tenant_id
-      ]);
-      expect(
-        (
-          await identity.login({
-            email: 'same@example.test',
-            password: 'Original-user-two-123',
-            ip: null,
-            userAgent: null
-          })
-        ).ok
-      ).toBe(false);
-      await pool.query("UPDATE identity_tenants SET status='active' WHERE id=$1", [
-        userTwo.tenant_id
-      ]);
-      await pool.query('UPDATE identity_users SET password_hash=$1 WHERE id=$2', [
-        await hashPassword('Original-user-one-123'),
-        userTwo.id
-      ]);
-      expect(
-        (
-          await identity.login({
-            email: 'same@example.test',
-            password: 'Original-user-one-123',
-            ip: null,
-            userAgent: null
-          })
-        ).ok
-      ).toBe(false);
-      await pool.query('UPDATE identity_users SET password_hash=$1 WHERE id=$2', [
-        userTwo.password_hash,
-        userTwo.id
-      ]);
+      // Duplicate historical emails and weak member hashes require explicit
+      // ownership recovery; they must not select or synthesize an account.
+      for (const [email, password] of [
+        ['same@example.test', 'Original-user-one-123'],
+        ['same@example.test', 'Original-user-two-123'],
+        ['gone@example.test', 'Original-user-one-123']
+      ] as const)
+        expect(await accounts.login({ email, password, ip: null, userAgent: null })).toBeNull();
+      accounts.close();
+
       await pool.query(`CREATE TABLE ${source}.gateway_api_keys (LIKE gateway_api_keys INCLUDING DEFAULTS,
         endpoint_scope text[],model_scope text[],workspace_scope text[],ip_allowlist text[]);
         ALTER TABLE ${source}.gateway_api_keys ALTER COLUMN scopes DROP NOT NULL;`);

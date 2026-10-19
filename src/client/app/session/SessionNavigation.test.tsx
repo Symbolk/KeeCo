@@ -1,11 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionTimeline from './SessionTimeline';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
-import { HIGHLIGHTS_CHANGED_EVENT } from './highlightsShared';
 import { listSessionHighlights } from '../../shared/api/highlights';
 import type { SessionDetail, SessionItemView } from './types';
-import type { HighlightListPage } from '@keeco/contracts';
 
 vi.mock('../../shared/api/highlights', () => ({ listSessionHighlights: vi.fn() }));
 afterEach(() => {
@@ -52,15 +50,6 @@ const state = sessionViewReducer(initialSessionViewState, {
   items: messages
 });
 const props = { state, draft: false, onSurfaceApplied: vi.fn() };
-const page = (ids: string[], nextCursor: string | null = null) =>
-  ({
-    highlights: ids.map((id) => ({
-      source: { kind: 'session_item', available: true, id, locator: { itemId: id } }
-    })),
-    nextCursor,
-    total: ids.length
-  }) as HighlightListPage;
-
 describe('conversation navigation', () => {
   it('previews question and answer, supports focus/Escape, and jumps without resuming bottom-follow', () => {
     const view = render(<SessionTimeline {...props} />);
@@ -88,41 +77,12 @@ describe('conversation navigation', () => {
     expect(scroll.hasAttribute('data-following')).toBe(false);
   });
 
-  it('loads persisted marks across pages and refreshes after save or removal', async () => {
-    vi.mocked(listSessionHighlights)
-      .mockResolvedValueOnce(page([], 'next'))
-      .mockResolvedValueOnce(page(['one']));
-    const mark = vi.fn(async () => {
-      vi.mocked(listSessionHighlights).mockResolvedValue(page(['one', 'two']));
-      window.dispatchEvent(new Event(HIGHLIGHTS_CHANGED_EVENT));
-    });
-    render(<SessionTimeline {...props} onMarkHighlight={mark} />);
+  it('does not load or offer conversation favorites', () => {
+    render(<SessionTimeline {...props} />);
     const nav = screen.getByRole('navigation', { name: '对话导航' });
-    fireEvent.mouseEnter(within(nav).getByRole('button', { name: '第 1 轮：第一次提问' }));
-    await waitFor(() =>
-      expect(
-        within(nav).getByRole('button', { name: '已添加到收藏夹' }).getAttribute('aria-pressed')
-      ).toBe('true')
-    );
-    expect(listSessionHighlights).toHaveBeenCalledWith(
-      'session',
-      expect.objectContaining({ cursor: 'next' })
-    );
-    fireEvent.mouseEnter(within(nav).getByRole('button', { name: '第 2 轮：第二次提问' }));
-    fireEvent.click(within(nav).getByRole('button', { name: '添加到收藏夹' }));
-    await waitFor(() =>
-      expect(within(nav).getByRole('button', { name: '已添加到收藏夹' })).toBeTruthy()
-    );
-    expect(mark).toHaveBeenCalledExactlyOnceWith(messages[2]);
-    vi.mocked(listSessionHighlights).mockResolvedValue(page([]));
-    act(() => {
-      window.dispatchEvent(new Event(HIGHLIGHTS_CHANGED_EVENT));
-    });
-    await waitFor(() =>
-      expect(
-        within(nav).getByRole('button', { name: '添加到收藏夹' }).getAttribute('aria-pressed')
-      ).toBe('false')
-    );
+    fireEvent.focus(within(nav).getByRole('button', { name: '第 1 轮：第一次提问' }));
+    expect(screen.queryByRole('button', { name: '添加到收藏夹' })).toBeNull();
+    expect(listSessionHighlights).not.toHaveBeenCalled();
   });
 
   it('includes inherited history, exposes older-history loading, and has no mark action for inherited messages', () => {

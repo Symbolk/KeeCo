@@ -501,6 +501,20 @@ export * from './authoring-requirements.js';
 
 export * from './plugin-documentation.js';
 
-export * from "./intent-router.js";
+export * from './intent-router.js';
 
 export * from './h2h.js';
+
+export * from './local-runtime.js';
+
+export * from './sync-transport.js';
+
+export * from './connection-transport.js';
+
+export * from './exit-plan-transport.js';
+export * from './connection-view.js';
+export * from './delegation-transport.js';
+export * from './delegation-view.js';
+
+export * from './human-decisions.js';
+export * from './enterprise-access.js';

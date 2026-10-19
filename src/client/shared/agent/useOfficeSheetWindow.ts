@@ -33,17 +33,6 @@ export function useOfficeSheetWindow(
   );
   useEffect(() => {
     if (!document || !sheet || covered) return;
-    if (sheet.editable === false) {
-      setLoaded({
-        key,
-        error:
-          sheet.readOnlyReason ||
-          (sheet.readOnlyCode === 'sparse_range_exceeded'
-            ? '该稀疏工作表超出当前安全编辑范围，原件保留；请拆分后编辑。'
-            : '此工作表当前只读，原文件保留。')
-      });
-      return;
-    }
     let active = true;
     setLoaded({ key });
     void invokeOffice('inspect', {

@@ -20,6 +20,14 @@ export interface PendingBudgetReservation {
 /** Maintenance requires proof that the upstream attempt has ended. */
 export interface BudgetReservationMaintenance {
   pending(limit?: number): Promise<PendingBudgetReservation[]>;
+  /**
+   * Exact-identity lookup: the UNSETTLED reservation under `id`, or `null`
+   * when it is absent, unknown or already settled. `pending()` is a bounded
+   * LISTING (no cursor), so a caller asking "is this reference funded?"
+   * must ask here instead of paging a stateless query — re-calling
+   * `pending(limit)` can only ever observe the same first page.
+   */
+  findPending(id: string): Promise<PendingBudgetReservation | null>;
   confirmEnded(id: string): Promise<void>;
   collectExpired(limit?: number): Promise<number>;
 }
@@ -98,6 +106,17 @@ export class MemoryBudgetReservations
         amount: row.amount,
         requestId: row.requestId ?? null
       }));
+  }
+  async findPending(id: string): Promise<PendingBudgetReservation | null> {
+    const row = this.rows.get(id);
+    if (!row || row.settled) return null;
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      bucket: row.bucket,
+      amount: row.amount,
+      requestId: row.requestId ?? null
+    };
   }
   async confirmEnded(id: string) {
     const row = this.rows.get(id);
@@ -203,6 +222,15 @@ export class PgBudgetReservations implements BudgetReservationStore, BudgetReser
       [maintenanceLimit(limit)]
     );
     return result.rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+  }
+  async findPending(id: string): Promise<PendingBudgetReservation | null> {
+    const result = await this.pool.query(
+      `SELECT id,tenant_id AS "tenantId",bucket,amount::text,request_id AS "requestId"
+      FROM resource_budget_reservations WHERE id=$1 AND NOT settled`,
+      [id]
+    );
+    const row = result.rows[0];
+    return row ? { ...row, amount: Number(row.amount) } : null;
   }
   async confirmEnded(id: string) {
     const result = await this.pool.query(

@@ -285,6 +285,7 @@
   gap: 6px;
 }
 .sess-project-tree-row {
+  position: relative;
   min-height: 36px;
   border-radius: 8px;
   padding-right: 4px;
@@ -320,14 +321,26 @@
   min-width: 22px;
 }
 .sess-project-hover-actions {
+  position: absolute;
+  right: 4px;
   gap: 0;
   opacity: 0;
+  pointer-events: none;
 }
 .sess-project-tree-row:hover .sess-project-hover-actions,
 .sess-project-tree-row:has(.sess-project-menu-trigger[aria-expanded='true'])
   .sess-project-hover-actions,
 .sess-project-tree-row:focus-within .sess-project-hover-actions {
+  position: static;
   opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none), (max-width: 720px) {
+  .sess-project-hover-actions {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .sess-project-children {
   padding-left: 22px;

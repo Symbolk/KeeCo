@@ -54,11 +54,17 @@ describe('admin documentation navigation', () => {
       audit: '/docs/admin/security/audit',
       risks: '/docs/admin/workbench/risks',
       instances: '/docs/admin/operations/instances',
+      'interaction-ops': '/docs/admin/operations/interaction-ops',
       sandboxes: '/docs/admin/operations/sandboxes',
       capacity: '/docs/admin/operations/capacity',
       observability: '/docs/admin/operations/observability',
       'runtime-events': '/docs/admin/operations/runtime-events',
-      quotas: '/docs/admin/governance/quotas'
+      quotas: '/docs/admin/governance/quotas',
+      'capability-policies': '/docs/admin/security/capability-policies',
+      'computer-use-guide': '/docs/admin/operations/computer-use-guide',
+      'interaction-devices': '/docs/admin/organization/interaction-devices',
+      'interaction-endpoints': '/docs/admin/organization/interaction-endpoints',
+      'node-pairing': '/docs/admin/organization/node-pairing'
     };
     expect(hrefs).toEqual(
       Object.fromEntries(

@@ -6,7 +6,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, LoginThrottle, PgIdentityStore } from '@keeco/identity';
+import { IdentityService, PgIdentityStore } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
 import { registerLoginHostRoutes } from '../apps/api/src/login-hosts.js';
@@ -34,10 +34,12 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const identity = new IdentityService({
     store: new PgIdentityStore(pool),
-    tenantId: 'local',
-    sessionTtlMs: 60_000,
-    rememberMeTtlMs: 120_000,
-    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 1000 })
+    tenantId: 'local'
+  });
+  const actor = await identity.createUser({
+    email: 'admin-fixture@example.test',
+    displayName: 'Admin fixture',
+    password: 'admin-fixture-password'
   });
   const box = new SecretsBox({ allowDevFallback: true });
   const options = {
@@ -45,7 +47,7 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
     secrets: box,
     identity,
     authorize: async () => true,
-    resolveActor: () => ({ tenantId: 'local', userId: 'usr-admin-settings-test' })
+    resolveActor: () => ({ tenantId: 'local', userId: actor.id })
   };
   registerAdminRoutes(app, options);
   registerLoginHostRoutes(app, options);
@@ -82,10 +84,7 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     expect(created.json().error.code).toBe('member_invitation_required');
     const fixture = new IdentityService({
       store: new PgIdentityStore(pool),
-      tenantId: 'local',
-      sessionTtlMs: 60000,
-      rememberMeTtlMs: 120000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 1000 })
+      tenantId: 'local'
     });
     const userId = (
       await fixture.createUser({ email, displayName: 'IT Admin', password: 'it-password-123' })
@@ -228,31 +227,59 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
         .statusCode
     ).toBe(404);
 
+    await pool.query(
+      "INSERT INTO identity_tenants(id,name,kind) VALUES('local','Local','organization') ON CONFLICT DO NOTHING"
+    );
+    await pool.query(
+      "INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit_cents,member_monthly_token_limit,member_monthly_cost_limit_cents) VALUES('local',1000,10000,100,1000) ON CONFLICT DO NOTHING"
+    );
+    const quota = await app.inject({ url: '/api/v1/quota' });
+    expect(quota.statusCode, quota.body).toBe(200);
+    expect(quota.json()).toMatchObject({ monthlyTokenLimit: 1000 });
     for (const url of [
-      '/api/v1/quota',
       '/api/v1/quota/risks',
       '/api/v1/billing/exchange-rates',
       '/api/v1/billing/calibrations',
       '/api/v1/billing/provider-bills',
       '/api/v1/audit',
       '/api/center/v1/audit',
-      '/api/v1/login-events',
-      '/api/v1/protocol-specs'
+      '/api/v1/login-events'
     ]) {
       const read = await app.inject({ url });
-      expect(read.statusCode, url).toBe(200);
+      expect(read.statusCode, url + read.body).toBe(200);
       expect(Array.isArray(read.json().data), url).toBe(true);
     }
     for (const url of [
       '/api/v1/quota/update',
       '/api/v1/quota/actions',
-      '/api/v1/quota/usage/reset',
-      '/api/v1/billing/provider-bills'
+      '/api/v1/quota/usage/reset'
     ]) {
-      const accepted = await app.inject({ method: 'POST', url, payload: {} });
-      expect(accepted.statusCode, url).toBe(501);
-      expect(accepted.json().error.code, url).toBe('business_operation_not_implemented');
+      const rejected = await app.inject({
+        method: 'POST',
+        url,
+        payload: { subjectType: 'tenant' }
+      });
+      expect(rejected.statusCode, url + rejected.body).toBe(400);
+      expect(rejected.json().error.code, url).toBe('invalid_quota');
     }
+    const changedQuota = await app.inject({
+      method: 'POST',
+      url: '/api/v1/quota/update',
+      payload: { monthlyTokenLimit: 900 }
+    });
+    expect(changedQuota.statusCode, changedQuota.body).toBe(200);
+    expect(changedQuota.json()).toMatchObject({ monthlyTokenLimit: 900 });
+    expect(
+      (await pool.query("SELECT monthly_token_limit FROM tenant_quotas WHERE tenant_id='local'"))
+        .rows[0].monthly_token_limit
+    ).toBe('900');
+    const bill = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/provider-bills',
+      payload: {}
+    });
+    expect(bill.statusCode).toBe(501);
+    expect(bill.json().error.code).toBe('business_operation_not_implemented');
     const synced = await app.inject({
       method: 'POST',
       url: '/api/v1/billing/exchange-rates/sync',
@@ -263,9 +290,10 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     const policy = await app.inject({
       method: 'POST',
       url: '/api/v1/quota/policies/upsert',
-      payload: { subject: `it-${runId}`, limit: 7 }
+      payload: { subjectType: 'tenant', tokenLimit: 7, costLimitYuan: '1' }
     });
-    expect(policy.json()).toMatchObject({ status: 'accepted' });
+    expect(policy.statusCode, policy.body).toBe(200);
+    expect(policy.json()).toMatchObject({ subjectId: 'local', tokenLimit: 7 });
   });
 
   it('serves login-host CRUD with sealed secrets and per-host OAuth', async () => {

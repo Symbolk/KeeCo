@@ -1,4 +1,5 @@
 import { ArtifactError, type ArtifactMetaStore, type ArtifactService } from '@keeco/artifacts';
+import { isEntityId } from '@keeco/ids';
 import {
   DocumentError,
   documentDigest,
@@ -29,11 +30,23 @@ export class DocumentHostAttachments implements DocumentAttachments {
     return `document-host:${actor.userId}:${id}`;
   }
 
+  /** Historical public aliases stay readable; new receipts expose the byte owner's UUID. */
+  private async ownedRecord(actor: DocumentActor, id: string) {
+    const alias = await this.meta.findByIdempotencyKey(actor.tenantId, this.key(actor, id));
+    const record = alias ?? (isEntityId(id) ? await this.meta.get(actor.tenantId, id) : null);
+    return record?.createdBy === actor.userId ? record : null;
+  }
+  private async importKey(actor: DocumentActor, artifactId: string): Promise<string> {
+    const key = await this.meta.readPublicationKey(actor.tenantId, artifactId);
+    const prefix = `document-host:${actor.userId}:`;
+    return key?.startsWith(prefix) ? key.slice(prefix.length) : artifactId;
+  }
+
   /** Catalog verification uses persisted byte facts without loading the entire attachment. */
   async metadata(actor: DocumentActor, id: string) {
     if (!validActor(actor) || !validId(id))
       throw new DocumentError('document_invalid', 'Invalid attachment');
-    const record = await this.meta.findByIdempotencyKey(actor.tenantId, this.key(actor, id));
+    const record = await this.ownedRecord(actor, id);
     if (
       !record ||
       record.createdBy !== actor.userId ||
@@ -44,6 +57,8 @@ export class DocumentHostAttachments implements DocumentAttachments {
     }
     return {
       id,
+      artifactId: record.id,
+      importKey: await this.importKey(actor, record.id),
       name: record.name,
       mediaType: record.mediaType,
       sizeBytes: record.sizeBytes,
@@ -55,7 +70,7 @@ export class DocumentHostAttachments implements DocumentAttachments {
     if (!validActor(actor) || !validId(id)) {
       throw new DocumentError('document_invalid', 'document: invalid request');
     }
-    const record = await this.meta.findByIdempotencyKey(actor.tenantId, this.key(actor, id));
+    const record = await this.ownedRecord(actor, id);
     if (record === null || record.createdBy !== actor.userId || record.status === 'deleted') {
       throw new DocumentError('document_not_found', 'document: not found');
     }
@@ -82,7 +97,14 @@ export class DocumentHostAttachments implements DocumentAttachments {
       }
       throw error;
     }
-    return { id, artifactId: record.id, name: record.name, mediaType: record.mediaType, content };
+    return {
+      id,
+      artifactId: record.id,
+      importKey: await this.importKey(actor, record.id),
+      name: record.name,
+      mediaType: record.mediaType,
+      content
+    };
   }
 
   async publish(actor: DocumentActor, attachment: DocumentAttachment): Promise<DocumentAttachment> {
@@ -127,6 +149,7 @@ export class DocumentHostAttachments implements DocumentAttachments {
         );
       return {
         id: attachment.id,
+        artifactId: record.id,
         name: record.name,
         mediaType: record.mediaType,
         content: Buffer.alloc(0)

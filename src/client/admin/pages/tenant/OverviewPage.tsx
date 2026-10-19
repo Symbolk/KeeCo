@@ -6,6 +6,7 @@ import { useObservabilitySummary, useTenantUsage } from '@keeco/shared/hooks';
 import { AnalysisDashboard } from '../shared/analysis/AnalysisDashboard';
 import { AnalysisRangeToolbar } from '../shared/analysis/AnalysisRangeToolbar';
 import { PartialDataStrip } from '../shared/analysis/PartialDataStrip';
+import { EnterpriseProfileCard } from './EnterpriseProfileCard';
 import {
   createDefaultAnalysisRange,
   toUsageQueryParams
@@ -47,6 +48,7 @@ export default function OverviewPage() {
         />
       }
     >
+      <EnterpriseProfileCard />
       <PartialDataStrip
         usageError={usageQuery.error}
         observabilityError={observabilityQuery.error}

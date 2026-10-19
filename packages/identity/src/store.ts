@@ -147,13 +147,10 @@ export interface IdentityStore {
   /** Account/participation liveness, independent of the user's role projection. */
   isAccountSubjectActive(id: string): Promise<boolean>;
   /** Legacy personal login is retired after account credential activation. */
-  isLoginSubjectActive(id: string): Promise<boolean>;
   updatePassword(userId: string, passwordHash: string, updatedAt: string): Promise<void>;
   clearPasswordChangeRequired(userId: string, updatedAt: string): Promise<void>;
   setUserStatus(userId: string, status: UserStatus, updatedAt: string): Promise<void>;
   listUsers(tenantId: string): Promise<UserRecord[]>;
-  createSession(input: CreateSessionInput): Promise<SessionRecord>;
-  getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
   revokeSession(id: string, revokedAt: string): Promise<void>;
   /** Revoke every live session of the user except `exceptSessionId`. */
   revokeOtherSessions(userId: string, exceptSessionId: string, revokedAt: string): Promise<void>;

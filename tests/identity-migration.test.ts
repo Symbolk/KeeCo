@@ -1,3 +1,4 @@
+import { AccountIdentityService, LoginThrottle, verifyPassword } from '@keeco/identity';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -5,9 +6,6 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
-  IdentityService,
-  LoginThrottle,
-  PgIdentityStore,
   hashPassword,
   isPbkdf2Record,
   migrateLegacyIdentity,
@@ -216,30 +214,25 @@ run('legacy identity migration (PostgreSQL)', () => {
       dupWinner.rows[0]!.id
     );
 
-    // Reconciliation's strongest claim: the migrated PBKDF2 user can log in.
-    const identity = new IdentityService({
-      store: new PgIdentityStore(pool),
-      tenantId: 'local',
+    // This historical importer preserves credential material for audited
+    // recovery; member hashes no longer authorize account login.
+    const migrated = await pool.query<{ password_hash: string }>(
+      "SELECT password_hash FROM identity_users WHERE email='alice@example.com'"
+    );
+    expect(await verifyPassword('known-fixture-password', migrated.rows[0]!.password_hash)).toBe(
+      true
+    );
+    const accounts = new AccountIdentityService(pool, {
       sessionTtlMs: 3_600_000,
       rememberMeTtlMs: 86_400_000,
-      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
     });
-    const login = await identity.login({
-      email: 'Alice@Example.com',
-      password: 'known-fixture-password',
-      rememberMe: false,
-      ip: null,
-      userAgent: null
-    });
-    expect(login.ok).toBe(true);
-    const forcedResetLogin = await identity.login({
-      email: 'bob@example.com',
-      password: 'whatever-legacy',
-      rememberMe: false,
-      ip: null,
-      userAgent: null
-    });
-    expect(forcedResetLogin.ok).toBe(false);
+    for (const [email, password] of [
+      ['Alice@Example.com', 'known-fixture-password'],
+      ['bob@example.com', 'whatever-legacy']
+    ] as const)
+      expect(await accounts.login({ email, password, ip: null, userAgent: null })).toBeNull();
+    accounts.close();
 
     // Re-run: nothing double-writes.
     const again = await migrateLegacyIdentity(pool, {

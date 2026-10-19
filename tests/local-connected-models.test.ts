@@ -1,0 +1,310 @@
+import { expect, it, vi } from 'vitest';
+import { modelSemanticDigest, type ModelClient, type ModelAuthority } from '@keeco/agent-runtime';
+import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
+import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
+import type { AccountConnection } from '@keeco/identity';
+
+function world(sourceKind: 'organization' | 'personal' = 'organization') {
+  const principal = { tenantId: 'personal-tenant', userId: 'local-user' };
+  let connection: AccountConnection = {
+    id: 'connection',
+    localAccountId: 'local-account',
+    accountId: 'remote-account',
+    deviceId: 'device',
+    baseUrl: 'https://enterprise.example',
+    targetScope: 'scope',
+    state: 'connected'
+  };
+  const calls: { action: string; body: Record<string, unknown> }[] = [];
+  let revoked = false;
+  let onConversation = () => {};
+  let conversationResponse: (() => Response) | undefined;
+  const fetchImpl: typeof fetch = vi.fn(async (url, options) => {
+    const action = String(url).split('/').at(-1)!;
+    const body = JSON.parse(String(options?.body));
+    calls.push({ action, body });
+    if (revoked) return new Response('{}', { status: 401 });
+    if (action === 'catalog')
+      return Response.json({
+        accountId: 'remote-account',
+        models: [
+          {
+            id: 'model',
+            modelId: 'glm',
+            name: 'Enterprise model',
+            providerName: 'Provider',
+            providerId: 'actual-provider',
+            preferred: true,
+            source: { id: 'enterprise', name: 'Test enterprise', kind: sourceKind }
+          }
+        ]
+      });
+    onConversation();
+    if (conversationResponse) return conversationResponse();
+    return Response.json({
+      response: {
+        content: 'blue',
+        toolCalls: [],
+        usage: { promptTokens: 10, completionTokens: 1, totalTokens: 11 }
+      }
+    });
+  });
+  const service = new LocalConnectedModels({
+    actor: async () => ({ ...principal, accountId: 'local-account' }),
+    links: {
+      list: async () => [connection],
+      finish: async () => {
+        connection = { ...connection, state: 'revoked' };
+      }
+    },
+    credentials: {
+      outboundCredentialOf: async () => ({
+        kind: 'ok',
+        targetScope: 'scope',
+        deviceKey: 'private-device-key',
+        generation: 1,
+        expiresAt: null,
+        baseUrl: connection.baseUrl + '/',
+        targetTenantId: 'enterprise',
+        learnedAt: 0,
+        updatedAt: 0
+      })
+    },
+    fetchImpl
+  });
+  const local: ModelClient = {
+    id: 'local',
+    generate: vi.fn(async () => ({ content: 'local', toolCalls: [] }))
+  };
+  const localAuthority: ModelAuthority = {
+    defaultIdentifier: async () => null,
+    resolveAuthorized: vi.fn()
+  };
+  return {
+    principal,
+    service,
+    calls,
+    local,
+    localAuthority,
+    fetchImpl,
+    respond: (response: () => Response) => {
+      conversationResponse = response;
+    },
+    revoke: () => {
+      revoked = true;
+    },
+    reconnect: () => {
+      connection = { ...connection, deviceId: 'new-device' };
+    },
+    suspendDuringCall: () => {
+      onConversation = () => {
+        connection = { ...connection, state: 'revocation_pending' };
+      };
+    }
+  };
+}
+async function requestOf(w: ReturnType<typeof world>) {
+  const identifier = (await w.service.list(w.principal))[0]!.identifier;
+  const authority = w.service.authority(w.localAuthority, new InMemoryModelCatalogStore());
+  const model = await authority.resolveAuthorized(w.principal, identifier);
+  return {
+    transcript: [
+      { role: 'user' as const, content: 'My word is blue' },
+      { role: 'assistant' as const, content: 'Noted' },
+      { role: 'user' as const, content: 'Repeat my word' }
+    ],
+    tools: [],
+    invocation: {
+      tool: null,
+      runId: 'run',
+      callId: 'call',
+      attemptId: 'attempt',
+      generation: 1,
+      bindingDigest: 'binding',
+      principal: {
+        tenantId: w.principal.tenantId,
+        workspaceId: 'local',
+        subjectId: w.principal.userId,
+        subjectKind: 'user' as const,
+        source: 'trusted-local' as const
+      },
+      modelIdentifier: identifier,
+      modelCatalogId: null,
+      modelSemanticDigest: modelSemanticDigest({ identifier, ...model }),
+      agentReleaseId: null
+    }
+  };
+}
+it.each(['organization', 'personal'] as const)(
+  'uses the actual %s resource source for model and provider marks',
+  async (kind) => {
+    const w = world(kind);
+    expect((await w.service.views(w.principal))[0]).toMatchObject({
+      enterpriseProvided: kind === 'organization',
+      providerId: 'actual-provider',
+      providerName: 'Provider'
+    });
+    const identifier = (await w.service.list(w.principal))[0]!.identifier;
+    expect(
+      await w.service
+        .authority(w.localAuthority, new InMemoryModelCatalogStore())
+        .resolveAuthorized(w.principal, identifier)
+    ).toMatchObject({ enterpriseProvided: kind === 'organization' });
+  }
+);
+it('uses normal multi-turn messages, validates context before dispatch, and never sends local identity or credentials in the body', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  const guard = vi.fn(async () => {});
+  expect(
+    await w.service.client(w.local).generate({ ...request, beforeDispatch: guard })
+  ).toMatchObject({ content: 'blue', usage: { totalTokens: 11 } });
+  expect(guard).toHaveBeenCalledOnce();
+  expect(w.calls.find((call) => call.action === 'conversation')!.body).toEqual({
+    tenantId: 'enterprise',
+    resourceId: 'model',
+    transcript: request.transcript,
+    tools: [],
+    instructions: []
+  });
+  expect(w.local.generate).not.toHaveBeenCalled();
+});
+it('preserves local execution and rejects another local principal', async () => {
+  const w = world();
+  expect((await w.service.client(w.local).generate({ transcript: [], tools: [] })).content).toBe(
+    'local'
+  );
+  await expect(w.service.list({ ...w.principal, userId: 'other' })).rejects.toThrow();
+});
+it.each(['remote', 'reconnect', 'in-flight', 'context'] as const)(
+  'refuses %s revocation/drift without fallback',
+  async (kind) => {
+    const w = world();
+    const request = await requestOf(w);
+    if (kind === 'remote') w.revoke();
+    if (kind === 'reconnect') w.reconnect();
+    if (kind === 'in-flight') w.suspendDuringCall();
+    await expect(
+      w.service.client(w.local).generate({
+        ...request,
+        ...(kind === 'context'
+          ? {
+              beforeDispatch: async () => {
+                throw Error('context revoked');
+              }
+            }
+          : {})
+      })
+    ).rejects.toThrow();
+    expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(
+      kind === 'in-flight' ? 1 : 0
+    );
+    expect(w.local.generate).not.toHaveBeenCalled();
+  }
+);
+it('never replaces an explicitly saved or configured local default with an enterprise model', async () => {
+  const w = world();
+  const store = new InMemoryModelCatalogStore();
+  const authority = w.service.authority(w.localAuthority, store);
+  expect(await authority.defaultIdentifier(w.principal)).toContain('connected/');
+  await store.setCatalogDefault(
+    w.principal.tenantId,
+    'unavailable-local-model',
+    w.principal.userId
+  );
+  expect(await authority.defaultIdentifier(w.principal)).toBeNull();
+  const explicit = w.service.authority(
+    { ...w.localAuthority, defaultIdentifier: async () => 'saved-local-model' },
+    store
+  );
+  expect(await explicit.defaultIdentifier(w.principal)).toBe('saved-local-model');
+});
+
+it('negotiates streaming without changing conversation input and delivers previews before the final response', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  const encoder = new TextEncoder();
+  w.respond(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            body = controller;
+          }
+        }),
+        {
+          headers: { 'content-type': 'application/x-ndjson' }
+        }
+      )
+  );
+  const delta = vi.fn();
+  const running = w.service.client(w.local).generate({ ...request, stream: true, onDelta: delta });
+  await vi.waitFor(() => expect(body).toBeDefined());
+  body.enqueue(
+    encoder.encode(JSON.stringify({ type: 'delta', delta: { reasoning: '正在分析资料' } }) + '\n')
+  );
+  await vi.waitFor(() => expect(delta).toHaveBeenCalledWith({ reasoning: '正在分析资料' }));
+  body.enqueue(
+    encoder.encode(
+      JSON.stringify({
+        type: 'result',
+        data: { response: { content: '分析结果', toolCalls: [] } }
+      }) + '\n'
+    )
+  );
+  body.close();
+  expect((await running).content).toBe('分析结果');
+  const last = vi.mocked(w.fetchImpl).mock.calls.at(-1)!;
+  expect(last[1]?.headers).toMatchObject({ accept: 'application/x-ndjson' });
+  expect(w.calls.at(-1)!.body).not.toHaveProperty('stream');
+});
+
+it('keeps an actively progressing stream alive beyond the old absolute three-minute limit', async () => {
+  vi.useFakeTimers();
+  try {
+    const w = world();
+    const request = await requestOf(w);
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    w.respond(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              body = controller;
+            }
+          }),
+          {
+            headers: { 'content-type': 'application/x-ndjson' }
+          }
+        )
+    );
+    const delta = vi.fn();
+    const running = w.service
+      .client(w.local)
+      .generate({ ...request, stream: true, onDelta: delta });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body).toBeDefined();
+    await vi.advanceTimersByTimeAsync(170_000);
+    body.enqueue(
+      new TextEncoder().encode(
+        JSON.stringify({ type: 'delta', delta: { reasoning: '正在分析' } }) + '\n'
+      )
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(delta).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(170_000);
+    body.enqueue(
+      new TextEncoder().encode(
+        JSON.stringify({
+          type: 'result',
+          data: { response: { content: '已完成', toolCalls: [] } }
+        }) + '\n'
+      )
+    );
+    body.close();
+    expect((await running).content).toBe('已完成');
+  } finally {
+    vi.useRealTimers();
+  }
+});

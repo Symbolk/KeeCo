@@ -32,8 +32,12 @@ let automaticSummaryConsumed = false;
 if (sessionAutoCompaction) {
   const originalSubmit = SessionService.prototype.submit;
   SessionService.prototype.submit = async function (...args) {
-    try { return await originalSubmit.apply(this, args); }
-    catch (error) { console.error('Isolated session submission failure:', error.stack); throw error; }
+    try {
+      return await originalSubmit.apply(this, args);
+    } catch (error) {
+      console.error('Isolated session submission failure:', error.stack);
+      throw error;
+    }
   };
 }
 const questionMarker = 'QUESTION_CONTINUATION_FIXTURE';
@@ -70,14 +74,8 @@ if (
 const keep = process.argv.includes('--browser');
 const scheduleBrowser = process.argv.includes('--schedule-browser');
 const schedules = process.argv.includes('--schedules') || scheduleBrowser;
-if (
-  schedules &&
-  (keep ||
-    process.argv.includes('--real-model') ||
-    autoOptimize ||
-    process.argv.includes('--optimizers'))
-)
-  throw Error('Schedule acceptance uses its own deterministic cleanup lifecycle');
+if (schedules && (keep || autoOptimize || process.argv.includes('--optimizers')))
+  throw Error('Schedule acceptance requires its own automatic cleanup lifecycle');
 const collaboration = process.argv.includes('--collaboration');
 const optimizerBrowser = process.argv.includes('--optimizer-browser');
 const optimizers = process.argv.includes('--optimizers') || optimizerBrowser;
@@ -106,7 +104,7 @@ if (realModel && keep) throw Error('Real model acceptance must clean up automati
 if (cancelDuringTest && (realModel || keep || splitPublication))
   throw Error('Cancellation acceptance runs separately with deterministic upstream');
 const sourcePrincipal = { tenantId: 'local', userId: newEntityId() };
-let sourcePool, liveCall, sourceWebSearch;
+let sourcePool, liveCall, sourceWebSearch, realFailure;
 const schema = checkpoint?.schema ?? 'creators_' + randomBytes(8).toString('hex');
 const directory = checkpoint?.directory ?? mkdtempSync(resolve(tmpdir(), 'keeco-creators-'));
 const token = checkpoint?.token ?? randomBytes(32).toString('hex');
@@ -121,9 +119,13 @@ let scheduleAgentId,
   scheduleStep = 0;
 const model = createServer((request, response) => {
   void respond(request, response).catch((error) => {
-    console.error('Fixture error:', error.message);
-    response.writeHead(500, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ error: { message: error.message } }));
+    console.error('Model proxy error:', error.message || error.name);
+    if (realModel) realFailure = error.message || error.name;
+    if (response.headersSent) response.destroy(error);
+    else {
+      response.writeHead(502, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: error.message || error.name } }));
+    }
   });
 });
 const skillInput = {
@@ -167,8 +169,19 @@ async function respond(request, response) {
     throw Error('Fixture request limit exceeded');
   const body = JSON.parse(Buffer.concat(chunks).toString());
   if (liveCall) {
-    if (calls > (research ? 180 : 36) || Buffer.concat(chunks).byteLength > 1_500_000)
+    if (
+      calls > (research ? 180 : schedules ? 48 : 36) ||
+      Buffer.concat(chunks).byteLength > 1_500_000
+    )
       throw Error('Real model acceptance budget exceeded');
+    console.log(
+      JSON.stringify({
+        realModel,
+        request: calls,
+        startedAt: new Date().toISOString(),
+        tools: body.tools?.length ?? 0
+      })
+    );
     const cancellation = new globalThis.AbortController();
     response.once('close', () => {
       if (!response.writableFinished) cancellation.abort();
@@ -179,10 +192,10 @@ async function respond(request, response) {
       request: {
         protocol: 'openai.chat',
         operation: 'inference',
-        body: { ...body, model: realModel, max_tokens: research ? 8192 : 2048 },
+        body: { ...body, model: realModel, max_tokens: research ? 8192 : 4096 },
         signal: globalThis.AbortSignal.any([
           cancellation.signal,
-          globalThis.AbortSignal.timeout(research ? 180_000 : 60_000)
+          globalThis.AbortSignal.timeout(research ? 180_000 : 120_000)
         ])
       }
     });
@@ -202,12 +215,21 @@ async function respond(request, response) {
   }
   const tools = body.tools?.map((entry) => entry.function) ?? [];
   const user =
-    [...(body.messages ?? [])].reverse().find((entry) => entry.role === 'user')?.content ?? '';
+    [...(body.messages ?? [])]
+      .reverse()
+      .find(
+        (entry) =>
+          entry.role === 'user' && !String(entry.content).startsWith('Plan progress checkpoint:')
+      )?.content ?? '';
   const instructions = (body.messages ?? [])
     .filter((entry) => ['system', 'developer'].includes(entry.role))
     .map((entry) => entry.content)
     .join('\n');
-  if (cancelDuringTest && !heldTest && /Evaluate the actual output|根据提供的输入和预期评价实际输出/.test(instructions)) {
+  if (
+    cancelDuringTest &&
+    !heldTest &&
+    /Evaluate the actual output|根据提供的输入和预期评价实际输出/.test(instructions)
+  ) {
     heldTest = true;
     await new Promise((done) =>
       response.once('close', () => {
@@ -220,7 +242,12 @@ async function respond(request, response) {
   let content = /Evaluate the actual output|根据提供的输入和预期评价实际输出/.test(instructions)
     ? JSON.stringify({ passed: true, detail: '合成输入的计算结果符合预期：100%。' })
     : '100%';
-  if (optimizers && /Improve this (Agent|Skill) instruction|仅依据提供的开发样例与已观察到的失败改进/.test(instructions))
+  if (
+    optimizers &&
+    /Improve this (Agent|Skill) instruction|仅依据提供的开发样例与已观察到的失败改进/.test(
+      instructions
+    )
+  )
     content = JSON.stringify({
       instruction: 'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',
       hypothesis: '确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'
@@ -228,7 +255,11 @@ async function respond(request, response) {
   else if (optimizers && String(user).includes('OPTIMIZER-FIXTURE'))
     content = instructions.includes('OPTIMIZED-FIXTURE') ? 'OK' : 'BAD';
   if (autoOptimize && !tools.length) {
-    if (/Improve this (Agent|Skill) instruction|仅依据提供的开发样例与已观察到的失败改进/.test(instructions)) {
+    if (
+      /Improve this (Agent|Skill) instruction|仅依据提供的开发样例与已观察到的失败改进/.test(
+        instructions
+      )
+    ) {
       content = JSON.stringify({
         instruction: 'CREATOR-REPAIRED: 计算增长率，保留用途、边界与引用材料。',
         hypothesis: '确定性验收修复，不代表真实质量提升。'
@@ -248,7 +279,11 @@ async function respond(request, response) {
   if (sessionAutoCompaction && instructions.includes('你是会话历史压缩器')) {
     automaticSummaryCalls++;
     content = '自动压缩验收摘要：原始目标是保留草稿 artifact-context-fixture，尚未发布。';
-  } else if (sessionAutoCompaction && tools.length && JSON.stringify(body.messages).includes('自动压缩验收摘要')) {
+  } else if (
+    sessionAutoCompaction &&
+    tools.length &&
+    JSON.stringify(body.messages).includes('自动压缩验收摘要')
+  ) {
     automaticSummaryConsumed = true;
   }
   const revising = Boolean(retainedRevision && String(user).includes(reviseRetainedText));
@@ -274,6 +309,23 @@ async function respond(request, response) {
       function: {
         name: tool.name,
         arguments: JSON.stringify({ question: '是否继续隔离验收？', options: ['继续'] })
+      }
+    };
+  } else if (
+    scheduleAgentId &&
+    String(user).includes('请创建定时验收任务') &&
+    tools.some((entry) => entry.name === 'agent_capabilities') &&
+    !tools.some((entry) => entry.description?.startsWith('默认用简体中文沟通'))
+  ) {
+    toolCall = {
+      index: 0,
+      id: 'fixture-discover-' + calls,
+      type: 'function',
+      function: {
+        name: 'agent_capabilities',
+        arguments: JSON.stringify({
+          names: ['automation.catalog', 'automation.list', 'automation.create', 'agent.finish']
+        })
       }
     };
   } else if (scheduleAgentId && String(user).includes('请创建定时验收任务') && tools.length) {
@@ -310,7 +362,16 @@ async function respond(request, response) {
       function: { name: tool.name, arguments: JSON.stringify(args) }
     };
   } else if (prefix && tools.length) {
-    const receipts = (body.messages ?? []).filter((entry) => entry.role === 'tool');
+    const discoveryIds = new Set(
+      (body.messages ?? []).flatMap((entry) =>
+        (entry.tool_calls ?? [])
+          .filter((call) => call.function?.name === 'agent_capabilities')
+          .map((call) => call.id)
+      )
+    );
+    const receipts = (body.messages ?? []).filter(
+      (entry) => entry.role === 'tool' && !discoveryIds.has(entry.tool_call_id)
+    );
     const job = [...receipts]
       .reverse()
       .map((entry) => findCreation(entry.content))
@@ -374,7 +435,7 @@ async function respond(request, response) {
       description = 'Finalize this request';
       args = { status: 'completed', summary: '创建已停止，草稿保留，未发布任何内容。' };
     } else throw Error('Unexpected creation state: ' + JSON.stringify(job));
-    const tool = tools.find(
+    let tool = tools.find(
       (entry) =>
         entry.description?.startsWith(description) &&
         (description.startsWith('Finalize') ||
@@ -382,6 +443,12 @@ async function respond(request, response) {
           description.startsWith('通过 /') ||
           entry.name.includes(prefix.replaceAll('-', '_')))
     );
+    if (!tool && tools.some((entry) => entry.name === 'agent_capabilities')) {
+      tool = tools.find((entry) => entry.name === 'agent_capabilities');
+      args = description.startsWith('Finalize')
+        ? { names: ['agent.finish'] }
+        : { query: prefix.replaceAll('-', '_'), limit: 20 };
+    }
     if (!tool)
       throw Error(
         'Tool missing: ' + description + '; names=' + tools.map((entry) => entry.name).join(',')
@@ -394,6 +461,16 @@ async function respond(request, response) {
     };
   } else if (tools.length) {
     const finish = tools.find((entry) => entry.description?.startsWith('Finalize this request'));
+    if (!finish && tools.some((entry) => entry.name === 'agent_capabilities'))
+      toolCall = {
+        index: 0,
+        id: 'fixture-discover-' + calls,
+        type: 'function',
+        function: {
+          name: 'agent_capabilities',
+          arguments: JSON.stringify({ names: ['agent.finish'] })
+        }
+      };
     if (finish)
       toolCall = {
         index: 0,
@@ -405,8 +482,32 @@ async function respond(request, response) {
         }
       };
   }
+  const planTool = tools.find((entry) => entry.name === 'agent_plan');
+  const progress =
+    planTool &&
+    toolCall &&
+    !['agent_capabilities', 'session_question'].includes(toolCall.function.name)
+      ? [
+          {
+            index: 0,
+            id: 'fixture-plan-' + calls,
+            type: 'function',
+            function: {
+              name: planTool.name,
+              arguments: JSON.stringify({
+                steps: [
+                  {
+                    text: '完成并验证当前请求',
+                    status: toolCall.function.name === 'agent_finish' ? 'completed' : 'in_progress'
+                  }
+                ]
+              })
+            }
+          }
+        ]
+      : [];
   const message = toolCall
-    ? { role: 'assistant', tool_calls: [toolCall] }
+    ? { role: 'assistant', tool_calls: [...progress, { ...toolCall, index: progress.length }] }
     : { role: 'assistant', content };
   const reason = toolCall ? 'tool_calls' : 'stop';
   const usage = { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 };
@@ -560,6 +661,7 @@ try {
   const cookie = (Array.isArray(raw) ? raw[0] : raw).split(';')[0];
   let activeContextId;
   const request = async (method, url, payload) => {
+    if (realFailure) throw Error(`Real provider acceptance failed: ${realFailure}`);
     const response = await app.inject({
       method,
       url,
@@ -647,7 +749,8 @@ try {
       ).data;
   catalogId = catalog.id;
   if (!checkpoint && (optimizers || autoOptimize)) {
-    const update = (patch) => request('POST', `/api/v1/models/update?scope=own&id=${catalogId}`, patch);
+    const update = (patch) =>
+      request('POST', `/api/v1/models/update?scope=own&id=${catalogId}`, patch);
     const clearedOutput = (await update({ maxOutputTokens: null })).data;
     if (clearedOutput.maxOutputTokens !== null || clearedOutput.contextLength !== 131072)
       throw Error('Explicit output capacity clearing failed');
@@ -721,7 +824,18 @@ try {
         const data = await request('GET', `/api/v1/sessions/${sessionId}/creations`);
         if (!requireCreation || data.creations.some((job) => job.state === 'awaiting_confirmation'))
           return data.creations.at(-1);
-        throw Error('Settled without publication proposal: ' + JSON.stringify(data));
+        throw Error(
+          'Settled without publication proposal: ' +
+            JSON.stringify({
+              ...data,
+              calls: (
+                await pool.query(
+                  'SELECT c.capability_id,c.result,c.error FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 ORDER BY c.created_at',
+                  [sessionId]
+                )
+              ).rows
+            })
+        );
       }
     }
     const calls = await pool.query(
@@ -750,20 +864,45 @@ try {
     const scenarios = [];
     let automaticContextResult;
     if (sessionAutoCompaction) {
-      if (realModel || !autoOptimize) throw Error('Automatic context scenario requires the isolated automatic-repair fixture');
-      const first = await submit('保留草稿 artifact-context-fixture，尚未发布。\n' + '历史资料。'.repeat(3000));
+      if (realModel || !autoOptimize)
+        throw Error('Automatic context scenario requires the isolated automatic-repair fixture');
+      const first = await submit(
+        '保留草稿 artifact-context-fixture，尚未发布。\n' + '历史资料。'.repeat(3000)
+      );
       await wait(first.sessionId);
-      await submit('最近一轮：继续保留原始目标。' + '补充资料。'.repeat(3000), { sessionId: first.sessionId });
+      await submit('最近一轮：继续保留原始目标。' + '补充资料。'.repeat(3000), {
+        sessionId: first.sessionId
+      });
       await wait(first.sessionId);
-      const original = await pool.query('SELECT id, content FROM session_inputs WHERE session_id=$1 ORDER BY input_seq', [first.sessionId]);
+      const original = await pool.query(
+        'SELECT id, content FROM session_inputs WHERE session_id=$1 ORDER BY input_seq',
+        [first.sessionId]
+      );
       await submit('再次继续，检查自动摘要。', { sessionId: first.sessionId });
       await wait(first.sessionId);
-      const events = await pool.query("SELECT actor_type,payload FROM session_events WHERE session_id=$1 AND type='context.compacted'", [first.sessionId]);
-      if (!automaticSummaryCalls || !automaticSummaryConsumed || !events.rows.some(row => row.payload.automatic === true && row.actor_type === 'service'))
+      const events = await pool.query(
+        "SELECT actor_type,payload FROM session_events WHERE session_id=$1 AND type='context.compacted'",
+        [first.sessionId]
+      );
+      if (
+        !automaticSummaryCalls ||
+        !automaticSummaryConsumed ||
+        !events.rows.some((row) => row.payload.automatic === true && row.actor_type === 'service')
+      )
         throw Error('Automatic session compaction was not persisted and consumed');
-      const retained = await pool.query('SELECT id, content FROM session_inputs WHERE id::text=ANY($1::text[]) ORDER BY input_seq', [original.rows.map(row => row.id)]);
-      if (JSON.stringify(retained.rows) !== JSON.stringify(original.rows)) throw Error('Automatic compaction modified original inputs');
-      automaticContextResult = { verified: true, calls: automaticSummaryCalls, persisted: true, consumed: true, originalInputsRetained: true };
+      const retained = await pool.query(
+        'SELECT id, content FROM session_inputs WHERE id::text=ANY($1::text[]) ORDER BY input_seq',
+        [original.rows.map((row) => row.id)]
+      );
+      if (JSON.stringify(retained.rows) !== JSON.stringify(original.rows))
+        throw Error('Automatic compaction modified original inputs');
+      automaticContextResult = {
+        verified: true,
+        calls: automaticSummaryCalls,
+        persisted: true,
+        consumed: true,
+        originalInputsRetained: true
+      };
     }
     let questionResult;
     if (questionContinuation) {
@@ -818,7 +957,11 @@ try {
     for (const command of cancelDuringTest
       ? ['agent-creator']
       : realModel
-        ? ['agent-creator', 'skill-creator']
+        ? process.argv.includes('--skill-only')
+          ? ['skill-creator']
+          : schedules
+            ? ['agent-creator']
+            : ['agent-creator', 'skill-creator']
         : ['skill-creator', 'agent-creator']) {
       const submitted = await submit(
         '/' +
@@ -1304,7 +1447,11 @@ try {
       });
     }
     let teamBoundary;
-    const completed = scenarios.findLast((entry) => entry.artifacts?.length);
+    const completed = scenarios.findLast((entry) =>
+      schedules
+        ? entry.artifacts?.some((artifact) => artifact.kind === 'agent')
+        : entry.artifacts?.length
+    );
     if (privateChecks && completed && !schedules && !process.argv.includes('--personal-only')) {
       const asPeer = async (url, payload, contextId) => {
         const response = await app.inject({
@@ -1392,12 +1539,45 @@ try {
     if (schedules) {
       const agent = completed?.artifacts.find((entry) => entry.kind === 'agent');
       if (!agent) throw Error('Published graph Agent missing');
+      const launched = await request(
+        'POST',
+        '/api/self/v1/agent-center/agents/launch?id=' + agent.id,
+        {}
+      );
+      const opened = await request('POST', '/api/v1/agent-executions/conversation', {
+        runtimeSessionId: launched.context.runtimeSessionId
+      });
+      const nativeInput = {
+        runtimeSessionId: launched.context.runtimeSessionId,
+        triggerId: launched.context.triggerId,
+        kind: launched.context.triggerKind,
+        requestKey: 'graph-session-entry',
+        payload: { question: '本期销售额 10，上期 5，请计算增长率。' }
+      };
+      const firstNative = await request('POST', '/api/v1/agent-executions', nativeInput);
+      const replayNative = await request('POST', '/api/v1/agent-executions', nativeInput);
+      if (firstNative.id !== replayNative.id)
+        throw Error('Installed graph entry duplicated execution');
+      await wait(opened.sessionId);
+      const graphInputs = await pool.query('SELECT id FROM session_inputs WHERE session_id=$1', [
+        opened.sessionId
+      ]);
+      if (graphInputs.rowCount !== 1)
+        throw Error('Installed graph entry did not use one Session input');
+      const graphResult = await request(
+        'GET',
+        `/api/v1/agent-executions/result?executionID=${firstNative.id}`
+      );
+      if (!JSON.stringify(graphResult).includes('100%'))
+        throw Error('Installed graph Session result missing');
       scheduleAgentId = agent.id;
       const submitted = await submit(
-        '请创建定时验收任务：使用销售分析智能体，在五秒后运行一次；计算本期10、上期5的增长率，时区为 Asia/Shanghai，结果保存在产品内，不发送通知。'
+        realModel
+          ? `请创建名为“图式 Agent 定时验收”的定时任务。使用我刚创建并发布的智能体（ID ${agent.id}，请从目录核对），在 ${new Date(Date.now() + 120_000).toISOString()} 运行一次；计算本期10、上期5的增长率，时区为 Asia/Shanghai，结果保存在产品内，不发送通知。请直接提出审批。`
+          : '请创建定时验收任务：使用销售分析智能体，在五秒后运行一次；计算本期10、上期5的增长率，时区为 Asia/Shanghai，结果保存在产品内，不发送通知。'
       );
       let approved = false;
-      for (let attempt = 0; attempt < 60 && !approved; attempt++) {
+      for (let attempt = 0; attempt < (realModel ? 1200 : 60) && !approved; attempt++) {
         await new Promise((done) => setTimeout(done, 250));
         const pending = (
           await pool.query(
@@ -1424,7 +1604,7 @@ try {
       );
       if (!task?.enabled || !task.nextDueAt) throw Error('No enabled schedule receipt');
       let occurrence;
-      for (let attempt = 0; attempt < 120; attempt++) {
+      for (let attempt = 0; attempt < (realModel ? 600 : 120); attempt++) {
         await new Promise((done) => setTimeout(done, 500));
         occurrence = (await request('GET', `/api/v1/automation-runs?taskId=${task.id}`)).data[0];
         if (occurrence && ['succeeded', 'failed', 'skipped'].includes(occurrence.status)) break;
@@ -1444,6 +1624,12 @@ try {
       );
       if (!JSON.stringify(result).includes('100%')) throw Error('Scheduled graph output missing');
       scheduleResult = {
+        installedGraphEntry: {
+          sessionId: opened.sessionId,
+          executionId: firstNative.id,
+          replayVerified: true,
+          result: graphResult
+        },
         taskId: task.id,
         sessionId: submitted.sessionId,
         approvalVerified: approved,
@@ -1451,7 +1637,7 @@ try {
         occurrence,
         result,
         verified: true,
-        model: 'deterministic-protocol-fixture'
+        model: realModel ?? 'deterministic-protocol-fixture'
       };
     }
     const report = {
@@ -1471,11 +1657,39 @@ try {
       teamBoundaryRequested: !process.argv.includes('--personal-only'),
       ...(teamBoundary ? { teamBoundary } : {}),
       scenarios,
-      modelRequests: calls
+      modelRequests: calls,
+      ...(realModel
+        ? {
+            executionTimings: {
+              runs: (
+                await pool.query(
+                  'SELECT id,session_id,status,created_at,updated_at FROM agent_runs ORDER BY created_at'
+                )
+              ).rows,
+              calls: (
+                await pool.query(
+                  'SELECT id,run_id,kind,capability_id,status,error,created_at,updated_at FROM agent_calls ORDER BY created_at'
+                )
+              ).rows,
+              events: (
+                await pool.query(
+                  "SELECT run_id,type,occurred_at,payload FROM agent_run_events WHERE type IN ('run.started','context.executor_entered','run.succeeded') ORDER BY occurred_at"
+                )
+              ).rows,
+              attempts: (
+                await pool.query(
+                  'SELECT call_id,generation,status,dispatched_at,settled_at FROM agent_attempts ORDER BY dispatched_at'
+                )
+              ).rows
+            }
+          }
+        : {})
     };
     writeFileSync(
       schedules
-        ? '.local/conversational-schedules-acceptance.json'
+        ? realModel
+          ? '.local/conversational-schedules-real-model.json'
+          : '.local/conversational-schedules-acceptance.json'
         : collaboration
           ? '.local/conversational-authoring-collaboration.json'
           : autoOptimize
@@ -1485,7 +1699,9 @@ try {
               : optimizers
                 ? '.local/conversational-optimizers-acceptance.json'
                 : realModel
-                  ? '.local/conversational-creators-real-model.json'
+                  ? process.argv.includes('--skill-only')
+                    ? '.local/conversational-skill-real-model.json'
+                    : '.local/conversational-creators-real-model.json'
                   : keep
                     ? '.local/conversational-creators-browser.json'
                     : pauseDuringTest

@@ -1,8 +1,10 @@
+import { accountWorld } from './helpers/account-world.js';
+import { newEntityId } from '@keeco/ids';
+import { hashPassword } from '@keeco/identity';
 import { afterEach, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
-import { configSchema } from '@keeco/config';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -10,108 +12,81 @@ import {
   EchoModelAdapter
 } from '@keeco/agent-runtime';
 import { MonitorService } from '@keeco/monitor';
-import { buildApp } from '../apps/api/src/app.js';
+
 import { registerRunRoutes } from '../apps/api/src/runs.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-const identity = () =>
-  new IdentityService({
-    store: new InMemoryIdentityStore(),
-    tenantId: 'local',
-    sessionTtlMs: 3600000,
-    rememberMeTtlMs: 3600000,
-    throttle: new LoginThrottle({ maxAttempts: 10, lockoutMs: 60000 })
-  });
-
-it('keeps the retired collaboration surface tenant-uniform on the boundary (no leak, no lane)', async () => {
-  const auth = identity();
-  const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), {
-    identity: auth
-  });
-  cleanup.push(() => built.app.close());
-  const register = async (email: string) => {
-    const result = await auth.registerPersonalAccount({
+it('does not expose retired collaboration data to either account', async () => {
+  const { app, accounts, config } = await accountWorld(cleanup, 'tenant_isolation');
+  const tokens: string[] = [];
+  for (const email of ['isolation-a@example.test', 'isolation-b@example.test']) {
+    const registered = await accounts.register({
       email,
       password: 'personal-password-123',
       ip: null,
       userAgent: null
     });
-    if (!result.ok) throw new Error(result.message);
-    return result;
-  };
-  const a = await register('isolation-a@example.test');
-  const b = await register('isolation-b@example.test');
-  const cookie = (token: string) => `${configSchema.parse({}).identity.cookieName}=${token}`;
-  // US11 slice (a): the v1 collaboration family resolves through the
-  // session-backed compat layer, which needs the database. Cross-tenant
-  // isolation of the LIVE surface (tenant-scoped resolve + membership gates)
-  // is pinned by tests/api-collaborations.pg.test.ts; what this no-database
-  // regression keeps proving is the boundary itself: neither tenant's cookie
-  // extracts a different answer — the uniform refusal carries no per-tenant
-  // existence information, and no lane answers as if it had data.
-  // With identity wired the global guard owns the boundary first: an
-  // anonymous caller gets the honest 401 before any route (auth precedes
-  // availability on a protected prefix), never a peek at the 503 beneath.
-  const anonymous = await built.app.inject({ url: '/api/v1/collaborations' });
-  expect(anonymous.statusCode).toBe(401);
-  expect(anonymous.json().error.code).toBe('E100002'); // the guard's auth-required envelope
-  for (const token of [a.sessionToken, b.sessionToken]) {
-    const list = await built.app.inject({
-      url: '/api/v1/collaborations',
-      headers: { cookie: cookie(token) }
-    });
-    expect(list.statusCode).toBe(503);
-    expect(list.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
-    const detail = await built.app.inject({
-      url: '/api/v1/collaborations/colb_missing00',
-      headers: { cookie: cookie(token) }
-    });
-    expect(detail.statusCode).toBe(503);
-    expect(detail.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
-    const create = await built.app.inject({
-      method: 'POST',
-      url: '/api/v1/collaborations',
-      headers: { cookie: cookie(token) },
-      payload: { kind: 'group', purpose: 'general', title: 'private', ownerId: 'whoever' }
-    });
-    expect(create.statusCode).toBe(503);
-    expect(create.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+    tokens.push(registered.login.token);
   }
+  expect((await app.inject({ url: '/api/v1/collaborations' })).statusCode).toBe(401);
+  for (const token of tokens)
+    for (const url of ['/api/v1/collaborations', '/api/v1/collaborations/missing']) {
+      const response = await app.inject({
+        url,
+        headers: { cookie: `${config.identity.cookieName}=${token}` }
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.json().error.code).toBe('NOT_FOUND');
+    }
 });
 
-it('does not shadow a personal password with an organization account of the same email', async () => {
-  const auth = identity();
-  await auth.createUser({
-    email: 'both@example.test',
-    displayName: 'Org',
-    password: 'org-password-123',
-    roles: ['tenant_admin']
-  });
-  const personal = await auth.registerPersonalAccount({
+it('keeps one canonical account when an organization uses the same email', async () => {
+  const { accounts, pool } = await accountWorld(cleanup, 'account_uniqueness');
+  const personal = await accounts.register({
     email: 'both@example.test',
     password: 'personal-password-123',
     ip: null,
     userAgent: null
   });
-  expect(personal.ok).toBe(true);
-  const result = await auth.login({
+  // A directory row is an enterprise membership projection, never proof that
+  // its password or email may replace the person's independent credentials.
+  const organization = newEntityId();
+  await pool.query("INSERT INTO identity_tenants (id,name) VALUES ($1,'Organization')", [
+    organization
+  ]);
+  await pool.query(
+    "INSERT INTO identity_users (id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES ($1,$2,'both@example.test','Member','active','[]',$3,now(),now())",
+    [newEntityId(), organization, await hashPassword('org-password-123')]
+  );
+  expect(
+    await accounts.login({
+      email: 'both@example.test',
+      password: 'org-password-123',
+      ip: null,
+      userAgent: null
+    })
+  ).toBeNull();
+  const login = await accounts.login({
     email: 'both@example.test',
     password: 'personal-password-123',
     ip: null,
     userAgent: null
   });
-  expect(result.ok).toBe(true);
-  if (personal.ok && result.ok) expect(result.user.id).toBe(personal.user.id);
-  const org = await auth.login({
-    email: 'both@example.test',
-    password: 'org-password-123',
-    ip: null,
-    userAgent: null
-  });
-  expect(org.ok && org.user.tenantId).toBe('local');
+  expect(login?.principal.authentication.accountId).toBe(
+    personal.login.principal.authentication.accountId
+  );
+  await expect(
+    accounts.register({
+      email: 'both@example.test',
+      password: 'another-password-123',
+      ip: null,
+      userAgent: null
+    })
+  ).rejects.toMatchObject({ code: 'email_already_registered' });
+  expect((await pool.query('SELECT count(*)::int AS n FROM identity_accounts')).rows[0].n).toBe(1);
 });
 
 it('scopes native run lists, detail, events and mutations by tenant and owner', async () => {

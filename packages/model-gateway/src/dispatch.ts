@@ -196,6 +196,9 @@ export function createAdHocModelCall(deps: {
   readonly tenantId: string;
   readonly userId: string;
   readonly modelIdentifier: string;
+  /** Trusted transport proof and exact catalog target; no client-selected payer. */
+  readonly accountAuthentication?: ModelPrincipal['accountAuthentication'];
+  readonly modelCatalogId?: string;
   /** Optional host-sealed route identity for background work. */
   readonly expectedModelFingerprint?: string;
   readonly generate: {
@@ -230,13 +233,14 @@ export function createAdHocModelCall(deps: {
         if (!isDeepStrictEqual(current.callBudget, budget))
           throw new ModelCallBudgetError('model_call_budget_changed');
       };
-    const principal: ModelPrincipal = { tenantId: input.tenantId, userId: input.userId };
-    const binding = await resolveNativeBinding(
-      deps.store,
-      deps.policy,
-      principal,
-      input.modelIdentifier
-    );
+    const principal: ModelPrincipal = {
+      tenantId: input.tenantId,
+      userId: input.userId,
+      ...(input.accountAuthentication ? { accountAuthentication: input.accountAuthentication } : {})
+    };
+    const binding = input.modelCatalogId
+      ? await resolveAuthorizedModelById(deps.store, deps.policy, principal, input.modelCatalogId)
+      : await resolveNativeBinding(deps.store, deps.policy, principal, input.modelIdentifier);
     const modelFingerprint = modelSemanticDigest({
       identifier: input.modelIdentifier,
       modelCatalogId: binding.model.id,

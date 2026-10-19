@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { billingPeriod, MonthlyBudgetService } from '../packages/usage/src/monthly-budget.js';
+import { billingPeriod, MonthlyBudgetService } from '@keeco/usage';
 import {
   PgUsageStore,
   PgUsageOutboxStore,
   UsageMeter,
   ResilientUsageStore,
-  UsageOutboxFlusher
+  UsageOutboxFlusher,
+  MonthlyQuotaReconciler
 } from '@keeco/usage';
 
 describe('monthly billing calendar', () => {
@@ -54,6 +55,12 @@ run('monthly ledger in disposable schemas', () => {
       VALUES ($1,$2,'budget@example.test','Budget','active','[]','!',now(),now())`,
       [user, tenant]
     );
+    const account = newEntityId();
+    await pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);
+    await pool.query(
+      'INSERT INTO identity_account_memberships(user_id,tenant_id,account_id) VALUES($1,$2,$3)',
+      [user, tenant, account]
+    );
     await pool.query(
       `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
       VALUES ($1,100,10,100,10)`,
@@ -84,6 +91,266 @@ run('monthly ledger in disposable schemas', () => {
     estimatedTokens = 60n,
     estimatedCost = '0.000000123456'
   ) => ({ tenantId, userId, requestId, estimatedTokens, estimatedCost, currency: 'CNY' });
+
+  const recoverable = async () => {
+    const store = new PgUsageStore(pool);
+    const monthly = new MonthlyBudgetService(pool, now);
+    const meter = new UsageMeter(store, null, monthly, now, store.reconciliation);
+    const event = {
+      id: newEntityId(),
+      tenantId: tenant,
+      subjectUserId: user,
+      requestId: newEntityId(),
+      modelCatalogId: newEntityId(),
+      modelId: 'synthetic',
+      protocol: 'openai.chat',
+      providerId: newEntityId()
+    };
+    await meter.reserve({
+      tenantId: tenant,
+      subjectUserId: user,
+      requestId: event.requestId,
+      modelCatalogId: event.modelCatalogId,
+      estimatedTokens: 10,
+      pricing: { currency: 'CNY', inputPer1k: '1', outputPer1k: '2' },
+      reconciliation: { event, providerTenantId: tenant, upstreamModel: 'synthetic' }
+    });
+    const due = () =>
+      pool.query(
+        "UPDATE monthly_quota_reservations SET reconciliation_next_at=now()-interval '1 second'"
+      );
+    return { store, monthly, meter, event, due };
+  };
+
+  it('repairs a pre-existing durable ledger receipt without re-billing it', async () => {
+    const { store, monthly, meter, event, due } = await recoverable();
+    await store.reconciliation.markDispatched(tenant, event.requestId);
+    await meter.record({
+      ...event,
+      status: 'succeeded',
+      usage: { promptTokens: 3, completionTokens: 1, totalTokens: 4 }
+    });
+    await pool.query(
+      'UPDATE monthly_quotas SET used_tokens=0,used_cost=0,reserved_tokens=10,reserved_cost=0.02'
+    );
+    await pool.query(
+      "UPDATE monthly_quota_reservations SET state='uncertain',actual_tokens=NULL,actual_cost=NULL,reconciliation_state='pending',recovery_receipt=NULL,reconciliation_context=NULL,dispatch_state='untracked'"
+    );
+    await due();
+    const worker = new MonthlyQuotaReconciler(store.reconciliation, monthly, meter);
+    await worker.flushOnce();
+    expect(
+      (await pool.query('SELECT used_tokens,used_cost,reserved_cost FROM monthly_quotas')).rows
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        used_tokens: '4',
+        used_cost: '0.005000000000',
+        reserved_cost: '0.000000000000'
+      }))
+    );
+    expect((await pool.query('SELECT count(*) FROM usage_events')).rows[0].count).toBe('1');
+    await worker.close();
+  });
+
+  it('settles confirmed zero usage without inventing a charge or retaining a hold', async () => {
+    const { store, monthly, meter, event, due } = await recoverable();
+    await store.reconciliation.markDispatched(tenant, event.requestId);
+    await store.reconciliation.observeResponse(tenant, event.requestId, 'confirmed-zero');
+    await due();
+    const worker = new MonthlyQuotaReconciler(store.reconciliation, monthly, meter, async () => ({
+      status: 'confirmed',
+      evidence: 'supplier_request_confirmed',
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+    }));
+    await worker.flushOnce();
+    expect(
+      (
+        await pool.query(
+          'SELECT state,actual_tokens,actual_cost,reconciliation_state FROM monthly_quota_reservations'
+        )
+      ).rows[0]
+    ).toEqual({
+      state: 'settled',
+      actual_tokens: '0',
+      actual_cost: '0.000000000000',
+      reconciliation_state: 'done'
+    });
+    expect(
+      (await pool.query('SELECT reserved_tokens FROM monthly_quotas')).rows.every(
+        (row) => row.reserved_tokens === '0'
+      )
+    ).toBe(true);
+    await worker.close();
+  });
+
+  it('recovers a durable receipt after a crash, using the frozen price exactly once', async () => {
+    const { store, monthly, meter, event } = await recoverable();
+    await store.reconciliation.markDispatched(tenant, event.requestId);
+    await store.reconciliation.saveReceipt({
+      ...event,
+      status: 'cancelled',
+      usage: { promptTokens: 5, completionTokens: 3, totalTokens: 8 }
+    });
+    const worker = new MonthlyQuotaReconciler(store.reconciliation, monthly, meter);
+    await Promise.all([worker.flushOnce(), worker.flushOnce()]);
+    await worker.flushOnce();
+    expect(
+      (
+        await pool.query(
+          'SELECT state,actual_cost,reconciliation_state FROM monthly_quota_reservations'
+        )
+      ).rows[0]
+    ).toMatchObject({
+      state: 'settled',
+      actual_cost: '0.011000000000',
+      reconciliation_state: 'done'
+    });
+    expect(
+      (await pool.query('SELECT used_tokens,reserved_tokens,used_cost FROM monthly_quotas')).rows
+    ).toEqual(
+      Array.from({ length: 3 }, () => ({
+        used_tokens: '8',
+        reserved_tokens: '0',
+        used_cost: '0.011000000000'
+      }))
+    );
+    await worker.close();
+  });
+
+  it('releases abandoned prepared requests and fences any late dispatch', async () => {
+    const { store, monthly, meter, event, due } = await recoverable();
+    await due();
+    const worker = new MonthlyQuotaReconciler(store.reconciliation, monthly, meter);
+    await worker.flushOnce();
+    await expect(
+      store.reconciliation.markDispatched(tenant, event.requestId)
+    ).rejects.toMatchObject({ code: 'billing_dispatch_expired' });
+    await meter.record({
+      ...event,
+      status: 'failed',
+      errorCode: 'admission_refused',
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+    });
+    await expect(
+      meter.record({
+        ...event,
+        status: 'succeeded',
+        usage: {
+          promptTokens: 1,
+          completionTokens: 1,
+          totalTokens: 2
+        }
+      })
+    ).rejects.toMatchObject({ code: 'billing_receipt_conflict' });
+    expect((await pool.query('SELECT used_cost,reserved_cost FROM monthly_quotas')).rows).toEqual(
+      Array.from({ length: 3 }, () => ({
+        used_cost: '0.000000000000',
+        reserved_cost: '0.000000000000'
+      }))
+    );
+    await worker.close();
+  });
+
+  it('retains unknown dispatched usage and exposes a manual-review reason', async () => {
+    const { store, monthly, meter, event, due } = await recoverable();
+    await store.reconciliation.markDispatched(tenant, event.requestId);
+    await due();
+    const logs: string[] = [];
+    const worker = new MonthlyQuotaReconciler(
+      store.reconciliation,
+      monthly,
+      meter,
+      undefined,
+      (message) => logs.push(message)
+    );
+    await worker.flushOnce();
+    expect(
+      (
+        await pool.query(
+          'SELECT state,reconciliation_state,reconciliation_error FROM monthly_quota_reservations'
+        )
+      ).rows[0]
+    ).toMatchObject({
+      state: 'reserved',
+      reconciliation_state: 'manual',
+      reconciliation_error: 'upstream_request_id_missing'
+    });
+    expect(
+      (await pool.query('SELECT reserved_tokens FROM monthly_quotas')).rows.every(
+        (row) => row.reserved_tokens === '10'
+      )
+    ).toBe(true);
+    expect(logs).toHaveLength(1);
+    await worker.flushOnce();
+    expect(logs).toHaveLength(1);
+    await worker.close();
+  });
+
+  it('uses an exact upstream receipt to settle unknown usage without double charging', async () => {
+    const { store, monthly, meter, event, due } = await recoverable();
+    await store.reconciliation.markDispatched(tenant, event.requestId);
+    await store.reconciliation.observeResponse(tenant, event.requestId, 'supplier-test-request');
+    const unknown = {
+      ...event,
+      status: 'failed' as const,
+      errorCode: 'usage_unavailable',
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+    };
+    await store.reconciliation.saveReceipt(unknown);
+    await meter.record(unknown);
+    await due();
+    const worker = new MonthlyQuotaReconciler(
+      store.reconciliation,
+      monthly,
+      meter,
+      async (request) => {
+        expect(request.upstreamRequestId).toBe('supplier-test-request');
+        return {
+          status: 'confirmed',
+          evidence: 'supplier_request_confirmed',
+          usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }
+        };
+      }
+    );
+    await worker.flushOnce();
+    await meter.record(unknown);
+    expect(
+      (await pool.query('SELECT state,actual_cost FROM monthly_quota_reservations')).rows[0]
+    ).toMatchObject({ state: 'settled', actual_cost: '0.008000000000' });
+    expect((await pool.query('SELECT count(*) FROM usage_events')).rows[0].count).toBe('1');
+    await worker.close();
+  });
+
+  it('leases work across processes and escalates exhausted retries without freeing funds', async () => {
+    const { store, monthly, meter, event, due } = await recoverable();
+    await store.reconciliation.markDispatched(tenant, event.requestId);
+    await store.reconciliation.observeResponse(tenant, event.requestId, 'missing');
+    await due();
+    const other = new PgUsageStore(pool);
+    const claims = await Promise.all([store.reconciliation.claim(), other.reconciliation.claim()]);
+    expect(claims.flat()).toHaveLength(1);
+    await pool.query(
+      "UPDATE monthly_quota_reservations SET reconciliation_lease_until=now()-interval '1 second',reconciliation_attempts=11"
+    );
+    const worker = new MonthlyQuotaReconciler(store.reconciliation, monthly, meter, async () => ({
+      status: 'pending',
+      code: 'usage_lookup_not_found'
+    }));
+    await worker.flushOnce();
+    expect(
+      (
+        await pool.query(
+          'SELECT reconciliation_state,reconciliation_attempts FROM monthly_quota_reservations'
+        )
+      ).rows[0]
+    ).toMatchObject({ reconciliation_state: 'manual', reconciliation_attempts: 12 });
+    expect(
+      (await pool.query('SELECT reserved_tokens FROM monthly_quotas')).rows.every(
+        (row) => row.reserved_tokens === '10'
+      )
+    ).toBe(true);
+    await worker.close();
+  });
 
   it.each([
     ['2026-10-11T11:59:59+08:00', '2026-10-11T12:01:00+08:00', '0.000034000000'],

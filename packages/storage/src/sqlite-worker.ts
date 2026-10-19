@@ -2,6 +2,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync, backup, type SQLInputValue } from 'node:sqlite';
 import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
+import { classifySqliteFailure, isSqliteOwnerErrorCode } from './sqlite-errors.js';
 
 const port = parentPort!;
 let db: DatabaseSync | undefined, owner: DatabaseSync | undefined;
@@ -34,9 +35,11 @@ try {
 } catch (error) {
   db?.close();
   owner?.close();
+  const message = error instanceof Error ? error.message : 'sqlite_open_failed';
   port.postMessage({
     ready: false,
-    error: error instanceof Error ? error.message : 'sqlite_open_failed'
+    error: message,
+    code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'open')
   });
   port.close();
 }
@@ -47,6 +50,7 @@ port.on(
     id: number;
     close?: boolean;
     backupPath?: string;
+    hostFacts?: { diskType?: string };
     statements: { sql: string; params?: SQLInputValue[]; expectRows?: number; script?: boolean }[];
     transaction?: boolean;
   }) => {
@@ -55,7 +59,60 @@ port.on(
         if (request.backupPath) {
           await backup(db!, request.backupPath);
           chmodSync(request.backupPath, 0o600);
-          port.postMessage({ id: request.id, result: [] });
+          // The manifest is VERIFIED on the produced file, not assumed: a
+          // second read-only connection proves the snapshot opens, passes
+          // integrity_check and reports its real schema state.
+          const check = new DatabaseSync(request.backupPath, { readOnly: true });
+          try {
+            const integrity = check.prepare('PRAGMA integrity_check').get()?.['integrity_check'];
+            if (integrity !== 'ok') throw new Error('sqlite_corrupt');
+            const userVersion = Number(
+              check.prepare('PRAGMA user_version').get()?.['user_version']
+            );
+            const schemaVersions: Record<string, number> = {};
+            for (const row of check
+              .prepare('SELECT domain, version FROM keeco_schema_versions')
+              .iterate()) {
+              const record = row as { domain: string; version: number };
+              schemaVersions[record.domain] = Number(record.version);
+            }
+            // Durability evidence (delivery doc: SQLite 落盘保障需记录
+            // journaling/synchronous 配置、磁盘类型和备份方式). Pragmas are
+            // read back from the LIVE connection — recorded settings, never
+            // intentions — plus the backup file's own persisted journal mode
+            // and the API that produced the snapshot (a hand copy of the live
+            // file is not this method and cannot claim it).
+            const backupFileJournalMode = String(
+              check.prepare('PRAGMA journal_mode').get()?.['journal_mode']
+            );
+            const durability = {
+              journalMode: String(db!.prepare('PRAGMA journal_mode').get()?.['journal_mode']),
+              synchronous: Number(db!.prepare('PRAGMA synchronous').get()?.['synchronous']),
+              foreignKeys: Number(db!.prepare('PRAGMA foreign_keys').get()?.['foreign_keys']),
+              busyTimeoutMs: Number(db!.prepare('PRAGMA busy_timeout').get()?.['timeout']),
+              walAutocheckpoint: Number(
+                db!.prepare('PRAGMA wal_autocheckpoint').get()?.['wal_autocheckpoint']
+              ),
+              backupFileJournalMode,
+              backupMethod: 'sqlite-online-backup' as const
+            };
+            port.postMessage({
+              id: request.id,
+              result: [],
+              manifest: {
+                path: request.backupPath,
+                createdAt: new Date().toISOString(),
+                integrity: 'ok',
+                userVersion,
+                schemaVersions,
+                bytes: statSync(request.backupPath).size,
+                durability,
+                hostFacts: request.hostFacts
+              }
+            });
+          } finally {
+            check.close();
+          }
           return;
         }
         if (request.close) {
@@ -81,7 +138,25 @@ port.on(
           const params = statement.params ?? [];
           if (prepared.columns().length) {
             const rows = [];
+            // Exact int64 reads (R22): SQLite INTEGER columns can hold values
+            // beyond the JS safe-integer range — SQL expressions like
+            // revision+1 or MAX(seq) can produce them even when every writer
+            // binds safe numbers. The default driver mode returns those
+            // lossy as Number; instead read every integer as BigInt and
+            // convert back exactly, rejecting the unsafe few loudly instead
+            // of silently corrupting sequence/revision fields.
+            prepared.setReadBigInts(true);
             for (const row of prepared.iterate(...params)) {
+              for (const key of Object.keys(row)) {
+                const value = (row as Record<string, unknown>)[key];
+                if (typeof value === 'bigint') {
+                  // Number.MAX_SAFE_INTEGER = 2^53-1: the strict bound for an
+                  // exact BigInt→Number round trip.
+                  if (value > 9007199254740991n || value < -9007199254740991n)
+                    throw Error('sqlite_integer_out_of_range');
+                  (row as Record<string, unknown>)[key] = Number(value);
+                }
+              }
               bytes += Buffer.byteLength(JSON.stringify(row));
               if (rows.length >= 10_000 || bytes > 16 * 1024 * 1024)
                 throw Error('sqlite_result_limit');
@@ -109,9 +184,11 @@ port.on(
           } catch {
             /* preserve original failure */
           }
+        const message = error instanceof Error ? error.message : 'sqlite_query_failed';
         port.postMessage({
           id: request.id,
-          error: error instanceof Error ? error.message : 'sqlite_query_failed'
+          error: message,
+          code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'query')
         });
       }
     });

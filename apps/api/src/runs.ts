@@ -1,4 +1,6 @@
-import { GenuiInteractions, type GenuiService } from '@keeco/genui';
+import { GenuiInteractions, type GenuiService } from '@keeco/plugins/builtin/interactions';
+import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
+import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
@@ -23,8 +25,9 @@ import type {
 import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
 
 export interface RunRoutesOptions {
+  capabilityPermissions?: CapabilityPermissions;
   genui?: GenuiService;
-  service: AgentRunService;
+  service: Pick<AgentRunService, 'submit' | 'cancel' | 'rewind'>;
   store: RunStore;
   scope: RunScope;
   monitor: MonitorService;
@@ -215,8 +218,13 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const run = await store.getRun(runId);
     const principal = principalOf?.(request);
     if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
-      return reply.code(404).send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
-    return { mode: effectiveApprovalMode(run) ?? 'on_demand', revision: run.approvalPolicy?.revision ?? 0 };
+      return reply
+        .code(404)
+        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+    return {
+      mode: effectiveApprovalMode(run) ?? 'on_demand',
+      revision: run.approvalPolicy?.revision ?? 0
+    };
   });
 
   app.post('/api/v1/runs/:runId/approval-mode', async (request, reply) => {
@@ -224,14 +232,28 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const run = await store.getRun(runId);
     const principal = principalOf?.(request);
     if (!run || principal?.subject.kind !== 'user' || !visible(request, run))
-      return reply.code(404).send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
     const parsed = runApprovalModeChangeSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' } });
-    if (!store.changeApprovalMode) return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: '当前执行器暂不支持切换权限' } });
-    const result = await store.changeApprovalMode({ ...parsed.data, runId, principal, now: new Date() });
-    if (result.outcome === 'rejected') return reply.code(result.reason === 'not-found' ? 404 : 409).send({
-      error: { code: 'APPROVAL_MODE_CONFLICT', message: '任务或权限状态已变化，请刷新后重试' }
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' } });
+    if (!store.changeApprovalMode)
+      return reply
+        .code(503)
+        .send({ error: { code: 'UNAVAILABLE', message: '当前执行器暂不支持切换权限' } });
+    const result = await store.changeApprovalMode({
+      ...parsed.data,
+      runId,
+      principal,
+      now: new Date()
     });
+    if (result.outcome === 'rejected')
+      return reply.code(result.reason === 'not-found' ? 404 : 409).send({
+        error: { code: 'APPROVAL_MODE_CONFLICT', message: '任务或权限状态已变化，请刷新后重试' }
+      });
     kickExecution();
     const current = await store.getRun(runId);
     if (current) await refreshApprovalActivity(current);
@@ -419,49 +441,156 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
   });
 
   const genuiInteractions = options.genui?.interactions ?? new GenuiInteractions();
-  genuiInteractions.bind({ permission: async ({ runId, callId, requestDigest, decision, principal }) => {
-    // Per-run authorization stays in the authoritative execution store.
-    const run = await store.getRun(runId);
-    if (!run || run.tenantId !== principal.tenantId || run.workspaceId !== principal.workspaceId ||
-        run.input.principal?.subject.id !== principal.subject.id)
-      return { ok: false, missing: true, reason: 'not-found' };
-    if (options.bridgedApprovals) {
-      const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(row => row.callId === callId);
-      if (bridged) {
-        const decided = await options.bridgedApprovals.decideApproval({ runId, callId, requestDigest, decision, decidedBy: principal.subject.id, now: new Date() });
-        if (decided.outcome === 'refused') return { ok: false, missing: decided.reason === 'not-found', reason: decided.reason };
-        await refreshApprovalActivity(run);
-        return { ok: true, result: { outcome: decided.outcome, approval: { requestDigest: decided.record.argumentsDigest, status: decided.record.status, requestedAt: decided.record.requestedAt, decidedAt: decided.record.decidedAt, decidedBy: decided.record.decidedBy } } };
-      }
-    }
-    const result = await store.decideApproval({ runId, callId, requestDigest, decision, principal, now: new Date() });
-    if (result.outcome === 'rejected') return { ok: false, missing: result.reason === 'not-found', reason: result.reason };
-    kickExecution();
-    await refreshApprovalActivity(run);
-    return { ok: true, result };
-  } });
-  for (const url of ['/api/v1/genui/runs/:runId/permissions/:callId', '/api/v1/runs/:runId/approvals/:callId']) app.post(url, async (request, reply) => {
+  app.get('/api/v1/runs/:runId/approvals/:callId/persistent-offer', async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
     const run = await store.getRun(runId);
-    const principal = principalOf?.(request);
-    if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
-      return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+    if (!run || !visible(request, run) || !options.capabilityPermissions)
+      return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
+    const record = (await options.bridgedApprovals?.listApprovals(runId))?.find(
+      (r) => r.callId === callId
+    );
+    if (run.status !== 'running' || run.barrier.active) return { offer: null };
+    const legacy = record ? undefined : (await store.listCalls(runId)).find((c) => c.id === callId);
+    if (
+      record
+        ? record.status !== 'pending' || Date.parse(record.expiresAt) <= Date.now()
+        : !legacy ||
+          legacy.status !== 'intended' ||
+          legacy.approval?.status !== 'pending' ||
+          legacy.approval.requestDigest !== approvalDigest(run, legacy)
+    )
+      return { offer: null };
+    const args = record
+      ? record.argumentsJson
+        ? JSON.parse(record.argumentsJson)
+        : {}
+      : toolUserArguments(legacy!.input);
+    const offer = await options.capabilityPermissions.offer(
+      run,
+      record?.toolName ?? legacy!.capabilityId,
+      args
+    );
+    return { offer, offerDigest: offer ? permissionDigest(offer) : null };
+  });
+  app.post('/api/v1/runs/:runId/approvals/:callId/remember', async (request, reply) => {
+    const { runId, callId } = request.params as { runId: string; callId: string };
+    const run = await store.getRun(runId),
+      principal = principalOf?.(request);
+    if (!run || !principal || !visible(request, run) || !options.capabilityPermissions)
+      return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
+    const parsed = toolApprovalDecisionSchema
+      .extend({ offerDigest: z.string().regex(/^[a-f0-9]{64}$/) })
+      .safeParse(request.body);
+    if (!parsed.success || parsed.data.decision !== 'approved')
+      return reply.code(400).send({ error: { code: 'INVALID_APPROVAL' } });
+    try {
+      const authorization = await options.capabilityPermissions.remember(
+        run,
+        callId,
+        parsed.data.requestDigest,
+        principal,
+        parsed.data.offerDigest
+      );
+      kickExecution();
+      await refreshApprovalActivity(run);
+      return { outcome: 'decided', authorization };
+    } catch {
+      return reply.code(409).send({
+        error: { code: 'APPROVAL_REFUSED', message: '授权请求或策略已变化，请刷新后重试。' }
       });
     }
-    const parsed = toolApprovalDecisionSchema.safeParse(request.body);
-    if (!parsed.success)
-      return reply.code(400).send({
-        error: {
-          code: 'INVALID_APPROVAL',
-          message: 'A decision and exact request digest are required',
-          requestId: request.id
-        }
-      });
-    const decided = await genuiInteractions.decidePermission({ runId, callId, ...parsed.data, principal });
-    if (!decided.ok) return reply.code(decided.missing ? 404 : 409).send({ error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id } });
-    return decided.result;
   });
+  genuiInteractions.bind({
+    permission: async ({ runId, callId, requestDigest, decision, principal }) => {
+      // Per-run authorization stays in the authoritative execution store.
+      const run = await store.getRun(runId);
+      if (
+        !run ||
+        run.tenantId !== principal.tenantId ||
+        run.workspaceId !== principal.workspaceId ||
+        run.input.principal?.subject.id !== principal.subject.id
+      )
+        return { ok: false, missing: true, reason: 'not-found' };
+      if (options.bridgedApprovals) {
+        const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(
+          (row) => row.callId === callId
+        );
+        if (bridged) {
+          const decided = await options.bridgedApprovals.decideApproval({
+            runId,
+            callId,
+            requestDigest,
+            decision,
+            decidedBy: principal.subject.id,
+            now: new Date()
+          });
+          if (decided.outcome === 'refused')
+            return { ok: false, missing: decided.reason === 'not-found', reason: decided.reason };
+          await refreshApprovalActivity(run);
+          return {
+            ok: true,
+            result: {
+              outcome: decided.outcome,
+              approval: {
+                requestDigest: decided.record.argumentsDigest,
+                status: decided.record.status,
+                requestedAt: decided.record.requestedAt,
+                decidedAt: decided.record.decidedAt,
+                decidedBy: decided.record.decidedBy
+              }
+            }
+          };
+        }
+      }
+      const result = await store.decideApproval({
+        runId,
+        callId,
+        requestDigest,
+        decision,
+        principal,
+        now: new Date()
+      });
+      if (result.outcome === 'rejected')
+        return { ok: false, missing: result.reason === 'not-found', reason: result.reason };
+      kickExecution();
+      await refreshApprovalActivity(run);
+      return { ok: true, result };
+    }
+  });
+  for (const url of [
+    '/api/v1/genui/runs/:runId/permissions/:callId',
+    '/api/v1/runs/:runId/approvals/:callId'
+  ])
+    app.post(url, async (request, reply) => {
+      const { runId, callId } = request.params as { runId: string; callId: string };
+      const run = await store.getRun(runId);
+      const principal = principalOf?.(request);
+      if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
+        return reply.code(404).send({
+          error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        });
+      }
+      const parsed = toolApprovalDecisionSchema.safeParse(request.body);
+      if (!parsed.success)
+        return reply.code(400).send({
+          error: {
+            code: 'INVALID_APPROVAL',
+            message: 'A decision and exact request digest are required',
+            requestId: request.id
+          }
+        });
+      const decided = await genuiInteractions.decidePermission({
+        runId,
+        callId,
+        ...parsed.data,
+        principal
+      });
+      if (!decided.ok)
+        return reply.code(decided.missing ? 404 : 409).send({
+          error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id }
+        });
+      return decided.result;
+    });
 
   app.post('/api/v1/runs/:runId/cancel', async (request, reply) => {
     const { runId } = request.params as { runId: string };

@@ -1,4 +1,4 @@
-> 后续纠正：下文“Cordis 会话适配”仅验证工具包装器，不能代表原插件组合完成。实际组合实现与最新状态见 [会话内 Cordis 插件组合复核](2026-10-12-cordis-session-composition.md)。
+> 后续纠正：下文“Cordis 会话适配”仅验证工具包装器，不能代表原插件组合完成。实际组合实现与最新状态见 会话内 Cordis 插件组合复核（历史文档已清理：`2026-10-12-cordis-session-composition.md`）。
 
 # Office 插件无法选择的根因
 
@@ -61,10 +61,10 @@ composition 直接装载的 Office 没有这套安装 generation。即使只修�
 
 直接在当前生产容器调用已部署的纯函数/类，使用内存 store 和合成输入，没有连接数据库、创建文档、调用模型或写入业务数据：
 
-| 输入 | 结果 |
-| --- | --- |
-| composition Office 输入标记为 active；安装 store 为空 | 目录执行投影 0，Office selectable=false，前端可见数 0 |
-| 人为提供 Office 执行 view，以单独检查后续投影 | selectable=true，存在安装 handle，但没有 controlVersion；前端可见数仍为 0 |
+| 输入                                                  | 结果                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| composition Office 输入标记为 active；安装 store 为空 | 目录执行投影 0，Office selectable=false，前端可见数 0                     |
+| 人为提供 Office 执行 view，以单独检查后续投影         | selectable=true，存在安装 handle，但没有 controlVersion；前端可见数仍为 0 |
 
 第二行是明确的合成对照，不代表生产已存在安装或授权。实际生产数据以只读查询为准。最初这轮没有新发起真实 Office 冒烟；后续完整服务复现见下节。未重新捕获用户浏览器网络响应，不将隔离请求称为用户会话现场抓包。
 
@@ -122,7 +122,6 @@ composition 直接装载的 Office 没有这套安装 generation。即使只修�
 - 本地现有 scripts/dev.ts 自动重启正常，API 进程 cwd 为当前工作区，4310 监听，8080 readiness 为 ready，8080 页面源码包含 Vite 热更新入口；未切换检出目录或发布快照。
 
 尚未完成：Agent Creator 的插件隔离测试、资源解析、正式发布绑定闭环。目标公文智能体原有空工具发布没有被修改，原对话是否可生成文档必须在该闭环修复并重新发布后单独验收。
-
 
 ## 生产发布（用户授权，不备份数据库）
 

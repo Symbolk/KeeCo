@@ -10,7 +10,7 @@ import { createH2hPlugin } from '@keeco/h2h';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/builtin/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
-import { readResourceIdentity, enterpriseModelConsentAllowed } from '@keeco/identity';
+import { readResourceIdentity, enterpriseModelAccessAllowed } from '@keeco/identity';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import {
   OptimizationRegistry,
@@ -663,9 +663,14 @@ async function composeExecutionWorkerWithPool(
         undefined,
         async (principal, model) =>
           model.ownerUserId !== null ||
-          enterpriseModelConsentAllowed(
+          enterpriseModelAccessAllowed(
             pool,
-            principal.accountAuthentication,
+            {
+              ...(principal.accountAuthentication
+                ? { account: principal.accountAuthentication }
+                : {}),
+              user: { id: principal.userId, tenantId: principal.tenantId }
+            },
             model.tenantId,
             model.id
           )

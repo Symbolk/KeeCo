@@ -95,7 +95,11 @@ export async function materializeWorkspaceLinks(root, lock) {
 
 async function prepareBackend(destination, platform, arch) {
   const lock = JSON.parse(await readFile(join(repo, 'package-lock.json'), 'utf8'));
-  const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8' });
+  const tracked = spawnSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+    { cwd: repo, encoding: 'utf8' }
+  );
   if (tracked.status !== 0) throw new Error('Cannot inventory tracked runtime inputs');
   const roots = [
     'apps/api/',

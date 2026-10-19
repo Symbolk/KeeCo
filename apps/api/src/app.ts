@@ -501,7 +501,7 @@ import { registerMatterHistoryRoutes } from './matter-history.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerEnterpriseAccess } from './enterprise-access.js';
-import { enterpriseModelConsentAllowed } from '@keeco/identity';
+import { enterpriseModelAccessAllowed } from '@keeco/identity';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerFeishuOAuthRoutes, readFeishuLoginConfig } from './feishu-oauth.js';
@@ -1411,9 +1411,14 @@ async function buildAppCore(
         async (model) => model.ownerUserId === null && (await enterpriseSource(model.tenantId)),
         async (principal, model) =>
           model.ownerUserId !== null ||
-          enterpriseModelConsentAllowed(
+          enterpriseModelAccessAllowed(
             pool!,
-            principal.accountAuthentication,
+            {
+              ...(principal.accountAuthentication
+                ? { account: principal.accountAuthentication }
+                : {}),
+              user: { id: principal.userId, tenantId: principal.tenantId }
+            },
             model.tenantId,
             model.id
           )
@@ -1964,6 +1969,7 @@ async function buildAppCore(
               const verdict: BridgeRunSettlement = await apiRunLedger!.settleBridgedRun(runId, {
                 output: null,
                 failureCode: 'bridge_settled_failed',
+                ...(settlement.controlFailure ? { failureMessage: settlement.controlFailure } : {}),
                 writerFence: settlement.writerFence
               });
               if (!verdict.settled) {
@@ -5933,22 +5939,7 @@ async function buildAppCore(
         readCookie: (request) =>
           readSessionToken(request.headers.cookie, config.identity.cookieName)
       });
-    if (pool && accountIdentity)
-      registerEnterpriseAccess(app, {
-        pool,
-        accounts: accountIdentity,
-        readCookie: (request) =>
-          readSessionToken(request.headers.cookie, config.identity.cookieName),
-        resolveManager: (request) =>
-          request.sessionPrincipal
-            ? {
-                tenantId: request.sessionPrincipal.user.tenantId,
-                userId: request.sessionPrincipal.user.id
-              }
-            : null,
-        authorize: (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
-      });
+    if (pool && accountIdentity) registerEnterpriseAccess(app);
     // P1 production outbound enrollment (2026-10-18): the WRITE half of the
     // same durable registry delegation dispatch reads. The credential facts —
     // generation, expiry, target tenant — are the target's pairing answer,
@@ -7600,6 +7591,16 @@ async function buildAppCore(
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
         revisions: modelPublicationRevisions,
+        validateGrantSubject: async (actor, scope, subjectId) => {
+          if (scope === 'tenant') return subjectId === actor.tenantId;
+          const result = await pool!.query(
+            scope === 'user'
+              ? "SELECT 1 FROM identity_users WHERE id=$1 AND tenant_id=$2 AND status='active'"
+              : "SELECT 1 FROM teams WHERE id=$1 AND tenant_id=$2 AND status='active' AND NOT deleted",
+            [subjectId, actor.tenantId]
+          );
+          return Boolean(result.rowCount);
+        },
         resolveActor: async (request): Promise<CatalogActor> => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -7610,7 +7611,9 @@ async function buildAppCore(
             ...(principal.accountAuthentication
               ? { accountAuthentication: principal.accountAuthentication }
               : {}),
-            admin: await isCatalogAdmin(principal.user)
+            admin: request.routeOptions.url?.startsWith('/api/v1/model-grants')
+              ? await hasTenantPermission(principal.user, 'model.grant')
+              : await isCatalogAdmin(principal.user)
           };
         }
       });

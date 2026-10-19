@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
@@ -23,7 +24,7 @@ import {
 
 /**
  * P03 contract suite. Runs against the in-memory store and, when
- * .local/test-database.yaml exists, the PostgreSQL store over migration 0006.
+ * .local/test-database.yaml exists, the PostgreSQL store over all current migrations.
  * Plaintext key material must never appear in views, records, or error text —
  * the CANARY assertions enforce that end to end.
  */
@@ -36,17 +37,24 @@ const GO_LEGACY_PROVIDER_KEY = {
 };
 const CANARY = 'sk-live-do-not-leak-1234';
 
+const TENANT_A = newEntityId();
+const TENANT_B = newEntityId();
+const USER_A_ID = newEntityId();
+const USER_B_ID = newEntityId();
+const ADMIN_A_ID = newEntityId();
+const ADMIN_B_ID = newEntityId();
+
 const ADMIN_T1: CatalogActor = {
-  tenantId: 't1',
-  userId: 'admin-1',
+  tenantId: TENANT_A,
+  userId: ADMIN_A_ID,
   admin: true,
   managementScope: 'platform'
 };
-const USER_A: CatalogActor = { tenantId: 't1', userId: 'user-a', admin: false };
-const USER_B: CatalogActor = { tenantId: 't1', userId: 'user-b', admin: false };
+const USER_A: CatalogActor = { tenantId: TENANT_A, userId: USER_A_ID, admin: false };
+const USER_B: CatalogActor = { tenantId: TENANT_A, userId: USER_B_ID, admin: false };
 const ADMIN_T2: CatalogActor = {
-  tenantId: 't2',
-  userId: 'admin-2',
+  tenantId: TENANT_B,
+  userId: ADMIN_B_ID,
   admin: true,
   managementScope: 'platform'
 };
@@ -117,14 +125,14 @@ function catalogContract(
         contextLength: 1000000,
         maxOutputTokens: 48000
       });
-      const before = await h.store.getModel('t1', modelId);
+      const before = await h.store.getModel(TENANT_A, modelId);
       await h.service.updateModel(ADMIN_T1, modelId, { maxOutputTokens: null });
-      const outputUnknown = await h.store.getModel('t1', modelId);
+      const outputUnknown = await h.store.getModel(TENANT_A, modelId);
       expect(outputUnknown).toMatchObject({ contextLength: 1000000, maxOutputTokens: null });
       expect(outputUnknown?.pricing).toEqual(before?.pricing);
       expect(outputUnknown?.providerId).toBe(before?.providerId);
       await h.service.updateModel(ADMIN_T1, modelId, { contextLength: null });
-      expect(await h.store.getModel('t1', modelId)).toMatchObject({
+      expect(await h.store.getModel(TENANT_A, modelId)).toMatchObject({
         contextLength: null,
         maxOutputTokens: null
       });
@@ -190,7 +198,7 @@ function catalogContract(
         rpmLimit: null,
         tpmLimit: null
       });
-      expect(own.ownerUserId).toBe('user-a');
+      expect(own.ownerUserId).toBe(USER_A_ID);
       await expect(
         h.service.createProvider(ADMIN_T2, {
           providerKey: 'openai-main',
@@ -239,7 +247,7 @@ function catalogContract(
     });
 
     it('defaults to personal ownership even for administrators and confines route mutations', async () => {
-      const person: CatalogActor = { tenantId: 't1', userId: 'admin-1', admin: true };
+      const person: CatalogActor = { tenantId: TENANT_A, userId: ADMIN_A_ID, admin: true };
       const own = await h.service.createProvider(person, {
         providerKey: 'own-admin',
         name: 'Own',
@@ -295,35 +303,45 @@ function catalogContract(
       const byPublic = await resolveAuthorizedModel(
         h.store,
         policy,
-        { tenantId: 't1', userId: 'user-a' },
+        { tenantId: TENANT_A, userId: USER_A_ID },
         'GPT-PRO'
       );
       expect(byPublic.model.id).toBe(seeded.modelId);
       const byLegacy = await resolveAuthorizedModel(
         h.store,
         policy,
-        { tenantId: 't1', userId: 'user-b' },
+        { tenantId: TENANT_A, userId: USER_B_ID },
         'gpt-4-legacy'
       );
       expect(byLegacy.model.id).toBe(seeded.modelId);
       const byCatalogId = await resolveAuthorizedModel(
         h.store,
         policy,
-        { tenantId: 't1', userId: 'user-a' },
+        { tenantId: TENANT_A, userId: USER_A_ID },
         seeded.modelId
       );
       expect(byCatalogId.model.id).toBe(seeded.modelId);
       await expect(
-        resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'missing')
-      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
-      await expect(
-        resolveAuthorizedModel(h.store, policy, { tenantId: 't2', userId: 'user-a' }, 'gpt-pro')
+        resolveAuthorizedModel(
+          h.store,
+          policy,
+          { tenantId: TENANT_A, userId: USER_A_ID },
+          'missing'
+        )
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
       await expect(
         resolveAuthorizedModel(
           h.store,
           policy,
-          { tenantId: 't2', userId: 'user-a' },
+          { tenantId: TENANT_B, userId: USER_A_ID },
+          'gpt-pro'
+        )
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(
+        resolveAuthorizedModel(
+          h.store,
+          policy,
+          { tenantId: TENANT_B, userId: USER_A_ID },
           seeded.modelId
         )
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
@@ -352,8 +370,8 @@ function catalogContract(
         h.store,
         policy,
         {
-          tenantId: 't1',
-          userId: 'user-a'
+          tenantId: TENANT_A,
+          userId: USER_A_ID
         },
         'gpt-pro'
       );
@@ -364,8 +382,8 @@ function catalogContract(
         h.store,
         policy,
         {
-          tenantId: 't1',
-          userId: 'user-a'
+          tenantId: TENANT_A,
+          userId: USER_A_ID
         },
         'gpt-pro'
       );
@@ -374,16 +392,29 @@ function catalogContract(
 
     it('fails closed with typed errors when no usable route exists', async () => {
       const seeded = await seedPlatformModel(h.service);
-      const provider = await h.store.getProvider('t1', seeded.providerId);
-      await h.store.updateProvider('t1', seeded.providerId, { status: 'disabled' });
+      const provider = await h.store.getProvider(TENANT_A, seeded.providerId);
+      await h.store.updateProvider(TENANT_A, seeded.providerId, { status: 'disabled' });
       const policy = new TenantScopeModelAccessPolicy(h.store);
       await expect(
-        resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'gpt-pro')
+        resolveAuthorizedModel(
+          h.store,
+          policy,
+          { tenantId: TENANT_A, userId: USER_A_ID },
+          'gpt-pro'
+        )
       ).rejects.toMatchObject({ code: 'model_route_unavailable' });
-      await h.store.updateProvider('t1', seeded.providerId, { status: 'active' });
-      await h.store.deleteRoute('t1', (await h.store.listRoutes('t1', seeded.modelId))[0]!.id);
+      await h.store.updateProvider(TENANT_A, seeded.providerId, { status: 'active' });
+      await h.store.deleteRoute(
+        TENANT_A,
+        (await h.store.listRoutes(TENANT_A, seeded.modelId))[0]!.id
+      );
       await expect(
-        resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'gpt-pro')
+        resolveAuthorizedModel(
+          h.store,
+          policy,
+          { tenantId: TENANT_A, userId: USER_A_ID },
+          'gpt-pro'
+        )
       ).rejects.toMatchObject({ code: 'model_route_unavailable' });
       expect(provider?.credentialRef).toBeTruthy();
     });
@@ -406,7 +437,7 @@ function catalogContract(
         protocol: 'openai.chat'
       });
       const policy = new TenantScopeModelAccessPolicy(h.store);
-      const principalB = { tenantId: 't1', userId: 'user-b' };
+      const principalB = { tenantId: TENANT_A, userId: USER_B_ID };
       await expect(
         resolveAuthorizedModel(h.store, policy, principalB, 'private-pro')
       ).rejects.toMatchObject({ code: 'model_not_authorized' });
@@ -416,10 +447,10 @@ function catalogContract(
       const grant = await h.service.createGrant(ADMIN_T1, {
         modelCatalogId: ownModel.id,
         scope: 'user',
-        subjectId: 'user-b'
+        subjectId: USER_B_ID
       });
       const granted = await resolveAuthorizedModel(h.store, policy, principalB, 'private-pro');
-      expect(granted.model.ownerUserId).toBe('user-a');
+      expect(granted.model.ownerUserId).toBe(USER_A_ID);
       await expect(h.service.listGrants(USER_A)).rejects.toMatchObject({
         code: 'modelhub_unauthorized'
       });
@@ -446,10 +477,10 @@ function catalogContract(
         displayName: 'Private tenant grant',
         protocol: 'openai.chat'
       });
-      const storedModel = await h.store.getModel('t1', model.id);
+      const storedModel = await h.store.getModel(TENANT_A, model.id);
       expect(storedModel).not.toBeNull();
       const policy = new TenantScopeModelAccessPolicy(h.store);
-      const principal = { tenantId: 't1', userId: 'user-b' };
+      const principal = { tenantId: TENANT_A, userId: USER_B_ID };
       await expect(
         h.service.createGrant(ADMIN_T1, {
           modelCatalogId: model.id,
@@ -459,7 +490,7 @@ function catalogContract(
       ).rejects.toMatchObject({ code: 'modelhub_invalid_request' });
       await h.store.createGrant({
         id: 'legacy-mismatched-tenant-grant',
-        tenantId: 't1',
+        tenantId: TENANT_A,
         modelCatalogId: model.id,
         scope: 'tenant',
         subjectId: 'old-tenant-id',
@@ -469,7 +500,7 @@ function catalogContract(
       const valid = await h.service.createGrant(ADMIN_T1, {
         modelCatalogId: model.id,
         scope: 'tenant',
-        subjectId: 't1'
+        subjectId: TENANT_A
       });
       expect(await policy.canUse(principal, storedModel!)).toBe(true);
       await h.service.deleteGrant(ADMIN_T1, valid.id);
@@ -518,7 +549,7 @@ function catalogContract(
       expect(execution.every((model) => model.nativeProtocols?.includes('openai.chat'))).toBe(true);
       const full = await h.service.listModelsForUser(USER_A, 'full');
       expect(full.map((m) => m.modelId).sort()).toEqual(['gpt-pro', 'private-a']);
-      expect(ownModel.ownerUserId).toBe('user-a');
+      expect(ownModel.ownerUserId).toBe(USER_A_ID);
     });
 
     it('records protocol-check evidence with sanitized failures', async () => {
@@ -608,7 +639,7 @@ function catalogContract(
         tpmLimit: null
       });
       // Swap the stored credential for one sealed by the old Go deployment.
-      await h.store.updateProvider('t1', provider.id, {
+      await h.store.updateProvider(TENANT_A, provider.id, {
         credentialRef: GO_LEGACY_PROVIDER_KEY.ciphertext
       });
       const restored = await h.service.getProvider(ADMIN_T1, provider.id);
@@ -617,13 +648,13 @@ function catalogContract(
 
       const blob = Buffer.from(GO_LEGACY_PROVIDER_KEY.ciphertext, 'base64');
       blob[blob.length - 1]! ^= 0xff;
-      await h.store.updateProvider('t1', provider.id, {
+      await h.store.updateProvider(TENANT_A, provider.id, {
         credentialRef: blob.toString('base64')
       });
       const tampered = await h.service.getProvider(ADMIN_T1, provider.id);
       expect(tampered.credentialStatus).toBe('unavailable');
       expect(tampered.apiKeyPreview).toBeNull();
-      const stored = await h.store.getProvider('t1', provider.id);
+      const stored = await h.store.getProvider(TENANT_A, provider.id);
       // resolve() throws synchronously on a sealed-but-unopenable row — capture both paths.
       const error: unknown = await Promise.resolve()
         .then(() => h.credentials.resolve(stored!))
@@ -645,7 +676,7 @@ function catalogContract(
         rpmLimit: null,
         tpmLimit: null
       });
-      const record = await h.store.getProvider('t1', provider.id);
+      const record = await h.store.getProvider(TENANT_A, provider.id);
       // Rotation window: new active key, old key kept as previous.
       const rotated = new SecretsBox({
         masterKey: generateMasterKey(),
@@ -693,7 +724,7 @@ function catalogContract(
           store: h.store,
           policy: new TenantScopeModelAccessPolicy(h.store),
           credentials: h.credentials,
-          principal: { tenantId: 't1', userId: 'user-a' },
+          principal: { tenantId: TENANT_A, userId: USER_A_ID },
           identifier: 'gpt-pro'
         });
         const response = await client.generate({
@@ -753,7 +784,7 @@ function catalogContract(
           store: h.store,
           policy: new TenantScopeModelAccessPolicy(h.store),
           credentials: h.credentials,
-          principal: { tenantId: 't1', userId: 'user-b' },
+          principal: { tenantId: TENANT_A, userId: USER_B_ID },
           identifier: 'private-a'
         });
         await expect(
@@ -774,7 +805,7 @@ function catalogContract(
       });
       expect(saved.defaultModelId).toBe('gpt-pro');
       const read = await h.service.getPreference(USER_A, 'personal');
-      expect(read?.defaultModelName).toBeNull();
+      expect(read?.defaultModelName).toBe('GPT Pro');
 
       const ownProvider = await h.service.createProvider(USER_A, {
         providerKey: 'mine',
@@ -798,11 +829,28 @@ function catalogContract(
       await h.service.savePreference(USER_A, {
         modelScope: 'tenant',
         defaultModelId: 'private-a',
+        defaultModelName: 'Untrusted client label'
+      });
+      // Legacy scope input still saves this person's preference, not enterprise policy.
+      // Names come from the authorized catalog model, never a client-supplied label.
+      expect(await h.service.getPreference(USER_A, 'personal')).toMatchObject({
+        modelScope: 'personal',
+        defaultModelId: 'private-a',
         defaultModelName: 'Private A'
       });
-      const tenantWide = await h.service.getPreference(USER_A, 'tenant');
-      expect(tenantWide?.defaultModelName).toBe('Private A');
-      expect(ownModel.ownerUserId).toBe('user-a');
+      expect(await h.store.getCatalogDefault(TENANT_A)).toBeNull();
+      expect(await h.service.getPreference(USER_B, 'personal')).toBeNull();
+      expect(ownModel.ownerUserId).toBe(USER_A_ID);
+
+      await h.service.savePreference(USER_A, {
+        modelScope: 'personal',
+        defaultModelId: 'auto',
+        defaultModelName: 'Untrusted client label'
+      });
+      expect(await h.service.getPreference(USER_A, 'personal')).toMatchObject({
+        defaultModelId: 'auto',
+        defaultModelName: null
+      });
     });
   });
 }
@@ -837,14 +885,50 @@ if (existsSync(databaseConfig)) {
       if (!migrated) {
         await migrate(db, resolve('migrations'), schema);
         migrated = true;
+        // Current preference storage belongs to a verified account. Seed explicit
+        // memberships; member creation no longer provisions a person's account.
+        for (const tenantId of [TENANT_A, TENANT_B]) {
+          await db.query(
+            "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'Catalog test','organization','active')",
+            [tenantId]
+          );
+        }
+        for (const actor of [ADMIN_T1, ADMIN_T2, USER_A, USER_B]) {
+          const accountId = newEntityId();
+          await db.query(
+            `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
+             VALUES($1,$2,$3,'Catalog test','active','[]','!',now(),now())`,
+            [actor.userId, actor.tenantId, `${actor.userId}@example.test`]
+          );
+          await db.query('INSERT INTO identity_accounts(id,owner_user_id) VALUES($1,$2)', [
+            accountId,
+            actor.userId
+          ]);
+          await db.query(
+            'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+            [actor.userId, accountId, actor.tenantId]
+          );
+        }
       }
       return new PgModelCatalogStore(db);
     },
     async () => {
-      // These tables exist only in the schema created by this test process.
+      // Explicitly include the catalog-default FK introduced in migration 0260.
+      // Qualify every table with this run's schema; no CASCADE into other schemas.
       if (pool && migrated)
         await pool.query(
-          'TRUNCATE model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences'
+          `TRUNCATE ${[
+            'model_catalog_defaults',
+            'model_providers',
+            'models',
+            'model_routes',
+            'model_grants',
+            'provider_protocol_checks',
+            'model_preferences',
+            'account_model_preferences'
+          ]
+            .map((table) => `"${schema}"."${table}"`)
+            .join(', ')}`
         );
     }
   );

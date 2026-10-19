@@ -131,7 +131,10 @@ export class LocalConnectedModels {
         throw new ModelAuthorityError('model_not_authorized', 'device_access_revoked');
       }
       if (response.status === 413) throw new Error('connected_model_request_too_large');
-      if (!response.ok)
+      // Provider failures use a safe error envelope under 502/504. Read it
+      // through the same bounded parser as streaming errors, without revoking
+      // the person's still-valid device connection on an upstream 401.
+      if (!response.ok && response.status !== 502 && response.status !== 504)
         throw new ModelAuthorityError(
           response.status === 403 ? 'model_not_authorized' : 'model_unavailable',
           response.status === 403 ? 'connected_model_not_authorized' : 'connected_model_unavailable'
@@ -312,6 +315,7 @@ export class LocalConnectedModels {
     return (await this.list(principal)).map(({ connection, resource: model, identifier }) => ({
       enterpriseProvided: model.source.kind === 'organization',
       id: model.id,
+      tenantId: model.source.id,
       providerId: model.providerId ?? connection.id,
       ownerUserId: null,
       modelId: identifier,

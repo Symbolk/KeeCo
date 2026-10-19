@@ -6,8 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { PgAccountIdentityStore, LoginThrottle } from '@keeco/identity';
+import { SecretsBox } from '@keeco/secrets';
 import {
   PgModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
   resolveDefaultModelIdentifier,
   TenantScopeModelAccessPolicy
 } from '@keeco/model-gateway';
@@ -21,7 +26,9 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
     if (!loaded.database) throw new Error('Independent TEST database required');
     const schema = 'model_defaults_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-defaults-'));
-    const database = { ...loaded.database, schema };
+    const connection = new URL(loaded.database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    const database = { ...loaded.database, schema, connectionString: connection.toString() };
     const pool = createPool(database, () => {});
     const config = configSchema.parse({
       database,
@@ -38,22 +45,18 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema, { throughVersion: '0253' });
-      app = (await buildApp(config)).app;
-      const boot = await app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/local-default',
-        headers: {
-          host: '127.0.0.1:4310',
-          origin: 'http://127.0.0.1:4310',
-          'x-keeco-local-bootstrap': '1'
-        },
-        payload: {}
+      // Seed the pre-0254 world through the account/catalog ports. Starting the
+      // latest application on an intentionally historical schema needs unrelated
+      // future tables and prevents this migration test from reaching its assertions.
+      const accounts = new PgAccountIdentityStore(pool, {
+        sessionTtlMs: 3600000,
+        rememberMeTtlMs: 3600000,
+        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60000 })
       });
-      expect(boot.statusCode, boot.body).toBe(200);
-      const raw = boot.headers['set-cookie'];
+      const { login } = await accounts.localDefault({ ip: null, userAgent: 'isolated-migration' });
       const headers = {
         host: '127.0.0.1:4310',
-        cookie: (Array.isArray(raw) ? raw[0]! : String(raw)).split(';')[0]!
+        cookie: config.identity.cookieName + '=' + login.token
       };
       const request = async (method: 'GET' | 'POST', url: string, payload?: unknown) => {
         const response = await app!.inject({
@@ -65,32 +68,45 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
         expect(response.statusCode, url + ': ' + response.body).toBeLessThan(300);
         return response.json();
       };
-      const me = await request('GET', '/api/v1/me');
       const owner = (
         await pool.query(
-          'SELECT a.id,a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1',
-          [me.accountId]
+          'SELECT a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1',
+          [login.principal.authentication.accountId]
         )
       ).rows[0];
-      const actor = { tenantId: owner.tenant_id as string, userId: owner.owner_user_id as string };
-      const provider = (
-        await request('POST', '/api/v1/model-providers?scope=own', {
-          providerKey: 'defaults-test',
-          name: 'Isolated',
-          baseUrl: 'http://127.0.0.1:1/v1',
-          apiKey: 'isolated-secret'
-        })
-      ).data;
-      const createModel = async (name: string) =>
-        (
-          await request('POST', '/api/v1/models?scope=own', {
-            providerId: provider.id,
-            modelId: name,
-            upstreamModelId: name,
-            displayName: name,
-            protocol: 'openai.chat'
-          })
-        ).data;
+      const actor = {
+        tenantId: owner.tenant_id as string,
+        userId: owner.owner_user_id as string,
+        admin: false,
+        accountAuthentication: login.principal.authentication
+      };
+      const catalogStore = new PgModelCatalogStore(pool);
+      const credentials = new ProviderCredentialResolver(
+        new SecretsBox({ masterKey: config.secrets!.masterKey! })
+      );
+      const catalog = new ModelCatalogService(
+        catalogStore,
+        credentials,
+        new ProviderProbe({ store: catalogStore, credentials }),
+        new TenantScopeModelAccessPolicy(catalogStore)
+      );
+      const provider = await catalog.createProvider(actor, {
+        providerKey: 'defaults-test',
+        name: 'Isolated',
+        baseUrl: 'http://127.0.0.1:1/v1',
+        apiKey: 'isolated-secret',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const createModel = (name: string) =>
+        catalog.createModel(actor, {
+          providerId: provider.id,
+          modelId: name,
+          legacyModelIds: [],
+          upstreamModelId: name,
+          displayName: name,
+          protocol: 'openai.chat'
+        });
       const first = await createModel('default-first'),
         second = await createModel('default-second');
       await pool.query(
@@ -135,8 +151,6 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
       const before = (
         await pool.query('SELECT to_jsonb(m) AS row FROM matters m WHERE id=$1', [record.id])
       ).rows[0].row;
-      await app.close();
-      app = undefined;
       await migrate(pool, resolve('migrations'), schema);
       app = (await buildApp(config)).app;
       const migrated = await request('GET', '/api/self/v1/models/default');

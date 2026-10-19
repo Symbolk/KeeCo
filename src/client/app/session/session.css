@@ -474,6 +474,49 @@
 .sess-message-bubble:empty {
   display: none;
 }
+
+/* Failure is a quiet part of the reply, with diagnostics kept off the reading surface. */
+.sess-failure {
+  width: 100%;
+  max-width: 560px;
+  padding: 4px 0;
+  color: var(--sess-text);
+}
+.sess-failure-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.sess-failure-heading > svg {
+  flex-shrink: 0;
+  color: var(--tlaic-color-warning, #b77a35);
+}
+.sess-failure-description,
+.sess-failure-hint {
+  margin: 7px 0 0 24px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--sess-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sess-failure-hint {
+  margin-top: 2px;
+}
+.sess-failure-copy.ant-btn {
+  margin: 12px 0 0 17px;
+  padding-inline: 7px;
+  min-height: 32px;
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-failure-copy.ant-btn svg {
+  width: 13px;
+  height: 13px;
+}
 .sess-reasoning {
   color: var(--sess-muted);
   font-size: 13px;

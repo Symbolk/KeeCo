@@ -17,6 +17,7 @@ if (!args.includes('--app') || !args.includes('--evidence') || process.platform 
 }
 const app = resolve(arg('--app'));
 const evidence = resolve(arg('--evidence'));
+const expectedVersion = args.includes('--version') ? arg('--version') : '0.1.0-beta.1';
 const root = await mkdtemp(join(tmpdir(), 'keeco-installed-'));
 const data = join(root, 'data');
 const executable = join(app, 'Contents/MacOS/KeeCo');
@@ -89,7 +90,7 @@ async function boot() {
   });
   assert.equal(status.app.packaged, true);
   assert.equal(status.vault.state, 'available');
-  assert.equal(status.app.version, '0.1.0-beta.1');
+  assert.equal(status.app.version, expectedVersion);
   backendPid = status.backend.pid;
   origin = status.backend.origin;
   report.host = status;

@@ -453,7 +453,7 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
-  it('shows recorded recovery in the existing process without claiming an unknown model error is temporary', () => {
+  it('shows an unknown model failure once without presenting automatic termination as recovery', () => {
     const items = [
       item('input1', 'user_message', { text: '分析这份需求', inputSeq: 1 }),
       item('model1', 'call', {
@@ -484,10 +484,33 @@ describe('SessionTimeline', () => {
       })
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
-    const recovery = screen.getByText('失败恢复 · 自动 · 结束并保留失败结果');
-    expect(recovery.closest('.sess-turn')).toBeTruthy();
-    expect(screen.getByText('模型请求失败。')).toBeTruthy();
+    const failure = screen.getByText(/未能生成回复，当前记录没有具体失败原因/);
+    expect(failure.closest('.sess-turn')).toBeTruthy();
+    expect(
+      screen.queryByText(/^(失败恢复.*|执行遇到问题|生成回复|结束并保留失败结果)$/)
+    ).toBeNull();
     expect(screen.queryByText(/暂时无法响应|稍后重新发送|自动决策 ·/)).toBeNull();
+  });
+
+  it.each([
+    { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
+    { code: 'provider_authentication_failed' },
+    { code: 'model provider HTTP 401' },
+    { code: 'model_unavailable', message: 'model provider HTTP 401' }
+  ])('explains credential failures from live and historical settlements (%j)', (failure) => {
+    const items = [
+      item('run1', 'notice', {
+        runId: 'r1',
+        lastEventType: 'run.settled',
+        status: 'failed',
+        failure
+      })
+    ];
+    render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByText(/模型服务认证失败/)).toBeTruthy();
+    expect(screen.getByText(/联系管理员处理/)).toBeTruthy();
+    expect(screen.getByText(/在下方换个模型/)).toBeTruthy();
+    expect(screen.queryByText('执行失败。')).toBeNull();
   });
 
   it('keeps an actual timeout visible after a partial model reply without altering the reply', () => {
@@ -516,10 +539,40 @@ describe('SessionTimeline', () => {
     );
     expect(screen.getByText('已返回的正文')).toBeTruthy();
     expect(screen.getByText('回复中断，以上为部分内容。')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('模型响应超时，请重新发送。');
+    expect(screen.getByRole('status').textContent).toContain('模型响应超时，请重新发送。');
     expect(JSON.stringify([partial, settlement])).toBe(before);
-    expect(screen.queryByText(/120000ms|model_unavailable/)).toBeNull();
+    expect(screen.queryByText(/120000ms/)).toBeNull();
+    expect(screen.queryByText(/错误标识：|运行 ID：/)).toBeNull();
+    expect(screen.getByRole('button', { name: '复制问题信息' })).toBeTruthy();
   });
+  it.each([true, false])(
+    "uses this run's model ownership for credential guidance (enterprise=%s)",
+    (enterpriseProvided) => {
+      const items = [
+        item('call1', 'call', {
+          runId: 'r1',
+          tool: 'model.generate',
+          enterpriseProvided,
+          status: 'failed'
+        }),
+        item('run1', 'notice', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          status: 'failed',
+          failure: { message: 'provider_authentication_failed' }
+        })
+      ];
+      render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
+      if (enterpriseProvided) {
+        expect(screen.getByRole('status').textContent).toContain('联系管理员处理');
+        expect(screen.getByRole('status').textContent).not.toContain('API Key');
+      } else {
+        expect(screen.getByRole('status').textContent).toContain('API Key');
+        expect(screen.getByRole('status').textContent).not.toContain('管理员');
+      }
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+    }
+  );
   it.each([
     ['provider_empty_completion', 'model provider finished without an answer or tool call'],
     [undefined, 'model provider response carried no message'],

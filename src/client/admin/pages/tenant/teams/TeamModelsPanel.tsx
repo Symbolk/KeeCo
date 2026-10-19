@@ -95,9 +95,17 @@ export function TeamModelsPanel({ teamId }: { teamId: string }) {
   const poolModels = useMemo(
     () =>
       effectivePoolCatalogIds === null
-        ? catalog
+        ? catalog.filter((model) =>
+            (grantsQuery.data ?? []).some(
+              (grant) =>
+                grant.scope === 'tenant' &&
+                grant.status === 'enabled' &&
+                grant.subjectId === model.tenantId &&
+                grant.modelCatalogId === model.id
+            )
+          )
         : catalog.filter((c) => effectivePoolCatalogIds.has(c.id)),
-    [catalog, effectivePoolCatalogIds]
+    [catalog, effectivePoolCatalogIds, grantsQuery.data]
   );
   const candidateModels = useMemo(
     () => catalog.filter((c) => !teamGrantsByCatalogId.has(c.id)),

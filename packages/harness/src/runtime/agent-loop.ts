@@ -1656,30 +1656,9 @@ export class ReactLoopAgent implements Agent {
           }
           continue;
         }
-        if (!signal.aborted && !(error instanceof LlmDispatchBlockedError)) {
-          const recovery = await decideLoopBoundary(
-            this.loopCtx,
-            this.session,
-            {
-              point: AGENT_RECOVERY_DECISION,
-              turn,
-              step,
-              occurrence: `turn:${turn}:step:${step}:model-failure:${recoveryAttempt + 1}`,
-              state: {
-                source: 'model-stream',
-                failure: {
-                  code: error instanceof LlmError ? error.code : 'UNKNOWN',
-                  message:
-                    error instanceof Error ? error.message.slice(0, 2000) : 'Model stream failed'
-                }
-              },
-              candidates: ['propagate', 'block'],
-              fallback: 'propagate'
-            },
-            signal
-          );
-          await this.recordDecisionApplied(recovery.record, recovery.choice);
-        }
+        // No authorized recovery exists for a thrown stream failure. Two
+        // terminal outcomes are not a user decision and must not pause the
+        // run behind a human/learned recovery provider.
         throw error;
       }
       try {
@@ -1702,6 +1681,8 @@ export class ReactLoopAgent implements Agent {
             () => Promise.resolve<RequestErrorAction>(undefined)
           );
           signal.throwIfAborted();
+          if (action?.kind !== 'retry')
+            throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
           const recovery = await decideLoopBoundary(
             this.loopCtx,
             this.session,
@@ -1712,9 +1693,8 @@ export class ReactLoopAgent implements Agent {
               occurrence: `turn:${turn}:step:${step}:model-failure:${++recoveryAttempt}`,
               state: snapshotJsonValue({ source: 'model', failure: finish.failure })!,
               // Host retry policy remains authoritative; a decision cannot introduce a forbidden retry.
-              candidates:
-                action?.kind === 'retry' ? ['retry', 'propagate', 'block'] : ['propagate', 'block'],
-              fallback: action?.kind === 'retry' ? 'retry' : 'propagate'
+              candidates: ['retry', 'propagate', 'block'],
+              fallback: 'retry'
             },
             signal
           );

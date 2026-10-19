@@ -50,6 +50,7 @@ export function ConnectedEnterpriseCards({
               onClick={() => {
                 setSearch('');
                 setSelected(item.id);
+                void catalog.refetch();
               }}
             >
               <span className="connection-source-icon">
@@ -95,14 +96,9 @@ export function ConnectedEnterpriseCards({
         onCancel={() => setSelected(null)}
       >
         <p>
-          连接不等于获得所有资源权限。需要其他企业模型时，可为本设备单独申请授权。
-          <Button
-            type="text"
-            href={`${connection.baseUrl}/enterprise/authorizations${connection.deviceId ? `?deviceId=${encodeURIComponent(connection.deviceId)}` : ''}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            申请或管理模型授权
+          企业资源由管理员分配。如需更多权限，请联系企业管理员。
+          <Button type="text" loading={catalog.isFetching} onClick={() => void catalog.refetch()}>
+            刷新资源
           </Button>
         </p>
         <Input

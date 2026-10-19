@@ -704,7 +704,24 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     ]);
     expect((row.rows[0] as { status: string }).status).toBe('failed');
     expect(JSON.parse((row.rows[0] as { failure: string }).failure)).toEqual({
-      code: 'bridge_receipt_failed'
+      code: 'bridge_receipt_failed',
+      message: 'Execution ended without a successful receipt'
+    });
+  });
+
+  it('stores the failure reason separately from its stable settlement code', async () => {
+    const run = await seed();
+    await claimRun(run.id);
+    await ledger.settleBridgedRun(run.id, {
+      output: null,
+      failureCode: 'bridge_settled_failed',
+      failureMessage: 'provider_authentication_failed',
+      forceFailure: true
+    });
+    const row = await database.query('SELECT failure FROM agent_runs WHERE id = ?', [run.id]);
+    expect(JSON.parse(String(row.rows[0]?.['failure']))).toEqual({
+      code: 'bridge_settled_failed',
+      message: 'provider_authentication_failed'
     });
   });
 

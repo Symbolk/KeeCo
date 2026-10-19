@@ -79,17 +79,20 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     const actor = await requireOrgActor(request, 'workspace.access', reply);
     if (!actor) return reply;
     const rows = await pool.query<QueryResultRow>(
-      `SELECT id, email, display_name, status, roles, created_at FROM identity_users WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100`,
+      `SELECT id, tenant_id, email, display_name, status, roles, created_at, updated_at
+       FROM identity_users WHERE tenant_id = $1 AND status<>'deleted' ORDER BY created_at DESC, id`,
       [actor.tenantId]
     );
     return reply.send({
       data: rows.rows.map((r) => ({
         id: r['id'],
+        tenantId: r['tenant_id'],
         email: r['email'],
         displayName: r['display_name'],
         status: r['status'],
         roles: r['roles'],
-        createdAt: new Date(String(r['created_at'])).toISOString()
+        createdAt: new Date(String(r['created_at'])).toISOString(),
+        updatedAt: new Date(String(r['updated_at'])).toISOString()
       }))
     });
   });

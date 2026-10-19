@@ -905,9 +905,21 @@ export const tagsApi = {
 
 // ---- Modelhub: grants ----
 
+type GrantResponse = Omit<GrantView, 'status'> & {
+  status: 'active' | 'revoked' | GrantView['status'];
+};
+// The catalog wire uses active/revoked; shared management views use enabled/disabled.
+const grantView = (grant: GrantResponse): GrantView => ({
+  ...grant,
+  status: grant.status === 'active' || grant.status === 'enabled' ? 'enabled' : 'disabled'
+});
 export const grantsApi = {
-  list: () => apiQuery<ListResponse<GrantView>>('/api/v1/model-grants'),
-  create: (body: CreateGrantRequest) => apiCommand<GrantView>('/api/v1/model-grants', body),
+  list: async () => {
+    const response = await apiQuery<ListResponse<GrantResponse>>('/api/v1/model-grants');
+    return { ...response, data: response.data.map(grantView) };
+  },
+  create: async (body: CreateGrantRequest) =>
+    grantView(await apiCommand<GrantResponse>('/api/v1/model-grants', body)),
   delete: (id: string) =>
     apiRemove<{ id: string; status: string }>('/api/v1/model-grants/delete', {
       query: { id: id }
@@ -1149,7 +1161,10 @@ export const billingApi = {
 
 export const catalogDefaultApi = {
   get: () => apiQuery<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default'),
-  set: (modelCatalogId: string) => apiUpdate<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default', { modelCatalogId })
+  set: (modelCatalogId: string) =>
+    apiUpdate<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default', {
+      modelCatalogId
+    })
 };
 
 export const quotaApi = {

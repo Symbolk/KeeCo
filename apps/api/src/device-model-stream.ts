@@ -29,6 +29,10 @@ const publicCodes = new Set([
   'provider_cancelled',
   'provider_unreachable',
   'provider_http_error',
+  'provider_authentication_failed',
+  'provider_permission_denied',
+  'provider_rate_limited',
+  'provider_service_unavailable',
   'provider_subscription_invalid',
   'provider_context_exceeded',
   'provider_invalid_response',
@@ -42,6 +46,16 @@ const publicCodes = new Set([
 /** Only transport-owned codes cross this boundary; never upstream bodies or messages. */
 export function deviceModelErrorCode(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  // The provider status belongs to the upstream model, not the device login.
+  // Preserve its meaning without forwarding upstream bodies or credentials.
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+  if (code === 'provider_http_error') {
+    if (status === 401) return 'provider_authentication_failed';
+    if (status === 403) return 'provider_permission_denied';
+    if (status === 429) return 'provider_rate_limited';
+    if (typeof status === 'number' && status >= 500 && status <= 599)
+      return 'provider_service_unavailable';
+  }
   return typeof code === 'string' && publicCodes.has(code) ? code : 'connected_model_unavailable';
 }
 
@@ -119,7 +133,20 @@ export async function readDeviceModelResponse(
     pending += decoder.decode();
     if (!streamed) {
       await options.assertCurrent();
-      return JSON.parse(pending) as unknown;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(pending) as unknown;
+      } catch (cause) {
+        // Gateways can return an HTML error page. It is not user-facing
+        // failure text, and must not escape through a JSON parser message.
+        throw new Error('connected_model_invalid_response', { cause });
+      }
+      if (!response.ok) {
+        const envelope = z.object({ error: z.object({ code: z.string() }) }).safeParse(parsed);
+        const code = deviceModelErrorCode(envelope.success ? envelope.data.error : undefined);
+        throw Object.assign(new Error(code), { code });
+      }
+      return parsed;
     }
     if (pending.trim()) await accept(pending);
     if (!completed) throw new Error('provider_stream_interrupted');

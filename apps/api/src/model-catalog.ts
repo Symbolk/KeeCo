@@ -25,6 +25,11 @@ import {
 
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
+  validateGrantSubject?: (
+    actor: CatalogActor,
+    scope: 'tenant' | 'team' | 'user',
+    subjectId: string
+  ) => Promise<boolean>;
   revisions?: ModelPublicationRevisionService | null;
   /** Personal host resource federation; management catalog remains local. */
   connected?: {
@@ -688,6 +693,11 @@ export function registerModelCatalogRoutes(
     const body = parseBody(grantCreateSchema, request, reply);
     if (!body) return reply;
     return handle(request, reply, async () => {
+      if (
+        options.validateGrantSubject &&
+        !(await options.validateGrantSubject(who, body.scope, body.subjectId))
+      )
+        throw new CatalogError('modelhub_invalid_request', 400, '请选择本企业的有效成员或团队');
       const grant = await service.createGrant(who, {
         modelCatalogId: body.modelCatalogId,
         scope: body.scope,

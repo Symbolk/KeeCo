@@ -49,7 +49,7 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
       principal: ModelPrincipal
     ) => Promise<readonly ModelPrincipal[]>,
     private readonly enterpriseResource?: (model: ModelRecord) => Promise<boolean>,
-    private readonly consentAllowed?: (
+    private readonly resourceAllowed?: (
       principal: ModelPrincipal,
       model: ModelRecord
     ) => Promise<boolean>
@@ -68,7 +68,7 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
       (subject) => subject.tenantId === model.tenantId
     );
     if (!subjects.length) return false;
-    if (this.consentAllowed && !(await this.consentAllowed(principal, model))) return false;
+    if (this.resourceAllowed && !(await this.resourceAllowed(principal, model))) return false;
     if (model.ownerUserId === null) return true;
     if (subjects.some((subject) => subject.userId === model.ownerUserId)) return true;
     const grants = await this.store.listGrants(model.tenantId);

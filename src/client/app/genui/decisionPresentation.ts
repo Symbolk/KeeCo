@@ -4,7 +4,7 @@ export const decisionChoiceLabels: Record<string, string> = {
   block: '停止本任务',
   retry: '重试模型请求',
   replan: '调整方案后继续',
-  propagate: '结束并保留失败结果'
+  propagate: '停止本次尝试'
 };
 
 /** Render only recorded choices, without inferring a decision from an answer or error. */
@@ -13,7 +13,16 @@ export function decisionSummary(decision: {
   providerKind: string;
   choice: string | null;
   status: string;
-}): string {
+}): string | null {
+  // Legacy automatic termination is an execution outcome, not a meaningful
+  // recovery choice. Keep the durable record; present the actual failure once.
+  if (
+    decision.point === 'agent.failure.recover' &&
+    decision.providerKind !== 'human' &&
+    decision.choice === 'propagate' &&
+    decision.status === 'applied'
+  )
+    return null;
   const point =
     decision.point === 'agent.turn.complete'
       ? '完成判断'

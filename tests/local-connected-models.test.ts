@@ -260,6 +260,30 @@ it('negotiates streaming without changing conversation input and delivers previe
   expect(w.calls.at(-1)!.body).not.toHaveProperty('stream');
 });
 
+it.each([false, true])(
+  'preserves provider authentication failures without revoking the device (stream=%s)',
+  async (stream) => {
+    const w = world();
+    const request = await requestOf(w);
+    w.respond(() =>
+      stream
+        ? new Response(
+            JSON.stringify({ type: 'error', code: 'provider_authentication_failed' }) + '\n',
+            {
+              headers: { 'content-type': 'application/x-ndjson' }
+            }
+          )
+        : Response.json({ error: { code: 'provider_authentication_failed' } }, { status: 502 })
+    );
+    await expect(w.service.client(w.local).generate({ ...request, stream })).rejects.toMatchObject({
+      code: 'provider_authentication_failed',
+      message: 'provider_authentication_failed'
+    });
+    expect(await w.service.list(w.principal)).toHaveLength(1);
+    expect(w.local.generate).not.toHaveBeenCalled();
+  }
+);
+
 it('keeps an actively progressing stream alive beyond the old absolute three-minute limit', async () => {
   vi.useFakeTimers();
   try {

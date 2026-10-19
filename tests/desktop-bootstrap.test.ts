@@ -289,6 +289,18 @@ describe('prepareDesktopConfig', () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it('renders the actual shipping template on a clean first launch', async () => {
+    const layout = desktopLayout(join(base, 'shipping-root'), 'darwin', base);
+    await ensureDesktopDirectories(layout, 'darwin');
+    const templateText = await readFile('apps/desktop/resources/config.desktop.yaml', 'utf8');
+    const prepared = await prepareDesktopConfig({ layout, templateText, platform: 'darwin' });
+    const written = await readFile(layout.configPath, 'utf8');
+    expect(summarizeDesktopConfig(written).port).toBe(prepared.port);
+    expect(written).toContain(`dataRoot: '${layout.root}'`);
+    expect(written).not.toMatch(/\{\s*\{/);
+    expect(written).toContain('database: null');
+  });
+
   it('writes the template with the allocated port and data root on first run', async () => {
     const layout = desktopLayout(join(base, 'root'), 'darwin', base);
     await ensureDesktopDirectories(layout, 'darwin');

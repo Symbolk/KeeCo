@@ -15,6 +15,7 @@
 
 appId: com.keeco.desktop
 productName: KeeCo
+icon: ../../public/keeco.png
 copyright: Copyright © KeeCo
 
 directories:
@@ -34,6 +35,10 @@ extraResources:
   # Backend runtime, installed production-only and rebuilt for the bundled Node.
   - from: staging/backend
     to: backend
+  # electron-builder excludes node_modules at the root of each file set.
+  # An explicit mapping keeps the independent backend's production closure.
+  - from: staging/backend/node_modules
+    to: backend/node_modules
   # Official Node 24 runtime, never Electron's embedded Node.
   - from: staging/node
     to: node

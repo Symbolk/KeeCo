@@ -24,6 +24,8 @@ scripts/acceptance/resource-document/build/
 runtime/mobile-auth-build/
 .codegraph/
 output/
+apps/desktop/staging/
+apps/desktop/release/
 
 # Local recordings and generated presentation/video artifacts are not source.
 # Keep them out of Git staging and automatic workspace diff snapshots.

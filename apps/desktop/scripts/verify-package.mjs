@@ -333,7 +333,7 @@ async function checkSignature(report, appPath) {
     record(
       report,
       'signature',
-      'pass',
+      authority.startsWith('Developer ID Application:') && notarized ? 'pass' : 'blocked',
       `${authority}; notarization=${notarized ? 'accepted' : 'not verified'}`
     );
     return;

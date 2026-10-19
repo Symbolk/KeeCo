@@ -27,7 +27,7 @@ import {
   type Event as ElectronEvent,
   type IpcMainInvokeEvent
 } from 'electron';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
@@ -85,10 +85,22 @@ const TRAY_ICON_PNG =
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
-app.setName(APP_NAME);
-app.enableSandbox();
-
 const launchArgs = parseDesktopArgs(process.argv.slice(1));
+if (
+  launchArgs.acceptance &&
+  (!launchArgs.dataRoot || !app.commandLine.hasSwitch('user-data-dir'))
+) {
+  throw new Error('Desktop acceptance requires explicit --data-root and --user-data-dir');
+}
+// An isolated data directory alone does not isolate Chromium's macOS keychain
+// service. Give acceptance runs their own service before app readiness; never
+// ask a test build to read or replace the daily app's Safe Storage key.
+app.setName(
+  launchArgs.acceptance
+    ? `KeeCo Acceptance ${createHash('sha256').update(launchArgs.dataRoot!).digest('hex').slice(0, 16)}`
+    : APP_NAME
+);
+app.enableSandbox();
 
 class FileSelections implements ControlFileSelectionPort {
   private readonly entries = new Map<string, { path: string; name: string; expiresAt: number }>();
@@ -256,7 +268,13 @@ class DesktopHost {
       log: (event, detail) => this.log(event, detail)
     });
 
-    this.config = await prepareDesktopConfig({ layout: this.layout, templateText, platform });
+    this.config = await prepareDesktopConfig({
+      layout: this.layout,
+      templateText: this.args.acceptance
+        ? templateText.replace('cookieName: keeco_desktop', 'cookieName: keeco_desktop_acceptance')
+        : templateText,
+      platform
+    });
     this.origin = this.config.origin;
     this.log('host_prepared', this.config.created ? 'config_created' : 'config_existing');
   }

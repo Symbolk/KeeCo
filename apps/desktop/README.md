@@ -14,6 +14,43 @@ Managed Node 24 backend (same Cordis/Session/Run/domain code)
 Data root (0700): data/ objects/ work/ cache/ backups/ logs/ run/ vault/
 ```
 
+## Test installer pipeline (2026-10-19)
+
+`npm run desktop:package -- --platform darwin --arch arm64 --version 0.1.0-beta.1`
+builds the current workspace in a fresh `.local/desktop-release/<version>/<target>`
+directory. Use `--platform win32 --arch x64` for NSIS and `--platform darwin --arch x64`
+for Intel DMG. `--work <new-directory>` chooses a new build directory; existing
+directories are never overwritten. `--skip-build` is only for a workspace whose
+server and client have already been built for the current sources.
+
+The pipeline downloads SHA-256-pinned official Node archives, runs a scoped
+`npm ci --omit=dev` in isolation, preserves runtime assets and physical workspace
+module URLs without shipping symlinks, validates native architectures, and checks
+every staged backend/runtime file against the actual application before signing.
+Build output stays separate from the daily desktop process and data. The release
+command never uploads automatically. macOS tests use ad-hoc signing; Windows
+tests are unsigned. Neither counts as publisher signature verification.
+
+Mount the DMG read-only, copy KeeCo.app into a temporary installation directory,
+unmount it, then run:
+
+```sh
+node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --evidence .local/desktop-acceptance
+```
+
+This launches the **installed binary** without a development backend override,
+with isolated SQLite/attachments/cookies/browser profile/keychain service. It
+checks startup, local account, built assets, settings, shutdown and restart,
+then removes the disposable data and its own keychain item. `--hold` keeps the
+test open for visual inspection until `<evidence>/continue` exists. Windows
+installation is a separate real-machine gate owned by the tester, never inferred
+from a successful cross-build. See [test installation instructions](../../docs/releases/desktop-0.1.0-beta.1.md).
+
+After review, `scripts/release/gitee-release.mjs` publishes only an explicitly
+listed, hashed asset set to a prerelease tied to an exact commit. It reads its
+token from ignored `.local/gitee-release.token` (mode 0600), never argv or URLs.
+Signing keys, personal config, the token, and acceptance databases are not assets.
+
 ## Layout and permissions
 
 | Path                                                            | Purpose                                       | Mode                  |

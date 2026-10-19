@@ -13,7 +13,8 @@
 
 server:
   host: 127.0.0.1
-  port: { { port } }
+  # prettier-ignore
+  port: {{port}}
 logging:
   level: info
 runtime:
@@ -39,7 +40,8 @@ secrets: null
 # defaults to A1 for hand-written configs; this template is the host config
 # surface and opts in.
 personal:
-  dataRoot: { { dataRoot } }
+  # prettier-ignore
+  dataRoot: {{dataRoot}}
   admissionRuns: true
 # The local entry ignores the PostgreSQL `database` section; it stays null so a
 # desktop config can never point at a remote database by accident.

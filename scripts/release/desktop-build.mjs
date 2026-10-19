@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+// Build from the current workspace without touching its install or personal data.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import {
+  chmod,
+  copyFile,
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile
+} from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import yaml from 'js-yaml';
+import { buildPackageManifest } from './manifest.mjs';
+import { stageRelease } from './stage.mjs';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const hash = (data) => createHash('sha256').update(data).digest('hex');
+const posix = (path) => path.split(sep).join('/');
+
+function run(command, args, cwd = repo, env = process.env) {
+  const result = spawnSync(command, args, { cwd, env, stdio: 'inherit', shell: false });
+  if (result.error || result.status !== 0)
+    throw new Error(`${command} failed (${result.status}): ${result.error ?? ''}`);
+}
+async function json(path, data) {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+async function files(root) {
+  const result = [];
+  for (const item of await readdir(root, { withFileTypes: true })) {
+    const path = join(root, item.name);
+    if (item.isSymbolicLink()) throw new Error(`Unexpected symlink: ${path}`);
+    if (item.isDirectory()) result.push(...(await files(path)));
+    else if (item.isFile()) result.push(path);
+    else throw new Error(`Unsupported entry: ${path}`);
+  }
+  return result;
+}
+
+// NSIS cannot preserve npm workspace symlinks. Small ESM forwarding modules
+// preserve the original module URL (workers, migrations and skills use it),
+// singleton identity, named/default live exports, and the original workspace
+// layout. No user-machine paths or alternate module resolver are embedded.
+export async function materializeWorkspaceLinks(root, lock) {
+  for (const [link, entry] of Object.entries(lock.packages)) {
+    if (!entry.link || !link.startsWith('node_modules/')) continue;
+    const destination = join(root, link);
+    if (!existsSync(destination)) continue;
+    const source = join(root, entry.resolved);
+    if ((await realpath(destination)) !== (await realpath(source)))
+      throw new Error(`Unexpected workspace link: ${link}`);
+    await rm(destination);
+    await mkdir(destination, { recursive: true });
+    const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
+    if (manifest.type !== 'module') throw new Error(`Workspace must be ESM: ${manifest.name}`);
+    await json(join(destination, 'package.json'), manifest);
+    for (const path of await files(source)) {
+      const rel = relative(source, path);
+      if (rel === 'package.json' || rel.split(sep).includes('node_modules')) continue;
+      if (!/\.(js|mjs|json)$/.test(rel)) continue;
+      const target = join(destination, rel);
+      await mkdir(dirname(target), { recursive: true });
+      if (rel.endsWith('.json')) {
+        await copyFile(path, target);
+        continue;
+      }
+      const text = await readFile(path, 'utf8');
+      const ast = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+      const hasDefault = ast.statements.some(
+        (statement) =>
+          ts.isExportAssignment(statement) ||
+          statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword) ||
+          (ts.isExportDeclaration(statement) &&
+            statement.exportClause &&
+            ts.isNamedExports(statement.exportClause) &&
+            statement.exportClause.elements.some((e) => e.name.text === 'default'))
+      );
+      const specifier = JSON.stringify(posix(relative(dirname(target), path)));
+      await writeFile(
+        target,
+        `export * from ${specifier};\n${hasDefault ? `export { default } from ${specifier};\n` : ''}`
+      );
+    }
+  }
+}
+
+async function prepareBackend(destination, platform, arch) {
+  const lock = JSON.parse(await readFile(join(repo, 'package-lock.json'), 'utf8'));
+  const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8' });
+  if (tracked.status !== 0) throw new Error('Cannot inventory tracked runtime inputs');
+  const roots = [
+    'apps/api/',
+    'apps/cli/',
+    'packages/',
+    'vendor/',
+    'migrations/',
+    'migrations-sqlite/'
+  ];
+  for (const path of tracked.stdout.split('\0')) {
+    if (!path || !existsSync(join(repo, path))) continue;
+    const packageManifest =
+      Object.hasOwn(lock.packages, dirname(path)) && path.endsWith('/package.json');
+    if (
+      !packageManifest &&
+      !['package.json', 'package-lock.json'].includes(path) &&
+      !(roots.some((root) => path.startsWith(root)) && !/\.(tsx?|map|tsbuildinfo)$/.test(path))
+    )
+      continue;
+    if (/(^|\/)\.env|\.(pem|key|p12|pfx)$/.test(path))
+      throw new Error(`Private material refused: ${path}`);
+    const target = join(destination, path);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(join(repo, path), target);
+  }
+  // Compiled JS + declared assets in their physical workspace paths.
+  for (const path of Object.keys(lock.packages)) {
+    if (!path || path.startsWith('node_modules/') || path.includes('/node_modules/')) continue;
+    if (!roots.some((root) => `${path}/`.startsWith(root))) continue;
+    const dist = join(repo, path, 'dist');
+    if (existsSync(dist))
+      await cp(dist, join(destination, path, 'dist'), {
+        recursive: true,
+        filter: (p) => !/\.(map|tsbuildinfo)$/.test(p) && !p.endsWith('.d.ts')
+      });
+  }
+  // The scoped clean install reads the unchanged lockfile, never the developer's
+  // node_modules. Target prebuilds are selected by npm's os/cpu options.
+  const npm = await realpath(
+    join(
+      dirname(process.execPath),
+      process.platform === 'win32' ? 'node_modules/npm/bin/npm-cli.js' : 'npm'
+    )
+  );
+  run(
+    process.execPath,
+    [
+      npm,
+      'ci',
+      '--omit=dev',
+      '--ignore-scripts',
+      '--bin-links=false',
+      '--no-audit',
+      '--no-fund',
+      '--workspace=apps/api',
+      '--workspace=apps/cli',
+      '--include-workspace-root=false',
+      `--os=${platform}`,
+      `--cpu=${arch}`
+    ],
+    destination
+  );
+  await materializeWorkspaceLinks(destination, lock);
+  // electron-builder deliberately ignores these empty/OS metadata files.
+  // Remove them before hashing so the package must match the plan exactly.
+  for (const path of await files(destination)) {
+    if (['.gitkeep', '.DS_Store'].includes(path.split(sep).at(-1))) await rm(path);
+  }
+  // esbuild's JS launcher normally creates this during postinstall. Select the
+  // pinned target binary directly; never execute a foreign-platform installer.
+  const esbuildDir = join(destination, 'node_modules/esbuild');
+  if (existsSync(esbuildDir)) {
+    const executable = platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild';
+    const from = join(destination, `node_modules/@esbuild/${platform}-${arch}`, executable);
+    if (!existsSync(from)) throw new Error(`Missing target esbuild: ${platform}-${arch}`);
+    await copyFile(from, join(esbuildDir, 'bin', 'esbuild'));
+    await chmod(join(esbuildDir, 'bin', 'esbuild'), 0o755);
+  }
+}
+
+async function prepareNode(root, cache, platform, arch) {
+  const pin = JSON.parse(
+    await readFile(new URL('./desktop-runtime.json', import.meta.url), 'utf8')
+  );
+  const archive = pin.archives[`${platform}-${arch}`];
+  if (!archive) throw new Error(`Unsupported target ${platform}-${arch}`);
+  await mkdir(cache, { recursive: true });
+  const download = join(cache, archive.file);
+  if (!existsSync(download)) {
+    run('curl', [
+      '--fail',
+      '--location',
+      '--retry',
+      '3',
+      '--output',
+      `${download}.part`,
+      `https://nodejs.org/dist/v${pin.version}/${archive.file}`
+    ]);
+    const { rename } = await import('node:fs/promises');
+    await rename(`${download}.part`, download);
+  }
+  if (hash(await readFile(download)) !== archive.sha256)
+    throw new Error('Node archive SHA-256 mismatch');
+  const unpack = join(root, 'unpack');
+  await mkdir(unpack, { recursive: true });
+  if (platform === 'win32') run('unzip', ['-q', download, '-d', unpack]);
+  else run('tar', ['-xzf', download, '-C', unpack]);
+  const name = archive.file.replace(/\.(tar\.gz|zip)$/, '');
+  const nodeRoot = join(root, 'node');
+  const binary = platform === 'win32' ? 'node.exe' : 'bin/node';
+  await mkdir(dirname(join(nodeRoot, binary)), { recursive: true });
+  await copyFile(join(unpack, name, binary), join(nodeRoot, binary));
+  await chmod(join(nodeRoot, binary), 0o755);
+  await copyFile(join(unpack, name, 'LICENSE'), join(nodeRoot, 'LICENSE'));
+  await rm(unpack, { recursive: true });
+  return archive;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const value = (name, fallback) => {
+    const index = args.indexOf(`--${name}`);
+    return index < 0 ? fallback : args[index + 1];
+  };
+  const platform = value('platform', process.platform);
+  const arch = value('arch', process.arch);
+  const version = value('version', '0.1.0-beta.1');
+  if (
+    !['darwin', 'win32'].includes(platform) ||
+    !['arm64', 'x64'].includes(arch) ||
+    !/^\d+\.\d+\.\d+-[a-zA-Z0-9.-]+$/.test(version)
+  )
+    throw new Error('Expected darwin/win32, arm64/x64 and prerelease version');
+  const target = `${platform}-${arch}`;
+  const work = resolve(value('work', join(repo, '.local/desktop-release', version, target)));
+  if (existsSync(work))
+    throw new Error(`Build directory already exists; choose a new --work: ${work}`);
+  await mkdir(work, { recursive: true });
+  if (!args.includes('--skip-build')) {
+    run('npm', ['run', 'build:server']);
+    run('npm', ['run', 'build:client']);
+  }
+  await copyFile(
+    join(repo, 'apps/desktop/src/preload.cjs'),
+    join(repo, 'apps/desktop/dist/preload.cjs')
+  );
+  const inputs = join(work, 'inputs');
+  await mkdir(inputs, { recursive: true });
+  const runtime = await prepareNode(
+    inputs,
+    join(repo, '.local/desktop-release/downloads'),
+    platform,
+    arch
+  );
+  const backend = join(inputs, 'backend');
+  await prepareBackend(backend, platform, arch);
+  const plan = { platform, arch };
+  for (const [part, root] of [
+    ['runtime', join(inputs, 'node')],
+    ['backend', backend]
+  ]) {
+    const manifest = await buildPackageManifest(root, { platform, arch, version });
+    plan[part] = { root, files: manifest.files };
+  }
+  await json(join(work, 'stage-plan.json'), plan);
+  const staging = join(work, 'staging');
+  await stageRelease({ plan, output: staging });
+  const config = yaml.load(await readFile(join(repo, 'apps/desktop/electron-builder.yml'), 'utf8'));
+  config.extraResources = config.extraResources.map((entry) => ({
+    ...entry,
+    from: entry.from.startsWith('staging/')
+      ? join(staging, entry.from.slice(8))
+      : resolve(repo, 'apps/desktop', entry.from)
+  }));
+  config.directories = {
+    output: join(work, 'release'),
+    buildResources: join(repo, 'apps/desktop/build')
+  };
+  config.icon = join(repo, 'public/keeco.png');
+  config.mac.entitlements = join(repo, 'apps/desktop/build/entitlements.mac.plist');
+  config.mac.entitlementsInherit = config.mac.entitlements;
+  config.extraMetadata = { version };
+  config.artifactName = 'KeeCo-${version}-${os}-${arch}.${ext}';
+  config.npmRebuild = false;
+  config.afterPack = join(repo, 'scripts/release/desktop-after-pack.cjs');
+  config.mac.identity = '-'; // ad-hoc integrity only; NOT Developer ID or notarization
+  // A config's explicit arch array takes precedence over the CLI flags. One
+  // staging tree must NEVER be reused under another architecture's Electron.
+  config.mac.target = [{ target: 'dmg', arch: [arch] }];
+  config.win.target = [{ target: 'nsis', arch: [arch] }];
+  config.win.signExecutable = false;
+  await json(join(work, 'builder.json'), config);
+  await json(join(work, 'build-info.json'), {
+    version,
+    platform,
+    arch,
+    runtime,
+    lockSha256: hash(await readFile(join(repo, 'package-lock.json'))),
+    sourceCommit: spawnSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repo,
+      encoding: 'utf8'
+    }).stdout.trim(),
+    sourceDiffSha256: hash(
+      spawnSync(
+        'git',
+        [
+          'diff',
+          '--binary',
+          'HEAD',
+          '--',
+          'apps',
+          'packages',
+          'src',
+          'scripts/release',
+          'package.json',
+          'package-lock.json'
+        ],
+        { cwd: repo, maxBuffer: 32 * 1024 * 1024 }
+      ).stdout
+    ),
+    signing: 'test-only; macOS ad-hoc, Windows unsigned; no notarization',
+    updateChannel: null
+  });
+  run(
+    process.execPath,
+    [
+      join(repo, 'node_modules/electron-builder/out/cli/cli.js'),
+      '--projectDir',
+      join(repo, 'apps/desktop'),
+      '--config',
+      join(work, 'builder.json'),
+      platform === 'darwin' ? '--mac' : '--win',
+      `--${arch}`,
+      '--publish',
+      'never'
+    ],
+    repo,
+    { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+  );
+  console.log(`Desktop build complete: ${join(work, 'release')}`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

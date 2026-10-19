@@ -113,7 +113,7 @@ for (const file of plan.files) {
 }
 const verified = (await request(`/releases/${release.id}/attach_files?per_page=100`)).body;
 const downloads = [];
-for (const file of plan.files) {
+async function verifyDownload(file) {
   const attachment = verified.find(
     (entry) => entry.name === file.name && entry.size === file.bytes
   );
@@ -148,6 +148,20 @@ for (const file of plan.files) {
   downloads.push({ name: file.name, bytes, sha256: digest, id: attachment.id });
   console.log(`Download SHA-256 verified: ${file.name}`);
 }
+// Limit simultaneous streams while avoiding one throttled attachment blocking
+// all independent downloads. Wait for every result before reporting a failure.
+for (let offset = 0; offset < plan.files.length; offset += 4) {
+  const results = await Promise.allSettled(
+    plan.files.slice(offset, offset + 4).map(verifyDownload)
+  );
+  const failures = results.filter((result) => result.status === 'rejected');
+  if (failures.length)
+    throw new AggregateError(
+      failures.map((result) => result.reason),
+      'Release download verification failed'
+    );
+}
+downloads.sort((a, b) => a.name.localeCompare(b.name));
 await writeFile(
   join(directory, 'publication-result.json'),
   JSON.stringify(

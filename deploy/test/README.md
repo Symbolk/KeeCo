@@ -8,6 +8,24 @@ It uses the existing `tongminglaic` Docker network and the existing PostgreSQL,
 Redis, RustFS, and Caddy certificate volumes. Database state remains in the
 `keeco` schema; legacy `public` schema data is not removed.
 
+## Desktop installer downloads
+
+The edge serves `/downloads/` directly from the read-only
+`${KEECO_SHARED}/desktop-downloads` mount, independently of the API. Publish only
+reviewed public installers, installation notes and SHA-256 checksums there;
+never use the private config, business attachments, or credentials directory.
+Versioned releases live under `desktop/v<version>/`. Upload into a separate
+staging directory outside this mount, verify every SHA-256 on the server, then
+rename into a new version directory atomically. Never replace a published binary.
+Directory listings allow testers to choose their platform; EXE/DMG responses
+use `Content-Disposition: attachment` and support HTTP Range downloads.
+
+When first adding the mount, use a new edge deployment directory with a saved
+copy of the previous edge configuration and image reference. Validate Caddy
+before replacing only the edge container (`compose up -d --no-deps edge`);
+keep the API, databases and local development processes running. Verify HTTPS
+downloads, byte-range responses, missing-file 404, and existing API health.
+
 ## Operator configuration
 
 Keep a private Compose environment file outside Git with `KEECO_IMAGE` (an

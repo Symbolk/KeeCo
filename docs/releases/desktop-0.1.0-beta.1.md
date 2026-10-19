@@ -6,11 +6,13 @@
 
 | 系统                                     | 文件                               |
 | ---------------------------------------- | ---------------------------------- |
-| macOS 14 及以上，Apple Silicon（M 系列） | `KeeCo-0.1.0-beta.1-mac-arm64.dmg` |
-| macOS 14 及以上，Intel                   | `KeeCo-0.1.0-beta.1-mac-x64.dmg`   |
-| Windows 11，Intel/AMD 64 位              | `KeeCo-0.1.0-beta.1-win-x64.exe`   |
+| macOS 14 及以上，Apple Silicon（M 系列） | [下载完整 DMG（Apple Silicon）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.1/KeeCo-0.1.0-beta.1-mac-arm64.dmg) |
+| macOS 14 及以上，Intel                   | [下载完整 DMG（Intel）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.1/KeeCo-0.1.0-beta.1-mac-x64.dmg) |
+| Windows 11，Intel/AMD 64 位              | [下载完整 EXE（Windows x64）](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.1/KeeCo-0.1.0-beta.1-win-x64.exe) |
 
-Gitee 单附件上限为 100 MB，本版每个安装包分为 `.001`、`.002`、`.003` 三个分卷。请下载对应系统的全部三个分卷到同一目录，按 Release 正文末尾或附件 `MERGE-INSTALLERS.md` 中的合并命令恢复完整安装包。分卷不能直接安装。合并后核对 `SHA256SUMS.txt`；不一致时不要运行。
+上表链接由测试服务器提供完整安装包，点击下载即可，无需合并。[浏览全部文件](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.1/) · [SHA-256 校验值](https://testplatform.tlaic.ac.cn/downloads/desktop/v0.1.0-beta.1/SHA256SUMS.txt)。文件内容与最初发布并验收的安装包完全一致。
+
+Gitee 附件中的分卷仅作备用：需要使用备用下载时，下载对应系统的 `.001`、`.002`、`.003` 三个分卷，并按附件 `MERGE-INSTALLERS.md` 合并。优先使用上面的完整包直链。
 
 ## 安装与首次使用
 

@@ -120,6 +120,8 @@ services:
       - '443:443/udp'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Public installers only; never mount the whole private shared directory.
+      - ${KEECO_SHARED}/desktop-downloads:/srv/downloads:ro
       - caddy-data:/data
       - caddy-config:/config
     networks: [platform]

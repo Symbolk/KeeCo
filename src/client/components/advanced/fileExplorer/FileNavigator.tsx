@@ -92,6 +92,7 @@ export function FileNavigator<T extends ExplorerEntry>({
   const [selected, setSelected] = useState<Key[]>([]);
   const [activeKey, setActiveKey] = useState<Key | null>(null);
   const [contextKey, setContextKey] = useState<string | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [height, setHeight] = useState(600);
@@ -99,6 +100,7 @@ export function FileNavigator<T extends ExplorerEntry>({
   const tree = useRef<ComponentRef<typeof Tree.DirectoryTree>>(null);
   const life = useRef(new AbortController());
   const pending = useRef(new Map<string, Promise<void>>());
+  const refreshSequence = useRef(0);
   const nodes = useMemo(() => {
     const values = new Map<string, { entry: T; parent: T | null }>();
     const visit = (parent: T | null) => {
@@ -110,13 +112,26 @@ export function FileNavigator<T extends ExplorerEntry>({
     visit(null);
     return values;
   }, [directories]);
+  useEffect(() => {
+    // A removed/moved menu target must not silently become a root-directory menu.
+    if (contextKey && !nodes.has(contextKey)) setContextOpen(false);
+  }, [contextKey, nodes]);
   const read = useCallback(
     (parent: T | null, force = false): Promise<void> => {
       const key = parent?.key ?? ROOT;
       if (!force && cache.current[key]) return Promise.resolve();
-      const existing = pending.current.get(key);
-      if (existing) return existing;
       const signal = life.current.signal;
+      const existing = pending.current.get(key);
+      if (existing) {
+        if (!force) return existing;
+        // A revision arriving during a read invalidates that read's snapshot.
+        // Finish it, then fetch again; deduplication must not swallow refreshes.
+        return existing
+          .catch(() => {})
+          .then(() => {
+            if (!signal.aborted) return read(parent, true);
+          });
+      }
       const request = load(parent, signal)
         .then((result) => {
           if (signal.aborted) return;
@@ -137,23 +152,25 @@ export function FileNavigator<T extends ExplorerEntry>({
   );
   const refresh = useCallback(async () => {
     const signal = life.current.signal;
+    const sequence = ++refreshSequence.current;
+    const current = () => !signal.aborted && sequence === refreshSequence.current;
     setBusy(true);
     setError('');
     try {
       await read(null, true);
-      if (signal.aborted) return;
+      if (!current()) return;
       // Refresh loaded branches without collapsing the user's navigation.
       const queue = [...(cache.current[ROOT]?.entries ?? [])];
-      while (queue.length && !signal.aborted) {
+      while (queue.length && current()) {
         const entry = queue.shift()!;
         if (!entry.folder || !cache.current[entry.key]) continue;
         await read(entry, true);
         queue.push(...cache.current[entry.key].entries);
       }
     } catch (reason) {
-      if (!signal.aborted) setError(reason instanceof Error ? reason.message : '目录读取失败');
+      if (current()) setError(reason instanceof Error ? reason.message : '目录读取失败');
     } finally {
-      if (!signal.aborted) setBusy(false);
+      if (current()) setBusy(false);
     }
   }, [read]);
   useEffect(() => {
@@ -165,6 +182,7 @@ export function FileNavigator<T extends ExplorerEntry>({
     setSelected([]);
     setActiveKey(null);
     setContextKey(null);
+    setContextOpen(false);
     void refresh();
     return () => life.current.abort();
   }, [load]); // A new owner/adapter is a new tree. Revisions retain navigation.
@@ -357,8 +375,16 @@ export function FileNavigator<T extends ExplorerEntry>({
       {notice}
       <Dropdown
         autoFocus
+        destroyOnHidden
         trigger={menu ? ['contextMenu'] : []}
-        menu={{ items: menu?.(contextEntry?.entry ?? null, contextEntry?.parent ?? null) ?? [] }}
+        open={contextOpen && (!contextKey || Boolean(contextEntry))}
+        onOpenChange={setContextOpen}
+        menu={{
+          items:
+            contextKey && !contextEntry
+              ? []
+              : (menu?.(contextEntry?.entry ?? null, contextEntry?.parent ?? null) ?? [])
+        }}
       >
         <div
           ref={viewport}
@@ -367,6 +393,11 @@ export function FileNavigator<T extends ExplorerEntry>({
             const key =
               (event.target as HTMLElement).closest<HTMLElement>('[data-file-key]')?.dataset
                 .fileKey ?? null;
+            if (key && !isVisible(key)) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
             setContextKey(key);
             if (key) {
               setSelected([key]);

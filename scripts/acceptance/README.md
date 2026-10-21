@@ -363,7 +363,7 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、复制/粘贴、拖放、未保存保护和窄屏导航。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
 
-仓库服务连接：运行 `node scripts/acceptance/repository-connections.mjs`，使用当前 Vite、独立 SQLite／附件／cookie 和宿主注入的提供方协议替身。覆盖 GitHub/Gitee 账号验证、仓库／分支读取、加密存储、同账号令牌更新、跨账号拒绝和撤销；报告在 `.local/repository-connections-acceptance/report.json`。不使用真实 PAT，不代表真实远端网络或克隆、推送验收。退出时关闭隔离宿主及浏览器并清理数据目录。
+仓库服务连接：运行 `node scripts/acceptance/repository-connections.mjs`，使用当前 Vite、独立 SQLite／附件／cookie 和宿主注入的提供方协议替身。覆盖 GitHub/Gitee 账号验证、仓库／分支读取、加密存储、同账号令牌更新、跨账号拒绝和撤销；合并请求部分覆盖独立读取授权、工作区目录树与并排差异、刷新后恢复工作区、读取期间提交变化拒绝与重新读取、窄屏导航及缺失文本补丁提示。新账号的模型引导通过正常关闭操作跳过，不创建模型或调用模型。报告在 `.local/repository-connections-acceptance/report.json`。不使用真实 PAT，不代表真实远端网络、克隆、推送或发布审查评论验收。退出时关闭隔离宿主及浏览器并清理数据目录。
 
 文件浏览器入口现已覆盖项目空目录创建、移动／重命名、删除、Git 暂存与提交、分支切换，以及快速打开未展开的深层文件。快速打开检索遵循目录服务的权限及容量限制，超限明确显示不完整结果。
 

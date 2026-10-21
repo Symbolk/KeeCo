@@ -4,7 +4,9 @@ import type { SessionTab } from './useWorkspaceTabs';
 export function repositoryReviewTab(reference: RepositoryReviewReference): SessionTab {
   return {
     key: `repository-review:${reference.connectionId}:${reference.owner}/${reference.repo}:${reference.number}`,
-    kind: 'repository-review', title: `${reference.repo} #${reference.number}`, reference
+    kind: 'repository-review',
+    title: `${reference.repo} #${reference.number}`,
+    reference
   };
 }
 export function repositoryReviewFromSearch(search: string): RepositoryReviewReference | null {
@@ -13,5 +15,7 @@ export function repositoryReviewFromSearch(search: string): RepositoryReviewRefe
     if (!raw || raw.length > 2048) return null;
     const parsed = repositoryReviewReferenceSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }

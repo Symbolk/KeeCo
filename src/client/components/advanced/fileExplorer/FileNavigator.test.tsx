@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FileNavigator, type ExplorerEntry, type ExplorerDirectory } from './FileNavigator';
+import { ConfigProvider } from '@keeco/components/basic';
 
 afterEach(cleanup);
 const folder = { key: 'source', name: 'source', folder: true };
@@ -50,6 +51,57 @@ it('rejects late results from a previous file owner', async () => {
   );
   expect(screen.queryByText('previous-owner.txt')).toBeNull();
   expect(screen.getByText('current.txt')).toBeTruthy();
+});
+it('refreshes a revision received while the previous directory read is still pending', async () => {
+  let finish!: (result: ExplorerDirectory<ExplorerEntry>) => void;
+  const load = vi
+    .fn(async () => ({ entries: [file] }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<ExplorerDirectory<ExplorerEntry>>((resolve) => {
+          finish = resolve;
+        })
+    );
+  const view = render(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={0} />);
+  view.rerender(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={1} />);
+  await act(async () => finish({ entries: [] }));
+  await screen.findByText('readme.md');
+  expect(load).toHaveBeenCalledTimes(2);
+});
+it('does not retain an old read error when a queued refresh succeeds', async () => {
+  let fail!: (error: Error) => void;
+  const load = vi
+    .fn(async () => ({ entries: [file] }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<ExplorerDirectory<ExplorerEntry>>((_resolve, reject) => {
+          fail = reject;
+        })
+    );
+  const view = render(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={0} />);
+  view.rerender(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={1} />);
+  await act(async () => fail(new Error('outdated read failed')));
+  await screen.findByText('readme.md');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it('closes a context menu when its file disappears instead of targeting the root', async () => {
+  let entries = [file];
+  const load = vi.fn(async () => ({ entries }));
+  const menu = (entry: ExplorerEntry | null) => [
+    { key: 'action', label: entry ? '重命名文件' : '新建根目录文件' }
+  ];
+  const tree = (revision: number) => (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <FileNavigator label="文件" load={load} onOpen={vi.fn()} menu={menu} revision={revision} />
+    </ConfigProvider>
+  );
+  const view = render(tree(0));
+  fireEvent.contextMenu(await screen.findByText('readme.md'));
+  await screen.findByRole('menuitem', { name: '重命名文件' });
+  entries = [];
+  view.rerender(tree(1));
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  expect(screen.queryByRole('menuitem', { name: '新建根目录文件' })).toBeNull();
 });
 
 it('retries an expanded directory whose first read failed without requiring a collapse', async () => {

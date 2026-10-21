@@ -186,7 +186,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(evidence, 'repository-mobile-error.png') });
   assert.equal(
-    await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1),
+    await page.evaluate(() => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1),
     false
   );
   report.checks.push(
@@ -231,6 +231,12 @@ try {
   await page.screenshot({ path: join(evidence, 'repository-pull-list.png'), animations: 'disabled' });
   await dialog.getByText('核对文件同步变更', { exact: true }).click();
   await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
+  await dialog.waitFor({ state: 'hidden' });
+  // This isolated account has no model. Reading repository files needs no model setup.
+  const welcome = page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true });
+  await welcome.waitFor();
+  await page.keyboard.press('Escape');
+  await welcome.waitFor({ state: 'hidden' });
   const review = page.getByRole('region', { name: '合并请求审阅', exact: true });
   await review.locator('.project-diff-renderer').waitFor();
   const history = page.getByRole('navigation', { name: '会话历史' });
@@ -240,6 +246,7 @@ try {
   assert.equal(await review.getByRole('region', { name: 'Git 差异' }).getAttribute('data-layout'), 'split');
   await page.screenshot({ path: join(evidence, 'repository-review-split.png'), animations: 'disabled' });
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '恢复工作区', exact: true }).click();
   await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
   await review.locator('.project-diff-renderer').waitFor();
   report.checks.push('explicit review read consent opens a shared workspace tab with directory tree and rendered split diff; global session navigation and refresh restoration remain intact');
@@ -257,7 +264,7 @@ try {
   await files.getByText('assets', { exact: true }).click();
   await files.getByText('preview.png', { exact: true }).click();
   await review.getByText(/提供方未返回可显示的文本差异/).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1), false);
   await page.screenshot({ path: join(evidence, 'repository-review-mobile.png'), animations: 'disabled' });
   report.checks.push('mobile review reuses the file navigation drawer and missing binary patches are not presented as empty complete diffs');
   assert.deepEqual(errors, []);

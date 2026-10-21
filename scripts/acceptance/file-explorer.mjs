@@ -382,7 +382,9 @@ try {
   // Return the fixture to its original structure for the separate Git review checks.
   await projectTree.getByText('ui', { exact: true }).dragTo(projectTree.getByText('src', { exact: true }));
   await page.waitForFunction(() => [...globalThis.document.querySelectorAll('[data-tab-key]')].some((element) => element.getAttribute('data-tab-key').endsWith(':src/ui/App.tsx')));
-  await projectTree.getByText('ui', { exact: true }).click({ button: 'right' });
+  // Tab paths update before asynchronous directory refresh finishes. Target the moved row,
+  // not the identically named exiting row at src/archive/ui.
+  await projectTree.locator('[data-file-key="src/ui"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '重命名', exact: true }).click();
   await page.getByRole('textbox', { name: '新名称' }).fill('components');
   await page.getByRole('dialog').getByRole('button', { name: '重命名', exact: true }).click();

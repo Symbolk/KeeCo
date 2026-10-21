@@ -61,7 +61,7 @@ export function ProjectDiffViewer({
       </div>
       {truncated && (
         <p role="status" className="project-diff-notice">
-          差异超出读取上限，当前内容不完整。
+          当前内容不完整，请在来源中核对完整变更。
         </p>
       )}
       <DiffFailureBoundary patch={patch}>

@@ -463,9 +463,10 @@ export { answerSessionQuestions, answerSessionQuestion, decideRunApproval } from
 /** Semantic timeline rows (rebuildable projection; server folds first). */
 export function compactSessionContext(
   sessionId: string,
-  input: { throughSeq: number; summaryText: string }
-): Promise<{ eventId: string }> {
-  return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context/compact`, input);
+  input: { modelId: string },
+  signal?: AbortSignal
+): Promise<{ status: 'compacted'; throughSeq: number } | { status: 'unchanged' }> {
+  return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context/compact/automatic`, input, { signal });
 }
 
 export function getSessionItems(

@@ -9,7 +9,10 @@ import {
 import type { RepositoryCloneView, RepositoryProvider } from '@keeco/contracts';
 
 const operations = ['clone-jobs', 'clone-status', 'cancel-clone'];
-async function fixture(provider: RepositoryProvider) {
+async function fixture(provider: RepositoryProvider, recovery = false) {
+  const grantedOperations = recovery
+    ? [...operations, 'review-clone-recovery', 'recover-clone']
+    : operations;
   const tenantId = newEntityId(),
     userId = newEntityId();
   let records: RepositoryCloneView[] = [];
@@ -34,6 +37,27 @@ async function fixture(provider: RepositoryProvider) {
     get,
     cancel
   };
+  if (recovery) {
+    jobs.reviewRecovery = vi.fn(async (id, authority) => {
+      await authority.revalidate();
+      return {
+        jobId: id,
+        projectName: 'Recovered project',
+        revision: 'a'.repeat(64),
+        fileCount: 1,
+        totalBytes: 4,
+        unavailableReason: null
+      };
+    });
+    jobs.recover = vi.fn<NonNullable<typeof jobs.recover>>(async (id, _revision, authority) => {
+      await authority.revalidate();
+      return {
+        ...(await get({ tenantId, userId }, id)),
+        status: 'completed',
+        projectId: newEntityId()
+      };
+    });
+  }
   const adapter = createRepositoryHostingConnector(provider, { transport, cloneJobs: jobs });
   const service = new ConnectionsService({
     store: new InMemoryCredentialStore(),
@@ -45,7 +69,7 @@ async function fixture(provider: RepositoryProvider) {
     userId,
     connectorId: provider,
     visibility: 'personal',
-    account: { accessToken: 'fixture-token', operations }
+    account: { accessToken: 'fixture-token', operations: grantedOperations }
   });
   const job: RepositoryCloneView = {
     id: newEntityId(),
@@ -66,7 +90,11 @@ async function fixture(provider: RepositoryProvider) {
     service.invoke(
       tenantId,
       userId,
-      { connectorId: provider, connectionId: connection.connectionId, operations },
+      {
+        connectorId: provider,
+        connectionId: connection.connectionId,
+        operations: grantedOperations
+      },
       operation,
       input,
       signal ? { signal } : {}
@@ -89,6 +117,42 @@ async function fixture(provider: RepositoryProvider) {
 }
 
 for (const provider of ['github', 'gitee'] as const) {
+  it(`${provider} exposes recovery only with a host and validates explicit confirmation against the original connection`, async () => {
+    const f = await fixture(provider, true);
+    try {
+      expect(await f.invoke('review-clone-recovery', { jobId: f.job.id })).toMatchObject({
+        recovery: { jobId: f.job.id, revision: 'a'.repeat(64) }
+      });
+      for (const input of [
+        { jobId: f.job.id, expectedRevision: 'a'.repeat(64) },
+        { jobId: f.job.id, expectedRevision: 'a'.repeat(64), confirm: false },
+        { jobId: f.job.id, expectedRevision: 'bad', confirm: true }
+      ])
+        await expect(f.invoke('recover-clone', input)).rejects.toMatchObject({
+          code: 'repository_invalid_input'
+        });
+      expect(f.jobs.recover).not.toHaveBeenCalled();
+      expect(
+        await f.invoke('recover-clone', {
+          jobId: f.job.id,
+          expectedRevision: 'a'.repeat(64),
+          confirm: true
+        })
+      ).toMatchObject({ projectReady: true, pending: false });
+      f.records([{ ...f.job, connectionId: newEntityId() }]);
+      await expect(
+        f.invoke('recover-clone', {
+          jobId: f.job.id,
+          expectedRevision: 'a'.repeat(64),
+          confirm: true
+        })
+      ).rejects.toMatchObject({ code: 'repository_access_denied' });
+      expect(f.jobs.recover).toHaveBeenCalledTimes(1);
+      expect(f.transport.get).toHaveBeenCalledTimes(1);
+    } finally {
+      await f.service.close();
+    }
+  });
   it(`${provider} exposes only host-backed jobs and isolates connection/provider/actor without remote requests`, async () => {
     const f = await fixture(provider);
     try {

@@ -80,6 +80,7 @@ export interface SessionRouteOptions {
   projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
+  compactAutomatically?: ReturnType<typeof import('./session-context-compaction.js').createRequestedSessionCompaction>;
   /** Title writer that announces renames to other readers; absent = silent store rename. */
   titles?: SessionTitles;
   service: SessionService;
@@ -253,6 +254,31 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   };
 
   // ---- T1 entry: drafts and submission recovery -----------------------------------
+
+  app.post('/api/v1/sessions/:sessionId/context/compact/automatic', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return;
+    const principal = resolveActor(request)!;
+    const { sessionId } = request.params as { sessionId: string };
+    const role = await requireRole({ tenantId: principal.tenantId }, actor, sessionId, 'member.manage');
+    if (!('ok' in role)) return sendError(request, reply, role);
+    const parsed = z.strictObject({ modelId: z.string().trim().min(1).max(300) }).safeParse(request.body);
+    if (!parsed.success) return sendError(request, reply, { status: 400, code: 'invalid_request', message: '请选择用于压缩的模型。' });
+    if (!options.compactAutomatically) return sendError(request, reply, { status: 503, code: 'compaction_unavailable', message: '模型压缩服务暂不可用，原始记录已保留。' });
+    const controller = new AbortController();
+    const disconnect = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', disconnect);
+    try {
+      return await options.compactAutomatically({ ...principal, sessionId, modelId: parsed.data.modelId, signal: controller.signal });
+    } catch (error) {
+      if (error instanceof SessionError)
+        return sendError(request, reply, { status: error.code === 'permission_denied' ? 403 : 409, code: error.code, message: error.message });
+      request.log.warn({ err: error, sessionId }, 'session_context.compaction_failed');
+      return sendError(request, reply, { status: 502, code: 'compaction_failed', message: '模型未能完成压缩，原始记录已保留。请检查模型是否可用后重试。' });
+    } finally {
+      reply.raw.off('close', disconnect);
+    }
+  });
 
   if (options.context)
     app.post('/api/v1/sessions/:sessionId/context/compact', async (request, reply) => {

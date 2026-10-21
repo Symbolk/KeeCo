@@ -38,6 +38,15 @@
   align-items: center;
   flex-shrink: 0;
 }
+.file-navigator-header > [data-root-drop] {
+  padding: 6px 4px;
+  color: var(--app-primary, #7c3aed);
+}
+.file-navigator-header > [data-root-drop='active'] {
+  background: var(--file-tree-selection);
+  outline: 1px solid var(--app-primary, #7c3aed);
+  outline-offset: -1px;
+}
 .file-navigator-header .keeco-icon-button.ant-btn {
   min-width: 24px;
   width: 24px;

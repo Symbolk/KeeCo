@@ -2,6 +2,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   repositoryCloneLookupSchema,
   repositoryCloneStatusSchema,
+  repositoryCloneRecoverSchema,
+  type RepositoryCloneRecoveryReview,
   type RepositoryCloneView,
   type RepositoryProvider
 } from '@keeco/contracts';
@@ -17,6 +19,15 @@ export interface RepositoryCloneJobs {
   list(actor: Actor): Promise<RepositoryCloneView[]>;
   get(actor: Actor, id: string): Promise<RepositoryCloneView>;
   cancel(actor: Actor, id: string): Promise<RepositoryCloneView>;
+  reviewRecovery?(
+    id: string,
+    authority: NonNullable<ConnectorInvokeContext['authority']>
+  ): Promise<RepositoryCloneRecoveryReview>;
+  recover?(
+    id: string,
+    expectedRevision: string,
+    authority: NonNullable<ConnectorInvokeContext['authority']>
+  ): Promise<RepositoryCloneView>;
 }
 const jobId = {
   type: 'string',
@@ -58,6 +69,43 @@ export const repositoryCloneJobOperations: ConnectorOperation[] = [
       type: 'object',
       properties: { jobId },
       required: ['jobId'],
+      additionalProperties: false
+    }
+  }
+];
+
+export const repositoryCloneRecoveryOperations: ConnectorOperation[] = [
+  {
+    id: 'review-clone-recovery',
+    title: '检查保留的仓库下载',
+    effect: 'none',
+    version: '1.0.0',
+    timeoutMs: 45_000,
+    description:
+      'Review an existing failed/canceled/interrupted clone. A revision confirms the retained complete download is importable. This never downloads again or creates a project. Read unavailableReason when no revision is returned.',
+    inputSchema: {
+      type: 'object',
+      properties: { jobId },
+      required: ['jobId'],
+      additionalProperties: false
+    }
+  },
+  {
+    id: 'recover-clone',
+    title: '从已有下载恢复项目',
+    effect: 'idempotent',
+    version: '1.0.0',
+    timeoutMs: 45_000,
+    description:
+      'Explicitly publish the reviewed complete retained download using its exact revision. Reuses the original job and project identity, never reclones or overwrites a destination. Only projectReady=true confirms completion.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        jobId,
+        expectedRevision: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+        confirm: { const: true }
+      },
+      required: ['jobId', 'expectedRevision', 'confirm'],
       additionalProperties: false
     }
   }
@@ -110,6 +158,35 @@ export async function invokeRepositoryCloneJob(
     await validate();
     return job;
   };
+  if (operation === 'review-clone-recovery' || operation === 'recover-clone') {
+    const parsed = (
+      operation === 'recover-clone' ? repositoryCloneRecoverSchema : repositoryCloneLookupSchema
+    ).safeParse(input);
+    if (!parsed.success)
+      throw new ConnectorInvokeError(
+        'repository_invalid_input',
+        '请重新核对下载内容并明确确认恢复。'
+      );
+    if (!jobs.reviewRecovery || !jobs.recover)
+      throw new ConnectorInvokeError('repository_unavailable', '当前宿主未提供下载恢复能力。');
+    await read(parsed.data.jobId);
+    // Cancellation of this invocation also fences the host's final publication.
+    const recoveryAuthority = { ...authority, lifetime: signal };
+    try {
+      if (operation === 'review-clone-recovery')
+        return { recovery: await jobs.reviewRecovery(parsed.data.jobId, recoveryAuthority) };
+      const request = repositoryCloneRecoverSchema.parse(input);
+      return repositoryCloneResult(
+        await jobs.recover(request.jobId, request.expectedRevision, recoveryAuthority)
+      );
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'project_conflict')
+        throw new ConnectorInvokeError('repository_recovery_changed', error.message);
+      if (error instanceof Error && 'code' in error && error.code === 'project_busy')
+        throw new ConnectorInvokeError('repository_recovery_busy', error.message);
+      return owned(() => Promise.reject(error));
+    }
+  }
   if (operation === 'clone-jobs') {
     if (Object.keys(input).length)
       throw new ConnectorInvokeError(

@@ -113,10 +113,12 @@ vi.mock('@keeco/shared/hooks', () => ({
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
 const planApi = vi.hoisted(() => vi.fn());
+const compactApi = vi.hoisted(() => vi.fn().mockResolvedValue({ status: 'compacted', throughSeq: 4 }));
 const permissionApi = vi.hoisted(() => ({ get: vi.fn(), change: vi.fn() }));
 vi.mock('./sessionApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./sessionApi')>()),
   getSessionPlanReview: planApi,
+  compactSessionContext: compactApi,
   getRunApprovalMode: permissionApi.get,
   changeRunApprovalMode: permissionApi.change
 }));
@@ -473,7 +475,6 @@ function renderWithProps(
       onChange: (id: string | null) => void;
       onRestore: () => void;
     };
-    onCompactContext?: () => void;
     onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
@@ -501,7 +502,6 @@ function renderWithProps(
             scope={scope}
             session={session}
             onSubmitted={props.onSubmitted}
-            onCompactContext={props.onCompactContext}
             projectContext={props.projectContext}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
@@ -525,7 +525,6 @@ function renderWithProps(
                 scope={next.scope ?? scope}
                 session={session}
                 onSubmitted={next.onSubmitted}
-                onCompactContext={next.onCompactContext}
                 projectContext={next.projectContext}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
@@ -2109,11 +2108,15 @@ it.each([
   ['viewer', { role: 'viewer', eventHead: 4, session: { id: 's1', lifecycle: 'open' } }, false]
 ] as const)('only offers context compaction for an idle owned session: %s', async (_, state, enabled) => {
   const submit = okSubmit();
-  const onCompactContext = vi.fn();
-  renderWithProps(hookWith(submit, state), { onCompactContext });
+  compactApi.mockClear();
+  renderWithProps(hookWith(submit, state), {});
   const compact = screen.getByRole('button', { name: '压缩' }) as HTMLButtonElement;
   expect(compact.disabled).toBe(!enabled);
   fireEvent.click(compact);
-  expect(onCompactContext).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  await waitFor(() => expect(compactApi).toHaveBeenCalledTimes(enabled ? 1 : 0));
+  if (enabled) {
+    expect(compactApi).toHaveBeenCalledWith('s1', { modelId: 'default-model' }, expect.any(AbortSignal));
+    await waitFor(() => expect(screen.getByText('上下文已压缩，原始消息仍保留。').getAttribute('role')).toBe('status'));
+  }
   expect(submit).not.toHaveBeenCalled();
 });

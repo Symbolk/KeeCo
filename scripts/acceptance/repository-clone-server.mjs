@@ -38,6 +38,9 @@ const report = {
   cleaned: false
 };
 let app, pool, browser, vite, release, page;
+let recoveryFixture = false,
+  recoveryDirectory = '',
+  downloadCount = 0;
 let downloadReady;
 const firstDownload = new Promise((done) => {
   downloadReady = done;
@@ -149,7 +152,16 @@ try {
       },
       repositoryCloneRunner: {
         run: async (input) => {
+          downloadCount++;
           await runner.run(input);
+          if (recoveryFixture) {
+            recoveryDirectory = input.destination;
+            await writeFile(
+              join(input.destination, 'oversized.bin'),
+              Buffer.alloc(1024 * 1024 + 1)
+            );
+            return;
+          }
           // Delay only publication so the UI can observe a real completed download
           // before close/reopen or cancellation. No progress percentage is invented.
           await new Promise((resolveGate, reject) => {
@@ -235,6 +247,56 @@ try {
   report.checks.push(
     'shared project clone form grants its operation, survives dialog close, opens the project file tab and editor while preserving global project/session navigation'
   );
+  const navigator = page
+    .locator('.file-navigator')
+    .filter({ has: page.getByRole('tree', { name: '项目文件' }) });
+  const projectList = (await (await context.request.get(`${origin}/api/v1/projects`)).json())
+    .projects;
+  const projectId = projectList[0].id;
+  const projectFile = (path) =>
+    context.request.get(
+      `${origin}/api/v1/projects/${projectId}/files/entry?path=${encodeURIComponent(path)}`
+    );
+  const originalText = (await (await projectFile('src/main.ts')).json()).text;
+  await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().includes('/files/move') && response.status() === 200
+    ),
+    navigator
+      .getByRole('treeitem', { name: 'main.ts', exact: true })
+      .dragTo(navigator.locator('.file-navigator-header > span'))
+  ]);
+  assert.equal((await (await projectFile('main.ts')).json()).text, originalText);
+  assert.equal((await projectFile('src/main.ts')).status(), 404);
+  await page.waitForFunction(
+    () => document.querySelector('.file-navigator')?.getAttribute('aria-busy') === 'false'
+  );
+  assert.equal(await navigator.getByRole('treeitem', { name: 'main.ts', exact: true }).count(), 1);
+  assert.equal(await navigator.locator('[data-file-key="src/main.ts"]').count(), 0);
+  await page.screenshot({
+    path: join(evidence, 'project-file-moved-to-root.png'),
+    animations: 'disabled'
+  });
+  await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().includes('/files/move') && response.status() === 200
+    ),
+    navigator
+      .getByRole('treeitem', { name: 'main.ts', exact: true })
+      .dragTo(
+        navigator
+          .getByRole('treeitem', { name: 'src', exact: true })
+          .locator('.ant-tree-node-content-wrapper')
+      )
+  ]);
+  await page.waitForFunction(
+    () => document.querySelector('.file-navigator')?.getAttribute('aria-busy') === 'false'
+  );
+  assert.equal((await (await projectFile('src/main.ts')).json()).text, originalText);
+  assert.equal((await projectFile('main.ts')).status(), 404);
+  report.checks.push(
+    'native drag moves the open file to the project root and back into its folder; actual API content is preserved'
+  );
   await page.goto(`${origin}/profile/connections`);
   dialog = await openBrowser();
   await dialog.locator('.repository-browser').getByText('owner/app', { exact: true }).click();
@@ -258,6 +320,51 @@ try {
   assert.ok(await dialog.getByRole('button', { name: '克隆为项目', exact: true }).isVisible());
   report.checks.push(
     'cancellation confirms terminal state without a second project; shared dialog remains inside the narrow viewport'
+  );
+  await page.setViewportSize({ width: 1512, height: 982 });
+  recoveryFixture = true;
+  await dialog.getByRole('button', { name: '克隆为项目', exact: true }).click();
+  await dialog.getByRole('textbox', { name: '项目名称', exact: true }).fill('恢复项目');
+  await dialog.getByRole('button', { name: '开始克隆', exact: true }).click();
+  const failedJob = dialog
+    .locator('.repository-clone-jobs article')
+    .filter({ hasText: '恢复项目' });
+  await failedJob.getByText('克隆失败', { exact: true }).waitFor();
+  await failedJob.getByRole('button', { name: '检查保留的下载', exact: true }).click();
+  const recoveryDialog = page.getByRole('dialog', { name: '恢复仓库项目', exact: true });
+  await recoveryDialog.getByRole('button', { name: '允许并检查下载', exact: true }).click();
+  await recoveryDialog.getByText(/超过 1 MiB 导入上限/).waitFor();
+  assert.equal(await recoveryDialog.getByRole('button', { name: '允许并恢复项目' }).count(), 0);
+  // Repair only this script's oversized fixture; no live user files or project are touched.
+  await rm(join(recoveryDirectory, 'oversized.bin'));
+  await recoveryDialog.getByRole('button', { name: '允许并检查下载', exact: true }).click();
+  await recoveryDialog.getByText(/已核对 2 个文件/).waitFor();
+  await page.screenshot({
+    path: join(evidence, 'project-clone-recovery.png'),
+    animations: 'disabled'
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: join(evidence, 'project-clone-recovery-mobile.png'),
+    animations: 'disabled'
+  });
+  const recoveryBounds = await recoveryDialog.boundingBox();
+  assert.ok(recoveryBounds.x >= 0 && recoveryBounds.x + recoveryBounds.width <= 391);
+  await recoveryDialog.getByRole('button', { name: '允许并恢复项目', exact: true }).click();
+  await recoveryDialog.waitFor({ state: 'hidden' });
+  await failedJob.getByRole('link', { name: '打开项目', exact: true }).waitFor();
+  assert.equal(downloadCount, 3);
+  const recoveredProjects = (await (await context.request.get(`${origin}/api/v1/projects`)).json())
+    .projects;
+  assert.equal(recoveredProjects.length, 2);
+  const recoveredProject = recoveredProjects.find((project) => project.name === '恢复项目');
+  assert.ok(recoveredProject);
+  const recoveredFile = await context.request.get(
+    `${origin}/api/v1/projects/${recoveredProject.id}/files/entry?path=src%2Fmain.ts`
+  );
+  assert.equal((await recoveredFile.json()).text, originalText);
+  report.checks.push(
+    'retained-download review refuses oversized content, then explicitly publishes the repaired complete fixture without redownload; shared recovery modal fits narrow screens'
   );
   assert.deepEqual(report.uiErrors, []);
   report.passed = true;

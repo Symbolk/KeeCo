@@ -57,7 +57,10 @@ export function createLocalSessionAutoCompaction(options: {
         await input.validate();
         input.signal?.throwIfAborted();
         const catalog = options.catalog();
-        if (!catalog) return null;
+        if (!catalog) {
+          if (input.trigger === 'manual') throw new Error('session_compaction_model_unavailable');
+          return null;
+        }
         const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]);
         const call = createGovernedAdHocModelCall({
           store: catalog,

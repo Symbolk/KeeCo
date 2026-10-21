@@ -1,10 +1,12 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import {
   projectCreateSchema,
   type RemoteRepositoryView,
-  type RepositoryCloneView
+  type RepositoryCloneView,
+  type RepositoryCloneRecoveryReview
 } from '@keeco/contracts';
 import type { ConnectorAuthorityReader, ConnectorInvokeContext } from '@keeco/connections';
 import type { RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
@@ -35,6 +37,7 @@ export class ProjectRepositoryClones {
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly admissions = new Set<Promise<RepositoryCloneView>>();
   readonly store: PgRepositoryCloneStore;
+  private readonly recoveries = new Set<Promise<unknown>>();
   constructor(
     private readonly pool: Pool,
     private readonly options: {
@@ -54,6 +57,171 @@ export class ProjectRepositoryClones {
   }
   cancel(actor: ProjectActor, id: string) {
     return this.store.cancel(actor, id);
+  }
+  reviewRecovery(id: string, authority: ProjectRepositoryCloneStart['authority']) {
+    return this.withRecovery(id, authority, async ({ review }) => review);
+  }
+  recover(
+    id: string,
+    expectedRevision: string,
+    authority: ProjectRepositoryCloneStart['authority']
+  ) {
+    return this.withRecovery(
+      id,
+      authority,
+      async ({ candidate, review, snapshot, validate, actor, directory, signal }) => {
+        if (candidate.record.status === 'completed') return candidate.record;
+        if (!snapshot || !candidate.repository || !review.revision)
+          throw new ProjectError(
+            'project_conflict',
+            review.unavailableReason ?? '下载内容尚不能恢复为项目。'
+          );
+        if (review.revision !== expectedRevision)
+          throw new ProjectError('project_conflict', '下载内容已变化，请重新核对后再恢复。');
+        const repository = candidate.repository;
+        try {
+          return await this.store.publishRecovery(
+            actor,
+            id,
+            authority.connectionId,
+            async (db, reservedId) => {
+              const reader = this.options.authorityReader(db);
+              await validate(reader);
+              await createImportedProject(db, actor, {
+                id: reservedId,
+                name: candidate.record.destination,
+                description: repository.description,
+                commandKey: `repository-clone:${id}`,
+                repository: {
+                  provider: repository.provider,
+                  connectionId: authority.connectionId,
+                  externalId: repository.externalId,
+                  owner: repository.owner,
+                  repo: repository.name,
+                  branch: repository.defaultBranch
+                },
+                snapshot
+              });
+              await validate(reader);
+              if (
+                cloneSnapshotRevision(id, await readRepositoryCloneImport(directory, signal)) !==
+                expectedRevision
+              )
+                throw new ProjectError(
+                  'project_conflict',
+                  '下载内容在恢复期间发生变化，请重新核对。'
+                );
+              await validate(reader);
+            }
+          );
+        } catch (error) {
+          // The COMMIT response can be lost without losing the atomic publication.
+          const observed = await this.store.get(actor, id);
+          if (observed.status === 'completed') return observed;
+          throw error;
+        }
+      }
+    );
+  }
+  private async withRecovery<T>(
+    id: string,
+    authority: ProjectRepositoryCloneStart['authority'],
+    work: (input: {
+      candidate: Awaited<ReturnType<PgRepositoryCloneStore['recoveryCandidate']>>;
+      review: RepositoryCloneRecoveryReview;
+      snapshot: Awaited<ReturnType<typeof readRepositoryCloneImport>> | null;
+      validate(reader?: ConnectorAuthorityReader): Promise<void>;
+      actor: ProjectActor;
+      directory: string;
+      signal: AbortSignal;
+    }) => Promise<T>
+  ): Promise<T> {
+    const operation = (async () => {
+      const signal = AbortSignal.any([
+        this.lifetime.signal,
+        authority.lifetime,
+        AbortSignal.timeout(30_000)
+      ]);
+      const actor = { tenantId: authority.tenantId, userId: authority.userId };
+      const guard = async (reader?: ConnectorAuthorityReader) => {
+        signal.throwIfAborted();
+        await authority.revalidate(reader);
+        signal.throwIfAborted();
+      };
+      await guard();
+      const initial = await this.store.recoveryCandidate(actor, id, authority.connectionId);
+      const lock = await acquireProjectWorkspaceLock(
+        this.pool,
+        `keeco-project-workspace:${actor.tenantId}:${initial.projectId}`,
+        { signal, wait: false }
+      );
+      if (!lock)
+        throw new ProjectError('project_busy', '原任务仍占用项目目录，请等待执行结束后再检查。');
+      try {
+        const candidate = await this.store.recoveryCandidate(actor, id, authority.connectionId);
+        const directory = projectWorkspaceDirectory(
+          resolve(this.options.directory),
+          actor.tenantId,
+          candidate.projectId
+        );
+        const validate = async (reader?: ConnectorAuthorityReader) => {
+          await guard(reader);
+          const current = await lstat(directory);
+          if (
+            !candidate.identity ||
+            !current.isDirectory() ||
+            current.dev !== candidate.identity.dev ||
+            current.ino !== candidate.identity.ino ||
+            (await realpath(directory)) !== directory
+          )
+            throw new ProjectError('project_conflict', '保留的下载目录已变化，不能恢复为项目。');
+        };
+        const review: RepositoryCloneRecoveryReview = {
+          jobId: id,
+          projectName: candidate.record.destination,
+          revision: null,
+          fileCount: 0,
+          totalBytes: 0,
+          unavailableReason: null
+        };
+        let snapshot: Awaited<ReturnType<typeof readRepositoryCloneImport>> | null = null;
+        if (candidate.record.status === 'completed')
+          review.unavailableReason = '此任务已经创建项目，请打开原项目。';
+        else if (!candidate.terminal)
+          review.unavailableReason = '克隆尚未结束，请等待执行结束后再检查。';
+        else if (!candidate.identity || !candidate.repository)
+          review.unavailableReason =
+            '没有完整下载的确认记录。已有内容继续保留，暂不能直接恢复为项目。';
+        else {
+          try {
+            await validate();
+            snapshot = await readRepositoryCloneImport(directory, signal);
+            await validate();
+            review.revision = cloneSnapshotRevision(id, snapshot);
+            for (const node of snapshot.nodes)
+              if (node.kind === 'file') {
+                review.fileCount++;
+                review.totalBytes += node.content?.length ?? 0;
+              }
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!(error instanceof ProjectError)) throw error;
+            snapshot = null;
+            review.unavailableReason = error.message;
+          }
+        }
+        await guard();
+        return await work({ candidate, review, snapshot, validate, actor, directory, signal });
+      } finally {
+        await lock.release();
+      }
+    })();
+    this.recoveries.add(operation);
+    try {
+      return await operation;
+    } finally {
+      this.recoveries.delete(operation);
+    }
   }
   async start(input: ProjectRepositoryCloneStart): Promise<RepositoryCloneView> {
     this.lifetime.signal.throwIfAborted();
@@ -204,6 +372,7 @@ export class ProjectRepositoryClones {
         }
       });
       await validate();
+      await this.store.downloaded(record.id, identity);
       const snapshot = await readRepositoryCloneImport(directory, signal);
       record.phase = 'binding';
       record.phasePercent = null;
@@ -266,5 +435,21 @@ export class ProjectRepositoryClones {
     this.lifetime.abort();
     await Promise.allSettled([...this.admissions]);
     await Promise.allSettled([...this.jobs.values()]);
+    await Promise.allSettled([...this.recoveries]);
   }
+}
+
+function cloneSnapshotRevision(
+  id: string,
+  snapshot: Awaited<ReturnType<typeof readRepositoryCloneImport>>
+) {
+  const digest = createHash('sha256').update(id);
+  for (const node of snapshot.nodes) {
+    digest.update(JSON.stringify([node.path, node.kind, node.mode]));
+    if (node.kind === 'file') {
+      if (!node.content) throw new ProjectError('project_unavailable', '文件内容尚未完整读取。');
+      digest.update(createHash('sha256').update(node.content).digest());
+    }
+  }
+  return digest.digest('hex');
 }

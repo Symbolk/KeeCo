@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ComponentRef,
+  type DragEvent,
   type Key,
   type ReactNode
 } from 'react';
@@ -104,7 +105,13 @@ export function FileNavigator<T extends ExplorerEntry>({
   const [contextKey, setContextKey] = useState<string | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const busy = refreshing || moveBusy;
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [rootDropActive, setRootDropActive] = useState(false);
+  const dragSource = useRef<{ entry: T; parent: T | null; signal: AbortSignal } | null>(null);
+  const moving = useRef(false);
   const [height, setHeight] = useState(600);
   const viewport = useRef<HTMLDivElement>(null);
   const tree = useRef<ComponentRef<typeof Tree.DirectoryTree>>(null);
@@ -181,7 +188,7 @@ export function FileNavigator<T extends ExplorerEntry>({
     const signal = life.current.signal;
     const sequence = ++refreshSequence.current;
     const current = () => !signal.aborted && sequence === refreshSequence.current;
-    setBusy(true);
+    setRefreshing(true);
     setError('');
     try {
       await read(null, true);
@@ -197,7 +204,7 @@ export function FileNavigator<T extends ExplorerEntry>({
     } catch (reason) {
       if (current()) setError(reason instanceof Error ? reason.message : '目录读取失败');
     } finally {
-      if (current()) setBusy(false);
+      if (current()) setRefreshing(false);
     }
   }, [read]);
   useEffect(() => {
@@ -212,6 +219,11 @@ export function FileNavigator<T extends ExplorerEntry>({
     setActiveKey(null);
     setContextKey(null);
     setContextOpen(false);
+    dragSource.current = null;
+    moving.current = false;
+    setMoveBusy(false);
+    setDragKey(null);
+    setRootDropActive(false);
     void refresh();
     return () => life.current.abort();
   }, [load, expansionScope]); // A new owner/adapter is a new tree. Revisions retain navigation.
@@ -403,13 +415,23 @@ export function FileNavigator<T extends ExplorerEntry>({
     onFolder?.(entry);
     if (opening) void read(entry).catch((reason) => setError(String(reason)));
   };
-  const canMove = (sourceKey: Key, targetKey: Key) => {
-    if (!onMove || busy) return false;
+  const canMove = (sourceKey: Key, targetKey: Key | null) => {
+    if (!onMove || busy || moving.current) return false;
     const source = nodes.get(String(sourceKey));
-    const target = nodes.get(String(targetKey));
-    if (!source || !target) return false;
-    // File navigation has no sibling reordering: dropping on a folder enters it.
-    let parent = target.entry.folder ? target.entry : target.parent;
+    const target = targetKey === null ? null : nodes.get(String(targetKey));
+    const drag = dragSource.current;
+    if (
+      !source ||
+      !drag ||
+      drag.signal.aborted ||
+      drag.entry !== source.entry ||
+      drag.parent?.key !== source.parent?.key ||
+      !isVisible(source.entry.key)
+    )
+      return false;
+    if (targetKey !== null && (!target?.entry.folder || !isVisible(target.entry.key))) return false;
+    // Files are sorted by name. A drop chooses a directory, never a sibling order.
+    let parent = target?.entry ?? null;
     if (parent?.key === source.parent?.key || (!parent && !source.parent)) return false;
     while (parent) {
       if (parent.key === source.entry.key) return false;
@@ -417,10 +439,69 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
     return true;
   };
+  const endDrag = () => {
+    dragSource.current = null;
+    setDragKey(null);
+    setRootDropActive(false);
+  };
+  const moveEntry = (sourceKey: Key, targetKey: Key | null) => {
+    if (!canMove(sourceKey, targetKey)) {
+      endDrag();
+      return;
+    }
+    const source = nodes.get(String(sourceKey))!.entry;
+    const parent = targetKey === null ? null : nodes.get(String(targetKey))!.entry;
+    const signal = life.current.signal;
+    endDrag();
+    moving.current = true;
+    setMoveBusy(true);
+    setError('');
+    void Promise.resolve()
+      .then(() => {
+        if (!signal.aborted) return onMove!(source, parent);
+      })
+      .then(() => {
+        if (!signal.aborted) return refresh();
+      })
+      .catch((reason) => {
+        if (!signal.aborted) setError(String(reason));
+      })
+      .finally(() => {
+        if (!signal.aborted) {
+          moving.current = false;
+          setMoveBusy(false);
+        }
+      });
+  };
+  const rootDragOver = (event: DragEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest('[data-file-key]')) return;
+    if (dragKey && canMove(dragKey, null)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      setRootDropActive(true);
+    }
+  };
+  const rootDrop = (event: DragEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest('[data-file-key]')) return;
+    if (dragKey && canMove(dragKey, null)) {
+      event.preventDefault();
+      event.stopPropagation();
+      moveEntry(dragKey, null);
+    }
+  };
+  const canDropAtRoot = dragKey !== null && canMove(dragKey, null);
   return (
     <section className="file-navigator" aria-label={label} aria-busy={busy}>
       <header className="file-navigator-header">
-        <span title={label}>{label}</span>
+        <span
+          title={canDropAtRoot ? `将 ${dragSource.current!.entry.name} 移到根目录` : label}
+          data-root-drop={canDropAtRoot ? (rootDropActive ? 'active' : 'available') : undefined}
+          onDragOver={rootDragOver}
+          onDragLeave={() => setRootDropActive(false)}
+          onDrop={rootDrop}
+        >
+          {canDropAtRoot ? '移到根目录' : label}
+        </span>
         <div>
           {toolbar}
           {selectedKey && (
@@ -461,6 +542,17 @@ export function FileNavigator<T extends ExplorerEntry>({
         <div
           ref={viewport}
           className="file-navigator-viewport"
+          onDragStartCapture={(event) => {
+            // Keep the existing drag's end handler mounted while a move runs.
+            // Block only new gestures before the tree attaches its drag listeners.
+            if (busy || moving.current) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onDragOver={rootDragOver}
+          onDragLeave={() => setRootDropActive(false)}
+          onDrop={rootDrop}
           onContextMenuCapture={(event) => {
             const key =
               (event.target as HTMLElement).closest<HTMLElement>('[data-file-key]')?.dataset
@@ -620,17 +712,27 @@ export function FileNavigator<T extends ExplorerEntry>({
                 if (entry && !entry.folder) openEntry(entry, false);
               }}
               draggable={onMove ? { icon: false } : false}
-              allowDrop={({ dragNode, dropNode }) => canMove(dragNode.key, dropNode.key)}
+              onDragStart={({ node, event }) => {
+                const source = nodes.get(String(node.key));
+                if (!source || busy || moving.current) {
+                  event.preventDefault();
+                  return;
+                }
+                dragSource.current = { ...source, signal: life.current.signal };
+                setDragKey(source.entry.key);
+                event.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragEnd={endDrag}
+              onDragEnter={() => setRootDropActive(false)}
+              allowDrop={({ dragNode, dropNode, dropPosition }) =>
+                dropPosition === 0 && canMove(dragNode.key, dropNode.key)
+              }
               onDrop={(info) => {
-                if (!canMove(info.dragNode.key, info.node.key)) return;
-                const source = nodes.get(String(info.dragNode.key))!;
-                const target = nodes.get(String(info.node.key))!;
-                const parent = target.entry.folder ? target.entry : target.parent;
-                setBusy(true);
-                void onMove!(source.entry, parent)
-                  .then(refresh)
-                  .catch((reason) => setError(String(reason)))
-                  .finally(() => setBusy(false));
+                if (info.dropToGap) {
+                  endDrag();
+                  return;
+                }
+                moveEntry(info.dragNode.key, info.node.key);
               }}
             />
           </ConfigProvider>

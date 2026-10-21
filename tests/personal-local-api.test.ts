@@ -48,6 +48,7 @@ describe('personal-local HTTP base', () => {
   let database: SqliteDatabase;
   let app: FastifyInstance;
   let store: SqliteSessionStore;
+  const automaticRequests: Array<{ modelId: string; userId: string; sessionId: string }> = [];
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-local-api-'));
@@ -90,7 +91,16 @@ describe('personal-local HTTP base', () => {
       admission,
       runs: { getRun: async () => null }
     });
-    mountLocalSessionRoutes(app, { store, admission, context, workspaceId: 'ws-1' });
+    mountLocalSessionRoutes(app, {
+      store,
+      admission,
+      context,
+      workspaceId: 'ws-1',
+      compactAutomatically: async (input) => {
+        automaticRequests.push(input);
+        return { status: 'unchanged' };
+      }
+    });
     await app.ready();
   });
 
@@ -162,6 +172,39 @@ describe('personal-local HTTP base', () => {
       payload: { throughSeq: 0, summaryText: '不应写入' }
     });
     expect([403, 404]).toContain(forbidden.statusCode);
+  });
+
+  it('routes authenticated automatic compaction by selected model and refuses client-supplied summaries', async () => {
+    const sessionId = newEntityId();
+    await store.createSession({
+      tenantId: TENANT,
+      sessionId,
+      workspaceId: 'ws-1',
+      ownerType: 'human',
+      ownerId: 'user-1',
+      title: '摘要验收',
+      now: new Date()
+    });
+    const headers = { host: HOST, origin: ORIGIN, cookie: `${COOKIE}=${TOKEN}` };
+    const result = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${sessionId}/context/compact/automatic`,
+      headers,
+      payload: { modelId: 'selected' }
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ status: 'unchanged' });
+    expect(automaticRequests).toEqual([
+      expect.objectContaining({ modelId: 'selected', userId: 'user-1', sessionId })
+    ]);
+    const rejected = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${sessionId}/context/compact/automatic`,
+      headers,
+      payload: { modelId: 'selected', summaryText: '不接受客户端摘要' }
+    });
+    expect(rejected.statusCode).toBe(400);
+    expect(automaticRequests).toHaveLength(1);
   });
 
   it('publishes the auth mode and the honest capability projection', async () => {

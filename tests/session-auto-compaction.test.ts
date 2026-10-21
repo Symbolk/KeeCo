@@ -344,3 +344,52 @@ it('distinguishes control-read failure from an optional summarizer failure', asy
   expect(call).not.toHaveBeenCalled();
   expect(request.persist).not.toHaveBeenCalled();
 });
+
+describe('requested session compaction', () => {
+  it('bypasses the pressure threshold and summarizes the latest completed turn too', async () => {
+    const request = input([
+      section(1, 'input', '保留项目约束与文件路径。'.repeat(30)),
+      section(2, 'agent', '测试未通过，尚未发布。'.repeat(30))
+    ]);
+    request.trigger = 'manual';
+    const call = vi.fn(async () => ({
+      content: '保留约束；测试失败；尚未发布。',
+      modelFingerprint: 'sealed'
+    }));
+    const result = await createSessionAutoCompaction(call, capacity)(request);
+    expect(result).toMatchObject({ throughSeq: 2, summaryText: '保留约束；测试失败；尚未发布。' });
+    expect(call).toHaveBeenCalledOnce();
+    expect(request.persist).toHaveBeenCalledOnce();
+    expect(JSON.stringify(call.mock.calls)).toContain('测试未通过');
+  });
+
+  it('reports a failed reduction instead of claiming there was no history', async () => {
+    const request = input([section(1, 'agent', '短历史')]);
+    request.trigger = 'manual';
+    const call = vi.fn(async () => ({
+      content: '冗长摘要'.repeat(200),
+      modelFingerprint: 'sealed'
+    }));
+    await expect(createSessionAutoCompaction(call, capacity)(request)).rejects.toThrow(
+      'summary_not_smaller'
+    );
+    expect(request.persist).not.toHaveBeenCalled();
+  });
+
+  it('does not call a model again when only an existing summary remains', async () => {
+    const request = input([section(3, 'summary', '已总结')]);
+    request.trigger = 'manual';
+    const call = vi.fn();
+    expect(await createSessionAutoCompaction(call, capacity)(request)).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('allows a user-requested summary without inventing a verified model capacity', async () => {
+    const request = input([section(1, 'agent', '历史事实'.repeat(100))]);
+    request.trigger = 'manual';
+    const call = vi.fn<Parameters<typeof createSessionAutoCompaction>[0]>(async () => ({ content: '历史摘要', modelFingerprint: 'sealed' }));
+    await createSessionAutoCompaction(call, async () => null)(request);
+    expect(call.mock.calls[0]?.[0].generate.callBudget).toBeUndefined();
+    expect(request.persist).toHaveBeenCalledOnce();
+  });
+});

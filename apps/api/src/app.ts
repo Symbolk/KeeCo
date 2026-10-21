@@ -1,3 +1,4 @@
+import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { PgProjects } from '@keeco/plugins/builtin/sessions';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { RepositorySubmissions } from '@keeco/connections';
@@ -6654,6 +6655,11 @@ async function buildAppCore(
         ),
         ...(skills ? { scenarioSkills: skills } : {}),
         context: sessionContext,
+        ...(sessionModelCall && assemblyModelCapacity ? { compactAutomatically: createRequestedSessionCompaction({
+          store: unifiedSessionStore, admission: unifiedSessionAdmission, context: sessionContext,
+          workspaceId: scope.workspaceId,
+          compact: createSessionAutoCompaction(sessionModelCall, assemblyModelCapacity, pool)
+        }) } : {}),
         titles: sessionTitles,
         service: unifiedSessions,
         store: unifiedSessionStore,

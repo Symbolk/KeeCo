@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Input, PrimaryActionButton } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { FolderOpen, Download } from 'lucide-react';
+import { RepositoryCloneRecovery } from './RepositoryCloneRecovery';
 import { apiCommand, apiGet, createClientIdempotencyKey } from '@keeco/shared/api';
 import {
   repositoryCloneDirectorySchema,
@@ -254,6 +255,18 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
             {job.status === 'running' && job.phasePercent !== null ? ` · ${job.phasePercent}%` : ''}
           </p>
           {job.error && <p>{job.error}</p>}
+          {['failed', 'canceled', 'interrupted'].includes(job.status) && (
+            <RepositoryCloneRecovery
+              key={`${job.id}:${job.updatedAt}`}
+              job={job}
+              onRecovered={async () => {
+                await jobs.refetch();
+                await client.invalidateQueries({ queryKey: ['projects'] });
+                await client.invalidateQueries({ queryKey: ['repository-connections'] });
+                window.dispatchEvent(new Event('keeco-projects-changed'));
+              }}
+            />
+          )}
           {job.status === 'completed' && job.projectId && (
             <Link
               to={`/session?project=${encodeURIComponent(job.projectId)}`}

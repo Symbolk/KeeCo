@@ -130,6 +130,18 @@ export const repositoryCloneLookupSchema = z.strictObject({ jobId: projectIdSche
 export const repositoryCloneStatusSchema = repositoryCloneLookupSchema.extend({
   waitMs: z.number().int().min(0).max(20_000).default(0)
 });
+export const repositoryCloneRecoverSchema = repositoryCloneLookupSchema.extend({
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  confirm: z.literal(true)
+});
+export interface RepositoryCloneRecoveryReview {
+  jobId: string;
+  projectName: string;
+  revision: string | null;
+  fileCount: number;
+  totalBytes: number;
+  unavailableReason: string | null;
+}
 export interface RepositoryCloneView {
   id: string;
   provider: RepositoryProvider;

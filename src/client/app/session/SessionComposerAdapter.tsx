@@ -1,3 +1,4 @@
+import { useSessionCompaction } from './useSessionCompaction';
 import { apiCommand } from '../../shared/api/client';
 import { SessionPlanReview } from './SessionPlanReview';
 import { SessionGoalSettings } from './SessionGoalSettings';
@@ -116,7 +117,6 @@ interface SessionComposerAdapterProps {
   meeting?: UnifiedMeeting;
   meetingControls?: ReactNode;
   commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
-  onCompactContext?: () => void;
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
@@ -183,7 +183,6 @@ export default function SessionComposerAdapter({
   onNavigationGuard,
   commands,
   onCreatorHumanInput,
-  onCompactContext,
   renderSurface
 }: SessionComposerAdapterProps): JSX.Element {
   const {
@@ -880,8 +879,18 @@ export default function SessionComposerAdapter({
       </div>
     ) : null;
 
+  const compactModelId = modelId === 'auto' ? defaultModel.data?.effectiveModelId ?? undefined : modelId;
+  const compaction = useSessionCompaction({
+    sessionId: existingSession?.id, modelId: compactModelId, refresh: session.refresh,
+    disabled: !existingSession || !signedIn || Boolean(locked) ||
+      existingSession.lifecycle !== 'open' || Boolean(session.state.liveRun) ||
+      hasPendingSessionInput(session.state) || session.submitting || session.state.role !== 'owner' ||
+      session.state.eventHead < 0 || Boolean(externalProvider)
+  });
+
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference) => {
+      if (compaction.pending) return;
       if (!signedIn) {
         requestLogin('manual');
         return;
@@ -1127,6 +1136,7 @@ export default function SessionComposerAdapter({
       meetingBusy,
       meeting,
       onCreatorHumanInput,
+      compaction.pending,
       signedIn,
       requestLogin,
       value,
@@ -1283,6 +1293,10 @@ export default function SessionComposerAdapter({
       <div className="sess-composer-wrap" data-embedded={renderSurface ? true : undefined}>
         <OfficeConversationReview />
         <div className="sess-composer">
+          {compaction.status ? <p className="sess-notice" role={compaction.error ? 'alert' : 'status'}>
+            {compaction.status}
+            {compaction.pending ? <ControlButton onClick={compaction.cancel}>取消压缩</ControlButton> : null}
+          </p> : null}
           {signedIn &&
             session.state.session?.id &&
             (session.state.session.lastTaskMode === 'plan' ||
@@ -1644,18 +1658,21 @@ export default function SessionComposerAdapter({
                 name: '压缩',
                 description: !existingSession
                   ? '开始会话后可压缩上下文'
-                  : busy || waitingToStart
+                  : busy || hasPendingSessionInput(session.state)
                     ? '任务结束后可压缩上下文'
-                    : '确认摘要，压缩此前的对话上下文',
-                disabled: !onCompactContext || !existingSession || !signedIn || Boolean(locked) ||
-                  busy || waitingToStart || session.submitting || session.state.role !== 'owner' ||
+                    : !compactModelId ? '请选择用于压缩的模型' : '由模型自动总结此前的对话上下文',
+                pending: compaction.pending,
+                pendingName: '正在压缩…',
+                disabled: !compactModelId || !existingSession || !signedIn || Boolean(locked) ||
+                  existingSession.lifecycle !== 'open' || busy || hasPendingSessionInput(session.state) ||
+                  session.submitting || session.state.role !== 'owner' ||
                   session.state.eventHead < 0 || Boolean(externalProvider),
-                onExecute: () => onCompactContext?.()
+                onExecute: () => { void compaction.start(); }
               }
             ]}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
-              Boolean(locked) ||
+              compaction.pending || Boolean(locked) ||
               (externalProject?.provider === externalProvider &&
                 externalProject?.grant.state === 'pending')
             }

@@ -22,7 +22,7 @@ import { repositoryWriteOperations, invokeRepositoryWrite } from './repository-c
 import type { RepositorySubmissions } from './repository-submissions.js';
 import { invokeRepositoryPush, repositoryPushOperations, repositoryFetchOperation, repositoryIntegrationOperations, repositoryComparisonOperations, type RepositoryPushHost } from './repository-pushing.js';
 import { repositoryReviewOperations, invokeRepositoryReview } from './repository-reviews.js';
-import { invokeRepositoryCloneJob, repositoryCloneJobOperations, repositoryCloneResult, type RepositoryCloneJobs } from './repository-clone-jobs.js';
+import { invokeRepositoryCloneJob, repositoryCloneJobOperations, repositoryCloneRecoveryOperations, repositoryCloneResult, type RepositoryCloneJobs } from './repository-clone-jobs.js';
 
 const endpoints = {
   github: {
@@ -265,6 +265,7 @@ export function createRepositoryHostingConnector(
     },
     operations: [
       ...(options.cloneJobs ? repositoryCloneJobOperations : []),
+      ...(options.cloneJobs?.reviewRecovery && options.cloneJobs.recover ? repositoryCloneRecoveryOperations : []),
       ...(options.push ? repositoryPushOperations : []),
       ...(options.push?.integrate && options.push?.integrateReview ? repositoryIntegrationOperations : []),
       ...(options.push?.fetch ? [repositoryFetchOperation] : []),
@@ -398,7 +399,7 @@ export function createRepositoryHostingConnector(
         const { projectName, ...request } = parsed.data;
         return repositoryCloneResult(await options.cloneProject({ request: { ...request, name: projectName }, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }));
       }
-      if (repositoryCloneJobOperations.some(item => item.id === operation)) {
+      if ([...repositoryCloneJobOperations, ...repositoryCloneRecoveryOperations].some(item => item.id === operation)) {
         if (!options.cloneJobs) throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入仓库克隆任务。');
         return invokeRepositoryCloneJob(operation, input, context, provider, options.cloneJobs);
       }

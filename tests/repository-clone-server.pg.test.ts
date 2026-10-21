@@ -45,6 +45,8 @@ testPg.each(['github', 'gitee'] as const)(
       await git(['commit', '-qm', 'Initial']);
       const token = 'isolated-server-clone-token';
       let starts = 0,
+        oversized = false,
+        retainedDirectory = '',
         waiting = false,
         entered!: () => void;
       const started = new Promise<void>((resolve) => {
@@ -125,6 +127,13 @@ testPg.each(['github', 'gitee'] as const)(
                 await delay(60_000, undefined, { signal: input.signal });
               }
               await runner.run(input);
+              if (oversized) {
+                retainedDirectory = input.destination;
+                await writeFile(
+                  join(input.destination, 'large.bin'),
+                  Buffer.alloc(1024 * 1024 + 1)
+                );
+              }
             }
           }
         }
@@ -237,6 +246,61 @@ testPg.each(['github', 'gitee'] as const)(
           await world.app.inject({ url: '/api/v1/repository-clones', headers: { cookie: other } })
         ).json().clones
       ).toEqual([]);
+      oversized = true;
+      const failed = await post('/api/v1/repository-clones', {
+        ...input,
+        commandKey: 'server-clone-recover'
+      });
+      expect(failed.statusCode, failed.body).toBe(200);
+      const failedId = failed.json().clone.id;
+      expect((await wait(failedId)).status).toBe('failed');
+      const recoveryPath = `/api/v1/repository-clones/${failedId}`;
+      expect((await post(`${recoveryPath}/recovery-review`, {})).statusCode).toBe(403);
+      await post(`/api/v1/connections/${connectionId}/operations`, {
+        operations: ['review-clone-recovery']
+      });
+      const unavailable = await post(`${recoveryPath}/recovery-review`, {});
+      expect(unavailable.statusCode, unavailable.body).toBe(200);
+      expect(unavailable.json().recovery.revision).toBeNull();
+      await rm(join(retainedDirectory, 'large.bin'));
+      const review = await post(`${recoveryPath}/recovery-review`, {});
+      expect(review.statusCode, review.body).toBe(200);
+      const confirmation = { expectedRevision: review.json().recovery.revision, confirm: true };
+      expect((await post(`${recoveryPath}/recover`, confirmation)).statusCode).toBe(403);
+      await post(`/api/v1/connections/${connectionId}/operations`, {
+        operations: ['recover-clone']
+      });
+      expect(
+        (
+          await world.app.inject({
+            method: 'POST',
+            url: `${recoveryPath}/recover`,
+            headers: { cookie: other },
+            payload: confirmation
+          })
+        ).statusCode
+      ).toBe(403);
+      expect(
+        (
+          await world.app.inject({
+            method: 'POST',
+            url: `${recoveryPath}/recover`,
+            headers: { cookie, origin: 'https://other.invalid' },
+            payload: confirmation
+          })
+        ).statusCode
+      ).toBe(403);
+      const recovered = await post(`${recoveryPath}/recover`, confirmation);
+      expect(recovered.statusCode, recovered.body).toBe(200);
+      expect(recovered.json()).toMatchObject({
+        projectReady: true,
+        clone: { id: failedId, status: 'completed' }
+      });
+      expect((await post(`${recoveryPath}/recover`, confirmation)).json().clone.projectId).toBe(
+        recovered.json().clone.projectId
+      );
+      expect(starts).toBe(2);
+      oversized = false;
       waiting = true;
       const pending = await post('/api/v1/repository-clones', {
         ...input,
@@ -251,7 +315,7 @@ testPg.each(['github', 'gitee'] as const)(
       expect(stopped.projectId).toBeNull();
       expect(
         (await world.app.inject({ url: '/api/v1/projects', headers: { cookie } })).json().projects
-      ).toHaveLength(1);
+      ).toHaveLength(2);
       expect(
         JSON.stringify((await world.pool.query('SELECT record FROM repository_clone_jobs')).rows)
       ).not.toContain(token);

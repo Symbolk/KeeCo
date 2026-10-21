@@ -1,3 +1,4 @@
+import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
@@ -3331,17 +3332,32 @@ export async function startPersonalLocal(
         })
       : undefined;
   if (sessionTitleGeneration) app.addHook('onClose', () => sessionTitleGeneration.close());
-  const sessionService = mountLocalSessionRoutes(app, {
-    context: new SessionContextService({
+  const sessionContext = new SessionContextService({
       store: sessions.store,
       admission: sessions.admission,
       runs: {
         getRun: async (tenantId, runId) => {
           const run = await runsLedger?.store.getRun(runId);
           return run?.tenantId === tenantId ? { runId, output: run.output } : null;
-        }
+        },
+        ...(sessionMessages ? {
+          createContextReader: (tenantId: string, sessionId: string) => sessionMessages.createContextReader(tenantId, sessionId),
+          getMessage: (tenantId: string, sessionId: string, runId: string, callId: string) => sessionMessages.getMessage(tenantId, sessionId, runId, callId),
+          getCall: (tenantId: string, sessionId: string, runId: string, callId: string) => sessionMessages.getCall(tenantId, sessionId, runId, callId)
+        } : {})
       }
-    }),
+    });
+  const sessionService = mountLocalSessionRoutes(app, {
+    context: sessionContext,
+    ...(secrets ? { compactAutomatically: createRequestedSessionCompaction({
+      store: sessions.store, admission: sessions.admission, context: sessionContext,
+      workspaceId: config.runtime.workspaceId,
+      compact: createLocalSessionAutoCompaction({
+        db: database, catalog: () => catalogServices.get()?.catalog,
+        credentials: async () => new ProviderCredentialResolver(await secrets.box()),
+        ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+      })
+    }) } : {}),
     projects,
     ...(nativeCatalogLinks ? { nativeSources: nativeCatalogLinks } : {}),
     store: sessions.store,

@@ -434,6 +434,10 @@ Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 
 
 `repository-push.mjs` 另覆盖“合入本地”：先确认现有工作／暂存修改被保留并阻止写入，再仅清理该脚本创建的临时夹具修改，重新审阅后明确授权并快进到确切远端提交，检查中文文档／代码内容、本地 HEAD、未发生远端写入以及进入源代码管理。新增合入弹窗窄屏与深色截图；分叉后的暂停、继续、冲突取消和异常回执通过 `tests/repository-integration.test.ts` 的真实临时仓库测试覆盖，不将其标记为这条浏览器脚本已完成的交互验收。
 
+项目文件拖放另由 `repository-clone-server.mjs` 验证：在上面的隔离项目内，使用浏览器原生拖拽将已打开的代码文件移到根目录再移回文件夹，检查实际 API 内容及旧路径消失、文件树不残留旧条目、页面无异常。截图 `.local/repository-clone-server-acceptance/project-file-moved-to-root.png`；单元回归运行客户端的 `components/advanced/fileExplorer/FileNavigator.test.tsx` 和 `app/workspace/ProjectFileTree.test.tsx`，覆盖未保存编辑保护、过期拖拽及并发目录刷新。
+
+服务器完整下载恢复：构建 API／CLI 并应用当前迁移后，运行 `npx vitest run tests/repository-clone-recovery.pg.test.ts tests/repository-clone-store.pg.test.ts tests/repository-clone-server.pg.test.ts tests/repository-clone-jobs.test.ts`；客户端运行 `shared/connections/RepositoryCloneRecovery.test.tsx`、`shared/connections/RepositoryCloneControls.test.tsx`。`repository-clone-server.mjs` 同时验证完整下载因超限导入失败后，仅修正隔离夹具文件，再通过检查／明确恢复创建原项目且下载次数不增加。恢复截图为 `.local/repository-clone-server-acceptance/project-clone-recovery*.png`。不完整下载、缺少下载确认的旧任务及本机目录宿主未包含在成功恢复能力内，不能将这些用例视为断点续传或本机恢复验收。
+
 ### 外部智能体共享会话展示
 
 构建当前工作区 API 并保持 Vite 5173 运行，分别执行 `node scripts/acceptance/codex-presentation.mjs` 和 `node scripts/acceptance/codex-presentation.mjs --claude-code`。两者使用显式协议夹具与真实独立 personal-local 后端／浏览器，验证实时步骤、工具输出、最终答复去重、刷新和宿主重启恢复、窄屏及未认证隔离，结束清理临时 SQLite、附件、cookie 与宿主。报告在 `.local/<provider>-presentation-acceptance/`。其余提供方的协议、连接和持久化矩阵见 [共享会话展示验收](../../docs/reviews/2026-10-21-external-agent-session-presentation.md)；不能将这些夹具验收称为八个原生应用连接真实模型的全面验收。

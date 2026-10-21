@@ -85,7 +85,6 @@ import {
   archiveSession,
   restoreSession,
   decideRunApproval,
-  compactSessionContext,
   createSessionDraft,
   forkSession,
   recoverSessionConversation
@@ -602,10 +601,6 @@ function SessionPageContent() {
   const [changingLifecycle, setChangingLifecycle] = useState(false);
   const activeSession = useRef(sessionId);
   activeSession.current = sessionId;
-  const [summaryRange, setSummaryRange] = useState<number | null>(null);
-  const [summaryText, setSummaryText] = useState('');
-  const [savingSummary, setSavingSummary] = useState(false);
-  const [summaryError, setSummaryError] = useState<string>();
   const [recoveryRequest, setRecoveryRequest] =
     useState<Parameters<typeof recoverSessionConversation>[1]>();
   const [recovering, setRecovering] = useState(false);
@@ -627,9 +622,6 @@ function SessionPageContent() {
     setSavingTitle(false);
     setChangingLifecycle(false);
     setArtifactPrefill(undefined);
-    setSummaryRange(null);
-    setSummaryText('');
-    setSummaryError(undefined);
     setBranching(undefined);
     setBranchError(undefined);
     setRecoveryRequest(undefined);
@@ -1206,11 +1198,6 @@ function SessionPageContent() {
                               : [])
                           ]
                         : []),
-                      {
-                        key: 'compact',
-                        label: '保存会话摘要',
-                        disabled: Boolean(state.liveRun) || state.eventHead < 0
-                      }
                     ]
                   : []),
                 ...(state.role === 'owner'
@@ -1254,9 +1241,6 @@ function SessionPageContent() {
                   setTitleDraft(state.session?.title ?? '');
                   setTitleError(undefined);
                   setEditingTitle(true);
-                } else if (key === 'compact') {
-                  setSummaryRange(state.eventHead);
-                  setSummaryError(undefined);
                 } else if (key === 'open-document') setOpenDocument(true);
                 else changePanel(key as Panel);
               }
@@ -1513,13 +1497,6 @@ function SessionPageContent() {
                       meeting={meeting}
                       meetingControls={<MeetingControls meeting={meeting} />}
                       commands={creators.commands}
-                      onCompactContext={() => {
-                        if (!sessionId || state.role !== 'owner' || state.liveRun ||
-                            queue.length > 0 || session.submitting || state.eventHead < 0 ||
-                            state.session?.lifecycle === 'archived') return;
-                        setSummaryRange(state.eventHead);
-                        setSummaryError(undefined);
-                      }}
                       onCreatorHumanInput={async (text) =>
                         (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
                       }
@@ -1750,42 +1727,6 @@ function SessionPageContent() {
               onChange={(event) => setTitleDraft(event.target.value)}
             />
             {titleError ? <p role="alert">{titleError}</p> : null}
-          </Modal>
-          <Modal
-            title="压缩会话上下文"
-            open={summaryRange !== null}
-            confirmLoading={savingSummary}
-            okText="保存摘要并压缩"
-            cancelText="取消"
-            okButtonProps={{ disabled: !summaryText.trim() }}
-            onCancel={() => setSummaryRange(null)}
-            onOk={async () => {
-              if (!sessionId || summaryRange === null || savingSummary) return;
-              setSavingSummary(true);
-              setSummaryError(undefined);
-              try {
-                await compactSessionContext(sessionId, { throughSeq: summaryRange, summaryText });
-                setSummaryRange(null);
-                setSummaryText('');
-                await session.refresh();
-              } catch {
-                setSummaryError('摘要未保存，请确认任务已结束并重试。');
-              } finally {
-                setSavingSummary(false);
-              }
-            }}
-          >
-            <p>
-              请填写并确认需要保留的要点。后续任务会使用这份摘要理解此前的对话。原始消息仍保留；拥有完整历史访问权限的参与方可查看摘要。
-            </p>
-            <Input.TextArea
-              aria-label="会话摘要"
-              value={summaryText}
-              maxLength={20000}
-              rows={8}
-              onChange={(event) => setSummaryText(event.target.value)}
-            />
-            {summaryError ? <p role="alert">{summaryError}</p> : null}
           </Modal>
           {highlightNotice ? (
             <div className="sess-hl-toast" role="status" key={highlightNotice.key}>

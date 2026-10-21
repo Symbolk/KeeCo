@@ -3,6 +3,7 @@ import {
   repositoryCloneRequestSchema,
   repositoryProjectCloneRequestSchema,
   repositoryConnectionSchema,
+  repositoryCloneRecoverSchema,
   projectIdSchema
 } from '@keeco/contracts';
 import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
@@ -123,4 +124,28 @@ export function registerRepositoryCloneRoutes(
       );
     })
   );
+  if (mode === 'project') {
+    for (const action of ['recovery-review', 'recover'] as const) {
+      app.post(
+        `/api/v1/repository-clones/:id/${action}`,
+        use(async (request) => {
+          const owner = actor(request, true);
+          const { id } = z.object({ id: projectIdSchema }).parse(request.params);
+          const input =
+            action === 'recover'
+              ? repositoryCloneRecoverSchema.omit({ jobId: true }).parse(request.body)
+              : z.strictObject({}).parse(request.body);
+          const job = await clones.get(owner, id);
+          const operation = action === 'recover' ? 'recover-clone' : 'review-clone-recovery';
+          return connections.invoke(
+            owner.tenantId,
+            owner.userId,
+            { connectorId: job.provider, connectionId: job.connectionId, operations: [operation] },
+            operation,
+            { ...input, jobId: id }
+          );
+        })
+      );
+    }
+  }
 }

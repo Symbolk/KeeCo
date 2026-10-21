@@ -724,6 +724,8 @@ export class SessionContextService {
     input: CompactContextInput & {
       sourceDigest: string;
       beforeInputSeq: number;
+      audience?: 'members' | 'owner';
+      trigger?: 'manual';
       modelId: string;
       planRunIds?: readonly string[];
     }
@@ -735,7 +737,7 @@ export class SessionContextService {
     if (!position || position.historyFromInputSeq > 1)
       throw new SessionError('permission_denied', '自动压缩需要完整历史访问权限。');
     const snapshot = await this.buildSnapshot(scope, sessionId, {
-      position: { ...position, audience: 'members' },
+      position: { ...position, audience: input.audience ?? 'members' },
       beforeInputSeq: input.beforeInputSeq,
       ...(input.planRunIds ? { planRunIds: input.planRunIds } : {})
     });
@@ -744,7 +746,9 @@ export class SessionContextService {
     return this.recordCompaction(scope, sessionId, input, {
       sourceDigest: input.sourceDigest,
       modelId: input.modelId,
-      beforeInputSeq: input.beforeInputSeq
+      beforeInputSeq: input.beforeInputSeq,
+      audience: input.audience ?? 'members',
+      ...(input.trigger ? { trigger: input.trigger } : {})
     });
   }
 
@@ -752,7 +756,7 @@ export class SessionContextService {
     scope: SessionTenantScope,
     sessionId: string,
     input: CompactContextInput,
-    automatic?: { sourceDigest: string; modelId: string; beforeInputSeq: number }
+    automatic?: { sourceDigest: string; modelId: string; beforeInputSeq: number; audience: 'members' | 'owner'; trigger?: 'manual' }
   ): Promise<{ eventId: string }> {
     const session = await this.store.getSession(scope, sessionId);
     const members = await this.store.listMemberships(scope, sessionId);
@@ -793,7 +797,7 @@ export class SessionContextService {
         break;
       after = page.lastSeq;
     }
-    const audience = automatic ? 'members' : inheritAudience(audiences);
+    const audience = automatic?.audience === 'members' ? 'members' : inheritAudience(audiences);
     const digest = createHash('sha256').update(summaryText).digest('hex').slice(0, 16);
     const eventId = `context:compaction:${input.throughSeq}:${digest}`;
     await this.store.appendEvents(scope, sessionId, [
@@ -817,7 +821,9 @@ export class SessionContextService {
                 automatic: true,
                 sourceDigest: automatic.sourceDigest,
                 modelId: automatic.modelId,
-                text: '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。'
+                text: automatic.trigger === 'manual'
+                  ? '已由模型总结并压缩会话上下文，原始记录仍可查看。'
+                  : '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。'
               }
             : {})
         },

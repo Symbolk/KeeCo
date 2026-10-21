@@ -7,6 +7,171 @@ afterEach(cleanup);
 const folder = { key: 'source', name: 'source', folder: true };
 const file = { key: 'source/readme.md', name: 'readme.md', folder: false };
 
+function dragFile(name: string) {
+  const dataTransfer = { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
+  const row = screen.getByRole('treeitem', { name });
+  fireEvent.dragStart(row.querySelector('[draggable="true"]') ?? row, { dataTransfer });
+  return { row, dataTransfer };
+}
+
+it.each(['header', 'blank area'])(
+  'moves a nested file to the root via the %s without reopening it',
+  async (target) => {
+    let moved = false;
+    const onMove = vi.fn(async () => {
+      moved = true;
+    });
+    const onOpen = vi.fn();
+    const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+      entries: parent ? (moved ? [] : [file]) : moved ? [folder, file] : [folder]
+    }));
+    const view = render(
+      <FileNavigator label="项目文件" load={load} onOpen={onOpen} onMove={onMove} />
+    );
+    fireEvent.click(await screen.findByText('source'));
+    await screen.findByText('readme.md');
+    const { dataTransfer } = dragFile('readme.md');
+    const dropTarget =
+      target === 'header'
+        ? screen.getByText('移到根目录')
+        : view.container.querySelector('.file-navigator-viewport')!;
+    expect(fireEvent.dragOver(dropTarget, { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe('move');
+    fireEvent.drop(dropTarget, { dataTransfer });
+    await waitFor(() => expect(onMove).toHaveBeenCalledExactlyOnceWith(file, null));
+    await waitFor(() => expect(screen.queryByText('移到根目录')).toBeNull());
+    expect(onOpen).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe(
+        'false'
+      )
+    );
+    expect(screen.getAllByText('readme.md')).toHaveLength(1);
+  }
+);
+
+it('ignores external drops and root-level no-op moves', async () => {
+  const onMove = vi.fn();
+  const load = vi.fn(async () => ({ entries: [file] }));
+  const view = render(
+    <FileNavigator label="项目文件" load={load} onOpen={vi.fn()} onMove={onMove} />
+  );
+  await screen.findByText('readme.md');
+  const blank = view.container.querySelector('.file-navigator-viewport')!;
+  fireEvent.drop(blank, { dataTransfer: { getData: () => file.key } });
+  const { row, dataTransfer } = dragFile('readme.md');
+  expect(screen.queryByText('移到根目录')).toBeNull();
+  expect(fireEvent.dragOver(blank, { dataTransfer })).toBe(true);
+  fireEvent.drop(blank, { dataTransfer });
+  fireEvent.dragEnd(row, { dataTransfer });
+  expect(onMove).not.toHaveBeenCalled();
+});
+
+it('keeps loading until the newest refresh removes the old path after a move', async () => {
+  const movedFile = { ...file, key: 'readme.md' };
+  let moved = false;
+  const roots: ((result: ExplorerDirectory<ExplorerEntry>) => void)[] = [];
+  const load = vi.fn(async (parent: ExplorerEntry | null) => {
+    if (parent) return { entries: moved ? [] : [file] };
+    if (!moved) return { entries: [folder] };
+    return new Promise<ExplorerDirectory<ExplorerEntry>>((resolve) => roots.push(resolve));
+  });
+  const onMove = vi.fn(async () => {
+    moved = true;
+  });
+  const component = (revision: number) => (
+    <FileNavigator
+      label="项目文件"
+      load={load}
+      onOpen={vi.fn()}
+      onMove={onMove}
+      revision={revision}
+    />
+  );
+  const view = render(component(0));
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('readme.md');
+  const { row, dataTransfer } = dragFile('readme.md');
+  fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+  fireEvent.dragEnd(row, { dataTransfer });
+  await waitFor(() => expect(roots).toHaveLength(1));
+  view.rerender(component(1));
+  await act(async () => roots[0]({ entries: [folder, movedFile] }));
+  await waitFor(() => expect(roots).toHaveLength(2));
+  expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe('true');
+  await act(async () => roots[1]({ entries: [folder, movedFile] }));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe('false')
+  );
+  expect(screen.getAllByText('readme.md')).toHaveLength(1);
+  expect(view.container.querySelector('[data-file-key="source/readme.md"]')).toBeNull();
+});
+
+it('finishes the native drag while a move is pending and blocks a second gesture until failure is reported', async () => {
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [file] : [folder]
+  }));
+  let reject!: (error: Error) => void;
+  const onMove = vi.fn(
+    () =>
+      new Promise<void>((_resolve, fail) => {
+        reject = fail;
+      })
+  );
+  render(<FileNavigator label="项目文件" load={load} onOpen={vi.fn()} onMove={onMove} />);
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('readme.md');
+  const { row, dataTransfer } = dragFile('readme.md');
+  fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+  await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
+  expect(row.getAttribute('draggable')).toBe('true');
+  fireEvent.dragEnd(row, { dataTransfer });
+  expect(fireEvent.dragStart(row, { dataTransfer })).toBe(false);
+  expect(screen.queryByText('移到根目录')).toBeNull();
+  await act(async () => reject(new Error('目标已有同名文件')));
+  expect(screen.getByRole('alert').textContent).toContain('目标已有同名文件');
+  expect(screen.getByText('readme.md')).toBeTruthy();
+  expect(onMove).toHaveBeenCalledTimes(1);
+});
+
+it('drops stale drags after owner changes and keeps late move errors out of the new tree', async () => {
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [file] : [folder]
+  }));
+  let reject!: (error: Error) => void;
+  const onMove = vi.fn(
+    () =>
+      new Promise<void>((_resolve, fail) => {
+        reject = fail;
+      })
+  );
+  const component = (scope: string) => (
+    <FileNavigator
+      label="项目文件"
+      load={load}
+      expansionScope={scope}
+      onOpen={vi.fn()}
+      onMove={onMove}
+    />
+  );
+  const view = render(component('old'));
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('readme.md');
+  const { dataTransfer } = dragFile('readme.md');
+  fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+  await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
+  view.rerender(component('new'));
+  await act(async () => reject(new Error('old-owner-error')));
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('readme.md');
+  dragFile('readme.md');
+  view.rerender(component('third'));
+  expect(screen.queryByText('移到根目录')).toBeNull();
+  fireEvent.drop(view.container.querySelector('.file-navigator-viewport')!, { dataTransfer });
+  expect(onMove).toHaveBeenCalledTimes(1);
+});
+
 it('refreshes open folders without collapsing them and stops loading removed branches', async () => {
   let roots = [folder];
   let children = [file];

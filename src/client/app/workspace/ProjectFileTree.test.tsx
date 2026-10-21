@@ -96,6 +96,59 @@ it('loads and opens files while optional Git status is still pending', async () 
   expect(signal?.aborted).toBe(true);
 });
 
+it('protects unsaved editors when dragging to root and uses the freshly observed revision', async () => {
+  prepareFiles();
+  vi.mocked(observeProjectFileNode).mockResolvedValue({
+    path: 'src/main.ts',
+    kind: 'file',
+    revision: 'observed-drag-revision'
+  });
+  vi.mocked(moveProjectFileNode).mockResolvedValue({
+    source: 'src/main.ts',
+    destination: 'main.ts',
+    kind: 'file'
+  });
+  const beforeFileChange = vi.fn().mockResolvedValue(false);
+  const fileMoved = vi.fn();
+  render(
+    <FileOpenProvider
+      openFile={() => true}
+      project={{
+        openProjectFile: vi.fn(),
+        openGit: vi.fn(),
+        beforeFileChange,
+        fileMoved
+      }}
+    >
+      <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
+    </FileOpenProvider>
+  );
+  const dragToRoot = async () => {
+    const row = await screen.findByRole('treeitem', { name: 'main.ts' });
+    const dataTransfer = { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
+    fireEvent.dragStart(row.querySelector('[draggable="true"]') ?? row, { dataTransfer });
+    fireEvent.drop(screen.getByText('移到根目录'), { dataTransfer });
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe(
+        'false'
+      )
+    );
+  };
+  await dragToRoot();
+  expect(beforeFileChange).toHaveBeenCalledWith('project', 'src/main.ts');
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  expect(fileMoved).not.toHaveBeenCalled();
+  beforeFileChange.mockResolvedValue(true);
+  await dragToRoot();
+  expect(moveProjectFileNode).toHaveBeenCalledExactlyOnceWith(
+    'project',
+    'src/main.ts',
+    'main.ts',
+    'observed-drag-revision'
+  );
+  expect(fileMoved).toHaveBeenCalledExactlyOnceWith('project', 'src/main.ts', 'main.ts');
+});
+
 it('creates in the selected directory without overwriting and retains conflicts for correction', async () => {
   prepareFiles();
   const openProjectFile = vi.fn();

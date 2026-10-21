@@ -34,7 +34,9 @@ function show() {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MemoryRouter><RepositoryFetchControls repository={repository} connection={connection} project={project} />
+      <MemoryRouter>
+        <RepositoryFetchControls repository={repository} connection={connection} project={project} />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }

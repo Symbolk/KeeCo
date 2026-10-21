@@ -15,7 +15,7 @@ import type {
   SessionAdmissionStore,
   SessionInputRecord
 } from './admission.js';
-import { effectiveRole, roleAllows } from './domain.js';
+import { SessionError, effectiveRole, roleAllows } from './domain.js';
 import type { SessionAction } from './domain.js';
 import type { SessionStore } from './ports.js';
 
@@ -798,6 +798,23 @@ export class SessionService {
       if (page.length < 1000) return options;
       afterSeq = page[page.length - 1]!.inputSeq;
     }
+  }
+
+  /** A goal launched from a composer starts from a human's accepted context,
+   * before any model execution. The reference is never a client authority grant. */
+  async requireGoalSource(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    source: import('@keeco/contracts').SessionGoalSource
+  ): Promise<void> {
+    const [input] = await this.admission.listInputs(scope, sessionId, {
+      afterSeq: source.inputSeq - 1, limit: 1
+    });
+    if (actor.type !== 'human' || !input || input.id !== source.inputId ||
+        input.inputSeq !== source.inputSeq || input.actorType !== 'human' ||
+        input.actorId !== actor.id || input.kind !== 'context' || input.status !== 'attached')
+      throw new SessionError('goal_revision_conflict', '目标来源已变化，请重新确认任务内容。');
   }
 
   async resumeSession(scope: { tenantId: string }, sessionId: string): Promise<boolean> {

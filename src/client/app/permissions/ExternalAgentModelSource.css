@@ -1,0 +1,8 @@
+.external-model-source { padding: .75rem 1rem; border-radius: .75rem; background: var(--bg-secondary, #f7f7fa); }
+.external-model-source-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.external-model-source-label { font-weight: 500; }
+.external-model-source select { max-width: 100%; min-height: 2rem; color: var(--text-primary, #334155); font: inherit; background: transparent; border: 0; border-radius: .25rem; cursor: pointer; }
+.external-model-source select:focus-visible { outline: 2px solid var(--primary-color, #7c3aed); outline-offset: 2px; }
+.external-model-source select:disabled { opacity: .6; cursor: default; }
+.external-model-source p { margin: .4rem 0 0; color: var(--text-secondary, #64748b); font-size: .8rem; }
+.external-model-source [role="alert"] { color: var(--error-color, #b42318); }

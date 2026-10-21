@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, ListTodo, MessageCircle, Play } from 'lucide-react';
+import { Check, ChevronDown, ListTodo, MessageCircle, Play, Target } from 'lucide-react';
 import type { SessionTaskMode } from '@keeco/contracts';
 import { Popover } from '@keeco/components/basic';
 import './TaskModeControl.css';
@@ -14,6 +14,7 @@ export interface TaskModeSelection {
   value: SessionTaskMode;
   disabledReason?: string;
   onChange: (mode: SessionTaskMode) => void;
+  goal?: { active: boolean; disabledReason?: string; onSelect(): void };
 }
 
 export function TaskModeControl({ control }: { control: TaskModeSelection }) {
@@ -21,6 +22,8 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const selected = modes.find((mode) => mode.id === control.value) ?? modes[2];
+  const label = control.goal?.active ? '目标' : selected.name;
+  const Icon = control.goal?.active ? Target : selected.Icon;
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
   }, [open]);
@@ -64,7 +67,7 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
                 key={id}
                 type="button"
                 role="menuitemradio"
-                aria-checked={control.value === id}
+                aria-checked={!control.goal?.active && control.value === id}
                 onClick={() => {
                   control.onChange(id);
                   close();
@@ -75,9 +78,17 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
                   <b>{name}</b>
                   <small>{description}</small>
                 </span>
-                {control.value === id ? <Check size={16} aria-hidden /> : null}
+                {!control.goal?.active && control.value === id ? <Check size={16} aria-hidden /> : null}
               </button>
             ))}
+            {control.goal ? <button type="button" role="menuitemradio"
+              aria-checked={control.goal.active} disabled={Boolean(control.goal.disabledReason)}
+              title={control.goal.disabledReason}
+              onClick={() => { close(); control.goal!.onSelect(); }}>
+              <Target size={16} aria-hidden />
+              <span><b>目标</b><small>{control.goal.disabledReason ?? '设置预算，持续实施并验证结果'}</small></span>
+              {control.goal.active ? <Check size={16} aria-hidden /> : null}
+            </button> : null}
           </div>
         </div>
       }
@@ -86,14 +97,14 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
         ref={trigger}
         type="button"
         className="task-mode-trigger"
-        aria-label={`任务方式：${selected.name}`}
+        aria-label={`任务方式：${label}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={control.disabledReason ?? selected.description}
+        title={control.disabledReason ?? (control.goal?.active ? '持续处理目标，可在任务方式中调整预算' : selected.description)}
         disabled={Boolean(control.disabledReason)}
       >
-        <selected.Icon size={16} aria-hidden />
-        <span>{selected.name}</span>
+        <Icon size={16} aria-hidden />
+        <span>{label}</span>
         <ChevronDown size={14} aria-hidden />
       </button>
     </Popover>

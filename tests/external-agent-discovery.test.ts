@@ -186,6 +186,6 @@ it('refuses cloud, unavailable and non-human selection before preparing executio
   ).toMatchObject({ ok: false });
   expect(await port.preflight(input)).toMatchObject({ ok: true });
   expect(prepare.mock.calls[0]?.[0]).toMatchObject({
-    tools: ['external.codex.run', 'agent.plan', 'agent.finish', 'agent.capabilities']
+    tools: ['external.codex.run']
   });
 });

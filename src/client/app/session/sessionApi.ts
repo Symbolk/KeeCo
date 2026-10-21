@@ -326,11 +326,13 @@ export function listSessionGoals(sessionId: string): Promise<{ goals: SessionGoa
   return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/goals`);
 }
 export interface CreateSessionGoalRequest {
+  execution?: import('@keeco/contracts').SessionGoalExecution;
+  sourceInput?: import('@keeco/contracts').SessionGoalSource;
   creationToken: string;
   draftId?: string;
   objective: string;
   nextWake?: string;
-  quota: { maxWakes: number; maxElapsedMs?: number };
+  quota: { maxWakes: number; maxElapsedMs?: number; maxTokens?: number };
   continuationPolicy?: { intervalMs: number; maxWakes?: number };
 }
 export function createSessionGoal(
@@ -387,9 +389,11 @@ export interface SessionSubmitInputRequest {
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
   plugins?: SessionPluginSelection[];
+  connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;
   agentId?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  externalProjectGrantId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   /** G1 multi-agent selection: each entry becomes one delegation child of
    *  this input's mainline run; per-agent execution options ride the child.

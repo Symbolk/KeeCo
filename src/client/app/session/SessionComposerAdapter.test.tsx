@@ -197,6 +197,8 @@ vi.mock('@keeco/components/advanced', () => ({
     <>
       <output data-testid="permission-mode">{permission}</output>
       <output data-testid="task-mode">{taskMode?.value}</output>
+      <output data-testid="goal-mode">{taskMode?.goal?.active ? 'goal' : 'single'}</output>
+      <button disabled={Boolean(taskMode?.goal?.disabledReason)} onClick={() => taskMode?.goal?.onSelect()}>goal-task</button>
       <button disabled={Boolean(taskMode?.disabledReason)} onClick={() => taskMode?.onChange('plan')}>
         plan-task
       </button>
@@ -1323,6 +1325,26 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[0]![0].executionOptions).toMatchObject({
       taskMode: 'plan', approvalMode: 'on_demand'
     });
+  });
+
+  it.each(['new', 'session:s1'] as const)('launches a goal from the same composer in %s and restores its budget draft', async (scope) => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), { scope });
+    fireEvent.click(screen.getByRole('button', { name: 'goal-task' }));
+    fireEvent.change(await screen.findByLabelText('模型 Token 上限（可选）'), { target: { value: '250000' } });
+    fireEvent.click(screen.getByRole('button', { name: '使用目标方式' }));
+    await waitFor(() => expect(screen.getByTestId('goal-mode').textContent).toBe('goal'));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(`keeco.session.capabilities.user.${scope}`) ?? '{}').goal.quota.maxTokens).toBe(250000));
+    view.unmount();
+    renderWithProps(hookWith(submit), { scope });
+    expect(screen.getByTestId('goal-mode').textContent).toBe('goal');
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '修复并验证项目' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({ kind: 'advance', goal: { quota: { maxTokens: 250000, maxWakes: 10 } },
+      executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } });
+    await waitFor(() => expect(screen.getByTestId('goal-mode').textContent).toBe('single'));
   });
 
   it('executes the reviewed proposal through the shared composer with current approval settings', async () => {

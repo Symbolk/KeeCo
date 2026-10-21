@@ -14,6 +14,8 @@ import {
  */
 export async function nativeDesktopProfile(input: {
   allowRuntimeChildren?: boolean;
+  /** KeeCo model mode has no direct provider egress, only invocation-owned ports. */
+  outboundPorts?: number[];
   directory: string;
   project: string;
   executable: string;
@@ -40,6 +42,10 @@ export async function nativeDesktopProfile(input: {
       realpath(path)
     )
   );
+  if (input.outboundPorts?.some(port => !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('external_agent_invalid_port');
+  const network = input.outboundPorts
+    ? input.outboundPorts.map(port => `(allow network-outbound (remote ip \"localhost:${port}\"))`).join('\n')
+    : '(allow network-outbound (remote ip \"*:443\"))\n(allow network-outbound (remote ip \"localhost:*\"))';
   const profile =
     seatbeltConfineProfile({
       protectedProjectRoot: project,
@@ -51,11 +57,10 @@ export async function nativeDesktopProfile(input: {
       privateSocketWriteRoot: 1
     }) +
     `
-(allow network-outbound (remote ip "*:443"))
+${network}
 (allow network-outbound (remote unix-socket (literal "/private/var/run/mDNSResponder")))
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
-(allow network-outbound (remote ip "localhost:*"))
 `;
   const file = join(input.directory, 'native-desktop.sb');
   await writeFile(file, profile, { mode: 0o600, flag: 'wx' });

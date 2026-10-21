@@ -2,6 +2,11 @@ import { guardSpeechStream, type SpeechModelView } from './speech-models.js';
 import { dialSpeechRelay } from './speech-relay-client.js';
 import { z } from 'zod';
 import {
+  withGoalModelBudget,
+  GoalModelBudgetError,
+  type PersonalLocalModelTargetOptions
+} from '@keeco/execution-plane';
+import {
   ModelAuthorityError,
   MODEL_EXECUTION_TIMEOUT_MS,
   type ModelStreamDelta,
@@ -34,6 +39,8 @@ const resource = z.object({
   source: z.object({ id: z.string(), name: z.string(), kind: z.string() }),
   preferred: z.boolean().optional(),
   contextLength: z.number().nullable().optional(),
+  maxOutputTokens: z.number().nullable().optional(),
+  inferenceBudgetProtocol: z.string().optional(),
   modelTypes: z.array(z.string()).optional(),
   modelFeatures: z.array(z.string()).optional(),
   protocolCapabilities: z.unknown().optional()
@@ -297,7 +304,10 @@ export class LocalConnectedModels {
     };
   }
 
-  client(local: ModelClient): ModelClient {
+  client(
+    local: ModelClient,
+    governance?: PersonalLocalModelTargetOptions['governance']
+  ): ModelClient {
     return {
       id: 'personal-and-connected-models',
       generate: async (request) => {
@@ -316,65 +326,103 @@ export class LocalConnectedModels {
           modelSemanticDigest({ identifier: model.identifier, ...this.semantics(model) })
         )
           throw new ModelAuthorityError('model_not_authorized', '企业模型授权已变化，请重新发送。');
-        await validateModelDispatch(request);
-        // Text/tool context from THIS conversation only. Local attachment/provider
-        // references cannot be resolved by the cloud and must never be silently dropped.
-        const transcript = request.transcript.map((message) => {
-          if (message.contentParts?.some((part) => part.type !== 'text'))
-            throw new Error('connected_model_media_unsupported');
-          return {
-            role: message.role,
-            content:
-              message.contentParts
-                ?.map((part) => (part.type === 'text' ? part.text : ''))
-                .join('\n') ?? message.content,
-            ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
-            ...(message.toolName ? { toolName: message.toolName } : {}),
-            ...(message.toolCalls ? { toolCalls: message.toolCalls } : {})
-          };
-        });
-        await request.beforeInferenceDispatch?.(request, request.signal);
-        const result = z
-          .object({
-            response: z.object({
-              content: z.string().nullable(),
-              toolCalls: z.array(
-                z.object({ id: z.string(), name: z.string(), arguments: z.string() })
-              ),
-              usage: z
-                .object({
-                  promptTokens: z.number(),
-                  completionTokens: z.number(),
-                  totalTokens: z.number()
-                })
-                .optional()
-            })
-          })
-          .parse(
-            await this.request(
-              model.connection,
-              'conversation',
-              {
-                tenantId: model.resource.source.id,
-                resourceId: model.resource.id,
-                transcript,
-                tools: request.tools,
-                instructions: request.instructions ?? [],
-                ...(request.responseFormat ? { responseFormat: request.responseFormat } : {})
-              },
-              request.signal,
-              request.stream
-                ? { ...(request.onDelta ? { onDelta: request.onDelta } : {}) }
-                : undefined
+        const remote: ModelClient = {
+          id: 'connected-model-conversation',
+          generate: async (request) => {
+            if (
+              request.callBudget &&
+              model.resource.inferenceBudgetProtocol !== 'single-inference-v1'
             )
-          );
-        // The native session driver persists the normal response and tool calls.
-        // No parallel temporary result pane or alternative conversation store.
-        return {
-          content: result.response.content,
-          toolCalls: result.response.toolCalls,
-          ...(result.response.usage ? { usage: result.response.usage } : {})
+              throw new GoalModelBudgetError('goal_token_budget_unverifiable');
+            await validateModelDispatch(request);
+            // Text/tool context from THIS conversation only. Local attachment/provider
+            // references cannot be resolved by the cloud and must never be silently dropped.
+            const transcript = request.transcript.map((message) => {
+              if (message.contentParts?.some((part) => part.type !== 'text'))
+                throw new Error('connected_model_media_unsupported');
+              return {
+                role: message.role,
+                content:
+                  message.contentParts
+                    ?.map((part) => (part.type === 'text' ? part.text : ''))
+                    .join('\n') ?? message.content,
+                ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
+                ...(message.toolName ? { toolName: message.toolName } : {}),
+                ...(message.toolCalls ? { toolCalls: message.toolCalls } : {})
+              };
+            });
+            await request.beforeInferenceDispatch?.(request, request.signal);
+            const result = z
+              .object({
+                response: z.object({
+                  content: z.string().nullable(),
+                  toolCalls: z.array(
+                    z.object({ id: z.string(), name: z.string(), arguments: z.string() })
+                  ),
+                  usage: z
+                    .object({
+                      promptTokens: z.number(),
+                      completionTokens: z.number(),
+                      totalTokens: z.number()
+                    })
+                    .optional()
+                })
+              })
+              .parse(
+                await this.request(
+                  model.connection,
+                  'conversation',
+                  {
+                    tenantId: model.resource.source.id,
+                    resourceId: model.resource.id,
+                    transcript,
+                    tools: request.tools,
+                    instructions: request.instructions ?? [],
+                    ...(request.responseFormat ? { responseFormat: request.responseFormat } : {}),
+                    ...(request.callBudget
+                      ? {
+                          inferenceBudget: {
+                            ...request.callBudget,
+                            protocol: 'single-inference-v1'
+                          }
+                        }
+                      : {})
+                  },
+                  request.signal,
+                  request.stream
+                    ? { ...(request.onDelta ? { onDelta: request.onDelta } : {}) }
+                    : undefined
+                )
+              );
+            // The native session driver persists the normal response and tool calls.
+            // No parallel temporary result pane or alternative conversation store.
+            return {
+              content: result.response.content,
+              toolCalls: result.response.toolCalls,
+              ...(result.response.usage ? { usage: result.response.usage } : {})
+            };
+          }
         };
+        if (governance?.goalBudget && (await governance.goalBudget(invocation))) {
+          const reservations = governance.quotaGuard.reservations;
+          if (model.resource.inferenceBudgetProtocol !== 'single-inference-v1' || !reservations)
+            throw new GoalModelBudgetError('goal_token_budget_unverifiable');
+          // A local token count does not prove the remote provider's input size.
+          // Reserve its advertised capacity until the remote usage receipt arrives.
+          const boundedRequest = { ...request };
+          delete boundedRequest.contextBudget;
+          return withGoalModelBudget(
+            remote,
+            {
+              model: {
+                contextLength: model.resource.contextLength ?? null,
+                maxOutputTokens: model.resource.maxOutputTokens ?? null
+              }
+            },
+            { resolve: governance.goalBudget, reservations }
+          ).generate(boundedRequest);
+        }
+        return remote.generate(request);
       }
     };
   }
@@ -387,13 +435,18 @@ export class LocalConnectedModels {
   ): Promise<string | null> {
     const model = await this.resolve(principal, identifier);
     const result = z.object({ response: z.object({ content: z.string().nullable() }) }).parse(
-      await this.request(model.connection, 'conversation', {
-        tenantId: model.resource.source.id,
-        resourceId: model.resource.id,
-        transcript: [{ role: 'user', content: input.prompt }],
-        tools: [],
-        instructions: [input.instruction]
-      }, input.signal)
+      await this.request(
+        model.connection,
+        'conversation',
+        {
+          tenantId: model.resource.source.id,
+          resourceId: model.resource.id,
+          transcript: [{ role: 'user', content: input.prompt }],
+          tools: [],
+          instructions: [input.instruction]
+        },
+        input.signal
+      )
     );
     return result.response.content;
   }

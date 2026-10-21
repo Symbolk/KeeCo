@@ -10,6 +10,7 @@ export * from './store/pg.js';
 export * from './store/session-authorization.js';
 export * from './store/pg-publications.js';
 export * from './execution/model.js';
+export * from './execution/model-origin.js';
 export * from './execution/tool-schema.js';
 export * from './execution/binding.js';
 export * from './execution/graph-binding.js';

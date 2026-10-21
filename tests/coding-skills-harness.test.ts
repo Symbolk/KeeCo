@@ -398,20 +398,36 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, {
       contextLength: 100_000, maxOutputTokens: 1024
     });
+    const sourceDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+    const source = await call('POST', '/api/v1/session-inputs', {
+      submissionToken: sourceDraft.submissionToken, projectId: project.id, kind: 'context',
+      text: 'Continue inspecting the project within the authorized token budget.'
+    });
+    plannedSession = source.sessionId;
+    expect(seen).toHaveLength(0);
     const goalDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const created = await call('POST', `/api/v1/sessions/${plannedSession}/goals`, {
       creationToken: goalDraft.submissionToken, draftId: goalDraft.draftId,
       objective: 'Continue inspecting the project within the authorized token budget.',
+      sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
+      execution: { modelId: model.data.id, plugins: [], connectors: [], attachmentVersionIds: [],
+        skills: [{ skillId: development.id, revisionId: development.latestRevisionId }],
+        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } },
       nextWake: new Date().toISOString(), quota: { maxWakes: 10, maxElapsedMs: 60_000, maxTokens: 161_025 },
       continuationPolicy: { intervalMs: 1000 }
     }, 201);
     expect(created.goal.quota.maxTokens).toBe(161_025);
+    expect(created.goal.authorization).toMatchObject({ sourceInputSeq: source.inputSeq,
+      execution: { modelId: model.data.id, executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } } });
     await expect.poll(async () => {
       if (wireError) throw wireError;
       const current = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
       return current.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.status;
     }, { timeout: 20_000 }).toBe('budget_exhausted');
     expect(seen).toHaveLength(2);
+    const budgetView = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
+    expect(budgetView.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.tokenUsage)
+      .toEqual({ status: 'available', charged: 120_002, reserved: 0, remaining: 41_023 });
     const goalEvents = await host.runtime.context.personalLocalSessions.store.listEvents(
       { tenantId: created.goal.tenantId }, plannedSession!, { limit: 1000 }
     );

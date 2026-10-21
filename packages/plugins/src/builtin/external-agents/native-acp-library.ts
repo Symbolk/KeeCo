@@ -7,44 +7,87 @@ import { spawnProtocolProcess } from '@keeco/agent-runtime';
 import { discoverNativeAcp, type NativeAcpProvider } from './native-acp-config.js';
 import type { DesktopAgentConnectionConfig } from './desktop-connection.js';
 
-type CatalogClient = { request(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>; close(): Promise<void> };
+type CatalogClient = {
+  request(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  close(): Promise<void>;
+};
 /** ACP catalog is read-only: no session/new, load, resume, prompt or metadata fallback. */
 export class NativeAcpLibrary {
   private closed = false;
   private readonly clients = new Set<CatalogClient>();
-  constructor(private readonly provider: NativeAcpProvider, private readonly connect?: () => Promise<CatalogClient>, private readonly configured?: DesktopAgentConnectionConfig | null | undefined) {}
+  constructor(
+    private readonly provider: NativeAcpProvider,
+    private readonly connect?: () => Promise<CatalogClient>,
+    private readonly configured?: DesktopAgentConnectionConfig | null | undefined
+  ) {}
   async close() {
     this.closed = true;
     await Promise.allSettled([...this.clients].map((client) => client.close()));
   }
   async read(): Promise<ExternalAgentLibrary> {
     if (this.closed) throw new Error('native_catalog_plugin_closed');
-    const result: ExternalAgentLibrary = { provider: this.provider, state: 'unavailable', source: 'native-protocol', readOnly: true, canResume: false, truncated: false, projects: [], sessions: [] };
+    const result: ExternalAgentLibrary = {
+      provider: this.provider,
+      state: 'unavailable',
+      source: 'native-protocol',
+      readOnly: true,
+      canResume: false,
+      truncated: false,
+      projects: [],
+      sessions: []
+    };
     let rpc: CatalogClient | undefined;
     try {
       if (this.connect) rpc = await this.connect();
       else {
-        const { config, installed } = this.configured !== undefined ? { config: this.configured, installed: !!this.configured } : await discoverNativeAcp(this.provider, userInfo().homedir, process.env.PATH ?? '');
-        if (!config?.nativeAcp) return { ...result, state: installed ? 'unavailable' : 'not-found' };
-        const owner = spawnProtocolProcess({ command: config.executable, args: config.nativeAcp.args, cwd: userInfo().homedir,
-          env: { HOME: userInfo().homedir, PATH: process.env.PATH, PYTHONDONTWRITEBYTECODE: '1', HERMES_ACP_SKIP_CONFIGURED_MCP: '1', ...config.nativeAcp.environment } });
+        const { config, installed } =
+          this.configured !== undefined
+            ? { config: this.configured, installed: !!this.configured }
+            : await discoverNativeAcp(this.provider, userInfo().homedir, process.env.PATH ?? '');
+        if (!config?.nativeAcp)
+          return { ...result, state: installed ? 'unavailable' : 'not-found' };
+        const owner = spawnProtocolProcess({
+          command: config.executable,
+          args: config.nativeAcp.args,
+          cwd: userInfo().homedir,
+          env: {
+            HOME: userInfo().homedir,
+            PATH: process.env.PATH,
+            PYTHONDONTWRITEBYTECODE: '1',
+            HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
+            ...config.nativeAcp.environment
+          }
+        });
         owner.child.stderr.resume();
         const ended = new Promise<{ code: number; signal: null }>((resolve) => {
           owner.child.once('error', () => resolve({ code: 1, signal: null }));
           owner.child.once('close', (code) => resolve({ code: code ?? 1, signal: null }));
         });
-        const transport = new DesktopAgentRpc({ stdin: owner.child.stdin, stdout: owner.child.stdout, wait: () => ended }, true);
-        rpc = { request: async (method, params) => record(await transport.request(method, params, 30_000)), close: async () => {
-          transport.fail();
-          if (!(await owner.close()).released) throw new Error('external_agent_cleanup_unconfirmed');
-        } };
+        const transport = new DesktopAgentRpc(
+          { stdin: owner.child.stdin, stdout: owner.child.stdout, wait: () => ended },
+          true
+        );
+        rpc = {
+          request: async (method, params) =>
+            record(await transport.request(method, params, 30_000)),
+          close: async () => {
+            transport.fail();
+            if (!(await owner.close()).released)
+              throw new Error('external_agent_cleanup_unconfirmed');
+          }
+        };
       }
       if (this.closed) throw new Error('native_catalog_plugin_closed');
       this.clients.add(rpc);
-      const init = await rpc.request('initialize', { protocolVersion: 1, clientInfo: { name: 'KeeCo', version: '1' }, clientCapabilities: {} });
+      const init = await rpc.request('initialize', {
+        protocolVersion: 1,
+        clientInfo: { name: 'KeeCo', version: '1' },
+        clientCapabilities: {}
+      });
       if (init.protocolVersion !== 1) return { ...result, state: 'unsupported' };
       const capabilities = object(init.agentCapabilities ?? {});
-      if (!object(capabilities.sessionCapabilities ?? {}).list) return { ...result, state: 'unsupported' };
+      if (!object(capabilities.sessionCapabilities ?? {}).list)
+        return { ...result, state: 'unsupported' };
       const seen = new Set<string>();
       const paths = new Set<string>();
       const references = new Set<string>();
@@ -55,24 +98,54 @@ export class NativeAcpLibrary {
         for (const raw of page.sessions.slice(0, 500 - result.sessions.length)) {
           const row = object(raw);
           // Opaque protocol references must be preserved exactly, never sanitized into another ID.
-          if (typeof row.sessionId !== 'string' || !row.sessionId || row.sessionId.length > 4096 || references.has(row.sessionId)) continue;
+          if (
+            typeof row.sessionId !== 'string' ||
+            !row.sessionId ||
+            row.sessionId.length > 4096 ||
+            references.has(row.sessionId)
+          )
+            continue;
           references.add(row.sessionId);
-          const path = typeof row.cwd === 'string' && row.cwd.length <= 4096 && isAbsolute(row.cwd) && ![...row.cwd].some((c) => c.charCodeAt(0) < 32) ? row.cwd : null;
+          const path =
+            typeof row.cwd === 'string' &&
+            row.cwd.length <= 4096 &&
+            isAbsolute(row.cwd) &&
+            ![...row.cwd].some((c) => c.charCodeAt(0) < 32)
+              ? row.cwd
+              : null;
           if (path) paths.add(path);
-          const title = typeof row.title === 'string' ? [...row.title.slice(0, 300)].map((c) => c.charCodeAt(0) < 32 ? ' ' : c).join('') : '未命名会话';
+          const title =
+            typeof row.title === 'string'
+              ? [...row.title.slice(0, 300)].map((c) => (c.charCodeAt(0) < 32 ? ' ' : c)).join('')
+              : '未命名会话';
           const date = typeof row.updatedAt === 'string' ? Date.parse(row.updatedAt) : NaN;
-          result.sessions.push({ externalRef: row.sessionId, title, projectPath: path, updatedAt: Number.isFinite(date) ? new Date(date).toISOString() : null });
+          result.sessions.push({
+            externalRef: row.sessionId,
+            title,
+            projectPath: path,
+            updatedAt: Number.isFinite(date) ? new Date(date).toISOString() : null
+          });
         }
-        if (page.nextCursor != null && typeof page.nextCursor !== 'string') throw new Error('native_catalog_invalid_cursor');
+        if (page.nextCursor != null && typeof page.nextCursor !== 'string')
+          throw new Error('native_catalog_invalid_cursor');
         cursor = typeof page.nextCursor === 'string' ? page.nextCursor : '';
         if (cursor && seen.has(cursor)) throw new Error('native_catalog_repeated_cursor');
         if (cursor) seen.add(cursor);
       } while (cursor && result.sessions.length < 500 && seen.size < 20);
-      return { ...result, state: 'ready', truncated: !!cursor, projects: [...paths].map((path) => ({ path, name: basename(path) || path })), protocol: { name: 'acp', version: '1', verifiedMethods: ['initialize', 'session/list'] } };
+      return {
+        ...result,
+        state: 'ready',
+        truncated: !!cursor,
+        projects: [...paths].map((path) => ({ path, name: basename(path) || path })),
+        protocol: { name: 'acp', version: '1', verifiedMethods: ['initialize', 'session/list'] }
+      };
     } catch {
       return { ...result, sessions: [], projects: [], state: 'unavailable' };
     } finally {
-      if (rpc) { this.clients.delete(rpc); await rpc.close(); }
+      if (rpc) {
+        this.clients.delete(rpc);
+        await rpc.close();
+      }
     }
   }
 }

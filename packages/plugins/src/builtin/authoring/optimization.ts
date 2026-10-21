@@ -1,3 +1,4 @@
+import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
 import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -175,8 +176,14 @@ export function createOptimizationNativeTools(
         sessionId = run.input.sessionContext?.sessionId;
       if (principal?.subject.kind !== 'user' || !sessionId)
         throw new OptimizationError('optimization_session_required');
+      const modelOrigin = currentModelInvocationOrigin();
       return tool.run(
-        { tenantId: principal.tenantId, userId: principal.subject.id, sessionId },
+        {
+          tenantId: principal.tenantId,
+          userId: principal.subject.id,
+          sessionId,
+          ...(modelOrigin ? { modelOrigin } : {})
+        },
         input
       );
     }

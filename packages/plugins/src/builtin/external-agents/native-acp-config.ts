@@ -9,9 +9,30 @@ export type NativeAcpProvider = (typeof nativeAcpProviders)[number];
 export const isNativeAcpProvider = (value: string): value is NativeAcpProvider =>
   nativeAcpProviders.some((provider) => provider === value);
 export const nativeAcpDefinitions = {
-  'deepseek-harness': { name: 'DeepSeek Harness', command: 'dsh', args: ['--profile', 'acp'], state: '.dsh', installationUrl: 'https://github.com/deepseek-ai/deepseek-harness', aliases: ['dsh', 'deepseek-harness'] },
-  openclaw: { name: 'OpenClaw', command: 'openclaw', args: ['acp'], state: '.openclaw', installationUrl: 'https://docs.openclaw.ai/install', aliases: ['openclaw'] },
-  'hermes-agent': { name: 'Hermes Agent', command: 'hermes', args: ['acp'], state: '.hermes', installationUrl: 'https://hermes-agent.nousresearch.com/docs/getting-started/installation/', aliases: ['hermes', 'hermes-agent'] }
+  'deepseek-harness': {
+    name: 'DeepSeek Harness',
+    command: 'dsh',
+    args: ['--profile', 'acp'],
+    state: '.dsh',
+    installationUrl: 'https://github.com/deepseek-ai/deepseek-harness',
+    aliases: ['dsh', 'deepseek-harness']
+  },
+  openclaw: {
+    name: 'OpenClaw',
+    command: 'openclaw',
+    args: ['acp'],
+    state: '.openclaw',
+    installationUrl: 'https://docs.openclaw.ai/install',
+    aliases: ['openclaw']
+  },
+  'hermes-agent': {
+    name: 'Hermes Agent',
+    command: 'hermes',
+    args: ['acp'],
+    state: '.hermes',
+    installationUrl: 'https://hermes-agent.nousresearch.com/docs/getting-started/installation/',
+    aliases: ['hermes', 'hermes-agent']
+  }
 } as const;
 
 /** Trusted host launch description; never supplied by chat, tool arguments or the browser. */
@@ -23,7 +44,14 @@ export interface NativeAcpLaunch {
   readRoots: string[];
   stateRoots: string[];
   /** Official runtime directory selectors only; never credentials or model overrides. */
-  environment?: Partial<Record<'DSH_HOME' | 'HERMES_HOME' | 'OPENCLAW_STATE_DIR' | 'OPENCLAW_CONFIG_PATH', string | undefined>> | undefined;
+  environment?:
+    | Partial<
+        Record<
+          'DSH_HOME' | 'HERMES_HOME' | 'OPENCLAW_STATE_DIR' | 'OPENCLAW_CONFIG_PATH',
+          string | undefined
+        >
+      >
+    | undefined;
 }
 
 /** Recognize native/Node/Python entrypoints, never interpret arbitrary shell launchers. */
@@ -33,12 +61,22 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
   for (const directory of [...new Set([...path.split(delimiter), join(home, '.local/bin')])]) {
     if (!directory.startsWith('/')) continue;
     const candidate = join(directory, definition.command);
-    if (!(await access(candidate, constants.X_OK).then(() => true, () => false))) continue;
+    if (
+      !(await access(candidate, constants.X_OK).then(
+        () => true,
+        () => false
+      ))
+    )
+      continue;
     const entrypoint = await realpath(candidate);
     if (!(await stat(entrypoint)).isFile()) continue;
     const file = await open(entrypoint, 'r');
     const buffer = Buffer.alloc(512);
-    try { await file.read(buffer, 0, buffer.length, 0); } finally { await file.close(); }
+    try {
+      await file.read(buffer, 0, buffer.length, 0);
+    } finally {
+      await file.close();
+    }
     const shebang = buffer.toString('utf8').split('\n')[0] ?? '';
     let executable = entrypoint;
     let args: string[] = [...definition.args];
@@ -47,7 +85,12 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
       args = [entrypoint, ...args];
     } else if (/^#!\/[^\s]+\/python[\d.]*\s*$/.test(shebang)) {
       executable = shebang.slice(2).trim();
-      if (!(await access(executable, constants.X_OK).then(() => true, () => false)))
+      if (
+        !(await access(executable, constants.X_OK).then(
+          () => true,
+          () => false
+        ))
+      )
         return { installed: true, config: null };
       args = [entrypoint, ...args];
     } else if (shebang.startsWith('#!')) {
@@ -55,21 +98,45 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
     }
     // Runtime owns its credentials. No reading, copying, or translating auth files.
     const state = join(home, definition.state);
-    const stateRoots = await access(state).then(() => [state], () => []);
+    const stateRoots = await access(state).then(
+      () => [state],
+      () => []
+    );
     let packageRoot = dirname(entrypoint);
-    for (let parent = packageRoot, depth = 0; depth < 5 && parent !== dirname(parent); parent = dirname(parent), depth++) {
-      if (await access(join(parent, 'package.json')).then(() => true, () => false)) { packageRoot = parent; break; }
+    for (
+      let parent = packageRoot, depth = 0;
+      depth < 5 && parent !== dirname(parent);
+      parent = dirname(parent), depth++
+    ) {
+      if (
+        await access(join(parent, 'package.json')).then(
+          () => true,
+          () => false
+        )
+      ) {
+        packageRoot = parent;
+        break;
+      }
     }
     const interpreterRoot = dirname(dirname(await realpath(executable)));
     const modules = entrypoint.indexOf('/node_modules/');
     if (modules >= 0) packageRoot = entrypoint.slice(0, modules + '/node_modules'.length);
     const config: DesktopAgentConnectionConfig = {
-      provider, executable, entrypoint, resourceRoot: dirname(entrypoint),
+      provider,
+      executable,
+      entrypoint,
+      resourceRoot: dirname(entrypoint),
       home: join(root, 'external-agents', provider, 'profile'),
       workspaceRoot: join(root, 'external-agents', provider, 'workspaces'),
       nativeConfiguration: true,
-      nativeAcp: { args, readRoots: [packageRoot, dirname(executable), interpreterRoot], stateRoots },
-      writable: true, timeoutMs: 180_000, egressHosts: []
+      nativeAcp: {
+        args,
+        readRoots: [packageRoot, dirname(executable), interpreterRoot],
+        stateRoots
+      },
+      writable: true,
+      timeoutMs: 180_000,
+      egressHosts: []
     };
     return { installed: true, config };
   }

@@ -101,6 +101,43 @@ async function setup(kind: 'skill' | 'agent' = 'skill') {
   };
   return { actor, store, registry, dispose, ports, service, prepare, suite, base };
 }
+it('restores the persisted model origin for a new worker without a caller invocation', async () => {
+  const f = await setup();
+  const ready = await f.prepare({ maxIterations: 1 });
+  const modelOrigin = {
+    runId: newEntityId(),
+    sessionId: f.actor.sessionId,
+    callId: newEntityId(),
+    attemptId: newEntityId(),
+    generation: 1,
+    bindingDigest: 'retained',
+    principal: {
+      tenantId: f.actor.tenantId,
+      workspaceId: newEntityId(),
+      subjectId: f.actor.userId,
+      subjectKind: 'user' as const,
+      source: 'automation' as const
+    },
+    modelIdentifier: null,
+    modelCatalogId: null,
+    modelSemanticDigest: null,
+    agentReleaseId: null,
+    tool: null
+  };
+  await f.store.locked(f.actor, ready.id, async (job, save) => {
+    job.modelOrigin = modelOrigin;
+    await save();
+  });
+  const reloaded = (await f.store.get(f.actor, ready.id))!;
+  const service = new OptimizationService(f.store, f.registry, f.ports);
+  const result = await service.run(f.actor, ready.id, reloaded.version);
+  expect(vi.mocked(f.ports.generate).mock.calls.length).toBeGreaterThan(0);
+  for (const [input] of vi.mocked(f.ports.generate).mock.calls)
+    expect(input.actor.modelOrigin).toEqual(modelOrigin);
+  expect((await f.store.get(f.actor, ready.id))?.modelOrigin).toEqual(modelOrigin);
+  expect(optimizationModelView(result)).not.toHaveProperty('modelOrigin');
+});
+
 for (const kind of ['skill', 'agent'] as const)
   it(`${kind}: selects exact best, isolates holdout and only adopts after a human decision`, async () => {
     const f = await setup(kind),

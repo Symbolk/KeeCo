@@ -768,6 +768,9 @@ async function composeExecutionWorkerWithPool(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          goalBudget: createGoalModelBudgetResolver({
+            runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
+          }),
           readMedia: (principal, source, signal) => {
             if (!artifacts || !artifactMeta) throw new Error('model_attachment_reader_unavailable');
             return documentModelMediaReader(new DocumentHostAttachments(artifacts, artifactMeta))(

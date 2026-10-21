@@ -85,7 +85,16 @@ const conversationInput = resourceInput.extend({
     )
     .max(128),
   instructions: z.array(z.string().max(128_000)).max(32).default([]),
-  responseFormat: z.literal('json_object').optional()
+  responseFormat: z.literal('json_object').optional(),
+  inferenceBudget: z
+    .strictObject({
+      protocol: z.literal('single-inference-v1'),
+      maxInputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      maxOutputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      inputAccounting: z.literal('capacity-reservation'),
+      outputReservationTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+    })
+    .optional()
 });
 const agentInput = resourceInput.extend({ prompt: z.string().min(1).max(12000) });
 class ResourceError extends Error {
@@ -172,6 +181,8 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
             preferred.available &&
             [model.id, model.modelId].includes(preferred.effectiveModelId ?? ''),
           contextLength: model.contextLength,
+          maxOutputTokens: model.maxOutputTokens,
+          inferenceBudgetProtocol: 'single-inference-v1',
           modelTypes: model.modelTypes,
           modelFeatures: model.modelFeatures,
           protocolCapabilities: model.protocolCapabilities,
@@ -363,6 +374,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         reply.raw.flushHeaders();
       }
       try {
+        let dispatched = false;
         const response = await deps.modelCall({
           ...auth.actor,
           modelCatalogId: model.id,
@@ -378,7 +390,29 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
               : {}),
             signal: controller.signal,
             auditRequestId: requestId,
-            beforeDispatch: guard
+            beforeDispatch: guard,
+            ...(body.inferenceBudget
+              ? {
+                  callBudget: {
+                    maxInputTokens: body.inferenceBudget.maxInputTokens,
+                    maxOutputTokens: body.inferenceBudget.maxOutputTokens,
+                    inputAccounting: body.inferenceBudget.inputAccounting,
+                    ...(body.inferenceBudget.outputReservationTokens === undefined
+                      ? {}
+                      : {
+                          outputReservationTokens: body.inferenceBudget.outputReservationTokens
+                        })
+                  },
+                  beforeInferenceDispatch: async () => {
+                    await guard();
+                    if (dispatched)
+                      throw Object.assign(new Error('connected_model_inference_budget_exhausted'), {
+                        code: 'connected_model_inference_budget_exhausted'
+                      });
+                    dispatched = true;
+                  }
+                }
+              : {})
           }
         });
         await guard();

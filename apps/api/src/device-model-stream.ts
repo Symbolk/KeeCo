@@ -44,7 +44,8 @@ const publicCodes = new Set([
   'provider_stream_interrupted',
   'provider_truncated',
   'provider_refused',
-  'connected_model_unavailable'
+  'connected_model_unavailable',
+  'connected_model_inference_budget_exhausted'
 ]);
 
 /** Only transport-owned codes cross this boundary; never upstream bodies or messages. */

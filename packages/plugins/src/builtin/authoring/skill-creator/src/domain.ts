@@ -10,6 +10,7 @@ import {
 import {
   CreatorError,
   creatorDigest,
+  creatorActorIdentity,
   creatorReferenceMaterials,
   type CreatorActor,
   type CreatorCandidate,
@@ -142,7 +143,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           : content.target
             ? await owned(input.actor, content.target.skillId)
             : await options.skills.getSkill(input.actor.tenantId, {
-                key: `creator.${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`
+                key: `creator.${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey }).slice(7, 47)}`
               });
       } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'skill_not_found')
@@ -190,7 +191,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       else if (content.target) skill = await owned(input.actor, content.target.skillId);
       else {
         // Business alias, not an entity ID. Stable across lost-response retries.
-        const key = `creator.${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`;
+        const key = `creator.${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey }).slice(7, 47)}`;
         try {
           skill = await options.skills.createSkill({
             tenantId: input.actor.tenantId,
@@ -259,7 +260,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       const value = await current(actor, draft);
       const snapshot = {
         schema: 'keeco.creator-skill-candidate/v1',
-        actor,
+        actor: creatorActorIdentity(actor),
         draft,
         instruction: value.draft.content,
         sourceDigest: value.draft.sourceDigest,
@@ -279,7 +280,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       const skill = await owned(actor, candidate.draft.entityId);
       if (
         creatorDigest(candidate.snapshot) !== candidate.digest ||
-        creatorDigest(candidate.snapshot['actor']) !== creatorDigest(actor)
+        creatorDigest(candidate.snapshot['actor']) !== creatorDigest(creatorActorIdentity(actor))
       )
         throw new CreatorError('creator_candidate_changed');
       const instruction = candidate.snapshot['instruction'];

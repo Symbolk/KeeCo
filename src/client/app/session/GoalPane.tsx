@@ -1,5 +1,5 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { TextInput } from '@keeco/components/basic/TextFields';
+import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
@@ -11,45 +11,93 @@ import {
   type CreateSessionGoalRequest
 } from './sessionApi';
 import type { SessionGoalView } from './types';
+import './GoalPane.css';
 
 const statusLabels: Record<SessionGoalView['status'], string> = {
   active: '运行中',
   paused: '已暂停',
   complete: '已完成',
   stopped: '已停止',
-  budget_exhausted: '续行预算已用完'
+  budget_exhausted: '已达到预算限制'
 };
 
-/** An optional Session capability, not another chat mode or an implicit loop. */
-export default function GoalPane({
-  sessionId,
-  role,
-  revision,
-  paused
-}: {
+interface GoalPaneProps {
   sessionId: string;
   role: string | null;
   revision: number;
   paused: boolean;
-}) {
+}
+
+function validLimit(value: unknown, maximum: number, minimum = 1): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+  );
+}
+
+function pendingGoal(value: unknown): value is CreateSessionGoalRequest {
+  if (!value || typeof value !== 'object') return false;
+  const body = value as Partial<CreateSessionGoalRequest>;
+  return (
+    typeof body.creationToken === 'string' &&
+    body.creationToken.length >= 16 &&
+    typeof body.objective === 'string' &&
+    body.objective.trim().length > 0 &&
+    !!body.quota &&
+    validLimit(body.quota.maxWakes, 1000) &&
+    (body.quota.maxElapsedMs === undefined ||
+      validLimit(body.quota.maxElapsedMs, 2_592_000_000, 60_000)) &&
+    (body.quota.maxTokens === undefined || validLimit(body.quota.maxTokens, 1_000_000_000)) &&
+    (!body.continuationPolicy || validLimit(body.continuationPolicy.intervalMs, 86_400_000, 1000))
+  );
+}
+
+/** Goal state belongs to one account/session, including in-flight retry receipts. */
+export default function GoalPane(props: GoalPaneProps) {
   const { user } = useAuth();
+  return (
+    <GoalPaneContent
+      key={`${user?.id ?? 'guest'}:${props.sessionId}`}
+      {...props}
+      userId={user?.id}
+    />
+  );
+}
+
+function GoalPaneContent({
+  sessionId,
+  role,
+  revision,
+  paused,
+  userId
+}: GoalPaneProps & { userId: string | undefined }) {
   const [goals, setGoals] = useState<SessionGoalView[]>([]);
   const [objective, setObjective] = useState('');
   const [maxWakes, setMaxWakes] = useState(3);
   const [intervalMinutes, setIntervalMinutes] = useState(10);
   const [validMinutes, setValidMinutes] = useState(60);
+  const [maxTokens, setMaxTokens] = useState('');
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const lock = useRef(false);
   const pending = useRef<CreateSessionGoalRequest | null>(null);
-  const storageKey = `keeco.session.goal.${user?.id ?? 'guest'}:${sessionId}`;
-  const active = useRef(storageKey);
-  active.current = storageKey;
+  const storageKey = `keeco.session.goal.${userId ?? 'guest'}:${sessionId}`;
+  const active = useRef<string | null>(storageKey);
+  const readVersion = useRef(0);
+  useEffect(() => {
+    active.current = storageKey;
+    return () => {
+      active.current = null;
+    };
+  }, [storageKey]);
   const canWrite = role === 'owner' || role === 'editor';
-  const reload = async () => {
+  const reload = async (clearError = false) => {
+    const version = ++readVersion.current;
     const result = await listSessionGoals(sessionId);
-    if (active.current !== storageKey) return;
+    if (active.current !== storageKey || readVersion.current !== version) return;
     setGoals(result.goals);
+    setLoading(false);
+    if (clearError) setError(undefined);
     if (
       pending.current &&
       result.goals.some(
@@ -68,10 +116,12 @@ export default function GoalPane({
   };
   useEffect(() => {
     let closed = false;
+    const version = ++readVersion.current;
     void listSessionGoals(sessionId)
       .then((result) => {
-        if (closed) return;
+        if (closed || readVersion.current !== version) return;
         setGoals(result.goals);
+        setLoading(false);
         if (
           pending.current &&
           result.goals.some(
@@ -90,29 +140,32 @@ export default function GoalPane({
         }
       })
       .catch(() => {
-        if (!closed) setError('无法读取目标，请稍后重试。');
+        if (!closed && readVersion.current === version) {
+          setLoading(false);
+          setError('无法读取目标，请稍后重试。');
+        }
       });
     return () => {
       closed = true;
     };
-  }, [sessionId, revision, user?.id]);
+  }, [sessionId, revision, storageKey]);
   useEffect(() => {
     pending.current = null;
     try {
       const raw = window.sessionStorage.getItem(storageKey);
       if (raw) {
         const body: unknown = JSON.parse(raw);
-        if (
-          body &&
-          typeof body === 'object' &&
-          'creationToken' in body &&
-          typeof body.creationToken === 'string' &&
-          'objective' in body &&
-          typeof body.objective === 'string' &&
-          'quota' in body
-        ) {
-          pending.current = body as CreateSessionGoalRequest;
+        if (pendingGoal(body)) {
+          pending.current = body;
           setObjective(pending.current.objective);
+          setMaxWakes(pending.current.quota.maxWakes);
+          setValidMinutes((pending.current.quota.maxElapsedMs ?? 3_600_000) / 60_000);
+          setIntervalMinutes((pending.current.continuationPolicy?.intervalMs ?? 600_000) / 60_000);
+          setMaxTokens(
+            pending.current.quota.maxTokens === undefined
+              ? ''
+              : String(pending.current.quota.maxTokens)
+          );
           setError('有一个目标创建结果待确认，重试会复用原配置。');
         }
       }
@@ -123,6 +176,16 @@ export default function GoalPane({
 
   const create = async () => {
     if (lock.current || !canWrite || paused || !objective.trim()) return;
+    if (
+      !pending.current &&
+      (!validLimit(maxWakes, 1000) ||
+        !validLimit(validMinutes, 43200) ||
+        !validLimit(intervalMinutes, 1440) ||
+        (maxTokens.trim() && !validLimit(Number(maxTokens), 1_000_000_000)))
+    ) {
+      setError('请填写范围内的整数预算；Token 上限可以留空。');
+      return;
+    }
     lock.current = true;
     setBusy(true);
     setError(undefined);
@@ -134,7 +197,11 @@ export default function GoalPane({
         draftId: draft!.draftId,
         objective: objective.trim(),
         nextWake: new Date().toISOString(),
-        quota: { maxWakes, maxElapsedMs: validMinutes * 60_000 },
+        quota: {
+          maxWakes,
+          maxElapsedMs: validMinutes * 60_000,
+          ...(maxTokens.trim() ? { maxTokens: Number(maxTokens) } : {})
+        },
         continuationPolicy: { intervalMs: intervalMinutes * 60_000, maxWakes }
       };
       if (active.current !== storageKey) return;
@@ -199,15 +266,83 @@ export default function GoalPane({
 
   return (
     <section className="sess-goal-pane" aria-label="目标续行">
-      <h3>目标</h3>
-      <p>在次数和有效时长内继续处理；会话忙碌时等待空闲，不消耗续行次数。暂停、停止或授权失效后不再发起续行。</p>
+      <header className="sess-goal-heading">
+        <div>
+          <h3>目标</h3>
+          <p>按设定的预算继续推进，忙碌时等待当前任务结束。</p>
+        </div>
+        <ControlButton
+          htmlType="button"
+          disabled={busy || loading}
+          onClick={() => void reload(true).catch(() => setError('无法刷新目标状态。'))}
+        >
+          刷新状态
+        </ControlButton>
+      </header>
+      {loading ? <p role="status">正在读取目标…</p> : null}
+      {!loading && !goals.length && !error ? (
+        <p className="sess-goal-empty">还没有持续目标。写下结果要求，再设置续行预算。</p>
+      ) : null}
       {goals.map((goal) => (
-        <article key={goal.id} className="sess-activity">
-          <strong>{goal.objective}</strong>
-          <p>
-            {statusLabels[goal.status]}
-            {goal.nextWake ? ` · 下次 ${new Date(goal.nextWake).toLocaleString()}` : ''}
+        <article key={goal.id} className="sess-goal-card">
+          <div className="sess-goal-card-heading">
+            <strong>{goal.objective}</strong>
+            <span className="sess-goal-status" data-status={goal.status}>
+              {statusLabels[goal.status]}
+            </span>
+          </div>
+          <p className="sess-goal-schedule">
+            {goal.status === 'active' && goal.nextWake
+              ? `下次检查 ${new Date(goal.nextWake).toLocaleString()}`
+              : null}
+            {goal.status === 'budget_exhausted' ? '预算限制已停止继续推进，目标尚未完成。' : null}
           </p>
+          <dl className="sess-goal-limits">
+            <div>
+              <dt>最多续行</dt>
+              <dd>{goal.quota?.maxWakes ?? 1} 次</dd>
+            </div>
+            {goal.quota?.maxElapsedMs ? (
+              <div>
+                <dt>有效时长</dt>
+                <dd>{Math.round(goal.quota.maxElapsedMs / 60_000)} 分钟</dd>
+              </div>
+            ) : null}
+            {goal.quota?.maxTokens !== undefined ? (
+              <div>
+                <dt>模型 Token 上限</dt>
+                <dd>{goal.quota.maxTokens.toLocaleString()}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {goal.quota?.maxTokens !== undefined ? (
+            <div className="sess-goal-budget" aria-label="模型 Token 额度">
+              {goal.tokenUsage?.status === 'available' ? (
+                <>
+                  <dl className="sess-goal-limits">
+                    <div>
+                      <dt>已计入</dt>
+                      <dd>{goal.tokenUsage.charged.toLocaleString()}</dd>
+                    </div>
+                    <div>
+                      <dt>待结算预留</dt>
+                      <dd>{goal.tokenUsage.reserved.toLocaleString()}</dd>
+                    </div>
+                    <div>
+                      <dt>可用额度</dt>
+                      <dd>{goal.tokenUsage.remaining.toLocaleString()}</dd>
+                    </div>
+                  </dl>
+                  {goal.tokenUsage.reserved > 0 ? (
+                    <p>预留包含进行中或缺少用量回执的调用，不能当作实际消耗。</p>
+                  ) : null}
+                  <p>下一次调用须有足够的输入与输出预留额度。</p>
+                </>
+              ) : (
+                <p role="status">用量暂不可用，请刷新重试。</p>
+              )}
+            </div>
+          ) : null}
           {canWrite && ['active', 'paused', 'budget_exhausted'].includes(goal.status) ? (
             <div className="sess-header-actions">
               {goal.status === 'active' ? (
@@ -221,7 +356,7 @@ export default function GoalPane({
               ) : goal.status === 'paused' ? (
                 <ControlButton
                   htmlType="button"
-                  disabled={busy || paused || goal.authorization?.principalId !== user?.id}
+                  disabled={busy || paused || goal.authorization?.principalId !== userId}
                   onClick={() => void control(goal, 'active')}
                 >
                   继续
@@ -232,7 +367,7 @@ export default function GoalPane({
                 disabled={busy}
                 onClick={() => void control(goal, 'complete')}
               >
-                完成目标
+                标记完成
               </ControlButton>
               {goal.status !== 'budget_exhausted' ? (
                 <ControlButton
@@ -249,67 +384,89 @@ export default function GoalPane({
       ))}
       {canWrite ? (
         <form
+          className="sess-goal-create"
           onSubmit={(event) => {
             event.preventDefault();
             void create();
           }}
         >
+          <h4>新目标</h4>
+          {paused ? <p role="status">会话已暂停，继续会话后可开启目标。</p> : null}
           <label>
             目标内容
-            <TextInput
+            <MultilineInput
+              autoSize={{ minRows: 2, maxRows: 6 }}
+              required
               value={objective}
               maxLength={20_000}
               disabled={busy || Boolean(pending.current)}
               onChange={(event) => setObjective(event.target.value)}
             />
           </label>
-          <label>
-            最多续行次数
-            <TextInput
-              type="number"
-              min={1}
-              max={1000}
-              value={maxWakes}
-              disabled={busy || Boolean(pending.current)}
-              onChange={(event) => setMaxWakes(Number(event.target.value))}
-            />
-          </label>
-          <label>
-            续行有效时长（分钟，含暂停）
-            <TextInput
-              type="number"
-              min={1}
-              max={43200}
-              value={validMinutes}
-              disabled={busy || Boolean(pending.current)}
-              onChange={(event) => setValidMinutes(Number(event.target.value))}
-            />
-          </label>
-          <p>到期后不再发起新的续行，已经开始的任务仍可完成。</p>
-          <label>
-            间隔（分钟）
-            <TextInput
-              type="number"
-              min={1}
-              max={1440}
-              value={intervalMinutes}
-              disabled={busy || Boolean(pending.current)}
-              onChange={(event) => setIntervalMinutes(Number(event.target.value))}
-            />
-          </label>
+          <div className="sess-goal-fields">
+            <label>
+              最多续行次数
+              <TextInput
+                type="number"
+                required
+                step={1}
+                min={1}
+                max={1000}
+                value={maxWakes}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setMaxWakes(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              续行有效时长（分钟，含暂停）
+              <TextInput
+                type="number"
+                required
+                step={1}
+                min={1}
+                max={43200}
+                value={validMinutes}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setValidMinutes(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              间隔（分钟）
+              <TextInput
+                type="number"
+                required
+                step={1}
+                min={1}
+                max={1440}
+                value={intervalMinutes}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setIntervalMinutes(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              模型 Token 上限（可选）
+              <TextInput
+                type="number"
+                min={1}
+                max={1_000_000_000}
+                step={1}
+                placeholder="不额外限制"
+                value={maxTokens}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(event) => setMaxTokens(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="sess-goal-help">
+            时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo
+            管理的模型调用，不包含外部智能体的自有调用。
+          </p>
           <ControlButton htmlType="submit" disabled={busy || paused || !objective.trim()}>
             {pending.current ? '重试原配置' : '开启目标'}
           </ControlButton>
         </form>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
-      <ControlButton
-        htmlType="button"
-        disabled={busy}
-        onClick={() => void reload().catch(() => setError('无法刷新目标状态。'))}
-      >
-        刷新状态
-      </ControlButton>
     </section>
   );
 }

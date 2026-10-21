@@ -33,7 +33,10 @@ export interface SessionGoalView {
   objective: string;
   status: 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
   nextWake: string | null;
-  quota: { maxWakes?: number; maxElapsedMs?: number } | null;
+  quota: { maxWakes?: number; maxElapsedMs?: number; maxTokens?: number } | null;
+  tokenUsage?: { status: 'unavailable' } | {
+    status: 'available'; charged: number; reserved: number; remaining: number;
+  };
   authorization?: { principalId: string } | null;
 }
 

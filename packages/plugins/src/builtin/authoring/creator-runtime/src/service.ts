@@ -43,7 +43,8 @@ export interface CreatorServiceOptions {
 const actorOf = (job: CreatorJob): CreatorActor => ({
   tenantId: job.tenantId,
   userId: job.userId,
-  sessionId: job.sessionId
+  sessionId: job.sessionId,
+  ...(job.modelOrigin ? { modelOrigin: structuredClone(job.modelOrigin) } : {})
 });
 
 function dependencies(job: CreatorJob, artifact: CreatorArtifact): CreatorArtifact[] {
@@ -99,6 +100,19 @@ export class CreatorService {
     job.version += 1;
     job.updatedAt = this.now().toISOString();
     await save(step);
+  }
+
+  private locked<T>(
+    actor: CreatorActor,
+    id: string,
+    work: (job: CreatorJob, save: CreatorCheckpoint) => Promise<T>
+  ): Promise<T> {
+    return this.options.store.locked(actor, id, async (job, save) => {
+      // A new trusted tool operation supplies its own origin. UI recovery
+      // without a current invocation retains the previously persisted one.
+      if (actor.modelOrigin) job.modelOrigin = structuredClone(actor.modelOrigin);
+      return work(job, save);
+    });
   }
 
   private async cancellableTest<T>(
@@ -314,7 +328,7 @@ export class CreatorService {
       if (!exact && pending.length > 1) throw new CreatorError('creator_command_ambiguous');
       const intake = exact ?? pending[0];
       if (intake)
-        return this.options.store.locked(actor, intake.id, async (job, save) => {
+        return this.locked(actor, intake.id, async (job, save) => {
           await this.available(job);
           const parsed = this.options.registry
             .resolve(job.capability, job.pins[job.capability]!)
@@ -361,7 +375,7 @@ export class CreatorService {
       createdAt: time,
       updatedAt: time
     });
-    return this.options.store.locked(actor, job.id, async (current, save) => {
+    return this.locked(actor, job.id, async (current, save) => {
       if (current.state !== 'drafting' && current.state !== 'failed')
         return structuredClone(current);
       await this.draft(current, save, signal);
@@ -436,7 +450,7 @@ export class CreatorService {
     source: NonNullable<CreatorJob['cancellation']>['source']
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'create');
-    return this.options.store.locked(actor, id, async (job, save) => {
+    return this.locked(actor, id, async (job, save) => {
       if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
       if (
         job.state !== 'cancelled' ||
@@ -476,7 +490,7 @@ export class CreatorService {
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'create');
     const requirements = authoringRequirementsSchema.parse(input);
-    return this.options.store.locked(actor, id, async (job, save) => {
+    return this.locked(actor, id, async (job, save) => {
       if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
       if (
         job.cancellation ||
@@ -511,7 +525,7 @@ export class CreatorService {
     signal?: AbortSignal
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'create');
-    return this.options.store.locked(actor, id, async (job, save) => {
+    return this.locked(actor, id, async (job, save) => {
       if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
       if (
         job.state === 'published' ||
@@ -1082,7 +1096,7 @@ export class CreatorService {
     signal?: AbortSignal
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'test');
-    return this.options.store.locked(actor, id, async (job, save) => {
+    return this.locked(actor, id, async (job, save) => {
       if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
       if (job.activeStep?.kind === 'draft') throw new CreatorError('creator_pending_draft_receipt');
       const interrupted = job.repairs?.find(
@@ -1205,7 +1219,7 @@ export class CreatorService {
     source: 'model' | 'human' = 'human'
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'publish');
-    return this.options.store.locked(actor, id, async (job, save) => {
+    return this.locked(actor, id, async (job, save) => {
       const stale = job.version !== expectedVersion;
       // The UI and model may both prepare the exact same tested result.
       // Only the immediately preceding version can replay a live proposal;
@@ -1285,7 +1299,7 @@ export class CreatorService {
     }
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'publish');
-    return this.options.store.locked(actor, input.jobId, async (job, save) => {
+    return this.locked(actor, input.jobId, async (job, save) => {
       const previous = job.reviewChoice;
       if (
         !job.confirmation &&

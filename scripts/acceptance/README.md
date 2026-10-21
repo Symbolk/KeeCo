@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+- DSH／OpenClaw／Hermes 真实本机任务：构建后启动 `node scripts/acceptance/external-agent-setup-live.mjs --native-providers`，再串行运行 `external-agent-tasks-live.mjs --<provider>-only --native --project --file-scenario=<scenario>`。provider 为 `deepseek-harness`、`openclaw`、`hermes-agent`，scenario 为 `approve`、`reject-write`、`cancel-write`、`revoke-write`。使用原生登录／模型，消耗真实服务额度，不能传 `--wire-fixture` 冒充真实验收。检查各结果文件无顶层 `failure`，结束 SIGTERM 清理宿主并核对 `cleaned=true`。协议、版本及边界见[本机运行验收](../../docs/reviews/2026-10-21-native-agent-runtime-validation.md)。
+
 - 本机协议能力：`node scripts/acceptance/native-agent-protocols.mjs` 实测 Codex/ZCode 目录和 WorkBuddy ACP 初始化能力，不发送模型请求；结果 `.local/external-agent-library/protocols.json`，仅关闭自有进程并清理临时目录。
 - 本机智能体项目／会话目录：构建当前工作区后执行 `node scripts/acceptance/external-agent-library.mjs`。独立 SQLite、附件、cookie、密钥和浏览器，读取本机真实协议/索引，验证现有项目与会话列表关联、重复加载幂等、来源标记、Codex 原生历史、目录授权阻断、桌面及窄屏展示；不调用模型、不恢复原会话、不授予目录权限。结果 `.local/external-agent-library/report.json` 须 `passed=true`、`cleaned=true`。实现范围见 [本机目录设计](../../docs/plans/2026-10-21-native-agent-library.md)。
 
@@ -380,3 +382,7 @@ Node 24 构建当前 API、保持工作区 Vite 后，运行 `node scripts/accep
 ## 白板标签页与图文笔记（2026-10-21）
 
 Node 24 下运行 `node scripts/acceptance/whiteboard-engine.mjs` 验证绘图底层；构建当前后端后运行 `node --import tsx scripts/acceptance/whiteboard.mjs` 验证真实白板编辑器、API、Cordis、工具贡献、HMR、笔记与导出。后者启动独立 Vite 与 API，使用临时 SQLite、账号／会话、Cookie 和文件目录，结束在 finally 清理；不读取日常凭据或写入日常库。报告与导出产物位于 `.local/whiteboard-acceptance/`。工具直接由测试驱动，不代表真实 LLM 或物理笔／IME 通过；范围见 [验收记录](../../docs/reviews/2026-10-21-whiteboard-plugin.md)。
+
+### 目标额度与持续任务控制
+
+Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/session-goals.mjs`。脚本使用独立 personal-local SQLite、附件、cookie 和内存密钥，验证真实目标 API、暂停／刷新恢复／继续／停止、可选 Token 上限和 390px 窄屏。额度回执由测试明确构造，不调用真实模型；实际模型协议及累计用量链路由 `tests/coding-skills-harness.test.ts` 覆盖。报告与截图在 `.local/session-goals-acceptance/`，finally 中关闭宿主和浏览器并删除临时数据。

@@ -3,6 +3,7 @@ import { toolUserArguments } from '../domain/toolInput.js';
 import { PLUGIN_CAPABILITY_PREFIX, pluginCapabilityId } from './target.js';
 import type { ExecutionTarget, ToolCapability } from './target.js';
 import { PRINCIPAL_SOURCES, type InvocationContext } from './binding.js';
+import { withModelInvocationOrigin } from './model-origin.js';
 
 /**
  * E01 round-5/6 — the plugin execution接点, owned by the agent-runtime
@@ -687,7 +688,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       installation: invocationContext.tool?.plugin ?? null
     };
     try {
-      const output = await declared.handler(context);
+      const output = await withModelInvocationOrigin(invocationContext, () => declared.handler(context));
       // R result discrimination (round-8): an explicit unknown-effect
       // declaration settles the attempt as external-unknown — call UNKNOWN,
       // run `unknown_side_effect`, no re-dispatch — never a succeeded receipt

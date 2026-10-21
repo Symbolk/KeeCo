@@ -7,6 +7,7 @@ import {
   buildExecutionBinding,
   historyContentDigest,
   invocationOf,
+  currentModelInvocationOrigin,
   type ExecutionPrincipal,
   type ModelClient
 } from '@keeco/agent-runtime';
@@ -139,7 +140,12 @@ describe('native Agent tools through the execution ledger', () => {
   });
 
   it('preserves business name arguments in the harness path without accepting runtime metadata', async () => {
-    const handler = vi.fn(async (input: Record<string, unknown>) => ({ name: input['name'] }));
+    let observed: ReturnType<typeof currentModelInvocationOrigin>;
+    const handler = vi.fn(async (input: Record<string, unknown>) => {
+      await Promise.resolve();
+      observed = currentModelInvocationOrigin();
+      return { name: input['name'] };
+    });
     const { target, service } = setup(
       {
         id: 'unused',
@@ -179,6 +185,10 @@ describe('native Agent tools through the execution ledger', () => {
         )
       ).rejects.toThrow();
       expect(handler).toHaveBeenCalledTimes(1);
+      expect(observed).toMatchObject({ runId: submitted.run.id, callId: 'named-call',
+        bindingDigest: submitted.run.binding?.closureDigest,
+        principal: { tenantId: principal.tenantId, subjectId: principal.subject.id } });
+      expect(currentModelInvocationOrigin()).toBeUndefined();
     } finally {
       await target.close();
     }

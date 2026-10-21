@@ -1,4 +1,13 @@
-import { withGoalModelBudget, type GoalModelBudgetResolver } from './goal-model-budget.js';
+import {
+  currentModelInvocationOrigin,
+  withModelInvocationOrigin,
+  type InvocationContext
+} from '@keeco/agent-runtime';
+import {
+  GoalModelBudgetError,
+  withGoalModelBudget,
+  type GoalModelBudgetResolver
+} from './goal-model-budget.js';
 import { newEntityId } from '@keeco/ids';
 import { validateModelDispatch } from '@keeco/agent-protocol';
 import {
@@ -405,23 +414,34 @@ export function createGovernedDispatchModelClient(
       if (options.goalBudget) {
         const reservations = quotaGuard.reservations;
         if (!reservations) throw new Error('goal_budget_reservation_unavailable');
-        client = withGoalModelBudget(client, binding, { resolve: options.goalBudget, reservations });
+        client = withGoalModelBudget(client, binding, {
+          resolve: options.goalBudget,
+          reservations
+        });
       }
       return createTpmAccountingClient(client, quotaGuard, binding, options.onError, requestId);
     }
   });
 }
 
+export type GovernedAdHocModelCall = (
+  input: Parameters<ReturnType<typeof createAdHocModelCall>>[0] & {
+    /** Host-retained task provenance. Not accepted by public request schemas. */
+    modelOrigin?: InvocationContext;
+  }
+) => ReturnType<ReturnType<typeof createAdHocModelCall>>;
+
 /** Authenticated ad-hoc model calls use the same provider quota and usage ledger. */
 export function createGovernedAdHocModelCall(
   options: Parameters<typeof createAdHocModelCall>[0] & {
+    goalBudget?: GoalModelBudgetResolver;
     quotaGuard: QuotaGuard;
     usageMeter: UsageMeter | null;
     traceSink: TraceSink | null;
     onError?: (message: string) => void;
   }
-): ReturnType<typeof createAdHocModelCall> {
-  return createAdHocModelCall({
+): GovernedAdHocModelCall {
+  const call = createAdHocModelCall({
     ...options,
     onQuota: async (binding) => {
       if (binding.provider.rpmLimit !== null && binding.provider.rpmLimit >= 1)
@@ -481,6 +501,24 @@ export function createGovernedAdHocModelCall(
           },
           { sink: options.traceSink, onError: (message) => options.onError?.(message) }
         );
+      const origin = currentModelInvocationOrigin();
+      if (origin) {
+        // Preserve the caller's independently resolved model/principal; a
+        // parent task cannot fund inference under a different local identity.
+        if (
+          origin.principal.tenantId !== principal.tenantId ||
+          origin.principal.subjectKind !== 'user' ||
+          origin.principal.subjectId !== principal.userId
+        )
+          throw new GoalModelBudgetError('goal_token_budget_invalid');
+        if (!options.goalBudget || !options.quotaGuard.reservations)
+          throw new GoalModelBudgetError('goal_token_budget_unverifiable');
+        client = withGoalModelBudget(client, binding, {
+          origin,
+          resolve: options.goalBudget,
+          reservations: options.quotaGuard.reservations
+        });
+      }
       // Outermost: the same provider tpm accounting the dispatch path uses.
       return createTpmAccountingClient(
         client,
@@ -491,6 +529,12 @@ export function createGovernedAdHocModelCall(
       );
     }
   });
+  return (input) => {
+    const { modelOrigin, ...request } = input;
+    return modelOrigin
+      ? withModelInvocationOrigin(modelOrigin, () => call(request))
+      : call(request);
+  };
 }
 
 /** B01 convergence: the shared model-client cascade tail (provider → echo). */

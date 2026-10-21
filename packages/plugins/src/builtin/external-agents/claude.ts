@@ -1,3 +1,4 @@
+import { meetsMinimumVersion } from './compatibility.js';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, mkdir, realpath } from 'node:fs/promises';
@@ -267,8 +268,8 @@ export class ClaudeConnection {
         const launch = { command: executable, cwd, env, signal: activeSignal };
         const version = await this.runner({ ...launch, args: ['--version'] });
         // Version gate covers the restricted + safe-mode behavior verified by this adapter.
-        const match = /^2\.1\.(\d+) \(Claude Code\)\s*$/.exec(version.stdout.trim());
-        if (version.code !== 0 || !match || Number(match[1]) < 302)
+        const match = /^(\d+\.\d+\.\d+) \(Claude Code\)\s*$/.exec(version.stdout.trim());
+        if (version.code !== 0 || !match || !meetsMinimumVersion(match[1], '2.1.302'))
           throw new Error('external_agent_claude_version_unsupported');
         const base = this.config.nativeConfiguration
           ? ['--safe-mode', '--setting-sources', 'user']
@@ -341,7 +342,7 @@ export class ClaudeConnection {
                 message.mcp_servers.length ||
                 !Array.isArray(message.additional_directories) ||
                 message.additional_directories.length ||
-                message.claude_code_version !== `2.1.${match[1]}`
+                !meetsMinimumVersion(message.claude_code_version, '2.1.302')
               )
                 throw new Error('external_agent_runtime_policy_mismatch');
               initialized = true;

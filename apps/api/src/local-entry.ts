@@ -122,6 +122,8 @@ import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import {
   createAssemblyModelCapacity,
+  resolveNativeBinding,
+  validateNativeBinding,
   ModelCatalogService,
   ProviderProbe,
   TenantScopeModelAccessPolicy
@@ -1257,7 +1259,7 @@ export async function startPersonalLocal(
               })
             },
             store: services.catalog,
-            composeClient: (local) => connectedModels.client(local),
+            composeClient: (local, governance) => connectedModels.client(local, governance),
             credentials: new ProviderCredentialResolver(await secrets.box()),
             principal: { tenantId: actor.tenantId, userId: actor.userId },
             // A04 request 17: the billing wrap fills in with the delegation
@@ -1885,6 +1887,11 @@ export async function startPersonalLocal(
         const catalog = catalogServices.get()?.catalog;
         if (!catalog || !secrets) throw new Error('Meeting model unavailable');
         const call = createGovernedAdHocModelCall({
+          goalBudget: createGoalModelBudgetResolver({
+            runs: { getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null },
+            admission: runtime.context.personalLocalSessions.admission,
+            goals: runtime.context.personalLocalSessions.store
+          }),
           ...(await localModelGovernance(database)),
           usageMeter: null,
           store: catalog,
@@ -2127,6 +2134,11 @@ export async function startPersonalLocal(
         agents: localAgents,
         actor: resolveActor,
         modelCall: createGovernedAdHocModelCall({
+          goalBudget: createGoalModelBudgetResolver({
+            runs: { getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null },
+            admission: runtime.context.personalLocalSessions.admission,
+            goals: runtime.context.personalLocalSessions.store
+          }),
           ...(await localModelGovernance(database)),
           usageMeter: null,
           store: runtime.context.personalLocalModelCatalog.catalog,
@@ -2244,6 +2256,25 @@ export async function startPersonalLocal(
       externalStore = store;
       const permissions = localPermissions;
       const authority: import('@keeco/plugins/builtin/external-agents').ExternalAgentAuthority = {
+        async modelAccess(run, identifier) {
+          const catalog = catalogServices.get()?.catalog;
+          if (!catalog || !secrets || !run.input.principal) throw new Error('external_agent_model_authority_required');
+          const principal = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+          const policy = new TenantScopeModelAccessPolicy(catalog, async actor => [actor]);
+          const binding = await resolveNativeBinding(catalog, policy, principal, identifier);
+          const protocol = binding.route.protocol;
+          if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat') throw new Error('external_agent_model_protocol_unsupported');
+          const invoke = await localDataGateway(database, catalog, new ProviderCredentialResolver(await secrets.box()));
+          return { identifier, protocol, contextLength: binding.model.contextLength ?? 128_000, maxOutputTokens: binding.model.maxOutputTokens ?? 8192,
+            async call(request) {
+              await validateNativeBinding(catalog, policy, principal, binding);
+              return invoke({ ...principal, modelIdentifier: identifier, request: { ...request, validateInput: async signal => {
+                await request.validateInput?.(signal);
+                await validateNativeBinding(catalog, policy, principal, binding);
+              } } });
+            }
+          };
+        },
         approveFile: createExternalFileApproval(database, runs.store),
         async nativeSession(run, provider, project) {
           const sessionId = run.input.sessionContext?.sessionId;
@@ -2626,7 +2657,7 @@ export async function startPersonalLocal(
               })
             },
         store: services.catalog,
-        composeClient: (local) => connectedModels.client(local),
+        composeClient: (local, governance) => connectedModels.client(local, governance),
         credentials: new ProviderCredentialResolver(await secrets.box()),
         principal: { tenantId: actor.tenantId, userId: actor.userId },
         ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
@@ -3188,6 +3219,11 @@ export async function startPersonalLocal(
             const catalog = catalogServices.get()?.catalog;
             if (!catalog) throw new Error('session_title_model_unavailable');
             const call = createGovernedAdHocModelCall({
+          goalBudget: createGoalModelBudgetResolver({
+            runs: { getRun: async (id) => runtime.context.personalLocalRuns?.store.getRun(id) ?? null },
+            admission: runtime.context.personalLocalSessions.admission,
+            goals: runtime.context.personalLocalSessions.store
+          }),
               store: catalog,
               policy: new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]),
               credentials: new ProviderCredentialResolver(await secrets.box()),
@@ -3234,9 +3270,11 @@ export async function startPersonalLocal(
         }
     }
   });
-  if (lazySessionExecution)
+  if (lazySessionExecution) {
+    const budgetReservations = (await localModelGovernance(database)).quotaGuard.reservations;
     localSessionCapabilities = await openLocalSessionCapabilities({
       app,
+      ...(budgetReservations ? { budgetReservations } : {}),
       context: runtime.context,
       db: database,
       store: sessions.store,
@@ -3250,6 +3288,7 @@ export async function startPersonalLocal(
       kick: sessionKick,
       workspaceId: config.runtime.workspaceId
     });
+  }
   if (runsLedger !== undefined) {
     if (localAgents)
       localAutomation = await openLocalAutomation({

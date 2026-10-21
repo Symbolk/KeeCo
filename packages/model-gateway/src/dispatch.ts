@@ -212,6 +212,7 @@ export function createAdHocModelCall(deps: {
     readonly responseFormat?: ModelGenerateRequest['responseFormat'];
     readonly auditRequestId?: string;
     readonly beforeDispatch?: ModelGenerateRequest['beforeDispatch'];
+    readonly beforeInferenceDispatch?: ModelGenerateRequest['beforeInferenceDispatch'];
   };
 }) => Promise<{
   toolCalls?: import('@keeco/agent-protocol').ModelToolCall[];

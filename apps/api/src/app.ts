@@ -3264,6 +3264,9 @@ async function buildAppCore(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          ...(pool ? { goalBudget: createGoalModelBudgetResolver({
+            runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
+          }) } : {}),
           ...(documentAttachments
             ? {
                 readMedia: documentModelMediaReader(documentAttachments),
@@ -6981,6 +6984,7 @@ async function buildAppCore(
         });
       registerSessionGoalRoutes(app, {
         goals: sessionGoalContinuation,
+        ...(quotaGuard.reservations ? { budgetReservations: quotaGuard.reservations } : {}),
         admission: unifiedSessionAdmission,
         resolveActor: sessionResolveActor,
         workspaceId: scope.workspaceId,

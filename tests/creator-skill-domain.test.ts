@@ -104,6 +104,61 @@ function setup() {
 }
 
 describe('Skill Creator domain and MCP integration', () => {
+  it('retains candidate identity and draft recovery across trusted invocation changes', async () => {
+    const f = setup();
+    const modelOrigin: NonNullable<CreatorActor['modelOrigin']> = {
+      runId: newEntityId(),
+      sessionId: f.actor.sessionId,
+      callId: newEntityId(),
+      attemptId: newEntityId(),
+      generation: 1,
+      bindingDigest: 'retained',
+      principal: {
+        tenantId: f.actor.tenantId,
+        workspaceId: newEntityId(),
+        subjectId: f.actor.userId,
+        subjectKind: 'user',
+        source: 'automation'
+      },
+      modelIdentifier: null,
+      modelCatalogId: null,
+      modelSemanticDigest: null,
+      agentReleaseId: null,
+      tool: null
+    };
+    const original = { ...f.actor, modelOrigin };
+    const resumed = {
+      ...f.actor,
+      modelOrigin: { ...modelOrigin, runId: newEntityId(), attemptId: newEntityId() }
+    };
+    const { examples: _examples, ...content } = f.input;
+    const input = {
+      actor: original,
+      content,
+      dependencies: [],
+      operationKey: 'retained-draft'
+    };
+    const draft = await f.domain.save(input);
+    expect(await f.domain.recoverDraft!({ ...input, actor: resumed })).toEqual(draft);
+    expect(await f.domain.save({ ...input, actor: resumed })).toEqual(draft);
+    const candidate = await f.domain.freeze({ actor: original, draft, dependencies: [] });
+    expect((await f.domain.freeze({ actor: resumed, draft, dependencies: [] })).digest).toBe(
+      candidate.digest
+    );
+    await expect(
+      f.domain.validate({ actor: resumed, candidate, dependencies: [] })
+    ).resolves.toBeUndefined();
+    expect(candidate.snapshot['actor']).toEqual(f.actor);
+
+    const job = await f.service.create(original, 'skill-creator', f.input, 'origin-change');
+    const tested = await f.service.test(resumed, job.id, job.version);
+    expect(tested.modelOrigin).toEqual(resumed.modelOrigin);
+    // A UI/worker recovery has no new invocation and keeps the saved funding source.
+    const recovered = await f.service.test(f.actor, job.id, tested.version);
+    expect(recovered.modelOrigin).toEqual(resumed.modelOrigin);
+    expect(recovered.artifacts[0]?.candidate?.digest).toBe(tested.artifacts[0]?.candidate?.digest);
+  });
+
   it('freezes bounded reference snapshots in the tested and published Skill bytes', async () => {
     const f = setup();
     const references = [{ title: '口径说明', content: '销售增长率以不含税收入计算。' }];

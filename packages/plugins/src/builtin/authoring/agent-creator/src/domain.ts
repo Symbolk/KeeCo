@@ -13,6 +13,7 @@ import {
 import {
   CreatorError,
   creatorDigest,
+  creatorActorIdentity,
   type CreatorActor,
   type CreatorArtifact,
   type CreatorCandidate,
@@ -119,7 +120,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
   ) => {
     if (
       creatorDigest(candidate.snapshot) !== candidate.digest ||
-      creatorDigest(candidate.snapshot['actor']) !== creatorDigest(actor)
+      creatorDigest(candidate.snapshot['actor']) !== creatorDigest(creatorActorIdentity(actor))
     )
       throw new CreatorError('creator_candidate_changed');
     const authoring = context(candidate.draft);
@@ -168,7 +169,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       ? context(input.previous).key
       : target
         ? target.spec.metadata.key
-        : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`;
+        : `creator-${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey }).slice(7, 47)}`;
     const authoring: Authoring = {
       key,
       content,
@@ -197,7 +198,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
           ? context(input.previous).key
           : authoring.content.target
             ? authoring.key
-            : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`)
+            : `creator-${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey }).slice(7, 47)}`)
     )
       throw new CreatorError('creator_authoring_context_changed');
     return authoring;
@@ -243,7 +244,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
           ? await options.agents.getAgent(input.actor.tenantId, authoring.content.target.agentId)
           : await options.agents.findAgentByCreationKey(
               input.actor.tenantId,
-              `creator:${creatorDigest({ actor: input.actor, operationKey: input.operationKey })}`
+              `creator:${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey })}`
             );
       if (!agent) return undefined;
       const draft = await owned(input.actor, agent.id);
@@ -278,7 +279,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
           actor: input.actor.userId,
           name: authoring.content.name,
           spec,
-          idempotencyKey: `creator:${creatorDigest({ actor: input.actor, operationKey: input.operationKey })}`
+          idempotencyKey: `creator:${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey })}`
         });
         const draft = await owned(input.actor, agent.id);
         if (draft.digest !== canonicalizeSpec(spec).digest)
@@ -325,7 +326,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       await options.resources.validate(actor, context(draft).resources, context(draft).content);
       const snapshot = {
         schema: 'keeco.creator-agent-candidate/v1',
-        actor,
+        actor: creatorActorIdentity(actor),
         spec,
         resources: context(draft).resources,
         skills: dependencies.map((entry) => ({
@@ -349,7 +350,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       if (agent.createdBy !== actor.userId) throw new CreatorError('creator_agent_not_owned');
       if (
         creatorDigest(candidate.snapshot) !== candidate.digest ||
-        creatorDigest(candidate.snapshot['actor']) !== creatorDigest(actor)
+        creatorDigest(candidate.snapshot['actor']) !== creatorDigest(creatorActorIdentity(actor))
       )
         throw new CreatorError('creator_candidate_changed');
       const spec = mapPublished(original(candidate.draft), dependencies);

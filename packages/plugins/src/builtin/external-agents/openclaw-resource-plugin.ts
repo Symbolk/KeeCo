@@ -1,6 +1,7 @@
 /** Official OpenClaw plugin entry, loaded only in the invocation-owned Gateway.
  * No monkey patches or private runtime imports. The MCP endpoint owns all files. */
 export const openClawResourcePlugin = String.raw`
+import { writeFile, rename } from 'node:fs/promises';
 export default {
   id: 'keeco-workspace', name: 'KeeCo workspace',
   register(api) {
@@ -38,6 +39,12 @@ export default {
       if (!['keeco_read_file', 'keeco_write_file'].includes(event.toolName))
         return { block: true, blockReason: 'This KeeCo task may only use its authorized workspace tools.' };
     }, { priority: 10000 });
+    api.on('agent_end', async (event, context) => {
+      // Only bounded lifecycle metadata; never messages, credentials or raw errors.
+      await writeFile(config.outcomePath + '.pending', JSON.stringify({ success: event.success === true,
+        sessionKey: context.sessionKey, runId: event.runId || context.runId }), { mode: 0o600 });
+      await rename(config.outcomePath + '.pending', config.outcomePath);
+    });
   }
 };
 `;

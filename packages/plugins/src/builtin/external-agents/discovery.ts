@@ -111,10 +111,8 @@ export class DesktopExternalAgentDiscovery {
           disabled: '已在本地配置中停用',
           'not-installed': '未检测到本地安装，请安装后重新扫描',
           unsupported:
-            native?.installed ? (definition.provider === 'openclaw'
-              ? '已发现本机入口；Gateway 资源执行尚未接入 KeeCo 审批，暂不开放任务执行'
-              : '已发现本机启动器；运行入口尚未验证，请修复或使用官方安装入口后重新扫描') : bundle?.installed && !bundle.verified
-              ? `已安装 ${bundle.version ?? '未知版本'}；当前已验证版本为 ${bundle.expected ?? '待验证'}，暂不能委托执行。`
+            native?.installed ? '已发现本机入口；当前运行方式或系统尚未验证，请检查安装后重新扫描' : bundle?.installed && !bundle.verified
+              ? `已安装 ${bundle.version ?? '未知版本'}；最低支持版本为 ${bundle.expected ?? '待验证'}，暂不能委托执行。`
               : '当前系统暂不支持所需的受控运行方式',
           'configuration-required': '请先配置 OpenCode 模型及模型服务访问地址',
           available: isNativeAcpProvider(definition.provider)

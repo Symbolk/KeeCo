@@ -19,6 +19,7 @@ import {
 } from './desktop-protocols.js';
 
 export interface DesktopHostInput {
+  modelRelay?: Awaited<ReturnType<typeof import('./model-relay.js').externalModelRelay>>;
   /** Authoritative catalog reference; never accepted from tool arguments. */
   nativeSessionRef?: string;
   nativeConfiguration?: boolean;

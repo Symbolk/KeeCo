@@ -11,6 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import { isEntityId } from '@keeco/ids';
+import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource } from '@keeco/contracts';
 import type {
   AppendEventInput,
   SessionEventRow,
@@ -34,6 +35,8 @@ export interface SessionGoalQuota {
 }
 
 export interface SessionGoalAuthorization {
+  /** Retained user selections; reauthorized at each wake, never copied as a binding. */
+  execution?: SessionGoalExecution;
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
   principalId: string;
   historyFromInputSeq: number;
@@ -61,6 +64,8 @@ export interface SessionGoalRecord {
 }
 
 export interface CreateGoalInput {
+  execution?: SessionGoalExecution;
+  sourceInput?: SessionGoalSource;
   /** Server-issued one-use credential, consumed with the goal row. */
   creationToken?: string;
   goalId: string;
@@ -201,6 +206,17 @@ export class SessionGoalContinuation {
     )
       throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
     const maxWakes = input.quota?.maxWakes ?? 1;
+    const parsedExecution = sessionGoalExecutionSchema.optional().safeParse(input.execution);
+    const parsedSource = sessionGoalSourceSchema.optional().safeParse(input.sourceInput);
+    if (!parsedExecution.success || !parsedSource.success)
+      throw new SessionError('goal_authorization_required', '目标执行选项不合法。');
+    const execution = parsedExecution.data;
+    const sourceInput = parsedSource.data;
+    if (sourceInput) {
+      if (!contentVisible(position, 'members', sourceInput.inputSeq))
+        throw new SessionError('goal_authorization_required', '目标来源已不可读取。');
+      await this.sessions.requireGoalSource(scope, input.actor, sessionId, sourceInput);
+    }
     const maxElapsedMs = input.quota?.maxElapsedMs;
     const maxTokens = input.quota?.maxTokens;
     const plannedWakes = input.continuationPolicy?.maxWakes;
@@ -230,7 +246,9 @@ export class SessionGoalContinuation {
           objective: input.objective,
           nextWake: input.nextWake?.toISOString() ?? null,
           quota,
-          continuationPolicy: input.continuationPolicy ?? null
+          continuationPolicy: input.continuationPolicy ?? null,
+          ...(execution === undefined ? {} : { execution }),
+          ...(sourceInput === undefined ? {} : { sourceInput })
         })
       )
       .digest('hex');
@@ -244,7 +262,7 @@ export class SessionGoalContinuation {
     }
     const executionOptions = existing
       ? undefined
-      : await this.sessions.recordedExecutionOptions(scope, sessionId);
+      : execution !== undefined ? execution.executionOptions : await this.sessions.recordedExecutionOptions(scope, sessionId);
     const goal =
       existing ??
       (await this.goals.createGoal(scope, sessionId, {
@@ -253,9 +271,10 @@ export class SessionGoalContinuation {
         authorization: {
           principalId: input.actor.id,
           historyFromInputSeq: position.historyFromInputSeq,
-          sourceInputSeq: Math.max(1, position.historyFromInputSeq),
+          sourceInputSeq: sourceInput?.inputSeq ?? Math.max(1, position.historyFromInputSeq),
           policyRevision: session.policyRevision,
           creationDigest,
+          ...(execution === undefined ? {} : { execution: structuredClone(execution) }),
           ...(executionOptions !== undefined ? { executionOptions } : {})
         },
         // Carve the CURRENT stop epoch: a later stop/continue must gate this
@@ -513,6 +532,9 @@ export class SessionGoalContinuation {
         }
       },
       {
+        // Parse the persisted selection contract as well: a wake may not gain
+        // submission identity/control fields from a stale or malformed record.
+        ...(grant.execution ? sessionGoalExecutionSchema.parse(grant.execution) : {}),
         submissionToken: wakeToken(goal.id, wake),
         sessionId,
         kind: 'advance',

@@ -13,6 +13,7 @@
 
 import {
   sessionDocumentReferenceSchema,
+  sessionGoalOptionsSchema,
   sessionPluginSelectionSchema,
   type SessionPluginSelection,
   type SessionDocumentReference
@@ -97,6 +98,7 @@ export function sessionDraftHasContent(snapshot: SessionDraftSnapshot): boolean 
       return (
         !!capabilities &&
         (capabilities.modelId !== 'auto' ||
+          !!capabilities.goal ||
           !!capabilities.plugins.length ||
           !!capabilities.knowledgeBaseIds.length ||
           !!capabilities.runtimeMode)
@@ -431,6 +433,7 @@ export function saveSessionSkillSelections(
 export type SessionRuntimeModeSelection = { id: string; revision: string };
 
 export interface SessionCapabilityDraft {
+  goal?: import('@keeco/contracts').SessionGoalOptions;
   modelId: string;
   knowledgeBaseIds: string[];
   plugins: SessionPluginSelection[];
@@ -569,6 +572,8 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
     modelId,
     knowledgeBaseIds,
     plugins,
+    ...(record['goal'] !== undefined && sessionGoalOptionsSchema.safeParse(record['goal']).success
+      ? { goal: sessionGoalOptionsSchema.parse(record['goal']) } : {}),
     executionOptions: {
       ...(optionRecord['taskMode'] !== undefined
         ? { taskMode: optionRecord['taskMode'] as SessionCapabilityDraft['executionOptions']['taskMode'] }

@@ -1,19 +1,24 @@
 /** One admission controller for desktop and Session. Only server credentials name sends. */
 import { ApiError } from '@keeco/shared/api';
+import { sessionGoalOptionsSchema } from '@keeco/contracts';
 import {
   createSessionDraft,
+  createSessionGoal,
+  listSessionGoals,
   getSessionSubmissionStatus,
   submitSessionInput,
   type SessionSubmitInputRequest
 } from './sessionApi';
 import type { SessionSubmissionAccepted, SessionSubmissionStatus } from './types';
 
-type Body = Omit<SessionSubmitInputRequest, 'submissionToken'>;
+export type ComposerGoalOptions = import('@keeco/contracts').SessionGoalOptions;
+type Body = Omit<SessionSubmitInputRequest, 'submissionToken'> & { goal?: ComposerGoalOptions };
 type Attempt = {
   body: string;
   token: string;
   unknownOutcome?: boolean;
   recoveredSessionId?: string;
+  goal?: { creationToken: string; draftId: string; nextWake: string };
 };
 const attempts = new Map<string, Attempt>();
 const inFlight = new Set<string>();
@@ -47,7 +52,13 @@ function readAttempt(key: string): Attempt | undefined {
       !['advance', 'steer', 'queue', 'context'].includes(String(body.kind))
     )
       return undefined;
-    const attempt: Attempt = { token: saved.token, body: saved.body, unknownOutcome: true };
+    const goal = 'goal' in saved ? saved.goal : undefined;
+    if ('goal' in body && (!goal || typeof goal !== 'object' ||
+        !('creationToken' in goal) || typeof goal.creationToken !== 'string' ||
+        !('draftId' in goal) || typeof goal.draftId !== 'string' ||
+        !('nextWake' in goal) || typeof goal.nextWake !== 'string')) return undefined;
+    const attempt: Attempt = { token: saved.token, body: saved.body, unknownOutcome: true,
+      ...(goal ? { goal: goal as NonNullable<Attempt['goal']> } : {}) };
     attempts.set(key, attempt);
     return attempt;
   } catch {
@@ -92,7 +103,7 @@ export async function recoverSessionSubmission(
 ): Promise<SessionSubmissionStatus | null> {
   const attempt = readAttempt(key);
   if (!attempt) return null;
-  const status = await submissionStatus(attempt.token);
+  const status = await submissionStatus(attempt.token, attempt);
   if (status.status === 'accepted' && status.sessionId) {
     attempt.recoveredSessionId = status.sessionId;
     saveAttempt(key, attempt);
@@ -111,13 +122,66 @@ export function acknowledgeRecoveredSubmission(key: string, sessionId: string): 
   if (readAttempt(key)?.recoveredSessionId === sessionId) forgetAttempt(key);
 }
 
-async function submissionStatus(token: string): Promise<SessionSubmissionStatus> {
+async function submissionStatus(token: string, attempt?: Attempt): Promise<SessionSubmissionStatus> {
+  let status: SessionSubmissionStatus;
   try {
-    return await getSessionSubmissionStatus(token);
+    status = await getSessionSubmissionStatus(token);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return { status: 'not_found' };
     throw error;
   }
+  if (status.status === 'accepted' && status.sessionId && attempt?.goal) {
+    const { goals } = await listSessionGoals(status.sessionId);
+    if (!goals.some((goal) => goal.id === attempt.goal!.draftId))
+      return { ...status, status: 'pending', reason: '任务内容已保存，目标配置待确认，请重试原提交。' };
+  }
+  return status;
+}
+
+async function completeGoalLaunch(key: string, body: Body, attempt: Attempt, accepted: SessionSubmissionAccepted) {
+  if (!attempt.goal || !body.goal) throw new Error('目标创建凭据不可用，请恢复原提交。');
+  const options = body.goal;
+  const existing = async () => (await listSessionGoals(accepted.sessionId)).goals
+    .some((goal) => goal.id === attempt.goal!.draftId);
+  if (await existing()) return;
+  const create = () => createSessionGoal(accepted.sessionId, {
+    ...attempt.goal!, ...options, objective: body.text.trim(),
+    sourceInput: { inputId: accepted.inputId, inputSeq: accepted.inputSeq },
+    execution: {
+      plugins: body.plugins ?? [], connectors: body.connectors ?? [],
+      attachmentVersionIds: body.attachmentVersionIds ?? [],
+      ...(body.modelId ? { modelId: body.modelId } : {}),
+      ...(body.agentId ? { agentId: body.agentId } : {}),
+      ...(body.skills ? { skills: body.skills } : {}),
+      ...(body.knowledgeBaseIds ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
+      ...(body.resourceReferences ? { resourceReferences: body.resourceReferences } : {}),
+      ...(body.runtimeMode ? { runtimeMode: body.runtimeMode } : {}),
+      ...(body.executionOptions ? { executionOptions: body.executionOptions } : {})
+    }
+  });
+  try { await create(); }
+  catch (error) {
+    // Expiration proves only the unconsumed goal credential is replaceable.
+    // The accepted context and any acknowledged goal keep their identities.
+    if (!(error instanceof ApiError) || error.status !== 410) throw error;
+    if (await existing()) return;
+    const draft = await createSessionDraft();
+    attempt.goal = { ...attempt.goal, creationToken: draft.submissionToken, draftId: draft.draftId };
+    saveAttempt(key, attempt);
+    await create();
+  }
+}
+
+async function admitInput(key: string, body: Body, attempt: Attempt): Promise<SessionSubmissionAccepted> {
+  const { goal, ...input } = body;
+  const result = await submitSessionInput({ ...input, ...(goal ? { kind: 'context' as const } : {}), submissionToken: attempt.token });
+  if (goal) {
+    // Do not acknowledge a launch while only its non-executing context exists.
+    attempt.unknownOutcome = true;
+    saveAttempt(key, attempt);
+    await completeGoalLaunch(key, body, attempt, result);
+  }
+  return result;
 }
 
 function refusalCode(error: ApiError): string | undefined {
@@ -166,12 +230,14 @@ export async function sendSessionInput(
   body: Body
 ): Promise<SessionSubmissionAccepted> {
   if (inFlight.has(key)) throw new Error('上一次发送仍在进行，请稍候。');
+  if (body.goal && !sessionGoalOptionsSchema.safeParse(body.goal).success)
+    throw new Error('请填写有效的目标预算后发送。');
   inFlight.add(key);
   try {
     const serialized = JSON.stringify(body);
     let previous = readAttempt(key);
     if (previous && previous.body !== serialized) {
-      const status = await submissionStatus(previous.token);
+      const status = await submissionStatus(previous.token, previous);
       if (status.status === 'accepted') {
         if (status.sessionId) {
           previous.recoveredSessionId = status.sessionId;
@@ -188,10 +254,17 @@ export async function sendSessionInput(
     if (!previous) {
       const draft = await createSessionDraft();
       previous = { body: serialized, token: draft.submissionToken };
+      if (body.goal) {
+        if (body.kind !== 'advance' || body.externalAgent || body.externalProjectGrantId ||
+            body.agentDebug || body.documentReferences?.length || body.reviewedPlan)
+          throw new Error('持续目标请使用原生助手或智能体，文档修改选区和已审阅方案请先单独发送。');
+        const goal = await createSessionDraft();
+        previous.goal = { creationToken: goal.submissionToken, draftId: goal.draftId, nextWake: new Date().toISOString() };
+      }
       saveAttempt(key, previous);
     }
     try {
-      const result = await submitSessionInput({ ...body, submissionToken: previous.token });
+      const result = await admitInput(key, body, previous);
       forgetAttempt(key);
       return result;
     } catch (error) {
@@ -214,21 +287,20 @@ export async function sendSessionInput(
       // An expired *unconsumed* draft can be replaced; accepted-token replay
       // is resolved by the server before expiry. Other ambiguous outcomes keep it.
       if (error instanceof ApiError && error.status === 410) {
-        const status = await submissionStatus(previous.token);
+        const status = await submissionStatus(previous.token, previous);
         if (
           status.status !== 'accepted' &&
           ['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status)
         ) {
           const draft = await createSessionDraft();
-          saveAttempt(key, {
+          previous = {
+            ...previous,
             body: serialized,
             token: draft.submissionToken,
             unknownOutcome: true
-          });
-          const result = await submitSessionInput({
-            ...body,
-            submissionToken: draft.submissionToken
-          });
+          };
+          saveAttempt(key, previous);
+          const result = await admitInput(key, body, previous);
           forgetAttempt(key);
           return result;
         }
@@ -242,7 +314,7 @@ export async function sendSessionInput(
         error.status !== 408
       ) {
         try {
-          const status = await submissionStatus(previous.token);
+          const status = await submissionStatus(previous.token, previous);
           if (['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status))
             forgetAttempt(key);
         } catch {

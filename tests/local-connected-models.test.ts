@@ -1,10 +1,12 @@
 import { expect, it, vi } from 'vitest';
+import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
+import { newEntityId } from '@keeco/ids';
 import { modelSemanticDigest, type ModelClient, type ModelAuthority } from '@keeco/agent-runtime';
 import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import type { AccountConnection } from '@keeco/identity';
 
-function world(sourceKind: 'organization' | 'personal' = 'organization') {
+function world(sourceKind: 'organization' | 'personal' = 'organization', budgetProtocol?: string) {
   const principal = { tenantId: 'personal-tenant', userId: 'local-user' };
   let connection: AccountConnection = {
     id: 'connection',
@@ -35,6 +37,9 @@ function world(sourceKind: 'organization' | 'personal' = 'organization') {
             providerName: 'Provider',
             providerId: 'actual-provider',
             preferred: true,
+            contextLength: 40,
+            maxOutputTokens: 20,
+            ...(budgetProtocol ? { inferenceBudgetProtocol: budgetProtocol } : {}),
             source: { id: 'enterprise', name: 'Test enterprise', kind: sourceKind }
           }
         ]
@@ -139,10 +144,17 @@ async function requestOf(w: ReturnType<typeof world>) {
 it('uses the same live connected-resource authority for background title completion', async () => {
   const w = world();
   const identifier = (await w.service.list(w.principal))[0]!.identifier;
-  const input = { instruction: 'Name this conversation', prompt: '季度复盘', signal: new AbortController().signal };
+  const input = {
+    instruction: 'Name this conversation',
+    prompt: '季度复盘',
+    signal: new AbortController().signal
+  };
   expect(await w.service.completeText(w.principal, identifier, input)).toBe('blue');
   expect(w.calls.find((call) => call.action === 'conversation')?.body).toMatchObject({
-    tenantId: 'enterprise', resourceId: 'model', tools: [], instructions: [input.instruction],
+    tenantId: 'enterprise',
+    resourceId: 'model',
+    tools: [],
+    instructions: [input.instruction],
     transcript: [{ role: 'user', content: input.prompt }]
   });
   expect(w.local.generate).not.toHaveBeenCalled();
@@ -347,4 +359,97 @@ it('keeps an actively progressing stream alive beyond the old absolute three-min
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('reserves and settles connected Goal calls against the local lifetime budget', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const reservations = new MemoryBudgetReservations();
+  const exhausted = vi.fn(async () => {});
+  const goalId = newEntityId();
+  const client = w.service.client(w.local, {
+    quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 75, exhausted })
+  });
+  await client.generate(request);
+  await client.generate(request);
+  await expect(client.generate(request)).rejects.toMatchObject({
+    code: 'goal_token_budget_exhausted'
+  });
+  const wires = w.calls.filter((call) => call.action === 'conversation');
+  expect(wires).toHaveLength(2);
+  expect(wires[0]!.body.inferenceBudget).toEqual({
+    protocol: 'single-inference-v1',
+    maxInputTokens: 40,
+    maxOutputTokens: 20,
+    inputAccounting: 'capacity-reservation'
+  });
+  expect(exhausted).toHaveBeenCalledOnce();
+  expect(w.local.generate).not.toHaveBeenCalled();
+  expect(await reservations.pending()).toEqual([]);
+});
+
+it.each([undefined, 'unsupported-v2'])(
+  'refuses limited Goals on an unnegotiated connection (%s)',
+  async (protocol) => {
+    const w = world('organization', protocol);
+    const request = await requestOf(w);
+    const reservations = new MemoryBudgetReservations();
+    const client = w.service.client(w.local, {
+      quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+      usageMeter: null,
+      goalBudget: async () => ({
+        tenantId: w.principal.tenantId,
+        goalId: newEntityId(),
+        maxTokens: 100
+      })
+    });
+    await expect(client.generate(request)).rejects.toMatchObject({
+      code: 'goal_token_budget_unverifiable'
+    });
+    expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(0);
+    expect(await reservations.pending()).toEqual([]);
+  }
+);
+
+it('retains the connected-call reservation when the response is missing', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const reservations = new MemoryBudgetReservations();
+  const goalId = newEntityId();
+  const client = w.service.client(w.local, {
+    quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 100 })
+  });
+  w.respond(() =>
+    Response.json({ error: { code: 'provider_service_unavailable' } }, { status: 502 })
+  );
+  await expect(client.generate(request)).rejects.toThrow();
+  await expect(client.generate(request)).rejects.toMatchObject({
+    code: 'goal_token_budget_exhausted'
+  });
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+  expect((await reservations.pending()).map((item) => item.amount)).toEqual([60]);
+});
+
+it('does not treat a local context count as a remote provider token bound', async () => {
+  const w = world('organization', 'single-inference-v1');
+  const request = await requestOf(w);
+  const reservations = new MemoryBudgetReservations();
+  const goalId = newEntityId();
+  const client = w.service.client(w.local, {
+    quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+    usageMeter: null,
+    goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 59 })
+  });
+  const contextBudget = { count: { precision: 'exact', upperBound: 1 } } as unknown as NonNullable<
+    import('@keeco/agent-runtime').ModelGenerateRequest['contextBudget']
+  >;
+  await expect(client.generate({ ...request, contextBudget })).rejects.toMatchObject({
+    code: 'goal_token_budget_exhausted'
+  });
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(0);
+  expect(await reservations.pending()).toEqual([]);
 });

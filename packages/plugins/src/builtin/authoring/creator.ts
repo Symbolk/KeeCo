@@ -1,3 +1,4 @@
+import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
 import { authoringRequirementsSchema } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -44,7 +45,7 @@ function evidenceSummary(evidence: CreatorTestEvidence) {
 }
 
 export function creatorModelJob(job: CreatorJob, full = false) {
-  const { input, repairs, ...state } = job;
+  const { input, repairs, modelOrigin: _modelOrigin, ...state } = job;
   return {
     ...state,
     // Current artifact content is authoritative after automatic repairs. The
@@ -448,8 +449,14 @@ export function createCreatorNativeTools(
           const sessionId = run.input.sessionContext?.sessionId;
           if (!principal || principal.subject.kind !== 'user' || !sessionId)
             throw new CreatorError('creator_session_required');
+          const modelOrigin = currentModelInvocationOrigin();
           return tool.run(
-            { tenantId: principal.tenantId, userId: principal.subject.id, sessionId },
+            {
+              tenantId: principal.tenantId,
+              userId: principal.subject.id,
+              sessionId,
+              ...(modelOrigin ? { modelOrigin } : {})
+            },
             input,
             signal,
             run.input.sessionContext?.answeringInputSeq

@@ -1,0 +1,37 @@
+import { z } from 'zod';
+import { sessionSubmissionRequestSchema } from './session-inputs.js';
+
+/** User selections, not an authorization snapshot. Every wake re-runs admission. */
+export const sessionGoalExecutionSchema = z.strictObject({
+  modelId: sessionSubmissionRequestSchema.shape.modelId,
+  agentId: sessionSubmissionRequestSchema.shape.agentId,
+  plugins: sessionSubmissionRequestSchema.shape.plugins,
+  connectors: sessionSubmissionRequestSchema.shape.connectors,
+  skills: sessionSubmissionRequestSchema.shape.skills,
+  knowledgeBaseIds: sessionSubmissionRequestSchema.shape.knowledgeBaseIds,
+  resourceReferences: sessionSubmissionRequestSchema.shape.resourceReferences,
+  attachmentVersionIds: sessionSubmissionRequestSchema.shape.attachmentVersionIds,
+  runtimeMode: sessionSubmissionRequestSchema.shape.runtimeMode,
+  executionOptions: sessionSubmissionRequestSchema.shape.executionOptions
+});
+export type SessionGoalExecution = z.infer<typeof sessionGoalExecutionSchema>;
+
+export const sessionGoalSourceSchema = z.strictObject({
+  inputId: z.string().min(1).max(200),
+  inputSeq: z.number().int().positive()
+});
+export type SessionGoalSource = z.infer<typeof sessionGoalSourceSchema>;
+
+export const sessionGoalOptionsSchema = z.strictObject({
+  quota: z.strictObject({
+    maxWakes: z.number().int().min(1).max(1000),
+    maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional(),
+    maxTokens: z.number().int().min(1).max(1_000_000_000).optional()
+  }),
+  continuationPolicy: z.strictObject({
+    intervalMs: z.number().int().min(1000).max(86_400_000),
+    maxWakes: z.number().int().min(1).max(1000).optional()
+  }).optional()
+}).refine((value) => value.continuationPolicy?.maxWakes === undefined ||
+  value.continuationPolicy.maxWakes <= value.quota.maxWakes, '计划次数不得超过续行上限');
+export type SessionGoalOptions = z.infer<typeof sessionGoalOptionsSchema>;

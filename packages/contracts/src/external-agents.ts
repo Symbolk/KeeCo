@@ -1,9 +1,13 @@
 import { z } from 'zod';
 
-/** Current desktop connections use credentials outside the KeeCo model catalog. */
+/** Native configuration keeps model requests outside the KeeCo model catalog. */
 export const EXTERNAL_AGENT_MODEL_CONTENT_POLICY = Object.freeze({
   dlp: 'not-covered',
   modelAuthority: 'external-private'
+} as const);
+export const EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY = Object.freeze({
+  dlp: 'gateway-policy',
+  modelAuthority: 'keeco-gateway'
 } as const);
 export const EXTERNAL_AGENT_DLP_NOTICE =
   'DLP 未覆盖：此智能体使用自有订阅账号或 API Key，模型请求未经过 KeeCo 内容检查。';
@@ -34,7 +38,7 @@ export interface NativeAgentHistory {
   truncated: boolean;
 }
 export interface ExternalAgentAvailability {
-  modelContentPolicy?: typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY;
+  modelContentPolicy?: typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY | typeof EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY;
   provider: ExternalAgentProvider;
   name: string;
   aliases: string[];
@@ -54,7 +58,7 @@ export interface ExternalAgentAvailability {
   authentication: 'not-checked' | 'signed-out' | 'signed-in' | 'configured' | 'error';
 }
 export interface ExternalAgentSetup {
-  authMode?: 'local' | 'oauth' | 'api-key';
+  authMode?: 'local' | 'oauth' | 'api-key' | 'keeco';
   baseUrl?: string;
   hasApiKey?: boolean;
   model: string;

@@ -127,8 +127,11 @@ export class DesktopExternalAgentSetup {
     this.key(accountId, provider);
     const config = await this.discovery.configuration(provider);
     if (!config) throw new Error('external_agent_not_installed');
-    if (isNativeAcpProvider(provider)) return { ...config, nativeConfiguration: true, egressHosts: 'egressHosts' in config ? config.egressHosts : [] };
     const saved = await this.settings(accountId, provider);
+    if (isNativeAcpProvider(provider)) return { ...config, nativeConfiguration: true,
+      modelSource: saved?.auth_mode === 'keeco' ? 'keeco' as const : 'local' as const,
+      ...(saved?.auth_mode === 'keeco' ? { model: String(saved.model) } : {}),
+      egressHosts: 'egressHosts' in config ? config.egressHosts : [] };
     if (credentials && saved?.auth_mode === 'api-key' && (!saved.sealed_key || !this.vault))
       throw new Error('external_agent_key_required');
     // The desktop backend has a contained HOME. Native profiles belong to the
@@ -167,13 +170,14 @@ export class DesktopExternalAgentSetup {
     accountId: string,
     provider: Provider,
     input: {
-      authMode: 'local' | 'oauth' | 'api-key';
+      authMode: 'local' | 'oauth' | 'api-key' | 'keeco';
       model: string;
       baseUrl?: string | undefined;
       apiKey?: string | undefined;
     }
   ) {
-    if (isNativeAcpProvider(provider)) throw new Error('external_agent_native_login_managed_by_runtime');
+    if (isNativeAcpProvider(provider) && (!['openclaw', 'hermes-agent'].includes(provider) || !['local', 'keeco'].includes(input.authMode))) throw new Error('external_agent_native_login_managed_by_runtime');
+    if (input.authMode === 'keeco' && (!['openclaw', 'hermes-agent'].includes(provider) || !input.model || input.apiKey || input.baseUrl)) throw new Error('external_agent_model_source_invalid');
     if (
       ['opencode', 'zcode', 'workbuddy'].includes(provider) &&
       !['api-key', 'local'].includes(input.authMode)
@@ -247,7 +251,7 @@ export class DesktopExternalAgentSetup {
     return {
       model: config.model ?? '',
       authMode:
-        saved?.auth_mode === 'api-key'
+        saved?.auth_mode === 'keeco' ? 'keeco' : saved?.auth_mode === 'api-key'
           ? 'api-key'
           : saved?.auth_mode === 'oauth'
             ? 'oauth'
@@ -318,7 +322,7 @@ export class DesktopExternalAgentSetup {
   }
 
   async check(accountId: string, provider: Provider): Promise<ExternalAgentSetup> {
-    if (isNativeAcpProvider(provider)) return { ...(await this.view(accountId, provider)), message: '登录与模型由本机智能体管理，实际访问在委托任务时验证' };
+    if (isNativeAcpProvider(provider)) return { ...(await this.view(accountId, provider)), message: (await this.view(accountId, provider)).authMode === 'keeco' ? '使用 KeeCo 选定模型；实际授权在任务执行时校验' : '登录与模型由本机智能体管理，实际访问在委托任务时验证' };
     const key = this.key(accountId, provider);
     const pending = this.pendingChecks.get(key);
     if (pending) return pending;

@@ -42,9 +42,18 @@ export interface CreatorOptimizationPort {
 
 /** Always supplied by the authenticated host, never by model tool arguments. */
 export interface CreatorActor {
+  /** Trusted execution provenance, persisted by the host; never a model argument. */
+  modelOrigin?: import('@keeco/agent-protocol').InvocationContext;
   tenantId: string;
   userId: string;
   sessionId: string;
+}
+
+/** Stable identity used in content/idempotency digests; execution provenance is separate. */
+export function creatorActorIdentity(
+  actor: CreatorActor
+): Pick<CreatorActor, 'tenantId' | 'userId' | 'sessionId'> {
+  return { tenantId: actor.tenantId, userId: actor.userId, sessionId: actor.sessionId };
 }
 
 export type CreatorKind = 'agent' | 'skill';

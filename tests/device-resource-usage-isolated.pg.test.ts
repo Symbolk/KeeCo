@@ -2,19 +2,25 @@ import { createServer } from 'node:http';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
+import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
+import { modelSemanticDigest } from '@keeco/agent-runtime';
+import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
+import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 it.each([
-  [false, 'model', false],
-  [true, 'model', false],
-  [true, 'conversation', false],
-  [true, 'conversation', true]
+  [false, 'model', false, false],
+  [true, 'model', false, false],
+  [true, 'conversation', false, false],
+  [true, 'conversation', true, false],
+  [true, 'conversation', false, true],
+  [true, 'conversation', true, true]
 ] as const)(
   'charges only the enterprise and refuses revoked authority (managed quota: %s)',
-  async (managed, action, streaming = false) => {
+  async (managed, action, streaming = false, bounded = false) => {
     const world = await cloudCredentialWorld();
     let calls = 0;
-    let providerInput: { stream?: boolean } | undefined;
+    let providerInput: { stream?: boolean; max_tokens?: number } | undefined;
     const provider = createServer((request, response) => {
       let input = '';
       request.on('data', (chunk) => {
@@ -89,6 +95,7 @@ it.each([
           upstreamModelId: 'isolated-upstream',
           displayName: 'Enterprise model',
           protocol: 'openai.chat',
+          ...(bounded ? { contextLength: 100000, maxOutputTokens: 64 } : {}),
           pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
         }
       });
@@ -210,7 +217,17 @@ it.each([
                 { role: 'user', content: 'Repeat my word.' }
               ],
               tools: [],
-              instructions: ['A'.repeat(72_000)]
+              instructions: ['A'.repeat(72_000)],
+              ...(bounded
+                ? {
+                    inferenceBudget: {
+                      protocol: 'single-inference-v1',
+                      maxInputTokens: 100000,
+                      maxOutputTokens: 64,
+                      inputAccounting: 'capacity-reservation'
+                    }
+                  }
+                : {})
             })
       };
       const used = await world.app.inject({
@@ -259,6 +276,7 @@ it.each([
         });
       expect(calls).toBe(1);
       expect(Boolean(providerInput?.stream)).toBe(streaming);
+      if (bounded) expect(providerInput?.max_tokens).toBe(64);
       expect(
         (
           await world.pool.query(
@@ -283,6 +301,131 @@ it.each([
           )
         ).rows[0];
         expect(quota).toEqual({ used_tokens: '15', used_cost: '0.000200000000' });
+      }
+      if (bounded) {
+        const malformed = await world.app.inject({
+          method: 'POST',
+          url: '/api/v1/device-resources/conversation',
+          headers: deviceHeaders,
+          payload: {
+            ...payload,
+            inferenceBudget: {
+              protocol: 'single-inference-v1',
+              maxInputTokens: 100000,
+              maxOutputTokens: 0,
+              inputAccounting: 'capacity-reservation'
+            }
+          }
+        });
+        expect(malformed.statusCode).toBe(400);
+        expect(calls).toBe(1);
+      }
+      let goalCalls = 0;
+      if (bounded && !streaming) {
+        const localActor = {
+          tenantId: newEntityId(),
+          userId: newEntityId(),
+          accountId: newEntityId()
+        };
+        const connection = {
+          id: newEntityId(),
+          localAccountId: localActor.accountId,
+          accountId,
+          deviceId: consumed.json().deviceId as string,
+          baseUrl: 'https://isolated.example',
+          targetScope: 'isolated',
+          state: 'connected' as const
+        };
+        const connected = new LocalConnectedModels({
+          actor: async () => localActor,
+          links: { list: async () => [connection], finish: async () => {} },
+          credentials: {
+            outboundCredentialOf: async () => ({
+              kind: 'ok',
+              deviceKey,
+              generation: 1,
+              baseUrl: connection.baseUrl,
+              targetScope: connection.targetScope,
+              targetTenantId: tenantId,
+              expiresAt: null,
+              learnedAt: 0,
+              updatedAt: 0
+            })
+          },
+          fetchImpl: async (url, options) => {
+            const response = await world.app.inject({
+              method: 'POST',
+              url: new URL(String(url)).pathname,
+              headers: options?.headers as Record<string, string>,
+              payload: JSON.parse(String(options?.body))
+            });
+            return new Response(response.body, {
+              status: response.statusCode,
+              headers: { 'content-type': String(response.headers['content-type']) }
+            });
+          }
+        });
+        const identifier = (await connected.list(localActor)).find(
+          (item) => item.resource.id === modelId
+        )!.identifier;
+        const authority = connected.authority(
+          {
+            defaultIdentifier: async () => null,
+            resolveAuthorized: async () => {
+              throw Error('local fallback forbidden');
+            }
+          },
+          new InMemoryModelCatalogStore()
+        );
+        const semantics = await authority.resolveAuthorized(localActor, identifier);
+        const reservations = new MemoryBudgetReservations();
+        const goalId = newEntityId();
+        const client = connected.client(
+          {
+            id: 'unused-local',
+            generate: async () => {
+              throw Error('local fallback forbidden');
+            }
+          },
+          {
+            quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
+            usageMeter: null,
+            goalBudget: async () => ({ tenantId: localActor.tenantId, goalId, maxTokens: 100079 })
+          }
+        );
+        const localRequest = {
+          transcript: [{ role: 'user' as const, content: 'Read the project' }],
+          tools: [],
+          stream: false,
+          invocation: {
+            runId: newEntityId(),
+            callId: newEntityId(),
+            attemptId: newEntityId(),
+            generation: 1,
+            bindingDigest: null,
+            principal: {
+              tenantId: localActor.tenantId,
+              workspaceId: newEntityId(),
+              subjectId: localActor.userId,
+              subjectKind: 'user' as const,
+              source: 'automation' as const
+            },
+            modelIdentifier: identifier,
+            modelCatalogId: null,
+            modelSemanticDigest: modelSemanticDigest({ identifier, ...semantics }),
+            agentReleaseId: null,
+            tool: null
+          }
+        };
+        expect((await client.generate(localRequest)).usage?.totalTokens).toBe(15);
+        expect((await client.generate(localRequest)).usage?.totalTokens).toBe(15);
+        await expect(client.generate(localRequest)).rejects.toMatchObject({
+          code: 'goal_token_budget_exhausted'
+        });
+        goalCalls = 2;
+        expect(calls).toBe(3);
+        expect(providerInput?.max_tokens).toBe(64);
+        expect(await reservations.pending()).toEqual([]);
       }
       await world.pool.query(
         "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE account_id=$1 AND user_id=$2",
@@ -317,7 +460,7 @@ it.each([
           })
         ).statusCode
       ).toBe(401);
-      expect(calls).toBe(1);
+      expect(calls).toBe(1 + goalCalls);
       expect(
         (
           await world.pool.query('SELECT to_jsonb(u) value FROM usage_events u WHERE id=$1', [
@@ -327,7 +470,7 @@ it.each([
       ).toEqual(historical);
       expect(
         (await world.pool.query('SELECT count(*)::int count FROM usage_events')).rows[0].count
-      ).toBe(2);
+      ).toBe(2 + goalCalls);
     } finally {
       provider.closeAllConnections();
       await new Promise<void>((resolve) => provider.close(() => resolve()));

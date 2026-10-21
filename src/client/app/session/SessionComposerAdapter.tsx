@@ -1,4 +1,6 @@
+import { ExternalAgentModelSource } from '../permissions/ExternalAgentModelSource';
 import { SessionPlanReview } from './SessionPlanReview';
+import { SessionGoalSettings } from './SessionGoalSettings';
 import type { SessionPlanReference } from '@keeco/contracts';
 import {
   ExternalProjectAccess,
@@ -218,6 +220,8 @@ export default function SessionComposerAdapter({
       : {})
   }));
   const [capabilitiesScope, setCapabilitiesScope] = useState(operationScope);
+  const [goalOptions, setGoalOptions] = useState(initialCapabilities.goal);
+  const [goalSettingsOpen, setGoalSettingsOpen] = useState(false);
   // T8 统一附件组件: the shared upload/restore machine (also the agent debug
   // conversation's). Refs restore asynchronously (server views re-fetched in
   // the hook); until that restore settles for THIS scope the in-memory list
@@ -345,6 +349,7 @@ export default function SessionComposerAdapter({
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const isSessionCommand = commands?.some((command) => command.id === leadingCommand) ?? false;
   const sendMode =
+    !goalOptions &&
     !isSessionCommand &&
     session.state.liveRun &&
     !session.state.session?.dispatchPaused &&
@@ -447,6 +452,8 @@ export default function SessionComposerAdapter({
     // Attachment state resets inside the shared hook's restore effect.
     setPreviewAttachment(undefined);
     const restored = loadSessionCapabilities(userId, scope);
+    setGoalOptions(restored.goal);
+    setGoalSettingsOpen(false);
     if (recoveryApplied)
       restored.runtimeMode = session.state.session?.recovery?.draft.runtimeMode ?? null;
     setCapabilitiesScope(operationScope);
@@ -651,6 +658,7 @@ export default function SessionComposerAdapter({
     if (capabilitiesScope !== operationScope) return;
     saveSessionCapabilities(userIdRef.current, scope, {
       modelId,
+      ...(goalOptions ? { goal: goalOptions } : {}),
       knowledgeBaseIds,
       plugins: selectedPlugins,
       executionOptions,
@@ -664,6 +672,7 @@ export default function SessionComposerAdapter({
     knowledgeBaseIds,
     selectedPlugins,
     executionOptions,
+    goalOptions,
     runtimeModeSelection
   ]);
   // Uploaded attachment drafts: the server holds the bytes; a reload re-fetches
@@ -851,6 +860,10 @@ export default function SessionComposerAdapter({
         setNotice('请使用默认助手，在当前任务结束后执行已审阅方案。');
         return;
       }
+      if (!reviewedPlan && goalOptions && (externalProvider || nativeHistory || documentReferences.length)) {
+        setNotice('持续目标请使用原生助手或智能体；文档修改选区请先单独发送。当前草稿已保留。');
+        return;
+      }
       const text =
         (reviewedPlan ? '按已审阅的方案实施，并验证结果。' : value.trim()) ||
         // Skills ride advance inputs only; a steer always needs the user's own
@@ -997,6 +1010,7 @@ export default function SessionComposerAdapter({
       }
       const result = await session.submit({
         text,
+        ...(!reviewedPlan && goalOptions ? { goal: goalOptions } : {}),
         ...(reviewedPlan ? { reviewedPlan } : {}),
         attachments: reviewedPlan ? [] : submitRefs,
         kind: sendMode,
@@ -1037,6 +1051,7 @@ export default function SessionComposerAdapter({
       });
       if (activeScope.current !== operationScope) return;
       if (result.ok) {
+        if (goalOptions) setGoalOptions(undefined);
         if (reviewedPlan) setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
         if (isSessionCommand && agentId) onAgentChange?.(undefined);
         if (annotationsAttached) onAnnotationsSent?.();
@@ -1089,6 +1104,7 @@ export default function SessionComposerAdapter({
       selectedSkills,
       attachments,
       executionOptions,
+      goalOptions,
       operationScope,
       agentId,
       externalProvider,
@@ -1192,6 +1208,13 @@ export default function SessionComposerAdapter({
 
   const composer = (
     <>
+      {goalSettingsOpen ? <SessionGoalSettings key={operationScope} value={goalOptions}
+        onClose={() => setGoalSettingsOpen(false)} onSelect={(goal) => {
+          setGoalOptions(goal);
+          setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
+          setGoalSettingsOpen(false);
+          composerInput.current?.focus();
+        }} /> : null}
       {showStart ? (
         <div className="agent-conversation-welcome">
           <div className="sess-composer">
@@ -1404,6 +1427,7 @@ export default function SessionComposerAdapter({
               <>
                 {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
                 {projectChrome}
+                {(externalProvider === 'openclaw' || externalProvider === 'hermes-agent') && <ExternalAgentModelSource key={`${user?.accountId}:${externalProvider}`} provider={externalProvider} models={models.data ?? []} disabled={locked} />}
                 {(externalProvider === 'codex' ||
                   externalProvider === 'zcode' ||
                   externalProvider === 'workbuddy' || externalProvider === 'deepseek-harness' || externalProvider === 'hermes-agent' || externalProvider === 'openclaw') && (
@@ -1587,8 +1611,13 @@ export default function SessionComposerAdapter({
             permission={executionOptions.approvalMode}
             taskMode={{
               value: executionOptions.taskMode ?? 'execute',
-              disabledReason: sendMode === 'steer' ? '当前追加内容沿用运行中的任务方式' : undefined,
-              onChange: (taskMode) => setExecutionOptions((current) => ({ ...current, taskMode }))
+              disabledReason: session.submitting ? '正在提交，请稍候' : sendMode === 'steer' ? '当前追加内容沿用运行中的任务方式' : undefined,
+              onChange: (taskMode) => { setGoalOptions(undefined); setExecutionOptions((current) => ({ ...current, taskMode })); },
+              goal: {
+                active: Boolean(goalOptions),
+                disabledReason: externalProvider || nativeHistory ? '外部智能体的持续目标尚未接通' : documentReferences.length ? '文档修改选区请先单独发送' : undefined,
+                onSelect: () => setGoalSettingsOpen(true)
+              }
             }}
             permissionPending={permissionPending}
             onPermissionChange={(approvalMode) => void changePermission(approvalMode)}

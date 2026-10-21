@@ -57,7 +57,8 @@ import type {
   RunStore,
   ToolCapability
 } from '@keeco/agent-runtime';
-import { toolUserArguments } from '@keeco/agent-runtime';
+import { toolUserArguments, invocationOf, withModelInvocationOrigin } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/builtin/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import type { SkillsAdmin } from '@keeco/plugins/builtin/skills';
@@ -404,12 +405,15 @@ export class NativeAgentTools implements ExecutionTarget {
     const job = Promise.resolve().then(async () => {
       effective.throwIfAborted();
       await this.assertResourcePolicy(current, id, arguments_);
-      const result = await callBuiltinMcp(
+      const callId = dispatch?.callId ?? newEntityId();
+      const origin = invocationOf({ run: current, call: { id: callId }, command: { capabilityId: id } },
+        { id: `tool:${current.id}:${callId}`, generation: current.leaseGeneration });
+      const result = await withModelInvocationOrigin(origin, () => callBuiltinMcp(
         tool,
         arguments_,
         (_id, args, signal) => tool.run(args, current, signal, dispatch),
         effective
-      );
+      ));
       await this.assertResourcePolicy(current, id, arguments_);
       return result;
     });
@@ -489,7 +493,8 @@ export class NativeAgentTools implements ExecutionTarget {
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
       await this.assertResourcePolicy(run, tool.id, input);
-      const output = await callBuiltinMcp(
+      const output = await withModelInvocationOrigin(invocationOf({ run, call, command },
+        { id: command.attemptId, generation: command.leaseGeneration }), () => callBuiltinMcp(
         tool,
         input,
         (_id, args, signal) =>
@@ -498,7 +503,7 @@ export class NativeAgentTools implements ExecutionTarget {
             ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
           }),
         runtime?.signal
-      );
+      ));
       runtime?.signal?.throwIfAborted();
       await this.assertResourcePolicy(run, tool.id, input);
       return {

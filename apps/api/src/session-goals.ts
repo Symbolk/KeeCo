@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sessionGoalExecutionSchema, sessionGoalSourceSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   SessionError,
@@ -13,6 +14,7 @@ export function registerSessionGoalRoutes(
     admission: SessionAdmissionStore;
     resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
     workspaceId: string;
+    budgetReservations?: import('@keeco/quota').BudgetReservationStore;
     kick: () => void;
   }
 ) {
@@ -20,6 +22,8 @@ export function registerSessionGoalRoutes(
     creationToken: z.string().min(16).max(200),
     draftId: z.string().uuid().optional(),
     objective: z.string().trim().min(1).max(20_000),
+    execution: sessionGoalExecutionSchema.optional(),
+    sourceInput: sessionGoalSourceSchema.optional(),
     nextWake: z.iso.datetime().optional(),
     quota: z.strictObject({
       maxWakes: z.number().int().min(1).max(1000),
@@ -55,9 +59,34 @@ export function registerSessionGoalRoutes(
     if (!auth) return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED' } });
     const { sessionId } = request.params as { sessionId: string };
     const goals = await options.goals.listForActor(auth.scope, auth.actor, sessionId);
-    return goals === null
-      ? reply.code(404).send({ error: { code: 'session_not_found' } })
-      : { goals };
+    if (goals === null) return reply.code(404).send({ error: { code: 'session_not_found' } });
+    return {
+      goals: await Promise.all(
+        goals.map(async (goal) => {
+          const limit = goal.quota?.maxTokens;
+          if (limit === undefined) return goal;
+          try {
+            if (!options.budgetReservations?.usage) throw new Error('budget_usage_unavailable');
+            const { charged, reserved } = await options.budgetReservations.usage(
+              auth.scope.tenantId,
+              `goal:${goal.id}:tokens`
+            );
+            return {
+              ...goal,
+              tokenUsage: {
+                status: 'available',
+                charged,
+                reserved,
+                remaining: Math.max(0, limit - charged - reserved)
+              }
+            };
+          } catch {
+            // A missing ledger/read failure is not a zero-consumption receipt.
+            return { ...goal, tokenUsage: { status: 'unavailable' } };
+          }
+        })
+      )
+    };
   });
   app.post('/api/v1/sessions/:sessionId/goals', async (request, reply) => {
     const auth = actorOf(request);
@@ -89,12 +118,16 @@ export function registerSessionGoalRoutes(
         creationToken: body.creationToken,
         actor: auth.actor,
         objective: body.objective,
+        ...(body.execution === undefined ? {} : { execution: body.execution }),
+        ...(body.sourceInput === undefined ? {} : { sourceInput: body.sourceInput }),
         stopEpoch: 0,
         nextWake: body.nextWake ? new Date(body.nextWake) : null,
         quota: {
           maxWakes: body.quota.maxWakes,
           ...(body.quota.maxTokens === undefined ? {} : { maxTokens: body.quota.maxTokens }),
-          ...(body.quota.maxElapsedMs === undefined ? {} : { maxElapsedMs: body.quota.maxElapsedMs })
+          ...(body.quota.maxElapsedMs === undefined
+            ? {}
+            : { maxElapsedMs: body.quota.maxElapsedMs })
         },
         now: new Date(),
         // exactOptionalPropertyTypes honesty: only DEFINED selections join the

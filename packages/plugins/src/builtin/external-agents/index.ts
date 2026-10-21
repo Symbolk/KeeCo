@@ -1,6 +1,7 @@
 import { isNativeAcpProvider, nativeAcpDefinitions } from './native-acp-config.js';
 export * from './native-acp-config.js';
 export * from './native-acp.js';
+export * from './model-relay.js';
 export * from './native-acp-library.js';
 import { DesktopAgentConnection, type DesktopAgentConnectionConfig } from './desktop-connection.js';
 import type { ExternalFileApproval } from './file-permission.js';
@@ -53,6 +54,7 @@ import {
 } from './opencode.js';
 
 export interface ExternalAgentAuthority {
+  modelAccess?(run: RunRecord, identifier: string): Promise<import('./model-relay.js').ExternalModelAccess>;
   nativeSession?(
     run: RunRecord,
     provider: string,
@@ -241,7 +243,7 @@ export function createDesktopAgentCordisPlugin(
             new DesktopAgentConnection(await input.resolveConfig!(accountId), input.store)
         }
       : {}),
-    runDescription: `通过桌面 ${provider === 'zcode' ? 'ZCode Protocol' : 'WorkBuddy ACP/A2A'} 委托任务，可在本会话任务目录读写文件、修改代码。文件修改经 KeeCo 审批，命令执行和越界权限拒绝；本机模式由原应用读取自己的登录与模型；明确关联的原生会话使用原运行时上下文，不自动共享 KeeCo 的其他记忆。`,
+    runDescription: `通过桌面 ${isNativeAcpProvider(provider) ? nativeAcpDefinitions[provider].name : provider === 'zcode' ? 'ZCode Protocol' : 'WorkBuddy ACP/A2A'} 委托任务，可在本会话任务目录读写文件、修改代码。文件修改经 KeeCo 审批，命令执行和越界权限拒绝；本机模式由原应用读取自己的登录与模型；明确关联的原生会话使用原运行时上下文，不自动共享 KeeCo 的其他记忆。`,
     reconcileDescription:
       '检查本会话未知任务记录，不重试；已退出的外部进程不能核对其内存中的任务终态。'
   });
@@ -369,16 +371,16 @@ function createConnectionPlugin(
             const context = sessionToolContext(run, dispatch);
             const accountId = await authorize(run, input.capabilities.status, args, context.callId);
             const result = await use(accountId, (connection) => connection.status(accountId));
-            return { ...result, modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY };
+            return { modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY, ...result };
           }
         },
         {
           id: input.capabilities.run,
-          description: `${input.runDescription} ${EXTERNAL_AGENT_DLP_NOTICE}`,
+          description: `${input.runDescription} ${['openclaw', 'hermes-agent'].includes(input.provider) ? '模型来源由用户选择；使用 KeeCo 模型时经统一网关与资源授权。' : EXTERNAL_AGENT_DLP_NOTICE}`,
           schema: z.strictObject({ prompt: z.string().trim().min(1).max(32_768) }),
           sideEffect: 'external-unknown',
           executionTimeoutMs: input.config.timeoutMs + 20_000,
-          display: { provider: input.provider, operation: '委托任务 · DLP 未覆盖' },
+          display: { provider: input.provider, operation: '委托任务' },
           async run(args, run, signal, dispatch) {
             const context = sessionToolContext(run, dispatch);
             const accountId = await authorize(run, input.capabilities.run, args, context.callId);
@@ -400,6 +402,7 @@ function createConnectionPlugin(
                 project
               );
               return connection.run({
+                ...(connection instanceof DesktopAgentConnection && input.authority.modelAccess ? { modelAccess: (identifier: string) => input.authority.modelAccess!(run, identifier) } : {}),
                 ...(nativeSessionRef ? { nativeSessionRef } : {}),
                 ...(project ? { project } : {}),
                 accountId,
@@ -428,7 +431,7 @@ function createConnectionPlugin(
                 }
               });
             });
-            return { ...result, modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY };
+            return { modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY, ...result };
           }
         }
       ];

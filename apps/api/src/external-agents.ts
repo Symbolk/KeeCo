@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   EXTERNAL_AGENT_MODEL_CONTENT_POLICY,
+  EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY,
   externalAgentProviderSchema,
   type ExternalAgentProvider
 } from '@keeco/contracts';
@@ -107,7 +108,8 @@ export function registerExternalAgentRoutes(
       pendingIntegrations: await discovery.scanPending(),
       agents: await Promise.all(
         agents.map(async (agent) => {
-          agent = { ...agent, modelContentPolicy: EXTERNAL_AGENT_MODEL_CONTENT_POLICY };
+          const gatewayModel = setup && ['openclaw', 'hermes-agent'].includes(agent.provider) && (await setup.view(accountId, agent.provider)).authMode === 'keeco';
+          agent = { ...agent, modelContentPolicy: gatewayModel ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY : EXTERNAL_AGENT_MODEL_CONTENT_POLICY };
           if (setup && agent.available && !['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider)) {
             let state = await setup.view(accountId, agent.provider);
             if (
@@ -190,7 +192,7 @@ export function registerExternalAgentRoutes(
           if (action === 'connection') {
             const body = z
               .strictObject({
-                authMode: z.enum(['local', 'oauth', 'api-key']),
+                authMode: z.enum(['local', 'oauth', 'api-key', 'keeco']),
                 model: z.string().trim().max(160),
                 baseUrl: z.string().trim().max(2048).optional(),
                 apiKey: z.string().trim().max(16_384).optional()

@@ -16,6 +16,8 @@ export const budgetSchema = z.strictObject({
 });
 export type OptimizationBudget = z.infer<typeof budgetSchema>;
 export interface OptimizationActor {
+  /** Trusted execution provenance, persisted by the host; never a model argument. */
+  modelOrigin?: import('@keeco/agent-protocol').InvocationContext;
   tenantId: string;
   userId: string;
   sessionId: string;

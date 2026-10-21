@@ -1,3 +1,4 @@
+import { creatorActorIdentity } from '@keeco/creator-runtime';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
@@ -119,7 +120,7 @@ export function createCreatorCandidateTests(
     const deadline = AbortSignal.timeout(5 * 60_000);
     const signal = AbortSignal.any([deadline, ...(input.signal ? [input.signal] : [])]);
     const requestDigest = creatorDigest({
-      actor: input.actor,
+      actor: creatorActorIdentity(input.actor),
       // A freeze receipt has a fresh entity ID even when its immutable content
       // is unchanged. Idempotency belongs to the draft and snapshot, not that ID.
       candidate: {

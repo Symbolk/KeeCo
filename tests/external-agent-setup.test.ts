@@ -70,6 +70,9 @@ if (process.argv.includes('app-server')) {
       codex: config,
       workbuddy: null,
       zcode: null,
+      'deepseek-harness': null,
+      openclaw: null,
+      'hermes-agent': null,
       claudeCode: { ...config, home: join(root, 'claude') },
       opencode: { ...config, home: join(root, 'opencode'), egressHosts: [] }
     },
@@ -268,7 +271,10 @@ it('requires authenticated same-origin setup requests and never exposes profile 
         tenantId: newEntityId()
       } as NonNullable<typeof request.localActor>;
   });
-  registerExternalAgentRoutes(app, discovery, {} as CapabilityPermissions, setup);
+  registerExternalAgentRoutes(app, discovery, {
+    contextsFor: async () => ({ identity: { contexts: [] }, capabilities: new Map() }),
+    definitionsFor: () => []
+  } as unknown as CapabilityPermissions, setup);
   const check = vi.spyOn(setup, 'check');
   const installations = await app.inject({
     url: '/api/v1/external-agents?view=installation',

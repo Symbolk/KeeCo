@@ -37,7 +37,14 @@ export function optimizationBenchmarkReceipts(job: OptimizationJob) {
   ].flatMap((r) => (r.evidence ? [{ label: r.label, evidence: r.evidence }] : []));
 }
 export function optimizationView(job: OptimizationJob) {
-  const { suite, baseline, activeStep: _step, benchmarkReceipts: _receipts, ...safe } = job;
+  const {
+    suite,
+    baseline,
+    activeStep: _step,
+    benchmarkReceipts: _receipts,
+    modelOrigin: _modelOrigin,
+    ...safe
+  } = job;
   return {
     ...safe,
     ...(job.baselineEvidence ? { baselineEvidence: publicEvidence(job.baselineEvidence) } : {}),
@@ -271,6 +278,13 @@ export class OptimizationService {
   async run(actor: OptimizationActor, id: string, version: number, signal?: AbortSignal) {
     await this.ports.authorize(actor);
     return this.store.locked(actor, id, async (job, save) => {
+      if (actor.modelOrigin) job.modelOrigin = structuredClone(actor.modelOrigin);
+      actor = {
+        tenantId: job.tenantId,
+        userId: job.userId,
+        sessionId: job.sessionId,
+        ...(job.modelOrigin ? { modelOrigin: structuredClone(job.modelOrigin) } : {})
+      };
       const strategy = await this.registry.ensure(job.kind, job.pin);
       if (job.version !== version) throw new OptimizationError('optimization_version_conflict');
       if (job.state === 'running') {

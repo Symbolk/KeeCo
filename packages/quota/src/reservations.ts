@@ -36,10 +36,29 @@ export interface BudgetReservationStore {
   reserve(input: BudgetReservation): Promise<boolean>;
   /** Unknown actual usage conservatively charges the full reservation. */
   settle(id: string, actual: number | null): Promise<void>;
+  /** Read-only snapshot. Pending holds are not receipts of actual consumption. */
+  usage?(tenantId: string, bucket: string): Promise<BudgetUsage>;
+}
+export interface BudgetUsage {
+  /** Settled ledger charges, including conservatively confirmed reservations. */
+  charged: number;
+  /** Unsettled holds; neither proof of actual spend nor automatically releasable. */
+  reserved: number;
+}
+export function budgetUsage(charged: number, reserved: number): BudgetUsage {
+  if (
+    ![charged, reserved, charged + reserved].every(
+      (value) => Number.isSafeInteger(value) && value >= 0
+    )
+  )
+    throw new Error('invalid_budget_usage');
+  return { charged, reserved };
 }
 export function validateReservation(input: BudgetReservation) {
-  if (![input.limit, input.amount].every((n) => Number.isSafeInteger(n) && n > 0) ||
-      (input.windowMs !== null && (!Number.isSafeInteger(input.windowMs) || input.windowMs <= 0)))
+  if (
+    ![input.limit, input.amount].every((n) => Number.isSafeInteger(n) && n > 0) ||
+    (input.windowMs !== null && (!Number.isSafeInteger(input.windowMs) || input.windowMs <= 0))
+  )
     throw new Error('invalid_budget_reservation');
 }
 
@@ -51,6 +70,18 @@ export class MemoryBudgetReservations
     BudgetReservation & { expiresAt: number | null; actual: number | null; settled: boolean }
   >();
   constructor(private readonly now: () => number = Date.now) {}
+  async usage(tenantId: string, bucket: string): Promise<BudgetUsage> {
+    let charged = 0,
+      reserved = 0;
+    const now = this.now();
+    for (const row of this.rows.values()) {
+      if (row.tenantId !== tenantId || row.bucket !== bucket) continue;
+      if (row.settled) {
+        if (row.expiresAt === null || row.expiresAt > now) charged += row.actual ?? row.amount;
+      } else reserved += row.amount;
+    }
+    return budgetUsage(charged, reserved);
+  }
   async reserve(input: BudgetReservation): Promise<boolean> {
     validateReservation(input);
     const now = this.now();
@@ -144,6 +175,16 @@ export function maintenanceLimit(limit: number) {
 
 export class PgBudgetReservations implements BudgetReservationStore, BudgetReservationMaintenance {
   constructor(private readonly pool: Pool) {}
+  async usage(tenantId: string, bucket: string): Promise<BudgetUsage> {
+    const result = await this.pool.query(
+      `SELECT COALESCE(sum(CASE WHEN settled THEN COALESCE(actual,amount) ELSE 0 END),0)::text AS charged,
+        COALESCE(sum(CASE WHEN NOT settled THEN amount ELSE 0 END),0)::text AS reserved
+       FROM resource_budget_reservations WHERE tenant_id=$1 AND bucket=$2
+         AND (NOT settled OR expires_at IS NULL OR expires_at>clock_timestamp())`,
+      [tenantId, bucket]
+    );
+    return budgetUsage(Number(result.rows[0].charged), Number(result.rows[0].reserved));
+  }
   async reserve(input: BudgetReservation): Promise<boolean> {
     validateReservation(input);
     await this.collectExpired(100);

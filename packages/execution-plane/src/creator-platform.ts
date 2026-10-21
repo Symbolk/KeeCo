@@ -1,3 +1,4 @@
+import { modelOriginForActor } from './goal-model-budget.js';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
@@ -208,6 +209,7 @@ export function createPersonalCreatorServices(options: {
       input.signal.throwIfAborted();
       await input.onActivity?.(`模型第 ${round + 1} 轮`);
       const result = await options.modelCall({
+        ...(input.actor.modelOrigin ? { modelOrigin: modelOriginForActor(input.actor)! } : {}),
         tenantId: input.actor.tenantId,
         userId: input.actor.userId,
         modelIdentifier: pin.catalogId,
@@ -454,6 +456,7 @@ export function createPersonalCreatorServices(options: {
                   providerBaseUrl: pin.baseUrl
                 });
                 const result = await options.modelCall({
+                  ...(actor.modelOrigin ? { modelOrigin: modelOriginForActor(actor)! } : {}),
                   tenantId: actor.tenantId,
                   userId: actor.userId,
                   modelIdentifier: pin.catalogId,

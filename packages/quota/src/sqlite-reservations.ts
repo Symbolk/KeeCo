@@ -2,6 +2,8 @@ import type { SqliteDatabase } from '@keeco/storage';
 import {
   validateReservation,
   maintenanceLimit,
+  budgetUsage,
+  type BudgetUsage,
   type BudgetReservation,
   type BudgetReservationStore,
   type BudgetReservationMaintenance,
@@ -13,36 +15,67 @@ export class SqliteBudgetReservations
   implements BudgetReservationStore, BudgetReservationMaintenance
 {
   constructor(private readonly database: SqliteDatabase) {}
+  async usage(tenantId: string, bucket: string): Promise<BudgetUsage> {
+    const result = await this.database.query(
+      `SELECT COALESCE(sum(CASE WHEN settled=1 THEN COALESCE(actual,amount) ELSE 0 END),0) AS charged,
+        COALESCE(sum(CASE WHEN settled=0 THEN amount ELSE 0 END),0) AS reserved
+       FROM resource_budget_reservations WHERE tenant_id=? AND bucket=?
+         AND (settled=0 OR expires_at IS NULL OR expires_at>unixepoch('subsec')*1000)`,
+      [tenantId, bucket]
+    );
+    return budgetUsage(Number(result.rows[0]?.['charged']), Number(result.rows[0]?.['reserved']));
+  }
   async initialize(): Promise<void> {
-    const version = Number((await this.database.query(
-      'SELECT version FROM keeco_schema_versions WHERE domain=?', ['resource-budgets']
-    )).rows[0]?.['version'] ?? 0);
-    if (version <= 1) await this.database.migrate('resource-budgets', 1, [
-      {
-        sql: `CREATE TABLE IF NOT EXISTS resource_budget_reservations (
+    // Keep the version read and both migrations together across adapter instances.
+    // migrate() locks each version separately, so a stale read could otherwise
+    // attempt version 1 after another initializer has already installed version 2.
+    await this.database.coordinate('resource-budgets:initialize', () => this.initializeSchema());
+  }
+  private async initializeSchema(): Promise<void> {
+    const version = Number(
+      (
+        await this.database.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'resource-budgets'
+        ])
+      ).rows[0]?.['version'] ?? 0
+    );
+    if (version <= 1)
+      await this.database.migrate('resource-budgets', 1, [
+        {
+          sql: `CREATE TABLE IF NOT EXISTS resource_budget_reservations (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
         amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
         window_ms INTEGER NOT NULL CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
         expires_at INTEGER NOT NULL)`
-      },
-      {
-        sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1'
-      },
-      {
-        sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)'
-      }
-    ]);
+        },
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1'
+        },
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)'
+        }
+      ]);
     await this.database.migrate('resource-budgets', 2, [
-      { sql: `CREATE TABLE resource_budget_reservations_lifetime (
+      {
+        sql: `CREATE TABLE resource_budget_reservations_lifetime (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
         amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
         window_ms INTEGER CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
-        expires_at INTEGER)` },
-      { sql: `INSERT INTO resource_budget_reservations_lifetime SELECT * FROM resource_budget_reservations` },
+        expires_at INTEGER)`
+      },
+      {
+        sql: `INSERT INTO resource_budget_reservations_lifetime SELECT * FROM resource_budget_reservations`
+      },
       { sql: `DROP TABLE resource_budget_reservations` },
-      { sql: `ALTER TABLE resource_budget_reservations_lifetime RENAME TO resource_budget_reservations` },
-      { sql: `CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1` },
-      { sql: `CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)` }
+      {
+        sql: `ALTER TABLE resource_budget_reservations_lifetime RENAME TO resource_budget_reservations`
+      },
+      {
+        sql: `CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1`
+      },
+      {
+        sql: `CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)`
+      }
     ]);
   }
   async reserve(input: BudgetReservation): Promise<boolean> {

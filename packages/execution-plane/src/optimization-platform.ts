@@ -1,3 +1,4 @@
+import { modelOriginForActor } from './goal-model-budget.js';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
@@ -445,6 +446,7 @@ export function createPersonalOptimizationServices(options: {
       const pin = await models.resolve(input.actor, modelOf(input.baseline).revisionDigest);
       const response = await options
         .modelCall({
+          ...(input.actor.modelOrigin ? { modelOrigin: modelOriginForActor(input.actor)! } : {}),
           tenantId: input.actor.tenantId,
           userId: input.actor.userId,
           modelIdentifier: pin.catalogId,

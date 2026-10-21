@@ -59,7 +59,10 @@ export interface PersonalLocalModelTargetOptions {
     'quotaGuard' | 'usageMeter' | 'traceSink' | 'goalBudget'
   >;
   /** Trusted host composition; all targets still use the same dispatch client. */
-  readonly composeClient?: (local: ModelClient) => ModelClient;
+  readonly composeClient?: (
+    local: ModelClient,
+    governance: PersonalLocalModelTargetOptions['governance']
+  ) => ModelClient;
   /** The host's own catalog (personal-local: SqliteModelCatalogStore). */
   readonly store: ModelCatalogStore;
   /**
@@ -133,7 +136,7 @@ export function createPersonalLocalModelClient(
   const client = options.governance
     ? createGovernedDispatchModelClient({ ...deps, ...options.governance })
     : createDispatchModelClient(deps);
-  return options.composeClient ? options.composeClient(client) : client;
+  return options.composeClient ? options.composeClient(client, options.governance) : client;
 }
 
 export function createPersonalLocalModelTarget(

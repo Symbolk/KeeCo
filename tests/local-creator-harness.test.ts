@@ -225,6 +225,12 @@ it('accepts a creator command, saves a private Skill with retained code through 
     expect(raw).toHaveLength(1);
     const job = JSON.parse(String(raw[0]!.body));
     expect(job.origin.inputId).toBeTruthy();
+    expect(job.modelOrigin).toMatchObject({
+      runId: run!.id,
+      sessionId: turn.sessionId,
+      bindingDigest: run!.binding!.closureDigest,
+      principal: { subjectId: me.id }
+    });
     expect(job.pins['skill.create'].code.artifacts.length).toBeGreaterThan(1);
     const codeOwner = (
       await host.runtime.context.sqliteDatabase.query(
@@ -351,9 +357,31 @@ it('accepts a creator command, saves a private Skill with retained code through 
     }
     expect(settled?.state, JSON.stringify(settled)).toBe('no_improvement');
     expect(settled!.usage.calls).toBe(1);
+    const retainedOrigin = JSON.parse(
+      String(
+        (
+          await host.runtime.context.sqliteDatabase.query(
+            'SELECT body FROM session_creations WHERE id=?',
+            [job.id]
+          )
+        ).rows[0]!.body
+      )
+    ).modelOrigin;
     const before = requests;
     await host.close();
     host = await startPersonalLocal(config, options);
+    expect(
+      JSON.parse(
+        String(
+          (
+            await host.runtime.context.sqliteDatabase.query(
+              'SELECT body FROM session_creations WHERE id=?',
+              [job.id]
+            )
+          ).rows[0]!.body
+        )
+      ).modelOrigin
+    ).toEqual(retainedOrigin);
     const recovered = (await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`)).creations;
     expect(recovered.map((j: { id: string }) => j.id)).toEqual([job.id]);
     expect(recovered[0].artifacts[0].publication.revisionId).toBe(revisionId);

@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../../../../../cordis"
@@ -21,6 +23,9 @@
     },
     {
       "path": "../../../../../evaluation"
+    },
+    {
+      "path": "../../../../../agent-protocol"
     }
   ]
 }

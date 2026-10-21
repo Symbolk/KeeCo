@@ -1,0 +1,65 @@
+import { expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { createMemorySessionCore, InMemorySessionAdmission, InMemorySessionStore, SessionService, SessionGoalContinuation } from '@keeco/session';
+import type { SessionGoalExecution } from '@keeco/contracts';
+
+async function fixture() {
+  const core = createMemorySessionCore(), store = new InMemorySessionStore(core), admission = new InMemorySessionAdmission(core);
+  const scope = { tenantId: newEntityId(), workspaceId: newEntityId() }, actor = { type: 'human' as const, id: newEntityId() };
+  let clock = Date.now();
+  const now = () => new Date(clock);
+  const preflight = vi.fn(async () => ({ ok: true as const }));
+  const submitRun = vi.fn(async () => ({ outcome: 'created' as const, runId: newEntityId() }));
+  const sessions = new SessionService({ store, admission, now, execution: { preflight, submitRun, cancelRun: async () => true } });
+  const engine = new SessionGoalContinuation({ store, goals: store, sessions, now });
+  const draft = await sessions.createDraft(scope.tenantId, actor);
+  const context = await sessions.submit(scope, actor, { submissionToken: draft.submissionToken, kind: 'context', text: '检查并修复项目' });
+  if (!context.ok) throw Error(context.message);
+  const execution: SessionGoalExecution = { plugins: [], connectors: [], attachmentVersionIds: [], modelId: 'selected-model',
+    executionOptions: { taskMode: 'execute', approvalMode: 'always_ask' }, skills: [{ skillId: 'skill', revisionId: 'revision' }] };
+  const request = { goalId: newEntityId(), actor, objective: '检查并修复项目', stopEpoch: 0, now: now(),
+    nextWake: now(), quota: { maxWakes: 3, maxTokens: 100000 }, continuationPolicy: { intervalMs: 1000 }, execution,
+    sourceInput: { inputId: context.inputId, inputSeq: context.inputSeq } };
+  return { scope, actor, store, admission, sessions, engine, context, request, preflight, submitRun, advance: () => { clock += 1001; } };
+}
+it('starts no run before goal creation and reauthorizes the retained selection at the first wake', async () => {
+  const f = await fixture();
+  expect(f.preflight).not.toHaveBeenCalled();
+  expect(f.submitRun).not.toHaveBeenCalled();
+  const goal = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
+  f.request.execution.modelId = 'later-composer-selection';
+  expect((await f.store.getGoal(f.scope, f.context.sessionId, goal.id))?.authorization?.execution?.modelId).toBe('selected-model');
+  expect(await f.engine.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
+  expect(f.preflight).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'selected-model',
+    executionOptions: { taskMode: 'execute', approvalMode: 'always_ask' }, skills: [{ skillId: 'skill', revisionId: 'revision' }],
+    actor: expect.objectContaining({ type: 'service', id: 'goal-continuation' }) }));
+  expect(f.submitRun).toHaveBeenCalledTimes(1);
+  const inputs = await f.admission.listInputs(f.scope, f.context.sessionId);
+  expect(inputs).toHaveLength(2);
+  expect(inputs[1]?.authorityCeiling).toMatchObject({ goalContinuation: { goalId: goal.id } });
+});
+it('binds idempotent creation to the exact settings and rejects forged or foreign source references', async () => {
+  const f = await fixture();
+  const created = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
+  expect((await f.engine.createGoal(f.scope, f.context.sessionId, f.request)).id).toBe(created.id);
+  await expect(f.engine.createGoal(f.scope, f.context.sessionId, { ...f.request, execution: { ...f.request.execution, modelId: 'other' } })).rejects.toMatchObject({ code: 'goal_revision_conflict' });
+  await expect(f.engine.createGoal(f.scope, f.context.sessionId, { ...f.request, goalId: newEntityId(),
+    sourceInput: { ...f.request.sourceInput, inputId: newEntityId() } })).rejects.toMatchObject({ code: 'goal_revision_conflict' });
+  const other = { type: 'human' as const, id: newEntityId() };
+  await f.store.addMembership({ ...f.scope, sessionId: f.context.sessionId, principalType: 'human', principalId: other.id, role: 'owner', historyGrant: true, now: new Date() });
+  await expect(f.engine.createGoal(f.scope, f.context.sessionId, { ...f.request, actor: other, goalId: newEntityId() })).rejects.toMatchObject({ code: 'goal_revision_conflict' });
+  expect(f.submitRun).not.toHaveBeenCalled();
+});
+it('retains funding and options after a refused wake without accepting an input or consuming a wake', async () => {
+  const f = await fixture();
+  const goal = await f.engine.createGoal(f.scope, f.context.sessionId, f.request);
+  f.preflight.mockResolvedValueOnce({ ok: false, reason: 'model_not_authorized' } as never);
+  expect((await f.engine.wakeDue())[0]?.outcome).toBe('submit_refused');
+  expect(await f.admission.listInputs(f.scope, f.context.sessionId)).toHaveLength(1);
+  expect(f.submitRun).not.toHaveBeenCalled();
+  f.advance();
+  expect((await f.engine.wakeDue())[0]?.outcome).toBe('woken');
+  expect(f.preflight.mock.calls[1]?.[0]).toMatchObject({ modelId: 'selected-model' });
+  const inputs = await f.admission.listInputs(f.scope, f.context.sessionId);
+  expect(inputs[1]?.authorityCeiling).toMatchObject({ goalContinuation: { goalId: goal.id, wake: 1 } });
+});

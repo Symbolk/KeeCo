@@ -227,6 +227,7 @@ import { MemoryBudgetReservations } from './reservations.js';
 export { MemoryBudgetReservations, PgBudgetReservations } from './reservations.js';
 export type {
   BudgetReservation,
+  BudgetUsage,
   BudgetReservationStore,
   BudgetReservationMaintenance,
   PendingBudgetReservation

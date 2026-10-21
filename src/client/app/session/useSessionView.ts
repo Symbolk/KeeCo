@@ -52,6 +52,7 @@ import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
 const TIMELINE_PAGE_SIZE = 40;
 
 export interface SessionSubmitInput {
+  goal?: import('@keeco/contracts').SessionGoalOptions;
   reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   text: string;
   attachments: SessionAttachmentRef[];
@@ -648,6 +649,7 @@ export function useSessionView(
         const liveRun = state.liveRun as { runId?: string } | null;
         const result = await sendSessionInput(key, {
           text,
+          ...(input.goal ? { goal: input.goal } : {}),
           ...(input.reviewedPlan ? { reviewedPlan: input.reviewedPlan } : {}),
           // Steer content object rides only when annotations are attached;
           // display-only fields (targetName) never cross the wire — the

@@ -54,6 +54,7 @@ export async function openLocalSessionCapabilities(options: {
   artifacts: ArtifactService;
   documents?: DocumentStore;
   workspaceId: string;
+  budgetReservations?: import('@keeco/quota').BudgetReservationStore;
   kick(): void;
 }) {
   const { app, db, context, store, workspaceId } = options;
@@ -164,6 +165,7 @@ export async function openLocalSessionCapabilities(options: {
   registerSessionSurfaceRoutes(app, { resources, delivery, workspaceId, resolveActor });
   registerSessionGoalRoutes(app, {
     goals,
+    ...(options.budgetReservations ? { budgetReservations: options.budgetReservations } : {}),
     admission: options.admission,
     workspaceId,
     resolveActor,

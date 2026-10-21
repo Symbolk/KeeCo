@@ -479,6 +479,7 @@ export * from './identity.js';
 export * from './collaboration-protocol.js';
 export * from './session.js';
 export * from './session-inputs.js';
+export * from './session-goals.js';
 export * from './session-plugins.js';
 export * from './session-connectors.js';
 export * from './session-events.js';

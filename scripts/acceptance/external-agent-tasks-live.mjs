@@ -9,6 +9,7 @@ const evidence = resolve('.local/external-agent-setup-live');
 const { origin, dataRoot, projectRoot } = JSON.parse(
   await readFile(join(evidence, 'host.json'), 'utf8')
 );
+const keecoModel = process.argv.includes('--keeco-model');
 const nativeResume = process.argv.includes('--native-resume');
 const acceptanceFile = nativeResume
   ? `keeco-native-resume-${randomBytes(8).toString('hex')}.ts`
@@ -25,6 +26,7 @@ const report = {
     : process.argv.includes('--native')
       ? 'installed binaries, existing native login and model (no mock provider)'
       : 'installed binaries, user-configured services',
+  modelSource: keecoModel ? 'keeco' : 'native',
   tasks: [],
   checks: []
 };
@@ -66,7 +68,7 @@ process.once('SIGINT', () => {
   stop = true;
 });
 try {
-  assert.equal((await request('/api/self/v1/models/default')).available, false);
+  if (!keecoModel) assert.equal((await request('/api/self/v1/models/default')).available, false);
   const selected = ['codex', 'claude-code', 'opencode', 'zcode', 'workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent'].filter((provider) =>
     process.argv.includes(`--${provider}-only`)
   );
@@ -78,7 +80,7 @@ try {
     const nativeProtocolAuth = ['deepseek-harness', 'openclaw', 'hermes-agent'].includes(providerId);
     if (process.argv.includes('--native')) {
       const setup = await request(`/api/v1/external-agents/${providerId}/setup/check`, {});
-      assert.equal(setup.authMode, 'local');
+      assert.equal(setup.authMode, keecoModel ? 'keeco' : 'local');
       assert.equal(setup.hasApiKey, false);
       if (!nativeProtocolAuth) assert.ok(
         ['signed-in', 'configured'].includes(setup.authentication),
@@ -341,8 +343,8 @@ try {
     join(
       evidence,
       fileScenario
-        ? `tasks-${process.argv.find((arg) => arg.endsWith('-only'))?.slice(2, -5)}-${fileScenario}.json`
-        : `tasks-${process.argv.find((arg) => arg.endsWith('-only'))?.slice(2, -5) ?? 'selected'}-native.json`
+        ? `tasks-${process.argv.find((arg) => arg.endsWith('-only'))?.slice(2, -5)}-${keecoModel ? 'keeco-' : ''}${fileScenario}.json`
+        : `tasks-${process.argv.find((arg) => arg.endsWith('-only'))?.slice(2, -5) ?? 'selected'}-${keecoModel ? 'keeco' : 'native'}.json`
     ),
     JSON.stringify(report, null, 2)
   );

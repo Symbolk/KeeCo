@@ -1,3 +1,4 @@
+import { GoalCompletion } from './GoalCompletion';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
@@ -100,6 +101,7 @@ interface SessionTimelineProps {
 interface ItemPayload {
   goalId?: string;
   attention?: import('@keeco/contracts').SessionGoalAttention | null;
+  completion?: import('@keeco/contracts').SessionGoalCompletion | null;
   origin?: string;
   runId?: string;
   enterpriseProvided?: boolean;
@@ -636,8 +638,9 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
     <section className="sess-plan" data-status={payload.status ?? 'active'} aria-label="目标">
       <div className="sess-plan-head">
         <Target size={15} aria-hidden /><strong>目标</strong>
-        <span className="sess-plan-progress">{payload.status === 'paused' && goalAttentionText(payload.attention) ? '等待处理' : goalStatusLabels[payload.status as keyof typeof goalStatusLabels] ?? '状态待更新'}</span>
+        <span className="sess-plan-progress">{payload.status === 'complete' && payload.completion?.kind === 'agent_reported' ? '智能体报告完成' : payload.status === 'paused' && goalAttentionText(payload.attention) ? '等待处理' : goalStatusLabels[payload.status as keyof typeof goalStatusLabels] ?? '状态待更新'}</span>
       </div>
+      {payload.status === 'complete' ? <GoalCompletion completion={payload.completion} /> : null}
       {payload.objective ? <p className="sess-plan-objective">{payload.objective}</p> : null}
       {payload.status === 'paused' && goalAttentionText(payload.attention) ? <p className="sess-goal-attention">{goalAttentionText(payload.attention)} 在“会话操作 → 目标与续行”中重试。</p> : null}
     </section>

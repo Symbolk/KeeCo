@@ -140,3 +140,23 @@ it('shows a durable refusal and retries the same goal with its current revision'
   expect(screen.queryByText(/所选模型当前不可用或授权已变化/)).toBeNull();
   expect(api.createSessionGoal).not.toHaveBeenCalled();
 });
+
+it('distinguishes an agent completion report from human confirmation and exposes its criteria', async () => {
+  const completion: NonNullable<SessionGoalView['completion']> = {
+    kind: 'agent_reported', runId: 'run', inputId: 'input', finishCallId: 'finish',
+    reportedAt: '2026-10-21T04:00:00.000Z', objectiveDigest: 'sha256:fixture',
+    report: { objective: goal.objective, summary: '项目测试通过。', criteria: [{ requirement: '验证实际项目测试结果', callIds: ['check'] }] },
+    evidence: [{ callId: 'check', tool: 'project.command', resultDigest: 'sha256:fixture' }]
+  };
+  api.listSessionGoals.mockResolvedValue({ goals: [{ ...goal, status: 'complete', completion }] });
+  render(<GoalPane {...props} />);
+  await screen.findByText('智能体报告完成');
+  expect(screen.getByText('查看完成依据（1 项）')).toBeTruthy();
+  fireEvent.click(screen.getByText('查看完成依据（1 项）'));
+  expect(screen.getByText('验证实际项目测试结果')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
+  api.listSessionGoals.mockResolvedValue({ goals: [{ ...goal, status: 'complete', completion: { kind: 'user_confirmed', confirmedBy: 'owner', reportedAt: completion.reportedAt } }] });
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
+  await screen.findByText('用户已确认目标完成。');
+  expect(screen.queryByText('智能体报告完成')).toBeNull();
+});

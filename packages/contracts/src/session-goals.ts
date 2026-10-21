@@ -51,3 +51,29 @@ export const sessionGoalAttentionSchema = z.strictObject({
   occurredAt: z.iso.datetime()
 });
 export type SessionGoalAttention = z.infer<typeof sessionGoalAttentionSchema>;
+
+/** A model's assertion of whole-objective completion, with ledger references. */
+export const sessionGoalCompletionReportSchema = z.strictObject({
+  objective: z.string().trim().min(1).max(20_000),
+  summary: z.string().trim().min(1).max(8000),
+  criteria: z.array(z.strictObject({
+    requirement: z.string().trim().min(1).max(2000),
+    callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
+  })).min(1).max(50)
+});
+export type SessionGoalCompletionReport = z.infer<typeof sessionGoalCompletionReportSchema>;
+export interface SessionGoalCompletionEvidence {
+  callId: string;
+  tool: string;
+  resultDigest: string;
+}
+export type SessionGoalCompletion = {
+  kind: 'agent_reported';
+  runId: string;
+  inputId: string;
+  finishCallId: string;
+  reportedAt: string;
+  objectiveDigest: string;
+  report: SessionGoalCompletionReport;
+  evidence: SessionGoalCompletionEvidence[];
+} | { kind: 'user_confirmed'; confirmedBy: string; reportedAt: string };

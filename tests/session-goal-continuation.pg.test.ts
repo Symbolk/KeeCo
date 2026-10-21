@@ -752,3 +752,30 @@ describePg('US06 goal continuation', () => {
     expect((woken[0]?.payload as { wake?: number }).wake).toBe(1);
   });
 });
+
+describePg('goal completion persistence', () => {
+  it('fences new session state and commits completion provenance with its event atomically', async () => {
+    const c = ctx(await freshSchema('goal_completion'));
+    const sessionId = await seedSession(c);
+    const goal = await seedGoal(c, sessionId, newEntityId());
+    const session = (await c.store.getSession(scope, sessionId))!;
+    const completion = { kind: 'user_confirmed' as const, confirmedBy: actor.id, reportedAt: new Date(BASE_MS).toISOString() };
+    const eventId = `goal:${goal.id}:complete`;
+    const patch = { expectedRevision: goal.revision, status: 'complete' as const, nextWake: null, completion, now: new Date(BASE_MS),
+      sessionFence: { policyRevision: session.policyRevision, controlRevision: session.controlRevision, stopEpoch: session.stopEpoch, nextInputSeq: session.nextInputSeq },
+      event: { eventId, type: 'goal.updated', itemId: `goal:${goal.id}`, source: { kind: 'session' as const, id: sessionId, eventId }, actor,
+        payload: { goalId: goal.id, status: 'complete', completion }, occurredAt: new Date(BASE_MS) } };
+    await c.pool.query('UPDATE sessions SET next_input_seq=next_input_seq+1 WHERE id=$1', [sessionId]);
+    await expect(c.store.updateGoal(scope, sessionId, goal.id, patch)).rejects.toMatchObject({ code: 'goal_revision_conflict' });
+    expect(await c.store.getGoal(scope, sessionId, goal.id)).toEqual(goal);
+    patch.sessionFence.nextInputSeq++;
+    await c.pool.query("CREATE FUNCTION fail_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.type='goal.updated' THEN RAISE EXCEPTION 'completion fixture'; END IF; RETURN NEW; END $$");
+    await c.pool.query('CREATE TRIGGER fail_completion BEFORE INSERT ON session_events FOR EACH ROW EXECUTE FUNCTION fail_completion()');
+    await expect(c.store.updateGoal(scope, sessionId, goal.id, patch)).rejects.toThrow('completion fixture');
+    expect(await c.store.getGoal(scope, sessionId, goal.id)).toEqual(goal);
+    await c.pool.query('DROP TRIGGER fail_completion ON session_events');
+    await c.store.updateGoal(scope, sessionId, goal.id, patch);
+    expect(await new PgSessionStore(c.pool).getGoal(scope, sessionId, goal.id)).toMatchObject({ status: 'complete', completion });
+    expect((await eventsOf(c, sessionId)).filter(event => event.type === 'goal.updated')).toHaveLength(1);
+  });
+});

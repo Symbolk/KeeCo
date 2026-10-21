@@ -169,6 +169,7 @@ interface GoalRow extends QueryResultRow {
   continuation_policy: unknown;
   authorization: unknown;
   attention: unknown;
+  completion: unknown;
   created_at: Date;
   updated_at: Date;
 }
@@ -276,6 +277,7 @@ function mapGoalRow(row: GoalRow): SessionGoalRecord {
     continuationPolicy:
       (row.continuation_policy as SessionGoalRecord['continuationPolicy']) ?? null,
     authorization: (row.authorization as SessionGoalRecord['authorization']) ?? null,
+    completion: (row.completion as SessionGoalRecord['completion']) ?? null,
     attention: (row.attention as SessionGoalRecord['attention']) ?? null,
     createdAt: new Date(row.created_at),
     updatedAt: new Date(row.updated_at)
@@ -1803,6 +1805,10 @@ export class PgSessionStore
       params.push(patch.nextWake);
       sets.push(`next_wake = $${params.length}`);
     }
+    if (patch.completion !== undefined) {
+      params.push(patch.completion === null ? null : JSON.stringify(patch.completion));
+      sets.push(`completion = $${params.length}::jsonb`);
+    }
     if (patch.attention !== undefined) {
       params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
       sets.push(`attention = $${params.length}::jsonb`);
@@ -1825,6 +1831,11 @@ export class PgSessionStore
         sessionId,
         scope.tenantId
       ]);
+      if (patch.sessionFence) {
+        const f = patch.sessionFence;
+        const valid = await client.query("SELECT 1 FROM sessions WHERE id=$1 AND tenant_id=$2 AND lifecycle='open' AND NOT dispatch_paused AND policy_revision=$3 AND control_revision=$4 AND stop_epoch=$5 AND next_input_seq=$6", [sessionId, scope.tenantId, f.policyRevision, f.controlRevision, f.stopEpoch, f.nextInputSeq]);
+        if (!valid.rowCount) throw new SessionError('goal_revision_conflict', '目标完成依据已过期。');
+      }
       const updated = await client.query<GoalRow>(
         `UPDATE session_goals SET ${sets.join(', ')}
        WHERE id = $${idIdx} AND session_id = $${sessionIdx}

@@ -1,0 +1,22 @@
+import './GoalCompletion.css';
+import type { SessionGoalCompletion } from '@keeco/contracts';
+
+export function GoalCompletion({ completion }: { completion?: SessionGoalCompletion | null }) {
+  if (!completion) return null;
+  if (completion.kind === 'user_confirmed')
+    return <p className="sess-goal-completion">用户已确认目标完成。</p>;
+  return (
+    <div className="sess-goal-completion">
+      <p>{completion.report.summary}</p>
+      <details>
+        <summary>查看完成依据（{completion.report.criteria.length} 项）</summary>
+        <p>智能体依据本轮 {completion.evidence.length} 条执行记录报告完成。</p>
+        <ol>
+          {completion.report.criteria.map((criterion, index) => (
+            <li key={index}>{criterion.requirement}</li>
+          ))}
+        </ol>
+      </details>
+    </div>
+  );
+}

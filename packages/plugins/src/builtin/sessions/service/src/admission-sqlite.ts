@@ -812,8 +812,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       const outstanding = (
         await this.database.query(
           `SELECT 1 FROM session_inputs WHERE session_id=? AND tenant_id=?
-            AND kind IN ('advance','queue') AND (status IN ('accepted','attached') OR (status='queued' AND NOT ?)) LIMIT 1`,
-          [sessionId, input.tenantId, answer ? 1 : 0]
+            AND kind IN ('advance','queue') AND (status IN ('accepted','attached') OR (status='queued' AND NOT ?) OR (? AND status IN ('runtime_received','applied'))) LIMIT 1`,
+          [sessionId, input.tenantId, answer ? 1 : 0, isGoalContinuationActor(input.actor) ? 1 : 0]
         )
       ).rows[0];
       const pendingAnswer =

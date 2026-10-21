@@ -136,3 +136,42 @@ it('opens row actions without opening the file and keeps portal keys out of tree
   expect(rename).toHaveBeenCalledWith(file);
   expect(onOpen).not.toHaveBeenCalled();
 });
+
+it('moves keyboard commands to the visible ancestor after collapsing all folders', async () => {
+  const nested = { key: 'source/nested', name: 'nested', folder: true };
+  const leaf = { key: 'source/nested/file.md', name: 'file.md', folder: false };
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: !parent ? [folder] : parent.key === folder.key ? [nested] : [leaf]
+  }));
+  const onOpen = vi.fn(),
+    onRename = vi.fn(),
+    onDelete = vi.fn(),
+    onClipboard = vi.fn();
+  render(
+    <FileNavigator
+      label="文件"
+      load={load}
+      onOpen={onOpen}
+      selectedKey={leaf.key}
+      reveal={[folder, nested]}
+      onRename={onRename}
+      onDelete={onDelete}
+      onClipboard={onClipboard}
+    />
+  );
+  await screen.findByText('file.md');
+  fireEvent.click(screen.getByRole('button', { name: '折叠全部文件夹' }));
+  const tree = screen.getByRole('tree');
+  tree.focus();
+  fireEvent.keyDown(tree, { key: 'F2' });
+  expect(onRename).toHaveBeenLastCalledWith(folder);
+  fireEvent.keyDown(tree, { key: 'Delete' });
+  expect(onDelete).toHaveBeenLastCalledWith(folder);
+  fireEvent.keyDown(tree, { key: 'x', ctrlKey: true });
+  expect(onClipboard).toHaveBeenLastCalledWith('cut', folder, null);
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.keyDown(tree, { key: 'Enter' });
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+});

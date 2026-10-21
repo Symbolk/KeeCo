@@ -234,6 +234,7 @@ function mapGoalRow(row: Row): SessionGoalRecord {
     continuationPolicy:
       (json(row['continuation_policy']) as SessionGoalRecord['continuationPolicy']) ?? null,
     authorization: (json(row['authorization']) as SessionGoalRecord['authorization']) ?? null,
+    completion: (json(row['completion']) as SessionGoalRecord['completion']) ?? null,
     attention: (json(row['attention']) as SessionGoalRecord['attention']) ?? null,
     createdAt: time(row['created_at']),
     updatedAt: time(row['updated_at'])
@@ -533,6 +534,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       await this.database.migrate('sessions', 3, [{
         sql: 'ALTER TABLE session_goals ADD COLUMN attention TEXT CHECK (attention IS NULL OR json_valid(attention))'
       }]);
+    if (version <= 4)
+      await this.database.migrate('sessions', 4, [{ sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))' }]);
   }
 
   private lockKey(tenantId: string, sessionId: string): string {
@@ -1864,14 +1867,21 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         sets.push('next_wake=?');
         params.push(patch.nextWake?.getTime() ?? null);
       }
+      if (patch.completion !== undefined) {
+        sets.push('completion=?');
+        params.push(patch.completion === null ? null : JSON.stringify(patch.completion));
+      }
       if (patch.attention !== undefined) {
         sets.push('attention=?');
         params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
       }
       params.push(goalId, sessionId, scope.tenantId, patch.expectedRevision);
+      const fence = patch.sessionFence;
+      const condition = fence ? " AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_goals.session_id AND s.tenant_id=session_goals.tenant_id AND s.lifecycle='open' AND s.dispatch_paused=0 AND s.policy_revision=? AND s.control_revision=? AND s.stop_epoch=? AND s.next_input_seq=?)" : '';
+      if (fence) params.push(fence.policyRevision, fence.controlRevision, fence.stopEpoch, fence.nextInputSeq);
       const statements: SessionSqlStatement[] = [
         {
-          sql: `UPDATE session_goals SET ${sets.join(',')} WHERE id=? AND session_id=? AND tenant_id=? AND revision=?`,
+          sql: `UPDATE session_goals SET ${sets.join(',')} WHERE id=? AND session_id=? AND tenant_id=? AND revision=?${condition}`,
           params,
           expectRows: 1
         }

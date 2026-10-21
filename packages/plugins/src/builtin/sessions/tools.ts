@@ -12,7 +12,7 @@ import {
   nativeToolEvidence,
   runDeadlineAt
 } from '@keeco/agent-runtime';
-import { sessionSurfaceSchema, intentSuggestionSchema } from '@keeco/contracts';
+import { sessionSurfaceSchema, intentSuggestionSchema, sessionGoalCompletionReportSchema } from '@keeco/contracts';
 import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
 import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
 import type { EmbeddingRequest, EmbeddingResponse } from '@keeco/model-gateway';
@@ -20,6 +20,7 @@ import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { searchToolCatalog } from './discovery.js';
+import { goalCompletionEvidence } from './goal-completion-evidence.js';
 
 /**
  * `agent.*` and `session.*`: the seventeen operations of the session runtime.
@@ -671,11 +672,12 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.finish',
       description:
-        "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. Ordinary chat and simple answers without a plan may end directly without this tool. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.",
+        "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. Ordinary chat and simple answers without a plan may end directly without this tool. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite successful observed work call IDs from this run for each requirement. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues within its original budget.",
       schema: z.strictObject({
         status: z.enum(['completed', 'blocked']),
         summary: z.string().min(1),
-        completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional()
+        completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
+        goalCompletion: sessionGoalCompletionReportSchema.optional()
       }),
       async run(input, run) {
         const state = run.driverState as {
@@ -724,9 +726,14 @@ export function agentRuntimeTools(options: {
           throw new Error(
             'Complete and verify the remaining plan steps before finalizing. If the user explicitly deferred those steps, update the plan to the current requested scope and preserve the deferred work in your final reply without marking it completed. Otherwise use blocked for concrete unresolved work.'
           );
+        const report = input['goalCompletion'] === undefined ? undefined : sessionGoalCompletionReportSchema.parse(input['goalCompletion']);
+        if (report && (input['status'] !== 'completed' || !store.readToolEvidence))
+          throw new Error('goal_completion_evidence_required');
+        const evidence = report ? await goalCompletionEvidence(report, id => store.readToolEvidence!(run.id, id)) : undefined;
         return {
           status: input['status'],
           summary: input['summary'],
+          ...(report ? { goalCompletion: { report, evidence } } : {}),
           ...(indexes?.length ? { steps } : {})
         };
       }

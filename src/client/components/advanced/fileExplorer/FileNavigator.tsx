@@ -294,11 +294,25 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
     return true;
   };
+  const changeExpanded = (keys: Key[]) => {
+    setExpanded(keys);
+    let node = nodes.get(String(activeKey ?? selected[0]));
+    let visibleEntry = node?.entry;
+    while (node?.parent) {
+      if (!keys.includes(node.parent.key)) visibleEntry = node.parent;
+      node = nodes.get(node.parent.key);
+    }
+    if (visibleEntry && visibleEntry.key !== (activeKey ?? selected[0])) {
+      // Keep keyboard commands on a visible row when its descendants collapse.
+      setActiveKey(visibleEntry.key);
+      setSelected([visibleEntry.key]);
+    }
+  };
   const toggleFolder = (entry: T) => {
     if (!isVisible(entry.key)) return;
     const opening = !expanded.includes(entry.key);
-    setExpanded((keys) =>
-      opening ? [...new Set([...keys, entry.key])] : keys.filter((key) => key !== entry.key)
+    changeExpanded(
+      opening ? [...new Set([...expanded, entry.key])] : expanded.filter((key) => key !== entry.key)
     );
     onFolder?.(entry);
     if (opening) void read(entry).catch((reason) => setError(String(reason)));
@@ -325,7 +339,7 @@ export function FileNavigator<T extends ExplorerEntry>({
           {toolbar}
           <IconButton
             label="折叠全部文件夹"
-            onClick={() => setExpanded([])}
+            onClick={() => changeExpanded([])}
             icon={<ChevronsDownUp size={15} />}
           />
           <IconButton
@@ -363,7 +377,8 @@ export function FileNavigator<T extends ExplorerEntry>({
               event.stopPropagation();
               return;
             }
-            const entry = nodes.get(String(activeKey ?? selected[0]))?.entry;
+            const activeEntry = nodes.get(String(activeKey ?? selected[0]))?.entry;
+            const entry = activeEntry && isVisible(activeEntry.key) ? activeEntry : undefined;
             if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && menu) {
               event.preventDefault();
               event.stopPropagation();
@@ -447,7 +462,7 @@ export function FileNavigator<T extends ExplorerEntry>({
               // A collapsing virtual row can outlive its flattened node during animation.
               // Expand using our current authoritative entries, never that transient row.
               expandAction={false}
-              onExpand={setExpanded}
+              onExpand={changeExpanded}
               loadData={(node) => {
                 const entry = nodes.get(String(node.key))?.entry;
                 return entry

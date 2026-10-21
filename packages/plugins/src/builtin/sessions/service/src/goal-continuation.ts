@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import { isEntityId } from '@keeco/ids';
-import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource, type SessionGoalAttention } from '@keeco/contracts';
+import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource, type SessionGoalAttention, type SessionGoalCompletion } from '@keeco/contracts';
 import type {
   AppendEventInput,
   SessionEventRow,
@@ -46,6 +46,7 @@ export interface SessionGoalAuthorization {
 }
 
 export interface SessionGoalRecord {
+  completion?: SessionGoalCompletion | null;
   attention?: SessionGoalAttention | null;
   id: string;
   sessionId: string;
@@ -82,6 +83,9 @@ export interface CreateGoalInput {
 }
 
 export interface UpdateGoalPatch {
+  completion?: SessionGoalCompletion | null;
+  /** Fence automated completion against new inputs and concurrent session controls. */
+  sessionFence?: { policyRevision: number; controlRevision: number; stopEpoch: number; nextInputSeq: number };
   attention?: SessionGoalAttention | null;
   /** Persisted atomically with the goal CAS. */
   event?: AppendEventInput;
@@ -386,7 +390,10 @@ export class SessionGoalContinuation {
       return (await this.goals.getGoal(scope, sessionId, goalId))!;
     }
     const now = this.now();
+    const completion: SessionGoalCompletion | null = input.status === 'complete'
+      ? { kind: 'user_confirmed', confirmedBy: actor.id, reportedAt: now.toISOString() } : null;
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
+      completion,
       expectedRevision: input.expectedRevision,
       status: input.status,
       attention: null,
@@ -398,7 +405,7 @@ export class SessionGoalContinuation {
         source: { kind: 'session', id: sessionId, eventId: `goal:${goalId}:updated:${goal.revision + 1}` },
         actor: { type: actor.type, id: actor.id },
         itemId: `goal:${goalId}`,
-        payload: { goalId, status: input.status, attention: null, sourceInputSeq: goal.authorization?.sourceInputSeq },
+        payload: { goalId, status: input.status, attention: null, completion, sourceInputSeq: goal.authorization?.sourceInputSeq },
         occurredAt: now
       }
     });

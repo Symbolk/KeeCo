@@ -9,6 +9,7 @@ import {
   validateSteerAnnotations,
   type RunSettlementFacts
 } from '@keeco/plugins/builtin/sessions';
+import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
 import type { ModelContentPart } from '@keeco/agent-runtime';
 import { skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
@@ -184,6 +185,7 @@ async function prepareSteerAttachments(input: {
 }
 
 export interface SessionAdvanceOptions {
+  readonly goals?: import('@keeco/plugins/builtin/sessions').SessionGoalStore;
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
   readonly store: SessionStore;
@@ -440,6 +442,7 @@ export async function recordSessionPluginAdoption(
 }
 
 export class SessionAdvance {
+  private readonly goals: SessionAdvanceOptions['goals'];
   private readonly service: SessionService;
   private readonly admission: SessionAdmissionStore;
   private readonly store: SessionStore;
@@ -460,6 +463,7 @@ export class SessionAdvance {
   private readonly refreshes = new Map<string, { at: number; pending?: Promise<void> }>();
 
   constructor(options: SessionAdvanceOptions) {
+    this.goals = options.goals;
     this.service = options.service;
     this.admission = options.admission;
     this.store = options.store;
@@ -544,7 +548,8 @@ export class SessionAdvance {
             : {}),
           failure: run.failure
         };
-        const result = await this.projection.projectRunSettlement(
+        await this.reconcileGoal(scope, sessionId, run);
+      const result = await this.projection.projectRunSettlement(
           scope,
           sessionId,
           facts,
@@ -578,6 +583,7 @@ export class SessionAdvance {
           : {}),
         failure: run.failure
       };
+      await this.reconcileGoal(scope, sessionId, run);
       const result = await this.projection.projectRunSettlement(
         scope,
         sessionId,
@@ -729,6 +735,10 @@ export class SessionAdvance {
       answeringInputSeq: run.answeringInputSeq ?? null,
       tools: run.tools ?? []
     });
+  }
+
+  private async reconcileGoal(scope: { tenantId: string }, sessionId: string, run: RunFacts) {
+    if (this.goals) await reconcileSessionGoalCompletion({ store: this.store, goals: this.goals, admission: this.admission, scope, sessionId, run, now: this.now() });
   }
 
   private async projectCalls(

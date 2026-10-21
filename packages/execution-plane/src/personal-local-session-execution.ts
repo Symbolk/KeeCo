@@ -121,6 +121,7 @@ export function createPersonalLocalSubmissionResolver(
 }
 
 export interface PersonalLocalSessionLoopOptions {
+  readonly goals?: import('./session-advance.js').SessionAdvanceOptions['goals'];
   readonly recoverCapabilities?: () => Promise<void>;
   readonly artifacts?: import('./session-advance.js').SessionAdvanceOptions['artifacts'];
   readonly steer?: import('./session-advance.js').SessionAdvanceOptions['steer'];
@@ -164,6 +165,7 @@ export function createPersonalLocalSessionLoop(
   options: PersonalLocalSessionLoopOptions
 ): PersonalLocalExecutionPump {
   const advance = new SessionAdvance({
+    ...(options.goals ? { goals: options.goals } : {}),
     service: options.service,
     admission: options.admission,
     store: options.store,

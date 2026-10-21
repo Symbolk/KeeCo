@@ -770,6 +770,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             service: sessions,
             admission: capabilityGatedAdmission,
             store,
+            goals: store,
             runs: runFactsPort,
             artifacts: new PgSessionArtifacts(
               bootstrapPool!,

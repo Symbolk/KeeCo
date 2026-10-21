@@ -12,6 +12,7 @@ import {
 } from './sessionApi';
 import type { SessionGoalView } from './types';
 import './GoalPane.css';
+import { GoalCompletion } from './GoalCompletion';
 import { goalStatusLabels as statusLabels, goalAttentionText } from './goalPresentation';
 
 interface GoalPaneProps {
@@ -281,7 +282,7 @@ function GoalPaneContent({
           <div className="sess-goal-card-heading">
             <strong>{goal.objective}</strong>
             <span className="sess-goal-status" data-status={goal.status}>
-              {goal.status === 'paused' && goalAttentionText(goal.attention) ? '等待处理' : statusLabels[goal.status]}
+              {goal.status === 'complete' && goal.completion?.kind === 'agent_reported' ? '智能体报告完成' : goal.status === 'paused' && goalAttentionText(goal.attention) ? '等待处理' : statusLabels[goal.status]}
             </span>
           </div>
           <p className="sess-goal-schedule">
@@ -293,6 +294,7 @@ function GoalPaneContent({
           {goal.status === 'paused' && goalAttentionText(goal.attention) ? (
             <p className="sess-goal-attention" role="status">{goalAttentionText(goal.attention)}</p>
           ) : null}
+          {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
           <dl className="sess-goal-limits">
             <div>
               <dt>最多续行</dt>

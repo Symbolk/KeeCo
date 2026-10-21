@@ -1275,7 +1275,14 @@ export class InMemorySessionStore
           `goal ${goalId} moved from revision ${patch.expectedRevision} to ${record.revision}`
         );
       }
+      if (patch.sessionFence) {
+        const session = this.require(scope, sessionId);
+        const fence = patch.sessionFence;
+        if (session.lifecycle !== 'open' || session.dispatchPaused || session.policyRevision !== fence.policyRevision || session.controlRevision !== fence.controlRevision || session.stopEpoch !== fence.stopEpoch || session.nextInputSeq !== fence.nextInputSeq)
+          throw new SessionError('goal_revision_conflict', '目标完成依据已过期。');
+      }
       record.revision += 1;
+      if (patch.completion !== undefined) record.completion = structuredClone(patch.completion);
       if (patch.status !== undefined) record.status = patch.status;
       if (patch.attention !== undefined) record.attention = structuredClone(patch.attention);
       if (patch.nextWake !== undefined) record.nextWake = patch.nextWake;

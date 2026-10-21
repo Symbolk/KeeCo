@@ -605,7 +605,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         (this.inputs.get(sessionId) ?? []).some(
           (row) =>
             ['advance', 'queue'].includes(row.kind) &&
-            (['accepted', 'attached'].includes(row.status) || (!answer && row.status === 'queued'))
+            (['accepted', 'attached'].includes(row.status) || (!answer && row.status === 'queued') || (isGoalContinuationActor(input.actor) && ['runtime_received', 'applied'].includes(row.status)))
         ) ||
         (!answer && this.pendingAnswer(sessionId))
       ) {

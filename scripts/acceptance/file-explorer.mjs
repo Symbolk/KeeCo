@@ -275,6 +275,18 @@ try {
     return { iconCenter: icon.top + icon.height / 2, titleCenter: title.top + title.height / 2 };
   });
   assert.ok(Math.abs(rowGeometry.iconCenter - rowGeometry.titleCenter) <= 1, 'file icons and names share the row center');
+  await page.locator('.sess-tabs .file-navigation-rail').getByRole('button', { name: '折叠全部文件夹', exact: true }).click();
+  await projectTree.focus();
+  await projectTree.press('F2');
+  assert.equal(await page.getByRole('textbox', { name: '新名称' }).inputValue(), 'src');
+  await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('tab', { name: 'App.tsx', exact: true }).count(), 1);
+  assert.equal(await readFile(join(repository, 'src/components/App.tsx'), 'utf8'), 'export const App = () => <main>Hello</main>;\n');
+  await projectTree.getByText('src', { exact: true }).click();
+  await projectTree.getByText('components', { exact: true }).click();
+  await projectTree.getByText('App.tsx', { exact: true }).click();
+  report.checks.push('collapsing folders moves keyboard commands to the visible ancestor while preserving the open file and editor tab');
   await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).hover();
   await projectTree.getByRole('button', { name: '文件操作：App.tsx', exact: true }).click();
   await page.getByRole('menuitem', { name: '重命名', exact: true }).waitFor();

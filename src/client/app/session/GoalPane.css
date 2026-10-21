@@ -97,7 +97,7 @@
 
 .sess-goal-attention {
   margin: 8px 0;
-  color: var(--text-secondary);
+  color: var(--app-text-secondary);
   font-size: 13px;
   line-height: 1.6;
 }

@@ -759,8 +759,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         ).rows[0];
         const outstanding = await client.query(
           `SELECT 1 FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
-           AND kind IN ('advance','queue') AND (status IN ('accepted','attached') OR (status='queued' AND NOT $3::boolean)) LIMIT 1`,
-          [sessionId, input.tenantId, Boolean(answer)]
+           AND kind IN ('advance','queue') AND (status IN ('accepted','attached') OR (status='queued' AND NOT $3::boolean) OR ($4::boolean AND status IN ('runtime_received','applied'))) LIMIT 1`,
+          [sessionId, input.tenantId, Boolean(answer), isGoalContinuationActor(input.actor)]
         );
         const pendingAnswer =
           !answer &&

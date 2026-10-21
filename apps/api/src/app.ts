@@ -6490,6 +6490,7 @@ async function buildAppCore(
         service: unifiedSessions,
         admission: unifiedSessionAdmission,
         store: unifiedSessionStore,
+        goals: unifiedSessionStore,
         runs: runFactsPort,
         artifacts: sessionArtifacts,
         delegations: unifiedSessionStore,

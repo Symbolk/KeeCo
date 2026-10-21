@@ -21,6 +21,8 @@ const report = {
   cleaned: false
 };
 const calls = [];
+let completionMode = false, completionStep = 0;
+const completionObjective = '读取当前会话，并核对会话归属。';
 const wire = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -47,18 +49,29 @@ const wire = createServer(async (req, res) => {
     return;
   }
   calls.push(body);
+  const completionCalls = [
+    { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['session.current', 'agent.finish'] }) },
+    { name: 'session_current', arguments: '{}' },
+    { name: 'agent_finish', arguments: JSON.stringify({ status: 'completed', summary: '已核对当前会话。', goalCompletion: {
+      objective: completionObjective, summary: '已读取当前会话及其项目归属。',
+      criteria: [{ requirement: '从当前会话服务读取实际归属信息', callIds: ['goal-completion-2'] }]
+    } }) }
+  ];
+  const completionCall = completionMode ? completionCalls[completionStep++] : undefined;
+  const delta = completionCall ? { role: 'assistant', tool_calls: [{ index: 0, id: `goal-completion-${completionStep}`, type: 'function', function: completionCall }] }
+    : { role: 'assistant', content: '已完成本轮隔离检查。' };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for (const entry of [
     {
       choices: [
         {
           index: 0,
-          delta: { role: 'assistant', content: '已完成本轮隔离检查。' },
+          delta,
           finish_reason: null
         }
       ]
     },
-    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: completionCall ? 'tool_calls' : 'stop' }] },
     { choices: [], usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } }
   ])
     res.write(
@@ -317,6 +330,40 @@ try {
   assert.equal(recoveredWakes.length, 1);
   assert.equal(recoveredWakes[0].authorityCeiling.goalContinuation.wake, 1);
   report.checks.push('real model revocation pauses without a call or wake charge, survives reload, and explicit retry preserves consent and budget');
+  const authorizations = (await get('/api/v1/account/capability-authorizations')).capabilities;
+  const completionTools = ['agent.capabilities', 'session.current', 'agent.finish'];
+  const selected = authorizations.filter(entry => completionTools.includes(entry.id));
+  assert.equal(selected.length, completionTools.length);
+  await post('/api/v1/account/capability-settings/batch', { enabled: true, items: selected.map(entry => ({ capability: entry.id, revision: entry.settingsRevision, definitionDigest: entry.definitionDigest })) });
+  completionMode = true;
+  const sourceCredential = await post('/api/v1/session-drafts', {}, 201);
+  const source = await post('/api/v1/session-inputs', { submissionToken: sourceCredential.submissionToken, sessionId, kind: 'context', text: completionObjective });
+  const completionCredential = await post('/api/v1/session-drafts', {}, 201);
+  const { goal: completing } = await post(`/api/v1/sessions/${sessionId}/goals`, {
+    creationToken: completionCredential.submissionToken, objective: completionObjective,
+    sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
+    execution: { modelId: model.data.id, executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } },
+    nextWake: new Date().toISOString(), quota: { maxWakes: 1, maxTokens: 200000, maxElapsedMs: 60000 }
+  }, 201);
+  let completed;
+  const completionDeadline = Date.now() + 20000;
+  while (Date.now() < completionDeadline) {
+    completed = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(entry => entry.id === completing.id);
+    if (completed.status === 'complete') break;
+    await new Promise(done => setTimeout(done, 100));
+  }
+  assert.equal(completed.status, 'complete', JSON.stringify(completed));
+  assert.equal(completed.completion.kind, 'agent_reported');
+  assert.equal(completed.completion.evidence[0].tool, 'session.current');
+  assert.equal(completionStep, 4);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await openGoals();
+  const completedCard = page.getByRole('region', { name: '目标续行' }).locator('.sess-goal-card').filter({ hasText: completionObjective });
+  await completedCard.getByText('智能体报告完成', { exact: true }).waitFor();
+  await completedCard.getByText('查看完成依据（1 项）', { exact: true }).click();
+  await completedCard.getByText('从当前会话服务读取实际归属信息', { exact: true }).waitFor();
+  await page.screenshot({ path: join(evidence, 'goal-completion-report.png'), animations: 'disabled' });
+  report.checks.push('committed tool evidence completes the whole goal, survives reload and displays an agent report distinct from human confirmation');
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

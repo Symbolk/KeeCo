@@ -3321,6 +3321,7 @@ export async function startPersonalLocal(
       service: sessionService,
       admission: sessions.admission,
       store: sessions.store,
+      goals: sessions.store,
       // T11 run facts over the same SQLite owner (the sessions-delegation
       // projection passthrough rides the same store the routes read).
       runFacts: createSqliteRunFactsPort({

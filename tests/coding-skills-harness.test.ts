@@ -29,6 +29,8 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
   let step = 0;
   let compact = false;
   let goalBudget = false;
+  let goalCompletion = false;
+  const completionObjective = '核对 hello.ts 的答案为 42，并报告整个目标完成。';
   let version: number;
   let wireError: unknown;
   const seen: WireRequest[] = [];
@@ -53,7 +55,18 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       const last = body.messages.filter((message) => message.role === 'tool').at(-1);
       let call: { name: string; arguments: string } | undefined;
       const readStep = mode === 'execute' ? 1 : 2;
-      if (goalBudget) {
+      if (goalCompletion) {
+        if (step === 0) call = { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['project.files.read', 'agent.finish'] }) };
+        else if (step === 1) call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
+        else if (step === 2) {
+          expect(JSON.stringify(last)).toContain('answer = 42');
+          call = { name: 'agent_finish', arguments: JSON.stringify({ status: 'completed', summary: '已核对文件。',
+            goalCompletion: { objective: completionObjective, summary: '项目文件答案已确认为 42。',
+              criteria: [{ requirement: '读取实际 hello.ts 并确认 answer 为 42', callIds: ['coding-call-2'] }] } }) };
+        } else if (step === 3) {
+          expect(JSON.parse(String(last?.content))).toMatchObject({ status: 'completed', goalCompletion: { report: { objective: completionObjective } } });
+        } else throw new Error('Goal completion must not start another continuation: ' + JSON.stringify(last));
+      } else if (goalBudget) {
         expect(body.max_tokens).toBe(1024);
         call = { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['project.files.read'] }) };
       } else if (compact) {
@@ -249,7 +262,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     const permissions = (await call('GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
-    const ids = ['agent.capabilities', 'agent.result', 'project.files.read', 'project.files.edit'];
+    const ids = ['agent.capabilities', 'agent.result', 'agent.finish', 'project.files.read', 'project.files.edit'];
     const grants = permissions.filter((capability: { id: string }) => ids.includes(capability.id));
     expect(grants).toHaveLength(ids.length);
     await call('POST', '/api/v1/account/capability-settings/batch', {
@@ -442,6 +455,28 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     expect(goalEvents.events.some(event => event.type === 'goal.stopped' &&
       (event.payload as { reason?: string }).reason === 'quota_model_tokens')).toBe(true);
     expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe('export const answer = 42;\n');
+    // A real committed agent.finish report closes the whole goal through the
+    // scheduler; a normal final answer above did not do so.
+    goalBudget = false; compact = false; goalCompletion = true; step = 0; seen.length = 0;
+    const completionDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+    const completionSource = await call('POST', '/api/v1/session-inputs', {
+      submissionToken: completionDraft.submissionToken, projectId: project.id, kind: 'context', text: completionObjective
+    });
+    const completionCredential = await call('POST', '/api/v1/session-drafts', {}, 201);
+    const completionGoal = await call('POST', `/api/v1/sessions/${completionSource.sessionId}/goals`, {
+      creationToken: completionCredential.submissionToken, objective: completionObjective,
+      sourceInput: { inputId: completionSource.inputId, inputSeq: completionSource.inputSeq },
+      execution: { modelId: model.data.id, executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } },
+      nextWake: new Date().toISOString(), quota: { maxWakes: 3, maxElapsedMs: 60000 }, continuationPolicy: { intervalMs: 1000 }
+    }, 201);
+    await expect.poll(async () => {
+      if (wireError) throw wireError;
+      const { goals } = await call('GET', `/api/v1/sessions/${completionSource.sessionId}/goals`);
+      return goals.find((goal: { id: string }) => goal.id === completionGoal.goal.id);
+    }, { timeout: 20000 }).toMatchObject({ status: 'complete', nextWake: null,
+      completion: { kind: 'agent_reported', report: { objective: completionObjective }, evidence: [{ tool: 'project.files.read' }] } });
+    expect(seen).toHaveLength(4);
+
 
   } finally {
     vi.restoreAllMocks();

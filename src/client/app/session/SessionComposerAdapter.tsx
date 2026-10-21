@@ -439,6 +439,10 @@ export default function SessionComposerAdapter({
   const nativeHistory = session.state.session?.externalAgent;
   const pendingAuthorizedSend = useRef<{ scope: string; value: string; provider: string } | undefined>(undefined);
   const [authorizedSend, setAuthorizedSend] = useState<{ scope: string; value: string; provider: string }>();
+  useEffect(() => {
+    pendingAuthorizedSend.current = undefined;
+    setAuthorizedSend(undefined);
+  }, [user?.accountId, scope, externalProvider]);
   const nativeSessionId = session.state.session?.id;
   useEffect(() => {
     if (!signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
@@ -1277,7 +1281,7 @@ export default function SessionComposerAdapter({
           setGoalSettingsOpen(false);
           composerInput.current?.focus();
         }} /> : null}
-      {showStart ? (
+      {showStart && !externalProvider ? (
         <div className="agent-conversation-welcome">
           <div className="sess-composer">
             <SessionStart

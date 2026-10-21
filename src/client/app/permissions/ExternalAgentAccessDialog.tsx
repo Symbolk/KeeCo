@@ -52,6 +52,7 @@ export function ExternalAgentAccessDialog({
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [permission, setPermission] = useState<ExecutionPermission>();
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [failure, setFailure] = useState('');
@@ -208,7 +209,10 @@ export function ExternalAgentAccessDialog({
         window.dispatchEvent(new Event('keeco:authorizations-changed'));
       }
       await onRefresh();
-      if (mounted.current) { onAuthorized?.(); onClose(); }
+      if (mounted.current) {
+        onAuthorized?.();
+        onClose();
+      }
     } catch {
       setPermission(undefined);
       setFailure(
@@ -343,10 +347,17 @@ export function ExternalAgentAccessDialog({
           {grant?.state === 'revoked' && <p>目录授权已撤销。</p>}
         </section>
       )}
-      {(provider === 'deepseek-harness' || provider === 'openclaw' || provider === 'hermes-agent') && (
-        <details className="agent-consent-section">
+      {(provider === 'deepseek-harness' ||
+        provider === 'openclaw' ||
+        provider === 'hermes-agent') && (
+        <details
+          className="agent-consent-section"
+          onToggle={(event) => setModelSettingsOpen(event.currentTarget.open)}
+        >
           <summary>模型设置</summary>
-          <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
+          {modelSettingsOpen && (
+            <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
+          )}
         </details>
       )}
       {permissionLoading && <p role="status">正在读取授权范围…</p>}

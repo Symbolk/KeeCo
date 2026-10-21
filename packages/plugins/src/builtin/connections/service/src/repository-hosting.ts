@@ -218,17 +218,41 @@ export function createRepositoryHostingConnector(
     id: provider,
     title: endpoint.title,
     resultFailure(operation, output) {
+      if (operation === 'integrate') {
+        const result = object(output.result);
+        if (result?.state === 'complete') return null;
+        if (result?.state === 'paused')
+          return {
+            code: 'repository_integration_paused',
+            message: '合入尚未完成，请核对源代码管理中的合并状态，解决冲突并完成提交，或明确取消合并。不要重复合入。'
+          };
+        return {
+          code: 'repository_integration_unconfirmed',
+          outcome: 'external-unknown',
+          message: '合入结果尚未确认，请核对源代码管理和同步冲突中的文件与提交，不要重复合入。'
+        };
+      }
       if (operation === 'push') {
         const submission = object(output.submission);
         if (submission?.status === 'succeeded') return null;
-        return { code: submission?.status === 'rejected' ? 'repository_submission_rejected' : 'repository_submission_unconfirmed', message: '推送尚未确认完成。请查询原推送记录，不要重新提交。' };
+        return {
+          code: submission?.status === 'rejected'
+            ? 'repository_submission_rejected'
+            : 'repository_submission_unconfirmed',
+          outcome: submission?.status === 'rejected' ? 'failed' : 'external-unknown',
+          message: '推送尚未确认完成。请查询原推送记录，不要重新提交。'
+        };
       }
       if (operation !== 'create-pull') return null;
       const submission = object(output.submission);
       if (submission?.status === 'succeeded' && object(submission.pull)) return null;
       return submission?.status === 'rejected'
         ? { code: 'repository_submission_rejected', message: '合并请求未创建，请查看提交记录中的原因。' }
-        : { code: 'repository_submission_unconfirmed', message: '合并请求创建结果未确认。请查询原提交记录和远端列表，不要重新提交。' };
+        : {
+            code: 'repository_submission_unconfirmed',
+            outcome: 'external-unknown',
+            message: '合并请求创建结果未确认。请查询原提交记录和远端列表，不要重新提交。'
+          };
     },
     operations: [
       ...(options.push ? repositoryPushOperations : []),

@@ -46,6 +46,8 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
   const [file, setFile] = useState<ProjectRecoveryFile>();
   const [reload, setReload] = useState(0);
   const [error, setError] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -59,16 +61,31 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
     };
   }, []);
   useEffect(() => {
-    let active = true;
-    void getProjectRecovery(projectId)
-      .then((value) => {
-        if (active) setReview(value);
-      })
-      .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : '同步状态读取失败');
-      });
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 500;
+    async function refresh() {
+      try {
+        const value = await getProjectRecovery(projectId, controller.signal);
+        if (controller.signal.aborted) return;
+        setReviewError('');
+        setChecking(Boolean(value.pending));
+        if (value.pending) {
+          // A busy workspace has not established that there are no conflicts.
+          // Retain the last reviewed entries and retry without holding a server lock.
+          timer = setTimeout(() => void refresh(), delay);
+          delay = Math.min(delay * 2, 5000);
+        } else setReview(value);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setChecking(false);
+        setReviewError(cause instanceof Error ? cause.message : '同步状态读取失败');
+      }
+    }
+    void refresh();
     return () => {
-      active = false;
+      controller.abort();
+      clearTimeout(timer);
     };
   }, [projectId, revision, reload]);
   useEffect(() => {
@@ -176,12 +193,19 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
       if (mounted.current) setBusy(false);
     }
   }
-  if (!open && !review?.entries.length && !error) return null;
+  if (!open && !review?.entries.length && !error && !reviewError && !checking) return null;
   return (
     <>
       <div className="project-recovery-notice">
-        <span>{error && !open ? error : `${review?.entries.length ?? 0} 项执行结果尚未同步`}</span>
+        <span role={checking ? 'status' : undefined}>
+          {(error || reviewError) && !open
+            ? error || reviewError
+            : checking
+              ? '正在核对同步状态…'
+              : `${review?.entries.length ?? 0} 项执行结果尚未同步`}
+        </span>
         <Button
+          disabled={checking && !review?.entries.length}
           onClick={() => {
             setOpen(true);
             setReload((value) => value + 1);
@@ -201,6 +225,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
       >
         <p>比较项目当前内容与执行结果，再决定保留哪一份。处理完后可继续运行命令。</p>
         {error && <p role="alert">{error}</p>}
+        {reviewError && <p role="alert">{reviewError}</p>}
         {notice && <p role="status">{notice}</p>}
         {review?.truncated && (
           <p role="status">结果较多，当前目录未完整读取。请先逐项处理文件，不能直接放弃整目录。</p>

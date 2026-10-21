@@ -938,6 +938,7 @@ describePg('project workspace: materialization, process sync-back, git and facts
           })
         ]);
         expect(polled.entries).toEqual([]);
+        expect(polled.pending).toBe(true);
         expect(child.exitCode).toBeNull();
         stopChild();
         await exited;

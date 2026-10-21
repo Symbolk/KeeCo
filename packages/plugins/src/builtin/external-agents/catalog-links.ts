@@ -36,19 +36,31 @@ export class NativeAgentCatalogLinks {
       sessionId: string,
       ref: string
     ) => Promise<string[]>,
-    private readonly projectHistory?: (actor: Actor, sessionId: string, history: NativeAgentHistory) => Promise<boolean>
+    private readonly projectHistory?: (
+      actor: Actor,
+      sessionId: string,
+      history: NativeAgentHistory
+    ) => Promise<boolean>
   ) {}
 
-  async history(actor: Actor, sessionId: string, refresh = false): Promise<NativeAgentHistory | undefined> {
+  async history(
+    actor: Actor,
+    sessionId: string,
+    refresh = false
+  ): Promise<NativeAgentHistory | undefined> {
     // Never accepts a client-supplied native ID. Caller has also checked session readership.
     const source = (await this.sources(actor, 'session', [sessionId]))[sessionId];
     if (!source?.sessionRef) return undefined;
-    const replaySnapshot = ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(source.provider);
+    const replaySnapshot = ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(
+      source.provider
+    );
     if (replaySnapshot) {
-      const saved = (await this.db.query(
-        'SELECT value FROM native_agent_history WHERE tenant_id=? AND owner_user_id=? AND session_id=? AND frozen=1',
-        [actor.tenantId, actor.userId, sessionId]
-      )).rows[0];
+      const saved = (
+        await this.db.query(
+          'SELECT value FROM native_agent_history WHERE tenant_id=? AND owner_user_id=? AND session_id=? AND frozen=1',
+          [actor.tenantId, actor.userId, sessionId]
+        )
+      ).rows[0];
       if (saved) return JSON.parse(String(saved.value)) as NativeAgentHistory;
     }
     const omitTurns =
@@ -59,27 +71,35 @@ export class NativeAgentCatalogLinks {
     for (const [key, entry] of this.histories)
       if (entry.expires <= Date.now()) this.histories.delete(key);
     if (this.histories.size >= 8) this.histories.delete(this.histories.keys().next().value!);
-    const value = this.library.history(source.provider, source.sessionRef, omitTurns).then(async history => {
-      // ACP replay has no durable per-message IDs. Keep the imported prefix in
-      // the session owner's database before KeeCo dispatches a continuation;
-      // subsequent native replay must not duplicate KeeCo's own run messages.
-      if (replaySnapshot && history.state === 'ready') {
-        await this.db.query(
-          `INSERT INTO native_agent_history (tenant_id,owner_user_id,session_id,value)
+    const value = this.library
+      .history(source.provider, source.sessionRef, omitTurns)
+      .then(async (history) => {
+        // ACP replay has no durable per-message IDs. Keep the imported prefix in
+        // the session owner's database before KeeCo dispatches a continuation;
+        // subsequent native replay must not duplicate KeeCo's own run messages.
+        if (replaySnapshot && history.state === 'ready') {
+          await this.db.query(
+            `INSERT INTO native_agent_history (tenant_id,owner_user_id,session_id,value)
            VALUES(?,?,?,?) ON CONFLICT(tenant_id,owner_user_id,session_id)
            DO UPDATE SET value=excluded.value WHERE native_agent_history.frozen=0`,
-          [actor.tenantId, actor.userId, sessionId, JSON.stringify(history)]
-        );
-        const saved = (await this.db.query(
-          'SELECT value FROM native_agent_history WHERE tenant_id=? AND owner_user_id=? AND session_id=?',
-          [actor.tenantId, actor.userId, sessionId]
-        )).rows[0];
-        return JSON.parse(String(saved!.value)) as NativeAgentHistory;
-      }
-      if (history.state === 'ready' && history.activities &&
-          await this.projectHistory?.(actor, sessionId, history)) return { ...history, projected: true };
-      return history;
-    });
+            [actor.tenantId, actor.userId, sessionId, JSON.stringify(history)]
+          );
+          const saved = (
+            await this.db.query(
+              'SELECT value FROM native_agent_history WHERE tenant_id=? AND owner_user_id=? AND session_id=?',
+              [actor.tenantId, actor.userId, sessionId]
+            )
+          ).rows[0];
+          return JSON.parse(String(saved!.value)) as NativeAgentHistory;
+        }
+        if (
+          history.state === 'ready' &&
+          history.activities &&
+          (await this.projectHistory?.(actor, sessionId, history))
+        )
+          return { ...history, projected: true };
+        return history;
+      });
     this.histories.set(key, { expires: Date.now() + 15_000, value });
     return value;
   }
@@ -94,16 +114,27 @@ export class NativeAgentCatalogLinks {
   }
 
   async initialize() {
-    const historyVersion = Number((await this.db.query(
-      'SELECT version FROM keeco_schema_versions WHERE domain=?', ['native_agent_history']
-    )).rows[0]?.version ?? 0);
-    if (historyVersion < 1) await this.db.migrate('native_agent_history', 1, [{ sql: `CREATE TABLE native_agent_history (
+    const historyVersion = Number(
+      (
+        await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'native_agent_history'
+        ])
+      ).rows[0]?.version ?? 0
+    );
+    if (historyVersion < 1)
+      await this.db.migrate('native_agent_history', 1, [
+        {
+          sql: `CREATE TABLE native_agent_history (
       tenant_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, session_id TEXT NOT NULL,
       value TEXT NOT NULL, PRIMARY KEY(tenant_id,owner_user_id,session_id)
-    )` }]);
-    await this.db.migrate('native_agent_history', 2, [{
-      sql: 'ALTER TABLE native_agent_history ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0'
-    }]);
+    )`
+        }
+      ]);
+    await this.db.migrate('native_agent_history', 2, [
+      {
+        sql: 'ALTER TABLE native_agent_history ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0'
+      }
+    ]);
     await this.db.migrate('native_agent_catalog_links', 1, [
       {
         sql: `CREATE TABLE native_agent_catalog_links (

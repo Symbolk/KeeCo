@@ -48,3 +48,20 @@ describe('home start without duplicate conversation history', () => {
     expect(input.value).toBe('还没写完的想法');
   });
 });
+
+it('shows the selected native agent without generic starter cards', () => {
+  render(
+    <MemoryRouter>
+      <HomeOverview
+        nativeAgentName="DeepSeek Harness"
+        composer={<textarea aria-label="原有输入框" />}
+        onStartIdea={onStartIdea}
+        onChooseFiles={onChooseFiles}
+      />
+    </MemoryRouter>
+  );
+  expect(screen.getByRole('heading', { name: 'DeepSeek Harness' })).toBeTruthy();
+  expect(screen.queryByText('从一个想法开始')).toBeNull();
+  expect(screen.queryByRole('button', { name: /理清一个想法/ })).toBeNull();
+  expect(screen.getByRole('textbox', { name: '原有输入框' })).toBeTruthy();
+});

@@ -1,7 +1,5 @@
 .external-model-source {
-  padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
-  background: var(--bg-secondary, #f7f7fa);
+  padding-block: 0.75rem;
 }
 .external-model-source-controls {
   display: flex;

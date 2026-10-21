@@ -28,64 +28,77 @@ export class NativeAcpLibrary {
   }
   private async client(): Promise<CatalogClient> {
     if (this.connect) return this.connect();
-    {
-        const { config, installed } =
-          this.configured !== undefined
-            ? { config: this.configured, installed: !!this.configured }
-            : await discoverNativeAcp(this.provider, userInfo().homedir, process.env.PATH ?? '');
-        if (!config?.nativeAcp)
-          throw new Error(installed ? 'native_catalog_unavailable' : 'native_catalog_not_found');
-        const owner = spawnProtocolProcess({
-          command: config.executable,
-          args: config.nativeAcp.args,
-          cwd: userInfo().homedir,
-          env: {
-            HOME: userInfo().homedir,
-            PATH: process.env.PATH,
-            PYTHONDONTWRITEBYTECODE: '1',
-            HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
-            ...config.nativeAcp.environment
-          }
-        });
-        owner.child.stderr.resume();
-        const ended = new Promise<{ code: number; signal: null }>((resolve) => {
-          owner.child.once('error', () => resolve({ code: 1, signal: null }));
-          owner.child.once('close', (code) => resolve({ code: code ?? 1, signal: null }));
-        });
-        const transport = new DesktopAgentRpc(
-          { stdin: owner.child.stdin, stdout: owner.child.stdout, wait: () => ended },
-          true
-        );
-        return {
-          notifications: transport.notifications,
-          request: async (method, params) =>
-            record(await transport.request(method, params, 30_000)),
-          close: async () => {
-            transport.fail();
-            if (!(await owner.close()).released)
-              throw new Error('external_agent_cleanup_unconfirmed');
-          }
-        };
+    const { config, installed } =
+      this.configured !== undefined
+        ? { config: this.configured, installed: !!this.configured }
+        : await discoverNativeAcp(this.provider, userInfo().homedir, process.env.PATH ?? '');
+    if (!config?.nativeAcp)
+      throw new Error(installed ? 'native_catalog_unavailable' : 'native_catalog_not_found');
+    const owner = spawnProtocolProcess({
+      command: config.executable,
+      args: config.nativeAcp.args,
+      cwd: userInfo().homedir,
+      env: {
+        HOME: userInfo().homedir,
+        PATH: process.env.PATH,
+        PYTHONDONTWRITEBYTECODE: '1',
+        HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
+        ...config.nativeAcp.environment
       }
+    });
+    owner.child.stderr.resume();
+    const ended = new Promise<{ code: number; signal: null }>((resolve) => {
+      owner.child.once('error', () => resolve({ code: 1, signal: null }));
+      owner.child.once('close', (code) => resolve({ code: code ?? 1, signal: null }));
+    });
+    const transport = new DesktopAgentRpc(
+      { stdin: owner.child.stdin, stdout: owner.child.stdout, wait: () => ended },
+      true,
+      (method) =>
+        method === 'session/request_permission' ? { outcome: { outcome: 'cancelled' } } : undefined
+    );
+    return {
+      notifications: transport.notifications,
+      request: async (method, params) => record(await transport.request(method, params, 30_000)),
+      close: async () => {
+        transport.fail();
+        if (!(await owner.close()).released) throw new Error('external_agent_cleanup_unconfirmed');
+      }
+    };
   }
+
   async history(ref: string): Promise<NativeAgentHistory> {
     if (this.closed) throw new Error('native_catalog_plugin_closed');
-    const source = (await this.read()).sessions.find(row => row.externalRef === ref);
+    const source = (await this.read()).sessions.find((row) => row.externalRef === ref);
     if (!source?.projectPath) throw new Error('native_session_not_found');
     const rpc = await this.client();
-    if (this.closed) { await rpc.close(); throw new Error('native_catalog_plugin_closed'); }
+    if (this.closed) {
+      await rpc.close();
+      throw new Error('native_catalog_plugin_closed');
+    }
     this.clients.add(rpc);
     const history = new NativeHistoryCollector();
     try {
       const init = await rpc.request('initialize', {
-        protocolVersion: 1, clientInfo: { name: 'KeeCo', version: '1' }, clientCapabilities: {}
+        protocolVersion: 1,
+        clientInfo: { name: 'KeeCo', version: '1' },
+        clientCapabilities: {}
       });
-      if (init.protocolVersion !== 1 || record(init.agentCapabilities).loadSession !== true || !rpc.notifications)
+      if (
+        init.protocolVersion !== 1 ||
+        record(init.agentCapabilities).loadSession !== true ||
+        !rpc.notifications
+      )
         return { state: 'unsupported', messages: [], truncated: false };
       rpc.notifications.add((method, params) => {
-        if (method === 'session/update' && params.sessionId === ref) history.acp(record(params.update));
+        if (method === 'session/update' && params.sessionId === ref)
+          history.acp(record(params.update));
       });
-      await rpc.request('session/load', { sessionId: ref, cwd: source.projectPath, mcpServers: [] });
+      await rpc.request('session/load', {
+        sessionId: ref,
+        cwd: source.projectPath,
+        mcpServers: []
+      });
       return history.result();
     } finally {
       this.clients.delete(rpc);
@@ -184,8 +197,16 @@ export class NativeAcpLibrary {
         projects: [...paths].map((path) => ({ path, name: basename(path) || path })),
         protocol: { name: 'acp', version: '1', verifiedMethods: ['initialize', 'session/list'] }
       };
-    } catch {
-      return { ...result, sessions: [], projects: [], state: 'unavailable' };
+    } catch (error) {
+      return {
+        ...result,
+        sessions: [],
+        projects: [],
+        state:
+          error instanceof Error && error.message === 'native_catalog_not_found'
+            ? 'not-found'
+            : 'unavailable'
+      };
     } finally {
       if (rpc) {
         this.clients.delete(rpc);

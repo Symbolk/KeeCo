@@ -17,6 +17,7 @@ export const repositoryWriteOperations: ConnectorOperation[] = [
     id: 'create-pull',
     title: '创建合并请求',
     effect: 'external-unknown',
+    effectBoundary: 'explicit',
     version: '1.0.0',
     description:
       'Create a pull request between branches of this repository after explicit authorization. Use the observed branch commits; branches must already exist remotely. Reuse commandKey with identical arguments when checking a lost response. Pending or unknown does not authorize another write.',
@@ -124,6 +125,7 @@ export async function invokeRepositoryWrite(
     context.signal?.throwIfAborted();
     await authority.revalidate();
     context.signal?.throwIfAborted();
+    context.markEffectStarted?.();
     dispatched = true;
     const response = await post(`${root}/pulls`, {
       title: request.title,

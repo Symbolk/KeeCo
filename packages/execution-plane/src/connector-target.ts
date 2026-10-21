@@ -18,6 +18,7 @@ import {
   CONNECTOR_OPERATION_DEFAULT_VERSION,
   ConnectionError,
   ConnectorInvokeError,
+  ConnectorEffectUnknownError,
   type ConnectorAdapter,
   type ConnectionsService,
   type ConnectorOperation
@@ -262,10 +263,12 @@ export class ConnectorToolTarget implements ExecutionTarget {
       if (resultFailure)
         return {
           ...base,
-          outcome: 'failed',
+          outcome: resultFailure.outcome ?? 'failed',
           output,
-          error: resultFailure,
-          effectReport: { sideEffect: operation.effect, completed: false }
+          error: { code: resultFailure.code, message: resultFailure.message },
+          ...(resultFailure.outcome === 'external-unknown'
+            ? {}
+            : { effectReport: { sideEffect: operation.effect, completed: false } })
         };
       return {
         ...base,
@@ -275,6 +278,8 @@ export class ConnectorToolTarget implements ExecutionTarget {
       };
     } catch (error) {
       const failure = connectorFailure(error);
+      if (error instanceof ConnectorEffectUnknownError)
+        return { ...base, outcome: 'external-unknown', error: failure };
       // A cancel that reached the adapter settles canceled, effect honestly
       // unknown when the operation could have performed one.
       const operation = parseConnectorCapability(command.capabilityId);

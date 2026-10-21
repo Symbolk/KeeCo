@@ -225,7 +225,10 @@ for (const provider of ['github', 'gitee'] as const)
       const f = await fixture(provider);
       await f.grant();
       const save = vi.spyOn(f.store, 'finish').mockRejectedValueOnce(new Error('disk unavailable'));
-      expect((await f.send()).statusCode).toBe(500);
+      const interrupted = await f.send();
+      expect(interrupted.statusCode).toBe(409);
+      expect(interrupted.json().error.code).toBe('connector_effect_unknown');
+      expect(interrupted.json().error.message).not.toContain('稍后重试');
       expect((await f.send()).json().submission.status).toBe('pending');
       expect(f.post).toHaveBeenCalledOnce();
       save.mockRestore();

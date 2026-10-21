@@ -129,7 +129,8 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
                 },
                 source,
                 remote,
-                this.store
+                this.store,
+                input.markEffectStarted
               ),
               remote.fetch
                 ? new RepositoryFetch(
@@ -165,7 +166,7 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
       monitor.unref();
       try {
         return await this.folders.withGit({ tenantId: input.authority.tenantId, userId: input.authority.userId }, input.request.projectId,
-          source => work(new RepositoryIntegration(input.repository, source, validate)), signal);
+          source => work(new RepositoryIntegration(input.repository, source, validate, input.markEffectStarted)), signal);
       } finally { clearInterval(monitor); await checking; }
     }));
   }

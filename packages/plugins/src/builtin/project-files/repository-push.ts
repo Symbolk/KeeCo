@@ -69,7 +69,8 @@ export class RepositoryPush {
     private readonly access: RepositoryPushAccess,
     private readonly source: ProjectGitIndexPort,
     private readonly remote: RepositoryPushTransport,
-    private readonly store: RepositoryPushStore
+    private readonly store: RepositoryPushStore,
+    private readonly markEffectStarted?: () => void
   ) {
     this.identity = JSON.stringify([
       repository.provider,
@@ -245,6 +246,7 @@ export class RepositoryPush {
         record.writeAttempt = 'may-have-started';
         await this.store.save(this.access, record);
         await this.validate();
+        this.markEffectStarted?.();
         dispatched = true;
         const result = await this.remote.send({
           commit: review.sourceCommit,

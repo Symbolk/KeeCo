@@ -77,51 +77,78 @@ try {
   });
   assert.equal(boot.status(), 200);
   const page = await context.newPage();
-  const get = async path => {
+  const get = async (path) => {
     const response = await context.request.get(`${origin}${path}`, { timeout: 120000 });
     assert.equal(response.status(), 200);
-    const payload = await response.json(); return payload.data ?? payload;
+    const payload = await response.json();
+    return payload.data ?? payload;
   };
   for (const provider of providers) {
     const native = await get(`/api/v1/external-agents/${provider}/library`);
     assert.equal(native.state, 'ready');
-    const synced = await context.request.post(`${origin}/api/v1/external-agents/${provider}/catalog/sync`, {headers:{origin},data:{},timeout:120000});
-    assert.equal(synced.status(),200);
-    const projects = (await get('/api/v1/projects')).projects.filter(row => row.externalAgent?.provider === provider);
+    const synced = await context.request.post(
+      `${origin}/api/v1/external-agents/${provider}/catalog/sync`,
+      { headers: { origin }, data: {}, timeout: 120000 }
+    );
+    assert.equal(synced.status(), 200);
+    const projects = (await get('/api/v1/projects')).projects.filter(
+      (row) => row.externalAgent?.provider === provider
+    );
     let selected;
     for (const project of projects) {
-      const entries=(await get(`/api/v1/projects/${project.id}/sessions`)).sessions;
+      const entries = (await get(`/api/v1/projects/${project.id}/sessions`)).sessions;
       for (const entry of entries) {
-        const detail=(await get(`/api/v1/sessions/${entry.id}`)).session;
-        if (detail.nativeHistory?.state === 'ready' && detail.nativeHistory.messages.some(row=>row.role==='input') && detail.nativeHistory.messages.some(row=>row.role==='agent')) { selected=detail;break; }
+        const detail = (await get(`/api/v1/sessions/${entry.id}`)).session;
+        if (
+          detail.nativeHistory?.state === 'ready' &&
+          detail.nativeHistory.messages.some((row) => row.role === 'input') &&
+          detail.nativeHistory.messages.some((row) => row.role === 'agent')
+        ) {
+          selected = detail;
+          break;
+        }
       }
-      if(selected)break;
+      if (selected) break;
     }
-    assert.ok(selected,`${provider}: real user and assistant history required`);
-    const before=selected.nativeHistory.messages;
-    await page.goto(`${origin}/session/${selected.id}`,{waitUntil:'domcontentloaded'});
-    await page.locator('.sess-turn').first().waitFor({timeout:120000});
-    assert.equal(await page.locator('.external-model-source').count(),0);
-    const text=await page.locator('[aria-label="会话时间线"]').innerText();
-    const user=before.find(row=>row.role==='input');
-    assert.ok(text.includes(user.text.slice(0,Math.min(user.text.length,30))),`${provider}: native user text rendered`);
+    assert.ok(selected, `${provider}: real user and assistant history required`);
+    const before = selected.nativeHistory.messages;
+    await page.goto(`${origin}/session/${selected.id}`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.sess-turn').first().waitFor({ timeout: 120000 });
+    assert.equal(await page.locator('.external-model-source').count(), 0);
+    const text = await page.locator('[aria-label="会话时间线"]').innerText();
+    const user = before.find((row) => row.role === 'input');
+    assert.ok(
+      text.includes(user.text.slice(0, Math.min(user.text.length, 30))),
+      `${provider}: native user text rendered`
+    );
     assert.ok(!text.includes('历史正文尚未在此显示'));
-    await page.screenshot({path:join(evidence,`${provider}.png`),animations:'disabled'});
-    const again=(await get(`/api/v1/sessions/${selected.id}`)).session;
-    assert.deepEqual(again.nativeHistory.messages,before);
-    await page.reload({waitUntil:'domcontentloaded'});
-    await page.locator('.sess-turn').first().waitFor({timeout:120000});
-    report.providers.push({provider,messages:before.length,characters:before.reduce((n,row)=>n+row.text.length,0),truncated:selected.nativeHistory.truncated,realHistory:true,sharedTimeline:true,reloadStable:true});
+    await page.screenshot({ path: join(evidence, `${provider}.png`), animations: 'disabled' });
+    const again = (await get(`/api/v1/sessions/${selected.id}`)).session;
+    assert.deepEqual(again.nativeHistory.messages, before);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('.sess-turn').first().waitFor({ timeout: 120000 });
+    report.providers.push({
+      provider,
+      messages: before.length,
+      characters: before.reduce((n, row) => n + row.text.length, 0),
+      truncated: selected.nativeHistory.truncated,
+      realHistory: true,
+      sharedTimeline: true,
+      reloadStable: true
+    });
   }
-  await page.setViewportSize({width:390,height:844});
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth),true);
-  await page.screenshot({path:join(evidence,'narrow.png'),animations:'disabled'});
-  report.passed=true;
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true
+  );
+  await page.screenshot({ path: join(evidence, 'narrow.png'), animations: 'disabled' });
+  report.passed = true;
 } finally {
   await browser?.close();
   await host?.close();
-  await rm(root,{recursive:true,force:true});
-  report.cleaned=true;
-  await writeFile(join(evidence,'report.json'),JSON.stringify(report,null,2));
+  await rm(root, { recursive: true, force: true });
+  report.cleaned = true;
+  await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 }

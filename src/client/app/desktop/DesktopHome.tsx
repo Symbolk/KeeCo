@@ -95,7 +95,13 @@ function HomeSession(props: DesktopHomeProps) {
         },
         onRestore: () => setGeneration((current) => current + 1)
       }}
-      renderSurface={(surface) => <DesktopHomeShell {...props} surface={surface} />}
+      renderSurface={(surface) => (
+        <DesktopHomeShell
+          {...props}
+          surface={surface}
+          nativeAgentName={agent?.id.startsWith('external:') ? agent.name : undefined}
+        />
+      )}
     />
   );
 }
@@ -107,8 +113,9 @@ function DesktopHomeShell({
   composerHidden = false,
   minimizedApplicationIds = [],
   windowCards,
-  surface
-}: DesktopHomeProps & { surface: SessionComposerSurface }) {
+  surface,
+  nativeAgentName
+}: DesktopHomeProps & { surface: SessionComposerSurface; nativeAgentName?: string }) {
   const mobile = useCompactViewport();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -335,6 +342,7 @@ function DesktopHomeShell({
     return (
       <>
         <HomeOverview
+          nativeAgentName={nativeAgentName}
           composer={sessionComposeCard}
           draft={prompt}
           attachmentNames={surface.attachmentNames}

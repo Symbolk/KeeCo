@@ -183,7 +183,8 @@ export class ProjectRepositories implements RepositoryPushHost {
             },
             source,
             remote,
-            this.store
+            this.store,
+            input.markEffectStarted
           ),
           remote.fetch
             ? new RepositoryFetch(
@@ -255,7 +256,7 @@ export class ProjectRepositories implements RepositoryPushHost {
   }
   async integrate(input: Method<'integrate'>) {
     const result = await this.withSource(input, (source, validate) =>
-      new RepositoryIntegration(input.repository, source, validate).integrate(input.request)
+      new RepositoryIntegration(input.repository, source, validate, input.markEffectStarted).integrate(input.request)
     );
     return incomplete(result.sync)
       ? {

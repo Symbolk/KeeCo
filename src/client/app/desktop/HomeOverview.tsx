@@ -4,12 +4,14 @@ import { Button } from '@keeco/components/basic/Controls';
 
 export function HomeOverview({
   composer,
+  nativeAgentName,
   onStartIdea,
   onChooseFiles,
   draft = '',
   attachmentNames = []
 }: {
   composer: ReactNode;
+  nativeAgentName?: string;
   draft?: string;
   attachmentNames?: string[];
   onStartIdea: () => void;
@@ -21,50 +23,52 @@ export function HomeOverview({
         <div className="workspace-home-scroll">
           <section className="home-start" aria-labelledby="home-start-title">
             <div className="home-start-intro">
-              <h1 id="home-start-title">从一个想法开始</h1>
-              <p>写下想法，带上资料，也可以留一点时间给自己。</p>
+              <h1 id="home-start-title">{nativeAgentName || '从一个想法开始'}</h1>
+              {!nativeAgentName && <p>写下想法，带上资料，也可以留一点时间给自己。</p>}
             </div>
-            <div className="home-start-options">
-              <Button
-                className="home-entry home-entry-idea"
-                aria-label="理清一个想法"
-                onClick={onStartIdea}
-              >
-                <HomeEntryArtwork kind="idea" />
-                <span className="home-entry-copy">
-                  <strong>理清一个想法</strong>
-                  <span>
-                    {draft.trim() ? '接着写，把想法慢慢展开。' : '从一句话，找到下一步。'}
+            {!nativeAgentName && (
+              <div className="home-start-options">
+                <Button
+                  className="home-entry home-entry-idea"
+                  aria-label="理清一个想法"
+                  onClick={onStartIdea}
+                >
+                  <HomeEntryArtwork kind="idea" />
+                  <span className="home-entry-copy">
+                    <strong>理清一个想法</strong>
+                    <span>
+                      {draft.trim() ? '接着写，把想法慢慢展开。' : '从一句话，找到下一步。'}
+                    </span>
                   </span>
-                </span>
-              </Button>
-              <Button
-                className="home-entry home-entry-file"
-                aria-label="读懂一份资料，选择文件"
-                onClick={onChooseFiles}
-              >
-                <HomeEntryArtwork kind="file" />
-                <span className="home-entry-copy">
-                  <strong>读懂一份资料</strong>
-                  <span>
-                    {attachmentNames.length
-                      ? `已选 ${attachmentNames.length} 份资料，可以继续添加。`
-                      : '带上文档，聊聊你关心的。'}
+                </Button>
+                <Button
+                  className="home-entry home-entry-file"
+                  aria-label="读懂一份资料，选择文件"
+                  onClick={onChooseFiles}
+                >
+                  <HomeEntryArtwork kind="file" />
+                  <span className="home-entry-copy">
+                    <strong>读懂一份资料</strong>
+                    <span>
+                      {attachmentNames.length
+                        ? `已选 ${attachmentNames.length} 份资料，可以继续添加。`
+                        : '带上文档，聊聊你关心的。'}
+                    </span>
                   </span>
-                </span>
-              </Button>
-              <Link
-                className="home-entry home-entry-heart"
-                aria-label="也可以，只是聊聊：去交心"
-                to="/session/heart-to-heart"
-              >
-                <HomeEntryArtwork kind="heart" />
-                <span className="home-entry-copy">
-                  <strong>也可以，只是聊聊</strong>
-                  <span>放下任务，留一点时间给自己。</span>
-                </span>
-              </Link>
-            </div>
+                </Button>
+                <Link
+                  className="home-entry home-entry-heart"
+                  aria-label="也可以，只是聊聊：去交心"
+                  to="/session/heart-to-heart"
+                >
+                  <HomeEntryArtwork kind="heart" />
+                  <span className="home-entry-copy">
+                    <strong>也可以，只是聊聊</strong>
+                    <span>放下任务，留一点时间给自己。</span>
+                  </span>
+                </Link>
+              </div>
+            )}
           </section>
         </div>
         <div className="workspace-home-composer">{composer}</div>

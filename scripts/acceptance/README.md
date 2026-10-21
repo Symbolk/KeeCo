@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+- 原生历史正文：构建当前工作区后执行 `node scripts/acceptance/native-agent-history.mjs`。读取 WorkBuddy、DeepSeek Harness、OpenClaw、Hermes 已有真实会话，在独立 SQLite、附件和 cookie 中验证共享时间线、刷新和窄屏；不调用模型，不新建原生测试会话。结束清理临时宿主，核对 `.local/native-agent-history/report.json` 的 `passed=true`、`cleaned=true`。边界见 [验收记录](../../docs/reviews/2026-10-21-native-session-history.md)。
+
 - Codex 消息、工作步骤与工具活动：Node 24 构建当前 API、保持 5173 Vite 运行后，执行 `node scripts/acceptance/codex-presentation.mjs`。使用独立 SQLite、附件、cookie、临时宿主密钥与显式 App Server 协议夹具，验证流式进度、唯一最终回复、共享步骤／工具、刷新、宿主重启、窄屏及未认证读取拒绝；结束清理，报告 `.local/codex-presentation-acceptance/report.json` 须同时 `passed=true`、`cleaned=true`。不调用真实模型，不代替安装版或真实 Codex 验收。历史导入／重建／隔离由 `tests/native-catalog-plugin.test.ts` 和 `tests/session-sqlite.test.ts` 覆盖，详见 [验收记录](../../docs/reviews/2026-10-21-codex-session-presentation.md)。
 
 - 执行结果恢复：`tests/project-workspace-recovery.test.ts` 验证待处理清单重建、源修订变化、链接不跟随、文件大小边界及逐项放弃；`tests/project-workspace.pg.test.ts` 在隔离 PostgreSQL 和真实容器中验证接口所有权、执行阻断、下载、另存副本、原路径版本冲突与恢复后继续执行。文件浏览器脚本的同步冲突段使用明确的响应夹具验证共享树、真实差异渲染、窄屏和确认交互，不能替代上述服务器端恢复验收。
@@ -377,6 +379,10 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 服务器项目仓库：先用 `docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile` 更新运行镜像（Git 至少 2.43，构建时检查），Node 24 构建当前 API 后运行 `npx vitest run tests/project-repositories.pg.test.ts`。该用例使用 `.local/test-database.yaml` 的独立临时 schema、附件、cookie、密钥与 Docker 可挂载目录；通过完整 API 验证会话认证、项目所有权与归档限制、逐操作授权、未知推送回执与防重复发送、远端核验、真实容器获取／差异／合入、超过 64 KiB 的补丁、合入与浏览器保存冲突时保留双版本，以及执行中撤销连接。提供方 HTTP 元数据及固定地址到临时裸仓库的映射为受信测试替身，Git 运输和工作区执行均为真实容器；不代表真实 PAT／HTTPS 或服务器浏览器验收。成功和失败均清理测试库、附件、工作区与运输目录。镜像升级同时运行 `tests/repository-git-runtime.test.ts`、`tests/repository-push-transport.test.ts` 和 `tests/project-workspace.pg.test.ts`。
 
 文件浏览器入口现已覆盖项目空目录创建、移动／重命名、删除、Git 暂存与提交、分支切换，以及快速打开未展开的深层文件。快速打开检索遵循目录服务的权限及容量限制，超限明确显示不完整结果。
+
+服务器仓库浏览器：Node 24 构建当前 API、更新上述运行镜像后，执行 `node scripts/acceptance/repository-server.mjs`。入口自行启动当前源码的独立 Vite，关闭该实例热更新；使用专用测试数据库临时 schema、附件、cookie、密钥、真实 Docker 与临时裸仓库，覆盖工作区文件／Git 标签、明确授权推送、获取／比较／合入、已打开编辑器刷新、390px 与深色主题，以及合入期间并发保存后的双版本核对和另存副本。报告及截图在 `.local/repository-server-acceptance/`；只有报告 `passed=true` 且 `cleaned=true` 才表示该次验收通过。提供方元数据、DNS 与 HTTPS 地址到裸仓库的映射是明确测试替身，不使用真实 PAT，不代表在线服务器部署或真实公共提供方网络验收。成功及失败均清理自有服务、浏览器、临时 schema 和目录。
+
+服务器工作区连接池至少需要 3 个连接；执行锁最多占用连接池容量减 2，保留文件读写、凭据事务与归属检查的连接。`npx vitest run tests/project-workspace-lock.test.ts` 使用隔离临时 schema 验证 3 连接下的并发等待、跨进程占锁、取消／超时及异常连接销毁。恢复状态读取在占锁时返回 `pending`，不以空列表表示已无冲突；共享页面退避重查直到得到已核对结果，离开页面取消查询。
 
 文件树视觉与交互验收还覆盖行内菜单与 Esc 关闭、文件图标和名称对齐、200px 工具栏不重叠、系统深色主题，以及工作区标签页内的目录位置。Git 行内动作先将指针移到对应文件／目录，模拟真实可见操作，不通过透明按钮点击。
 

@@ -46,6 +46,9 @@ export interface ConnectorOperation {
   readonly version?: string;
   /** Trusted host deadline; callers cannot request an unbounded invocation. */
   readonly timeoutMs?: number;
+  /** Trusted adapters must mark the write boundary before any effect; others
+   * conservatively enter that boundary when the adapter is invoked. */
+  readonly effectBoundary?: 'explicit';
 }
 
 /** Shared default when an adapter operation declares no version. */
@@ -59,6 +62,8 @@ export type ConnectorRefreshResult =
 /** Context handed to invoke; `signal` carries §151 cancel propagation. */
 export interface ConnectorInvokeContext {
   readonly signal?: AbortSignal;
+  /** Service-owned execution fact, never accepted from tool/HTTP arguments. */
+  readonly markEffectStarted?: () => void;
   /** Set by the service, never derived from operation input or the calling client. */
   readonly authority?: {
     readonly tenantId: string;
@@ -95,11 +100,13 @@ export interface ConnectorAdapter {
   ): Promise<Record<string, unknown>>;
   /** Classify a durable operation receipt after invocation. Returning normally
    * may mean admitted or uncertain, rather than a completed external effect.
-   * The trusted adapter owns this interpretation; the original output is retained. */
+   * The trusted adapter owns this interpretation; the original output is retained.
+   * Use external-unknown when an effect may have happened: the ledger stops the
+   * run before the model can treat it as a failed operation to retry. */
   resultFailure?(
     operation: string,
     output: Record<string, unknown>
-  ): { code: string; message: string } | null;
+  ): { code: string; message: string; outcome?: 'failed' | 'external-unknown' } | null;
 }
 
 /** Adapter-thrown invoke failure; `tokenExpired` enables exactly one refresh retry. */
@@ -113,6 +120,14 @@ export class ConnectorInvokeError extends Error {
   ) {
     super(message);
     this.name = 'ConnectorInvokeError';
+  }
+}
+
+/** An invocation crossed its effect boundary but no final result reached the caller. */
+export class ConnectorEffectUnknownError extends ConnectorInvokeError {
+  constructor() {
+    super('connector_effect_unknown', '操作可能已经执行，但结果尚未确认。请先核对已有记录和实际状态，不要重复执行。');
+    this.name = 'ConnectorEffectUnknownError';
   }
 }
 
@@ -702,6 +717,9 @@ export class ConnectionsService {
     if (!registration || !('operations' in registration.adapter))
       throw new ConnectionError('connector_unknown', 'Service connector is unavailable');
     const adapter = registration.adapter;
+    const operation = adapter.operations.find((entry) => entry.id === operationId);
+    let effectMayHaveStarted = false;
+    let explicitlyMarked = false;
     const deadline = new AbortController();
     const signal = AbortSignal.any([
       registration.controller.signal,
@@ -739,7 +757,28 @@ export class ConnectionsService {
             throw new ConnectionError('connector_expired', '凭据已更新，请重新开始操作。');
         }
       };
-      const call = () => adapter.invoke(operationId, record.credential, input, { signal, authority });
+      const call = async () => {
+        ensureLive();
+        if (operation?.effect === 'external-unknown' && operation.effectBoundary !== 'explicit')
+          effectMayHaveStarted = true;
+        try {
+          return await adapter.invoke(operationId, record.credential, input, {
+            signal, authority,
+            markEffectStarted: () => {
+              // A late continuation must not begin a new write after cancellation.
+              ensureLive();
+              if (operation?.effect === 'external-unknown') {
+                explicitlyMarked = true;
+                effectMayHaveStarted = true;
+              }
+            }
+          });
+        } catch (error) {
+          if (!explicitlyMarked && error instanceof ConnectorInvokeError && error.executionNotStarted)
+            effectMayHaveStarted = false;
+          throw error;
+        }
+      };
       try {
         return await call();
       } catch (error) {
@@ -749,6 +788,7 @@ export class ConnectionsService {
         if (
           !(error instanceof ConnectorInvokeError) ||
           !error.tokenExpired ||
+          effectMayHaveStarted ||
           (effect !== 'none' && !error.executionNotStarted)
         )
           throw error;
@@ -794,6 +834,7 @@ export class ConnectionsService {
         })
       ]);
     } catch (error) {
+      if (effectMayHaveStarted) throw new ConnectorEffectUnknownError();
       if (error instanceof ConnectionError || error instanceof ConnectorInvokeError) throw error;
       // Provider exceptions can contain request headers/tokens. Never surface their message.
       throw new ConnectorInvokeError(

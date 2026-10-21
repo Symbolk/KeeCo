@@ -301,8 +301,10 @@ export const actProjectGitOperation = (id: string, input: ProjectGitOperationAct
     input
   );
 
-export const getProjectRecovery = (id: string) =>
-  apiGet<ProjectRecoveryReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/recovery`);
+export const getProjectRecovery = (id: string, signal?: AbortSignal) =>
+  apiGet<ProjectRecoveryReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/recovery`, {
+    signal
+  });
 export const getProjectRecoveryFile = (id: string, path: string) =>
   apiGet<ProjectRecoveryFile>(
     `/api/v1/projects/${encodeURIComponent(id)}/workspace/recovery/entry`,

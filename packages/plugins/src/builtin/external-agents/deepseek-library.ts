@@ -16,7 +16,9 @@ export class DeepSeekNativeLibrary {
   constructor(private readonly configured?: DesktopAgentConnectionConfig | null) {
     this.catalog = new NativeAcpLibrary('deepseek-harness', undefined, configured);
   }
-  read() { return this.catalog.read(); }
+  read() {
+    return this.catalog.read();
+  }
   async close() {
     this.abort.abort();
     await this.catalog.close();
@@ -31,31 +33,43 @@ export class DeepSeekNativeLibrary {
   private async load(ref: string) {
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(60_000)]);
     signal.throwIfAborted();
-    if (!(await this.read()).sessions.some(row => row.externalRef === ref))
+    if (!(await this.read()).sessions.some((row) => row.externalRef === ref))
       throw new Error('native_session_not_found');
     const home = userInfo().homedir;
-    const config = this.configured === undefined
-      ? (await discoverNativeAcp('deepseek-harness', home, process.env.PATH ?? '')).config
-      : this.configured;
+    const config =
+      this.configured === undefined
+        ? (await discoverNativeAcp('deepseek-harness', home, process.env.PATH ?? '')).config
+        : this.configured;
     if (!config?.nativeAcp) throw new Error('native_catalog_unavailable');
     const args = [...config.nativeAcp.args];
     const profile = args.indexOf('--profile');
-    if (profile < 0 || args[profile + 1] !== 'acp') throw new Error('native_history_profile_unsupported');
+    if (profile < 0 || args[profile + 1] !== 'acp')
+      throw new Error('native_history_profile_unsupported');
     args[profile + 1] = 'web';
     args.push('--host', '127.0.0.1', '--port', '0', '--no-open');
     const owner = spawnProtocolProcess({
-      command: config.executable, args, cwd: home,
+      command: config.executable,
+      args,
+      cwd: home,
       env: { HOME: home, PATH: process.env.PATH, ...config.nativeAcp.environment }
     });
     let socket: WebSocket | undefined;
     try {
       const url = await new Promise<URL>((resolve, reject) => {
         let output = '';
-        const stop = () => { cleanup(); reject(new Error('native_history_startup_failed')); };
+        const stop = () => {
+          cleanup();
+          reject(new Error('native_history_startup_failed'));
+        };
         const accept = (chunk: Buffer) => {
           output = (output + chunk.toString()).slice(-16_384);
-          const match = output.match(/dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+)/);
-          if (match) { cleanup(); resolve(new URL(match[1]!)); }
+          const match = output.match(
+            /dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+)/
+          );
+          if (match) {
+            cleanup();
+            resolve(new URL(match[1]!));
+          }
         };
         const cleanup = () => {
           signal.removeEventListener('abort', stop);
@@ -63,40 +77,70 @@ export class DeepSeekNativeLibrary {
           owner.child.removeListener('error', stop);
           owner.child.stdout.removeListener('data', accept);
           owner.child.stderr.removeListener('data', accept);
-          owner.child.stdout.resume(); owner.child.stderr.resume();
+          owner.child.stdout.resume();
+          owner.child.stderr.resume();
         };
         signal.addEventListener('abort', stop, { once: true });
-        owner.child.once('close', stop); owner.child.once('error', stop);
-        owner.child.stdout.on('data', accept); owner.child.stderr.on('data', accept);
+        owner.child.once('close', stop);
+        owner.child.once('error', stop);
+        owner.child.stdout.on('data', accept);
+        owner.child.stderr.on('data', accept);
         if (signal.aborted) stop();
       });
       url.pathname = '/connect';
       const auth = await fetch(url, { redirect: 'manual', signal });
       if (auth.status !== 302) throw new Error('native_history_connection_rejected');
-      const cookie = auth.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+      const cookie = auth.headers
+        .getSetCookie()
+        .map((value) => value.split(';')[0])
+        .join('; ');
       await auth.body?.cancel();
       if (!cookie) throw new Error('native_history_connection_rejected');
       socket = new WebSocket(`ws://${url.host}/api/remote.mux`, {
-        headers: { Cookie: cookie }, maxPayload: 16 * 1024 * 1024, handshakeTimeout: 10_000
+        headers: { Cookie: cookie },
+        maxPayload: 16 * 1024 * 1024,
+        handshakeTimeout: 10_000
       });
       const ws = socket;
       const snapshot = await new Promise<Record<string, unknown>>((resolve, reject) => {
-        const stop = () => { cleanup(); reject(new Error('native_history_read_failed')); };
-        const cleanup = () => { signal.removeEventListener('abort', stop); };
+        const stop = () => {
+          cleanup();
+          reject(new Error('native_history_read_failed'));
+        };
+        const cleanup = () => {
+          signal.removeEventListener('abort', stop);
+        };
         signal.addEventListener('abort', stop, { once: true });
-        ws.on('error', stop); ws.on('close', stop);
-        ws.on('open', () => ws.send(JSON.stringify({
-          type: 'open', streamId: 'history', endpoint: 'session/follow',
-          payload: { args: { request: { address: { kind: 'session', sessionId: ref }, maxMessages: 500 } } }
-        })));
-        ws.on('message', data => {
+        ws.on('error', stop);
+        ws.on('close', stop);
+        ws.on('open', () =>
+          ws.send(
+            JSON.stringify({
+              type: 'open',
+              streamId: 'history',
+              endpoint: 'session/follow',
+              payload: {
+                args: {
+                  request: { address: { kind: 'session', sessionId: ref }, maxMessages: 500 }
+                }
+              }
+            })
+          )
+        );
+        ws.on('message', (data) => {
           try {
             const frame = record(JSON.parse(data.toString()));
             const value = record(frame.value);
             if (frame.streamId !== 'history') return;
-            if (frame.type !== 'item' || value.type !== 'snapshot') { stop(); return; }
-            cleanup(); resolve(value);
-          } catch { stop(); }
+            if (frame.type !== 'item' || value.type !== 'snapshot') {
+              stop();
+              return;
+            }
+            cleanup();
+            resolve(value);
+          } catch {
+            stop();
+          }
         });
         if (signal.aborted) stop();
       });
@@ -112,12 +156,17 @@ export class DeepSeekNativeLibrary {
         if (event.type === 'user/message' && record(message.source).kind !== 'user') continue;
         if (typeof message.id !== 'string' || seen.has(message.id)) continue;
         seen.add(message.id);
-        history.add(event.type === 'user/message' ? 'input' : 'agent', nativeMessageText(message.content));
+        history.add(
+          event.type === 'user/message' ? 'input' : 'agent',
+          nativeMessageText(message.content)
+        );
       }
       return history.result(snapshot.hasMore === true);
     } finally {
       socket?.terminate();
-      if (!(await owner.close()).released) throw new Error('external_agent_cleanup_unconfirmed');
+      await owner.close().then((result) => {
+        if (!result.released) throw new Error('external_agent_cleanup_unconfirmed');
+      });
     }
   }
 }

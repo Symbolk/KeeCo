@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
 import { FileOpenProvider } from './FileOpenContext';
@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
 });
 async function open() {
@@ -112,4 +113,62 @@ it('retains the reviewed decision during background project refreshes', async ()
   await waitFor(() => expect(getProjectRecovery).toHaveBeenCalledTimes(reads + 1));
   expect(screen.getByRole('button', { name: '确认放弃' })).toBeTruthy();
   expect(getProjectRecoveryFile).toHaveBeenCalledTimes(1);
+});
+
+it('reveals conflicts after a busy workspace without requiring a tab switch', async () => {
+  vi.mocked(getProjectRecovery).mockResolvedValueOnce({
+    ...review,
+    pending: true,
+    revision: '',
+    entries: []
+  });
+  render(<ProjectRecoveryPanel projectId="project" revision={0} />);
+  await screen.findByText('正在核对同步状态…');
+  expect(screen.getByRole('button', { name: '同步冲突' }).hasAttribute('disabled')).toBe(true);
+  await screen.findByText('1 项执行结果尚未同步');
+  expect(getProjectRecovery).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '同步冲突' }));
+  expect(await screen.findByText('answer.txt')).toBeTruthy();
+});
+
+it('preserves visible conflicts and an explicit decision while a refresh is pending', async () => {
+  const view = render(<ProjectRecoveryPanel projectId="project" revision={0} />);
+  fireEvent.click(await screen.findByRole('button', { name: '同步冲突' }));
+  fireEvent.click(await screen.findByText('answer.txt'));
+  await screen.findByText('项目内容 → 执行内容');
+  fireEvent.click(screen.getByRole('button', { name: '保留项目版本' }));
+  vi.mocked(getProjectRecovery).mockResolvedValueOnce({
+    ...review,
+    pending: true,
+    revision: '',
+    entries: []
+  });
+  view.rerender(<ProjectRecoveryPanel projectId="project" revision={1} />);
+  await screen.findByText('正在核对同步状态…');
+  expect(
+    within(screen.getByRole('tree', { name: '未同步结果' })).getByText('answer.txt')
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: '确认放弃' })).toBeTruthy();
+  await screen.findByText('1 项执行结果尚未同步');
+  expect(getProjectRecoveryFile).toHaveBeenCalledTimes(1);
+});
+
+it('cancels pending polling when the panel leaves the workspace', async () => {
+  vi.useFakeTimers();
+  vi.mocked(getProjectRecovery).mockResolvedValue({
+    ...review,
+    pending: true,
+    revision: '',
+    entries: []
+  });
+  const view = render(<ProjectRecoveryPanel projectId="project" revision={0} />);
+  await act(async () => {});
+  expect(screen.getByText('正在核对同步状态…')).toBeTruthy();
+  const signal = vi.mocked(getProjectRecovery).mock.calls[0]![1]!;
+  view.unmount();
+  expect(signal.aborted).toBe(true);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  expect(getProjectRecovery).toHaveBeenCalledTimes(1);
 });

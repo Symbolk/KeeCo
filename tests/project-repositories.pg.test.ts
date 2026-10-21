@@ -349,14 +349,34 @@ testPg(
       const mergeReview = await query('integrate-review', merging);
       expect(mergeReview.statusCode, mergeReview.body).toBe(200);
       expect(mergeReview.json().review.mode).toBe('fast-forward');
-      const merged = await post('/api/v1/repositories/integrate', {
-        ...target,
-        ...merging,
-        expectedRevision: mergeReview.json().review.revision,
-        confirm: true
-      });
-      expect(merged.statusCode, merged.body).toBe(200);
-      expect(merged.json().result.state).toBe('complete');
+      // The real merge and file synchronization complete, but their response is lost.
+      // The host must carry the write boundary through cleanup, not report a retryable failure.
+      const withGitForWrite = ProjectWorkspaceManager.prototype.withGit;
+      const loseResult = vi
+        .spyOn(ProjectWorkspaceManager.prototype, 'withGit')
+        .mockImplementationOnce(async function <T>(
+          this: ProjectWorkspaceManager,
+          actor: ProjectActor,
+          id: string,
+          work: (source: ProjectGitIndexPort) => Promise<T>,
+          signal?: AbortSignal
+        ) {
+          await withGitForWrite.call(this, actor, id, work, signal);
+          throw Error('isolated-server-token');
+        });
+      try {
+        const merged = await post('/api/v1/repositories/integrate', {
+          ...target,
+          ...merging,
+          expectedRevision: mergeReview.json().review.revision,
+          confirm: true
+        });
+        expect(merged.statusCode, merged.body).toBe(409);
+        expect(merged.json().error.code).toBe('connector_effect_unknown');
+        expect(merged.body).not.toContain('isolated-server-token');
+      } finally {
+        loseResult.mockRestore();
+      }
       const file = await app.inject({
         url: `/api/v1/projects/${projectId}/files/entry?path=main.txt`,
         headers: owner.headers
@@ -469,7 +489,9 @@ testPg(
       expect((await post(`/api/v1/connections/${connectionId}/disconnect`, {})).statusCode).toBe(
         200
       );
-      await pending;
+      const canceled = await pending;
+      expect(canceled.statusCode, canceled.body).toBe(409);
+      expect(canceled.json().error.code).toBe('connector_effect_unknown');
       const records = (
         await pool.query(
           "SELECT record FROM repository_push_submissions WHERE command_key='server-revoked'"

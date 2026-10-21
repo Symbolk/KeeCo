@@ -485,7 +485,7 @@ export class ProjectWorkspaceManager {
       projectId,
       false,
       (recovery) => recovery.review(),
-      () => ({ available: true, revision: '', entries: [], truncated: false })
+      () => ({ available: true, pending: true, revision: '', entries: [], truncated: false })
     );
   }
   recoveryFile(

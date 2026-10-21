@@ -81,8 +81,11 @@ async function fixture() {
     validate: async () => {},
     run: git
   };
-  const send = vi.fn<RepositoryPushTransport['send']>(async ({ commit, branch, expectedRemote }) =>
-    git(repositoryPushArguments(commit, branch, expectedRemote, remote))
+  const send = vi.fn<RepositoryPushTransport['send']>(
+    async ({ commit, branch, expectedRemote }) => {
+      expect(markEffectStarted).toHaveBeenCalled();
+      return git(repositoryPushArguments(commit, branch, expectedRemote, remote));
+    }
   );
   const head = vi.fn<RepositoryPushTransport['head']>(async (branch) => {
     const result = await git([
@@ -111,8 +114,17 @@ async function fixture() {
     webUrl: 'https://github.com/owner/repo',
     updatedAt: null
   };
+  const markEffectStarted = vi.fn();
   const engine = () =>
-    new RepositoryPush(projectId, repository, access, source, { head, send }, store);
+    new RepositoryPush(
+      projectId,
+      repository,
+      access,
+      source,
+      { head, send },
+      store,
+      markEffectStarted
+    );
   const request = async (branch = 'main') => ({
     projectId,
     owner: 'owner',
@@ -135,6 +147,7 @@ async function fixture() {
     validate,
     head,
     send,
+    markEffectStarted,
     engine,
     request,
     get store() {
@@ -200,6 +213,7 @@ it('rejects a stale local review and a non-fast-forward before dispatch', async 
     old = await f.request();
   await f.commit('second');
   await expect(f.engine().push(old)).rejects.toThrow(/已变化/);
+  expect(f.markEffectStarted).not.toHaveBeenCalled();
   await f.engine().push(await f.request());
   await f.git(['reset', '--hard', f.first]);
   await f.commit('divergent');

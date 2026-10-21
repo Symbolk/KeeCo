@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   RepositoryIntegration,
@@ -119,6 +119,33 @@ it('fast-forwards only the reviewed commit and rejects replay with the old local
   expect(await f.run('rev-parse', 'HEAD')).toBe(f.input.remoteCommit);
   expect(await readFile(join(f.root, 'file.ts'), 'utf8')).toBe('remote\n');
   await expect(f.apply()).rejects.toMatchObject({ code: 'project_conflict' });
+});
+
+it('marks the effect immediately before real Git merge and keeps a lost response uncertain', async () => {
+  const f = await fixture();
+  const marked = vi.fn();
+  const source: ProjectGitIndexPort = {
+    ...f.source,
+    run: async (...args) => {
+      const merging = args[0].includes('merge');
+      if (merging) expect(marked).toHaveBeenCalledTimes(1);
+      const result = await f.source.run(...args);
+      if (merging) throw Error('lost merge response');
+      return result;
+    }
+  };
+  const engine = new RepositoryIntegration(f.repository, source, source.validate, marked);
+  const review = await engine.review(f.input);
+  expect(marked).not.toHaveBeenCalled();
+  expect(
+    (await engine.integrate({ ...f.input, expectedRevision: review.revision, confirm: true })).state
+  ).toBe('unknown');
+  expect(await f.run('rev-parse', 'HEAD')).toBe(f.input.remoteCommit);
+  expect(marked).toHaveBeenCalledTimes(1);
+  await expect(
+    engine.integrate({ ...f.input, expectedRevision: review.revision, confirm: true })
+  ).rejects.toThrow();
+  expect(marked).toHaveBeenCalledTimes(1);
 });
 it('stops a divergent clean merge before committing and continues with the existing Git operation', async () => {
   const f = await fixture('merge');

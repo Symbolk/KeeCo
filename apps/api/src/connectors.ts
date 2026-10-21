@@ -102,6 +102,10 @@ export function registerConnectorRoutes(
       sendError(request, reply, STATUS_OF_CODE[error.code] ?? 400, error.code, error.message);
       return;
     }
+    if (error instanceof ConnectorInvokeError && error.code === 'connector_effect_unknown') {
+      sendError(request, reply, 409, error.code, error.message);
+      return;
+    }
     if (error instanceof ConnectorInvokeError && error.code.startsWith('repository_')) {
       if (['repository_review_changed', 'repository_command_changed'].includes(error.code)) {
         sendError(request, reply, 409, error.code, error.message); return;

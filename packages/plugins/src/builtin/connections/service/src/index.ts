@@ -3,6 +3,7 @@ export {
   CONNECTOR_OPERATION_DEFAULT_VERSION,
   ConnectionError,
   ConnectorInvokeError,
+  ConnectorEffectUnknownError,
   ConnectionsService,
   effectiveConnectionStatus,
   type ConnectorAdapter,

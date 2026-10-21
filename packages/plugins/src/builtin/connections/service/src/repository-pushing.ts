@@ -29,6 +29,7 @@ import {
 export interface RepositoryPushContext {
   authority: NonNullable<ConnectorInvokeContext['authority']>;
   signal: AbortSignal;
+  markEffectStarted?: () => void;
 }
 export interface RepositoryPushSource extends RepositoryPushContext {
   repository: RemoteRepositoryView;
@@ -84,7 +85,7 @@ export const repositoryIntegrationOperations: ConnectorOperation[] = [
   { id: 'integrate-review', title: '审阅远端合入', effect: 'none', timeoutMs: 90_000,
     description: 'Review applying an exact fetched commit to the current local branch. Checks current comparison, index, work files, Git operation and affected paths. Does not change files.',
     inputSchema: { type: 'object', properties: integrationProperties, required: Object.keys(integrationProperties), additionalProperties: false } },
-  { id: 'integrate', title: '合入已审阅远端提交', effect: 'external-unknown', timeoutMs: 90_000,
+  { id: 'integrate', title: '合入已审阅远端提交', effect: 'external-unknown', effectBoundary: 'explicit', timeoutMs: 90_000,
     description: 'Explicitly apply the reviewed remote commit to the local branch. Fast-forward when possible; divergent histories stop before committing and use the project Git continuation/abort workflow. Never stashes, resets, pushes, retries or changes upstream configuration. Unknown results require state inspection.',
     inputSchema: { type: 'object', properties: { ...integrationProperties, expectedRevision: { type: 'string' }, confirm: { const: true } }, required: [...Object.keys(integrationProperties), 'expectedRevision', 'confirm'], additionalProperties: false } }
 ];
@@ -140,6 +141,7 @@ export const repositoryPushOperations: ConnectorOperation[] = [
     id: 'push',
     title: '推送已审阅提交',
     effect: 'external-unknown',
+    effectBoundary: 'explicit',
     timeoutMs: 300_000,
     description:
       'Push the exact reviewed commit with independent push authorization. Reuse commandKey and identical arguments when a response is lost. Pending or unknown is not permission to issue another write; query push-submissions. Does not force-rewrite history or push tags.',
@@ -206,7 +208,10 @@ export async function invokeRepositoryPush(
   const parsed = schema.safeParse(input);
   if (!parsed.success)
     throw new ConnectorInvokeError('repository_invalid_input', '推送请求参数不合法。');
-  const shared = { authority: context.authority, signal: context.signal };
+  const shared = {
+    authority: context.authority, signal: context.signal,
+    ...(context.markEffectStarted ? { markEffectStarted: context.markEffectStarted } : {})
+  };
   await context.authority.revalidate();
   if (operation === 'push-submissions')
     return { submissions: await host.list({ ...shared, provider, request: parsed.data }) };

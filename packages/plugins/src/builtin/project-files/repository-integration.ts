@@ -17,7 +17,8 @@ export class RepositoryIntegration {
   constructor(
     private readonly repository: RemoteRepositoryView,
     private readonly source: ProjectGitIndexPort,
-    private readonly validate: () => Promise<void>
+    private readonly validate: () => Promise<void>,
+    private readonly markEffectStarted?: () => void
   ) {}
   private async snapshot(input: RepositoryIntegrateReviewRequest) {
     await this.validate();
@@ -96,6 +97,7 @@ export class RepositoryIntegration {
     await this.validate();
     await this.source.validate();
     let ok = false;
+    this.markEffectStarted?.();
     try {
       const result = await this.source.run([
         '--no-replace-objects',

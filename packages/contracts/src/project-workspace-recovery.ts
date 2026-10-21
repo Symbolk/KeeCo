@@ -9,6 +9,8 @@ export interface ProjectRecoveryEntry {
 }
 export interface ProjectRecoveryReview {
   available: boolean;
+  /** The workspace is executing or being inspected; entries are not authoritative yet. */
+  pending?: boolean;
   revision: string;
   entries: ProjectRecoveryEntry[];
   truncated: boolean;

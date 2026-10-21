@@ -2066,3 +2066,32 @@ it('opens combined consent for a native conversation instead of showing a direct
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('@Codex 继续处理');
   expect(command).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/choose', { sessionId: 'native-session' });
 });
+
+it('continues the pending send once consent succeeds, without a second send click', async () => {
+  externalCatalog.agents = [{provider:'codex',name:'Codex',aliases:[],installed:true,available:true,state:'available',message:'',installationUrl:'',authentication:'signed-in'}];
+  command.mockImplementation(async (path: string) => ({grant:{id:'grant',path:'/test/work',state:path.endsWith('/approve')?'active':'pending'}}));
+  const submit=vi.fn().mockResolvedValue({});
+  renderWithProps(hookWith(submit,{session:{id:'native-session',title:'原生会话',projectId:null,lifecycle:'active',externalAgent:{provider:'codex',resumeSupported:true,projectPath:'/test/work',sessionRef:'native-reference'}}}),{scope:'session:native-session',agentId:'external:codex'});
+  fireEvent.change(screen.getByLabelText('message'),{target:{value:'继续处理'}});
+  fireEvent.click(screen.getByText('send'));
+  const dialog=await screen.findByRole('dialog');
+  const allow=await within(dialog).findByRole('button',{name:'授权并继续'});
+  await waitFor(()=>expect((allow as HTMLButtonElement).disabled).toBe(false));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(allow);
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({text:'继续处理',externalAgent:'codex',externalProjectGrantId:'grant'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('restores the original directory grant on reopen and sends directly', async () => {
+  externalCatalog.agents = [{provider:'codex',name:'Codex',aliases:[],installed:true,available:true,state:'available',message:'',installationUrl:'',authentication:'signed-in'}];
+  command.mockResolvedValue({grant:{id:'grant',path:'/test/work',state:'active'}});
+  const submit=vi.fn().mockResolvedValue({});
+  renderWithProps(hookWith(submit,{session:{id:'native-session',title:'原生会话',projectId:null,lifecycle:'active',externalAgent:{provider:'codex',resumeSupported:true,projectPath:'/test/work',sessionRef:'native-reference'}}}),{scope:'session:native-session',agentId:'external:codex'});
+  await act(async()=>{});
+  fireEvent.change(screen.getByLabelText('message'),{target:{value:'接着做'}});
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

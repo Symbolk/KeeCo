@@ -59,7 +59,7 @@ describe('custom theme color', () => {
   it('normalizes supported hex colors and safely falls back for invalid values', () => {
     expect(normalizeCustomThemeColor('#ABC')).toBe('#aabbcc');
     expect(normalizeCustomThemeColor('#12A4ef')).toBe('#12a4ef');
-    expect(normalizeCustomThemeColor('12a4ef')).toBe('#7c3aed');
+    expect(normalizeCustomThemeColor('12a4ef')).toBe('#171717');
   });
 
   it('changes only theme-owned semantic accents', () => {
@@ -72,7 +72,7 @@ describe('custom theme color', () => {
     expect(palette.warning).toBe('#fbbf24');
     expect(palette.error).toBe('#ff4d4f');
     expect(half.semanticBases.model).toBe('#123456');
-    expect(half.semanticBases.runtime).toBe('#2dd4bf');
+    expect(half.semanticBases.runtime).toBe('#123456');
   });
 });
 

@@ -103,4 +103,19 @@ it('proposes an imported session directory by owner reference, never a caller su
     provider: 'codex',
     state: 'pending'
   });
+  // A deleted native cwd must be diagnosed as missing, not as an outdated host.
+  await rm(w.project, { recursive: true });
+  const missing = await choose({ sessionId: w.session });
+  expect(missing.statusCode).toBe(409);
+  expect(missing.json().error).toMatchObject({ code: 'project_directory_missing' });
+  expect(missing.json().error.message).toContain('移动或删除');
+  const approve = await app.inject({
+    method: 'POST',
+    url: `/api/v1/external-agents/codex/projects/${result.json().grant.id}/approve`,
+    headers: { origin: 'http://localhost:80' },
+    payload: {}
+  });
+  expect(approve.statusCode).toBe(409);
+  expect(approve.json().error.code).toBe('project_directory_missing');
+  expect((await w.grants.view(w.account, 'codex', result.json().grant.id)).state).toBe('pending');
 });

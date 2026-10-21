@@ -1915,3 +1915,37 @@ describe('AgentInputComposer capabilities', () => {
     expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: 'word' }), false);
   });
 });
+
+it('offers an actionable authorization button without an inline error and preserves the draft', () => {
+  const authorize = vi.fn(),
+    submit = vi.fn(),
+    change = vi.fn();
+  render(
+    <AntdApp>
+      <AgentInputComposer
+        value="@Codex 继续处理这个项目"
+        onValueChange={change}
+        onSubmit={submit}
+        agents={[
+          {
+            id: 'external:codex',
+            name: 'Codex',
+            disabled: true,
+            description: '等待任务委托授权',
+            actionLabel: '授权 Codex',
+            onUnavailable: authorize
+          }
+        ]}
+        selectedParticipants={[{ id: 'external:codex', name: 'Codex', kind: 'agent' }]}
+      />
+    </AntdApp>
+  );
+  expect(screen.queryByText('所选智能体当前不可用，请重新扫描或检查授权。')).toBeNull();
+  expect((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  fireEvent.click(screen.getByRole('button', { name: '授权 Codex' }));
+  expect(authorize).toHaveBeenCalledOnce();
+  expect(change).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+});

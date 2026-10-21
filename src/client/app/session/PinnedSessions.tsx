@@ -93,8 +93,8 @@ export function PinnedSessions({
               aria-current={id === activeId ? 'page' : undefined}
             >
               <Pin size={14} />
+              <NativeAgentBadge iconOnly source={session.externalAgent} />
               <span>{session.title || '未命名会话'}</span>
-              <NativeAgentBadge source={session.externalAgent} />
               {session.lifecycle === 'archived' ? <small>归档</small> : null}
             </SidebarLink>
           </SessionProjectMenu>

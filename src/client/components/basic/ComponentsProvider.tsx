@@ -1,5 +1,6 @@
 import './PickerControls.css';
 import { ConfigProvider, type ConfigProviderProps } from 'antd';
+import { themeForeground } from '@keeco/shared/theme';
 
 export interface ComponentsProviderProps extends ConfigProviderProps {
   density?: 'comfortable' | 'compact';
@@ -12,6 +13,9 @@ export function ComponentsProvider({
   ...props
 }: ComponentsProviderProps) {
   const compact = density === 'compact';
+  const solidInk = theme?.token?.colorPrimary
+    ? themeForeground(theme.token.colorPrimary)
+    : undefined;
   const controls = {
     controlHeight: compact ? 32 : 38,
     controlHeightSM: 28,
@@ -35,7 +39,11 @@ export function ComponentsProvider({
       button={{ ...button, color: 'default', variant: 'text' }}
       theme={{
         ...theme,
-        token: { ...theme?.token, ...controls },
+        token: {
+          ...theme?.token,
+          ...(solidInk ? { colorTextLightSolid: solidInk } : {}),
+          ...controls
+        },
         components: {
           ...theme?.components,
           Card: {
@@ -49,6 +57,12 @@ export function ComponentsProvider({
             rowSelectedBg: theme?.token?.colorPrimaryBg
           },
           Menu: { ...theme?.components?.Menu, itemHeight: 40 },
+          Radio: { ...theme?.components?.Radio, ...(solidInk ? { colorWhite: solidInk } : {}) },
+          Checkbox: {
+            ...theme?.components?.Checkbox,
+            ...(solidInk ? { colorWhite: solidInk } : {})
+          },
+          Switch: { ...theme?.components?.Switch, ...(solidInk ? { handleBg: solidInk } : {}) },
           Input: fields,
           InputNumber: fields,
           Select: { ...controls, activeOutlineColor: focus },

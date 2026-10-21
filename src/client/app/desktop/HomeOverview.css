@@ -51,7 +51,7 @@
 }
 /* Each complete tile is one action. No nested buttons or decorative footer controls. */
 .workspace-home .home-entry {
-  --entry-ink: var(--sess-accent);
+  --entry-ink: #7861ac;
   --entry-tint: color-mix(in srgb, var(--entry-ink) 12%, var(--sess-surface));
   display: flex;
   flex-direction: column;

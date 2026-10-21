@@ -15,8 +15,8 @@ export function externalAgentOptions(
     badge: agent.installed ? '本地扫描' : '未安装',
     description: agent.installed ? agent.message : '',
     disabled: !agent.available,
-    ...(agent.installed
-      ? { actionLabel: '查看原因', onUnavailable: () => onUnavailable(agent) }
-      : {})
+    actionLabel:
+      agent.state === 'authorization-required' ? `授权 ${agent.name}` : `连接 ${agent.name}`,
+    onUnavailable: () => onUnavailable(agent)
   }));
 }

@@ -71,7 +71,7 @@ function readStoredThemePackageId(): ThemeSelectionId {
   if (typeof window === 'undefined') return defaultThemePackageId;
   try {
     // Legacy palette preference is ignored; fall back to the platform default
-    // package, which carries the same product violet.
+    // package, which carries the neutral product palette.
     window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
     window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
     return (
@@ -248,6 +248,9 @@ export default function AppRoot() {
           colorPrimary: themePalette.primary,
           colorPrimaryHover: themeCssVars['--tlaic-color-primary-hover'],
           colorPrimaryBg: themeCssVars['--tlaic-color-primary-soft'],
+          colorPrimaryActive: themeCssVars['--tlaic-color-primary-active'],
+          colorPrimaryBorder: themeCssVars['--tlaic-color-primary-border'],
+          colorFillTertiary: themeCssVars['--tlaic-color-bg-fill'],
           colorInfo: themePalette.info,
           colorSuccess: themePalette.success,
           colorWarning: themePalette.warning,

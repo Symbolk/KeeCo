@@ -77,18 +77,10 @@ export const themePackageIds: ThemePackageId[] = [
   'aurora'
 ];
 
-/**
- * Hue families (max 2 packages each, including default):
- * violet → default (login button); blue → deepsea; warm-gold → sunshine;
- * forest-green → forest; sunset → dusk; porcelain-cobalt → porcelain;
- * starry-indigo → starry (dark); aurora → aurora (dark).
- * No gray/graphite family.
- */
-
-/** Product primary — matches the login primary button. */
+/** Default product chrome uses neutral accents in both appearance modes. */
 export const productPrimaryBase: Record<ResolvedThemeMode, string> = {
-  light: '#7c3aed',
-  dark: '#8b5cf6'
+  light: '#171717',
+  dark: '#ededed'
 };
 export const defaultCustomThemeColor = productPrimaryBase.light;
 /** Older package ids remapped so stored preferences keep working. */
@@ -142,28 +134,28 @@ const sharedStatusDark: Pick<ThemeSemanticBases, 'success' | 'warning' | 'error'
 const lightNeutralChrome = {
   bgContainer: '#ffffff',
   bgElevated: '#ffffff',
-  textHeading: '#0f172a',
-  textBody: '#334155',
-  textSecondary: '#64748b',
-  textTertiary: '#737d8c',
-  border: '#d8dee8',
-  split: '#e8edf3',
-  shadowCard: '0 1px 2px rgba(15, 23, 42, 0.04)',
-  shadowPopup: '0 4px 12px rgba(15, 23, 42, 0.06)',
-  shadowModal: '0 8px 24px rgba(15, 23, 42, 0.08)'
+  textHeading: '#171717',
+  textBody: '#171717',
+  textSecondary: '#5c5c5c',
+  textTertiary: '#707070',
+  border: '#d4d4d4',
+  split: '#e5e5e5',
+  shadowCard: '0 1px 2px rgba(0, 0, 0, 0.04)',
+  shadowPopup: '0 4px 12px rgba(0, 0, 0, 0.06)',
+  shadowModal: '0 8px 24px rgba(0, 0, 0, 0.08)'
 } as const;
 
 /** Neutral text + soft edges shared by all dark packages. */
 const darkNeutralChrome = {
-  textHeading: '#f8fafc',
-  textBody: '#e2e8f0',
-  textSecondary: '#94a3b8',
-  textTertiary: '#64748b',
-  border: 'rgba(148, 163, 184, 0.22)',
-  split: 'rgba(148, 163, 184, 0.12)',
-  shadowCard: '0 1px 2px rgba(2, 6, 23, 0.28)',
-  shadowPopup: '0 4px 12px rgba(2, 6, 23, 0.34)',
-  shadowModal: '0 8px 24px rgba(2, 6, 23, 0.42)'
+  textHeading: '#f5f5f5',
+  textBody: '#ededed',
+  textSecondary: '#b3b3b3',
+  textTertiary: '#a3a3a3',
+  border: '#444444',
+  split: '#333333',
+  shadowCard: '0 1px 2px rgba(0, 0, 0, 0.28)',
+  shadowPopup: '0 4px 12px rgba(0, 0, 0, 0.34)',
+  shadowModal: '0 8px 24px rgba(0, 0, 0, 0.42)'
 } as const;
 
 function makeLightSurfaces(bgLayout: string, bgFill: string): ThemeSurfaceTokens {
@@ -179,15 +171,15 @@ function makeDarkSurfaces(
   return { ...darkNeutralChrome, bgLayout, bgContainer, bgElevated, bgFill };
 }
 
-const defaultLightSurfaces = makeLightSurfaces('#f7f8fa', '#f8fafc');
-const defaultDarkSurfaces = makeDarkSurfaces('#0f172a', '#111827', '#1e293b', '#182235');
+const defaultLightSurfaces = makeLightSurfaces('#ffffff', '#f7f7f7');
+const defaultDarkSurfaces = makeDarkSurfaces('#171717', '#1c1c1c', '#242424', '#262626');
 
 const defaultSemanticBases: ThemeSemanticBases = {
   primary: productPrimaryBase.light,
   info: productPrimaryBase.light,
   ...sharedStatusLight,
-  model: '#722ed1',
-  runtime: '#13c2c2'
+  model: productPrimaryBase.light,
+  runtime: productPrimaryBase.light
 };
 
 function half(surfaces: ThemeSurfaceTokens, semanticBases: ThemeSemanticBases): ThemeHalf {
@@ -212,13 +204,13 @@ function packageOf(
 }
 
 export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
-  // KeeCo default — product baseline violet (login primary button).
+  // KeeCo default — neutral surfaces and a single accent.
   default: packageOf('default', defaultLightSurfaces, defaultDarkSurfaces, defaultSemanticBases, {
     primary: productPrimaryBase.dark,
-    info: '#a78bfa',
+    info: productPrimaryBase.dark,
     ...sharedStatusDark,
-    model: '#c4b5fd',
-    runtime: '#2dd4bf'
+    model: productPrimaryBase.dark,
+    runtime: productPrimaryBase.dark
   }),
   // 深海 — deep cyan-blue, cooler than default.
   deepsea: packageOf(
@@ -381,10 +373,10 @@ export const adminThemeTokens: Record<ResolvedThemeMode, ThemeSurfaceTokens> = {
 };
 
 export const adminSemanticColors = {
-  primaryHover: '#6d28d9',
-  primaryMuted: '#a78bfa',
-  primaryBorder: '#c4b5fd',
-  primarySoft: '#f3e8ff',
+  primaryHover: '#333333',
+  primaryMuted: '#5c5c5c',
+  primaryBorder: '#d4d4d4',
+  primarySoft: '#ebebeb',
   model: defaultSemanticBases.model,
   runtime: defaultSemanticBases.runtime
 };
@@ -394,8 +386,8 @@ export const auroraTokens = {
   info: defaultThemePalette.info,
   blue: defaultThemePalette.info,
   indigo: defaultThemePalette.primary,
-  purple: '#0fb7a5',
-  violet: '#22c8a8',
+  purple: defaultThemePalette.primary,
+  violet: defaultThemePalette.primary,
   success: defaultThemePalette.success,
   warning: defaultThemePalette.warning,
   error: defaultThemePalette.error
@@ -534,7 +526,7 @@ export function getCustomThemeHalf(
     info: primary,
     ...status,
     model: primary,
-    runtime: resolvedMode === 'dark' ? '#2dd4bf' : '#13c2c2'
+    runtime: primary
   });
 }
 
@@ -558,6 +550,27 @@ export function deriveSemanticScale(
   resolvedMode: ResolvedThemeMode,
   surface: ThemeSurfaceTokens
 ): ThemeSemanticScale {
+  if (/^#([0-9a-f]{2})\1\1$/i.test(base)) {
+    return resolvedMode === 'dark'
+      ? {
+          base,
+          hover: '#ffffff',
+          active: '#d4d4d4',
+          soft: '#333333',
+          border: '#525252',
+          onSoft: '#ededed',
+          muted: '#b3b3b3'
+        }
+      : {
+          base,
+          hover: '#333333',
+          active: '#000000',
+          soft: '#ebebeb',
+          border: '#d4d4d4',
+          onSoft: '#171717',
+          muted: '#5c5c5c'
+        };
+  }
   const softAlpha = resolvedMode === 'dark' ? 0.18 : 0.1;
   const borderAlpha = resolvedMode === 'dark' ? 0.32 : 0.22;
   const hover =
@@ -626,8 +639,8 @@ function createThemePaletteCssVars(
     success: palette.success,
     warning: palette.warning,
     error: palette.error,
-    model: adminSemanticColors.model,
-    runtime: adminSemanticColors.runtime
+    model: palette.primary,
+    runtime: palette.primary
   };
   return buildCssVars(surfaces, bases, resolvedMode);
 }
@@ -653,6 +666,7 @@ function buildCssVars(
 
   const tlaic: ThemeCssVars = {
     '--tlaic-color-primary': scales.primary.base,
+    '--tlaic-color-on-primary': themeForeground(scales.primary.base),
     '--tlaic-color-primary-hover': scales.primary.hover,
     '--tlaic-color-primary-active': scales.primary.active,
     '--tlaic-color-primary-soft': scales.primary.soft,
@@ -826,4 +840,15 @@ function hexToRgba(hex: string, alpha: number): string {
   const blue = intValue & 255;
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
+/** Choose readable ink for solid accents, including light accents in dark mode. */
+export function themeForeground(background: string): string {
+  const hex = normalizeCustomThemeColor(background).slice(1);
+  const channels = [0, 2, 4].map((offset) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  return luminance > 0.179 ? '#000000' : '#ffffff';
 }

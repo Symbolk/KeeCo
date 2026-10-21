@@ -376,9 +376,9 @@
   max-width: min(260px, 100%);
   min-height: 26px;
   padding: 3px 4px 3px 9px;
-  border: 1px solid #e4def5;
+  border: 1px solid var(--sess-border);
   border-radius: 8px;
-  background: #f7f5fd;
+  background: var(--sess-subtle);
   color: var(--sess-accent);
   font-size: 12px;
   font-weight: 600;
@@ -411,9 +411,9 @@
   background: #fdf5f5;
 }
 .sess-composer-notices > .sess-notice[data-tone='info'] {
-  border-color: #e4def5;
-  background: #f9f8fe;
-  color: #5b5470;
+  border-color: var(--sess-border);
+  background: var(--sess-subtle);
+  color: var(--sess-muted);
 }
 .sess-selected-agent {
   display: flex;
@@ -427,7 +427,7 @@
   flex: 0 0 304px;
   width: 304px;
   min-height: 0;
-  background: #fbfcfd;
+  background: var(--sess-surface);
   border-left: 1px solid var(--sess-border);
   display: flex;
   flex-direction: column;
@@ -665,9 +665,9 @@
   margin: 5px 0;
 }
 .sess-message-markdown a {
-  color: #4a62a2;
+  color: var(--sess-text);
   text-decoration: underline;
-  text-decoration-color: #4a62a240;
+  text-decoration-color: var(--sess-border);
   text-underline-offset: 3px;
 }
 .sess-message-markdown a:hover {
@@ -1043,7 +1043,7 @@
   border: 1px solid var(--composer-attached-line, var(--sess-border));
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
-  background: linear-gradient(180deg, var(--tlaic-color-bg-container, #fff) 0%, #fcfcfd 100%);
+  background: var(--sess-surface);
   box-shadow: 0 -12px 28px -24px rgba(17, 24, 39, 0.28);
   transition: border-color 0.16s ease;
   animation: sess-dock-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -1080,12 +1080,12 @@
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: #f3f0fb;
+  background: var(--sess-subtle);
   color: var(--sess-accent);
 }
 .sess-dock-page[data-kind='question'] .sess-dock-icon {
-  background: #fdf6e7;
-  color: #a07a2c;
+  background: var(--tlaic-color-warning-soft);
+  color: var(--tlaic-color-warning-on-soft);
 }
 .sess-dock-title {
   display: flex;
@@ -1106,7 +1106,7 @@
   border: 1px solid var(--sess-border);
   border-radius: 999px;
   background: var(--sess-subtle);
-  color: #59616d;
+  color: var(--sess-muted);
   font-size: 11px;
   line-height: 18px;
 }
@@ -1118,7 +1118,7 @@
 }
 .sess-dock-target {
   font-weight: 500;
-  color: #4a4f57;
+  color: var(--sess-text);
 }
 .sess-dock-reason,
 .sess-dock-changes,
@@ -1155,7 +1155,7 @@
   list-style: none;
   border-radius: 10px;
   background: var(--sess-subtle);
-  color: #3d424a;
+  color: var(--sess-text);
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -1345,24 +1345,25 @@
   width: 15px;
   height: 15px;
   margin-top: 4px;
-  border: 1.5px solid #c9cdd4;
+  border: 1.5px solid var(--sess-border);
   border-radius: 50%;
-  color: #fff;
+  color: var(--tlaic-color-on-primary);
 }
 .sess-plan-steps li[data-status='completed'] {
   color: var(--sess-muted);
 }
 .sess-plan-steps li[data-status='completed'] .sess-plan-text {
   text-decoration: line-through;
-  text-decoration-color: #b8bcc3;
+  text-decoration-color: var(--sess-muted);
 }
 .sess-plan-steps li[data-status='completed'] .sess-plan-mark {
   border-color: #3f9b78;
   background: #3f9b78;
+  color: #ffffff;
 }
 .sess-plan-steps li[data-status='in_progress'] .sess-plan-mark {
   border-color: var(--sess-accent);
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px var(--sess-surface);
   background: var(--sess-accent);
 }
 .sess-plan-steps li[data-status='in_progress'] .sess-plan-text {
@@ -1386,12 +1387,12 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #7b68e0, var(--sess-accent));
+  background: var(--sess-accent);
   transition: width 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .sess-plan[data-live] {
-  border-color: #dcdff5;
-  box-shadow: 0 1px 8px #4b55c80d;
+  border-color: var(--sess-border);
+  box-shadow: 0 1px 8px #0000000d;
 }
 .sess-plan[data-live] li[data-status='in_progress'] .sess-plan-mark {
   border-color: transparent;
@@ -1445,7 +1446,7 @@
   border: 1px solid var(--sess-border);
   border-radius: 10px;
   background: var(--sess-subtle);
-  color: #55585e;
+  color: var(--sess-muted);
   font:
     12px/1.6 ui-monospace,
     SFMono-Regular,
@@ -1793,14 +1794,14 @@
 }
 .sess-attachment-download:hover {
   background: color-mix(in srgb, var(--sess-accent) 7%, transparent);
-  color: #22252b;
+  color: var(--sess-text);
 }
 .sess-attachment-stage {
   display: flex;
   flex-direction: column;
   height: min(70vh, 720px);
   overflow: hidden;
-  border: 1px solid #e8eaed;
+  border: 1px solid var(--sess-border);
   border-radius: 10px;
 }
 .sess-attachment-stage.sess-artifact-canvas {
@@ -1813,7 +1814,7 @@
   padding: 14px 16px;
   overflow: auto;
   border-radius: 10px;
-  background: #f7f8fa;
+  background: var(--sess-subtle);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
@@ -1866,7 +1867,7 @@
   cursor: pointer;
 }
 .sess-artifact-row:hover {
-  background: #f0f1f4;
+  background: var(--sess-subtle);
 }
 .sess-artifact-row-text {
   display: flex;
@@ -1983,7 +1984,7 @@
   padding: 14px 16px;
   overflow: auto;
   background: var(--sess-subtle);
-  color: #3a3f47;
+  color: var(--sess-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
@@ -2045,13 +2046,13 @@
   padding: 6px 16px;
   border: 0;
   border-radius: 8px;
-  background: var(--sess-text);
-  color: #fff;
+  background: var(--sess-accent);
+  color: var(--tlaic-color-on-primary);
   font-size: 13px;
   cursor: pointer;
 }
 .sess-artifact-primary:hover {
-  background: #3a3e46;
+  background: var(--tlaic-color-primary-hover);
 }
 .sess-goal-pane {
   line-height: 1.6;

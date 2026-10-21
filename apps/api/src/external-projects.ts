@@ -13,7 +13,14 @@ export function registerExternalProjectRoutes(
   catalog?: Pick<NativeAgentCatalogLinks, 'sources'>
 ) {
   const params = z.object({
-    provider: z.enum(['codex', 'zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw']),
+    provider: z.enum([
+      'codex',
+      'zcode',
+      'workbuddy',
+      'deepseek-harness',
+      'hermes-agent',
+      'openclaw'
+    ]),
     id: z.string().uuid().optional()
   });
   let choosing = false;
@@ -70,11 +77,32 @@ export function registerExternalProjectRoutes(
                 ? await grants.view(accountId, provider, id!)
                 : await grants.decide(accountId, provider, id!, action === 'approve')
           };
-        } catch {
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : '';
+          const filesystemCode = (error as NodeJS.ErrnoException | undefined)?.code;
+          const code =
+            filesystemCode === 'ENOENT'
+              ? 'project_directory_missing'
+              : filesystemCode === 'EACCES' || filesystemCode === 'EPERM'
+                ? 'project_directory_inaccessible'
+                : reason;
+          const messages: Record<string, string> = {
+            project_directory_missing:
+              '这个目录已移动或删除。请恢复到原路径后重新检查；如需使用其他目录，请新建会话。',
+            project_directory_inaccessible:
+              'KeeCo 无法读取这个目录。请在系统设置中允许 KeeCo 访问该位置后重新检查。',
+            project_directory_denied:
+              '此位置不能作为项目目录。请选择普通项目文件夹，不要选择用户主目录、系统目录或应用数据目录。',
+            native_session_directory_unavailable:
+              '未找到此会话的原项目目录。请重新加载会话；如需使用其他目录，请新建会话。',
+            project_grant_expired: '本次确认已过期。请重新检查目录后授权。',
+            project_directory_changed: '目录已发生变化。请重新检查并确认当前目录。',
+            project_grant_unavailable: '目录授权已失效。请重新选择目录。'
+          };
           return reply.code(409).send({
             error: {
-              code: 'project_access_unavailable',
-              message: '目录选择或授权不可用。请重新选择普通项目目录，并确认桌面宿主已更新。'
+              code: messages[code] ? code : 'project_access_unavailable',
+              message: messages[code] ?? '暂时无法读取目录授权，请重试。'
             }
           });
         }

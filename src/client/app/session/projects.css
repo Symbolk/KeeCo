@@ -366,6 +366,9 @@
   gap: 6px;
   min-width: 0;
 }
+.sess-project-context > .sess-project-access {
+  margin-inline-start: auto;
+}
 .sess-project-local-context {
   flex-wrap: wrap;
 }

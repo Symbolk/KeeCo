@@ -5,10 +5,12 @@ import { CodexNativeLibrary } from './codex-library.js';
 import { ZCodeNativeLibrary } from './zcode-library.js';
 import { NativeAcpLibrary } from './native-acp-library.js';
 import { OpenClawNativeLibrary } from './openclaw-library.js';
+import { WorkBuddyNativeLibrary } from './workbuddy-library.js';
+import { DeepSeekNativeLibrary } from './deepseek-library.js';
 
 export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
-  links: Pick<NativeAgentCatalogLinks, 'sources' | 'sync' | 'history'>;
+  links: Pick<NativeAgentCatalogLinks, 'sources' | 'sync' | 'history' | 'freezeHistory'>;
 }
 declare module '@keeco/cordis' {
   interface Context {
@@ -28,6 +30,7 @@ export function createNativeAgentCatalogPlugin(input: {
   >;
   library?: DesktopExternalAgentLibrary;
   ownedTurns?: ConstructorParameters<typeof NativeAgentCatalogLinks>[5];
+  projectHistory?: ConstructorParameters<typeof NativeAgentCatalogLinks>[6];
 }): Plugin.Object {
   return {
     name: 'keeco-native-agent-catalog',
@@ -39,11 +42,8 @@ export function createNativeAgentCatalogPlugin(input: {
           undefined,
           {
             codex: new CodexNativeLibrary(),
-            'deepseek-harness': new NativeAcpLibrary(
-              'deepseek-harness',
-              undefined,
-              input.nativeAcp?.['deepseek-harness']
-            ),
+            workbuddy: new WorkBuddyNativeLibrary(),
+            'deepseek-harness': new DeepSeekNativeLibrary(input.nativeAcp?.['deepseek-harness']),
             openclaw: new OpenClawNativeLibrary(input.nativeAcp?.openclaw),
             'hermes-agent': new NativeAcpLibrary(
               'hermes-agent',
@@ -60,7 +60,8 @@ export function createNativeAgentCatalogPlugin(input: {
         input.sessions,
         input.workspaceId,
         library,
-        input.ownedTurns
+        input.ownedTurns,
+        input.projectHistory
       );
       let closed = false;
       const pending = new Set<Promise<unknown>>();
@@ -88,6 +89,7 @@ export function createNativeAgentCatalogPlugin(input: {
         links: {
           sources: (...args) => own(() => links.sources(...args)),
           sync: (...args) => own(() => links.sync(...args)),
+          freezeHistory: (...args) => own(() => links.freezeHistory(...args)),
           history: (...args) => own(() => links.history(...args))
         }
       } satisfies NativeAgentCatalog);

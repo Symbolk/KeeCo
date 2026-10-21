@@ -52,7 +52,7 @@ it('requires write consent and a clean editor before applying the exact reviewed
   const confirm = await screen.findByRole('button', { name: '确认合入' });
   expect((confirm as HTMLButtonElement).disabled).toBe(true);
   expect(apiCommand).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('checkbox', { name: '允许此连接合入当前本地项目' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '允许此连接合入当前项目' }));
   fireEvent.click(confirm);
   await screen.findByText('已快进');
   expect(guard).toHaveBeenCalledWith(reference.projectId, '');

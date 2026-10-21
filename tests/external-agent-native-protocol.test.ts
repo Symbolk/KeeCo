@@ -108,3 +108,68 @@ it('omits native turns already represented by KeeCo runs without replaying or de
   expect(history.messages.map((message) => message.text)).toEqual(['Native history']);
   expect(rpc.request.mock.calls.map((call) => call[0])).not.toContain('thread/resume');
 });
+
+it('retains structured peer phases and tool output while importing history through read-only methods', async () => {
+  const rpc = peer((method) =>
+    method === 'thread/items/list'
+      ? {
+          data: [
+            {
+              turnId: 'turn',
+              item: { id: 'final', type: 'agentMessage', phase: 'final_answer', text: 'Final' }
+            },
+            {
+              turnId: 'turn',
+              item: {
+                id: 'tool',
+                type: 'commandExecution',
+                command: 'pwd',
+                aggregatedOutput: '/project',
+                exitCode: 0
+              }
+            },
+            {
+              turnId: 'turn',
+              item: { id: 'progress', type: 'agentMessage', phase: 'commentary', text: 'Checking' }
+            },
+            {
+              turnId: 'turn',
+              item: {
+                id: 'user',
+                type: 'userMessage',
+                content: [{ type: 'text', text: 'Question' }]
+              }
+            }
+          ]
+        }
+      : {}
+  );
+  const history = await new CodexNativeLibrary(async () => rpc).history('thread');
+  expect(history.activities?.map((x) => x.kind)).toEqual(['input', 'message', 'tool', 'message']);
+  expect(history.activities?.at(-1)?.phase).toBe('final_answer');
+  expect(history.activities?.[2]).toMatchObject({ output: '/project', status: 'succeeded' });
+  expect(rpc.request.mock.calls.map((x) => x[0])).toEqual([
+    'initialize',
+    'thread/read',
+    'thread/items/list'
+  ]);
+});
+
+it('keeps legacy messages visible when a history page mixes structured and older id-less entries', async () => {
+  const rpc = peer((method) =>
+    method === 'thread/items/list'
+      ? {
+          data: [
+            { turnId: 'turn', item: { type: 'agentMessage', text: 'Older final' } },
+            {
+              turnId: 'turn',
+              item: { id: 'progress', type: 'agentMessage', phase: 'commentary', text: 'Progress' }
+            }
+          ]
+        }
+      : {}
+  );
+  const history = await new CodexNativeLibrary(async () => rpc).history('thread');
+  expect(history.activities).toBeUndefined();
+  expect(history.messages.map((x) => x.text)).toEqual(['Progress', 'Older final']);
+});

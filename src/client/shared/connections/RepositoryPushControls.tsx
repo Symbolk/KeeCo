@@ -277,7 +277,7 @@ export function RepositoryPushControls({
         <>
           <div className="repository-push-route">
             <span>
-              本地 · {review.sourceBranch}
+              项目 · {review.sourceBranch}
               <code>{review.sourceCommit.slice(0, 10)}</code>
             </span>
             <span aria-hidden="true">→</span>

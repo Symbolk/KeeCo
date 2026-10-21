@@ -368,6 +368,8 @@
 }
 .sess-project-context > .sess-project-access {
   margin-inline-start: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .sess-project-local-context {
   flex-wrap: wrap;

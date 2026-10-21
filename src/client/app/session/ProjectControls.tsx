@@ -353,6 +353,9 @@ export function ProjectPicker({
               ) : null}
             </div>
             <div className="sess-project-picker-footer">
+              {selected ? (
+                <ProjectFileEntry project={selected} onOpen={() => setOpen(false)} />
+              ) : null}
               {allowCreate && catalog.available ? (
                 <ControlButton
                   htmlType="button"
@@ -409,9 +412,24 @@ export function ProjectPicker({
   );
 }
 
+function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: () => void }) {
+  const layout = useSharedSessionLayout();
+  return layout?.openProjectFiles ? (
+    <ControlButton
+      className="sess-project-option"
+      onClick={() => {
+        onOpen();
+        layout.openProjectFiles?.(project.id, project.name);
+      }}
+    >
+      <FolderOpen size={15} />
+      浏览项目文件
+    </ControlButton>
+  ) : null;
+}
+
 function LocalProjectContext({ project }: { project: ProjectView }) {
   const workspace = useProjectOpen();
-  const layout = useSharedSessionLayout();
   const [summary, setSummary] = useState('正在读取 Git…');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -442,11 +460,6 @@ function LocalProjectContext({ project }: { project: ProjectView }) {
   }, [project.id, project.localFolder?.path, revision]);
   return (
     <div className="sess-project-local-context">
-      {layout?.openProjectFiles && <ControlButton
-        className="sess-text-button" aria-label="浏览项目文件" title="浏览项目文件"
-        onClick={() => layout.openProjectFiles?.(project.id, project.name)}>
-        <FolderOpen size={15} />
-      </ControlButton>}
       <span title={project.localFolder?.path}>
         <Monitor size={14} />
         此电脑

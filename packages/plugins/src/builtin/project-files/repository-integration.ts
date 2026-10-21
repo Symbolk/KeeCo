@@ -11,7 +11,7 @@ import {
 import { ProjectError, ProjectGitOperation, type ProjectGitIndexPort } from '../sessions/index.js';
 import { RepositoryComparisonReader } from './repository-comparison.js';
 const stale = () =>
-  new ProjectError('project_conflict', '合入范围或本地状态已变化，请重新获取并审阅。');
+  new ProjectError('project_conflict', '合入范围或项目状态已变化，请重新获取并审阅。');
 /** Apply one reviewed commit with native Git, then reuse the shared operation lifecycle. */
 export class RepositoryIntegration {
   constructor(
@@ -34,7 +34,7 @@ export class RepositoryIntegration {
       unavailableReason =
         comparison.mode === 'unrelated'
           ? '两端没有共同历史，不能在此直接合入。'
-          : '本地尚无提交，请先初始化项目或从远端克隆。';
+          : '项目尚无提交，请先初始化项目或从远端克隆。';
     if (comparison.truncated)
       unavailableReason = '文件审阅范围不完整，请使用 Git 查看完整变更后处理。';
     let mode: RepositoryIntegrateReview['mode'] = 'unavailable';
@@ -91,7 +91,7 @@ export class RepositoryIntegration {
     if (before.revision !== expectedRevision) throw stale();
     if (before.unavailableReason || before.mode === 'unavailable')
       throw new ProjectError('project_conflict', before.unavailableReason ?? '当前不能合入。');
-    if (before.mode === 'current') return { state: 'complete', notice: '本地已包含此远端提交。' };
+    if (before.mode === 'current') return { state: 'complete', notice: '项目已包含此远端提交。' };
     if ((await this.review(input)).revision !== expectedRevision) throw stale();
     await this.validate();
     await this.source.validate();
@@ -146,7 +146,7 @@ export class RepositoryIntegration {
         head.exitCode === 0 &&
         head.text.trim() === input.remoteCommit
       )
-        return { state: 'complete', notice: '已将本地分支快进到已审阅的远端提交。' };
+        return { state: 'complete', notice: '已将项目分支快进到已审阅的远端提交。' };
     } catch {
       await this.validate();
     }

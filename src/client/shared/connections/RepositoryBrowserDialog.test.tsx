@@ -151,7 +151,7 @@ const target = {
   branch: 'release/中文'
 };
 function repositoryLinkApi(
-  options: { identity?: string; linked?: boolean; active?: boolean } = {}
+  options: { identity?: string; linked?: boolean; active?: boolean; transport?: boolean } = {}
 ) {
   let project = {
     id: linkedProjectId,
@@ -166,7 +166,12 @@ function repositoryLinkApi(
     if (path === '/api/v1/repositories/entry')
       return { repository: { ...repo, externalId: options.identity ?? repo.externalId } };
     if (path === '/api/v1/repositories/branches') return { branches: [], hasMore: false, page: 1 };
-    if (path === '/api/v1/connectors') return { connectors: [] };
+    if (path === '/api/v1/connectors')
+      return {
+        connectors: options.transport
+          ? [{ connectorId: 'github', operations: [{ id: 'push' }, { id: 'fetch' }] }]
+          : []
+      };
     if (path === '/api/v1/repository-clones') return { clones: [] };
     throw Error(`Unexpected ${path}`);
   });
@@ -181,6 +186,21 @@ function repositoryLinkApi(
     return { project };
   });
 }
+it('offers the shared repository actions for server projects only when the host advertises transport', async () => {
+  repositoryLinkApi({ transport: true });
+  show(
+    <RepositoryBrowserDialog
+      open
+      onClose={vi.fn()}
+      project={{ id: linkedProjectId, local: false }}
+    />
+  );
+  await screen.findByText('已关联此项目');
+  await screen.findByRole('tab', { name: '推送项目' });
+  expect(screen.getByRole('tab', { name: '获取更新' })).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
 it('reopens the saved repository after verifying identity and preserves the preferred branch', async () => {
   repositoryLinkApi();
   show(

@@ -1,4 +1,5 @@
 import { GoalCompletion } from './GoalCompletion';
+import { externalActivityName } from './callPresentation';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
@@ -129,6 +130,8 @@ interface ItemPayload {
   lastEventType?: string;
   modelMessageProjection?: boolean;
   interrupted?: boolean;
+  externalActivity?: { provider: string; evidence: string };
+  truncated?: boolean;
   blocking?: string;
   stopEpoch?: number;
   // Delivery manifests (one stable item per manifest; partial receipts honest).
@@ -366,7 +369,7 @@ function FailureMessage({
 const messageTextOf = (item: SessionItemView): string | undefined =>
   payloadOf(item).origin === 'goal-continuation'
     ? '目标自动续行'
-    : payloadOf(item).text ?? payloadOf(item).excerpt;
+    : (payloadOf(item).text ?? payloadOf(item).excerpt);
 
 function CopyButton({ text, label }: { text: string; label: string }): JSX.Element {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -407,7 +410,11 @@ function UserMessageItem({
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
   if (payload.origin === 'goal-continuation')
-    return <p className="sess-notice-item" data-kind="goal-continuation">{payload.rejected ? '目标续行未执行' : '目标自动续行'}</p>;
+    return (
+      <p className="sess-notice-item" data-kind="goal-continuation">
+        {payload.rejected ? '目标续行未执行' : '目标自动续行'}
+      </p>
+    );
   return (
     <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
       <span className="sess-message-role">
@@ -573,10 +580,16 @@ function AgentMessageItem({
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
   if (payload.origin === 'goal-continuation')
-    return <p className="sess-notice-item" data-kind="goal-continuation">{payload.rejected ? '目标续行未执行' : '目标自动续行'}</p>;
+    return (
+      <p className="sess-notice-item" data-kind="goal-continuation">
+        {payload.rejected ? '目标续行未执行' : '目标自动续行'}
+      </p>
+    );
   const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const reasoning = previewReasoning ?? payload.reasoning;
-  const streaming = preview !== undefined && phase === 'streaming';
+  const streaming =
+    (preview !== undefined && phase === 'streaming') ||
+    (!!payload.externalActivity && payload.status === 'running');
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
@@ -601,6 +614,23 @@ function AgentMessageItem({
           '本轮没有文本回复。'
         )}
       </div>
+      {payload.externalActivity && payload.status === 'unknown' ? (
+        <span className="sess-item-flag" role="note">
+          结果待核对，以上为已保存的部分内容。
+        </span>
+      ) : null}
+      {payload.externalActivity && payload.interrupted && payload.status !== 'unknown' ? (
+        <span className="sess-item-flag" role="note">
+          {payload.status === 'canceled'
+            ? '已停止，以上为部分内容。'
+            : '回复中断，以上为部分内容。'}
+        </span>
+      ) : null}
+      {payload.truncated ? (
+        <span className="sess-item-flag" role="note">
+          内容超出展示上限，记录不完整。
+        </span>
+      ) : null}
       {preview !== undefined && phase !== 'streaming' ? (
         <span className="sess-item-flag" role="note">
           {phase === 'recovering'
@@ -634,17 +664,30 @@ const PLAN_STATUS: Record<string, string> = {
 /** `live`: the plan of the running turn, kept above its status line. */
 function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JSX.Element {
   const payload = payloadOf(item);
-  if (payload.goalId) return (
-    <section className="sess-plan" data-status={payload.status ?? 'active'} aria-label="目标">
-      <div className="sess-plan-head">
-        <Target size={15} aria-hidden /><strong>目标</strong>
-        <span className="sess-plan-progress">{payload.status === 'complete' && payload.completion?.kind === 'agent_reported' ? '智能体报告完成' : payload.status === 'paused' && goalAttentionText(payload.attention) ? '等待处理' : goalStatusLabels[payload.status as keyof typeof goalStatusLabels] ?? '状态待更新'}</span>
-      </div>
-      {payload.status === 'complete' ? <GoalCompletion completion={payload.completion} /> : null}
-      {payload.objective ? <p className="sess-plan-objective">{payload.objective}</p> : null}
-      {payload.status === 'paused' && goalAttentionText(payload.attention) ? <p className="sess-goal-attention">{goalAttentionText(payload.attention)} 在“会话操作 → 目标与续行”中重试。</p> : null}
-    </section>
-  );
+  if (payload.goalId)
+    return (
+      <section className="sess-plan" data-status={payload.status ?? 'active'} aria-label="目标">
+        <div className="sess-plan-head">
+          <Target size={15} aria-hidden />
+          <strong>目标</strong>
+          <span className="sess-plan-progress">
+            {payload.status === 'complete' && payload.completion?.kind === 'agent_reported'
+              ? '智能体报告完成'
+              : payload.status === 'paused' && goalAttentionText(payload.attention)
+                ? '等待处理'
+                : (goalStatusLabels[payload.status as keyof typeof goalStatusLabels] ??
+                  '状态待更新')}
+          </span>
+        </div>
+        {payload.status === 'complete' ? <GoalCompletion completion={payload.completion} /> : null}
+        {payload.objective ? <p className="sess-plan-objective">{payload.objective}</p> : null}
+        {payload.status === 'paused' && goalAttentionText(payload.attention) ? (
+          <p className="sess-goal-attention">
+            {goalAttentionText(payload.attention)} 在“会话操作 → 目标与续行”中重试。
+          </p>
+        ) : null}
+      </section>
+    );
   const steps = payload.steps ?? [];
   const done = steps.filter((step) => step.status === 'completed').length;
   const objective = payload.text ?? payload.objective ?? payload.summary;
@@ -670,6 +713,18 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
         </div>
       ) : null}
       {objective ? <p className="sess-plan-objective">{objective}</p> : null}
+      {payload.externalActivity ? (
+        <p className="sess-notice-item">
+          {externalActivityName(payload)} 报告的步骤
+          {payload.status === 'unknown'
+            ? ' · 当前进度待核对'
+            : payload.status === 'canceled'
+              ? ' · 已停止'
+              : payload.status === 'failed'
+                ? ' · 本轮未完成'
+                : ''}
+        </p>
+      ) : null}
       {steps.length ? (
         <ol className="sess-plan-steps">
           {steps.map((step, index) => (
@@ -1065,7 +1120,10 @@ export default function SessionTimeline({
         question: round.head ? messageTextOf(round.head) || '附件消息' : '会话回复',
         answer,
         item:
-          round.head && payloadOf(round.head).origin !== 'goal-continuation' && !payloadOf(round.head).rejected && messageTextOf(round.head)
+          round.head &&
+          payloadOf(round.head).origin !== 'goal-continuation' &&
+          !payloadOf(round.head).rejected &&
+          messageTextOf(round.head)
             ? round.head
             : undefined
       });
@@ -1530,8 +1588,15 @@ export default function SessionTimeline({
           }}
         >
           <CollaborationActivity items={items} hasOlder={hasOlder} />
+          {state.session?.nativeHistory?.state === 'unavailable' && (
+            <p className="sess-muted" role="status">历史暂未加载，请刷新重试。</p>
+          )}
+          {state.session?.nativeHistory?.truncated && (
+            <p className="sess-muted" role="status">当前显示部分历史。</p>
+          )}
           {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
           !state.session?.personalCompanion &&
+          !state.session?.externalAgent &&
           !inheritedMessages.length &&
           items.length === 0 &&
           !streamingItemIds.length ? (

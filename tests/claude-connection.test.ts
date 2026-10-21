@@ -117,7 +117,7 @@ it('executes structured print mode, strips ambient credentials and deduplicates 
     HOME: w.config.home,
     CLAUDE_CONFIG_DIR: w.config.home
   });
-  expect(task.args[task.args.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
+  expect(task.args[task.args.indexOf('--tools') + 1]).toBe('Read,Glob,Grep,TodoWrite');
   expect((await w.store.find(w.input.runId, w.input.callId))?.threadId).toBe(
     '11111111-1111-4111-8111-111111111111'
   );
@@ -133,7 +133,7 @@ it('resumes only the owned session and adds file editing only under host configu
   await w.connection.run(w.input);
   await w.connection.run({ ...w.input, runId: newEntityId(), callId: 'call-2' });
   expect(w.launches[5]!.args).toContain('--resume');
-  expect(w.launches[5]!.args).toContain('Read,Glob,Grep,Write,Edit');
+  expect(w.launches[5]!.args).toContain('Read,Glob,Grep,TodoWrite,Write,Edit');
   await w.connection.run({ ...w.input, accountId: newEntityId(), runId: newEntityId() });
   expect(w.launches[8]!.args).not.toContain('--resume');
 });
@@ -255,13 +255,14 @@ it('upgrades the previous Codex schema without changing IDs or thread ownership'
     'previous-thread'
   );
   // Restore the actual pre-provider schema in this isolated fixture only.
+  await w.db.query('DROP TABLE external_agent_activities', []);
   await w.db.query('ALTER TABLE external_agent_calls DROP COLUMN provider', []);
   await w.db.query(
     "UPDATE keeco_schema_versions SET version=2 WHERE domain='external-agent-connections'",
     []
   );
   await w.db.query(
-    "DELETE FROM keeco_domain_migrations WHERE domain='external-agent-connections' AND version=3",
+    "DELETE FROM keeco_domain_migrations WHERE domain='external-agent-connections' AND version>=3",
     []
   );
   const upgraded = await openExternalAgentStore(w.db);
@@ -338,4 +339,17 @@ it('accepts a newer application major when the required structured interface rem
   const connection = new ClaudeConnection(w.config, w.all, w.runner);
   cleanup.push(() => connection.close());
   expect(await connection.run(w.input)).toMatchObject({ state: 'completed' });
+});
+
+it('publishes live text/tool snapshots and persists one terminal answer for recovery', async () => {
+  const w = await world('presentation');
+  const snapshots: Array<{ provider?: string; value: { kind: string; status: string; text?: string } }> = [];
+  await w.connection.run({ ...w.input, present: async x => { snapshots.push(x); } });
+  expect(snapshots.some(x => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
+  const saved = await w.store.activities(w.input.sessionId);
+  expect(saved.filter(x => x.value.kind === 'message')).toHaveLength(2);
+  expect(saved.filter(x => x.value.phase === 'final_answer')).toHaveLength(1);
+  expect(saved.find(x => x.value.kind === 'tool')?.value).toMatchObject({ status: 'succeeded', output: '文件内容' });
+  expect(saved.every(x => x.provider === 'claude-code')).toBe(true);
+  expect(await w.all.forProvider('codex').activities(w.input.sessionId)).toEqual([]);
 });

@@ -125,11 +125,11 @@ export function FilesWorkbench({
             }}
           >
             {navigation && (
-              <FileNavigationRail key={`${user?.tenantId}:${user?.id}`}>
+              <FileNavigationRail key={`navigation:${user?.tenantId}:${user?.id}`}>
                 {navigation}
               </FileNavigationRail>
             )}
-            <div className="files-workbench-content" key={`${user?.tenantId}:${user?.id}`}>
+            <div className="files-workbench-content" key={`content:${user?.tenantId}:${user?.id}`}>
               <EditorTabMenu
                 trigger={['contextMenu']}
                 menu={{

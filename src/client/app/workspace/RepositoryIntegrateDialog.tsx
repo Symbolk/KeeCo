@@ -129,7 +129,7 @@ export function RepositoryIntegrateDialog({
         <p className="repository-integrate-source">
           {reference.owner}/{reference.repo} · {reference.branch}
         </p>
-        {loading && <p role="status">正在核对本地分支、文件和合入范围…</p>}
+        {loading && <p role="status">正在核对项目分支、文件和合入范围…</p>}
         {error && <p role="alert">{error}</p>}
         {result ? (
           <>
@@ -148,16 +148,16 @@ export function RepositoryIntegrateDialog({
         ) : review ? (
           <>
             <p className="repository-integrate-target">
-              本地分支：{review.localBranch ?? '未选择'} · {review.localCommit?.slice(0, 10)} →{' '}
+              项目分支：{review.localBranch ?? '未选择'} · {review.localCommit?.slice(0, 10)} →{' '}
               {review.remoteCommit.slice(0, 10)}
             </p>
             <p>
               {review.mode === 'fast-forward'
-                ? '将本地分支快进到此远端提交，同时更新工作文件。'
+                ? '将项目分支快进到此远端提交，同时更新工作文件。'
                 : review.mode === 'merge'
                   ? '两端历史已分叉。将生成合并结果，随后在源代码管理中审阅并完成合并提交；有冲突时先解决冲突。'
                   : review.mode === 'current'
-                    ? '本地已包含此远端提交。'
+                    ? '项目已包含此远端提交。'
                     : '当前无法合入。'}
             </p>
             <details>
@@ -178,7 +178,7 @@ export function RepositoryIntegrateDialog({
                     disabled={busy}
                     onChange={(event) => setAllowed(event.target.checked)}
                   >
-                    允许此连接合入当前本地项目
+                    允许此连接合入当前项目
                   </Checkbox>
                   <div>
                     <Button

@@ -1,4 +1,4 @@
-/** Official OpenClaw plugin entry, loaded only in the invocation-owned Gateway.
+/** Official OpenClaw plugin entry, loaded only in invocation-owned native processes.
  * No monkey patches or private runtime imports. The MCP endpoint owns all files. */
 export const openClawResourcePlugin = String.raw`
 import { writeFile, rename } from 'node:fs/promises';

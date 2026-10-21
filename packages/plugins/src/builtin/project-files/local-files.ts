@@ -11,7 +11,12 @@ import {
   type ProjectFileSearchHit
 } from '@keeco/contracts';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { ProjectError, type ProjectActor, type PgProjectFiles } from '../sessions/index.js';
+import {
+  ProjectError,
+  type ProjectActor,
+  type PgProjectFiles,
+  type ProjectTreeTransfer
+} from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 const MAX_FILE = 1024 * 1024;
@@ -231,6 +236,12 @@ export class LocalCodeFiles {
     input: { path: string; destination: string; expectedRevision: string }
   ) {
     return this.treeOperation(actor, id, (tree) => tree.copy(input));
+  }
+  exportTree(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
+    return this.treeOperation(actor, id, (tree) => tree.exportTree(input));
+  }
+  importTree(actor: ProjectActor, id: string, snapshot: ProjectTreeTransfer, destination: string) {
+    return this.treeOperation(actor, id, (tree) => tree.importTree(snapshot, destination));
   }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
     return this.treeOperation(actor, id, (tree) => tree.createDirectory(input));

@@ -1,3 +1,4 @@
+import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectFileSearchHit } from '@keeco/contracts';
@@ -106,6 +107,12 @@ export class SqliteProjectFiles implements Pick<
     input: { path: string; destination: string; expectedRevision: string }
   ) {
     return this.tree.copy(actor, id, input);
+  }
+  exportTree(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
+    return this.tree.exportTree(actor, id, input);
+  }
+  importTree(actor: ProjectActor, id: string, snapshot: ProjectTreeTransfer, destination: string) {
+    return this.tree.importTree(actor, id, snapshot, destination);
   }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
     return this.tree.createDirectory(actor, id, input);

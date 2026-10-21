@@ -1,4 +1,4 @@
-import { ProjectError } from '@keeco/plugins/builtin/sessions';
+import { ProjectError, type ProjectGitIndexPort } from '@keeco/plugins/builtin/sessions';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -75,6 +75,50 @@ function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
 }
 
 describe('workspace review regressions', () => {
+  it('applies Git command limits after global options used by repository readers', async () => {
+    const { tree } = await temporary();
+    await mkdir(path.join(tree, '.git'));
+    await writeFile(path.join(tree, '.git', 'config'), '');
+    const manager = new ProjectWorkspaceManager({} as Pool, { directory: tree });
+    const runCommand = vi.fn<WorkspaceSession['runCommand']>().mockImplementation(async (argv) => ({
+      argv,
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      canceled: false,
+      durationMs: 0,
+      stdout: { text: '', totalBytes: 0, truncated: false },
+      stderr: { text: '', totalBytes: 0, truncated: false }
+    }));
+    const source = await (
+      manager as unknown as { gitPort(session: WorkspaceSession): Promise<ProjectGitIndexPort> }
+    ).gitPort({ directory: tree, lastCommand: null, runCommand });
+    await source.run([
+      '--no-replace-objects',
+      '-c',
+      'rerere.enabled=false',
+      'merge',
+      '--ff-only',
+      'HEAD'
+    ]);
+    expect(runCommand.mock.lastCall?.[1]).toMatchObject({ timeoutMs: 60_000, record: true });
+    await source.run([
+      '--no-replace-objects',
+      '--literal-pathspecs',
+      '-c',
+      'core.quotePath=false',
+      'cat-file',
+      '-p',
+      'HEAD'
+    ]);
+    expect(runCommand.mock.lastCall?.[1]).toMatchObject({ outputBytes: 1_048_577, record: false });
+    await source.run(['--no-replace-objects', '--attr-source=HEAD', 'diff', 'HEAD^', 'HEAD']);
+    expect(runCommand.mock.lastCall?.[1]).toMatchObject({
+      outputBytes: 1_048_577,
+      timeoutMs: 30_000
+    });
+  });
+
   it('materializes and removes empty directories without recursively discarding unknown contents', async () => {
     const { tree } = await temporary();
     await mkdir(path.join(tree, '.git'));

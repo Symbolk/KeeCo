@@ -33,6 +33,7 @@ import {
 } from './delegation.js';
 import {
   ITEM_PROJECTION_KIND,
+  staleExternalSnapshot,
   type FoldOutcome,
   type ItemFoldInput,
   type SessionProjectionStore
@@ -1044,7 +1045,10 @@ export class InMemorySessionStore
       this.core.items.set(sessionId, rows);
       const existing = rows.find((row) => row.itemId === fold.itemId);
       if (existing) {
-        if (fold.throughSeq <= existing.throughSeq) {
+        if (
+          fold.throughSeq <= existing.throughSeq ||
+          staleExternalSnapshot(existing.payload, fold.payload)
+        ) {
           return { folded: false, revision: existing.revision };
         }
         const firstSeq = existing.payload['firstSeq'] ?? String(existing.throughSeq);

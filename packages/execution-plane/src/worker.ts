@@ -86,6 +86,8 @@ import {
   projectWorkspaceContributor
 } from './project-context.js';
 import { createProjectProcessToolsAccess } from './project-process-tools.js';
+import { ProjectWorkspaceManager } from './project-workspace.js';
+import { ProjectRepositories } from './project-repositories.js';
 import { createProjectToolsAccess } from './project-tools.js';
 import { WorkManagement } from '@keeco/plugins/builtin/work-management';
 import { currentLocationContributor } from './current-location-context.js';
@@ -977,6 +979,20 @@ async function composeExecutionWorkerWithPool(
     wake: () => kickDispatch()
   });
   const connectionFibers: Fiber[] = [];
+  const projectRepositories = secretsBox && options.config.projects
+    ? new ProjectRepositories(
+        pool,
+        new ProjectWorkspaceManager(pool, {
+          directory: options.config.projects.workspacesDirectory,
+          commandTimeoutMs: options.config.projects.commandTimeoutMs,
+          sandboxImage: options.config.projects.sandboxImage,
+          commandOutputBytes: options.config.projects.commandOutputBytes
+        }),
+        { directory: options.config.projects.workspacesDirectory, image: options.config.projects.sandboxImage }
+      )
+    : null;
+  if (projectRepositories)
+    preparationReleases.push({ name: 'project-repositories', close: () => projectRepositories.dispose() });
   const connectionScope = budgetScope.isolate('credentials').isolate('connections');
   if (secretsBox) {
     const registrations = [
@@ -996,8 +1012,20 @@ async function composeExecutionWorkerWithPool(
         name: '@keeco/plugins/builtin/connections/http-request',
         plugin: createHttpRequestConnectorPlugin()
       },
-      { name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ submissions: new RepositorySubmissions(pool, 'postgres') }) },
-      { name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ submissions: new RepositorySubmissions(pool, 'postgres') }) }
+      {
+        name: '@keeco/plugins/builtin/connections/github',
+        plugin: createGitHubConnectorPlugin({
+          submissions: new RepositorySubmissions(pool, 'postgres'),
+          ...(projectRepositories ? { push: projectRepositories } : {})
+        })
+      },
+      {
+        name: '@keeco/plugins/builtin/connections/gitee',
+        plugin: createGiteeConnectorPlugin({
+          submissions: new RepositorySubmissions(pool, 'postgres'),
+          ...(projectRepositories ? { push: projectRepositories } : {})
+        })
+      }
     ];
     for (const registration of registrations) {
       const fiber = options.mountCapability
@@ -2448,6 +2476,7 @@ async function composeExecutionWorkerWithPool(
           await reportResourceCleanup(
             [
               { name: 'capability-tools', close: retractTools },
+              ...(projectRepositories ? [{ name: 'project-repositories', close: () => projectRepositories.dispose() }] : []),
               ...[...connectionFibers].reverse().map((fiber, index) => ({
                 name: `connections-${index}`,
                 close: () => fiber.dispose()

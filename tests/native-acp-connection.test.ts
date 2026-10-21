@@ -74,6 +74,64 @@ const options = () => ({
   signal: new AbortController().signal,
   mcpServers: [{ type: 'http', name: 'keeco-workspace', url: 'http://127.0.0.1/mcp' }]
 });
+it('restores Hermes only to its advertised named route for the exact same model', async () => {
+  const rpc = peer();
+  const request = rpc.request.getMockImplementation()!;
+  rpc.request.mockImplementation(async (method, params) => {
+    if (method === 'session/resume') {
+      for (const callback of rpc.notifications) callback('session/update', {sessionId: 'native-ref', update: {sessionUpdate: 'available_commands_update', availableCommands: [{name: 'model'}]}});
+      return {
+        sessionId: 'native-ref',
+        models: {
+          currentModelId: 'custom:provider/model',
+          availableModels: [{ modelId: 'provider:provider/model' }]
+        }
+      };
+    }
+    if (method === 'session/prompt') {
+      for (const callback of rpc.notifications) callback('session/update', {sessionId: 'native-ref', update: {sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'Model switched to: provider/model\nProvider: custom'}}});
+      return {stopReason: 'end_turn'};
+    }
+    return request(method, params);
+  });
+  await nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {
+    ...options(),
+    nativeSessionRef: 'native-ref',
+    restoreNamedModel: true
+  }).prepare();
+  expect(rpc.request).toHaveBeenCalledWith(
+    'session/prompt',
+    { sessionId: 'native-ref', prompt: [{type: 'text', text: '/model custom:provider:provider/model'}] },
+    30_000
+  );
+  expect(
+    rpc.request.mock.calls.some(
+      ([method]) => method === 'session/new' || method === 'session/set_model'
+    )
+  ).toBe(false);
+});
+
+it('does not infer a Hermes provider absent from the native model choices', async () => {
+  const rpc = peer();
+  const request = rpc.request.getMockImplementation()!;
+  rpc.request.mockImplementation(async (method, params) =>
+    method === 'session/resume'
+      ? {
+          sessionId: 'native-ref',
+          models: {
+            currentModelId: 'custom:provider/model',
+            availableModels: [{ modelId: 'other:provider/model' }]
+          }
+        }
+      : request(method, params)
+  );
+  await nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {
+    ...options(),
+    nativeSessionRef: 'native-ref',
+    restoreNamedModel: true
+  }).prepare();
+  expect(rpc.request.mock.calls.some(([method]) => method === 'session/set_model')).toBe(false);
+});
 it('places the DSH overlay after the interpreter entrypoint and existing profile overlays', () => {
   for (const prefix of [[], ['/installed/dsh/bin.js']]) {
     const args = [...prefix, '--profile', 'acp', '--patch', '/original.yml'];
@@ -364,4 +422,23 @@ it('requires the selected model to be confirmed by native ACP before dispatch', 
     else await expect(protocol.prepare()).rejects.toThrow('model_binding_unconfirmed');
     expect(rpc.request.mock.calls.some(([method]) => method === 'session/prompt')).toBe(false);
   }
+});
+
+it('forwards only active owned-session presentation events, excluding resumed history and other sessions', async () => {
+  const rpc = peer();
+  const request = rpc.request.getMockImplementation()!;
+  rpc.request.mockImplementation(async (method, params) => {
+    if (method === 'session/resume') for (const callback of rpc.notifications)
+      callback('session/update', { sessionId: 'native-ref', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old history' } } });
+    return request(method, params);
+  });
+  const onActivity = vi.fn();
+  const protocol = nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, { ...options(), nativeSessionRef: 'native-ref', onActivity });
+  await protocol.prepare();
+  expect(onActivity).not.toHaveBeenCalled();
+  await protocol.execute('task', 'm', async () => {});
+  expect(onActivity).toHaveBeenCalledTimes(1);
+  expect(onActivity).toHaveBeenCalledWith({ protocol: 'acp', value: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } });
+  for (const callback of rpc.notifications) callback('session/update', { sessionId: 'native-ref', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late' } } });
+  expect(onActivity).toHaveBeenCalledTimes(1);
 });

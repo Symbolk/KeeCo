@@ -19,6 +19,7 @@ import {
 } from './desktop-protocols.js';
 
 export interface DesktopHostInput {
+  onActivity?: (event: import('./agent-presentation.js').PresentationEvent) => void;
   modelRelay?: Awaited<ReturnType<typeof import('./model-relay.js').externalModelRelay>>;
   /** Authoritative catalog reference; never accepted from tool arguments. */
   nativeSessionRef?: string;
@@ -189,7 +190,7 @@ export async function createDesktopAgentHost(
       '--permission-mode',
       input.writable ? 'default' : 'dontAsk',
       '--tools',
-      input.writable ? 'Read,Glob,Grep,Write,Edit' : 'Read,Glob,Grep',
+      input.writable ? 'Read,Glob,Grep,TodoWrite,Write,Edit' : 'Read,Glob,Grep,TodoWrite',
       '--strict-mcp-config',
       '--mcp-config',
       '{"mcpServers":{}}',
@@ -211,7 +212,7 @@ export async function createDesktopAgentHost(
       modelRelay: {
         ...input.apiCredentials,
         model: input.model,
-        allowedTools: ['Read', 'Glob', 'Grep', ...(input.writable ? ['Write', 'Edit'] : [])]
+        allowedTools: ['Read', 'Glob', 'Grep', 'TodoWrite', ...(input.writable ? ['Write', 'Edit'] : [])]
       },
       principal: {
         tenantId: input.scope.tenantId,

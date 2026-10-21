@@ -1,4 +1,4 @@
-import { sessionActivitySchema, type SessionActivity } from '@keeco/contracts';
+import { sessionActivitySchema, externalAgentNames, type ExternalAgentProvider, type SessionActivity } from '@keeco/contracts';
 import { resourceVersionLabel } from './artifactPayload';
 import type { SessionItemView } from './types';
 /** Derive a user-facing call view from durable facts without changing their identities. */
@@ -19,6 +19,12 @@ export function record(value: unknown): RecordValue | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as RecordValue)
     : undefined;
+}
+
+export function externalActivityName(payload: unknown): string {
+  const provider = record(record(payload)?.externalActivity)?.provider;
+  return typeof provider === 'string' && Object.hasOwn(externalAgentNames, provider)
+    ? externalAgentNames[provider as ExternalAgentProvider] : '外部智能体';
 }
 export function decodeCallValue(value: unknown): unknown {
   for (let depth = 0; depth < 3 && typeof value === 'string'; depth++) {
@@ -360,6 +366,7 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
 // Localize known authoring display metadata, including persisted older events.
 // Protocol identities and raw receipts remain unchanged.
 function toolDisplayLabel(display: { provider: string; operation: string }): string {
+  if (Object.values(externalAgentNames).includes(display.provider)) return `${display.provider} · ${display.operation}`;
   const providers: Record<string, string> = {
     'Agent Creator': '创建智能体',
     'Skill Creator': '创建技能',

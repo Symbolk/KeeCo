@@ -12,6 +12,8 @@ import type { ExternalFileApprover } from './file-permission.js';
 import type { ProjectAccess } from './project-grants.js';
 import { AgentRpc, object, textField, type RpcObject } from './rpc.js';
 import type { ExternalAgentStore, ExternalCall } from './store.js';
+import type { StoredExternalActivity } from './store.js';
+import { CodexPresentation } from './codex-presentation.js';
 
 export const CODEX_PLUGIN_VERSION = '0.1.0';
 export const CODEX_RUN_CAPABILITY = 'external.codex.run';
@@ -29,6 +31,7 @@ export interface CodexConnectionConfig {
   timeoutMs: number;
 }
 export interface CodexInvocation {
+  present?(activity: StoredExternalActivity): Promise<void>;
   nativeSessionRef?: string;
   project?: ProjectAccess;
   approveFile?: ExternalFileApprover;
@@ -151,18 +154,6 @@ export function codexLaunchArgs(
     'stdio://'
   ];
 }
-function terminalText(items: unknown): string {
-  if (!Array.isArray(items)) return '';
-  const text = items
-    .flatMap((item: unknown) => {
-      const value = object(item);
-      return value.type === 'agentMessage' && typeof value.text === 'string' ? [value.text] : [];
-    })
-    .join('\n');
-  if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('external_agent_output_limit');
-  return text;
-}
-
 /** Resolve only the native auxiliary shipped in the same application bundle. */
 async function nativeToolHost(executable: string): Promise<string> {
   if (!executable.includes('.app/')) throw new Error('external_agent_native_tool_host_required');
@@ -325,9 +316,25 @@ export class CodexConnection {
               continue;
             }
             await input.authorize();
+            const presentation = new CodexPresentation(call.threadId, call.turnId);
+            for (const activity of await this.store.activities(input.sessionId)) {
+              if (activity.externalCallId === call.id)
+                presentation.items.set(activity.value.itemRef, activity.value);
+            }
+            const changes = (Array.isArray(turn.items) ? turn.items : []).flatMap((item) =>
+              presentation.item(object(item))
+            );
+            changes.push(
+              ...presentation.finish(turn.status as 'completed' | 'failed' | 'interrupted')
+            );
+            for (const value of changes) {
+              if (value.kind === 'input') continue;
+              const saved = await this.store.saveActivity(input.sessionId, call.id, value);
+              await input.present?.(saved);
+            }
             await this.store.update(call.id, {
               state: turn.status as 'completed' | 'failed' | 'interrupted',
-              output: terminalText(turn.items)
+              output: presentation.output()
             });
             checked++;
           } catch {
@@ -771,7 +778,28 @@ export class CodexConnection {
     let output = '';
     let finished = false;
     const early: [string, RpcObject][] = [];
-    const messages = new Map<string, string>();
+    let presentation: CodexPresentation | undefined;
+    const pending = new Map<string, import('@keeco/contracts').ExternalAgentActivity>();
+    let writes = Promise.resolve();
+    const collect = (values: import('@keeco/contracts').ExternalAgentActivity[]) => {
+      // KeeCo already owns this turn's submitted input; peer echoes are not new messages.
+      for (const value of values) if (value.kind !== 'input') pending.set(value.itemRef, value);
+    };
+    const flush = () => {
+      const values = [...pending.values()];
+      pending.clear();
+      writes = writes.then(async () => {
+        for (const value of values) {
+          const saved = await this.store.saveActivity(input.sessionId, call.id, value);
+          await input.present?.(saved);
+        }
+      });
+      void writes.catch(() => reject(new Error('external_agent_presentation_failed')));
+      return writes;
+    };
+    const publishTimer = setInterval(() => {
+      if (pending.size) void flush();
+    }, 80);
     const consume = (method: string, params: RpcObject) => {
       if (params.threadId !== call.threadId || finished) return;
       if (!call.turnId) {
@@ -784,24 +812,22 @@ export class CodexConnection {
       }
       const turn = method === 'turn/completed' ? object(params.turn) : null;
       if ((turn?.id ?? params.turnId) !== call.turnId) return;
-      if (method === 'item/completed') {
-        const item = object(params.item);
-        if (item.type === 'agentMessage') {
-          const text = typeof item.text === 'string' ? item.text : '';
-          messages.set(textField(item.id), text);
-          if (messages.size > 1024) throw new Error('external_agent_output_limit');
-          output = [...messages.values()].join('\n');
-          if (Buffer.byteLength(output) > 1024 * 1024)
-            reject(new Error('external_agent_output_limit'));
-        }
-      }
+      presentation ??= new CodexPresentation(call.threadId!, call.turnId);
+      collect(presentation.consume(method, params));
       if (turn) {
         const state = turn.status;
         if (state !== 'completed' && state !== 'failed' && state !== 'interrupted') {
           reject(new Error('external_agent_invalid_terminal'));
           return;
         }
-        if (!output) output = terminalText(turn.items);
+        for (const item of Array.isArray(turn.items) ? turn.items : [])
+          collect(presentation.item(object(item)));
+        collect(presentation.finish(state));
+        output = presentation.output();
+        if (Buffer.byteLength(output) > 1024 * 1024) {
+          reject(new Error('external_agent_output_limit'));
+          return;
+        }
         finished = true;
         resolve({ state, output });
       }
@@ -863,13 +889,18 @@ export class CodexConnection {
         cancelling = false;
         cancel();
       }
-      return await done;
+      const result = await done;
+      await flush();
+      return result;
     } finally {
+      clearInterval(publishTimer);
       clearInterval(check);
       clearTimeout(cancelTimer);
       signal.removeEventListener('abort', cancel);
       off();
       offFailure();
+      if (!finished && presentation) collect(presentation.finish('unknown'));
+      await flush();
     }
   }
 

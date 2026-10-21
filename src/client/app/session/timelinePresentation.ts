@@ -1,6 +1,7 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
 import {
   record,
+  externalActivityName,
   presentCall,
   callFamily,
   hasPendingApproval,
@@ -78,10 +79,13 @@ export function turnAgentProfile(
   const answerRun =
     turn.answer?.kind === 'item' ? record(turn.answer.item.payload)?.runId : undefined;
   const runId = typeof answerRun === 'string' ? answerRun : turn.runIds?.at(-1);
+  const answerPayload = turn.answer?.kind === 'item' ? record(turn.answer.item.payload) : undefined;
+  if (record(answerPayload?.externalActivity)) return { name: externalActivityName(answerPayload) };
   if (!runId) return undefined;
   for (const item of items) {
     const payload = record(item.payload);
     if (payload?.runId !== runId) continue;
+    if (record(payload.externalActivity)) return { name: externalActivityName(payload) };
     const profile = record(payload.agentProfile);
     if (
       typeof profile?.agentId === 'string' &&
@@ -204,6 +208,17 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     // Link and mirror receipts remain in the ledger. A visible file already
     // represents these updates; repeating them splits a single execution.
     const payload = record(entry.item.payload);
+    // The dispatch envelope remains in the ledger; its peer activities form the process.
+    if (
+      entry.item.kind === 'call' &&
+      typeof payload?.tool === 'string' && /^external\.[a-z-]+\.run$/.test(payload.tool) &&
+      !['failed', 'unknown'].includes(String(payload.status)) &&
+      all.some(
+        (item) =>
+          record(item.payload)?.runId === payload.runId && record(item.payload)?.externalActivity
+      )
+    )
+      return false;
     const decision = payload?.decision as Parameters<typeof decisionSummary>[0] | undefined;
     if (decision && decisionSummary(decision) === null) return false;
     if (
@@ -284,6 +299,9 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
   const turnKey = (entry: TimelineEntry): string | undefined => {
     const runId = runOf(entry);
     const payload = entry.kind === 'item' ? record(entry.item.payload) : undefined;
+    const external = record(payload?.externalActivity);
+    if (!runId && payload?.historical === true && external)
+      return `history:${JSON.stringify([external.provider, external.threadId, external.turnId])}`;
     const seq =
       (entry.kind === 'item' && entry.item.kind === 'artifact_version' && runId
         ? inputOfRun.get(runId)
@@ -377,12 +395,22 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         )
       : undefined;
     // A call still being written is a step: text before it is not the answer.
+    const explicitFinal = flow.findLast(
+      (entry) =>
+        entry.kind === 'item' &&
+        entry.item.kind === 'agent_message' &&
+        record(entry.item.payload)?.phase === 'final_answer'
+    );
     const answer =
-      last &&
+      explicitFinal ??
+      (last &&
       ((last.kind === 'preview' && !isDraft(last)) ||
-        (last.kind === 'item' && last.item.kind === 'agent_message'))
+        (last.kind === 'item' &&
+          last.item.kind === 'agent_message' &&
+          record(last.item.payload)?.phase !== 'commentary' &&
+          !(record(last.item.payload)?.reasoning && !record(last.item.payload)?.text)))
         ? last
-        : confirmedAnswer;
+        : confirmedAnswer);
     const allSteps = answer ? flow.filter((entry) => entry !== answer) : flow;
     const calls = allSteps.flatMap((e) =>
       e.kind === 'item' && e.item.kind === 'call' && callPresentationRole(e.item.payload) === 'call'
@@ -404,7 +432,13 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       family.every((i) =>
         ['succeeded', 'failed', 'cancelled'].includes(presentCall(i.payload).status)
       );
-    const settled = terminal || legacySettled;
+    const settled =
+      terminal ||
+      legacySettled ||
+      (runIds.length === 0 &&
+        entries.every(
+          (entry) => entry.kind === 'item' && record(entry.item.payload)?.historical === true
+        ));
     const runningCalls = family.filter((i) => presentCall(i.payload).status === 'running');
     const running =
       !settled &&
@@ -436,7 +470,12 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         presentCall(entry.item.payload).status === 'running';
       const latest = flow.findLast(
         (entry) =>
-          isDraft(entry) || isRunningCall(entry) || (entry.kind === 'preview' && !isDraft(entry))
+          isDraft(entry) ||
+          isRunningCall(entry) ||
+          (entry.kind === 'preview' && !isDraft(entry)) ||
+          (entry.kind === 'item' &&
+            entry.item.kind === 'agent_message' &&
+            record(entry.item.payload)?.status === 'running')
       );
       const pending = family.findLast((i) => hasPendingApproval(i.payload));
       // A running delegation reports its deepest running step.
@@ -449,7 +488,9 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         : latest?.kind === 'preview' && isDraft(latest)
           ? { kind: 'draft', itemId: latest.itemId }
           : latest?.kind === 'item'
-            ? { kind: 'call', item: deepest(latest.item) }
+            ? latest.item.kind === 'agent_message'
+              ? { kind: 'reply', itemId: latest.item.itemId }
+              : { kind: 'call', item: deepest(latest.item) }
             : latest?.kind === 'preview' && previewText(state, latest.itemId)
               ? { kind: 'reply', itemId: latest.itemId }
               : { kind: 'thinking' };
@@ -476,7 +517,11 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     if (activeInput && Number.isFinite(Date.parse(activeInput.createdAt)))
       activeTimes.push(Date.parse(activeInput.createdAt));
     let process: ProcessEntry | undefined;
-    if (calls.length || drafts.length) {
+    if (
+      calls.length ||
+      drafts.length ||
+      steps.some((entry) => entry.kind === 'item' && record(entry.item.payload)?.externalActivity)
+    ) {
       // Hidden model dispatches still contribute their real start timestamps.
       const timedCalls = runIds.length
         ? all.filter(

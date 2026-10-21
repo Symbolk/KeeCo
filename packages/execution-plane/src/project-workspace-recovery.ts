@@ -11,6 +11,7 @@ import { ProjectError } from '@keeco/plugins/builtin/sessions';
 /** Runtime inventory for one project, outside the command-writable workspace.
  * Paths identify filesystem nodes; this does not allocate application entities. */
 type Pending = { path: string; reason: string }[];
+type ExecutionBaseline = Record<string, { kind: 'directory' } | { digest: string }>;
 type Observed = ProjectRecoveryEntry & { stamp: unknown[] };
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const contains = (parent: string, child: string) =>
@@ -23,6 +24,111 @@ export class ProjectWorkspaceRecovery {
     private readonly safe: (target: string) => Promise<void>
   ) {
     this.journal = `${directory}.recovery.json`;
+  }
+  private get executionJournal() {
+    return `${this.directory}.execution.json`;
+  }
+  async hasExecution() {
+    try {
+      await lstat(this.executionJournal);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+  /** Publish before invoking any command; the sandbox cannot modify this file. */
+  async beginExecution(baseline: ExecutionBaseline) {
+    const value = JSON.stringify(baseline);
+    if (Buffer.byteLength(value) > 16_777_216)
+      throw new Error('project_execution_baseline_too_large');
+    await writeFile(`${this.executionJournal}.tmp`, value, { mode: 0o600 });
+    await rename(`${this.executionJournal}.tmp`, this.executionJournal);
+  }
+  async finishExecution() {
+    await rm(this.executionJournal, { force: true });
+  }
+  /** Caller holds the project lock and has stopped its surviving containers.
+   * Never infer success, write the database, or replay the interrupted command. */
+  async recoverExecution(
+    ignored: (name: string) => boolean,
+    reason = '执行中断，文件变化尚未确认同步'
+  ) {
+    if (!(await this.hasExecution())) return;
+    if ((await lstat(this.executionJournal)).size > 16_777_216)
+      throw new Error('project_execution_baseline_too_large');
+    const parsed: unknown = JSON.parse(await readFile(this.executionJournal, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('project_execution_baseline_invalid');
+    const baseline = new Map(Object.entries(parsed as ExecutionBaseline));
+    for (const [relative, entry] of baseline)
+      if (
+        !projectFilePathSchema.safeParse(relative).success ||
+        !entry ||
+        typeof entry !== 'object' ||
+        (!('kind' in entry && entry.kind === 'directory') &&
+          !('digest' in entry && /^[a-f0-9]{64}$/.test(entry.digest)))
+      )
+        throw new Error('project_execution_baseline_invalid');
+    const changed = new Set<string>();
+    let visited = 0;
+    let hashedBytes = 0;
+    const visit = async (relative: string, root: string): Promise<void> => {
+      if (!projectFilePathSchema.safeParse(relative).success)
+        throw new Error('project_execution_path_invalid');
+      if (++visited > 5000) {
+        changed.add(root);
+        return;
+      }
+      const target = path.join(this.directory, relative);
+      await this.safe(path.dirname(target));
+      let info;
+      try {
+        info = await lstat(target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        changed.add(relative);
+        return;
+      }
+      const base = baseline.get(relative);
+      baseline.delete(relative);
+      if (info.isDirectory() && base && 'kind' in base) {
+        for (const name of await readdir(target)) {
+          if (ignored(name)) continue;
+          await visit(`${relative}/${name}`, root);
+          if (changed.has(root)) break;
+        }
+      } else if (
+        info.isFile() &&
+        info.nlink === 1 &&
+        base &&
+        'digest' in base &&
+        info.size <= 1_048_576 &&
+        hashedBytes + info.size <= 33_554_432
+      ) {
+        hashedBytes += info.size;
+        if (hash(await readFile(target)) !== base.digest) changed.add(relative);
+      } else changed.add(relative);
+    };
+    const roots = (await readdir(this.directory)).filter((name) => !ignored(name));
+    if (roots.length > 5000) throw new Error('project_execution_inventory_too_large');
+    for (const root of roots) await visit(root, root);
+    // Anything not observed is missing or beneath a changed/truncated subtree.
+    // Capture normalizes replaced ancestors without following their targets.
+    for (const relative of baseline.keys())
+      if (
+        !relative.split('/').some(ignored) &&
+        ![...changed].some((parent) => contains(parent, relative))
+      )
+        changed.add(relative);
+    await this.capture(
+      [...changed].map((relative) => ({
+        path: relative,
+        reason
+      }))
+    );
+    // If publishing fails, retain the baseline for the next recovery attempt.
+    await this.finishExecution();
   }
   private async pending(): Promise<Pending> {
     try {
@@ -45,6 +151,8 @@ export class ProjectWorkspaceRecovery {
     }
   }
   private async publish(entries: Pending) {
+    if (entries.length > 5000 || Buffer.byteLength(JSON.stringify(entries)) > 2_097_152)
+      throw new Error('project_recovery_inventory_too_large');
     const temporary = `${this.journal}.tmp`;
     await writeFile(temporary, JSON.stringify(entries), { mode: 0o600 });
     await rename(temporary, this.journal);

@@ -262,7 +262,7 @@ it('ties contributed tools and live connections to the Cordis fiber', async () =
   expect(tools.find((tool) => tool.id === CODEX_RUN_CAPABILITY)?.sideEffect).toBe(
     'external-unknown'
   );
-  expect(tools.find((tool) => tool.id === CODEX_RUN_CAPABILITY)?.display?.operation).toContain(
+  expect(tools.find((tool) => tool.id === CODEX_RUN_CAPABILITY)?.description).toContain(
     'DLP 未覆盖'
   );
   expect(tools.find((tool) => tool.id === CODEX_RUN_CAPABILITY)?.description).toContain(
@@ -357,3 +357,95 @@ it('cannot resume an arbitrary native thread without a project grant and native 
   );
   expect(w.launches).toHaveLength(0);
 });
+
+it('persists stable presentation identities, does not duplicate completed dispatch, and repairs unfinished facts on restart', async () => {
+  const w = await world();
+  const presented = vi.fn(async () => {});
+  await w.connection.run({ ...w.input, present: presented });
+  const first = await w.store.activities(w.input.sessionId);
+  expect(first).toHaveLength(1);
+  expect(first[0]?.id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  );
+  expect(first[0]?.value).toMatchObject({
+    kind: 'message',
+    status: 'succeeded',
+    text: 'isolated result'
+  });
+  await w.connection.run({ ...w.input, present: presented });
+  expect(await w.store.activities(w.input.sessionId)).toEqual(first);
+  expect(await w.store.activities(newEntityId())).toEqual([]);
+  const pending = await w.store.saveActivity(w.input.sessionId, first[0]!.externalCallId, {
+    ...first[0]!.value,
+    itemRef: 'unfinished',
+    kind: 'tool',
+    status: 'running',
+    output: 'partial'
+  });
+  const restarted = await openExternalAgentStore(w.db);
+  expect(
+    (await restarted.activities(w.input.sessionId)).find((x) => x.id === pending.id)
+  ).toMatchObject({
+    revision: pending.revision + 1,
+    value: { status: 'unknown', output: 'partial' }
+  });
+});
+
+it('publishes before terminal completion and converges duplicate and late events to one final message', async () => {
+  const w = await world('presentation');
+  const updates: import('@keeco/plugins/builtin/external-agents').StoredExternalActivity[] = [];
+  let settled = false;
+  const job = w.connection.run({
+    ...w.input,
+    present: async (value) => {
+      updates.push(value);
+    }
+  });
+  void job.then(() => {
+    settled = true;
+  });
+  await vi.waitFor(() => expect(updates.some((x) => x.value.kind === 'plan')).toBe(true), {
+    timeout: 2000
+  });
+  expect(settled).toBe(false);
+  const partial = await w.store.activities(w.input.sessionId);
+  expect(partial.find((x) => x.value.itemRef === 'cmd')?.value.status).toBe('running');
+  const result = await job;
+  expect(result.output).toBe('隔离验收完成，工作步骤和工具活动已保存。');
+  const final = await w.store.activities(w.input.sessionId);
+  expect(final.filter((x) => x.value.itemRef === 'final')).toHaveLength(1);
+  expect(
+    final.find((x) => x.value.kind === 'plan')?.value.steps?.every((x) => x.status === 'completed')
+  ).toBe(true);
+  expect(final.filter((x) => x.value.kind === 'tool')).toHaveLength(3);
+  expect(final.some((x) => x.value.kind === 'input')).toBe(false);
+  expect(JSON.stringify(final)).not.toContain('不应重复');
+}, 15000);
+
+it.each(['presentation-cancel', 'presentation-crash'])(
+  'preserves partial presentation after %s',
+  async (model) => {
+    const w = await world(model);
+    const job = w.connection.run(w.input);
+    const failure = expect(job).rejects.toThrow();
+    if (model === 'presentation-cancel') {
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await w.store.activities(w.input.sessionId)).some((x) => x.value.kind === 'plan')
+          ).toBe(true),
+        { timeout: 3000 }
+      );
+      w.controller.abort();
+    }
+    await failure;
+    const saved = await w.store.activities(w.input.sessionId);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every((x) => x.value.status !== 'running')).toBe(true);
+    expect(
+      saved.some(
+        (x) => x.value.status === (model === 'presentation-cancel' ? 'canceled' : 'unknown')
+      )
+    ).toBe(true);
+  }
+);

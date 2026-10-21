@@ -121,7 +121,7 @@ export function RepositoryFetchControls({
   }
   return (
     <section className="repository-fetch" aria-label="获取项目远端更新">
-      <p>获取分支历史，查看本地与远端的提交差异。工作文件和暂存内容保持原样。</p>
+      <p>获取分支历史，查看项目与远端的提交差异。工作文件和暂存内容保持原样。</p>
       <label>
         远端分支
         <Input
@@ -154,11 +154,11 @@ export function RepositoryFetchControls({
           </p>
           <p>
             {result.localCommit
-              ? `与本地 ${result.localCommit.slice(0, 10)} 比较：本地独有 ${result.ahead} 个提交，远端独有 ${result.behind} 个提交。`
-              : '本地尚无提交。'}
+              ? `与项目 ${result.localCommit.slice(0, 10)} 比较：项目独有 ${result.ahead} 个提交，远端独有 ${result.behind} 个提交。`
+              : '项目尚无提交。'}
           </p>
           {result.related === false && (
-            <p role="alert">本地与远端没有共同历史，请核对项目和仓库。</p>
+            <p role="alert">项目与远端没有共同历史，请核对项目和仓库。</p>
           )}
           <small>获取时间：{new Date(result.fetchedAt).toLocaleString('zh-CN')}</small>
           {result.commits.length > 0 && (

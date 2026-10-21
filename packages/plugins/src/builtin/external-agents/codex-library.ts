@@ -3,6 +3,7 @@ import { basename, isAbsolute } from 'node:path';
 import type { ExternalAgentLibrary, NativeAgentHistory } from '@keeco/contracts';
 import { discoverCodexExecutable } from './codex.js';
 import { AgentRpc, object, type RpcObject } from './rpc.js';
+import { CodexPresentation } from './codex-presentation.js';
 
 type CatalogRpc = Pick<AgentRpc, 'request' | 'notify' | 'close'>;
 const LIMIT = 500;
@@ -82,11 +83,32 @@ export class CodexNativeLibrary {
       if (!Array.isArray(page.data)) throw new Error('native_history_invalid');
       const omitted = new Set(omitTurns);
       const messages: NativeAgentHistory['messages'] = [];
+      const activities: NonNullable<NativeAgentHistory['activities']> = [];
+      const turns = new Map<string, CodexPresentation>();
       let truncated = !!page.nextCursor;
       let remaining = 200_000;
-      for (const entry of page.data.slice(0, 100)) {
+      let remainingText = 200_000;
+      let fullyStructured = true;
+      for (const entry of page.data.slice(0, 100).reverse()) {
         if (omitted.has(String(object(entry).turnId))) continue;
         const item = object(object(entry).item);
+        const turnId = object(entry).turnId;
+        if (typeof turnId === 'string' && turnId.length <= 512 && remaining > 0) {
+          const turn = turns.get(turnId) ?? new CodexPresentation(threadId, turnId);
+          turns.set(turnId, turn);
+          const changes = turn.item(item, !['inProgress', 'running'].includes(String(item.status)));
+          for (const change of changes) {
+            const bytes = JSON.stringify(change).length;
+            if (bytes > remaining) {
+              truncated = true;
+              continue;
+            }
+            activities.push(
+              change.status === 'running' ? { ...change, status: 'unknown' } : change
+            );
+            remaining -= bytes;
+          }
+        }
         const role =
           item.type === 'userMessage' ? 'input' : item.type === 'agentMessage' ? 'agent' : null;
         if (!role) continue;
@@ -101,19 +123,28 @@ export class CodexNativeLibrary {
                   .join('\n')
               : '';
         if (typeof value !== 'string' || !value) continue;
-        if (remaining <= 0) {
+        if (
+          !activities.some((activity) => activity.turnId === turnId && activity.itemRef === item.id)
+        )
+          fullyStructured = false;
+        if (remainingText <= 0) {
           truncated = true;
           break;
         }
-        const text = value.slice(0, Math.min(remaining, 40_000));
+        const text = value.slice(0, Math.min(remainingText, 40_000));
         truncated ||= text.length < value.length;
-        remaining -= text.length;
+        remainingText -= text.length;
         messages.push({ role, text, index: 0 });
       }
-      messages.reverse().forEach((message, index) => {
+      messages.forEach((message, index) => {
         message.index = index;
       });
-      return { state: 'ready', messages, truncated };
+      return {
+        state: 'ready',
+        messages,
+        ...(activities.length && fullyStructured ? { activities } : {}),
+        truncated
+      };
     } finally {
       this.active.delete(rpc);
       await rpc.close();

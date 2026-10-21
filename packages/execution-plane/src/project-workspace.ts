@@ -14,7 +14,8 @@ import {
   writeFile
 } from 'node:fs/promises';
 import path from 'node:path';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
+import { acquireProjectWorkspaceLock } from './project-workspace-lock.js';
 import {
   PgProjectFiles,
   isTextContent,
@@ -85,8 +86,6 @@ const manifestPathFor = (directory: string) => `${directory}.manifest.json`;
 const WALK_ENTRY_CAP = 5_000;
 /** Kill grace between SIGTERM and SIGKILL for a timed-out/canceled tree. */
 /** Max advisory-lock wait before giving up with a busy error. */
-const LOCK_WAIT_MS = 120_000;
-const LOCK_POLL_MS = 250;
 
 export interface WorkspaceSyncReport {
   changed: string[];
@@ -383,53 +382,53 @@ export class ProjectWorkspaceManager {
     if (project.lifecycle !== 'active')
       throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
     const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
-    const client = await this.pool.connect();
+    const lockKey = `keeco-project-workspace:${actor.tenantId}:${projectId}`;
+    const lock = await acquireProjectWorkspaceLock(this.pool, lockKey, signal ? { signal } : {});
+    if (!lock) throw new ProjectError('project_unavailable', '项目执行工作区暂不可用。');
     try {
-      const lockKey = `keeco-project-workspace:${actor.tenantId}:${projectId}`;
-      await this.acquireLock(client, lockKey, signal);
-      try {
-        // Ownership/lifecycle may have changed while waiting behind another command.
-        const currentProject = await readOwnedProject(this.pool, actor, projectId);
-        if (!currentProject) throw new ProjectError('project_denied', '项目不存在或不可访问。');
-        if (currentProject.lifecycle !== 'active')
-          throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
-        await assertSafePath(path.resolve(this.options.directory), directory);
-        await mkdir(directory, { recursive: true });
-        await cleanupProjectSandboxes(await realpath(directory));
-        signal?.throwIfAborted();
-        await this.recovery(directory).requireResolved();
-        const manifest = await this.materialize(actor, projectId, directory);
-        const session: WorkspaceSession = {
-          directory,
-          lastCommand: null,
-          runCommand: (argv, runOptions) =>
-            this.runCommand(directory, argv, {
-              timeoutMs: this.timeoutMs,
-              outputBytes: this.outputBytes,
-              ...runOptions,
-              ...(signal
-                ? {
-                    signal: runOptions?.signal
-                      ? AbortSignal.any([signal, runOptions.signal])
-                      : signal
-                  }
-                : {}),
-              onRecord: (fact) => {
-                session.lastCommand = fact;
-              }
-            })
-        };
-        const value = await work(session);
-        const sync = await this.syncback(actor, projectId, directory, manifest);
-        await this.refreshState(actor, projectId, session.lastCommand);
-        return { value, sync };
-      } finally {
-        await client
-          .query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [lockKey])
-          .catch(() => undefined);
-      }
+      // Ownership/lifecycle may have changed while waiting behind another command.
+      const currentProject = await readOwnedProject(this.pool, actor, projectId);
+      if (!currentProject) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+      if (currentProject.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
+      await assertSafePath(path.resolve(this.options.directory), directory);
+      await mkdir(directory, { recursive: true });
+      await cleanupProjectSandboxes(await realpath(directory));
+      signal?.throwIfAborted();
+      await this.recovery(directory).recoverExecution(ignoredEntry);
+      await this.recovery(directory).requireResolved();
+      const manifest = await this.materialize(actor, projectId, directory);
+      const session: WorkspaceSession = {
+        directory,
+        lastCommand: null,
+        runCommand: (argv, runOptions) =>
+          this.runCommand(directory, argv, {
+            timeoutMs: this.timeoutMs,
+            outputBytes: this.outputBytes,
+            ...runOptions,
+            ...(signal
+              ? {
+                  signal: runOptions?.signal ? AbortSignal.any([signal, runOptions.signal]) : signal
+                }
+              : {}),
+            onRecord: (fact) => {
+              session.lastCommand = fact;
+            }
+          })
+      };
+      await this.recovery(directory).beginExecution(manifest);
+      const value = await work(session);
+      const sync = await this.syncback(actor, projectId, directory, manifest);
+      if (sync.scanTruncated)
+        await this.recovery(directory).recoverExecution(
+          ignoredEntry,
+          '执行结果未完整扫描，请核对文件变化'
+        );
+      else await this.recovery(directory).finishExecution();
+      await this.refreshState(actor, projectId, session.lastCommand);
+      return { value, sync };
     } finally {
-      client.release();
+      await lock.release();
     }
   }
 
@@ -442,7 +441,8 @@ export class ProjectWorkspaceManager {
     actor: ProjectActor,
     projectId: string,
     writable: boolean,
-    work: (recovery: ProjectWorkspaceRecovery) => Promise<T>
+    work: (recovery: ProjectWorkspaceRecovery) => Promise<T>,
+    busy?: () => T
   ): Promise<T> {
     const check = async () => {
       const project = await readOwnedProject(this.pool, actor, projectId);
@@ -452,24 +452,21 @@ export class ProjectWorkspaceManager {
     };
     await check();
     const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
-    const client = await this.pool.connect();
     const lockKey = `keeco-project-workspace:${actor.tenantId}:${projectId}`;
+    const lock = await acquireProjectWorkspaceLock(this.pool, lockKey, { wait: !busy });
+    if (!lock) return busy!();
     try {
-      await this.acquireLock(client, lockKey);
+      await check();
+      await assertSafePath(path.resolve(this.options.directory), directory);
       try {
-        await check();
-        await assertSafePath(path.resolve(this.options.directory), directory);
-        try {
-          await cleanupProjectSandboxes(await realpath(directory));
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
-        return await work(this.recovery(directory));
-      } finally {
-        await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [lockKey]);
+        await cleanupProjectSandboxes(await realpath(directory));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
+      await this.recovery(directory).recoverExecution(ignoredEntry);
+      return await work(this.recovery(directory));
     } finally {
-      client.release();
+      await lock.release();
     }
   }
   async recoveryReview(actor: ProjectActor, projectId: string) {
@@ -478,9 +475,18 @@ export class ProjectWorkspaceManager {
     const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
     await assertSafePath(path.resolve(this.options.directory), directory);
     // Empty-state polling must not queue connections behind a long command.
-    if (!(await this.recovery(directory).hasPending()))
+    if (
+      !(await this.recovery(directory).hasPending()) &&
+      !(await this.recovery(directory).hasExecution())
+    )
       return { available: true, revision: '', entries: [], truncated: false };
-    return this.withRecovery(actor, projectId, false, (recovery) => recovery.review());
+    return this.withRecovery(
+      actor,
+      projectId,
+      false,
+      (recovery) => recovery.review(),
+      () => ({ available: true, revision: '', entries: [], truncated: false })
+    );
   }
   recoveryFile(
     actor: ProjectActor,
@@ -556,6 +562,21 @@ export class ProjectWorkspaceManager {
   // tools and the owner API; each runs inside the same locked workspace span.
   // -------------------------------------------------------------------------
 
+  /** Trusted repository adapter span. The workspace lock covers transport and sync-back. */
+  async withGit<T>(
+    actor: ProjectActor,
+    projectId: string,
+    work: (source: ProjectGitIndexPort) => Promise<T>,
+    signal?: AbortSignal
+  ) {
+    return this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => work(await this.gitPort(session)),
+      signal
+    );
+  }
+
   private async gitPort(session: WorkspaceSession): Promise<ProjectGitIndexPort> {
     const gitDir = path.join(session.directory, '.git');
     await assertSafePath(session.directory, gitDir);
@@ -586,6 +607,14 @@ export class ProjectWorkspaceManager {
       author?: { name: string; email: string; preserveAuthor?: boolean }
     ) => {
       await validate();
+      // Repository readers prepend Git global options before the subcommand.
+      let commandIndex = 0;
+      while (args[commandIndex]?.startsWith('-')) {
+        commandIndex += ['-c', '-C', '--git-dir', '--work-tree'].includes(args[commandIndex]!)
+          ? 2
+          : 1;
+      }
+      const command = args[commandIndex];
       const result = await session.runCommand(
         [
           'git',
@@ -612,13 +641,13 @@ export class ProjectWorkspaceManager {
           ...args
         ],
         {
-          timeoutMs: ['switch', 'merge', 'rebase', 'cherry-pick', 'revert'].includes(args[0]!)
+          timeoutMs: ['switch', 'merge', 'rebase', 'cherry-pick', 'revert'].includes(command!)
             ? 60_000
             : 30_000,
           record: !['status', 'rev-parse', 'ls-files', 'config', 'cat-file', 'check-attr'].includes(
-            args[0]!
+            command!
           ),
-          ...(args[0] === 'cat-file' ? { outputBytes: 1024 * 1024 + 1 } : {}),
+          ...(command === 'cat-file' || command === 'diff' ? { outputBytes: 1024 * 1024 + 1 } : {}),
           env: {
             GIT_CONFIG_NOSYSTEM: '1',
             GIT_EDITOR: 'true',
@@ -1052,25 +1081,6 @@ export class ProjectWorkspaceManager {
     };
   }
 
-  private async acquireLock(
-    client: PoolClient,
-    lockKey: string,
-    signal?: AbortSignal
-  ): Promise<void> {
-    const deadline = Date.now() + LOCK_WAIT_MS;
-    for (;;) {
-      signal?.throwIfAborted();
-      const result = await client.query<{ locked: boolean }>(
-        'SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS locked',
-        [lockKey]
-      );
-      if (result.rows[0]?.locked) return;
-      if (Date.now() >= deadline)
-        throw new Error('project_workspace_busy: 该项目已有命令在执行，请稍后重试。');
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, LOCK_POLL_MS));
-    }
-  }
-
   /** Brings the workspace tree to the database state; DB wins on divergence. */
   private async materialize(
     actor: ProjectActor,
@@ -1181,7 +1191,9 @@ export class ProjectWorkspaceManager {
 
   /** Opening/streaming inside the VM refreshes shared-mount inode metadata.
    * Git may otherwise see the old size/mtime and silently skip a saved edit.
-   * Verify EOF, digest and refreshed size before allowing any project command. */
+   * Recreated paths can retain old attributes until the mount cache expires.
+   * Verify EOF, digest and refreshed size within the controlled command timeout
+   * before allowing any project command; never accept stale metadata. */
   private async verifyMaterializedFiles(
     directory: string,
     temporaryRoot: string,
@@ -1202,11 +1214,12 @@ export class ProjectWorkspaceManager {
           for(const entry of entries){
             const file=path.join('/workspace',entry.path);
             let verified=false;
-            for(let attempt=0;attempt<3&&!verified;attempt++){
+            for(let attempt=0;attempt<30&&!verified;attempt++){
               const hash=crypto.createHash('sha256');let size=0;
               for await(const chunk of fs.createReadStream(file)){hash.update(chunk);size+=chunk.length;}
               const digest=hash.digest('hex'),statSize=fs.statSync(file).size;
               verified=size===entry.size&&digest===entry.digest&&statSize===size;
+              if(!verified)await new Promise(resolve=>setTimeout(resolve,100));
             }
             if(!verified)throw new Error('project_workspace_mount_content_mismatch');
           }

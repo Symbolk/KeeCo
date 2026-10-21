@@ -1,3 +1,10 @@
+import { createHash } from 'node:crypto';
+import { isTextContent } from './project-files.js';
+import {
+  buildProjectTreeTransfer,
+  planProjectTreeImport,
+  type ProjectTreeTransfer
+} from './project-tree-transfer.js';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectFileEntry, ProjectFileMoveResult } from '@keeco/contracts';
 import { ProjectError, type ProjectActor } from './projects-pg.js';
@@ -269,6 +276,73 @@ export class SqliteProjectFileTree {
     });
   }
 
+  async exportTree(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; expectedRevision: string }
+  ) {
+    return this.db.coordinate(`project-files:${id}`, async () => {
+      const guard = await this.guard(actor, id, false);
+      const state = await this.state(actor, id);
+      requireProjectTreeRevision(state, input.path, input.expectedRevision);
+      const rows = await this.db.query(
+        `SELECT path,content FROM project_files WHERE tenant_id=? AND project_id=? AND deleted_at IS NULL AND (path=? OR substr(path,1,length(?)+1)=? || '/')`,
+        [actor.tenantId, id, input.path, input.path, input.path]
+      );
+      const snapshot = buildProjectTreeTransfer(
+        state,
+        input,
+        new Map(rows.rows.map((row) => [String(row.path), Buffer.from(row.content as Uint8Array)]))
+      );
+      await this.db.transaction([guard]);
+      return snapshot;
+    });
+  }
+  async importTree(
+    actor: ProjectActor,
+    id: string,
+    snapshot: ProjectTreeTransfer,
+    destination: string
+  ) {
+    return this.db.coordinate(`project-files:${id}`, async () => {
+      const guard = await this.guard(actor, id, true);
+      const state = await this.state(actor, id);
+      const plan = planProjectTreeImport(state, snapshot, destination);
+      const statements: SessionSqlStatement[] = [
+        guard,
+        ...this.directories(actor, id, state, [
+          ...projectPathParents(destination),
+          ...plan.nodes.filter((node) => node.kind === 'directory').map((node) => node.path)
+        ])
+      ];
+      for (const node of plan.nodes) {
+        if (node.kind !== 'file') continue;
+        const version = (await this.pathVersion(actor, id, node.path)) + 1;
+        const bytes = node.content!;
+        statements.push(
+          {
+            sql: `INSERT INTO project_files(id,tenant_id,project_id,path,version,content_digest,content,size_bytes,is_text,written_by,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)`,
+            params: [
+              newEntityId(),
+              actor.tenantId,
+              id,
+              node.path,
+              version,
+              createHash('sha256').update(bytes).digest('hex'),
+              bytes,
+              bytes.length,
+              isTextContent(bytes) ? 1 : 0,
+              actor.userId,
+              Date.now()
+            ]
+          },
+          this.recordVersion(actor, id, node.path, version)
+        );
+      }
+      await this.db.transaction(statements);
+      return { source: snapshot.source, destination, kind: plan.kind };
+    });
+  }
   async copy(
     actor: ProjectActor,
     id: string,

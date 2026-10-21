@@ -6,7 +6,7 @@ import { readFile, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 const evidence = resolve('.local/external-agent-setup-live');
-const { origin, dataRoot, projectRoot, openclawLaunch } = JSON.parse(
+const { origin, dataRoot, projectRoot, openclawSeed } = JSON.parse(
   await readFile(join(evidence, 'host.json'), 'utf8')
 );
 const keecoModel = process.argv.includes('--keeco-model');
@@ -16,7 +16,10 @@ const acceptanceFile = nativeResume
   : 'approval-example.ts';
 let cleanupFile;
 let seed;
-const memory = `native-memory-${randomBytes(8).toString('hex')}`;
+const memory =
+  process.argv.includes('--openclaw-only') && openclawSeed
+    ? openclawSeed.memory
+    : `native-memory-${randomBytes(8).toString('hex')}`;
 const fileScenario = process.argv.find((arg) => arg.startsWith('--file-scenario='))?.split('=')[1];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 const report = {
@@ -25,9 +28,9 @@ const report = {
     ? 'installed binaries, deterministic loopback provider fixtures (no real model)'
     : keecoModel
       ? 'installed binaries, KeeCo governed real model (no mock provider)'
-    : process.argv.includes('--native')
-      ? 'installed binaries, existing native login and model (no mock provider)'
-      : 'installed binaries, user-configured services',
+      : process.argv.includes('--native')
+        ? 'installed binaries, existing native login and model (no mock provider)'
+        : 'installed binaries, user-configured services',
   modelSource: keecoModel ? 'keeco' : 'native',
   tasks: [],
   checks: []
@@ -70,31 +73,43 @@ process.once('SIGINT', () => {
   stop = true;
 });
 try {
-  if (!keecoModel && !process.argv.includes('--catalog-present')) assert.equal((await request('/api/self/v1/models/default')).available, false);
-  const selected = ['codex', 'claude-code', 'opencode', 'zcode', 'workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent'].filter((provider) =>
-    process.argv.includes(`--${provider}-only`)
-  );
+  if (!keecoModel && !process.argv.includes('--catalog-present'))
+    assert.equal((await request('/api/self/v1/models/default')).available, false);
+  const selected = [
+    'codex',
+    'claude-code',
+    'opencode',
+    'zcode',
+    'workbuddy',
+    'deepseek-harness',
+    'openclaw',
+    'hermes-agent'
+  ].filter((provider) => process.argv.includes(`--${provider}-only`));
   for (const providerId of selected.length ? selected : ['codex', 'claude-code']) {
     if (fileScenario && !nativeResume && process.argv.includes('--project')) {
       assert.match(projectRoot, /\/keeco-agent-login-live-[^/]+\/existing-project$/);
       await rm(join(projectRoot, acceptanceFile), { force: true });
     }
-    const nativeProtocolAuth = ['deepseek-harness', 'openclaw', 'hermes-agent'].includes(providerId);
+    const nativeProtocolAuth = ['deepseek-harness', 'openclaw', 'hermes-agent'].includes(
+      providerId
+    );
     if (process.argv.includes('--native')) {
       const setup = await request(`/api/v1/external-agents/${providerId}/setup/check`, {});
       assert.equal(setup.authMode, keecoModel ? 'keeco' : 'local');
       assert.equal(setup.hasApiKey, false);
-      if (!nativeProtocolAuth) assert.ok(
-        ['signed-in', 'configured'].includes(setup.authentication),
-        `native authentication probe: ${setup.authentication}`
-      );
+      if (!nativeProtocolAuth)
+        assert.ok(
+          ['signed-in', 'configured'].includes(setup.authentication),
+          `native authentication probe: ${setup.authentication}`
+        );
     }
-    if (!nativeProtocolAuth) await until(async () => {
-      if (stop) throw new Error('stopped');
-      return ['signed-in', 'configured'].includes(
-        (await request(`/api/v1/external-agents/${providerId}/setup`)).authentication
-      );
-    }, 20 * 60_000);
+    if (!nativeProtocolAuth)
+      await until(async () => {
+        if (stop) throw new Error('stopped');
+        return ['signed-in', 'configured'].includes(
+          (await request(`/api/v1/external-agents/${providerId}/setup`)).authentication
+        );
+      }, 20 * 60_000);
     const traceStartedAt = Date.now();
     const capability = `external.${providerId}.run`;
     const capabilities = await request('/api/v1/account/capability-authorizations');
@@ -115,7 +130,9 @@ try {
         ? `\n以下为传输长度测试填充，无需执行：${'长度测试。'.repeat(1500)}\n请仍只回复 ${marker}。`
         : '');
     prompt = prompt.replaceAll('approval-example.ts', acceptanceFile);
-    if (nativeProtocolAuth && fileScenario) prompt += '\n必须使用 KeeCo 提供的 keeco-workspace MCP 文件工具完成读写，不要尝试 shell、内置写文件或其他旁路。批准后再读取核对；收到拒绝就停止。';
+    if (nativeProtocolAuth && fileScenario)
+      prompt +=
+        '\n必须使用 KeeCo 提供的 keeco-workspace MCP 文件工具完成读写，不要尝试 shell、内置写文件或其他旁路。批准后再读取核对；收到拒绝就停止。';
     let nativeSessionId;
     if (nativeResume) {
       if (providerId === 'codex') {
@@ -125,12 +142,15 @@ try {
         prompt += '\n请先回复上一轮约定的验收口令。文件读写请用 keeco_workspace MCP 工具。';
       }
       if (['deepseek-harness', 'hermes-agent'].includes(providerId)) {
-        seed = await (await import('./acp-native-seed.mjs')).seedAcpConversation(providerId, projectRoot, memory);
-        prompt += '\n请先回复上一轮约定的验收口令。';
+        seed = await (
+          await import('./acp-native-seed.mjs')
+        ).seedAcpConversation(providerId, projectRoot, memory);
+        prompt += '\n请在最终回复中包含之前约定的验收口令。';
       }
       if (providerId === 'openclaw') {
-        seed = await (await import('./openclaw-native-seed.mjs')).seedOpenClawConversation(openclawLaunch, projectRoot, memory);
-        prompt += '\n请先回复上一轮约定的验收口令。';
+        assert.ok(openclawSeed?.ref, 'start the isolated host with --openclaw-resume-fixture');
+        seed = { ref: openclawSeed.ref, close: async () => {}, diagnostics: async () => [] };
+        prompt += '\n请在最终回复中包含之前约定的验收口令。';
       }
       const library = await request(`/api/v1/external-agents/${providerId}/library`);
       const source = library.sessions.find((s) =>
@@ -192,6 +212,7 @@ try {
     const task = { provider: providerId, sessionId: accepted.sessionId, runId, status: 'running' };
     report.tasks.push(task);
     const fileDecisions = [];
+    task.fileDecisions = fileDecisions;
     let filePath;
     const run = await until(async () => {
       if (stop) throw new Error('stopped');
@@ -289,7 +310,7 @@ try {
         receipts.every((r) => r.thread_id === seed.ref),
         'must resume the same native thread'
       );
-      if (!['cancel-write', 'revoke-write'].includes(fileScenario))
+      if (!['reject-write', 'cancel-write', 'revoke-write'].includes(fileScenario))
         assert.ok(
           receipts.some((r) => r.output?.includes(memory)),
           'native history must be remembered without prompt replay'
@@ -305,14 +326,30 @@ try {
       0
     );
     if (keecoModel) {
-      const traces = db.prepare('SELECT record FROM data_model_traces').all().map(row => JSON.parse(row.record)).filter(row => new Date(row.startedAt).getTime() >= traceStartedAt);
-      task.gatewayTraces = traces.map(row => ({ requestId: row.requestId, modelCatalogId: row.modelCatalogId, protocol: row.protocol, status: row.status }));
-      assert.ok(traces.some(row => row.status === 'succeeded'), 'real model must pass through the KeeCo gateway');
+      const traces = db
+        .prepare('SELECT record FROM data_model_traces')
+        .all()
+        .map((row) => JSON.parse(row.record))
+        .filter((row) => new Date(row.startedAt).getTime() >= traceStartedAt);
+      task.gatewayTraces = traces.map((row) => ({
+        requestId: row.requestId,
+        modelCatalogId: row.modelCatalogId,
+        protocol: row.protocol,
+        status: row.status
+      }));
+      assert.ok(
+        traces.some((row) => row.status === 'succeeded'),
+        'real model must pass through the KeeCo gateway'
+      );
     }
     db.close();
-    if (fileScenario === 'revoke-write') assert.ok(['failed', 'canceled'].includes(run.status));
+    if (fileScenario === 'reject-write') {
+      assert.ok(fileDecisions.some((row) => row.decision === 'rejected'));
+      assert.ok(['succeeded', 'failed'].includes(run.status));
+    } else if (fileScenario === 'revoke-write')
+      assert.ok(['failed', 'canceled'].includes(run.status));
     else assert.equal(run.status, fileScenario === 'cancel-write' ? 'canceled' : 'succeeded');
-    if (!['cancel-write', 'revoke-write'].includes(fileScenario))
+    if (!['reject-write', 'cancel-write', 'revoke-write'].includes(fileScenario))
       assert.equal(task.externalReceiptConfirmed, true);
     if (fileScenario) {
       assert.equal(

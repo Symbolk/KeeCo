@@ -14,7 +14,7 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'hermes-agent', mode = '') {
+async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'hermes-agent' | 'openclaw', mode = '') {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-desktop-agent-test-')));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'app.asar'), 'test package binding');
@@ -37,6 +37,21 @@ async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'her
         prepare: async () => 'external-session',
         execute: async (_prompt, _id, bound) => {
           await bound('external-task', 'external-session');
+          if (mode === 'presentation') {
+            if (provider === 'zcode') {
+              input.onActivity?.({ protocol: 'zcode', value: { type: 'model.streaming', payload: { kind: 'text_delta', assistantMessageId: 'm', delta: '正在检查' } } });
+              input.onActivity?.({ protocol: 'zcode', value: { type: 'tool.updated', payload: { kind: 'started', toolCallId: 'read', toolName: 'Read' } } });
+            } else if (provider === 'openclaw') {
+              await input.fileIO!.read('missing.txt').catch(() => {});
+              input.onActivity?.({ protocol: 'a2a', value: { artifacts: [{ artifactId: 'a', parts: [{ text: '正在检查' }] }] } });
+            } else {
+              input.onActivity?.({ protocol: 'acp', value: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '正在检查' } } });
+              input.onActivity?.({ protocol: 'acp', value: { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read', kind: 'read' } });
+            }
+            await new Promise(done => setTimeout(done, 150));
+            if (provider === 'zcode') input.onActivity?.({ protocol: 'zcode', value: { type: 'tool.updated', payload: { kind: 'result', toolCallId: 'read', result: { success: true, output: 'data' } } } });
+            else if (provider !== 'openclaw') input.onActivity?.({ protocol: 'acp', value: { sessionUpdate: 'tool_call_update', toolCallId: 'read', status: 'completed', rawOutput: 'data' } });
+          }
           if (mode === 'native-concurrent') {
             const writes = await Promise.allSettled([
               input.fileIO!.write('code.ts', 'first change'),
@@ -126,6 +141,7 @@ async function world(provider: 'zcode' | 'workbuddy' | 'deepseek-harness' | 'her
   };
   return {
     root,
+    db,
     config,
     all,
     store,
@@ -327,3 +343,23 @@ it('coalesces repeated permission checks for one call without reusing approval a
   expect(approveFile).toHaveBeenCalledOnce();
   expect(String(result.output)).toContain(JSON.stringify({ decision: true, duplicate: false }));
 });
+
+it.each(['zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'] as const)(
+  '%s publishes provider-scoped live activities and recoverable terminal snapshots', async provider => {
+    const w = await world(provider, 'presentation');
+    const snapshots: Array<{ provider?: string; value: { kind: string; status: string; text?: string } }> = [];
+    const result = await w.connection.run({ ...w.input, present: async x => { snapshots.push(x); } });
+    expect(result.state).toBe('completed');
+    expect(snapshots.some(x => x.value.kind === 'message' && x.value.text === '正在检查')).toBe(true);
+    const saved = await w.store.activities(w.input.sessionId);
+    expect(saved.every(x => x.provider === provider)).toBe(true);
+    expect(saved.filter(x => x.value.phase === 'final_answer')).toHaveLength(1);
+    expect(saved.filter(x => x.value.kind === 'tool')).toHaveLength(1);
+    if (provider === 'openclaw') expect(saved.find(x => x.value.kind === 'tool')?.value).toMatchObject({ status: 'failed', evidence: 'keeco-observed' });
+    else expect(snapshots.some(x => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
+    expect(await w.all.forProvider('codex').activities(w.input.sessionId)).toEqual([]);
+    expect(await w.store.activities(newEntityId())).toEqual([]);
+    const reopened = (await openExternalAgentStore(w.db)).forProvider(provider);
+    expect((await reopened.activities(w.input.sessionId)).map(x => x.id)).toEqual(saved.map(x => x.id));
+  }
+);

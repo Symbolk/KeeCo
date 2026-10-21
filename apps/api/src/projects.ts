@@ -16,6 +16,7 @@ import {
   projectDirectoryCreateSchema,
   projectFileMoveSchema,
   projectFileCopySchema,
+  projectFileCopyToProjectSchema,
   projectFileNodeRemoveSchema,
   projectFileEditSchema,
   projectFilePathSchema,
@@ -73,6 +74,8 @@ export function registerProjectRoutes(
           | 'createDirectory'
           | 'move'
           | 'copy'
+          | 'exportTree'
+          | 'importTree'
           | 'removeNode'
         >;
       },
@@ -322,6 +325,20 @@ export function registerProjectRoutes(
     use(async (actor, request) =>
       requireFiles().copy(actor, idOf(request), projectFileCopySchema.parse(request.body))
     )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/copy-to-project',
+    use(async (actor, request) => {
+      const input = projectFileCopyToProjectSchema.parse(request.body);
+      const sourceId = idOf(request);
+      if (input.targetProjectId === sourceId) return requireFiles().copy(actor, sourceId, input);
+      // Check both project identities before reading any subtree; each resource
+      // owner rechecks its own grant/lifecycle at the read or write boundary.
+      await projects.get(actor, sourceId);
+      await projects.get(actor, input.targetProjectId);
+      const snapshot = await requireFiles().exportTree(actor, sourceId, input);
+      return requireFiles().importTree(actor, input.targetProjectId, snapshot, input.destination);
+    })
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove-node',

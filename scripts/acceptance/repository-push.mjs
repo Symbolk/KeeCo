@@ -74,7 +74,7 @@ try {
   await page.waitForLoadState('networkidle');
   const welcome = page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true });
   if (await welcome.isVisible()) await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await page.getByRole('tablist', { name: '项目内容' }).getByRole('tab', { name: '文件', exact: true }).click();
   const tree = page.locator('.sess-tabs .file-navigation-rail').getByRole('tree', { name: '项目文件' });
   await tree.getByText('hello.ts', { exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: '源代码管理', exact: true }).click();
@@ -166,7 +166,7 @@ try {
   await writeFile(join(work, 'hello.ts'), 'export const message = "工作内容";\n');
   await dialog.getByRole('tab', { name: '获取更新', exact: true }).click();
   await dialog.getByRole('button', { name: '获取远端更新', exact: true }).click();
-  await dialog.getByText(/本地独有 0 个提交，远端独有 1 个提交/).waitFor();
+  await dialog.getByText(/项目独有 0 个提交，远端独有 1 个提交/).waitFor();
   await dialog.getByRole('list', { name: '远端独有提交' }).getByText('补充远端项目说明').waitFor();
   assert.equal((await git(['rev-parse', 'HEAD'])).text.trim(), local);
   assert.deepEqual(await readFile(join(work, '.git/index')), indexBeforeFetch);
@@ -219,7 +219,7 @@ try {
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());
   assert.equal(await history.getByRole('tree', { name: '项目文件' }).count(), 0);
   report.checks.push('global navigation remains the project/session list while file and Git work stay inside workspace tabs');
-  await comparison.getByRole('button', { name: '合入本地…', exact: true }).click();
+  await comparison.getByRole('button', { name: '合入项目…', exact: true }).click();
   const integrate = page.getByRole('dialog', { name: '合入远端更新', exact: true });
   await integrate.getByText('请先提交或处理已有的工作文件与暂存修改。', { exact: true }).waitFor();
   assert.equal(await integrate.getByRole('button', { name: '确认合入', exact: true }).count(), 0);
@@ -227,9 +227,9 @@ try {
   // These edits belong exclusively to this temporary acceptance repository.
   assert.equal((await git(['restore', '--staged', '--worktree', 'hello.ts'])).exitCode, 0);
   await integrate.getByRole('button', { name: '重新核对合入范围', exact: true }).click();
-  await integrate.getByText('将本地分支快进到此远端提交，同时更新工作文件。', { exact: true }).waitFor();
+  await integrate.getByText('将项目分支快进到此远端提交，同时更新工作文件。', { exact: true }).waitFor();
   assert.equal(await integrate.getByRole('button', { name: '确认合入', exact: true }).isDisabled(), true);
-  await integrate.getByRole('checkbox', { name: '允许此连接合入当前本地项目', exact: true }).check();
+  await integrate.getByRole('checkbox', { name: '允许此连接合入当前项目', exact: true }).check();
   await page.screenshot({ path: join(evidence, 'integrate-review.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1));
@@ -240,7 +240,7 @@ try {
   await page.screenshot({ path: join(evidence, 'integrate-review-dark.png'), animations: 'disabled' });
   await page.emulateMedia({ colorScheme: 'light' });
   await integrate.getByRole('button', { name: '确认合入', exact: true }).click();
-  await integrate.getByText('已将本地分支快进到已审阅的远端提交。', { exact: true }).waitFor();
+  await integrate.getByText('已将项目分支快进到已审阅的远端提交。', { exact: true }).waitFor();
   assert.equal((await git(['rev-parse', 'HEAD'])).text.trim(), remoteAdvance);
   assert.equal(await readFile(join(work, 'hello.ts'), 'utf8'), 'export const message = "远端实现";\n');
   assert.equal(await readFile(join(work, 'docs/项目说明.md'), 'utf8'), '# 项目说明\n新增远端文档。\n');

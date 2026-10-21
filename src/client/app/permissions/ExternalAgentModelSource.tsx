@@ -6,7 +6,7 @@ import { apiGet } from '../../shared/api';
 import { apiCommand } from '../../shared/api/client';
 import './ExternalAgentModelSource.css';
 
-/** Compact session control; the agent catalog remains an installation list. */
+/** Optional connection settings, kept out of the conversation composer. */
 export function ExternalAgentModelSource({
   provider,
   models,
@@ -114,11 +114,6 @@ export function ExternalAgentModelSource({
           </Button>
         )}
       </div>
-      <p>
-        {mode === 'local'
-          ? '使用此智能体已有的登录与模型。'
-          : '新任务使用选定模型，不修改本机智能体配置。'}
-      </p>
       {mode === 'keeco' && !options.length && (
         <p>暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。</p>
       )}

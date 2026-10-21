@@ -20,12 +20,15 @@ export function nativeAcpProtocol(
   rpc: DesktopAgentRpc,
   input: {
     cwd: string;
+    onActivity?: (event: import('./agent-presentation.js').PresentationEvent) => void;
     nativeSessionRef?: string;
     timeoutMs: number;
     signal: AbortSignal;
     mcpServers: Record<string, unknown>[];
     /** Hermes accepts per-session HTTP MCP but omits mcpCapabilities in initialize. */
     httpMcpCompatibility?: boolean;
+    /** Hermes cold restore loses a named custom provider's transport under its generic alias. */
+    restoreNamedModel?: boolean;
     expectedModel?: string;
     expectedConfigModel?: string;
   }
@@ -34,10 +37,36 @@ export function nativeAcpProtocol(
     output = '',
     active = false;
   const workspaceCalls = new Set<string>();
+  let modelCommand: (() => void) | undefined;
+  const modelCommandAvailable = new Promise<void>((resolve) => {
+    modelCommand = resolve;
+  });
+  let modelReply: string | undefined;
   rpc.notifications.add((method, params) => {
+    if (
+      input.restoreNamedModel &&
+      method === 'session/update' &&
+      params.sessionId === input.nativeSessionRef
+    ) {
+      const update = record(params.update);
+      if (
+        update.sessionUpdate === 'available_commands_update' &&
+        Array.isArray(update.availableCommands) &&
+        update.availableCommands.some((raw) => record(raw).name === 'model')
+      )
+        modelCommand?.();
+      if (
+        modelReply !== undefined &&
+        update.sessionUpdate === 'agent_message_chunk' &&
+        typeof record(update.content).text === 'string'
+      )
+        modelReply += String(record(update.content).text).slice(0, 16_384 - modelReply.length);
+    }
     if (!active || method !== 'session/update' || params.sessionId !== sessionId) return;
     const update = record(params.update),
       content = record(update.content);
+    try { input.onActivity?.({ protocol: 'acp', value: update }); }
+    catch { rpc.fail(); return; }
     if (
       update.sessionUpdate === 'tool_call' &&
       typeof update.toolCallId === 'string' &&
@@ -163,6 +192,56 @@ export function nativeAcpProtocol(
           ].includes(current)
         )
           throw new Error('external_agent_model_binding_unconfirmed');
+      }
+      if (input.nativeSessionRef && input.restoreNamedModel) {
+        const models = record(reply.models);
+        const current = models.currentModelId;
+        // Only canonicalize an explicitly advertised, same-model named route.
+        // Hermes' picker emits provider:model, while its command parser uses
+        // custom:provider:model. Its set_model preserves the broken restored
+        // endpoint; the advertised /model command rebuilds that named route.
+        if (typeof current === 'string' && current.startsWith('custom:')) {
+          const model = current.slice('custom:'.length);
+          const provider = model.split('/')[0];
+          const qualified = `${provider}:${model}`;
+          if (
+            model.includes('/') &&
+            Array.isArray(models.availableModels) &&
+            models.availableModels.some((raw) => record(raw).modelId === qualified)
+          ) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              await Promise.race([
+                modelCommandAvailable,
+                new Promise<never>((_resolve, reject) => {
+                  timer = setTimeout(
+                    () => reject(new Error('external_agent_model_command_unavailable')),
+                    5000
+                  );
+                })
+              ]);
+              modelReply = '';
+              const selected = record(
+                await rpc.request(
+                  'session/prompt',
+                  {
+                    sessionId,
+                    prompt: [{ type: 'text', text: `/model custom:${qualified}` }]
+                  },
+                  30_000
+                )
+              );
+              if (
+                selected.stopReason !== 'end_turn' ||
+                !modelReply.startsWith(`Model switched to: ${model}\nProvider: `)
+              )
+                throw new Error('external_agent_model_binding_unconfirmed');
+            } finally {
+              if (timer) clearTimeout(timer);
+              modelReply = undefined;
+            }
+          }
+        }
       }
       return sessionId;
     },
@@ -356,6 +435,7 @@ export async function createNativeAcpHost(
           : { expectedModel: EXTERNAL_MODEL_ALIAS }
         : {}),
       httpMcpCompatibility: input.provider === 'hermes-agent',
+      restoreNamedModel: input.provider === 'hermes-agent' && !input.modelRelay,
       mcpServers: [
         {
           type: 'http',

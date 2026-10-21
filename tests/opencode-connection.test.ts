@@ -345,3 +345,18 @@ it('uses the shared Cordis authorization and lifecycle gates', async () => {
   await fiber.dispose();
   expect(tools.every((item) => item.lifecycle?.active === false)).toBe(true);
 });
+
+isolated('publishes ACP updates before completion and restores stable item identities', async () => {
+  const w = await world('presentation');
+  const snapshots: Array<{ value: { kind: string; status: string } }> = [];
+  const result = await w.connection.run({ ...w.input, present: async x => { snapshots.push(x); } });
+  expect(result.output).toBe(`result: ${w.input.prompt}`);
+  expect(snapshots.some(x => x.value.kind === 'tool' && x.value.status === 'running')).toBe(true);
+  const saved = await w.store.activities(w.input.sessionId);
+  expect(saved).toHaveLength(4);
+  expect(saved.find(x => x.value.kind === 'plan')?.value.status).toBe('succeeded');
+  expect(saved.filter(x => x.value.phase === 'final_answer')).toHaveLength(1);
+  expect(JSON.stringify(saved)).not.toContain('unrelated output');
+  expect((await w.store.activities(w.input.sessionId)).map(x => x.id)).toEqual(saved.map(x => x.id));
+  expect(await w.all.forProvider('claude-code').activities(w.input.sessionId)).toEqual([]);
+});

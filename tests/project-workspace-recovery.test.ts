@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, writeFile, rm, symlink, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -85,3 +86,88 @@ it('bounds import bytes while preserving larger results for explicit download', 
   });
   expect(await readFile(path.join(directory, 'large.bin'))).toEqual(bytes);
 });
+
+it('recovers changed, new, deleted and replaced nodes after restart without changing project files', async () => {
+  const { root, directory, recovery, create } = await fixture();
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+  await recovery.beginExecution({
+    'same.txt': { digest: digest('same') },
+    'edited.txt': { digest: digest('base') },
+    'gone.txt': { digest: digest('gone') },
+    folder: { kind: 'directory' },
+    'folder/a.txt': { digest: digest('base') }
+  });
+  await writeFile(path.join(directory, 'same.txt'), 'same');
+  await writeFile(path.join(directory, 'edited.txt'), 'output');
+  await mkdir(path.join(directory, 'new-empty'));
+  await mkdir(path.join(directory, '.git'));
+  await writeFile(path.join(directory, '.git/config'), 'ignored');
+  await writeFile(path.join(root, 'outside.txt'), 'canary');
+  await symlink(root, path.join(directory, 'folder'));
+  const restarted = create();
+  await restarted.recoverExecution((name) => name === '.git');
+  expect(await restarted.hasExecution()).toBe(false);
+  const review = await restarted.review();
+  expect(review.entries.map((entry) => [entry.path, entry.kind])).toEqual(
+    expect.arrayContaining([
+      ['edited.txt', 'file'],
+      ['gone.txt', 'missing'],
+      ['new-empty', 'directory'],
+      ['folder', 'unsupported']
+    ])
+  );
+  expect(review.entries).toHaveLength(4);
+  expect(await readFile(path.join(directory, 'edited.txt'), 'utf8')).toBe('output');
+  expect(await readFile(path.join(root, 'outside.txt'), 'utf8')).toBe('canary');
+  await expect(restarted.requireResolved()).rejects.toMatchObject({ code: 'project_conflict' });
+});
+it('retains the execution baseline when recovery publication fails and retries without losing output', async () => {
+  const { directory, recovery, create } = await fixture();
+  await recovery.beginExecution({});
+  await writeFile(path.join(directory, 'new.txt'), 'output');
+  await mkdir(`${directory}.recovery.json.tmp`);
+  await expect(recovery.recoverExecution(() => false)).rejects.toThrow();
+  expect(await recovery.hasExecution()).toBe(true);
+  await rm(`${directory}.recovery.json.tmp`, { recursive: true });
+  await create().recoverExecution(() => false);
+  expect((await recovery.review()).entries.map((entry) => entry.path)).toEqual(['new.txt']);
+  expect(await recovery.hasExecution()).toBe(false);
+});
+it('clears an interrupted read without inventing a file conflict', async () => {
+  const { directory, recovery } = await fixture();
+  await writeFile(path.join(directory, 'same.txt'), 'same');
+  await recovery.beginExecution({
+    'same.txt': { digest: createHash('sha256').update('same').digest('hex') }
+  });
+  await recovery.recoverExecution(() => false);
+  expect(await recovery.hasExecution()).toBe(false);
+  expect(await recovery.hasPending()).toBe(false);
+});
+
+it('keeps an unscanned subtree pending when an interrupted workspace exceeds the scan bound', async () => {
+  const { directory, recovery } = await fixture();
+  await mkdir(path.join(directory, 'many'));
+  const baseline: Record<string, { kind: 'directory' } | { digest: string }> = {
+    many: { kind: 'directory' }
+  };
+  const digest = createHash('sha256').update('').digest('hex');
+  for (let offset = 0; offset < 5001; offset += 100) {
+    await Promise.all(
+      Array.from({ length: Math.min(100, 5001 - offset) }, async (_, index) => {
+        const relative = `many/${String(offset + index).padStart(5, '0')}.txt`;
+        baseline[relative] = { digest };
+        await writeFile(path.join(directory, relative), '');
+      })
+    );
+  }
+  await recovery.beginExecution(baseline);
+  await writeFile(path.join(directory, 'many/05000.txt'), 'late output');
+  await recovery.recoverExecution(() => false);
+  const review = await recovery.review();
+  expect(review.truncated).toBe(true);
+  expect(review.entries[0]?.path).toBe('many');
+  await expect(recovery.discard('many', review.revision)).rejects.toMatchObject({
+    code: 'project_conflict'
+  });
+  expect(await readFile(path.join(directory, 'many/05000.txt'), 'utf8')).toBe('late output');
+}, 20000);

@@ -24,6 +24,10 @@ export const externalAgentProviderSchema = z.enum([
   'hermes-agent'
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
+export const externalAgentNames: Record<ExternalAgentProvider, string> = {
+  codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', zcode: 'ZCode',
+  workbuddy: 'WorkBuddy', 'deepseek-harness': 'DeepSeek Harness', openclaw: 'OpenClaw', 'hermes-agent': 'Hermes Agent'
+};
 /** Native references are provenance, not KeeCo identity or resource authorization. */
 export interface NativeAgentSource {
   provider: ExternalAgentProvider;
@@ -36,6 +40,26 @@ export interface NativeAgentHistory {
   state: 'ready' | 'unsupported' | 'unavailable';
   messages: Array<{ role: 'input' | 'agent'; text: string; index: number }>;
   truncated: boolean;
+  /** Structured peer facts; protocol references never become KeeCo entity IDs. */
+  activities?: ExternalAgentActivity[];
+  projected?: boolean;
+}
+
+export interface ExternalAgentActivity {
+  evidence?: 'external-agent-reported' | 'keeco-observed';
+  threadId: string;
+  turnId: string;
+  itemRef: string;
+  kind: 'message' | 'reasoning' | 'plan' | 'tool' | 'input';
+  status: 'running' | 'succeeded' | 'failed' | 'canceled' | 'unknown';
+  phase?: 'commentary' | 'final_answer';
+  text?: string;
+  title?: string;
+  toolType?: string;
+  input?: string;
+  output?: string;
+  steps?: Array<{ text: string; status: 'pending' | 'in_progress' | 'completed' }>;
+  truncated?: boolean;
 }
 export interface ExternalAgentAvailability {
   modelContentPolicy?: typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY | typeof EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY;

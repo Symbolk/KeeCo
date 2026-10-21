@@ -24,6 +24,7 @@ export function desktopProtocol(
   rpc: DesktopAgentRpc,
   input: {
     cwd: string;
+    onActivity?: (event: import('./agent-presentation.js').PresentationEvent) => void;
     model: string;
     signal: AbortSignal;
     timeoutMs: number;
@@ -66,6 +67,7 @@ export function desktopProtocol(
         await dispatched(taskId, sessionId);
         for (;;) {
           input.signal.throwIfAborted();
+          input.onActivity?.({ protocol: 'a2a', value: task });
           const state = text(record(task.status).state);
           if (states.has(state)) {
             const artifacts = Array.isArray(task.artifacts) ? task.artifacts : [];
@@ -235,7 +237,7 @@ export function desktopProtocol(
             mcpServers: [],
             // In this version toolAllowlist also preauthorizes matching tools.
             // Never put effectful tools there; expose them through the deny set.
-            ...(!input.writable ? { toolAllowlist: ['Read', 'Glob', 'Grep'] } : {}),
+            ...(!input.writable ? { toolAllowlist: ['Read', 'Glob', 'Grep', 'TodoWrite'] } : {}),
             toolDenylist: [
               'Bash',
               'Agent',
@@ -254,7 +256,6 @@ export function desktopProtocol(
               'TaskOutput',
               'TaskStop',
               'TodoRead',
-              'TodoWrite',
               'WebFetch',
               'WebSearch',
               'SendMessage',
@@ -282,6 +283,7 @@ export function desktopProtocol(
     },
     async execute(prompt, _messageId, dispatched) {
       await dispatched('', sessionId);
+      let observedTurn = '';
       return new Promise((resolve, reject) => {
         const cleanup = () => {
           clearTimeout(timer);
@@ -296,6 +298,11 @@ export function desktopProtocol(
         void rpc.ended.then(abort);
         const listener = (method: string, params: Record<string, unknown>) => {
           if (method !== 'session/event' || params.sessionId !== sessionId) return;
+          const eventTurn = text(params.turnId);
+          if (observedTurn && eventTurn && eventTurn !== observedTurn) return;
+          if (eventTurn) observedTurn = eventTurn;
+          try { input.onActivity?.({ protocol: 'zcode', value: params }); }
+          catch (error) { cleanup(); reject(error); return; }
           if (!['turn.completed', 'turn.failed', 'turn.interrupted'].includes(text(params.type)))
             return;
           const payload = record(params.payload);

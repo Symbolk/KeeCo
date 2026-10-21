@@ -119,6 +119,10 @@ export const projectFileMoveSchema = z.strictObject({
   expectedRevision: projectFileNodeRevisionSchema
 });
 export const projectFileCopySchema = z.strictObject(projectFileMoveSchema.shape);
+export const projectFileCopyToProjectSchema = z.strictObject({
+  ...projectFileMoveSchema.shape,
+  targetProjectId: projectIdSchema
+});
 export const projectFileNodeRemoveSchema = z.strictObject({
   path: projectFilePathSchema,
   expectedRevision: projectFileNodeRevisionSchema

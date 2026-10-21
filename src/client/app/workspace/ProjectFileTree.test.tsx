@@ -11,11 +11,17 @@ import {
   observeProjectFileNode,
   createProjectDirectory,
   moveProjectFileNode,
-  copyProjectFileNode
+  copyProjectFileNode,
+  copyProjectFileToProject
 } from '../session/projectApi';
 
 vi.mock('../session/projectApi', () => ({
-  getProjectRecovery: async () => ({ available: false, revision: '', entries: [], truncated: false }),
+  getProjectRecovery: async () => ({
+    available: false,
+    revision: '',
+    entries: [],
+    truncated: false
+  }),
   getProjectWorkspace: vi.fn(),
   listProjectFiles: vi.fn(),
   readProjectFile: vi.fn(),
@@ -25,9 +31,12 @@ vi.mock('../session/projectApi', () => ({
   createProjectDirectory: vi.fn(),
   moveProjectFileNode: vi.fn(),
   copyProjectFileNode: vi.fn(),
+  copyProjectFileToProject: vi.fn(),
   removeProjectFileNode: vi.fn()
 }));
 afterEach(() => {
+  for (const button of screen.queryAllByRole('button', { name: /取消复制|取消剪切/ }))
+    fireEvent.click(button);
   cleanup();
   vi.resetAllMocks();
 });
@@ -69,6 +78,23 @@ function prepareFiles() {
     nextOffset: null
   });
 }
+
+it('loads and opens files while optional Git status is still pending', async () => {
+  prepareFiles();
+  vi.mocked(getProjectWorkspace).mockReturnValue(new Promise(() => {}));
+  const openProjectFile = vi.fn();
+  const view = render(
+    <FileOpenProvider openFile={() => true} project={{ openProjectFile, openGit: vi.fn() }}>
+      <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
+    </FileOpenProvider>
+  );
+  await screen.findByRole('treeitem', { name: 'main.ts' });
+  fireEvent.doubleClick(screen.getByText('main.ts'));
+  expect(openProjectFile).toHaveBeenCalled();
+  const signal = vi.mocked(getProjectWorkspace).mock.calls[0][1];
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
+});
 
 it('creates in the selected directory without overwriting and retains conflicts for correction', async () => {
   prepareFiles();
@@ -458,4 +484,42 @@ it('cancels copy preparation and ignores a late observation', async () => {
   fireEvent.click(screen.getByText('target', { exact: true }));
   fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
   expect(copyProjectFileNode).not.toHaveBeenCalled();
+});
+
+it('keeps a copied reference across project navigation and pastes through the cross-project endpoint', async () => {
+  const f = await cutFixture();
+  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  await screen.findByText('已复制 main.ts（已保存内容）');
+  cleanup();
+  render(<ProjectFileTree projectId="second-project" />);
+  await screen.findByRole('treeitem', { name: 'target' });
+  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'target' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /粘贴/ }));
+  await waitFor(() =>
+    expect(copyProjectFileToProject).toHaveBeenCalledWith(
+      'project',
+      'src/main.ts',
+      'second-project',
+      'target/main.ts',
+      'cut-revision'
+    )
+  );
+  expect(copyProjectFileNode).not.toHaveBeenCalled();
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  expect(f.beforeFileChange).not.toHaveBeenCalled();
+});
+it('does not turn a cross-project cut into an unverified copy-and-delete', async () => {
+  const f = await cutFixture();
+  fireEvent.keyDown(f.tree, { key: 'x', ctrlKey: true });
+  await screen.findByText('已剪切 main.ts');
+  cleanup();
+  render(<ProjectFileTree projectId="second-project" />);
+  await screen.findByRole('treeitem', { name: 'target' });
+  await screen.findByText('已剪切 main.ts（请在源项目内粘贴）');
+  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'target' }));
+  expect(
+    (await screen.findByRole('menuitem', { name: /粘贴/ })).getAttribute('aria-disabled')
+  ).toBe('true');
+  expect(copyProjectFileToProject).not.toHaveBeenCalled();
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
 });

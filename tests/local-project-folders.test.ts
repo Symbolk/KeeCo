@@ -561,6 +561,130 @@ it(`executes in empty directories and retains directory and legacy evidence (${r
   }
 }, 60_000);
 
+it('copies observed trees between local directories and database projects without overwriting either source', async () => {
+  const sourcePath = 'transfer-source';
+  await mkdir(join(directory, sourcePath, 'nested/empty'), { recursive: true });
+  const binary = Buffer.from([0, 255, 42, 0]);
+  await writeFile(join(directory, sourcePath, 'nested/data.bin'), binary);
+  await writeFile(join(directory, sourcePath, 'readme.txt'), 'saved');
+  const created = await post('/api/v1/projects', {
+    name: '复制目标',
+    commandKey: 'transfer-target'
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const targetId = created.json().project.id;
+  const second = await post('/api/v1/projects', {
+    name: '复制目标二',
+    commandKey: 'transfer-target-two'
+  });
+  const secondId = second.json().project.id;
+  const observed = async (id: string, path: string) => {
+    const response = await get(
+      `/api/v1/projects/${id}/files/node?path=${encodeURIComponent(path)}`
+    );
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json().revision;
+  };
+  const copy = async (
+    source: string,
+    target: string,
+    path: string,
+    destination: string,
+    expectedRevision: string
+  ) =>
+    post(`/api/v1/projects/${source}/files/copy-to-project`, {
+      path,
+      destination,
+      targetProjectId: target,
+      expectedRevision
+    });
+  try {
+    const revision = await observed(projectId, sourcePath);
+    const copied = await copy(projectId, targetId, sourcePath, 'saved-tree', revision);
+    expect(copied.statusCode, copied.body).toBe(200);
+    expect(
+      (await get(`/api/v1/projects/${targetId}/files?prefix=saved-tree/nested/empty`)).json()
+        .entries
+    ).toEqual([]);
+    expect((await copy(projectId, targetId, sourcePath, 'saved-tree', revision)).statusCode).toBe(
+      409
+    );
+    await writeFile(join(directory, sourcePath, 'readme.txt'), 'changed after copying');
+    expect((await copy(projectId, targetId, sourcePath, 'stale', revision)).statusCode).toBe(409);
+    const toDatabase = await copy(
+      targetId,
+      secondId,
+      'saved-tree',
+      'second-tree',
+      await observed(targetId, 'saved-tree')
+    );
+    expect(toDatabase.statusCode, toDatabase.body).toBe(200);
+    const restored = await copy(
+      secondId,
+      projectId,
+      'second-tree',
+      'transfer-restored',
+      await observed(secondId, 'second-tree')
+    );
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(await readFile(join(directory, 'transfer-restored/nested/data.bin'))).toEqual(binary);
+    expect(await readdir(join(directory, 'transfer-restored/nested/empty'))).toEqual([]);
+    expect(await readFile(join(directory, 'transfer-restored/readme.txt'), 'utf8')).toBe('saved');
+    expect(await readFile(join(directory, sourcePath, 'readme.txt'), 'utf8')).toBe(
+      'changed after copying'
+    );
+    expect(
+      (
+        await copy(
+          targetId,
+          newEntityId(),
+          'saved-tree',
+          'denied',
+          await observed(targetId, 'saved-tree')
+        )
+      ).statusCode
+    ).toBe(403);
+    const protectedWrite = await post(`/api/v1/projects/${secondId}/files/write`, {
+      path: 'protected/.env',
+      content: 'isolated test value',
+      expectedVersion: 0
+    });
+    expect(protectedWrite.statusCode, protectedWrite.body).toBe(200);
+    const protectedCopy = await copy(
+      secondId,
+      projectId,
+      'protected',
+      'transfer-protected',
+      await observed(secondId, 'protected')
+    );
+    expect(protectedCopy.statusCode).toBe(400);
+    await expect(access(join(directory, 'transfer-protected'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
+    const archived = await post(`/api/v1/projects/${targetId}/update`, {
+      name: '复制目标',
+      description: '',
+      lifecycle: 'archived',
+      expectedRevision: created.json().project.revision
+    });
+    expect(archived.statusCode, archived.body).toBe(200);
+    expect(
+      (
+        await copy(
+          secondId,
+          targetId,
+          'second-tree',
+          'blocked',
+          await observed(secondId, 'second-tree')
+        )
+      ).statusCode
+    ).toBe(403);
+  } finally {
+    await rm(join(directory, sourcePath), { recursive: true, force: true });
+    await rm(join(directory, 'transfer-restored'), { recursive: true, force: true });
+  }
+}, 30000);
+
 it('persists bindings after restart and fences replaced directories and disposed plugins', async () => {
   const previous = runtime.runtime.context.localProjectFolders;
   const code = runtime.runtime.context.localCoding.files;

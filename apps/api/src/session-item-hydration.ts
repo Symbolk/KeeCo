@@ -156,6 +156,8 @@ export async function hydrateSessionItems(
     }
     if (item.kind === 'agent_message' && typeof payload['runId'] === 'string') {
       if (!run) return item;
+      // External presentation has its own durable owner and is not a model-call receipt.
+      if (payload['lastEventType'] === 'external.message.updated') return item;
       if (typeof payload['callId'] === 'string') {
         const callId = payload['callId'];
         const exactItem = item.itemId === sessionModelMessageItemId(run.id, callId);

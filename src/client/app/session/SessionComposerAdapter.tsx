@@ -1,4 +1,4 @@
-import { ExternalAgentModelSource } from '../permissions/ExternalAgentModelSource';
+import { apiCommand } from '../../shared/api/client';
 import { SessionPlanReview } from './SessionPlanReview';
 import { SessionGoalSettings } from './SessionGoalSettings';
 import type { SessionPlanReference } from '@keeco/contracts';
@@ -437,6 +437,21 @@ export default function SessionComposerAdapter({
     ? (agentId.slice('external:'.length) as import('@keeco/contracts').ExternalAgentProvider)
     : undefined;
   const nativeHistory = session.state.session?.externalAgent;
+  const pendingAuthorizedSend = useRef<{ scope: string; value: string; provider: string } | undefined>(undefined);
+  const [authorizedSend, setAuthorizedSend] = useState<{ scope: string; value: string; provider: string }>();
+  const nativeSessionId = session.state.session?.id;
+  useEffect(() => {
+    if (!signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
+    let active = true;
+    const provider = nativeHistory.provider;
+    void apiCommand<{ grant: ExternalProjectGrant | null }>(
+      `/api/v1/external-agents/${provider}/projects/choose`, { sessionId: nativeSessionId }
+    ).then(({ grant }) => {
+      if (active && grant?.state === 'active') setExternalProject({ provider, grant });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [signedIn, user?.accountId, nativeSessionId, nativeHistory?.provider, nativeHistory?.resumeSupported]);
+
   const selectableAgents: AgentInputComposerAgent[] = [
     ...(agents.data ?? []),
     ...externalAgentOptions(externalAgents.data?.agents ?? [], (agent) => {
@@ -915,6 +930,7 @@ export default function SessionComposerAdapter({
         (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
       ) {
         setNotice(undefined);
+        pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
         setDirectoryAccessRequested(true);
         setAgentAccessProvider(externalProvider);
         return;
@@ -933,6 +949,7 @@ export default function SessionComposerAdapter({
           (entry) => entry.provider === externalProvider
         );
         if (!selected?.available || externalAgents.loading || externalAgents.error) {
+          pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
           setDirectoryAccessRequested(false);
           setAgentAccessProvider(externalProvider);
           return;
@@ -1163,6 +1180,18 @@ export default function SessionComposerAdapter({
       onAnnotationsSent
     ]
   );
+
+  useEffect(() => {
+    if (!authorizedSend) return;
+    if (authorizedSend.scope !== scope || authorizedSend.value !== value || authorizedSend.provider !== externalProvider) {
+      setAuthorizedSend(undefined);
+      return;
+    }
+    if (externalAgents.loading || !externalAgents.data?.agents.find(agent => agent.provider === externalProvider)?.available) return;
+    if (nativeHistory && (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')) return;
+    setAuthorizedSend(undefined);
+    void handleSubmit();
+  }, [authorizedSend, scope, value, externalProvider, externalAgents.loading, externalAgents.data, nativeHistory, externalProject, handleSubmit]);
 
   const livePermissionRun = session.state.liveRun as { runId?: string; id?: string } | null;
   const permissionRunId = livePermissionRun?.runId ?? livePermissionRun?.id;
@@ -1473,8 +1502,14 @@ export default function SessionComposerAdapter({
                     }
                   : undefined
               }
+              onAuthorized={() => {
+                setAuthorizedSend(pendingAuthorizedSend.current);
+                pendingAuthorizedSend.current = undefined;
+              }}
+              models={models.data ?? []}
               onRefresh={externalAgents.refresh}
               onClose={() => {
+                pendingAuthorizedSend.current = undefined;
                 setAgentAccessProvider(undefined);
                 setDirectoryAccessRequested(false);
               }}
@@ -1492,16 +1527,6 @@ export default function SessionComposerAdapter({
               <>
                 {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
                 {attachedTop ? null : projectChrome}
-                {(externalProvider === 'deepseek-harness' ||
-                  externalProvider === 'openclaw' ||
-                  externalProvider === 'hermes-agent') && (
-                  <ExternalAgentModelSource
-                    key={`${user?.accountId}:${externalProvider}`}
-                    provider={externalProvider}
-                    models={models.data ?? []}
-                    disabled={locked}
-                  />
-                )}
                 {attachedTop}
                 {meetingControls}
               </>

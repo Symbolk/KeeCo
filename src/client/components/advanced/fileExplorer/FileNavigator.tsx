@@ -151,7 +151,18 @@ export function FileNavigator<T extends ExplorerEntry>({
       const request = load(parent, signal)
         .then((result) => {
           if (signal.aborted) return;
-          cache.current = { ...cache.current, [key]: result };
+          const next = { ...cache.current, [key]: result };
+          const observedKeys = new Set(result.entries.map((entry) => entry.key));
+          // Stable file identities survive moves. A fresh parent listing replaces
+          // old parent references immediately, even while those branches refresh.
+          // Keep each moved folder's own cache so expansion and children survive.
+          for (const [parentKey, directory] of Object.entries(next)) {
+            if (parentKey === key) continue;
+            const entries = directory.entries.filter((entry) => !observedKeys.has(entry.key));
+            if (entries.length !== directory.entries.length)
+              next[parentKey] = { ...directory, entries };
+          }
+          cache.current = next;
           setDirectories(cache.current);
         })
         .catch((reason) => {
@@ -564,15 +575,16 @@ export function FileNavigator<T extends ExplorerEntry>({
               blockNode
               showIcon
               virtual
+              // Navigation and reveal must use actual rows, not animation placeholders.
+              motion={false}
               height={height}
               treeData={treeData}
               expandedKeys={expanded}
               selectedKeys={selected}
-              activeKey={activeKey}
+              activeKey={activeKey !== null && isVisible(String(activeKey)) ? activeKey : null}
               onActiveChange={setActiveKey}
               loadedKeys={Object.keys(directories).filter(Boolean)}
-              // A collapsing virtual row can outlive its flattened node during animation.
-              // Expand using our current authoritative entries, never that transient row.
+              // Expand through the current entries, including after external file changes.
               expandAction={false}
               onExpand={changeExpanded}
               loadData={(node) => {

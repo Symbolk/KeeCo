@@ -77,7 +77,19 @@ export async function mountLocalBuiltinTools(input: {
   const localCoding = context.localCoding;
   type FileRepository = Pick<
     PgProjectFiles,
-    'list' | 'read' | 'search' | 'write' | 'edit' | 'remove' | 'observeNode' | 'createDirectory' | 'move' | 'copy' | 'removeNode'
+    | 'list'
+    | 'read'
+    | 'search'
+    | 'write'
+    | 'edit'
+    | 'remove'
+    | 'observeNode'
+    | 'createDirectory'
+    | 'move'
+    | 'copy'
+    | 'exportTree'
+    | 'importTree'
+    | 'removeNode'
   >;
   const source = async (
     actor: { tenantId: string; userId: string },
@@ -86,9 +98,13 @@ export async function mountLocalBuiltinTools(input: {
     localFolders && (await localFolders.has(actor, id)) ? localCoding.files : files;
   const routedFiles: FileRepository = {
     observeNode: async (actor, id, path) => (await source(actor, id)).observeNode(actor, id, path),
-    createDirectory: async (actor, id, input) => (await source(actor, id)).createDirectory(actor, id, input),
+    createDirectory: async (actor, id, input) =>
+      (await source(actor, id)).createDirectory(actor, id, input),
     move: async (actor, id, input) => (await source(actor, id)).move(actor, id, input),
     copy: async (actor, id, input) => (await source(actor, id)).copy(actor, id, input),
+    exportTree: async (actor, id, input) => (await source(actor, id)).exportTree(actor, id, input),
+    importTree: async (actor, id, snapshot, destination) =>
+      (await source(actor, id)).importTree(actor, id, snapshot, destination),
     removeNode: async (actor, id, input) => (await source(actor, id)).removeNode(actor, id, input),
     list: async (actor, id, prefix) => (await source(actor, id)).list(actor, id, prefix),
     read: async (actor, id, path, offset, version) =>

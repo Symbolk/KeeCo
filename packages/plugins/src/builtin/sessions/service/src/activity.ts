@@ -28,6 +28,9 @@ function text(value: unknown, limit = 300): string | undefined {
   return clean ? (clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean) : undefined;
 }
 const actions: Readonly<Record<string, SessionActivity['action']>> = {
+  'external.codex.commandExecution': 'command',
+  'external.codex.fileChange': 'fileWrite',
+  'external.codex.webSearch': 'search',
   'model.generate': 'generate',
   'memory.read': 'memoryRead',
   'memory.write': 'memoryWrite',
@@ -64,7 +67,9 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
   const display = sessionActivitySchema.shape.toolDisplay.safeParse(p.toolDisplay);
   const skill = p.lastEventType === 'skill.applied' || receipt.adoption === 'prompt_context';
   const plugin = p.lastEventType === 'plugin.applied' || receipt.adoption === 'execution_binding';
-  const action = skill ? 'skillLoad' : plugin ? 'pluginLoad' : (actions[identity] ?? 'tool');
+  const externalKind = p.externalActivity ? identity.split('.').at(-1) : undefined;
+  const externalActions: Record<string, SessionActivity['action']> = { commandExecution: 'command', fileChange: 'fileWrite', fileRead: 'fileRead', webSearch: 'search' };
+  const action = skill ? 'skillLoad' : plugin ? 'pluginLoad' : (actions[identity] ?? externalActions[externalKind ?? ''] ?? 'tool');
   const name = skill
     ? text(receipt.name ?? receipt.skillName, 200)
     : plugin

@@ -526,6 +526,88 @@ describePg('project file workspace: conditional writes, search and tool access',
           .statusCode
       ).toBe(403);
 
+      // Cross-project copy uses separate ownership checks and new destination identities.
+      const targetResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: owner.headers,
+        payload: { name: '复制目标', commandKey: 'transfer-destination' }
+      });
+      expect(targetResponse.statusCode, targetResponse.body).toBe(200);
+      const target = targetResponse.json().project;
+      await treeCommand('/directories', { path: 'transfer/empty' });
+      await write({ path: 'transfer/a.txt', content: 'original', expectedVersion: 0 });
+      const sourceRevision = await node('transfer');
+      const transfer = (destination: string, headers = owner.headers) =>
+        app.inject({
+          method: 'POST',
+          url: base + '/copy-to-project',
+          headers,
+          payload: {
+            path: 'transfer',
+            destination,
+            targetProjectId: target.id,
+            expectedRevision: sourceRevision
+          }
+        });
+      expect((await transfer('copied', other.headers)).statusCode).toBe(403);
+      const foreignTarget = await app.inject({
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: other.headers,
+        payload: { name: '另一个账号的项目', commandKey: 'foreign-transfer-target' }
+      });
+      expect(foreignTarget.statusCode).toBe(200);
+      const foreignCopy = await app.inject({
+        method: 'POST',
+        url: base + '/copy-to-project',
+        headers: owner.headers,
+        payload: {
+          path: 'transfer',
+          destination: 'denied',
+          targetProjectId: foreignTarget.json().project.id,
+          expectedRevision: sourceRevision
+        }
+      });
+      expect(foreignCopy.statusCode).toBe(403);
+      expect(
+        (
+          await pool.query('SELECT id FROM project_files WHERE project_id=$1', [
+            foreignTarget.json().project.id
+          ])
+        ).rowCount
+      ).toBe(0);
+      const imported = await transfer('copied');
+      expect(imported.statusCode, imported.body).toBe(200);
+      const copiedRows = (
+        await pool.query(
+          'SELECT id,project_id,path,content FROM project_files WHERE project_id=ANY($1) AND path=ANY($2) AND deleted_at IS NULL',
+          [
+            [project.id, target.id],
+            ['transfer/a.txt', 'copied/a.txt']
+          ]
+        )
+      ).rows;
+      expect(copiedRows).toHaveLength(2);
+      expect(new Set(copiedRows.map((row) => row.id)).size).toBe(2);
+      expect(copiedRows.every((row) => row.content.toString() === 'original')).toBe(true);
+      expect(
+        (
+          await app.inject({
+            url: `/api/v1/projects/${target.id}/files?prefix=copied/empty`,
+            headers: owner.headers
+          })
+        ).json().entries
+      ).toEqual([]);
+      expect((await transfer('copied')).statusCode).toBe(409);
+      await write({ path: 'transfer/a.txt', content: 'new source', expectedVersion: 1 });
+      expect((await transfer('stale')).statusCode).toBe(409);
+      expect(
+        (await app.inject({ url: `/api/v1/projects/${target.id}/files`, headers: owner.headers }))
+          .json()
+          .entries.map((entry: { name: string }) => entry.name)
+      ).toEqual(['copied']);
+
       // Archived projects refuse writes but keep reads.
       const archived = await app.inject({
         method: 'POST',

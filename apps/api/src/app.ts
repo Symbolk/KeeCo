@@ -353,6 +353,7 @@ import {
   pgProjectWorkspaceFactsSource,
   projectWorkspaceContributor,
   ProjectWorkspaceManager,
+  ProjectRepositories,
   createProjectToolsAccess,
   currentLocationContributor,
   createProjectFileToolsAccess,
@@ -854,6 +855,8 @@ function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
 
 
 type BuildAppOptions = {
+  repositoryHosting?: Partial<Record<import('@keeco/contracts').RepositoryProvider, import('@keeco/connections').RepositoryHostingOptions>>;
+  repositoryPushTransport?: import('@keeco/plugins/builtin/project-files').RepositoryPushTransportFactory;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
@@ -1072,6 +1075,7 @@ async function buildAppCore(
     '/api/v1/session-plugins',
     '/api/v1/connections',
     '/api/v1/connectors',
+    '/api/v1/repositories',
     '/api/v1/session-scenarios',
     '/api/v1/session-recommendations',
     '/api/v1/collaboration-runs',
@@ -4084,9 +4088,34 @@ async function buildAppCore(
         async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
       )
     });
+  const projectWorkspace = config.projects && pool
+    ? new ProjectWorkspaceManager(pool, {
+        directory: config.projects.workspacesDirectory,
+        commandTimeoutMs: config.projects.commandTimeoutMs,
+        sandboxImage: config.projects.sandboxImage,
+        commandOutputBytes: config.projects.commandOutputBytes
+      })
+    : null;
+  const projectRepositories = credentialStore && pool && projectWorkspace && config.projects
+    ? new ProjectRepositories(pool, projectWorkspace, {
+        directory: config.projects.workspacesDirectory,
+        image: config.projects.sandboxImage,
+        ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {})
+      })
+    : null;
   if (credentialStore) {
-    await composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}) });
-    await composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}) });
+    const repositoryOptions = {
+      ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
+      ...(projectRepositories ? { push: projectRepositories } : {})
+    };
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connections/github',
+      plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, ...repositoryOptions })
+    });
+    await composition.mount({
+      name: '@keeco/plugins/builtin/connections/gitee',
+      plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, ...repositoryOptions })
+    });
   }
   const connectionService = credentialStore ? runtime.context.connections.service : null;
   const connectorTarget = new ConnectorToolTarget({
@@ -4783,6 +4812,7 @@ async function buildAppCore(
     requestTimeout: 15000,
     keepAliveTimeout: 5000
   });
+  if (projectRepositories) app.addHook('preClose', () => projectRepositories.dispose());
   const streams = new Set<() => void>();
   // Single-flight execution pump (R09): interval ticks, HTTP submit/rewind
   // kicks and legacy-WS command kicks all funnel through one pass, so a slow
@@ -6565,15 +6595,6 @@ async function buildAppCore(
       // materializing project file trees for controlled commands and git. When
       // it is not configured the process/git tools fail closed and the
       // workspace routes answer 503 — the database file tools keep working.
-      const projectWorkspace =
-        config.projects && pool
-          ? new ProjectWorkspaceManager(pool, {
-              directory: config.projects.workspacesDirectory,
-              commandTimeoutMs: config.projects.commandTimeoutMs,
-              sandboxImage: config.projects.sandboxImage,
-              commandOutputBytes: config.projects.commandOutputBytes
-            })
-          : null;
       registerIntentRouterRoutes(app, runtime.context.intentRouter);
       const personalCompanion = registerPersonalCompanionRoutes(
         app,

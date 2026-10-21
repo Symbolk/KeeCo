@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
+import { createServer as createViteServer } from 'vite';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
@@ -28,8 +29,17 @@ const report = {
   passed: false,
   cleaned: false
 };
-let host, browser;
+let host, browser, vite;
+let uiUpstream = 'http://127.0.0.1:5173';
 try {
+  if (process.argv.includes('--isolated-ui')) {
+    vite = await createViteServer({root: resolve('src/client'), configFile: resolve('src/client/vite.config.ts'),
+      cacheDir: join(root, 'vite-cache'), logLevel: 'error',
+      server: {host: '127.0.0.1', port: 0, hmr: false, watch: null}});
+    await vite.listen();
+    uiUpstream = `http://127.0.0.1:${vite.httpServer.address().port}`;
+    report.ui = 'current workspace source, private Vite without HMR';
+  }
   const repository = join(root, '编程项目');
   await mkdir(repository);
   const git = (...args) => promisify(execFile)('git', args, { cwd: repository });
@@ -63,7 +73,7 @@ try {
       },
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
-      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      dev: { ui: { upstream: uiUpstream } },
       logging: { level: 'error' }
     }),
     {
@@ -119,9 +129,14 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
+  report.uiWarnings = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning')
+      report.uiWarnings.push({ text: message.text(), location: message.location() });
+  });
   report.treeRequests = [];
   page.on('response', async (response) => {
-    if (/\/files\/(node|move|directories|remove-node)([?]|$)/.test(response.url())) report.treeRequests.push({ path: new URL(response.url()).pathname, status: response.status(), ...(response.status() >= 400 ? { error: await response.text().catch(() => '') } : {}) });
+    if (/\/projects\/[^/]+\/(files(?:\/(?:node|move|directories|remove-node|copy-to-project))?|workspace)([?]|$)/.test(response.url())) report.treeRequests.push({ path: new URL(response.url()).pathname, status: response.status(), ...(response.status() >= 400 ? { error: await response.text().catch(() => '') } : {}) });
   });
   page.on('pageerror', (error) => errors.push(error.stack || String(error)));
   await page.goto(`${origin}/files`, { waitUntil: 'domcontentloaded' });
@@ -622,6 +637,33 @@ try {
   await page.setViewportSize({ width: 1512, height: 982 });
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());
   report.checks.push('project files reopen from their retained tab; compact file navigation opens inside the workspace flow and desktop project/session navigation returns unchanged');
+  const sourceProjectId = new URL(page.url()).searchParams.get('project');
+  assert.ok(sourceProjectId);
+  const sourceProject = (await (await context.request.get(`${origin}/api/v1/projects/${sourceProjectId}`)).json()).project;
+  const copyTarget = (await post('/api/v1/projects', {name: '跨项目复制验收', commandKey: 'cross-project-copy-target'})).project;
+  await page.evaluate(() => window.dispatchEvent(new Event('keeco-projects-changed')));
+  await projectTree.getByRole('treeitem', {name: 'hello.txt', exact: true}).click({button: 'right'});
+  await page.getByRole('menuitem', {name: '复制', exact: true}).click();
+  await page.getByText('已复制 hello.txt（已保存内容）', {exact: true}).waitFor();
+  await page.getByRole('button', {name: '选择项目', exact: true}).click();
+  await page.locator('.sess-project-picker:visible').getByRole('button', {name: '跨项目复制验收', exact: true}).click();
+  await page.waitForURL(url => url.searchParams.get('project') === copyTarget.id);
+  await page.getByRole('button', {name: '浏览项目文件', exact: true}).click();
+  await page.getByText('已复制 hello.txt（已保存内容）', {exact: true}).waitFor();
+  await page.locator('.sess-tabs:visible .file-navigator-viewport:visible').click({button: 'right', position: {x: 8, y: 8}});
+  await page.getByRole('menuitem', {name: /粘贴/}).click();
+  await page.getByRole('treeitem', {name: 'hello.txt', exact: true}).waitFor();
+  const transferred = await context.request.get(`${origin}/api/v1/projects/${copyTarget.id}/files/entry?path=hello.txt`);
+  assert.equal(transferred.status(), 200);
+  assert.equal((await transferred.json()).text, 'target branch content\n');
+  assert.equal(await readFile(join(repository, 'hello.txt'), 'utf8'), 'target branch content\n');
+  assert.ok(await history.getByRole('link', {name: '新会话', exact: true}).isVisible());
+  await page.screenshot({path: join(evidence, 'project-copy-between-projects.png'), animations: 'disabled'});
+  await page.getByRole('button', {name: '取消复制', exact: true}).click();
+  await page.getByRole('button', {name: '选择项目', exact: true}).click();
+  await page.locator('.sess-project-picker:visible').getByRole('button', {name: sourceProject.name, exact: true}).click();
+  await page.waitForURL(url => url.searchParams.get('project') === sourceProjectId);
+  report.checks.push('copy survives real project navigation and creates saved source content in another project through the real API; source disk and global project/session navigation remain intact');
   // Recovery rendering uses explicit API fixtures in this isolated browser.
   // Real authorization/CAS/container recovery is covered by project-workspace.pg.test.ts.
   let recoveryEntries = [
@@ -674,6 +716,8 @@ try {
   assert.deepEqual(recoveryRequests, [{ path: 'results/answer.ts', revision: 'a'.repeat(64), action: 'save-copy', destination: 'saved/answer.ts' }]);
   report.checks.push('Explicit recovery API fixtures render the shared tree and highlighted split comparison in the project tab, fit mobile, and require a named copy decision; real server behavior is tested separately in the isolated PostgreSQL/container suite');
   assert.deepEqual(errors, []);
+  assert.deepEqual(report.uiWarnings.filter(({text}) => /same key|rc-virtual-list/.test(text)), [],
+    'file navigation must not produce duplicate identities or scroll to missing nodes');
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? error.stack : String(error);
@@ -683,6 +727,7 @@ try {
 } finally {
   await browser?.close();
   await host?.close();
+  await vite?.close();
   await rm(root, { recursive: true, force: true });
   report.cleaned = true;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));

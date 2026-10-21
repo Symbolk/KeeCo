@@ -82,7 +82,7 @@ export function RepositoryComparisonWorkspace({
           <h3>远端文件变更</h3>
         </div>
         <div className="repository-review-actions">
-          <Button onClick={() => setIntegrating(true)}>合入本地…</Button>
+          <Button onClick={() => setIntegrating(true)}>合入项目…</Button>
           <Button onClick={reload}>刷新审阅</Button>
         </div>
         <p>
@@ -90,7 +90,7 @@ export function RepositoryComparisonWorkspace({
             ? '共同祖先'
             : comparison.mode === 'initial'
               ? '空项目'
-              : '本地提交'}{' '}
+              : '项目提交'}{' '}
           <code>{comparison.baseCommit?.slice(0, 10)}</code> → 远端{' '}
           <code>{comparison.remoteCommit.slice(0, 10)}</code>
         </p>

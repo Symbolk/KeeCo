@@ -1,4 +1,17 @@
 import type { SqliteDatabase } from '@keeco/storage/local';
+import { newEntityId } from '@keeco/ids';
+import type { ExternalAgentActivity } from '@keeco/contracts';
+
+export interface StoredExternalActivity {
+  provider?: import('@keeco/contracts').ExternalAgentProvider;
+  id: string;
+  sessionId: string;
+  externalCallId: string | null;
+  runId?: string;
+  revision: number;
+  createdAt: string;
+  value: ExternalAgentActivity;
+}
 
 export type ExternalCallState =
   'prepared' | 'dispatched' | 'completed' | 'failed' | 'interrupted' | 'unknown';
@@ -16,9 +29,13 @@ export interface ExternalCall {
   output: string | null;
 }
 export interface ExternalAgentStore {
-  forProvider(
-    provider: import('@keeco/contracts').ExternalAgentProvider
-  ): ExternalAgentStore;
+  saveActivity(
+    sessionId: string,
+    externalCallId: string | null,
+    value: ExternalAgentActivity
+  ): Promise<StoredExternalActivity>;
+  activities(sessionId: string): Promise<StoredExternalActivity[]>;
+  forProvider(provider: import('@keeco/contracts').ExternalAgentProvider): ExternalAgentStore;
   coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
   forRun(runId: string): Promise<ExternalCall[]>;
   ownedTurns?(sessionId: string, threadId: string): Promise<string[]>;
@@ -66,9 +83,28 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
     await db.migrate('external-agent-connections', 2, [
       { sql: "ALTER TABLE external_agent_calls ADD COLUMN binding TEXT NOT NULL DEFAULT ''" }
     ]);
-  await db.migrate('external-agent-connections', 3, [
-    { sql: "ALTER TABLE external_agent_calls ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'" }
+  if (version < 4)
+    await db.migrate('external-agent-connections', 3, [
+      { sql: "ALTER TABLE external_agent_calls ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'" }
+    ]);
+  await db.migrate('external-agent-connections', 4, [
+    {
+      sql: `CREATE TABLE external_agent_activities (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL, session_id TEXT NOT NULL,
+    external_call_id TEXT, thread_ref TEXT NOT NULL, turn_ref TEXT NOT NULL,
+    item_ref TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL,
+    value TEXT NOT NULL, UNIQUE(provider,session_id,thread_ref,turn_ref,item_ref))`
+    },
+    {
+      sql: 'CREATE INDEX external_agent_activities_session ON external_agent_activities(provider,session_id)'
+    }
   ]);
+  // A restarted host has no observation of the peer's still-running work.
+  await db.query(
+    `UPDATE external_agent_activities SET value=json_set(value,'$.status','unknown'), revision=revision+1
+    WHERE json_extract(value,'$.status')='running'`,
+    []
+  );
   // No automatic retry after a host restart, including the send/ack crash window.
   await db.query(
     "UPDATE external_agent_calls SET state='unknown' WHERE state IN ('prepared','dispatched')",
@@ -91,6 +127,68 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
     provider: import('@keeco/contracts').ExternalAgentProvider
   ): ExternalAgentStore => ({
     forProvider: scope,
+    async saveActivity(sessionId, externalCallId, value) {
+      return db.coordinate(`external-activity:${provider}:${sessionId}`, async () => {
+        const params = [provider, sessionId, value.threadId, value.turnId, value.itemRef];
+        const prior = (
+          await db.query(
+            'SELECT * FROM external_agent_activities WHERE provider=? AND session_id=? AND thread_ref=? AND turn_ref=? AND item_ref=?',
+            params
+          )
+        ).rows[0];
+        const encoded = JSON.stringify(value);
+        const id = prior ? String(prior.id) : newEntityId();
+        const revision = prior ? Number(prior.revision) + (prior.value === encoded ? 0 : 1) : 1;
+        const createdAt = prior ? String(prior.created_at) : new Date().toISOString();
+        if (!prior)
+          await db.query('INSERT INTO external_agent_activities VALUES(?,?,?,?,?,?,?,?,?,?)', [
+            id,
+            provider,
+            sessionId,
+            externalCallId,
+            value.threadId,
+            value.turnId,
+            value.itemRef,
+            revision,
+            createdAt,
+            encoded
+          ]);
+        else if (prior.value !== encoded)
+          await db.query('UPDATE external_agent_activities SET value=?,revision=? WHERE id=?', [
+            encoded,
+            revision,
+            id
+          ]);
+        return {
+          provider,
+          id,
+          sessionId,
+          externalCallId: prior ? (prior.external_call_id as string | null) : externalCallId,
+          revision,
+          createdAt,
+          value
+        };
+      });
+    },
+    async activities(sessionId) {
+      return (
+        await db.query(
+          `SELECT a.*, c.run_id FROM external_agent_activities a LEFT JOIN external_agent_calls c
+        ON c.id=a.external_call_id AND c.provider=a.provider AND c.session_id=a.session_id
+        WHERE a.provider=? AND a.session_id=? ORDER BY a.created_at,a.id`,
+          [provider, sessionId]
+        )
+      ).rows.map((row) => ({
+        provider,
+        id: String(row.id),
+        sessionId,
+        externalCallId: row.external_call_id as string | null,
+        ...(typeof row.run_id === 'string' ? { runId: row.run_id } : {}),
+        revision: Number(row.revision),
+        createdAt: String(row.created_at),
+        value: JSON.parse(String(row.value)) as ExternalAgentActivity
+      }));
+    },
     coordinate: (key, work) => db.coordinate(`external-agent:${provider}:${key}`, work),
     async ownedTurns(sessionId, threadId) {
       return (

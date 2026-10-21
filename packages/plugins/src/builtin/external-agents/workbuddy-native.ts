@@ -225,7 +225,7 @@ export async function createWorkbuddyNativeHost(input: DesktopHostInput) {
             '--permission-mode',
             'default',
             '--tools',
-            input.writable ? 'Read,Write,Edit' : 'Read',
+            input.writable ? 'Read,TodoWrite,Write,Edit' : 'Read,TodoWrite',
             '--strict-mcp-config',
             '--mcp-config',
             '{"mcpServers":{}}',
@@ -234,6 +234,7 @@ export async function createWorkbuddyNativeHost(input: DesktopHostInput) {
             '--settings',
             JSON.stringify({
               permissions: {
+                allow: ['TodoWrite'],
                 ask: ['Write', 'Edit'],
                 deny: ['Bash', 'Agent', 'Task', 'NotebookEdit']
               },
@@ -335,6 +336,8 @@ export async function createWorkbuddyNativeHost(input: DesktopHostInput) {
       if (method !== 'session/update' || params.sessionId !== remoteSession || !turnActive) return;
       const update = record(params.update),
         content = record(update.content);
+      try { input.onActivity?.({ protocol: 'acp', value: update }); }
+      catch { rpc!.fail(); return; }
       if (
         update.sessionUpdate === 'agent_message_chunk' &&
         content.type === 'text' &&

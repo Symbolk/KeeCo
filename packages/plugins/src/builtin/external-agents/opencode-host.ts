@@ -101,6 +101,8 @@ export const createOpenCodeHost: OpenCodeHostFactory = async (input) => {
         read: 'allow',
         glob: 'allow',
         grep: 'allow',
+        todowrite: 'allow',
+        todoread: 'allow',
         edit: input.writable ? 'allow' : 'deny',
         external_directory: 'deny'
       }

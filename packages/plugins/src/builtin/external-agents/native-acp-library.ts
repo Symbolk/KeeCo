@@ -1,6 +1,7 @@
 import { basename, isAbsolute } from 'node:path';
 import { userInfo } from 'node:os';
-import type { ExternalAgentLibrary } from '@keeco/contracts';
+import type { ExternalAgentLibrary, NativeAgentHistory } from '@keeco/contracts';
+import { NativeHistoryCollector } from './native-history.js';
 import { object } from './rpc.js';
 import { DesktopAgentRpc, record } from './desktop-rpc.js';
 import { spawnProtocolProcess } from '@keeco/agent-runtime';
@@ -9,9 +10,10 @@ import type { DesktopAgentConnectionConfig } from './desktop-connection.js';
 
 type CatalogClient = {
   request(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  notifications?: Set<(method: string, params: Record<string, unknown>) => void>;
   close(): Promise<void>;
 };
-/** ACP catalog is read-only: no session/new, load, resume, prompt or metadata fallback. */
+/** Native catalog and negotiated ACP replay; never creates a session or prompts a model. */
 export class NativeAcpLibrary {
   private closed = false;
   private readonly clients = new Set<CatalogClient>();
@@ -24,28 +26,15 @@ export class NativeAcpLibrary {
     this.closed = true;
     await Promise.allSettled([...this.clients].map((client) => client.close()));
   }
-  async read(): Promise<ExternalAgentLibrary> {
-    if (this.closed) throw new Error('native_catalog_plugin_closed');
-    const result: ExternalAgentLibrary = {
-      provider: this.provider,
-      state: 'unavailable',
-      source: 'native-protocol',
-      readOnly: true,
-      canResume: false,
-      truncated: false,
-      projects: [],
-      sessions: []
-    };
-    let rpc: CatalogClient | undefined;
-    try {
-      if (this.connect) rpc = await this.connect();
-      else {
+  private async client(): Promise<CatalogClient> {
+    if (this.connect) return this.connect();
+    {
         const { config, installed } =
           this.configured !== undefined
             ? { config: this.configured, installed: !!this.configured }
             : await discoverNativeAcp(this.provider, userInfo().homedir, process.env.PATH ?? '');
         if (!config?.nativeAcp)
-          return { ...result, state: installed ? 'unavailable' : 'not-found' };
+          throw new Error(installed ? 'native_catalog_unavailable' : 'native_catalog_not_found');
         const owner = spawnProtocolProcess({
           command: config.executable,
           args: config.nativeAcp.args,
@@ -67,7 +56,8 @@ export class NativeAcpLibrary {
           { stdin: owner.child.stdin, stdout: owner.child.stdout, wait: () => ended },
           true
         );
-        rpc = {
+        return {
+          notifications: transport.notifications,
           request: async (method, params) =>
             record(await transport.request(method, params, 30_000)),
           close: async () => {
@@ -77,6 +67,46 @@ export class NativeAcpLibrary {
           }
         };
       }
+  }
+  async history(ref: string): Promise<NativeAgentHistory> {
+    if (this.closed) throw new Error('native_catalog_plugin_closed');
+    const source = (await this.read()).sessions.find(row => row.externalRef === ref);
+    if (!source?.projectPath) throw new Error('native_session_not_found');
+    const rpc = await this.client();
+    if (this.closed) { await rpc.close(); throw new Error('native_catalog_plugin_closed'); }
+    this.clients.add(rpc);
+    const history = new NativeHistoryCollector();
+    try {
+      const init = await rpc.request('initialize', {
+        protocolVersion: 1, clientInfo: { name: 'KeeCo', version: '1' }, clientCapabilities: {}
+      });
+      if (init.protocolVersion !== 1 || record(init.agentCapabilities).loadSession !== true || !rpc.notifications)
+        return { state: 'unsupported', messages: [], truncated: false };
+      rpc.notifications.add((method, params) => {
+        if (method === 'session/update' && params.sessionId === ref) history.acp(record(params.update));
+      });
+      await rpc.request('session/load', { sessionId: ref, cwd: source.projectPath, mcpServers: [] });
+      return history.result();
+    } finally {
+      this.clients.delete(rpc);
+      await rpc.close();
+    }
+  }
+  async read(): Promise<ExternalAgentLibrary> {
+    if (this.closed) throw new Error('native_catalog_plugin_closed');
+    const result: ExternalAgentLibrary = {
+      provider: this.provider,
+      state: 'unavailable',
+      source: 'native-protocol',
+      readOnly: true,
+      canResume: false,
+      truncated: false,
+      projects: [],
+      sessions: []
+    };
+    let rpc: CatalogClient | undefined;
+    try {
+      rpc = await this.client();
       if (this.closed) throw new Error('native_catalog_plugin_closed');
       this.clients.add(rpc);
       const init = await rpc.request('initialize', {

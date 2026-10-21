@@ -55,6 +55,7 @@ import type {
 } from './ports.js';
 import {
   ITEM_PROJECTION_KIND,
+  staleExternalSnapshot,
   type FoldOutcome,
   type ItemFoldInput,
   type SessionProjectionStore
@@ -1557,6 +1558,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         return { folded: false, revision: num(existing['revision']) };
       const previous = (json(existing['payload']) as Record<string, unknown> | null) ?? {};
       const incoming = (fold.payload as Record<string, unknown> | null) ?? {};
+      if (staleExternalSnapshot(previous, incoming))
+        return { folded: false, revision: num(existing['revision']) };
       await this.database.transaction([
         {
           sql: `UPDATE session_items SET revision=revision+1,through_seq=?,kind=?,parent_item_id=?,

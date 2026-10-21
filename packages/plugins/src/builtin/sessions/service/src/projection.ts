@@ -15,6 +15,19 @@ import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.
 /** How far the item fold has advanced: source is the session's own event log. */
 export const ITEM_PROJECTION_KIND = 'items';
 
+/** Recovery reads and live delivery can append snapshots in either order. */
+export function staleExternalSnapshot(previous: unknown, incoming: unknown): boolean {
+  const old = previous as Record<string, unknown> | null;
+  const next = incoming as Record<string, unknown> | null;
+  return (
+    !!old?.['externalActivity'] &&
+    !!next?.['externalActivity'] &&
+    typeof old['externalRevision'] === 'number' &&
+    typeof next['externalRevision'] === 'number' &&
+    next['externalRevision'] <= old['externalRevision']
+  );
+}
+
 /** One item-bearing event folded into its semantic item. */
 export interface ItemFoldInput {
   readonly itemId: string;
@@ -95,6 +108,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'history.agent_message': 'agent_message',
   'agent.message.committed': 'agent_message',
   'agent.message.interrupted': 'agent_message',
+  'external.message.updated': 'agent_message',
   'input.rejected': 'user_message',
   'run.settled': 'agent_message',
   'context.compacted': 'notice',

@@ -1,0 +1,127 @@
+/** Isolated KeeCo database/browser; native application metadata is read-only. No model calls. */
+/* global document, window */
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, rm, writeFile, realpath, readFile } from 'node:fs/promises';
+import { parse } from 'yaml';
+import { createServer } from 'node:net';
+import { tmpdir, userInfo } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { configSchema } from '@keeco/config';
+import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+
+const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-library-')));
+const evidence = resolve('.local/native-agent-history');
+await mkdir(evidence, { recursive: true });
+const socket = createServer();
+await new Promise((done) => socket.listen(0, '127.0.0.1', done));
+const port = socket.address().port;
+await new Promise((done) => socket.close(done));
+const origin = `http://127.0.0.1:${port}`;
+const key = randomBytes(32);
+const report = {
+  isolated: true,
+  nativeHistory: true,
+  modelCalls: 0,
+  providers: [],
+  passed: false,
+  cleaned: false
+};
+let host, browser;
+const providers = ['workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent'];
+const daily = parse(await readFile(join(userInfo().homedir, '.keeco-dev/config.yaml'), 'utf8'));
+const launches = Object.fromEntries(
+  Object.entries(daily.personal?.externalAgents ?? {}).map(([provider, launch]) => [
+    provider,
+    {
+      ...launch,
+      home: join(root, provider, 'profile'),
+      workspaceRoot: join(root, provider, 'workspaces')
+    }
+  ])
+);
+try {
+  host = await startPersonalLocal(
+    configSchema.parse({
+      server: { host: '127.0.0.1', port },
+      identity: {
+        mode: 'local-default',
+        localOrigin: origin,
+        cookieName: `native_library_${randomBytes(6).toString('hex')}`
+      },
+      personal: { dataRoot: join(root, 'data'), externalAgents: launches },
+      artifacts: { directory: join(root, 'attachments') },
+      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      logging: { level: 'error' }
+    }),
+    {
+      admissionRuns: true,
+      hostKey: {
+        id: 'native-library-acceptance',
+        chooseProjectDirectory: async () => {
+          throw new Error('native session must resolve its existing directory');
+        },
+        state: async () => 'available',
+        current: async () => ({ keyId: 'library', key }),
+        historical: async () => null,
+        close: async () => {}
+      }
+    }
+  );
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const boot = await context.request.post(`${origin}/api/v1/auth/local-default`, {
+    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    data: {}
+  });
+  assert.equal(boot.status(), 200);
+  const page = await context.newPage();
+  const get = async path => {
+    const response = await context.request.get(`${origin}${path}`, { timeout: 120000 });
+    assert.equal(response.status(), 200);
+    const payload = await response.json(); return payload.data ?? payload;
+  };
+  for (const provider of providers) {
+    const native = await get(`/api/v1/external-agents/${provider}/library`);
+    assert.equal(native.state, 'ready');
+    const synced = await context.request.post(`${origin}/api/v1/external-agents/${provider}/catalog/sync`, {headers:{origin},data:{},timeout:120000});
+    assert.equal(synced.status(),200);
+    const projects = (await get('/api/v1/projects')).projects.filter(row => row.externalAgent?.provider === provider);
+    let selected;
+    for (const project of projects) {
+      const entries=(await get(`/api/v1/projects/${project.id}/sessions`)).sessions;
+      for (const entry of entries) {
+        const detail=(await get(`/api/v1/sessions/${entry.id}`)).session;
+        if (detail.nativeHistory?.state === 'ready' && detail.nativeHistory.messages.some(row=>row.role==='input') && detail.nativeHistory.messages.some(row=>row.role==='agent')) { selected=detail;break; }
+      }
+      if(selected)break;
+    }
+    assert.ok(selected,`${provider}: real user and assistant history required`);
+    const before=selected.nativeHistory.messages;
+    await page.goto(`${origin}/session/${selected.id}`,{waitUntil:'domcontentloaded'});
+    await page.locator('.sess-turn').first().waitFor({timeout:120000});
+    assert.equal(await page.locator('.external-model-source').count(),0);
+    const text=await page.locator('[aria-label="会话时间线"]').innerText();
+    const user=before.find(row=>row.role==='input');
+    assert.ok(text.includes(user.text.slice(0,Math.min(user.text.length,30))),`${provider}: native user text rendered`);
+    assert.ok(!text.includes('历史正文尚未在此显示'));
+    await page.screenshot({path:join(evidence,`${provider}.png`),animations:'disabled'});
+    const again=(await get(`/api/v1/sessions/${selected.id}`)).session;
+    assert.deepEqual(again.nativeHistory.messages,before);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('.sess-turn').first().waitFor({timeout:120000});
+    report.providers.push({provider,messages:before.length,characters:before.reduce((n,row)=>n+row.text.length,0),truncated:selected.nativeHistory.truncated,realHistory:true,sharedTimeline:true,reloadStable:true});
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth),true);
+  await page.screenshot({path:join(evidence,'narrow.png'),animations:'disabled'});
+  report.passed=true;
+} finally {
+  await browser?.close();
+  await host?.close();
+  await rm(root,{recursive:true,force:true});
+  report.cleaned=true;
+  await writeFile(join(evidence,'report.json'),JSON.stringify(report,null,2));
+  console.log(JSON.stringify(report));
+}

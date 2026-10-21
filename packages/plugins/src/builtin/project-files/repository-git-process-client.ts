@@ -3,13 +3,21 @@ import { ProjectError, type ProjectGitCommandResult } from '../sessions/index.js
 import { repositoryWorkerEnvironment } from './repository-git-process-protocol.js';
 
 /** Private IPC process owns the whole Git process group, including transport helpers. */
-export async function runRepositoryGit(input: {
+export interface RepositoryGitCommand {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
   timeoutMs: number;
-}): Promise<ProjectGitCommandResult> {
+}
+/** Trusted runtime port; never populated from a tool or HTTP request. */
+export interface RepositoryGitRuntime {
+  temporaryDirectory(): Promise<string>;
+  run(input: RepositoryGitCommand): Promise<ProjectGitCommandResult>;
+}
+export async function runRepositoryGit(
+  input: RepositoryGitCommand
+): Promise<ProjectGitCommandResult> {
   input.signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = fork(

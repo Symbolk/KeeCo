@@ -89,6 +89,7 @@ import { mountLocalBuiltinTools } from './local-builtin-tools.js';
 import {
   createNativeAgentCatalogPlugin,
   createCodexCordisPlugin,
+  projectExternalActivity,
   createClaudeCordisPlugin,
   createOpenCodeCordisPlugin,
   createDesktopAgentCordisPlugin,
@@ -1850,7 +1851,17 @@ export async function startPersonalLocal(
     const catalogFiber = runtime.context.plugin(createNativeAgentCatalogPlugin({
       db: database, projects, sessions: sessions.store, workspaceId: config.runtime.workspaceId,
       ...(config.personal?.externalAgents ? { nativeAcp: config.personal.externalAgents } : {}),
-      ownedTurns: async (provider, sessionId, ref) => await externalStore?.forProvider(provider).ownedTurns?.(sessionId, ref) ?? []
+      ownedTurns: async (provider, sessionId, ref) => await externalStore?.forProvider(provider).ownedTurns?.(sessionId, ref) ?? [],
+      projectHistory: async (actor, sessionId, history) => {
+        if (!externalStore) return false;
+        const source = (await runtime.context.nativeAgentCatalog.links.sources(actor, 'session', [sessionId]))[sessionId];
+        if (!source) return false;
+        for (const value of history.activities ?? []) {
+          const saved = await externalStore.forProvider(source.provider).saveActivity(sessionId, null, value);
+          if (!saved.externalCallId) await projectExternalActivity(sessions.store, actor, saved);
+        }
+        return true;
+      }
     }));
     await catalogFiber;
     app.addHook('onClose', async () => { await catalogFiber.dispose(); });
@@ -2279,6 +2290,9 @@ export async function startPersonalLocal(
       externalStore = store;
       const permissions = localPermissions;
       const authority: import('@keeco/plugins/builtin/external-agents').ExternalAgentAuthority = {
+        async present(run, activity) {
+          await projectExternalActivity(sessions.store, { tenantId: run.tenantId }, activity, run);
+        },
         async modelAccess(run, identifier) {
           const catalog = catalogServices.get()?.catalog;
           if (!catalog || !secrets || !run.input.principal) throw new Error('external_agent_model_authority_required');
@@ -2314,6 +2328,11 @@ export async function startPersonalLocal(
           if (!current || current.projectPath !== project.path)
             throw new Error('native_session_project_changed');
           await project.validate();
+          // Capture the native prefix before dispatch even when the user sends
+          // directly without first opening the transcript in the UI.
+          if (['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(provider)) {
+            await nativeCatalogLinks!.freezeHistory(actor, sessionId);
+          }
           return source.sessionRef;
         },
         async projectAccess(run, provider) {
@@ -3010,7 +3029,22 @@ export async function startPersonalLocal(
     hub: bridge?.previewHub ?? new SessionPreviewHub(),
     resolveActor: (request) => request.localActor,
     ...(sessionMessages
-      ? { reconcileMessages: (scope, sessionId) => sessionMessages.reconcile(scope, sessionId) }
+      ? { reconcileMessages: async (scope, sessionId) => {
+          await sessionMessages.reconcile(scope, sessionId);
+          if (!externalStore || !runsLedger) return;
+          const providers = (await import('@keeco/contracts')).externalAgentProviderSchema.options;
+          for (const activity of (await Promise.all(providers.map(provider => externalStore!.forProvider(provider).activities(sessionId)))).flat()) {
+            if (!activity.externalCallId) {
+              await projectExternalActivity(sessions.store, scope, activity);
+              continue;
+            }
+            if (!activity.runId) continue;
+            // The session's saved call references resolve to a currently authorized run.
+            const run = await runsLedger.store.getRun(activity.runId);
+            if (run?.tenantId !== scope.tenantId || run.input.sessionContext?.sessionId !== sessionId) continue;
+            await projectExternalActivity(sessions.store, scope, activity, run);
+          }
+        } }
       : {}),
     ...(runsLedger
       ? {

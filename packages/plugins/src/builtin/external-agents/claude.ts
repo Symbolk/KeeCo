@@ -8,6 +8,8 @@ import { newEntityId } from '@keeco/ids';
 import { object } from './rpc.js';
 import { runClaudeProcess, type ClaudeProcessRunner } from './claude-process.js';
 import type { ExternalAgentStore, ExternalCall } from './store.js';
+import { AgentPresentation } from './agent-presentation.js';
+import { ActivityPublisher } from './activity-publisher.js';
 
 export const CLAUDE_PLUGIN_VERSION = '0.1.0';
 export const CLAUDE_RUN_CAPABILITY = 'external.claude-code.run';
@@ -24,6 +26,7 @@ export interface ClaudeConnectionConfig {
   timeoutMs: number;
 }
 export interface ClaudeInvocation {
+  present?(activity: import('./store.js').StoredExternalActivity): Promise<void>;
   accountId: string;
   sessionId: string;
   runId: string;
@@ -264,6 +267,8 @@ export class ClaudeConnection {
           });
       }, 1000);
       let dispatched = false;
+      const publisher = new ActivityPublisher(this.store, input.sessionId, call.id, input.present);
+      let presentation: AgentPresentation | undefined;
       try {
         const launch = { command: executable, cwd, env, signal: activeSignal };
         const version = await this.runner({ ...launch, args: ['--version'] });
@@ -287,12 +292,13 @@ export class ClaudeConnection {
           throw new Error('external_agent_login_required');
         const thread = await this.store.thread(input.accountId, input.sessionId, binding);
         if (thread && !protocolId(thread)) throw new Error('external_agent_session_invalid');
-        const tools = ['Read', 'Glob', 'Grep', ...(this.config.writable ? ['Write', 'Edit'] : [])];
+        const tools = ['Read', 'Glob', 'Grep', 'TodoWrite', ...(this.config.writable ? ['Write', 'Edit'] : [])];
         const args = [
           ...base,
           '--print',
           '--output-format',
           'stream-json',
+          '--include-partial-messages',
           '--input-format',
           'text',
           '--verbose',
@@ -347,6 +353,7 @@ export class ClaudeConnection {
                 throw new Error('external_agent_runtime_policy_mismatch');
               initialized = true;
               call.threadId = message.session_id;
+              presentation = new AgentPresentation(call.threadId, `invocation:${call.id}`);
               await this.store.update(call.id, { threadId: call.threadId });
               await this.store.bindThread(input.accountId, input.sessionId, binding, call.threadId);
             } else if (message.type === 'result') {
@@ -383,11 +390,18 @@ export class ClaudeConnection {
               terminal = true;
             } else if (message.type === 'control_request') {
               throw new Error('external_agent_unexpected_permission_request');
+            } else if (initialized && presentation && message.session_id === call.threadId) {
+              publisher.push(presentation.claude(message));
             }
           }
         });
         if (!terminal || (call.state === 'completed' && execution.code !== 0))
           throw unknownOutcome();
+        if (presentation) {
+          const final = presentation.finish(call.state === 'completed' ? 'completed' : 'failed', call.output ?? '');
+          publisher.push(final.changes);
+          call.output = final.output;
+        }
         // Runner verifies owned process cleanup before any terminal state is committed.
         await this.store.update(call.id, {
           state: call.state,
@@ -404,6 +418,8 @@ export class ClaudeConnection {
         throw error;
       } finally {
         clearInterval(timer);
+        if (presentation) publisher.push(presentation.finish('unknown').changes);
+        await publisher.close();
       }
     });
   }

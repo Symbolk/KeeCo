@@ -26,7 +26,23 @@ export function openClawOutcomeConfirmed(value: unknown, agentId: string, contex
     outcome.success === true
   );
 }
-/** A2A talks to an owned, OS-confined Gateway, never the user's existing process. */
+export function openClawResumeOutcomeConfirmed(
+  value: unknown,
+  sessionKey: string,
+  result: unknown,
+  sessionId: string
+) {
+  const outcome = record(value);
+  const meta = record(record(record(result).meta).agentMeta);
+  return (
+    meta.sessionId === sessionId &&
+    typeof outcome.runId === 'string' &&
+    outcome.runId.length > 0 &&
+    outcome.success === true &&
+    outcome.sessionKey === sessionKey
+  );
+}
+/** Owned, confined native processes: A2A for new tasks, explicit CLI for continuation. */
 export async function createOpenClawHost(
   input: DesktopHostInput,
   diagnostics?: { output(chunk: Buffer): void }
@@ -91,10 +107,12 @@ export async function createOpenClawHost(
   const nativeRoot = env.OPENCLAW_STATE_DIR ?? join(userInfo().homedir, '.openclaw');
   const originalConfig = env.OPENCLAW_CONFIG_PATH ?? join(nativeRoot, 'openclaw.json');
   const overlay = join(dirname(originalConfig), `keeco-run-${input.scope.connectionId}.json`);
-  const state = join(input.home, 'gateway-state');
+  // SQLite admission/ownership belongs to the native state root. Repointing an
+  // existing database into a fresh root makes the Gateway correctly hide it.
+  const state = input.nativeSessionRef ? nativeRoot : join(input.home, 'gateway-state');
   const plugin = join(input.home, 'workspace-plugin');
   // KeeCo credentials and generated model registries belong only to this run.
-  const agentDir = input.modelRelay ? join(state, 'agent') : selected.agentDir;
+  const agentDir = input.modelRelay ? join(input.home, 'model-agent') : selected.agentDir;
   const outcomePath = join(input.home, 'native-outcome.json');
   await mkdir(state, { recursive: true, mode: 0o700 });
   await mkdir(plugin, { recursive: true, mode: 0o700 });
@@ -284,6 +302,7 @@ export async function createOpenClawHost(
       readRoots: [...input.nativeAcp.readRoots, nativeRoot, dirname(originalConfig)],
       stateRoots: [
         ...(input.modelRelay ? [] : [selected.agentDir]),
+        ...(state === nativeRoot ? [nativeRoot] : []),
         ...(sessionStore ? [dirname(sessionStore)] : [])
       ],
       socketRoot: input.home,
@@ -292,6 +311,90 @@ export async function createOpenClawHost(
         ? { outboundPorts: [input.modelRelay.port, Number(new URL(mcp.url).port)] }
         : {})
     });
+    if (input.nativeSessionRef && nativeSessionId) {
+      const ref = input.nativeSessionRef;
+      const expectedId = nativeSessionId;
+      const protocol: DesktopProtocol = {
+        prepare: async () => ref,
+        async execute(prompt, messageId, dispatched) {
+          input.signal.throwIfAborted();
+          const messagePath = join(input.home, 'native-message.txt');
+          await writeFile(messagePath, prompt, { flag: 'wx', mode: 0o600 });
+          await dispatched(messageId, ref);
+          input.signal.throwIfAborted();
+          // Deliberate native CLI continuation, never a fallback from A2A.
+          // A fresh confined process targets both identities; the existing
+          // Gateway is untouched. Message content stays out of process arguments.
+          owner = spawnProtocolProcess({
+            command: sandbox.command,
+            args: [
+              ...sandbox.args,
+              input.entrypoint,
+              'agent',
+              '--local',
+              '--json',
+              '--agent',
+              selected.id,
+              '--session-key',
+              ref,
+              '--session-id',
+              expectedId,
+              '--message-file',
+              messagePath,
+              '--timeout',
+              String(Math.ceil(input.timeoutMs / 1000))
+            ],
+            cwd: input.cwd,
+            env: {
+              ...env,
+              OPENCLAW_CONFIG_PATH: overlay,
+              OPENCLAW_STATE_DIR: nativeRoot,
+              XDG_CACHE_HOME: input.home,
+              TMPDIR: input.home
+            }
+          });
+          let output = '';
+          let bytes = 0;
+          owner.child.stdout.on('data', (chunk: Buffer) => {
+            bytes += chunk.length;
+            if (bytes > 2 * 1024 * 1024) void owner?.close();
+            else output += chunk.toString();
+          });
+          if (diagnostics) owner.child.stderr.on('data', diagnostics.output);
+          else owner.child.stderr.resume();
+          const code = await new Promise<number | null>((resolve, reject) => {
+            owner!.child.once('error', reject);
+            owner!.child.once('close', resolve);
+          });
+          input.signal.throwIfAborted();
+          if (code !== 0 || bytes > 2 * 1024 * 1024)
+            throw new Error('external_agent_native_process_failed');
+          const result = record(JSON.parse(output));
+          // The outcome file belongs to this single invocation's fresh directory.
+          const outcome = record(JSON.parse(await readFile(outcomePath, 'utf8')));
+          const successful = openClawResumeOutcomeConfirmed(outcome, ref, result, expectedId);
+          if (successful) await dispatched(String(outcome.runId), ref);
+          return {
+            state: successful ? 'completed' : 'failed',
+            output: (Array.isArray(result.payloads) ? result.payloads : [])
+              .map(record)
+              .map((row) => (typeof row.text === 'string' ? row.text : ''))
+              .join('\n')
+          };
+        },
+        async cancel() {
+          await close();
+          return true;
+        }
+      };
+      return {
+        protocol,
+        verify: async () => {
+          input.signal.throwIfAborted();
+        },
+        close
+      };
+    }
     owner = spawnProtocolProcess({
       command: sandbox.command,
       args: [...sandbox.args, input.entrypoint, 'gateway', 'run'],
@@ -300,6 +403,7 @@ export async function createOpenClawHost(
         ...env,
         OPENCLAW_CONFIG_PATH: overlay,
         OPENCLAW_STATE_DIR: state,
+        XDG_CACHE_HOME: input.home,
         TMPDIR: input.home,
         OPENCLAW_GATEWAY_LOCK_DIR: input.home
       }
@@ -388,79 +492,9 @@ export async function createOpenClawHost(
         throw new Error('external_agent_a2a_protocol_failed');
       return record(reply.result);
     };
-    const gatewayCall = async (method: string, params: Record<string, unknown>, final = false) => {
-      const response = await execute(
-        input.executable,
-        [
-          input.entrypoint,
-          'gateway',
-          'call',
-          method,
-          '--json',
-          '--port',
-          String(port),
-          '--expect-url',
-          `ws://127.0.0.1:${port}`,
-          '--timeout',
-          String(input.timeoutMs),
-          '--params',
-          JSON.stringify(params),
-          ...(final ? ['--expect-final'] : [])
-        ],
-        {
-          env: { ...env, OPENCLAW_CONFIG_PATH: overlay, OPENCLAW_STATE_DIR: state },
-          signal,
-          timeout: input.timeoutMs,
-          maxBuffer: 2 * 1024 * 1024
-        }
-      );
-      return record(JSON.parse(response.stdout));
-    };
     const protocol: DesktopProtocol = {
-      prepare: async () => {
-        if (!input.nativeSessionRef) return null;
-        const inventory = await gatewayCall('sessions.list', { limit: 500 });
-        const row = Array.isArray(inventory.sessions)
-          ? inventory.sessions.map(record).find((row) => row.key === input.nativeSessionRef)
-          : undefined;
-        if (!row || row.sessionId !== nativeSessionId)
-          throw new Error('native_session_reference_mismatch');
-        return input.nativeSessionRef;
-      },
+      prepare: async () => null,
       async execute(prompt, messageId, dispatched) {
-        if (input.nativeSessionRef) {
-          // Explicit native Gateway continuation. A2A contexts cannot name arbitrary
-          // pre-existing native sessions; never fall back after a dispatch failure.
-          await dispatched(messageId, input.nativeSessionRef);
-          const reply = await gatewayCall(
-            'agent',
-            {
-              sessionKey: input.nativeSessionRef,
-              sessionId: nativeSessionId,
-              agentId: selected.id,
-              message: prompt,
-              idempotencyKey: messageId,
-              deliver: false
-            },
-            true
-          );
-          const result = record(reply.result);
-          const output = (Array.isArray(result.payloads) ? result.payloads : [])
-            .map(record)
-            .map((row) => (typeof row.text === 'string' ? row.text : ''))
-            .join('\n');
-          const outcome = record(JSON.parse(await readFile(outcomePath, 'utf8')));
-          return {
-            state:
-              reply.status === 'ok' &&
-              outcome.success === true &&
-              outcome.sessionKey === input.nativeSessionRef &&
-              outcome.runId === reply.runId
-                ? 'completed'
-                : 'failed',
-            output
-          };
-        }
         let task = record(
           (
             await request('SendMessage', {
@@ -475,6 +509,7 @@ export async function createOpenClawHost(
         contextId = task.contextId;
         await dispatched(taskId, contextId);
         for (;;) {
+          input.onActivity?.({ protocol: 'a2a', value: task });
           const status = record(task.status).state;
           if (
             [

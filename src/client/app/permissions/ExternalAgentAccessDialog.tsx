@@ -1,3 +1,5 @@
+import { ExternalAgentModelSource } from './ExternalAgentModelSource';
+import type { AuthorizedModel } from '../../shared/api/types';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import type { ExternalAgentAvailability, ExternalAgentProvider } from '@keeco/contracts';
@@ -35,6 +37,8 @@ export function ExternalAgentAccessDialog({
   loading,
   error,
   project,
+  onAuthorized,
+  models = [],
   onRefresh,
   onClose
 }: {
@@ -43,6 +47,8 @@ export function ExternalAgentAccessDialog({
   loading: boolean;
   error?: string;
   project?: ProjectConsent;
+  onAuthorized?: () => void;
+  models?: AuthorizedModel[];
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -202,7 +208,7 @@ export function ExternalAgentAccessDialog({
         window.dispatchEvent(new Event('keeco:authorizations-changed'));
       }
       await onRefresh();
-      if (mounted.current) onClose();
+      if (mounted.current) { onAuthorized?.(); onClose(); }
     } catch {
       setPermission(undefined);
       setFailure(
@@ -279,7 +285,7 @@ export function ExternalAgentAccessDialog({
           {ready && (
             <Button
               type="text"
-              className="agent-consent-confirm"
+              color="primary"
               loading={busy}
               disabled={
                 checking ||
@@ -302,7 +308,7 @@ export function ExternalAgentAccessDialog({
     >
       <section className="agent-consent-section" aria-label="智能体授权范围">
         <h3>
-          使用 {name}
+          任务执行
           {agent?.available ? ' · 已授权' : ''}
         </h3>
         <p>任务由 {name} 的模型服务处理，可能产生费用。可随时在“能力与授权”中撤销。</p>
@@ -336,6 +342,12 @@ export function ExternalAgentAccessDialog({
           )}
           {grant?.state === 'revoked' && <p>目录授权已撤销。</p>}
         </section>
+      )}
+      {(provider === 'deepseek-harness' || provider === 'openclaw' || provider === 'hermes-agent') && (
+        <details className="agent-consent-section">
+          <summary>模型设置</summary>
+          <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
+        </details>
       )}
       {permissionLoading && <p role="status">正在读取授权范围…</p>}
       {failure && <p role="alert">{failure}</p>}

@@ -1,3 +1,4 @@
+import { externalAgentNames } from '@keeco/contracts';
 import { describe, expect, it } from 'vitest';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import {
@@ -105,6 +106,14 @@ describe('turn grouping', () => {
     const ordinary = message('@行业报告', 'ordinary-run');
     const ordinaryTurn = onlyTurn(presentationEntries(state([ordinary])));
     expect(turnAgentProfile(ordinaryTurn, [activity, ordinary])).toBeUndefined();
+    const external = item('external', 'agent_message', {
+      runId: 'external-run',
+      text: 'Done',
+      phase: 'final_answer',
+      externalActivity: { provider: 'codex' }
+    });
+    const externalTurn = onlyTurn(presentationEntries(state([external])));
+    expect(turnAgentProfile(externalTurn, [external])).toEqual({ name: 'Codex' });
   });
   it.each([false, true])(
     'keeps a deduplicated final reply visible after agent.finish (envelope=%s)',
@@ -954,4 +963,91 @@ describe('durable question continuation turns', () => {
     };
     expect(turns(presentationEntries(value))).toHaveLength(2);
   });
+});
+
+it.each(Object.entries(externalAgentNames))('%s groups peer commentary, checklist and tools with one final answer', (provider, name) => {
+  const externalActivity = {
+    provider,
+    threadId: 't',
+    turnId: 'u',
+    evidence: 'external-agent-reported'
+  };
+  const entries = presentationEntries(
+    state([
+      item('commentary', 'agent_message', {
+        runId: 'r1',
+        externalActivity,
+        phase: 'commentary',
+        text: 'Working',
+        status: 'succeeded'
+      }),
+      item('plan', 'plan', {
+        runId: 'r1',
+        externalActivity,
+        steps: [{ text: 'Test', status: 'completed' }]
+      }),
+      item('answer', 'agent_message', {
+        runId: 'r1',
+        externalActivity,
+        phase: 'final_answer',
+        text: 'Done',
+        status: 'succeeded'
+      }),
+      item('command', 'call', {
+        runId: 'r1',
+        externalActivity,
+        tool: `external.${provider}.commandExecution`,
+        status: 'succeeded'
+      }),
+      item('dispatch', 'call', { runId: 'r1', tool: `external.${provider}.run`, status: 'succeeded' }),
+      item('run:r1', 'agent_message', {
+        runId: 'r1',
+        lastEventType: 'run.settled',
+        text: 'Done',
+        status: 'succeeded'
+      })
+    ])
+  );
+  const turn = onlyTurn(entries);
+  expect(turnAgentProfile(turn, [])?.name).toBe(name);
+  expect(turn.answer && idOf(turn.answer)).toBe('answer');
+  expect(ids(turn.process?.entries)).toEqual(['commentary', 'plan', 'command']);
+});
+
+it('retains imported peer turns and their plans on the shared timeline without a fake run', () => {
+  const externalActivity = {
+    provider: 'codex',
+    threadId: 't',
+    turnId: 'u',
+    evidence: 'external-agent-reported'
+  };
+  const s = state([
+    item('a', 'agent_message', {
+      historical: true,
+      historicalAt: '2026-10-21T00:00:00Z',
+      externalActivity,
+      phase: 'commentary',
+      text: 'Checking',
+      status: 'succeeded'
+    }),
+    item('p', 'plan', {
+      historical: true,
+      historicalAt: '2026-10-21T00:00:01Z',
+      externalActivity,
+      steps: [],
+      status: 'unknown'
+    }),
+    item('f', 'agent_message', {
+      historical: true,
+      historicalAt: '2026-10-21T00:00:02Z',
+      externalActivity,
+      phase: 'final_answer',
+      text: 'Finished',
+      status: 'succeeded'
+    })
+  ]);
+  const turn = onlyTurn(presentationEntries(s));
+  expect(turn.answer && idOf(turn.answer)).toBe('f');
+  expect(ids(turn.process?.entries)).toEqual(['a', 'p']);
+  expect(turn.process?.settled).toBe(true);
 });

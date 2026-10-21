@@ -1,5 +1,7 @@
+import { AuthContext } from '../../shared/auth/AuthContext';
+import { useProjectFileClipboard } from './projectFileClipboard';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import {
@@ -29,6 +31,7 @@ import {
   createProjectDirectory,
   moveProjectFileNode,
   copyProjectFileNode,
+  copyProjectFileToProject,
   removeProjectFileNode
 } from '../session/projectApi';
 import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
@@ -62,11 +65,13 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [transfer, setTransfer] = useState<{
-    entry: ExplorerEntry;
-    revision: string;
-    action: 'cut' | 'copy';
-  }>();
+  const auth = useContext(AuthContext);
+  const clipboardScope = auth
+    ? auth.user
+      ? JSON.stringify([auth.user.accountId, auth.user.tenantId, auth.user.id])
+      : null
+    : store.scope;
+  const [transfer, setTransfer] = useProjectFileClipboard(clipboardScope);
   const [transferLoading, setTransferLoading] = useState<'cut' | 'copy' | false>(false);
   const transferSequence = useRef(0);
   const transferRequest = useRef<AbortController | null>(null);
@@ -79,7 +84,6 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
       setBusy(false);
       setTransferLoading(false);
     }
-    setTransfer(undefined);
     setDialog(undefined);
   }, [store.scope]);
   const working = useRef(false);
@@ -251,7 +255,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
     try {
       const observed = await observeProjectFileNode(projectId, entry.key, controller.signal);
       if (mounted.current && sequence === transferSequence.current)
-        setTransfer({ entry, revision: observed.revision, action });
+        setTransfer({ projectId, entry, revision: observed.revision, action });
     } catch (reason) {
       if (mounted.current && sequence === transferSequence.current)
         setError(reason instanceof Error ? reason.message : '无法准备文件操作，请刷新文件列表');
@@ -271,14 +275,20 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   const canPaste = (parent: string) =>
     Boolean(
       transfer &&
-      (transfer.action === 'copy' || pastePath(parent) !== transfer.entry.key) &&
-      parent !== transfer.entry.key &&
-      !(transfer.entry.folder && parent.startsWith(`${transfer.entry.key}/`))
+      (transfer.projectId !== projectId
+        ? transfer.action === 'copy'
+        : (transfer.action === 'copy' || pastePath(parent) !== transfer.entry.key) &&
+          parent !== transfer.entry.key &&
+          !(transfer.entry.folder && parent.startsWith(`${transfer.entry.key}/`)))
     );
   async function paste(parent: string) {
     if (working.current || !transfer || !canPaste(parent)) return;
     const pending = transfer;
-    if (pending.action === 'copy' && pastePath(parent) === pending.entry.key) {
+    if (
+      pending.action === 'copy' &&
+      pending.projectId === projectId &&
+      pastePath(parent) === pending.entry.key
+    ) {
       const dot = pending.entry.folder ? -1 : pending.entry.name.lastIndexOf('.');
       setName(
         dot > 0
@@ -293,7 +303,15 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
     setBusy(true);
     setError('');
     try {
-      if (pending.action === 'copy') {
+      if (pending.action === 'copy' && pending.projectId !== projectId) {
+        await copyProjectFileToProject(
+          pending.projectId,
+          pending.entry.key,
+          projectId,
+          pastePath(parent),
+          pending.revision
+        );
+      } else if (pending.action === 'copy') {
         await copyProjectFileNode(
           projectId,
           pending.entry.key,
@@ -363,6 +381,22 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
     }
   }
   const changes = useRef<ProjectGitChange[]>([]);
+  const [gitRevision, setGitRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    // File navigation must remain available while optional Git status is unavailable.
+    void getProjectWorkspace(projectId, controller.signal)
+      .then((result) => result.status.changes ?? [])
+      .catch(() => [])
+      .then((nextChanges) => {
+        if (controller.signal.aborted) return;
+        if (JSON.stringify(changes.current) !== JSON.stringify(nextChanges)) {
+          changes.current = nextChanges;
+          setGitRevision((value) => value + 1);
+        }
+      });
+    return () => controller.abort();
+  }, [projectId, revision]);
   useEffect(() => {
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === projectId) setRevision((value) => value + 1);
@@ -372,13 +406,6 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   }, [projectId]);
   const load = useCallback(
     async (parent: ExplorerEntry | null, signal: AbortSignal) => {
-      if (!parent) {
-        const nextChanges = await getProjectWorkspace(projectId)
-          .then((result) => result.status.changes ?? [])
-          .catch(() => []);
-        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        changes.current = nextChanges;
-      }
       const result = await listProjectFiles(projectId, parent?.key ?? '');
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       return {
@@ -441,7 +468,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
                 <span title={transfer?.entry.key}>
                   {transfer
                     ? transfer.action === 'cut'
-                      ? `已剪切 ${transfer.entry.name}`
+                      ? `已剪切 ${transfer.entry.name}${transfer.projectId !== projectId ? '（请在源项目内粘贴）' : ''}`
                       : `已复制 ${transfer.entry.name}（已保存内容）`
                     : transferLoading === 'cut'
                       ? '正在准备剪切…'
@@ -465,7 +492,8 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
           </>
         }
         load={load}
-        revision={revision}
+        revision={revision + gitRevision}
+        onRefresh={() => setRevision((value) => value + 1)}
         selectedKey={selectedPath}
         reveal={reveal}
         onFolder={(entry) => setDirectory(entry.key)}
@@ -486,6 +514,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         isCut={(entry) =>
           Boolean(
             transfer?.action === 'cut' &&
+            transfer.projectId === projectId &&
             (entry.key === transfer.entry.key ||
               (transfer.entry.folder && entry.key.startsWith(`${transfer.entry.key}/`)))
           )

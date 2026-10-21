@@ -202,3 +202,28 @@ it('does not preauthorize ZCode writes and rejects wrong-session or persistent-o
   controller.abort();
   expect(await protocol.requestPermission!(request)).toEqual({ decision: 'deny' });
 });
+
+it('streams ZCode activities only for the bound session and observed turn, and detaches at completion', async () => {
+  const rpc = { ...peer({
+    'session/create': { protocol: { name: 'ZCode Protocol', version: 1 }, session: { sessionId: 's' }, settings: { permission: { mode: 'build' } } },
+    'session/send': { accepted: true }
+  }), ended: new Promise<void>(() => {}) };
+  const onActivity = vi.fn();
+  const p = desktopProtocol('zcode', rpc as unknown as DesktopAgentRpc, { ...options(), onActivity });
+  await p.prepare();
+  const task = p.execute('task', 'm', async () => {});
+  await Promise.resolve();
+  const emit = (sessionId: string, turnId: string, type: string, payload = {}) => {
+    for (const cb of rpc.notifications) cb('session/event', { sessionId, turnId, type, payload });
+  };
+  emit('other', 't', 'turn.started');
+  emit('s', 't', 'turn.started');
+  emit('s', 'other', 'model.streaming', { kind: 'text_delta', delta: 'foreign' });
+  emit('s', 't', 'model.streaming', { kind: 'text_delta', delta: 'answer' });
+  emit('s', 'other', 'turn.completed', { response: 'foreign final' });
+  emit('s', 't', 'turn.completed', { response: 'answer' });
+  expect(await task).toEqual({ state: 'completed', output: 'answer' });
+  expect(onActivity).toHaveBeenCalledTimes(3);
+  expect(JSON.stringify(onActivity.mock.calls)).not.toContain('foreign');
+  expect(rpc.notifications.size).toBe(0);
+});

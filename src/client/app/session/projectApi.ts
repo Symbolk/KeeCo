@@ -152,9 +152,10 @@ export type ProjectWorkspaceStatus = {
   entriesTruncated: boolean;
   exitCode: number | null;
 };
-export const getProjectWorkspace = (id: string) =>
+export const getProjectWorkspace = (id: string, signal?: AbortSignal) =>
   apiGet<{ state: ProjectWorkspaceStateView | null; status: ProjectWorkspaceStatus }>(
-    '/api/v1/projects/' + encodeURIComponent(id) + '/workspace'
+    '/api/v1/projects/' + encodeURIComponent(id) + '/workspace',
+    { signal }
   );
 export const getProjectGitConflict = (id: string, path: string) =>
   apiGet<ProjectGitConflictReview>(
@@ -242,6 +243,17 @@ export const copyProjectFileNode = (
   apiCommand<import('@keeco/contracts').ProjectFileCopyResult>(
     `/api/v1/projects/${encodeURIComponent(id)}/files/copy`,
     { path, destination, expectedRevision }
+  );
+export const copyProjectFileToProject = (
+  id: string,
+  path: string,
+  targetProjectId: string,
+  destination: string,
+  expectedRevision: string
+) =>
+  apiCommand<import('@keeco/contracts').ProjectFileCopyResult>(
+    `/api/v1/projects/${encodeURIComponent(id)}/files/copy-to-project`,
+    { path, targetProjectId, destination, expectedRevision }
   );
 export const removeProjectFileNode = (id: string, path: string, expectedRevision: string) =>
   apiCommand(`/api/v1/projects/${encodeURIComponent(id)}/files/remove-node`, {

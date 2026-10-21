@@ -13,6 +13,8 @@ import {
 } from '@keeco/protocol-acp';
 import { createOpenCodeHost, type OpenCodeHostFactory } from './opencode-host.js';
 import type { ExternalAgentStore, ExternalCall } from './store.js';
+import { AgentPresentation } from './agent-presentation.js';
+import { ActivityPublisher } from './activity-publisher.js';
 
 export const OPENCODE_PLUGIN_VERSION = '0.1.0';
 export const OPENCODE_RUN_CAPABILITY = 'external.opencode.run';
@@ -30,6 +32,7 @@ export interface OpenCodeConnectionConfig {
   egressHosts: readonly string[];
 }
 export interface OpenCodeInvocation {
+  present?(activity: import('./store.js').StoredExternalActivity): Promise<void>;
   accountId: string;
   sessionId: string;
   runId: string;
@@ -283,6 +286,8 @@ export class OpenCodeConnection {
       let polling = false;
       let escalation: NodeJS.Timeout | undefined;
       let drain: Promise<void> | undefined;
+      const publisher = new ActivityPublisher(this.store, input.sessionId, call.id, input.present);
+      let presentation: AgentPresentation | undefined;
       const close = () =>
         (closeWork ??= (async () => {
           const outcomes = await Promise.allSettled([role?.close(), managed?.close()]);
@@ -366,6 +371,7 @@ export class OpenCodeConnection {
           ? await connection.loadSession(cwd, thread)
           : await connection.newSession(cwd);
         call.threadId = session.sessionId;
+        presentation = new AgentPresentation(call.threadId, call.id);
         await this.store.update(call.id, { threadId: call.threadId });
         await this.store.bindThread(input.accountId, input.sessionId, binding, call.threadId);
         await input.authorize();
@@ -378,10 +384,13 @@ export class OpenCodeConnection {
           promptText: input.prompt,
           cancellationSignal: active
         });
-        // Consume the bounded stream; text accumulation remains owned by the ACP adapter.
+        // Consume only user-visible ACP facts; never expose thought chunks or replay loaded history.
         drain = (async () => {
-          while (!(await turn.updates()).done) {
-            /* no private trace projection */
+          for (;;) {
+            const next = await turn.updates();
+            if (next.done) break;
+            if (next.value.sessionId === call.threadId)
+              publisher.push(presentation!.acp(next.value.update as unknown as Record<string, unknown>));
           }
         })();
         void drain.catch(() => {});
@@ -394,7 +403,9 @@ export class OpenCodeConnection {
             : result.stopReason === 'cancelled'
               ? 'interrupted'
               : 'failed';
-        call.output = result.outputText;
+        const final = presentation.finish(call.state, result.outputText);
+        publisher.push(final.changes);
+        call.output = final.output;
         await this.store.update(call.id, { state: call.state, output: call.output });
         await input.authorize();
         if (result.stopReason !== 'cancelled') active.throwIfAborted();
@@ -416,6 +427,8 @@ export class OpenCodeConnection {
         clearInterval(timer);
         clearTimeout(escalation);
         active.removeEventListener('abort', cancel);
+        if (presentation) publisher.push(presentation.finish('unknown').changes);
+        await publisher.close();
       }
     });
   }

@@ -8,7 +8,7 @@ import {
 } from '@keeco/contracts';
 import { ProjectError, type ProjectGitIndexPort } from '../sessions/index.js';
 import { repositoryPushArguments, type RepositoryPushTransport } from './repository-push.js';
-import { runRepositoryGit } from './repository-git-process-client.js';
+import { runRepositoryGit, type RepositoryGitRuntime } from './repository-git-process-client.js';
 import { resolveRepositoryAddress } from './repository-address.js';
 
 export interface NativeRepositoryPushInput {
@@ -34,9 +34,10 @@ export class NativeRepositoryPushTransport implements RepositoryPushTransport {
     private readonly control: string,
     private readonly remote: string,
     private readonly flags: string[],
-    private readonly env: NodeJS.ProcessEnv
+    private readonly env: NodeJS.ProcessEnv,
+    private readonly runtime?: RepositoryGitRuntime
   ) {}
-  static async open(input: NativeRepositoryPushInput) {
+  static async open(input: NativeRepositoryPushInput, runtime?: RepositoryGitRuntime) {
     await input.validate();
     await input.source.validate();
     input.signal.throwIfAborted();
@@ -56,7 +57,9 @@ export class NativeRepositoryPushTransport implements RepositoryPushTransport {
       throw new ProjectError('project_denied', '仓库连接凭据无效。');
     const address = await resolveRepositoryAddress(host, input.signal);
     input.signal.throwIfAborted();
-    const control = await mkdtemp(join(tmpdir(), 'keeco-git-push-'));
+    const control = runtime
+      ? await runtime.temporaryDirectory()
+      : await mkdtemp(join(tmpdir(), 'keeco-git-push-'));
     try {
       const config = join(control, 'global-config');
       await writeFile(config, '', { mode: 0o600 });
@@ -110,7 +113,14 @@ export class NativeRepositoryPushTransport implements RepositoryPushTransport {
         '-c',
         'http.lowSpeedTime=60'
       ];
-      const instance = new NativeRepositoryPushTransport(input, control, remote, flags, env);
+      const instance = new NativeRepositoryPushTransport(
+        input,
+        control,
+        remote,
+        flags,
+        env,
+        runtime
+      );
       const supported = await instance.run(['help', '--config'], false);
       if (supported.exitCode !== 0 || !supported.text.includes('http.curloptResolve'))
         throw new ProjectError(
@@ -162,7 +172,7 @@ export class NativeRepositoryPushTransport implements RepositoryPushTransport {
           }
         : {})
     };
-    const operation = runRepositoryGit({
+    const operation = (this.runtime ? this.runtime.run.bind(this.runtime) : runRepositoryGit)({
       args: [...this.flags, ...args],
       cwd: this.control,
       env,

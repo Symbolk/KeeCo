@@ -175,11 +175,53 @@ describe('Session item fact hydration', () => {
 
 it('recovers automatic goal provenance for old projections from the authoritative input', async () => {
   const s = sources();
-  const input = { id: 'automatic', sessionId: 'session', actorType: 'service', actorId: 'goal-continuation',
-    content: { text: '[goal continuation 1] 检查项目' }, attachmentVersionIds: [], status: 'processed' };
+  const input = {
+    id: 'automatic',
+    sessionId: 'session',
+    actorType: 'service',
+    actorId: 'goal-continuation',
+    content: { text: '[goal continuation 1] 检查项目' },
+    attachmentVersionIds: [],
+    status: 'processed'
+  };
   s.admission.getInput.mockResolvedValue(input as never);
-  const old = { ...item('old'), itemId: 'input:automatic', kind: 'user_message' as const, payload: {} };
-  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).toMatchObject({ origin: 'goal-continuation' });
-  s.admission.getInput.mockResolvedValue({ ...input, actorType: 'human', actorId: 'owner' } as never);
-  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).not.toHaveProperty('origin', 'goal-continuation');
+  const old = {
+    ...item('old'),
+    itemId: 'input:automatic',
+    kind: 'user_message' as const,
+    payload: {}
+  };
+  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).toMatchObject({
+    origin: 'goal-continuation'
+  });
+  s.admission.getInput.mockResolvedValue({
+    ...input,
+    actorType: 'human',
+    actorId: 'owner'
+  } as never);
+  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).not.toHaveProperty(
+    'origin',
+    'goal-continuation'
+  );
+});
+
+it('preserves the external presentation owner instead of replacing every message with the run answer', async () => {
+  const s = sources();
+  const external = {
+    ...item('external'),
+    itemId: 'external-item',
+    payload: {
+      runId: 'run',
+      lastEventType: 'external.message.updated',
+      externalActivity: { provider: 'codex' },
+      text: 'progress',
+      phase: 'commentary',
+      status: 'running'
+    }
+  };
+  expect((await hydrateSessionItems(scope, [external], s))[0]?.payload).toMatchObject({
+    text: 'progress',
+    status: 'running'
+  });
+  expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
 });

@@ -19,14 +19,11 @@
 .agent-consent-section p {
   margin: 6px 0;
   line-height: 1.65;
-  color: var(--text-secondary);
+  color: var(--ant-color-text-secondary, #64748b);
 }
 .agent-consent-section .agent-consent-path {
   overflow-wrap: anywhere;
-  color: var(--text-primary);
+  color: var(--ant-color-text, #1e293b);
   font-family: var(--font-mono, monospace);
   font-size: 12px;
-}
-.agent-consent-confirm {
-  color: var(--primary-color);
 }

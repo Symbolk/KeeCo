@@ -13,6 +13,8 @@ import { userInfo } from 'node:os';
 import { newEntityId } from '@keeco/ids';
 import { probePlatformIsolation, workspaceFilesFromGrant } from '@keeco/agent-runtime';
 import type { ExternalAgentStore, ExternalCall } from './store.js';
+import { AgentPresentation } from './agent-presentation.js';
+import { ActivityPublisher } from './activity-publisher.js';
 import { createDesktopAgentHost, type DesktopHostFactory } from './desktop-host.js';
 import type { DesktopProvider } from './desktop-protocols.js';
 import type { OpenCodeInvocation } from './opencode.js';
@@ -197,6 +199,9 @@ export class DesktopAgentConnection {
             : 'a2a-1.0-stdio'
           : 'zcode-protocol-v1',
       pluginVersion: '0.1.0',
+      ...(this.config.provider === 'openclaw'
+        ? { nativeResumeProtocol: 'openclaw-cli-local' }
+        : {}),
       installed,
       runtimeSupported: installed && probePlatformIsolation().osIsolation,
       authenticated: 'not_checked',
@@ -355,7 +360,7 @@ export class DesktopAgentConnection {
         if (prior.state !== 'completed') throw unknownOutcome();
         await input.authorize();
         signal.throwIfAborted();
-        return this.result(prior, true);
+        return this.result(prior, true, !!input.nativeSessionRef);
       }
       if ((await this.store.uncertain(input.accountId, input.sessionId)).length)
         throw unknownOutcome();
@@ -385,6 +390,8 @@ export class DesktopAgentConnection {
       let closeWork: Promise<void> | undefined;
       let dispatched = false;
       let terminalStored = false;
+      const publisher = new ActivityPublisher(this.store, input.sessionId, call.id, input.present);
+      let presentation: AgentPresentation | undefined;
       let released = false;
       let executionHome: string | undefined;
       let polling = false;
@@ -438,7 +445,46 @@ export class DesktopAgentConnection {
             active
           );
         }
+        const fileIO = approvedWorkspaceFileIO(
+            { ...input, provider: this.config.provider, writable: this.config.writable },
+            cwd,
+            call,
+            active,
+            files,
+            approvedFiles
+          );
+        // These resource events describe operations performed through KeeCo's own gate.
+        // A2A peers need not expose internal tool telemetry to show these observations.
+        if (this.config.provider === 'openclaw') {
+          let resourceSequence = 0;
+          const observe = async <T>(method: 'read' | 'write', path: string, operation: () => Promise<T>): Promise<T> => {
+            const id = `resource:${++resourceSequence}`;
+            const report = (status: string, output?: unknown) => {
+              if (!dispatched || !call.threadId) return;
+              presentation ??= new AgentPresentation(call.threadId, call.turnId || call.id);
+              publisher.push(presentation.resource({ id, title: method === 'read' ? '读取文件' : '写入文件',
+                type: method === 'read' ? 'read' : 'edit', input: { path }, status, output }));
+            };
+            report('running');
+            try {
+              const result = await operation();
+              report('completed', method === 'read' ? result : '写入完成');
+              return result;
+            } catch (error) {
+              report('failed', '操作未完成');
+              throw error;
+            }
+          };
+          const read = fileIO.read.bind(fileIO), write = fileIO.write.bind(fileIO);
+          fileIO.read = (path, line, limit) => observe('read', path, () => read(path, line, limit));
+          fileIO.write = (path, text) => observe('write', path, () => write(path, text));
+        }
         managed = await this.factory({
+          onActivity: event => {
+            if (!dispatched || !call.threadId) return;
+            presentation ??= new AgentPresentation(call.threadId, call.turnId || call.id);
+            publisher.push(presentation.event(event));
+          },
           ...(modelRelay ? { modelRelay } : {}),
           provider: this.config.provider,
           ...(this.config.nativeAcp ? { nativeAcp: this.config.nativeAcp } : {}),
@@ -453,14 +499,7 @@ export class DesktopAgentConnection {
           model: this.config.model ?? '',
           ...(this.config.apiCredentials ? { apiCredentials: this.config.apiCredentials } : {}),
           ...(this.config.nativeConfiguration ? { nativeConfiguration: true } : {}),
-          fileIO: approvedWorkspaceFileIO(
-            { ...input, provider: this.config.provider, writable: this.config.writable },
-            cwd,
-            call,
-            active,
-            files,
-            approvedFiles
-          ),
+          fileIO,
           scope: { ...scope, accountId: input.accountId, connectionId: call.id },
           timeoutMs: this.config.timeoutMs,
           signal: active,
@@ -559,11 +598,15 @@ export class DesktopAgentConnection {
           (changed.length
             ? `\n\nKeeCo 已观察到文件变更（${input.project ? '已授权项目目录' : '当前会话任务目录'}）：\n${changed.map((path) => `- ${path}`).join('\n')}`
             : '');
+        presentation ??= new AgentPresentation(call.threadId ?? input.sessionId, call.turnId || call.id);
+        const final = presentation.finish(result.state, call.output);
+        publisher.push(final.changes);
+        call.output = final.output;
         await this.store.update(call.id, { state: call.state, output: call.output });
         terminalStored = true;
         await input.authorize();
         active.throwIfAborted();
-        return this.result(call, false);
+        return this.result(call, false, !!input.nativeSessionRef);
       } catch (error) {
         let uncertain =
           dispatched ||
@@ -588,11 +631,18 @@ export class DesktopAgentConnection {
         clearInterval(timer);
         clearTimeout(escalation);
         active.removeEventListener('abort', cancel);
-        if (executionHome && released) await rm(executionHome, { recursive: true, force: true });
+        if (presentation) publisher.push(presentation.finish('unknown').changes);
+        try {
+          if (executionHome && released) await rm(executionHome, { recursive: true, force: true });
+        } finally { await publisher.close(); }
       }
     });
   }
-  private result(call: ExternalCall, duplicate: boolean): Record<string, unknown> {
+  private result(
+    call: ExternalCall,
+    duplicate: boolean,
+    resumed: boolean
+  ): Record<string, unknown> {
     return {
       provider: this.config.provider,
       modelContentPolicy:
@@ -601,7 +651,9 @@ export class DesktopAgentConnection {
           : EXTERNAL_AGENT_MODEL_CONTENT_POLICY,
       protocol: this.config.nativeAcp
         ? this.config.provider === 'openclaw'
-          ? 'a2a-1.0'
+          ? resumed
+            ? 'openclaw-cli-local'
+            : 'a2a-1.0'
           : 'acp-v1'
         : this.config.provider === 'workbuddy'
           ? this.config.nativeConfiguration

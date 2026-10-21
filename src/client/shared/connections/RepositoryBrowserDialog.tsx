@@ -504,7 +504,7 @@ function RepositoryDetail({
               </>
             )
           },
-          ...(project && project.local !== false && fetchAvailable
+          ...(project && fetchAvailable
             ? [
                 {
                   key: 'fetch',
@@ -532,7 +532,7 @@ function RepositoryDetail({
               />
             )
           },
-          ...(project && project.local !== false && pushAvailable
+          ...(project && pushAvailable
             ? [
                 {
                   key: 'push',

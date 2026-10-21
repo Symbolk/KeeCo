@@ -1394,7 +1394,9 @@ function SessionPageContent() {
                         draft={!sessionId}
                         inheritedMessages={
                           state.session?.nativeHistory?.state === 'ready'
-                            ? state.session.nativeHistory.messages
+                            ? state.session.nativeHistory.projected
+                              ? []
+                              : state.session.nativeHistory.messages
                             : session.inheritedMessages
                         }
                         showForkOrigin={session.showForkOrigin}

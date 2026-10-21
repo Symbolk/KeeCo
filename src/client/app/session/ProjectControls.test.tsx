@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 
+const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
+vi.mock('./SessionLayout', () => ({ useSharedSessionLayout: () => layout }));
+
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   choose: vi.fn(),
@@ -15,7 +18,8 @@ vi.mock('./projectApi', async (original) => ({
   chooseProjectFolder: api.choose,
   createFolderProject: api.createFolder,
   createProject: api.create,
-  getProject: api.get
+  getProject: api.get,
+  getProjectWorkspace: async () => ({ status: { exitCode: 1 } })
 }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -71,3 +75,24 @@ it('shows ordinary project creation without advertising a folder picker on onlin
   expect(screen.queryByRole('button', { name: /从本地文件夹创建/ })).toBeNull();
   expect(screen.getByRole('button', { name: '创建项目' })).toBeTruthy();
 });
+
+it.each([false, true])(
+  'opens project files from the project menu (local folder: %s)',
+  async (local) => {
+    const project = {
+      id: 'project',
+      name: '当前项目',
+      lifecycle: 'active',
+      ...(local ? { localFolder: { path: '/selected/project' } } : {})
+    };
+    api.get.mockResolvedValue({ project });
+    render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
+    await screen.findByText('当前项目');
+    expect(screen.queryByRole('button', { name: '浏览项目文件' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+    const button = await screen.findByRole('button', { name: '浏览项目文件' });
+    expect(screen.getAllByRole('button', { name: '浏览项目文件' })).toHaveLength(1);
+    fireEvent.click(button);
+    expect(layout.openProjectFiles).toHaveBeenCalledWith('project', '当前项目');
+  }
+);

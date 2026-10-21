@@ -33,6 +33,12 @@ lines.on('line', (line) => {
     write({ id: m.id, error: { code: -32600, message: 'handshake required' } });
   } else if (m.method === 'account/read') {
     reply(m.id, { account: { type: 'chatgpt' } });
+  } else if (m.method === 'model/list') {
+    reply(m.id, {
+      data: [
+        { id: 'presentation', model: 'presentation', displayName: '隔离协议验收', isDefault: true }
+      ]
+    });
   } else if (m.method === 'thread/start' || m.method === 'thread/resume') {
     scenario = m.params.model ?? '';
     reply(m.id, {
@@ -51,6 +57,106 @@ lines.on('line', (line) => {
     });
   } else if (m.method === 'turn/start') {
     turnId = `external-turn-${++turnCounter}`;
+    if (scenario.startsWith('presentation')) {
+      turnId = `presentation-${Date.now()}`;
+      const turn = turnId;
+      const send = (method, params) =>
+        write({ method, params: { threadId, turnId: turn, ...params } });
+      send('item/completed', {
+        item: {
+          id: 'echo-input',
+          type: 'userMessage',
+          content: [{ type: 'text', text: 'user input echo' }]
+        }
+      });
+      send('item/started', {
+        item: { id: 'commentary', type: 'agentMessage', phase: 'commentary', text: '' }
+      });
+      reply(m.id, { turn: { id: turn, status: 'inProgress' } });
+      send('item/agentMessage/delta', { itemId: 'commentary', delta: '正在检查' });
+      setTimeout(() => {
+        send('item/agentMessage/delta', { itemId: 'commentary', delta: '项目约束。' });
+        send('item/completed', {
+          item: {
+            id: 'commentary',
+            type: 'agentMessage',
+            phase: 'commentary',
+            text: '正在检查项目约束。'
+          }
+        });
+        send('turn/plan/updated', {
+          explanation: '本轮工作步骤',
+          plan: [
+            { step: '检查项目约束', status: 'completed' },
+            { step: '运行隔离测试', status: 'inProgress' }
+          ]
+        });
+        send('item/started', {
+          item: {
+            id: 'cmd',
+            type: 'commandExecution',
+            command: 'npm test -- isolated',
+            status: 'inProgress'
+          }
+        });
+        send('item/commandExecution/outputDelta', { itemId: 'cmd', delta: '正在运行隔离测试\n' });
+        if (scenario === 'presentation-crash') setTimeout(() => process.exit(1), 300);
+      }, 400);
+      if (scenario !== 'presentation') return;
+      setTimeout(() => {
+        send('item/completed', {
+          item: {
+            id: 'cmd',
+            type: 'commandExecution',
+            command: 'npm test -- isolated',
+            exitCode: 0,
+            aggregatedOutput: '隔离测试通过'
+          }
+        });
+        send('item/completed', {
+          item: {
+            id: 'file',
+            type: 'fileChange',
+            status: 'completed',
+            changes: [{ path: 'example.ts', diff: '+ const ok = true;' }]
+          }
+        });
+        send('item/completed', {
+          item: {
+            id: 'mcp',
+            type: 'mcpToolCall',
+            server: 'fixture',
+            tool: 'inspect',
+            arguments: { path: 'example.ts' },
+            result: { content: [{ type: 'text', text: '检查完成' }] }
+          }
+        });
+        send('turn/plan/updated', {
+          explanation: '本轮工作步骤',
+          plan: [
+            { step: '检查项目约束', status: 'completed' },
+            { step: '运行隔离测试', status: 'completed' }
+          ]
+        });
+        send('item/started', {
+          item: { id: 'final', type: 'agentMessage', phase: 'final_answer', text: '' }
+        });
+        send('item/agentMessage/delta', { itemId: 'final', delta: '隔离验收' });
+      }, 5000);
+      setTimeout(() => {
+        const item = {
+          id: 'final',
+          type: 'agentMessage',
+          phase: 'final_answer',
+          text: '隔离验收完成，工作步骤和工具活动已保存。'
+        };
+        send('item/completed', { item });
+        send('item/completed', { item });
+        send('item/agentMessage/delta', { itemId: 'final', delta: '不应重复' });
+        send('turn/completed', { turn: { id: turn, status: 'completed', items: [] } });
+      }, 6500);
+      return;
+    }
     // A notification can arrive before the request ACK.
     if (scenario === 'early') complete();
     reply(m.id, { turn: { id: turnId, status: 'inProgress' } });

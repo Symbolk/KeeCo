@@ -40,6 +40,7 @@ import {
 } from './delegation.js';
 import {
   ITEM_PROJECTION_KIND,
+  staleExternalSnapshot,
   type FoldOutcome,
   type ItemFoldInput,
   type SessionProjectionStore
@@ -1495,7 +1496,10 @@ export class PgSessionStore
       );
       if ((existing.rowCount ?? 0) === 1) {
         const row = requiredRow(existing.rows[0]);
-        if (fold.throughSeq <= num(row.through_seq)) {
+        if (
+          fold.throughSeq <= num(row.through_seq) ||
+          staleExternalSnapshot(row.payload, fold.payload)
+        ) {
           // Replay of an already-folded event: nothing changes.
           await client.query('COMMIT');
           return { folded: false, revision: num(row.revision) };

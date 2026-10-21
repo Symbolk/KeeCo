@@ -1,3 +1,4 @@
+import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 import type { ProjectTreeDirectory } from './project-file-tree.js';
 import { PgProjectFileTree } from './project-file-tree-pg.js';
 import { createHash } from 'node:crypto';
@@ -214,6 +215,12 @@ export class PgProjectFiles {
     input: { path: string; destination: string; expectedRevision: string }
   ) {
     return this.treeOperation(actor, id, true, (tree) => tree.copy(input));
+  }
+  exportTree(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
+    return this.treeOperation(actor, id, false, (tree) => tree.exportTree(input));
+  }
+  importTree(actor: ProjectActor, id: string, snapshot: ProjectTreeTransfer, destination: string) {
+    return this.treeOperation(actor, id, true, (tree) => tree.importTree(snapshot, destination));
   }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
     return this.treeOperation(actor, id, true, (tree) => tree.createDirectory(input));

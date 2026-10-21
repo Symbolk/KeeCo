@@ -1,3 +1,10 @@
+import {
+  buildProjectTreeTransfer,
+  planProjectTreeImport,
+  type ProjectTreeTransfer
+} from './project-tree-transfer.js';
+import { createHash } from 'node:crypto';
+import { isTextContent } from './project-files.js';
 import type { PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectFileEntry, ProjectFileMoveResult } from '@keeco/contracts';
@@ -240,6 +247,49 @@ export class PgProjectFileTree {
         [entry.id]
       );
     return { path: input.path, kind: source.kind };
+  }
+  async exportTree(input: { path: string; expectedRevision: string }) {
+    const state = await this.state();
+    requireProjectTreeRevision(state, input.path, input.expectedRevision);
+    const rows = await this.db.query<{ path: string; content: Buffer }>(
+      `SELECT path,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL AND (path=$3 OR starts_with(path,$3 || '/'))`,
+      [...this.scope, input.path]
+    );
+    return buildProjectTreeTransfer(
+      state,
+      input,
+      new Map(rows.rows.map((row) => [row.path, row.content]))
+    );
+  }
+  async importTree(snapshot: ProjectTreeTransfer, destination: string) {
+    const state = await this.state();
+    const plan = planProjectTreeImport(state, snapshot, destination);
+    await this.directories(state, [
+      ...projectPathParents(destination),
+      ...plan.nodes.filter((node) => node.kind === 'directory').map((node) => node.path)
+    ]);
+    for (const node of plan.nodes) {
+      if (node.kind !== 'file') continue;
+      const version = await this.nextVersion(node.path);
+      const bytes = node.content!;
+      await this.db.query(
+        `INSERT INTO project_files(id,tenant_id,project_id,path,version,content_digest,content,size_bytes,is_text,written_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          newEntityId(),
+          ...this.scope,
+          node.path,
+          version,
+          createHash('sha256').update(bytes).digest('hex'),
+          bytes,
+          bytes.length,
+          isTextContent(bytes),
+          this.actor.userId
+        ]
+      );
+      await this.recordVersion(node.path, version);
+    }
+    return { source: snapshot.source, destination, kind: plan.kind };
   }
   async copy(input: { path: string; destination: string; expectedRevision: string }) {
     const state = await this.state();

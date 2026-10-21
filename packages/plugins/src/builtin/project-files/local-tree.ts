@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, readdir, rename, rm, rmdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, sep } from 'node:path';
 import type { ProjectFileMoveResult, ProjectFileNodeObservation } from '@keeco/contracts';
+import { validateProjectTreeTransfer, type ProjectTreeTransfer } from '../sessions/index.js';
 import { ProjectError } from '../sessions/index.js';
 
 export interface LocalTreeAccess {
@@ -22,7 +23,7 @@ interface TreePort {
   allowed(path: string): boolean;
   bytes(access: LocalTreeAccess, path: string): Promise<{ bytes: Buffer } | null>;
   moving(nodes: Node[], destination: string): Promise<void>;
-  copying(nodes: Node[], destination: string): Promise<void>;
+  copying(nodes: Pick<Node, 'path' | 'kind'>[], destination: string): Promise<void>;
   removed(nodes: Node[]): Promise<void>;
 }
 const contains = (root: string, path: string) => root === path || path.startsWith(`${root}/`);
@@ -172,27 +173,75 @@ export class LocalCodeTree {
     }
     return { path: input.path, kind: captured.observation.kind };
   }
-  async copy(input: { path: string; destination: string; expectedRevision: string }) {
+  async exportTree(input: {
+    path: string;
+    expectedRevision: string;
+  }): Promise<ProjectTreeTransfer> {
     const captured = await this.requireRevision(input.path, input.expectedRevision);
+    const nodes: ProjectTreeTransfer['nodes'] = [];
+    for (const node of captured.nodes) {
+      const content =
+        node.kind === 'file' ? await this.port.bytes(this.access, node.path) : undefined;
+      if (
+        node.kind === 'file' &&
+        (!content || createHash('sha256').update(content.bytes).digest('hex') !== node.digest)
+      )
+        throw conflict();
+      nodes.push({
+        path: node.path,
+        kind: node.kind,
+        mode: node.mode,
+        ...(content ? { content: content.bytes } : {})
+      });
+    }
+    await this.requireRevision(input.path, input.expectedRevision);
+    return {
+      source: input.path,
+      sourceLocation: await this.port.path(this.access, input.path),
+      nodes
+    };
+  }
+  async copy(input: { path: string; destination: string; expectedRevision: string }) {
     if (input.path === input.destination) throw occupied();
     if (contains(input.path, input.destination))
       throw new ProjectError('project_file_invalid_path', '不能将文件夹复制到自身内部。');
-    const contents = new Map<string, Buffer>();
-    for (const node of captured.nodes) {
-      if (!this.port.allowed(input.destination + node.path.slice(input.path.length)))
+    const snapshot = await this.exportTree(input);
+    return this.importTree(snapshot, input.destination, async () => {
+      await this.requireRevision(input.path, input.expectedRevision);
+    });
+  }
+  async importTree(
+    snapshot: ProjectTreeTransfer,
+    destination: string,
+    validateSource = async () => {}
+  ) {
+    validateProjectTreeTransfer(snapshot, destination);
+    const input = { path: snapshot.source, destination };
+    const captured = {
+      nodes: snapshot.nodes.map((node) => ({
+        ...node,
+        digest: node.content ? createHash('sha256').update(node.content).digest('hex') : ''
+      })),
+      observation: { kind: snapshot.nodes[0]!.kind }
+    };
+    const contents = new Map(
+      snapshot.nodes
+        .filter((node) => node.kind === 'file')
+        .map((node) => [node.path, node.content!])
+    );
+    for (const node of snapshot.nodes)
+      if (!this.port.allowed(destination + node.path.slice(snapshot.source.length)))
         throw new ProjectError('project_file_invalid_path', '目标路径无效或超过目录深度上限。');
-      if (node.kind === 'file') {
-        const content = await this.port.bytes(this.access, node.path);
-        if (!content || createHash('sha256').update(content.bytes).digest('hex') !== node.digest)
-          throw conflict();
-        contents.set(node.path, content.bytes);
-      }
-    }
     const target = await this.port.path(this.access, input.destination);
     await this.requireAbsent(target);
+    if (
+      snapshot.sourceLocation &&
+      (target === snapshot.sourceLocation || target.startsWith(snapshot.sourceLocation + sep))
+    )
+      throw new ProjectError('project_file_invalid_path', '目标位置在源文件夹内部，不能复制。');
     const parent = await lstat(dirname(target));
     await this.port.copying(captured.nodes, input.destination);
-    await this.requireRevision(input.path, input.expectedRevision);
+    await validateSource();
     const directories = new Map<string, { dev: number; ino: number }>([[dirname(target), parent]]);
     let started = false;
     try {
@@ -234,20 +283,24 @@ export class LocalCodeTree {
       const copied = await this.capture(input.destination);
       if (
         JSON.stringify(
-          copied.nodes.map((node) => [
-            node.path,
-            node.kind,
-            node.digest,
-            node.kind === 'file' ? node.mode : null
-          ])
+          copied.nodes
+            .map((node) => [
+              node.path,
+              node.kind,
+              node.digest,
+              node.kind === 'file' ? node.mode : null
+            ])
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
         ) !==
         JSON.stringify(
-          captured.nodes.map((node) => [
-            input.destination + node.path.slice(input.path.length),
-            node.kind,
-            node.digest,
-            node.kind === 'file' ? node.mode : null
-          ])
+          captured.nodes
+            .map((node) => [
+              input.destination + node.path.slice(input.path.length),
+              node.kind,
+              node.digest,
+              node.kind === 'file' ? node.mode : null
+            ])
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
         )
       )
         throw conflict();

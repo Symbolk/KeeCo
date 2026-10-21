@@ -52,6 +52,62 @@ it('rejects late results from a previous file owner', async () => {
   expect(screen.queryByText('previous-owner.txt')).toBeNull();
   expect(screen.getByText('current.txt')).toBeTruthy();
 });
+
+it.each([false, true])(
+  'keeps one authoritative parent while a moved node refreshes (folder=%s)',
+  async (isFolder) => {
+    const destination = { key: 'destination', name: 'destination', folder: true };
+    const source = { key: 'source', name: 'source', folder: true };
+    const moved = { key: 'stable-id', name: 'moved', folder: isFolder };
+    const child = { key: 'child-id', name: 'child.txt', folder: false };
+    let moving = false;
+    let finishSource!: (result: ExplorerDirectory<ExplorerEntry>) => void;
+    const load = vi.fn(async (parent: ExplorerEntry | null) => {
+      if (!parent) return { entries: [destination, source] };
+      if (parent.key === moved.key) return { entries: [child] };
+      if (parent.key === destination.key) return { entries: moving ? [moved] : [] };
+      if (moving)
+        return new Promise<ExplorerDirectory<ExplorerEntry>>((resolve) => {
+          finishSource = resolve;
+        });
+      return { entries: [moved] };
+    });
+    const onClipboard = vi.fn();
+    const component = (revision: number) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <FileNavigator
+          label="文件"
+          load={load}
+          onOpen={vi.fn()}
+          onClipboard={onClipboard}
+          revision={revision}
+        />
+      </ConfigProvider>
+    );
+    const view = render(component(0));
+    fireEvent.click(await screen.findByText('destination'));
+    fireEvent.click(await screen.findByText('source'));
+    await screen.findByText('moved');
+    if (isFolder) {
+      fireEvent.click(screen.getByText('moved'));
+      await screen.findByText('child.txt');
+    }
+    moving = true;
+    view.rerender(component(1));
+    await waitFor(() => expect(finishSource).toBeTypeOf('function'));
+    expect(screen.getAllByRole('treeitem', { name: 'moved' })).toHaveLength(1);
+    // Commands must resolve the new parent before the old branch finishes reading.
+    fireEvent.click(screen.getByText('moved'));
+    fireEvent.keyDown(screen.getByRole('tree'), { key: 'c', ctrlKey: true });
+    expect(onClipboard).toHaveBeenLastCalledWith('copy', moved, destination);
+    await act(async () => finishSource({ entries: [] }));
+    expect(screen.getAllByRole('treeitem', { name: 'moved' })).toHaveLength(1);
+    if (isFolder) {
+      fireEvent.click(screen.getByText('moved'));
+      await screen.findByText('child.txt');
+    }
+  }
+);
 it('refreshes a revision received while the previous directory read is still pending', async () => {
   let finish!: (result: ExplorerDirectory<ExplorerEntry>) => void;
   const load = vi
@@ -67,6 +123,42 @@ it('refreshes a revision received while the previous directory read is still pen
   await act(async () => finish({ entries: [] }));
   await screen.findByText('readme.md');
   expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('waits for an active file to load before scrolling to it', async () => {
+  let finish!: (result: ExplorerDirectory<ExplorerEntry>) => void;
+  const load = vi.fn(async (parent: ExplorerEntry | null) => {
+    if (!parent) return { entries: [folder] };
+    return new Promise<ExplorerDirectory<ExplorerEntry>>((resolve) => {
+      finish = resolve;
+    });
+  });
+  const warnings = vi.spyOn(console, 'error');
+  try {
+    render(
+      <FileNavigator
+        label="文件"
+        load={load}
+        onOpen={vi.fn()}
+        selectedKey={file.key}
+        reveal={[folder]}
+      />
+    );
+    await screen.findByRole('treeitem', { name: 'source' });
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    expect(
+      warnings.mock.calls.filter((args) => args.some((arg) => String(arg).includes('scrollTo')))
+    ).toEqual([]);
+    await act(async () => finish({ entries: [file] }));
+    expect(
+      (await screen.findByRole('treeitem', { name: 'readme.md' })).getAttribute('aria-selected')
+    ).toBe('true');
+    expect(
+      warnings.mock.calls.filter((args) => args.some((arg) => String(arg).includes('scrollTo')))
+    ).toEqual([]);
+  } finally {
+    warnings.mockRestore();
+  }
 });
 it('does not retain an old read error when a queued refresh succeeds', async () => {
   let fail!: (error: Error) => void;

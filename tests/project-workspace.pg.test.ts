@@ -1,12 +1,16 @@
+import { spawn, execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { cleanupProjectSandboxes } from '../packages/execution-plane/src/project-sandbox.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
+  ProjectWorkspaceManager,
   createProjectProcessToolsAccess,
   projectWorkspaceDirectory,
   workspaceGitAvailable
@@ -834,6 +838,140 @@ describePg('project workspace: materialization, process sync-back, git and facts
             await access.run({ ...call, command: ['git', 'log', '-1', '--format=%cn <%ce>'] })
           ).stdout.text.trim()
         ).toBe('Reviewer <reviewer@example.invalid>');
+      }
+
+      // A thrown callback and an actual killed owner must both preserve outputs.
+      const manager = new ProjectWorkspaceManager(pool, { directory: workspaceRoot });
+      await writeFile('interrupted.txt', 'baseline', 0);
+      await expect(
+        manager.withWorkspace(owner.actor, project.id, async (workspace) => {
+          const result = await workspace.runCommand([
+            'node',
+            '-e',
+            "require('node:fs').writeFileSync('interrupted.txt','callback output')"
+          ]);
+          expect(result.exitCode).toBe(0);
+          throw new Error('callback interrupted');
+        })
+      ).rejects.toThrow('callback interrupted');
+      expect((await recoveryReview()).entries.map((entry: { path: string }) => entry.path)).toEqual(
+        ['interrupted.txt']
+      );
+      await expect(
+        manager.withWorkspace(owner.actor, project.id, async () => {
+          throw new Error('must not execute');
+        })
+      ).rejects.toThrow('未处理的执行结果');
+      expect(await readFile(resolve(tree, 'interrupted.txt'), 'utf8')).toBe('callback output');
+      expect((await recoveryResolve('interrupted.txt')).statusCode).toBe(200);
+
+      const childSource = `
+        import { createPool } from '@keeco/storage';
+        import { ProjectWorkspaceManager } from '@keeco/execution-plane';
+        const { database, actor, projectId, directory } = JSON.parse(process.env.KEECO_CRASH_TEST_INPUT);
+        const pool = createPool(database, () => {});
+        const manager = new ProjectWorkspaceManager(pool, { directory });
+        await manager.withWorkspace(actor, projectId, async workspace => {
+          await workspace.runCommand(['node', '-e',
+            "const fs=require('node:fs');fs.writeFileSync('interrupted.txt','crash output');fs.writeFileSync('.keeco/crash-started','ready');setTimeout(()=>fs.writeFileSync('must-not-finish.txt','bad'),60000)"]);
+        });
+        await pool.end();
+      `;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', childSource], {
+        cwd: process.cwd(),
+        detached: true,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env: {
+          ...process.env,
+          KEECO_CRASH_TEST_INPUT: JSON.stringify({
+            database,
+            actor: owner.actor,
+            projectId: project.id,
+            directory: workspaceRoot
+          })
+        }
+      });
+      let childError = '';
+      child.stderr!.on('data', (chunk: Buffer) => {
+        childError = (childError + chunk.toString()).slice(-4096);
+      });
+      const exited = new Promise<void>((resolveExit, rejectExit) => {
+        child.once('exit', () => resolveExit());
+        child.once('error', rejectExit);
+      });
+      const stopChild = () => {
+        if (child.exitCode === null && child.signalCode === null && child.pid) {
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+          }
+        }
+      };
+      try {
+        await Promise.race([
+          waitForMarker('crash-started'),
+          exited.then(() => {
+            throw new Error(
+              'Crash test child exited before command: ' +
+                childError.replaceAll(database.connectionString, '[test database]')
+            );
+          })
+        ]);
+        const sandboxIds = () =>
+          execFileSync(
+            'docker',
+            [
+              'ps',
+              '-aq',
+              '--filter',
+              `label=keeco.project.workspace=${createHash('sha256').update(tree).digest('hex')}`
+            ],
+            { encoding: 'utf8', timeout: 10000 }
+          ).trim();
+        expect(sandboxIds()).not.toBe('');
+        // Polling the file tab during a live execution must not wait behind it.
+        const polled = await Promise.race([
+          recoveryReview(),
+          sleep(2000).then(() => {
+            throw new Error('recovery poll blocked');
+          })
+        ]);
+        expect(polled.entries).toEqual([]);
+        expect(child.exitCode).toBeNull();
+        stopChild();
+        await exited;
+        const recovered = await recoveryReview();
+        expect(sandboxIds()).toBe('');
+        expect(recovered.entries.map((entry: { path: string }) => entry.path)).toEqual([
+          'interrupted.txt'
+        ]);
+        expect(await readFile(resolve(tree, 'interrupted.txt'), 'utf8')).toBe('crash output');
+        expect(
+          (await fileOwner.read(owner.actor, project.id, 'interrupted.txt')).file.version
+        ).toBe(1);
+        expect(
+          (await recoveryResolve('interrupted.txt', 'use-execution', { expectedVersion: 1 }))
+            .statusCode
+        ).toBe(200);
+        expect(
+          (
+            await access.run({
+              ...call,
+              command: [
+                'node',
+                '-e',
+                "process.stdout.write(require('node:fs').readFileSync('interrupted.txt'))"
+              ]
+            })
+          ).stdout.text
+        ).toBe('crash output');
+        expect(existsSync(resolve(tree, 'must-not-finish.txt'))).toBe(false);
+        expect(existsSync(`${tree}.execution.json`)).toBe(false);
+      } finally {
+        stopChild();
+        await exited;
+        await cleanupProjectSandboxes(tree);
       }
 
       // Sessions without a project link, or another account's session, get nothing.

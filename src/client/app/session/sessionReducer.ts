@@ -351,11 +351,16 @@ export function settlementAnswer(payload: unknown): string {
 export function orderedItems(state: SessionViewState): SessionItemView[] {
   const modelReplies = new Map<string, Set<string>>();
   for (const item of Object.values(state.items)) {
-    const payload = item.payload as { callId?: unknown; runId?: unknown; text?: unknown } | null;
+    const payload = item.payload as {
+      callId?: unknown;
+      runId?: unknown;
+      text?: unknown;
+      externalActivity?: unknown;
+    } | null;
     if (
       item.kind !== 'agent_message' ||
-      typeof payload?.callId !== 'string' ||
-      typeof payload.runId !== 'string' ||
+      (typeof payload?.callId !== 'string' && !payload?.externalActivity) ||
+      typeof payload?.runId !== 'string' ||
       typeof payload.text !== 'string' ||
       !payload.text.trim()
     )

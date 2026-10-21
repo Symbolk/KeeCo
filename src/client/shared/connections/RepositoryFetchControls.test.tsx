@@ -63,7 +63,7 @@ it('grants only fetch and presents the exact comparison without a push, checkout
   show();
   fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
   await screen.findByText('更新项目说明');
-  expect(screen.getByText(/本地独有 2 个提交，远端独有 1 个提交/)).toBeTruthy();
+  expect(screen.getByText(/项目独有 2 个提交，远端独有 1 个提交/)).toBeTruthy();
   expect(apiCommand).toHaveBeenCalledTimes(2);
   expect(apiCommand).toHaveBeenNthCalledWith(
     1,
@@ -114,7 +114,7 @@ it('shows unrelated history and read failures without reporting synchronization'
   );
   show();
   fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
-  await screen.findByText('本地与远端没有共同历史，请核对项目和仓库。');
+  await screen.findByText('项目与远端没有共同历史，请核对项目和仓库。');
   vi.mocked(apiCommand).mockRejectedValue(Error('读取权限已撤销'));
   fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
   await screen.findByText('读取权限已撤销');

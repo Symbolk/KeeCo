@@ -7,6 +7,7 @@ import {
   officeTargetName,
   formatCallValue,
   record,
+  externalActivityName,
   hasPendingApproval,
   parallelDelegations
 } from './callPresentation';
@@ -161,6 +162,12 @@ export default function RunTree({
       </ToolSummaryRow>
       {expanded ? (
         <div className="sess-tool-content">
+          {record(payload.externalActivity)?.evidence === 'external-agent-reported' ? (
+            <p className="sess-notice-item">{externalActivityName(payload)} 报告的工具活动</p>
+          ) : null}
+          {record(payload.externalActivity)?.evidence === 'keeco-observed' ? (
+            <p className="sess-notice-item">KeeCo 已观察到的资源操作</p>
+          ) : null}
           <div className="sess-tool-card">
             <section className="sess-tool-card-input" aria-label="输入">
               <pre>{inputText ?? view.activity?.description ?? view.label}</pre>

@@ -33,6 +33,7 @@ export * from './catalog-links.js';
 export * from './catalog-plugin.js';
 export * from './setup.js';
 export * from './store.js';
+export * from './presentation.js';
 export * from './claude.js';
 import {
   ClaudeConnection,
@@ -54,6 +55,7 @@ import {
 } from './opencode.js';
 
 export interface ExternalAgentAuthority {
+  present?(run: RunRecord, activity: import('./store.js').StoredExternalActivity): Promise<void>;
   modelAccess?(run: RunRecord, identifier: string): Promise<import('./model-relay.js').ExternalModelAccess>;
   nativeSession?(
     run: RunRecord,
@@ -402,6 +404,8 @@ function createConnectionPlugin(
                 project
               );
               return connection.run({
+                ...(input.authority.present
+                  ? { present: (activity: import('./store.js').StoredExternalActivity) => input.authority.present!(run, activity) } : {}),
                 ...(connection instanceof DesktopAgentConnection && input.authority.modelAccess ? { modelAccess: (identifier: string) => input.authority.modelAccess!(run, identifier) } : {}),
                 ...(nativeSessionRef ? { nativeSessionRef } : {}),
                 ...(project ? { project } : {}),

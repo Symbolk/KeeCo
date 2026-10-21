@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+- Codex 消息、工作步骤与工具活动：Node 24 构建当前 API、保持 5173 Vite 运行后，执行 `node scripts/acceptance/codex-presentation.mjs`。使用独立 SQLite、附件、cookie、临时宿主密钥与显式 App Server 协议夹具，验证流式进度、唯一最终回复、共享步骤／工具、刷新、宿主重启、窄屏及未认证读取拒绝；结束清理，报告 `.local/codex-presentation-acceptance/report.json` 须同时 `passed=true`、`cleaned=true`。不调用真实模型，不代替安装版或真实 Codex 验收。历史导入／重建／隔离由 `tests/native-catalog-plugin.test.ts` 和 `tests/session-sqlite.test.ts` 覆盖，详见 [验收记录](../../docs/reviews/2026-10-21-codex-session-presentation.md)。
+
 - 执行结果恢复：`tests/project-workspace-recovery.test.ts` 验证待处理清单重建、源修订变化、链接不跟随、文件大小边界及逐项放弃；`tests/project-workspace.pg.test.ts` 在隔离 PostgreSQL 和真实容器中验证接口所有权、执行阻断、下载、另存副本、原路径版本冲突与恢复后继续执行。文件浏览器脚本的同步冲突段使用明确的响应夹具验证共享树、真实差异渲染、窄屏和确认交互，不能替代上述服务器端恢复验收。
 
 - 服务器项目目录执行：构建 API 后执行 `npx vitest run tests/project-workspace.pg.test.ts tests/project-workspace-regressions.test.ts tests/project-files-isolated.pg.test.ts tests/session-goal-completion.test.ts`。使用 `.local/test-database.yaml` 的独立临时 schema、附件与 cookie，真实 Docker 运行目录由 `mkDockerMountableDir` 提供；要求已有 `keeco-project-runtime:local` 镜像。覆盖空目录物化／创建／删除、目录与文件一起回写、父目录移走再移回、执行期间移动目录和新增文件的冲突保护、旧隐含目录补齐、扫描截断与完成依据。结束清理临时库、目录和自有容器；不能据此宣称真实模型长程研发已验收。
@@ -7,6 +9,7 @@
 - 本地编程执行快照：构建 API 后，普通回归执行 `npx vitest run tests/local-project-folders.test.ts`，使用临时 SQLite、真实文件和明确的沙箱测试端口。真实容器验证执行 `KEECO_TEST_PROJECT_RUNTIME=1 npx vitest run tests/local-project-folders.test.ts`，要求 Docker 与已构建的 `keeco-project-runtime:local` 镜像；快照使用现有 `mkDockerMountableDir` 创建独立目录并清理。验证空目录作为工作目录、目录变化影响源码摘要、生成文件不回写、重复调用不重跑、旧执行记录的覆盖范围保持未知。普通回归不能替代该 Docker 验证。
 
 - DSH／OpenClaw／Hermes 真实本机任务：构建后启动 `node scripts/acceptance/external-agent-setup-live.mjs --native-providers`，再串行运行 `external-agent-tasks-live.mjs --<provider>-only --native --project --file-scenario=<scenario>`。provider 为 `deepseek-harness`、`openclaw`、`hermes-agent`，scenario 为 `approve`、`reject-write`、`cancel-write`、`revoke-write`。使用原生登录／模型，消耗真实服务额度，不能传 `--wire-fixture` 冒充真实验收。检查各结果文件无顶层 `failure`，结束 SIGTERM 清理宿主并核对 `cleaned=true`。协议、版本及边界见[本机运行验收](../../docs/reviews/2026-10-21-native-agent-runtime-validation.md)。
+- 已有原生会话续聊：上述任务命令增加 `--native-resume`，先创建真实原生会话、记住随机口令，再经目录导入并恢复，最终答复必须回忆未重放的口令。OpenClaw 宿主须额外带 `--openclaw-resume-fixture`，使用独立原生会话库及临时配置；现有会话走明确的正式 CLI 本地接口，新任务仍走 A2A。取消后的未知回执不能用于重复执行同一会话。DSH/Hermes 的原生验收历史保留，不直接删除私有数据库内容。结果及实际负向覆盖见[原生续聊验收](../../docs/reviews/2026-10-21-native-library-continuation.md)。
 
 - 本机协议能力：`node scripts/acceptance/native-agent-protocols.mjs` 实测 Codex/ZCode 目录和 WorkBuddy ACP 初始化能力，不发送模型请求；结果 `.local/external-agent-library/protocols.json`，仅关闭自有进程并清理临时目录。
 - 本机智能体项目／会话目录：构建当前工作区后执行 `node scripts/acceptance/external-agent-library.mjs`。独立 SQLite、附件、cookie、密钥和浏览器，读取本机真实协议/索引，验证现有项目与会话列表关联、重复加载幂等、来源标记、Codex 原生历史、目录授权阻断、桌面及窄屏展示；不调用模型、不恢复原会话、不授予目录权限。结果 `.local/external-agent-library/report.json` 须 `passed=true`、`cleaned=true`。实现范围见 [本机目录设计](../../docs/plans/2026-10-21-native-agent-library.md)。
@@ -367,9 +370,11 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 - `node scripts/acceptance/profile-resources.mjs`：Node 24、当前 API 构建与工作区 5173 Vite；独立临时 SQLite、附件、cookie、内存密钥和浏览器上下文。企业及资源目录使用明确的视觉替身，验证企业筛选、资源搜索、对应服务的 Token／费用链接、异常状态、旧地址回退及三种宽度／深色页面。退出清理临时数据，报告 `.local/profile-resources-acceptance/report.json` 须 `passed=true`、`cleaned=true`。不代表真实企业授权、费用结算、安装包或本地模型代理通过。范围见 [实现记录](../../docs/plans/2026-10-20-profile-enterprise-resources.md)。
 
-文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、个人文件复制/粘贴、项目目录剪切/复制/取消/粘贴、同目录副本命名、拖放、未保存保护和窄屏导航。项目目录移动验证标签与草稿保留、保存到新路径及旧路径消失；复制验证已保存内容、空目录、源文件与未保存草稿保留。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
+文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。并行开发时可加 `--isolated-ui`，启动读取当前源码的独立 Vite 并关闭该验收实例的热更新，避免页面在交互中被其他修改刷新；日常服务不受影响。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、个人文件复制/粘贴、项目目录剪切/复制/取消/粘贴、同目录副本命名、跨项目复制、拖放、未保存保护和窄屏导航。项目目录移动验证标签与草稿保留、保存到新路径及旧路径消失；复制验证已保存内容、空目录、源文件与未保存草稿保留。浏览器自动化不会访问日常个人库；结束关闭服务、独立 Vite 和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
 
 仓库服务连接：运行 `node scripts/acceptance/repository-connections.mjs`，使用当前 Vite、独立 SQLite／附件／cookie 和宿主注入的提供方协议替身。覆盖 GitHub/Gitee 账号验证、仓库／分支读取、加密存储、同账号令牌更新、跨账号拒绝和撤销；合并请求部分覆盖独立读取授权、工作区目录树与并排差异、刷新后恢复工作区、读取期间提交变化拒绝与重新读取、窄屏导航及缺失文本补丁提示。新账号的模型引导通过正常关闭操作跳过，不创建模型或调用模型。报告在 `.local/repository-connections-acceptance/report.json`。不使用真实 PAT，不代表真实远端网络、克隆、推送或发布审查评论验收。退出时关闭隔离宿主及浏览器并清理数据目录。
+
+服务器项目仓库：先用 `docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile` 更新运行镜像（Git 至少 2.43，构建时检查），Node 24 构建当前 API 后运行 `npx vitest run tests/project-repositories.pg.test.ts`。该用例使用 `.local/test-database.yaml` 的独立临时 schema、附件、cookie、密钥与 Docker 可挂载目录；通过完整 API 验证会话认证、项目所有权与归档限制、逐操作授权、未知推送回执与防重复发送、远端核验、真实容器获取／差异／合入、超过 64 KiB 的补丁、合入与浏览器保存冲突时保留双版本，以及执行中撤销连接。提供方 HTTP 元数据及固定地址到临时裸仓库的映射为受信测试替身，Git 运输和工作区执行均为真实容器；不代表真实 PAT／HTTPS 或服务器浏览器验收。成功和失败均清理测试库、附件、工作区与运输目录。镜像升级同时运行 `tests/repository-git-runtime.test.ts`、`tests/repository-push-transport.test.ts` 和 `tests/project-workspace.pg.test.ts`。
 
 文件浏览器入口现已覆盖项目空目录创建、移动／重命名、删除、Git 暂存与提交、分支切换，以及快速打开未展开的深层文件。快速打开检索遵循目录服务的权限及容量限制，超限明确显示不完整结果。
 
@@ -408,3 +413,7 @@ Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 
 远端获取后的文件审阅同样由 `node scripts/acceptance/repository-push.mjs` 覆盖：临时远端真实修改代码并增加中文目录文件，获取后打开共享审阅标签，检查实际差异、刷新后恢复、390px 文件抽屉及深色主题，并核验本地未保存文件、暂存区和 HEAD 保持原值。提供方认证与网络运输为显式测试替身；独立 SQLite／附件／cookie／Git 目录在结束时清理，不替代真实 HTTPS 或 Windows 验收。截图为 `.local/repository-push-acceptance/comparison-files*.png`。
 
 `repository-push.mjs` 另覆盖“合入本地”：先确认现有工作／暂存修改被保留并阻止写入，再仅清理该脚本创建的临时夹具修改，重新审阅后明确授权并快进到确切远端提交，检查中文文档／代码内容、本地 HEAD、未发生远端写入以及进入源代码管理。新增合入弹窗窄屏与深色截图；分叉后的暂停、继续、冲突取消和异常回执通过 `tests/repository-integration.test.ts` 的真实临时仓库测试覆盖，不将其标记为这条浏览器脚本已完成的交互验收。
+
+### 外部智能体共享会话展示
+
+构建当前工作区 API 并保持 Vite 5173 运行，分别执行 `node scripts/acceptance/codex-presentation.mjs` 和 `node scripts/acceptance/codex-presentation.mjs --claude-code`。两者使用显式协议夹具与真实独立 personal-local 后端／浏览器，验证实时步骤、工具输出、最终答复去重、刷新和宿主重启恢复、窄屏及未认证隔离，结束清理临时 SQLite、附件、cookie 与宿主。报告在 `.local/<provider>-presentation-acceptance/`。其余提供方的协议、连接和持久化矩阵见 [共享会话展示验收](../../docs/reviews/2026-10-21-external-agent-session-presentation.md)；不能将这些夹具验收称为八个原生应用连接真实模型的全面验收。

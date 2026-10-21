@@ -264,3 +264,127 @@ it('moves keyboard commands to the visible ancestor after collapsing all folders
     'true'
   );
 });
+
+it('restores expanded branches through current listings and isolates owners', async () => {
+  sessionStorage.clear();
+  const nested = { key: 'source/nested', name: 'nested', folder: true };
+  const leaf = { key: 'source/nested/index.ts', name: 'index.ts', folder: false };
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: !parent ? [folder] : parent.key === folder.key ? [nested] : [leaf]
+  }));
+  const renderTree = (scope: string) =>
+    render(<FileNavigator label="文件" expansionScope={scope} load={load} onOpen={vi.fn()} />);
+  let view = renderTree('account-a:project');
+  fireEvent.click(await screen.findByText('source'));
+  fireEvent.click(await screen.findByText('nested'));
+  await screen.findByText('index.ts');
+  view.unmount();
+  view = renderTree('account-b:project');
+  await screen.findByText('source');
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  view.unmount();
+  view = renderTree('account-a:project');
+  await screen.findByText('index.ts');
+  fireEvent.click(screen.getByRole('button', { name: '折叠全部文件夹' }));
+  view.unmount();
+  renderTree('account-a:project');
+  await screen.findByText('source');
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  sessionStorage.clear();
+});
+
+it('does not reopen the active path on refresh and can explicitly reveal it again', async () => {
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [file] : [folder]
+  }));
+  const renderTree = (revision: number) => (
+    <FileNavigator
+      label="文件"
+      load={load}
+      onOpen={vi.fn()}
+      selectedKey={file.key}
+      reveal={[folder]}
+      revision={revision}
+    />
+  );
+  const view = render(renderTree(0));
+  await screen.findByText('readme.md');
+  fireEvent.click(screen.getByRole('button', { name: '折叠全部文件夹' }));
+  view.rerender(renderTree(1));
+  await waitFor(() =>
+    expect(load.mock.calls.filter(([parent]) => parent === null)).toHaveLength(2)
+  );
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '定位当前文件' }));
+  await waitFor(() =>
+    expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+      'true'
+    )
+  );
+  expect(screen.getByRole('treeitem', { name: 'readme.md' }).getAttribute('aria-selected')).toBe(
+    'true'
+  );
+});
+
+it('never loads missing or injected saved paths and tolerates disabled storage', async () => {
+  sessionStorage.setItem(
+    'keeco:file-navigation:v1:stale',
+    JSON.stringify(['source', '../private', 'removed'])
+  );
+  const load = vi.fn(async () => ({
+    entries: [{ key: 'current', name: 'current.txt', folder: false }]
+  }));
+  render(<FileNavigator label="文件" expansionScope="stale" load={load} onOpen={vi.fn()} />);
+  await screen.findByText('current.txt');
+  expect(load.mock.calls).toHaveLength(1);
+  const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('disabled');
+  });
+  expect(() =>
+    fireEvent.click(screen.getByRole('button', { name: '折叠全部文件夹' }))
+  ).not.toThrow();
+  fail.mockRestore();
+  sessionStorage.clear();
+});
+
+it('restores nested expansion only after its collapsed ancestor is opened', async () => {
+  const nested = { key: 'source/nested', name: 'nested', folder: true };
+  const leaf = { key: 'source/nested/index.ts', name: 'index.ts', folder: false };
+  sessionStorage.setItem('keeco:file-navigation:v1:nested', JSON.stringify([nested.key]));
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: !parent ? [folder] : parent.key === folder.key ? [nested] : [leaf]
+  }));
+  render(<FileNavigator label="文件" expansionScope="nested" load={load} onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('index.ts');
+  expect(screen.getByRole('treeitem', { name: 'nested' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+  sessionStorage.clear();
+});
+
+it('does not restore the previous owner’s expanded entries while the new root is loading', async () => {
+  const oldLoad = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [file] : [folder]
+  }));
+  const view = render(<FileNavigator label="文件" load={oldLoad} onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('readme.md');
+  let finish!: (directory: ExplorerDirectory<ExplorerEntry>) => void;
+  const load = vi.fn(
+    (_parent: ExplorerEntry | null) =>
+      new Promise<ExplorerDirectory<ExplorerEntry>>((resolve) => {
+        finish = resolve;
+      })
+  );
+  view.rerender(<FileNavigator label="文件" load={load} onOpen={vi.fn()} />);
+  expect(load.mock.calls.map(([parent]) => parent)).toEqual([null]);
+  await act(async () => finish({ entries: [] }));
+  expect(load.mock.calls.map(([parent]) => parent)).toEqual([null]);
+});

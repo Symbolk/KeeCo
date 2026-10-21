@@ -9,3 +9,12 @@ export * from './local-execution.js';
 export * from './local-files.js';
 export * from './local-repository-clones.js';
 export * from './repository-clone-runner.js';
+export * from './repository-push.js';
+export * from './repository-push-store.js';
+export * from './repository-push-transport.js';
+export * from './local-repository-pushes.js';
+export * from './repository-push-verification.js';
+
+export * from './repository-fetch.js';
+
+export * from './repository-comparison.js';

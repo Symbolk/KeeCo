@@ -12,7 +12,7 @@ export function ExternalAgentModelSource({
   models,
   disabled
 }: {
-  provider: 'openclaw' | 'hermes-agent';
+  provider: 'deepseek-harness' | 'openclaw' | 'hermes-agent';
   models: AuthorizedModel[];
   disabled?: boolean;
 }) {

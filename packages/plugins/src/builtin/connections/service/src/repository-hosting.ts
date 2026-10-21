@@ -18,6 +18,7 @@ import { createHttpRequestConnector } from './http-request.js';
 import { createConnectorPlugin } from './plugin.js';
 import { repositoryWriteOperations, invokeRepositoryWrite } from './repository-create.js';
 import type { RepositorySubmissions } from './repository-submissions.js';
+import { invokeRepositoryPush, repositoryPushOperations, repositoryFetchOperation, repositoryComparisonOperations, type RepositoryPushHost } from './repository-pushing.js';
 import { repositoryReviewOperations, invokeRepositoryReview } from './repository-reviews.js';
 
 const endpoints = {
@@ -43,6 +44,7 @@ export interface RepositoryHostingTransport {
   }): Promise<{ status: number; json?: unknown; headers?: Record<string, unknown> }>;
 }
 export interface RepositoryHostingOptions {
+  push?: RepositoryPushHost;
   submissions?: RepositorySubmissions;
   /** Trusted host test seam. No endpoint/transport override is accepted through HTTP or tool input. */
   transport?: RepositoryHostingTransport;
@@ -215,7 +217,23 @@ export function createRepositoryHostingConnector(
   return {
     id: provider,
     title: endpoint.title,
+    resultFailure(operation, output) {
+      if (operation === 'push') {
+        const submission = object(output.submission);
+        if (submission?.status === 'succeeded') return null;
+        return { code: submission?.status === 'rejected' ? 'repository_submission_rejected' : 'repository_submission_unconfirmed', message: '推送尚未确认完成。请查询原推送记录，不要重新提交。' };
+      }
+      if (operation !== 'create-pull') return null;
+      const submission = object(output.submission);
+      if (submission?.status === 'succeeded' && object(submission.pull)) return null;
+      return submission?.status === 'rejected'
+        ? { code: 'repository_submission_rejected', message: '合并请求未创建，请查看提交记录中的原因。' }
+        : { code: 'repository_submission_unconfirmed', message: '合并请求创建结果未确认。请查询原提交记录和远端列表，不要重新提交。' };
+    },
     operations: [
+      ...(options.push ? repositoryPushOperations : []),
+      ...(options.push?.fetch ? [repositoryFetchOperation] : []),
+      ...(options.push?.compare && options.push?.patch ? repositoryComparisonOperations : []),
       ...repositoryReviewOperations,
       ...(options.submissions && transport.post ? repositoryWriteOperations : []),
       ...(options.clone ? [{ id: 'clone', title: '克隆仓库到已选择的本机目录', effect: 'idempotent' as const, version: '1.0.0',
@@ -288,6 +306,28 @@ export function createRepositoryHostingConnector(
     },
     async invoke(operation, value, input, context: ConnectorInvokeContext) {
       const credential = credentialOf(value, provider);
+      if (repositoryPushOperations.some(item => item.id === operation) || operation === 'fetch' || repositoryComparisonOperations.some(item => item.id === operation)) {
+        if (!options.push) throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入项目推送。');
+        return invokeRepositoryPush(operation, input, context, provider, options.push, async target => {
+          const result = await get(credential.token, `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`, context.signal);
+          const resolved = repository(provider, result.json);
+          if (resolved.owner !== target.owner || resolved.name !== target.repo)
+            throw new ConnectorInvokeError('repository_review_changed', '仓库身份已变化，请重新选择仓库。');
+          return { repository: resolved, token: credential.token, login: credential.login };
+        }, async (target, expectedRepository, branch, signal) => {
+          await context.authority?.revalidate();
+          const path = `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
+          const response = object((await get(credential.token, `${path}/branches/${encodeURIComponent(branch)}`, signal)).json);
+          const commit = oid(object(response?.commit)?.sha);
+          if (response?.name !== branch || !commit)
+            throw new ConnectorInvokeError('repository_invalid_response', '远端未返回可核验的分支提交。');
+          const current = repository(provider, (await get(credential.token, path, signal)).json);
+          if (current.externalId !== expectedRepository.externalId || current.fullName !== expectedRepository.fullName)
+            throw new ConnectorInvokeError('repository_review_changed', '核验期间仓库身份发生变化，请重新选择仓库。');
+          await context.authority?.revalidate();
+          return commit.toLowerCase();
+        });
+      }
       if (repositoryWriteOperations.some(item => item.id === operation)) {
         if (!options.submissions || !transport.post) throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入远端提交。');
         return invokeRepositoryWrite(provider, operation, input, context, options.submissions, async path => {

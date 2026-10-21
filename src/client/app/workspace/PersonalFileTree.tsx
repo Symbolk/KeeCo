@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Input, Modal, type MenuProps } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
@@ -12,6 +12,7 @@ import { useFileBrowserNavigation, useFileOpen, fileEntryKey } from './FileOpenC
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { downloadFileEntry } from './FileDownloadButton';
 import type { FileSystemAction } from './FileSystemExplorer';
+import { EditorDraftScope } from '../../shared/agent/editorDraftStorage';
 
 type Entry = ExplorerEntry & { file: FileEntry };
 const treeEntry = (file: FileEntry): Entry => ({
@@ -21,6 +22,7 @@ const treeEntry = (file: FileEntry): Entry => ({
   file
 });
 export function PersonalFileTree() {
+  const scope = useContext(EditorDraftScope);
   const [params, setParams] = useSearchParams();
   const folderId = params.get('folderId') ?? '';
   const open = useFileOpen();
@@ -205,6 +207,7 @@ export function PersonalFileTree() {
     <>
       <FileNavigator
         label="我的文件"
+        expansionScope={scope ? JSON.stringify([scope, 'files']) : undefined}
         load={load}
         revision={revision}
         selectedKey={selectedKey}

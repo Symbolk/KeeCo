@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectView } from '@keeco/contracts';
+import type { ProjectView, ProjectRepositoryLink } from '@keeco/contracts';
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
 import { ProjectError, type PgProjects, type ProjectActor } from './projects-pg.js';
 import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from './sqlite.js';
 
 export type ProjectRepository = Pick<
   PgProjects,
-  'list' | 'get' | 'create' | 'update' | 'sessionProjects' | 'sessions' | 'assign'
+  'list' | 'get' | 'create' | 'update' | 'sessionProjects' | 'sessions' | 'assign' | 'setRepository'
 >;
 type Row = Record<string, SessionSqlValue>;
 const view = (r: Row): ProjectView => ({
@@ -19,6 +19,9 @@ const view = (r: Row): ProjectView => ({
   sessionCount: Number(r.session_count ?? 0),
   createdAt: new Date(Number(r.created_at)).toISOString(),
   updatedAt: new Date(Number(r.updated_at)).toISOString(),
+  ...(r.repository_link
+    ? { repository: JSON.parse(String(r.repository_link)) as ProjectRepositoryLink }
+    : {}),
   ...(r.local_path ? { localFolder: { path: String(r.local_path) } } : {})
 });
 const owner = `SELECT a.id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
@@ -67,6 +70,9 @@ export class SqliteProjects implements ProjectRepository {
       {
         sql: 'CREATE UNIQUE INDEX projects_local_folder ON projects(tenant_id,owner_user_id,local_path) WHERE local_path IS NOT NULL'
       }
+    ]);
+    await database.migrate('project-repository-link', 1, [
+      { sql: 'ALTER TABLE projects ADD COLUMN repository_link TEXT' }
     ]);
     return new SqliteProjects(database);
   }
@@ -195,6 +201,41 @@ export class SqliteProjects implements ProjectRepository {
       device: String(row.local_device),
       inode: String(row.local_inode)
     };
+  }
+  /** Called only after resolving the remote identity through the connection owner. */
+  async setRepository(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    repository: ProjectRepositoryLink | null
+  ) {
+    const project = await this.get(actor, id);
+    if (project.lifecycle !== 'active')
+      throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+    if (project.revision !== expectedRevision)
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    try {
+      await this.database.transaction([
+        await this.accessGuard(actor, id, expectedRevision, true),
+        {
+          sql: 'UPDATE projects SET repository_link=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? RETURNING id',
+          params: [
+            repository ? JSON.stringify(repository) : null,
+            Date.now(),
+            id,
+            expectedRevision
+          ],
+          expectRows: 1
+        }
+      ]);
+    } catch (error) {
+      // Re-read authorization before reporting a competing project update.
+      await this.get(actor, id);
+      if ((await this.get(actor, id)).revision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      throw error;
+    }
+    return this.get(actor, id);
   }
   async update(actor: ProjectActor, id: string, input: Parameters<PgProjects['update']>[2]) {
     await this.get(actor, id);

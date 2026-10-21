@@ -176,8 +176,8 @@ export class DesktopExternalAgentSetup {
       apiKey?: string | undefined;
     }
   ) {
-    if (isNativeAcpProvider(provider) && (!['openclaw', 'hermes-agent'].includes(provider) || !['local', 'keeco'].includes(input.authMode))) throw new Error('external_agent_native_login_managed_by_runtime');
-    if (input.authMode === 'keeco' && (!['openclaw', 'hermes-agent'].includes(provider) || !input.model || input.apiKey || input.baseUrl)) throw new Error('external_agent_model_source_invalid');
+    if (isNativeAcpProvider(provider) && !['local', 'keeco'].includes(input.authMode)) throw new Error('external_agent_native_login_managed_by_runtime');
+    if (input.authMode === 'keeco' && (!isNativeAcpProvider(provider) || !input.model || input.apiKey || input.baseUrl)) throw new Error('external_agent_model_source_invalid');
     if (
       ['opencode', 'zcode', 'workbuddy'].includes(provider) &&
       !['api-key', 'local'].includes(input.authMode)

@@ -281,6 +281,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
       <ProjectFileQuickOpen projectId={projectId} open={quickOpen} onClose={() => setQuickOpen(false)} selectedPath={selectedPath} />
       <FileNavigator
         label="项目文件"
+        expansionScope={store.scope ? JSON.stringify([store.scope, 'project', projectId]) : undefined}
         notice={error && !dialog ? <p role="alert" className="file-navigator-error">{error}</p> : undefined}
         load={load}
         revision={revision}

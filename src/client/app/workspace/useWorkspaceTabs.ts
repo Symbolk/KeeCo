@@ -1,3 +1,4 @@
+import type { RepositoryComparisonReference } from '@keeco/contracts';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '../../shared/agent/OfficePreview';
@@ -13,6 +14,7 @@ export interface PersonalFilesView {
   layout: 'grid' | 'list';
 }
 export type SessionTab =
+  | { key: string; kind: 'repository-comparison'; title: string; reference: RepositoryComparisonReference }
   | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
   | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
   | { key: string; kind: SessionTool | 'start' | 'meeting'; title: string }

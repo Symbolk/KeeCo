@@ -7,6 +7,7 @@ import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { isEntityId } from '@keeco/ids';
 import { PgProjects, PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -16,7 +17,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
     if (!config.database) throw Error('Dedicated test database required');
     const schema = 'projects_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-projects-'));
-    const database = { ...config.database, schema };
+    const database = boundedTestDatabase(config.database, schema);
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
@@ -94,6 +95,30 @@ describePg('personal Projects in the actual API and admission transaction', () =
       expect(
         (await app.inject({ url: '/api/v1/projects', headers: other.headers })).json().projects
       ).toEqual([]);
+
+      const projects = new PgProjects(pool);
+      const link = {
+        provider: 'github' as const,
+        connectionId: project.id,
+        externalId: 'verified-external-id',
+        owner: 'owner',
+        repo: 'source',
+        branch: 'feature/中文'
+      };
+      await expect(
+        projects.setRepository(other.actor, project.id, project.revision, link)
+      ).rejects.toMatchObject({ code: 'project_denied' });
+      const links = await Promise.allSettled([
+        projects.setRepository(owner.actor, project.id, project.revision, link),
+        projects.setRepository(owner.actor, project.id, project.revision, link)
+      ]);
+      expect(links.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect((await projects.get(owner.actor, project.id)).repository).toEqual(link);
+      expect((await new PgProjects(pool).get(owner.actor, project.id)).repository).toEqual(link);
+      const linked = await projects.get(owner.actor, project.id);
+      await projects.setRepository(owner.actor, project.id, linked.revision, null);
+      expect((await projects.get(owner.actor, project.id)).repository).toBeUndefined();
+      project.revision = (await projects.get(owner.actor, project.id)).revision;
 
       async function credential(headers = owner.headers) {
         const response = await app.inject({
@@ -200,7 +225,6 @@ describePg('personal Projects in the actual API and admission transaction', () =
       const restored = await update(archived.json().project.revision, 'active');
       expect(restored.statusCode).toBe(200);
 
-      const projects = new PgProjects(pool);
       const store = new PgSessionStore(pool);
       const currentRevision = async () =>
         (await store.getSession({ tenantId: owner.actor.tenantId }, sessionId))!.revision;
@@ -280,7 +304,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
         await api?.app.close();
       } finally {
         try {
-          await pool.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
           rmSync(directory, { recursive: true, force: true });

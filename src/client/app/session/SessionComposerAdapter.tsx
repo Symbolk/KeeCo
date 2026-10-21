@@ -1427,7 +1427,7 @@ export default function SessionComposerAdapter({
               <>
                 {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
                 {projectChrome}
-                {(externalProvider === 'openclaw' || externalProvider === 'hermes-agent') && <ExternalAgentModelSource key={`${user?.accountId}:${externalProvider}`} provider={externalProvider} models={models.data ?? []} disabled={locked} />}
+                {(externalProvider === 'deepseek-harness' || externalProvider === 'openclaw' || externalProvider === 'hermes-agent') && <ExternalAgentModelSource key={`${user?.accountId}:${externalProvider}`} provider={externalProvider} models={models.data ?? []} disabled={locked} />}
                 {(externalProvider === 'codex' ||
                   externalProvider === 'zcode' ||
                   externalProvider === 'workbuddy' || externalProvider === 'deepseek-harness' || externalProvider === 'hermes-agent' || externalProvider === 'openclaw') && (

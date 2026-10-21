@@ -1,3 +1,4 @@
+import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
@@ -16,10 +17,26 @@ import {
 import { RepositoryCloneControls, RepositoryCloneJobs } from './RepositoryCloneControls';
 import { ConnectServiceForm } from './ConnectServiceForm';
 import { RepositoryPullList } from './RepositoryPullList';
+import { RepositoryPushControls, useRepositoryPushCapability } from './RepositoryPushControls';
+import {
+  ProjectRepositoryControls,
+  ProjectRepositoryUnlink,
+  projectRepositoryQuery
+} from './ProjectRepositoryControls';
+import type { ProjectRepositoryLink } from '@keeco/contracts';
 import './RepositoryBrowserDialog.css';
 
 type RepositoryConnection = ManagedConnection & { connectorId: RepositoryProvider };
-export function RepositoryBrowserDialog({ open, onClose }: { open: boolean; onClose(): void }) {
+type PushProject = { id: string; branch?: string; local?: boolean };
+export function RepositoryBrowserDialog({
+  open,
+  onClose,
+  project
+}: {
+  open: boolean;
+  onClose(): void;
+  project?: PushProject;
+}) {
   return (
     <Modal
       title="代码仓库"
@@ -31,15 +48,48 @@ export function RepositoryBrowserDialog({ open, onClose }: { open: boolean; onCl
     >
       {open && (
         <>
-          <RepositoryBrowser onOpenReview={onClose} />
+          <ProjectRepositoryBrowser onOpenReview={onClose} project={project} />
           <RepositoryCloneJobs onOpenProject={onClose} />
         </>
       )}
     </Modal>
   );
 }
-function RepositoryBrowser({ onOpenReview }: { onOpenReview(): void }) {
-  const [connectionId, setConnectionId] = useState('');
+function ProjectRepositoryBrowser({
+  onOpenReview,
+  project
+}: {
+  onOpenReview(): void;
+  project?: PushProject;
+}) {
+  const current = useQuery({ ...projectRepositoryQuery(project?.id ?? ''), enabled: !!project });
+  if (project && current.isPending) return <p role="status">正在读取项目仓库…</p>;
+  if (project && current.isError)
+    return (
+      <p role="alert">
+        {current.error.message}
+        <Button onClick={() => void current.refetch()}>重试</Button>
+      </p>
+    );
+  return (
+    <RepositoryBrowser
+      key={project?.id ?? 'catalog'}
+      onOpenReview={onOpenReview}
+      project={project}
+      initialTarget={current.data?.project.repository}
+    />
+  );
+}
+function RepositoryBrowser({
+  onOpenReview,
+  project,
+  initialTarget
+}: {
+  onOpenReview(): void;
+  project?: PushProject;
+  initialTarget?: ProjectRepositoryLink;
+}) {
+  const [connectionId, setConnectionId] = useState(initialTarget?.connectionId ?? '');
   const [form, setForm] = useState<'connect' | 'update' | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<RemoteRepositoryView>();
@@ -116,6 +166,59 @@ function RepositoryBrowser({ onOpenReview }: { onOpenReview(): void }) {
     },
     [id, form]
   );
+  const restored = useRef(false);
+  const restoreRequest = useRef<AbortController | null>(null);
+  const chooseRepository = (repository: RemoteRepositoryView) => {
+    restored.current = true;
+    restoreRequest.current?.abort();
+    setLoading(false);
+    setError('');
+    setSelected(repository);
+  };
+  useEffect(() => {
+    if (!initialTarget || restored.current || !accounts.data) return;
+    if (!connection || connection.status !== 'active') {
+      setError('关联的仓库账号不可用，请更新凭据或选择其他账号。');
+      return;
+    }
+    if (id !== initialTarget.connectionId) {
+      restored.current = true;
+      return;
+    }
+    const controller = new AbortController();
+    restoreRequest.current = controller;
+    setLoading(true);
+    void apiGet<{ repository: RemoteRepositoryView }>('/api/v1/repositories/entry', {
+      query: {
+        provider: initialTarget.provider,
+        connectionId: initialTarget.connectionId,
+        owner: initialTarget.owner,
+        repo: initialTarget.repo
+      },
+      signal: controller.signal
+    })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (
+          result.repository.externalId !== initialTarget.externalId ||
+          result.repository.provider !== initialTarget.provider ||
+          result.repository.fullName !== `${initialTarget.owner}/${initialTarget.repo}`
+        )
+          throw new Error('关联仓库的身份已变化，请重新选择并确认关联。');
+        setSelected(result.repository);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted)
+          setError(cause instanceof Error ? cause.message : '无法恢复项目仓库。');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          restored.current = true;
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [accounts.data, id, connection, initialTarget]);
   const direct = repositoryRefSchema.safeParse({
     owner: query.trim().split('/')[0],
     repo: query.trim().split('/')[1]
@@ -139,7 +242,7 @@ function RepositoryBrowser({ onOpenReview }: { onOpenReview(): void }) {
           signal: controller.signal
         }
       );
-      if (!controller.signal.aborted) setSelected(result.repository);
+      if (!controller.signal.aborted) chooseRepository(result.repository);
     } catch (cause) {
       if (!controller.signal.aborted)
         setError(cause instanceof Error ? cause.message : '无法读取仓库');
@@ -181,6 +284,7 @@ function RepositoryBrowser({ onOpenReview }: { onOpenReview(): void }) {
         connection={connection}
         onBack={() => setSelected(undefined)}
         onOpenReview={onOpenReview}
+        project={project}
       />
     );
   const filtered = repositories.filter((repo) =>
@@ -241,10 +345,17 @@ function RepositoryBrowser({ onOpenReview }: { onOpenReview(): void }) {
           无法读取连接账号。<Button onClick={() => void accounts.refetch()}>重试</Button>
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <>
+          <p role="alert">{error}</p>
+          {project && initialTarget && (
+            <ProjectRepositoryUnlink projectId={project.id} onDone={() => setError('')} />
+          )}
+        </>
+      )}
       <div className="repository-browser-list" aria-label="可访问的仓库">
         {filtered.map((repo) => (
-          <Button key={repo.externalId} onClick={() => setSelected(repo)}>
+          <Button key={repo.externalId} onClick={() => chooseRepository(repo)}>
             <GitBranch size={16} />
             <span>
               <strong>{repo.fullName}</strong>
@@ -279,13 +390,29 @@ function RepositoryDetail({
   repository,
   connection,
   onBack,
-  onOpenReview
+  onOpenReview,
+  project
 }: {
   repository: RemoteRepositoryView;
   connection: RepositoryConnection;
   onBack(): void;
   onOpenReview(): void;
+  project?: PushProject;
 }) {
+  const pushAvailable = useRepositoryPushCapability(repository.provider);
+  const fetchAvailable = useRepositoryPushCapability(repository.provider, 'fetch');
+  const linkedProject = useQuery({
+    ...projectRepositoryQuery(project?.id ?? ''),
+    enabled: !!project
+  });
+  const link = linkedProject.data?.project.repository;
+  const pushProject = project && {
+    ...project,
+    branch:
+      link?.connectionId === connection.connectionId && link.externalId === repository.externalId
+        ? (link.branch ?? project.branch)
+        : project.branch
+  };
   const [page, setPage] = useState(1);
   const branches = useQuery({
     queryKey: ['repository-branches', connection.connectionId, repository.externalId, page],
@@ -319,43 +446,110 @@ function RepositoryDetail({
       <a href={repository.webUrl} target="_blank" rel="noreferrer">
         在 {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'} 打开仓库
       </a>
-      <RepositoryCloneControls repository={repository} connection={connection} />
-      <Tabs items={[{ key: 'branches', label: '分支', children: <>
-      {branches.isPending && <p role="status">正在读取分支…</p>}
-      {branches.isError && (
-        <p role="alert">
-          {branches.error.message}
-          <Button onClick={() => void branches.refetch()}>重试</Button>
-        </p>
+      {project && (
+        <ProjectRepositoryControls
+          projectId={project.id}
+          repository={repository}
+          connectionId={connection.connectionId}
+        />
       )}
-      <ul className="repository-browser-branches">
-        {branches.data?.branches.map((branch) => (
-          <li key={branch.name}>
-            <GitBranch size={14} />
-            <span>{branch.name}</span>
-            <small>
-              {branch.commit.slice(0, 8)}
-              {branch.protected ? ' · 受保护' : ''}
-            </small>
-          </li>
-        ))}
-      </ul>
-      {!branches.isError && branches.data && !branches.data.branches.length && (
-        <p>当前没有可读取的分支。</p>
-      )}
-      <div className="repository-browser-actions">
-        {page > 1 && (
-          <Button disabled={branches.isFetching} onClick={() => setPage((value) => value - 1)}>
-            上一页
-          </Button>
-        )}
-        {branches.data?.hasMore && (
-          <Button disabled={branches.isFetching} onClick={() => setPage((value) => value + 1)}>
-            下一页
-          </Button>
-        )}
-      </div>
-      </> }, { key: 'pulls', label: '合并请求', children: <RepositoryPullList repository={repository} connection={connection} onOpen={onOpenReview} /> }]} />
+      <Tabs
+        items={[
+          {
+            key: 'branches',
+            label: '分支',
+            children: (
+              <>
+                <RepositoryCloneControls repository={repository} connection={connection} />
+                {branches.isPending && <p role="status">正在读取分支…</p>}
+                {branches.isError && (
+                  <p role="alert">
+                    {branches.error.message}
+                    <Button onClick={() => void branches.refetch()}>重试</Button>
+                  </p>
+                )}
+                <ul className="repository-browser-branches">
+                  {branches.data?.branches.map((branch) => (
+                    <li key={branch.name}>
+                      <GitBranch size={14} />
+                      <span>{branch.name}</span>
+                      <small>
+                        {branch.commit.slice(0, 8)}
+                        {branch.protected ? ' · 受保护' : ''}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+                {!branches.isError && branches.data && !branches.data.branches.length && (
+                  <p>当前没有可读取的分支。</p>
+                )}
+                <div className="repository-browser-actions">
+                  {page > 1 && (
+                    <Button
+                      disabled={branches.isFetching}
+                      onClick={() => setPage((value) => value - 1)}
+                    >
+                      上一页
+                    </Button>
+                  )}
+                  {branches.data?.hasMore && (
+                    <Button
+                      disabled={branches.isFetching}
+                      onClick={() => setPage((value) => value + 1)}
+                    >
+                      下一页
+                    </Button>
+                  )}
+                </div>
+              </>
+            )
+          },
+          ...(project && project.local !== false && fetchAvailable
+            ? [
+                {
+                  key: 'fetch',
+                  label: '获取更新',
+                  children: (
+                    <RepositoryFetchControls
+                      onOpen={onOpenReview}
+                      key={`${connection.connectionId}:${repository.externalId}:${project.id}:${pushProject?.branch ?? ''}`}
+                      repository={repository}
+                      connection={connection}
+                      project={pushProject!}
+                    />
+                  )
+                }
+              ]
+            : []),
+          {
+            key: 'pulls',
+            label: '合并请求',
+            children: (
+              <RepositoryPullList
+                repository={repository}
+                connection={connection}
+                onOpen={onOpenReview}
+              />
+            )
+          },
+          ...(project && project.local !== false && pushAvailable
+            ? [
+                {
+                  key: 'push',
+                  label: '推送项目',
+                  children: (
+                    <RepositoryPushControls
+                      key={`${connection.connectionId}:${repository.externalId}:${project.id}:${pushProject?.branch ?? ''}`}
+                      repository={repository}
+                      connection={connection}
+                      project={pushProject!}
+                    />
+                  )
+                }
+              ]
+            : [])
+        ]}
+      />
     </div>
   );
 }

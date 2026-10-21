@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { FileEntry } from './FileEntries';
-import type { RepositoryReviewReference } from '@keeco/contracts';
+import type { RepositoryReviewReference, RepositoryComparisonReference } from '@keeco/contracts';
 
 /** A hosting workspace decides where a file opens; file identity and viewers stay shared. */
 const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<boolean>) | null>(
@@ -9,6 +9,7 @@ const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<b
 export interface ProjectFileHost {
   openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;
   openGit: (projectId: string) => void;
+  openRepositoryComparison?: (reference: RepositoryComparisonReference) => void;
   openRepositoryReview?: (reference: RepositoryReviewReference) => void;
   /** Empty path guards every open editor in the project (e.g. branch checkout). */
   beforeFileChange?: (projectId: string, path: string) => Promise<boolean>;

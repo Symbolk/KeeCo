@@ -130,7 +130,7 @@ export interface RepositoryCloneView {
   updatedAt: string;
 }
 
-const repositoryBranchNameSchema = z
+export const repositoryBranchNameSchema = z
   .string()
   .min(1)
   .max(255)
@@ -178,4 +178,136 @@ export interface RepositoryPullSubmission {
   revisionChanged: boolean;
   message: string | null;
   createdAt: string;
+}
+
+export const repositoryProjectRefSchema = repositoryRefSchema.extend({
+  projectId: projectIdSchema
+});
+export type RepositoryProjectRef = z.infer<typeof repositoryProjectRefSchema>;
+export const repositoryPushLookupSchema = repositoryProjectRefSchema.extend({
+  commandKey: z.string().min(8).max(160)
+});
+export type RepositoryPushLookup = z.infer<typeof repositoryPushLookupSchema>;
+export const repositoryPushListSchema = repositoryProjectRefSchema.extend({
+  commandKey: z.string().min(8).max(160).optional()
+});
+export type RepositoryPushList = z.infer<typeof repositoryPushListSchema>;
+export const repositoryPushReviewSchema = repositoryProjectRefSchema.extend({
+  branch: repositoryBranchNameSchema
+});
+export type RepositoryPushReviewRequest = z.infer<typeof repositoryPushReviewSchema>;
+export const repositoryPushRequestSchema = repositoryPushReviewSchema.extend({
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  commandKey: z.string().min(8).max(160)
+});
+export type RepositoryPushRequest = z.infer<typeof repositoryPushRequestSchema>;
+export interface RepositoryPushReview {
+  revision: string;
+  projectId: string;
+  provider: RepositoryProvider;
+  repository: string;
+  externalRepositoryId: string;
+  sourceBranch: string;
+  sourceCommit: string;
+  branch: string;
+  remoteCommit: string | null;
+  commits: { commit: string; subject: string }[];
+  truncated: boolean;
+  unavailableReason: string | null;
+}
+export interface RepositoryPushSubmission {
+  id: string;
+  commandKey: string;
+  projectId: string;
+  provider: RepositoryProvider;
+  repository: string;
+  externalRepositoryId: string;
+  branch: string;
+  sourceCommit: string;
+  remoteCommit: string | null;
+  status: 'pending' | 'succeeded' | 'rejected' | 'unknown';
+  writeAttempt: 'not-started' | 'may-have-started' | 'reported';
+  message: string | null;
+  createdAt: string;
+  verification?: RepositoryPushVerification;
+}
+/** A remote observation does not change the historical write receipt. */
+export interface RepositoryPushVerification {
+  id: string;
+  submissionId: string;
+  observedCommit: string;
+  matches: boolean;
+  checkedAt: string;
+}
+
+/** externalId is an expected observation, independently resolved by the provider. */
+export const projectRepositorySetSchema = z.strictObject({
+  expectedRevision: z.number().int().positive(),
+  repository: repositoryConnectionSchema
+    .extend({
+      ...repositoryRefSchema.shape,
+      externalId: z.string().min(1).max(200),
+      branch: repositoryBranchNameSchema.nullable()
+    })
+    .nullable()
+});
+
+export interface RepositoryFetchResult {
+  projectId: string;
+  provider: RepositoryProvider;
+  repository: string;
+  externalRepositoryId: string;
+  branch: string;
+  commit: string;
+  previousCommit: string | null;
+  /** Comparison is an observation of this exact local commit, not a live status. */
+  localCommit: string | null;
+  ahead: number | null;
+  behind: number | null;
+  related: boolean | null;
+  commits: { commit: string; subject: string }[];
+  truncated: boolean;
+  fetchedAt: string;
+}
+
+export const repositoryFetchRequestSchema = repositoryPushReviewSchema.extend({
+  expectedRepositoryId: z.string().min(1).max(200)
+});
+export type RepositoryFetchRequest = z.infer<typeof repositoryFetchRequestSchema>;
+
+export const repositoryCompareRequestSchema = repositoryFetchRequestSchema.extend({
+  localCommit: repositoryCommitSchema.nullable().default(null),
+  remoteCommit: repositoryCommitSchema
+});
+export type RepositoryCompareRequest = z.infer<typeof repositoryCompareRequestSchema>;
+export const repositoryComparisonPathSchema = z.string().min(1).max(4096).refine(path =>
+  !path.includes('\0') && !path.includes('\\') && !path.startsWith('/') && path.split('/').every(part => part && part !== '.' && part !== '..')
+);
+export const repositoryCompareFileSchema = repositoryCompareRequestSchema.extend({
+  path: repositoryComparisonPathSchema,
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/)
+});
+export type RepositoryCompareFileRequest = z.infer<typeof repositoryCompareFileSchema>;
+export const repositoryComparisonReferenceSchema = repositoryConnectionSchema.extend(repositoryCompareRequestSchema.shape);
+export type RepositoryComparisonReference = z.infer<typeof repositoryComparisonReferenceSchema>;
+export interface RepositoryComparisonFile {
+  path: string;
+  previousPath: string | null;
+  status: 'added' | 'modified' | 'removed' | 'renamed' | 'changed';
+  kind: 'file' | 'symlink' | 'submodule';
+}
+export interface RepositoryComparison {
+  revision: string;
+  localCommit: string | null;
+  remoteCommit: string;
+  baseCommit: string | null;
+  mode: 'incoming' | 'unrelated' | 'initial';
+  files: RepositoryComparisonFile[];
+  truncated: boolean;
+}
+export interface RepositoryComparisonPatch {
+  revision: string;
+  file: RepositoryComparisonFile;
+  patch: string | null;
+  unavailableReason: string | null;
 }

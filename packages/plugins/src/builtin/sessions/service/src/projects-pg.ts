@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectView, ProjectCatalogView } from '@keeco/contracts';
+import type { ProjectView, ProjectCatalogView, ProjectRepositoryLink } from '@keeco/contracts';
 
 export type ProjectActor = { tenantId: string; userId: string };
 type Query = Pick<Pool, 'query'>;
@@ -33,10 +33,14 @@ type Row = {
   lifecycle: 'active' | 'archived';
   revision: number;
   session_count?: string;
+  repository_link?: string | null;
   created_at: Date;
   updated_at: Date;
 };
 const view = (row: Row): ProjectView => ({
+  ...(row.repository_link
+    ? { repository: JSON.parse(row.repository_link) as ProjectRepositoryLink }
+    : {}),
   id: row.id,
   name: row.name,
   description: row.description,
@@ -104,7 +108,8 @@ export async function admitProject(
   );
   const priorId = link.rows[0]?.project_id;
   if (!input.requestedProjectId) return { ok: true, projectId: priorId ?? null };
-  if (!input.newSession) return { ok: input.requestedProjectId === priorId, projectId: priorId ?? null };
+  if (!input.newSession)
+    return { ok: input.requestedProjectId === priorId, projectId: priorId ?? null };
   const projectId = input.requestedProjectId;
   if (!input.userId) return { ok: false };
   const project = await readOwnedProject(
@@ -182,6 +187,34 @@ export class PgProjects {
         [actor.tenantId, actor.userId, input.commandKey, digest, id]
       );
       return view(created.rows[0]!);
+    });
+  }
+  /** Saved target is metadata, never an access grant or a Git configuration write. */
+  async setRepository(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    repository: ProjectRepositoryLink | null
+  ): Promise<ProjectView> {
+    return this.transaction(async (db) => {
+      const project = await readOwnedProject(db, actor, id);
+      if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+      if (project.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+      const changed = await db.query<Row>(
+        `UPDATE projects SET repository_link=$4,revision=revision+1,updated_at=now()
+         WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND revision=$5 AND lifecycle='active' RETURNING *`,
+        [
+          id,
+          actor.tenantId,
+          actor.userId,
+          repository ? JSON.stringify(repository) : null,
+          expectedRevision
+        ]
+      );
+      if (!changed.rows[0])
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      return view({ ...changed.rows[0], session_count: project.session_count ?? '0' });
     });
   }
   async update(

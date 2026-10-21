@@ -31,5 +31,6 @@ export {
 export * from './http-request.js';
 export * from './plugin.js';
 export * from './repository-hosting.js';
+export * from './repository-pushing.js';
 
 export * from './repository-submissions.js';

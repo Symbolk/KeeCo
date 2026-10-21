@@ -8,6 +8,12 @@ import type { DesktopHostInput } from './desktop-host.js';
 import type { DesktopProtocol } from './desktop-protocols.js';
 import { workspaceMcp } from './workspace-mcp.js';
 import { createOpenClawHost } from './openclaw-host.js';
+import {
+  deepseekModelPatch,
+  deepseekModelArgs,
+  DSH_MODEL_OPTION,
+  DSH_MODEL_TOKEN_ENV
+} from './deepseek-model-patch.js';
 
 /** Shared ACP adapter inside the existing Cordis connection and Run/Call owner. */
 export function nativeAcpProtocol(
@@ -21,6 +27,7 @@ export function nativeAcpProtocol(
     /** Hermes accepts per-session HTTP MCP but omits mcpCapabilities in initialize. */
     httpMcpCompatibility?: boolean;
     expectedModel?: string;
+    expectedConfigModel?: string;
   }
 ): DesktopProtocol {
   let sessionId = '',
@@ -113,7 +120,38 @@ export function nativeAcpProtocol(
         (reply.sessionId !== undefined && reply.sessionId !== sessionId)
       )
         throw new Error('external_agent_acp_session_required');
-      if (input.expectedModel) {
+      if (input.expectedConfigModel) {
+        const modelOption = (value: Record<string, unknown>) =>
+          (Array.isArray(value.configOptions) ? value.configOptions.map(record) : []).find(
+            (option) => option.category === 'model' && option.type === 'select'
+          );
+        const option = modelOption(reply);
+        const choices = (Array.isArray(option?.options) ? option.options.map(record) : []).flatMap(
+          (item) => (Array.isArray(item.options) ? item.options.map(record) : [item])
+        );
+        if (
+          typeof option?.id !== 'string' ||
+          !choices.some((choice) => choice.value === input.expectedConfigModel)
+        )
+          throw new Error('external_agent_model_binding_unconfirmed');
+        if (option.currentValue !== input.expectedConfigModel) {
+          // Resumed sessions may retain their old selection. Change only the session,
+          // using a value the peer actually advertised, and verify its acknowledgement.
+          const updated = record(
+            await rpc.request(
+              'session/set_config_option',
+              {
+                sessionId,
+                configId: option.id,
+                value: input.expectedConfigModel
+              },
+              15_000
+            )
+          );
+          if (modelOption(updated)?.currentValue !== input.expectedConfigModel)
+            throw new Error('external_agent_model_binding_unconfirmed');
+        }
+      } else if (input.expectedModel) {
         const current = record(reply.models).currentModelId;
         if (
           typeof current !== 'string' ||
@@ -216,7 +254,15 @@ export async function createNativeAcpHost(
     });
     input.signal.throwIfAborted();
     let managedDirectory: string | undefined;
-    if (input.modelRelay) {
+    let deepseekPatch: string | undefined;
+    if (input.modelRelay && input.provider === 'deepseek-harness') {
+      deepseekPatch = join(input.home, 'model.patch.yml');
+      await writeFile(
+        deepseekPatch,
+        JSON.stringify(deepseekModelPatch(input.modelRelay.url, input.modelRelay.access)),
+        { mode: 0o600, flag: 'wx' }
+      );
+    } else if (input.modelRelay) {
       const relay = input.modelRelay;
       if (input.provider !== 'hermes-agent')
         throw new Error('external_agent_model_source_unsupported');
@@ -262,7 +308,12 @@ export async function createNativeAcpHost(
     }
     owner = spawnProtocolProcess({
       command: sandbox.command,
-      args: [...sandbox.args, ...input.nativeAcp.args],
+      args: [
+        ...sandbox.args,
+        ...(deepseekPatch
+          ? deepseekModelArgs(input.nativeAcp.args, deepseekPatch)
+          : input.nativeAcp.args)
+      ],
       cwd: input.cwd,
       env: {
         HOME: userInfo().homedir,
@@ -271,6 +322,7 @@ export async function createNativeAcpHost(
         PYTHONDONTWRITEBYTECODE: '1',
         HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
         ...input.nativeAcp.environment,
+        ...(deepseekPatch ? { [DSH_MODEL_TOKEN_ENV]: input.modelRelay!.token } : {}),
         ...(managedDirectory
           ? {
               HERMES_MANAGED_DIR: managedDirectory,
@@ -298,7 +350,11 @@ export async function createNativeAcpHost(
     // requests do not grant shell execution or bypass exact-content approvals.
     const protocol = nativeAcpProtocol(rpc, {
       ...input,
-      ...(input.modelRelay ? { expectedModel: EXTERNAL_MODEL_ALIAS } : {}),
+      ...(input.modelRelay
+        ? input.provider === 'deepseek-harness'
+          ? { expectedConfigModel: DSH_MODEL_OPTION }
+          : { expectedModel: EXTERNAL_MODEL_ALIAS }
+        : {}),
       httpMcpCompatibility: input.provider === 'hermes-agent',
       mcpServers: [
         {

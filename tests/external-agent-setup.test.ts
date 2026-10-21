@@ -364,7 +364,7 @@ it.each(['codex', 'claude-code'] as const)(
   }
 );
 
-it.each(['openclaw', 'hermes-agent'] as const)(
+it.each(['deepseek-harness', 'openclaw', 'hermes-agent'] as const)(
   'keeps %s model selection in KeeCo and clears it when returning to native configuration',
   async (provider) => {
     const { setup, account, discovery, db } = await world();

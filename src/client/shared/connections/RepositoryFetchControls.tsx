@@ -1,0 +1,149 @@
+import { useNavigate } from 'react-router-dom';
+import { useProjectOpen } from '../../app/workspace/FileOpenContext';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Button, Input } from '@keeco/components/basic';
+import { apiCommand } from '@keeco/shared/api';
+import {
+  repositoryBranchNameSchema,
+  type ManagedConnection,
+  type RemoteRepositoryView,
+  type RepositoryFetchResult
+} from '@keeco/contracts';
+
+export function RepositoryFetchControls({
+  repository,
+  connection,
+  project,
+  onOpen
+}: {
+  repository: RemoteRepositoryView;
+  connection: ManagedConnection;
+  project: { id: string; branch?: string };
+  onOpen?(): void;
+}) {
+  const client = useQueryClient();
+  const workspace = useProjectOpen();
+  const navigate = useNavigate();
+  const [branch, setBranch] = useState(project.branch ?? repository.defaultBranch ?? 'main');
+  const [result, setResult] = useState<RepositoryFetchResult>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function fetchBranch() {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError('');
+    setResult(undefined);
+    try {
+      if (!connection.grantedOperations.includes('fetch')) {
+        await apiCommand(
+          `/api/v1/connections/${encodeURIComponent(connection.connectionId)}/operations`,
+          { operations: ['fetch'] },
+          { signal: controller.signal }
+        );
+        void client.invalidateQueries({ queryKey: ['repository-connections'] });
+      }
+      const response = await apiCommand<{ fetched: RepositoryFetchResult }>(
+        '/api/v1/repositories/fetch',
+        {
+          provider: repository.provider,
+          connectionId: connection.connectionId,
+          owner: repository.owner,
+          repo: repository.name,
+          projectId: project.id,
+          expectedRepositoryId: repository.externalId,
+          branch
+        },
+        { signal: controller.signal }
+      );
+      if (!controller.signal.aborted) setResult(response.fetched);
+    } catch (cause) {
+      setError(
+        controller.signal.aborted
+          ? '已停止等待。已下载的历史会保留，可重新获取当前状态。'
+          : cause instanceof Error
+            ? cause.message
+            : '获取更新未完成，请重试。'
+      );
+    } finally {
+      pending.current = null;
+      setBusy(false);
+    }
+  }
+  async function openComparison() {
+    if (!result || busy) return;
+    setBusy(true); setError('');
+    try {
+      const operations = ['compare', 'compare-file'];
+      if (!operations.every(operation => connection.grantedOperations.includes(operation))) {
+        await apiCommand(`/api/v1/connections/${encodeURIComponent(connection.connectionId)}/operations`, { operations });
+        void client.invalidateQueries({ queryKey: ['repository-connections'] });
+      }
+      const reference = { provider: result.provider, connectionId: connection.connectionId, owner: repository.owner, repo: repository.name,
+        projectId: project.id, branch: result.branch, expectedRepositoryId: result.externalRepositoryId, localCommit: result.localCommit, remoteCommit: result.commit };
+      if (workspace?.openRepositoryComparison) workspace.openRepositoryComparison(reference);
+      else navigate(`/session?project=${encodeURIComponent(project.id)}&comparison=${encodeURIComponent(JSON.stringify(reference))}`);
+      onOpen?.();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开文件审阅。'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section className="repository-fetch" aria-label="获取项目远端更新">
+      <p>获取分支历史，查看本地与远端的提交差异。工作文件和暂存内容保持原样。</p>
+      <label>
+        远端分支
+        <Input
+          aria-label="获取更新的远端分支"
+          value={branch}
+          disabled={busy}
+          onChange={(event) => {
+            setBranch(event.target.value);
+            setResult(undefined);
+          }}
+        />
+      </label>
+      <div className="repository-browser-actions">
+        <Button
+          disabled={busy || !repositoryBranchNameSchema.safeParse(branch).success}
+          onClick={() => void fetchBranch()}
+        >
+          {busy ? '正在获取…' : '获取远端更新'}
+        </Button>
+        {busy && <Button onClick={() => pending.current?.abort()}>停止获取</Button>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <>
+          <Button disabled={busy} onClick={() => void openComparison()}>审阅文件变更</Button>
+          <p role="status">
+            已获取 {result.branch} · {result.commit.slice(0, 10)}
+          </p>
+          <p>
+            {result.localCommit
+              ? `与本地 ${result.localCommit.slice(0, 10)} 比较：本地独有 ${result.ahead} 个提交，远端独有 ${result.behind} 个提交。`
+              : '本地尚无提交。'}
+          </p>
+          {result.related === false && (
+            <p role="alert">本地与远端没有共同历史，请核对项目和仓库。</p>
+          )}
+          <small>获取时间：{new Date(result.fetchedAt).toLocaleString('zh-CN')}</small>
+          {result.commits.length > 0 && (
+            <ul className="repository-browser-branches" aria-label="远端独有提交">
+              {result.commits.map((item) => (
+                <li key={item.commit}>
+                  <code>{item.commit.slice(0, 8)}</code>
+                  <span>{item.subject}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {result.truncated && <p>显示最近 100 个远端独有提交。</p>}
+        </>
+      )}
+    </section>
+  );
+}

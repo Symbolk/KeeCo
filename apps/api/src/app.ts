@@ -1,3 +1,4 @@
+import { PgProjects } from '@keeco/plugins/builtin/sessions';
 import { RepositorySubmissions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
@@ -6644,6 +6645,7 @@ async function buildAppCore(
       if (connectionService)
         registerConnectorRoutes(app, {
           connections: connectionService,
+          projects: new PgProjects(pool),
           readToken: readConnectionToken,
           resolveActor: (request) => {
             const principal = request.sessionPrincipal;

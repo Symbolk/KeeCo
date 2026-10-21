@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
   RepositoryPullFile,
@@ -9,10 +9,7 @@ import type {
 import { apiGet } from '@keeco/shared/api';
 import { Button } from '@keeco/components/basic/Controls';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
-import {
-  FileNavigator,
-  type ExplorerEntry
-} from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import { ChangeFileNavigator, changeLabels as statusLabel } from '@keeco/components/advanced/fileExplorer/ChangeFileNavigator';
 import { ProjectDiffViewer } from './ProjectDiffViewer';
 import { repositoryReviewTab } from './repositoryReviewTab';
 import './RepositoryReviewWorkspace.css';
@@ -101,25 +98,6 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
     </section>
   );
 }
-interface Entry extends ExplorerEntry {
-  path: string;
-}
-const badge: Record<RepositoryPullFile['status'], string> = {
-  added: 'A',
-  modified: 'M',
-  removed: 'D',
-  renamed: 'R',
-  copied: 'C',
-  changed: '•'
-};
-const statusLabel: Record<RepositoryPullFile['status'], string> = {
-  added: '新增',
-  modified: '修改',
-  removed: '删除',
-  renamed: '重命名',
-  copied: '复制',
-  changed: '变更'
-};
 function ReviewFiles({
   reference,
   head,
@@ -152,49 +130,6 @@ function ReviewFiles({
     ]);
   }, [query.data, query.isFetching, query.isError]);
   const selected = files.find((file) => file.path === path) ?? files[0];
-  const { directories, folders } = useMemo(() => {
-    const directories = new Map<string, Entry[]>([['', []]]),
-      folders = new Map<string, Entry>();
-    for (const file of files) {
-      const parts = file.path.split('/');
-      let parent = '';
-      for (const name of parts.slice(0, -1)) {
-        const path = parent ? `${parent}/${name}` : name;
-        if (!folders.has(path)) {
-          const entry = { key: `directory:${path}`, name, path, pathLabel: path, folder: true };
-          folders.set(path, entry);
-          directories.set(path, []);
-          directories.get(parent)!.push(entry);
-        }
-        parent = path;
-      }
-      directories.get(parent)!.push({
-        key: `file:${file.path}`,
-        name: parts.at(-1)!,
-        path: file.path,
-        ariaLabel: file.path,
-        pathLabel: file.path,
-        folder: false,
-        badge: badge[file.status],
-        badgeLabel: statusLabel[file.status]
-      });
-    }
-    return { directories, folders };
-  }, [files]);
-  const currentDirectories = useRef(directories);
-  currentDirectories.current = directories;
-  const load = useCallback(
-    async (entry: Entry | null) => ({
-      entries: currentDirectories.current.get(entry?.path ?? '') ?? []
-    }),
-    []
-  );
-  const reveal = useMemo(() => {
-    const parts = selected?.path.split('/').slice(0, -1) ?? [];
-    return parts
-      .map((_, index) => folders.get(parts.slice(0, index + 1).join('/'))!)
-      .filter(Boolean);
-  }, [folders, selected?.path]);
   if (query.isError)
     return (
       <section className="repository-review-message" role="alert">
@@ -217,14 +152,7 @@ function ReviewFiles({
       )}
       <div className="repository-review-files">
         <FileNavigationRail>
-          <FileNavigator<Entry>
-            label={`变更文件（${files.length}）`}
-            load={load}
-            revision={files.length}
-            selectedKey={selected ? `file:${selected.path}` : undefined}
-            reveal={reveal}
-            onOpen={(entry) => setPath(entry.path)}
-            onRefresh={reload}
+          <ChangeFileNavigator files={files} selectedPath={selected?.path} onSelect={setPath} onRefresh={reload}
             notice={
               query.isFetching ? (
                 <p role="status">正在读取文件差异…</p>

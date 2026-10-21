@@ -17,10 +17,11 @@ import {
   type TreeDataNode
 } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { ChevronsDownUp, Ellipsis, RefreshCw } from 'lucide-react';
+import { ChevronsDownUp, Ellipsis, LocateFixed, RefreshCw } from 'lucide-react';
 import { FileTypeIcon } from './FileTypeIcon';
 import { FileNavigationDismiss } from './FileNavigationRail';
 import './FileNavigator.css';
+import { readFileExpansion, writeFileExpansion } from './fileNavigationStorage';
 
 export interface ExplorerEntry {
   key: string;
@@ -46,6 +47,8 @@ export interface FileNavigatorProps<T extends ExplorerEntry> {
   reveal?: T[];
   /** Branches initially expanded by the owning view; refresh preserves user choices. */
   defaultExpanded?: T[];
+  /** Account/workspace/resource-scoped UI key. Never used to load a resource directly. */
+  expansionScope?: string;
   revision?: number;
   toolbar?: ReactNode;
   rowActions?: (entry: T) => ReactNode;
@@ -70,6 +73,7 @@ export function FileNavigator<T extends ExplorerEntry>({
   selectedKey,
   reveal,
   defaultExpanded,
+  expansionScope,
   revision = 0,
   toolbar,
   rowActions,
@@ -101,6 +105,12 @@ export function FileNavigator<T extends ExplorerEntry>({
   const life = useRef(new AbortController());
   const pending = useRef(new Map<string, Promise<void>>());
   const refreshSequence = useRef(0);
+  const pendingReveal = useRef<string | null>(null);
+  const [revealRequest, setRevealRequest] = useState(0);
+  const navigationSequence = useRef(0);
+  const revealEntries = useRef(reveal);
+  revealEntries.current = reveal;
+  const revealSignature = JSON.stringify(reveal?.map((entry) => entry.key) ?? []);
   const nodes = useMemo(() => {
     const values = new Map<string, { entry: T; parent: T | null }>();
     const visit = (parent: T | null) => {
@@ -178,14 +188,16 @@ export function FileNavigator<T extends ExplorerEntry>({
     cache.current = {};
     pending.current.clear();
     setDirectories({});
-    setExpanded([]);
+    const restored = readFileExpansion(expansionScope);
+    setExpanded(restored);
+    pendingReveal.current = null;
     setSelected([]);
     setActiveKey(null);
     setContextKey(null);
     setContextOpen(false);
     void refresh();
     return () => life.current.abort();
-  }, [load]); // A new owner/adapter is a new tree. Revisions retain navigation.
+  }, [load, expansionScope]); // A new owner/adapter is a new tree. Revisions retain navigation.
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -209,16 +221,19 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
   }, [revision, refresh]);
   useEffect(() => {
+    pendingReveal.current = selectedKey ?? null;
     if (selectedKey) {
       setSelected([selectedKey]);
       setActiveKey(selectedKey);
     }
     let active = true;
+    const sequence = navigationSequence.current;
     void (async () => {
-      for (const parent of reveal ?? []) {
-        if (!active) return;
+      for (const parent of revealEntries.current ?? []) {
+        if (!active || sequence !== navigationSequence.current) return;
         await read(parent);
-        if (active) setExpanded((keys) => [...new Set([...keys, parent.key])]);
+        if (active && sequence === navigationSequence.current)
+          setExpanded((keys) => [...new Set([...keys, parent.key])]);
       }
     })().catch((reason) => {
       if (active) setError(String(reason));
@@ -226,10 +241,19 @@ export function FileNavigator<T extends ExplorerEntry>({
     return () => {
       active = false;
     };
-  }, [selectedKey, reveal, read]);
+  }, [selectedKey, revealSignature, read, revealRequest, expansionScope]);
   useEffect(() => {
-    if (selectedKey && nodes.has(selectedKey)) tree.current?.scrollTo({ key: selectedKey });
-  }, [selectedKey, nodes]);
+    const key = pendingReveal.current;
+    let node = key ? nodes.get(key) : undefined;
+    if (!node) return;
+    while (node.parent) {
+      if (!expanded.includes(node.parent.key)) return;
+      node = nodes.get(node.parent.key);
+      if (!node) return;
+    }
+    tree.current?.scrollTo({ key: key! });
+    pendingReveal.current = null;
+  }, [nodes, expanded, selectedKey, revealRequest]);
   useEffect(() => {
     if (!viewport.current || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
@@ -316,8 +340,30 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
     return true;
   };
+  useEffect(() => {
+    const signal = life.current.signal;
+    if (!cache.current[ROOT]) return;
+    // Resolve expansion hints through fresh parent listings. This also restores
+    // nested branches when a previously collapsed ancestor is opened later.
+    for (const key of expanded) {
+      const entry = nodes.get(String(key))?.entry;
+      if (
+        !entry?.folder ||
+        !isVisible(entry.key) ||
+        cache.current[entry.key] ||
+        pending.current.has(entry.key)
+      )
+        continue;
+      void read(entry).catch((reason) => {
+        if (!signal.aborted) setError(reason instanceof Error ? reason.message : '目录读取失败');
+      });
+    }
+  }, [nodes, expanded, read]);
   const changeExpanded = (keys: Key[]) => {
+    pendingReveal.current = null;
+    navigationSequence.current += 1;
     setExpanded(keys);
+    writeFileExpansion(expansionScope, keys.map(String));
     let node = nodes.get(String(activeKey ?? selected[0]));
     let visibleEntry = node?.entry;
     while (node?.parent) {
@@ -359,6 +405,13 @@ export function FileNavigator<T extends ExplorerEntry>({
         <span title={label}>{label}</span>
         <div>
           {toolbar}
+          {selectedKey && (
+            <IconButton
+              label="定位当前文件"
+              icon={<LocateFixed size={15} />}
+              onClick={() => setRevealRequest((value) => value + 1)}
+            />
+          )}
           <IconButton
             label="折叠全部文件夹"
             onClick={() => changeExpanded([])}

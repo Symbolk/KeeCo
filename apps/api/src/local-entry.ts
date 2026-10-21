@@ -5,7 +5,7 @@ import { createWhiteboardPlugin, createSqliteWhiteboardStore, whiteboardTools } 
 import { effectiveRole } from '@keeco/plugins/builtin/sessions';
 import { mountWhiteboards } from './whiteboards.js';
 import { ProjectError } from '@keeco/plugins/builtin/sessions';
-import { createLocalRepositoryClonesPlugin, type RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
+import { createLocalRepositoryClonesPlugin, createLocalRepositoryPushesPlugin, type RepositoryCloneRunner, type RepositoryPushTransportFactory } from '@keeco/plugins/builtin/project-files';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
@@ -569,6 +569,8 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
 export interface PersonalLocalOptions {
   /** Programmatic host transport injection for isolated provider protocol acceptance. */
   repositoryCloneRunner?: RepositoryCloneRunner;
+  /** Trusted integration-test seam, never populated from application configuration. */
+  repositoryPushTransport?: RepositoryPushTransportFactory;
   repositoryHosting?: Partial<Record<import('@keeco/contracts').RepositoryProvider, import('@keeco/connections').RepositoryHostingOptions>>;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
   /**
@@ -1682,8 +1684,17 @@ export async function startPersonalLocal(
         throw error;
       }
     } : undefined;
-    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, submissions, ...(clone ? { clone } : {}) }) });
-    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, submissions, ...(clone ? { clone } : {}) }) });
+    const push: import('@keeco/connections').RepositoryPushHost | undefined = options.hostKey?.chooseProjectDirectory ? {
+      review: input => runtime.context.localRepositoryPushes.review(input),
+      push: input => runtime.context.localRepositoryPushes.push(input),
+      fetch: input => runtime.context.localRepositoryPushes.fetch(input),
+      compare: input => runtime.context.localRepositoryPushes.compare(input),
+      patch: input => runtime.context.localRepositoryPushes.patch(input),
+      verify: input => runtime.context.localRepositoryPushes.verify(input),
+      list: input => runtime.context.localRepositoryPushes.list(input)
+    } : undefined;
+    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, submissions, ...(clone ? { clone } : {}), ...(push ? { push } : {}) }) });
+    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, submissions, ...(clone ? { clone } : {}), ...(push ? { push } : {}) }) });
   }
   const connections = runtime.context.connections.service;
   const readConnectionToken = (request: FastifyRequest): string | null => {
@@ -1859,6 +1870,10 @@ export async function startPersonalLocal(
   }
   const localFolders = runtime.context.localProjectFolders;
   if (localFolders && credentialStore) {
+    const pushFiber = runtime.context.plugin(createLocalRepositoryPushesPlugin({ db: database, projects, folders: localFolders,
+      ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {}) }));
+    await pushFiber;
+    app.addHook('onClose', async () => { await pushFiber.dispose(); });
     const cloneFiber = runtime.context.plugin(createLocalRepositoryClonesPlugin({ db: database, projects, folders: localFolders,
       ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {}) }));
     await cloneFiber;
@@ -3497,6 +3512,7 @@ export async function startPersonalLocal(
   }
   registerConnectorRoutes(app, {
     connections,
+    projects,
     resolveActor: (request) => request.localActor,
     readToken: readConnectionToken
   });

@@ -1,3 +1,6 @@
+import { RepositoryComparisonWorkspace } from '../workspace/RepositoryComparisonWorkspace';
+import { repositoryComparisonTab, repositoryComparisonFromSearch } from '../workspace/repositoryComparisonTab';
+import type { RepositoryComparisonReference } from '@keeco/contracts';
 import { ProjectFileUpdates } from '../workspace/ProjectFileUpdates';
 import { RepositoryReviewWorkspace } from '../workspace/RepositoryReviewWorkspace';
 import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
@@ -310,6 +313,12 @@ function SessionPageContent() {
   latestOffice.current = office;
   const { open: openTab, openTool, close: closeTab, hideIfActive } = tabs;
   useEffect(() => {
+    const comparison = repositoryComparisonFromSearch(location.search);
+    if (comparison) {
+      openTab(repositoryComparisonTab(comparison));
+      const search = new URLSearchParams(location.search); search.delete('comparison');
+      navigate({ pathname: location.pathname, search: search.toString() }, { replace: true }); return;
+    }
     const reference = repositoryReviewFromSearch(location.search);
     if (!reference) return;
     openTab(repositoryReviewTab(reference));
@@ -343,6 +352,7 @@ function SessionPageContent() {
       },
       openGit: (id: string) =>
         openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' }),
+      openRepositoryComparison: (reference: RepositoryComparisonReference) => openTab(repositoryComparisonTab(reference)),
       openRepositoryReview: (reference: RepositoryReviewReference) => openTab(repositoryReviewTab(reference)),
       beforeFileChange: async (id: string, path: string) => {
         for (const tab of latestTabs.current.tabs) if (tab.kind === 'project-file' && tab.projectId === id && (!path || tab.path === path || tab.path.startsWith(path + '/')) && !(await workspaceGuards.canClose(tab.key))) return false;
@@ -875,6 +885,7 @@ function SessionPageContent() {
       );
     if (tab.kind === 'git')
       return <ProjectGitWorkspace projectId={tab.projectId} actionsContainer={actionsContainer} />;
+    if (tab.kind === 'repository-comparison') return <RepositoryComparisonWorkspace reference={tab.reference} />;
     if (tab.kind === 'repository-review') return <RepositoryReviewWorkspace reference={tab.reference} />;
     if (tab.kind === 'start')
       return (

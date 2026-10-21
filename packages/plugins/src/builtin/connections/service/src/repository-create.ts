@@ -159,7 +159,7 @@ export async function invokeRepositoryWrite(
   } catch {
     record.status = dispatched ? 'unknown' : 'rejected';
     record.message = dispatched
-      ? '连接中断，创建结果未确认。请查看远端合并请求列表；不会自动重复提交。'
+      ? '创建结果未确认。请查看远端合并请求列表；不会自动重复提交。'
       : '发送前操作已停止，请检查当前连接授权。';
   }
   await store.finish(authority, record);

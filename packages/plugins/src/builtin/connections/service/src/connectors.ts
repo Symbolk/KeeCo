@@ -44,6 +44,8 @@ export interface ConnectorOperation {
   /** Capability version for `connector.<id>.<op>`; bumps when the input schema
    *  or semantics change so sealed pins and dispatch stay comparable. */
   readonly version?: string;
+  /** Trusted host deadline; callers cannot request an unbounded invocation. */
+  readonly timeoutMs?: number;
 }
 
 /** Shared default when an adapter operation declares no version. */
@@ -91,6 +93,13 @@ export interface ConnectorAdapter {
     input: Record<string, unknown>,
     context: ConnectorInvokeContext
   ): Promise<Record<string, unknown>>;
+  /** Classify a durable operation receipt after invocation. Returning normally
+   * may mean admitted or uncertain, rather than a completed external effect.
+   * The trusted adapter owns this interpretation; the original output is retained. */
+  resultFailure?(
+    operation: string,
+    output: Record<string, unknown>
+  ): { code: string; message: string } | null;
 }
 
 /** Adapter-thrown invoke failure; `tokenExpired` enables exactly one refresh retry. */
@@ -682,7 +691,7 @@ export class ConnectionsService {
     operationId: string,
     input: Record<string, unknown>,
     context: ConnectorInvokeContext = {},
-    timeoutMs = 30_000
+    timeoutMs?: number
   ): Promise<Record<string, unknown>> {
     if (!selection.operations.includes(operationId))
       throw new ConnectionError(
@@ -699,7 +708,9 @@ export class ConnectionsService {
       deadline.signal,
       ...(context.signal ? [context.signal] : [])
     ]);
-    const timer = setTimeout(() => deadline.abort(), timeoutMs);
+    const requestedTimeout = timeoutMs ?? adapter.operations.find(op => op.id === operationId)?.timeoutMs ?? 30_000;
+    const timer = setTimeout(() => deadline.abort(), Number.isFinite(requestedTimeout)
+      ? Math.max(1, Math.min(requestedTimeout, 600_000)) : 30_000);
     const selectionForCall = { ...selection, operations: [operationId] };
     const ensureLive = () => {
       if (signal.aborted)

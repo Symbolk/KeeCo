@@ -258,6 +258,15 @@ export class ConnectorToolTarget implements ExecutionTarget {
         this.options.invokeTimeoutMs
       );
       const operation = adapter.operations.find((entry) => entry.id === parsed.operationId)!;
+      const resultFailure = adapter.resultFailure?.(parsed.operationId, output);
+      if (resultFailure)
+        return {
+          ...base,
+          outcome: 'failed',
+          output,
+          error: resultFailure,
+          effectReport: { sideEffect: operation.effect, completed: false }
+        };
       return {
         ...base,
         outcome: 'succeeded',

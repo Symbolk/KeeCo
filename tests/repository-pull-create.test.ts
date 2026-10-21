@@ -113,6 +113,7 @@ async function fixture(provider: 'github' | 'gitee') {
       'pull-submissions'
     ]);
   return {
+    adapter,
     db,
     store,
     service,
@@ -150,6 +151,7 @@ for (const provider of ['github', 'gitee'] as const)
         }
       });
       expect(JSON.stringify(result)).not.toContain(token);
+      expect(f.adapter.resultFailure?.('create-pull', { submission: result })).toBeNull();
       expect(f.post.mock.calls[0]![0]).toMatchObject({
         url: `https://${provider === 'github' ? 'api.github.com' : 'gitee.com/api/v5'}/repos/owner/app/pulls`,
         body: {
@@ -206,6 +208,14 @@ for (const provider of ['github', 'gitee'] as const)
           mode === 'permission' ? 'rejected' : mode === 'changed-head' ? 'succeeded' : 'unknown'
         );
         expect(first.revisionChanged).toBe(mode === 'changed-head');
+        const failure = f.adapter.resultFailure?.('create-pull', { submission: first });
+        if (mode === 'changed-head') expect(failure).toBeNull();
+        else
+          expect(failure?.code).toBe(
+            mode === 'permission'
+              ? 'repository_submission_rejected'
+              : 'repository_submission_unconfirmed'
+          );
         expect(JSON.stringify(first)).not.toContain(token);
         expect((await f.send()).json().submission).toEqual(first);
         expect(f.post).toHaveBeenCalledOnce();
@@ -237,3 +247,19 @@ for (const provider of ['github', 'gitee'] as const)
       expect(f.post).not.toHaveBeenCalled();
     });
   });
+
+it('classifies pending and malformed creation receipts conservatively without changing read operations', () => {
+  const adapter = createRepositoryHostingConnector('github');
+  for (const submission of [
+    undefined,
+    null,
+    { status: 'pending' },
+    { status: 'succeeded', pull: null }
+  ])
+    expect(adapter.resultFailure?.('create-pull', { submission })?.code).toBe(
+      'repository_submission_unconfirmed'
+    );
+  expect(
+    adapter.resultFailure?.('pull-submissions', { submissions: [{ status: 'unknown' }] })
+  ).toBeNull();
+});

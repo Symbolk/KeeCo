@@ -777,6 +777,36 @@ function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
 }
 
 describe('connector dispatch E2E (T6)', () => {
+  it('preserves an unconfirmed adapter receipt without reporting a completed effect', async () => {
+    const f = e2eFixture();
+    f.f.handle.adapter.resultFailure = () => ({
+      code: 'submission_unconfirmed',
+      message: 'Query the original submission; do not issue another write.'
+    });
+    try {
+      const auth = await f.f.connect({ account: { operations: ['echo'] } });
+      const submitted = await f.submit(f.key('e2e-unconfirmed'), auth.connectionId);
+      if (submitted.outcome !== 'created') throw new Error('expected created');
+      await f.service.dispatchAll();
+      const calls = await f.store.listCalls(submitted.run.id);
+      expect(calls.find((call) => call.kind === 'tool')).toMatchObject({
+        status: 'failed',
+        error: { code: 'submission_unconfirmed' }
+      });
+      const [receipt] = await Promise.all(f.receipts);
+      expect(receipt).toMatchObject({
+        outcome: 'failed',
+        output: { echo: { message: 'ping' } },
+        error: { code: 'submission_unconfirmed' },
+        effectReport: { completed: false }
+      });
+      expect(f.f.handle.controller.invokeCount()).toBe(1);
+    } finally {
+      await f.service.quiesce();
+      await f.target.close();
+    }
+  });
+
   it('executes the sealed echo operation end to end through the run ledger', async () => {
     const f = e2eFixture();
     try {

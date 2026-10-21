@@ -1,3 +1,5 @@
+import { repositoryComparisonReferenceSchema } from '@keeco/contracts';
+import { repositoryComparisonTab } from './repositoryComparisonTab';
 import type { SessionTab } from './useWorkspaceTabs';
 import { repositoryReviewReferenceSchema } from '@keeco/contracts';
 import { repositoryReviewTab } from './repositoryReviewTab';
@@ -18,6 +20,10 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  if (kind === 'repository-comparison') {
+    const reference = repositoryComparisonReferenceSchema.safeParse(value.reference);
+    return reference.success ? repositoryComparisonTab(reference.data) : undefined;
+  }
   if (kind === 'repository-review') {
     const reference = repositoryReviewReferenceSchema.safeParse(value.reference);
     return reference.success ? repositoryReviewTab(reference.data) : undefined;

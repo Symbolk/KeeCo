@@ -178,6 +178,14 @@ it('clones real content and binds one project; retries keep the same job and no 
   );
   const project = await get(`/api/v1/projects/${job.projectId}`);
   expect(project.json().project.localFolder.path).toBe(join(parent, 'complete'));
+  expect(project.json().project.repository).toEqual({
+    provider: 'github',
+    connectionId,
+    externalId: '2',
+    owner: 'fixture',
+    repo: 'source',
+    branch: 'main'
+  });
   expect((await post('/api/v1/repository-clones', input)).json().clone.id).toBe(job.id);
   expect(starts).toBe(1);
   expect((await get('/api/v1/projects')).json().projects).toHaveLength(1);

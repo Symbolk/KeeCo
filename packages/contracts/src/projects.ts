@@ -24,6 +24,8 @@ export interface ProjectView {
   updatedAt: string;
   /** Present only for a directory explicitly selected on this desktop host. */
   localFolder?: { path: string };
+  /** Saved navigation target only; never grants repository access or changes Git config. */
+  repository?: ProjectRepositoryLink;
 }
 
 /** The server pins the document's current version; the caller supplies no version facts. */
@@ -206,4 +208,13 @@ export interface ProjectCatalogView {
   localFoldersAvailable?: boolean;
   unavailableReason?: 'identity_unavailable' | 'service_unavailable';
   projects: ProjectView[];
+}
+
+export interface ProjectRepositoryLink {
+  provider: 'github' | 'gitee';
+  connectionId: string;
+  externalId: string;
+  owner: string;
+  repo: string;
+  branch: string | null;
 }

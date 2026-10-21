@@ -376,7 +376,7 @@ function createConnectionPlugin(
         },
         {
           id: input.capabilities.run,
-          description: `${input.runDescription} ${['openclaw', 'hermes-agent'].includes(input.provider) ? '模型来源由用户选择；使用 KeeCo 模型时经统一网关与资源授权。' : EXTERNAL_AGENT_DLP_NOTICE}`,
+          description: `${input.runDescription} ${['deepseek-harness', 'openclaw', 'hermes-agent'].includes(input.provider) ? '模型来源由用户选择；使用 KeeCo 模型时经统一网关与资源授权。' : EXTERNAL_AGENT_DLP_NOTICE}`,
           schema: z.strictObject({ prompt: z.string().trim().min(1).max(32_768) }),
           sideEffect: 'external-unknown',
           executionTimeoutMs: input.config.timeoutMs + 20_000,

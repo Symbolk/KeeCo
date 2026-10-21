@@ -8,6 +8,11 @@ import { discoverNativeAcp } from '../packages/plugins/src/builtin/external-agen
 import type { DesktopAgentRpc } from '../packages/plugins/src/builtin/external-agents/desktop-rpc.js';
 import { externalAgentProviderSchema, sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import {
+  deepseekModelPatch,
+  deepseekModelArgs,
+  DSH_MODEL_OPTION
+} from '../packages/plugins/src/builtin/external-agents/deepseek-model-patch.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -69,6 +74,116 @@ const options = () => ({
   signal: new AbortController().signal,
   mcpServers: [{ type: 'http', name: 'keeco-workspace', url: 'http://127.0.0.1/mcp' }]
 });
+it('places the DSH overlay after the interpreter entrypoint and existing profile overlays', () => {
+  for (const prefix of [[], ['/installed/dsh/bin.js']]) {
+    const args = [...prefix, '--profile', 'acp', '--patch', '/original.yml'];
+    expect(deepseekModelArgs(args, '/run/model.yml')).toEqual([
+      ...args,
+      '--patch',
+      '/run/model.yml'
+    ]);
+  }
+  expect(() => deepseekModelArgs(['unknown-launcher'], '/run/model.yml')).toThrow(
+    'model_overlay_unsupported'
+  );
+});
+it('confirms DSH model selection through advertised ACP config options on new and resumed sessions', async () => {
+  for (const resumed of [false, true]) {
+    const rpc = peer();
+    const original = rpc.request.getMockImplementation()!;
+    const configOptions = (currentValue: string) => [
+      {
+        id: 'model',
+        category: 'model',
+        type: 'select',
+        currentValue,
+        options: [{ group: 'keeco', options: [{ value: DSH_MODEL_OPTION, name: 'KeeCo' }] }]
+      }
+    ];
+    rpc.request.mockImplementation(async (method, params) => {
+      if (method === 'session/new' || method === 'session/resume')
+        return {
+          sessionId: 'native-ref',
+          configOptions: configOptions(resumed ? 'original' : DSH_MODEL_OPTION)
+        };
+      if (method === 'session/set_config_option') {
+        expect(params).toEqual({
+          sessionId: 'native-ref',
+          configId: 'model',
+          value: DSH_MODEL_OPTION
+        });
+        return { configOptions: configOptions(DSH_MODEL_OPTION) };
+      }
+      return original(method, params);
+    });
+    await nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {
+      ...options(),
+      expectedConfigModel: DSH_MODEL_OPTION,
+      ...(resumed ? { nativeSessionRef: 'native-ref' } : {})
+    }).prepare();
+    expect(rpc.request.mock.calls.filter(([m]) => m === 'session/set_config_option')).toHaveLength(
+      resumed ? 1 : 0
+    );
+  }
+});
+it('refuses missing DSH model options and unconfirmed selection changes before prompting', async () => {
+  for (const advertised of [false, true]) {
+    const rpc = peer();
+    const original = rpc.request.getMockImplementation()!;
+    rpc.request.mockImplementation(async (method, params) => {
+      if (method === 'session/new')
+        return {
+          sessionId: 'native-ref',
+          configOptions: [
+            {
+              id: 'model',
+              category: 'model',
+              type: 'select',
+              currentValue: 'original',
+              options: advertised ? [{ value: DSH_MODEL_OPTION }] : []
+            }
+          ]
+        };
+      if (method === 'session/set_config_option') return { configOptions: [] };
+      return original(method, params);
+    });
+    await expect(
+      nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {
+        ...options(),
+        expectedConfigModel: DSH_MODEL_OPTION
+      }).prepare()
+    ).rejects.toThrow('model_binding_unconfirmed');
+    expect(rpc.request.mock.calls.some(([m]) => m === 'session/prompt')).toBe(false);
+  }
+});
+it.each(['anthropic.messages', 'openai.chat'] as const)(
+  'builds a DSH %s overlay with only a credential reference and the authorized route',
+  (protocol) => {
+    const patch = deepseekModelPatch('http://127.0.0.1:9876', {
+      identifier: 'catalog',
+      protocol,
+      contextLength: 200000,
+      maxOutputTokens: 8192,
+      call: vi.fn()
+    });
+    expect(patch[0]).toMatchObject({
+      id: 'llm-pi-ai',
+      config: {
+        providers: {
+          keeco: {
+            apiKeyEnv: 'KEECO_DSH_MODEL_RELAY_TOKEN',
+            api: protocol === 'anthropic.messages' ? 'anthropic-messages' : 'openai-completions',
+            baseURL:
+              protocol === 'anthropic.messages'
+                ? 'http://127.0.0.1:9876'
+                : 'http://127.0.0.1:9876/v1'
+          }
+        }
+      }
+    });
+    expect(JSON.stringify(patch)).not.toContain('api_key');
+  }
+);
 it('negotiates native resumption, binds the exact session, and treats cancel as unconfirmed', async () => {
   const rpc = peer();
   const protocol = nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {

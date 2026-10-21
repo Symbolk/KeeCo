@@ -290,7 +290,7 @@ function ProjectGitView({
           </>
         }
       />
-      <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} />
+      <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} project={{ id: projectId, branch: status?.branch ?? undefined, local: !!status?.localFolder }} />
       <ProjectGitBranchDialog
         projectId={projectId}
         open={branchOpen}

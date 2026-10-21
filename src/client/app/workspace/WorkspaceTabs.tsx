@@ -276,7 +276,7 @@ export function WorkspaceTabs({
                     ? tab.resourceKind === 'browser'
                       ? Globe
                       : Monitor
-                    : tab.kind === 'repository-review'
+                    : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
                       ? GitPullRequest
                     : tab.kind === 'project-files'
                       ? FolderTree

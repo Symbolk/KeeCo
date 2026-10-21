@@ -250,6 +250,15 @@ export class LocalRepositoryClones {
         commandKey: `repository-clone:${record.id}`
       });
       record.projectId = project.id;
+      await guard();
+      await this.projects.setRepository(actorFor(input), project.id, project.revision, {
+        provider: input.repository.provider,
+        connectionId: input.authority.connectionId,
+        externalId: input.repository.externalId,
+        owner: input.repository.owner,
+        repo: input.repository.name,
+        branch: input.repository.defaultBranch
+      });
       record.status = 'completed';
       record.phase = 'finished';
       record.error = null;
@@ -304,4 +313,8 @@ export function createLocalRepositoryClonesPlugin(options: {
       ctx.provide('localRepositoryClones', clones);
     }
   };
+}
+
+function actorFor(input: RepositoryCloneStart): ProjectActor {
+  return { tenantId: input.authority.tenantId, userId: input.authority.userId };
 }

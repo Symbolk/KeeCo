@@ -371,6 +371,8 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 仓库克隆：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-clone.mjs`。使用完整隔离 personal-local 宿主、独立 SQLite/附件/cookie/密钥、提供方协议及目录选择替身、真实临时 Git 源仓库，验证授权、克隆任务、关窗继续、项目树打开代码、取消退出确认和窄屏。报告在 `.local/repository-clone-acceptance/report.json`，结束清理数据与目录。不使用真实 PAT，不代表真实提供方私有仓库认证或 Windows 安装版验收。
 
+项目推送：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-push.mjs`。使用独立 personal-local SQLite、附件、cookie、密钥和临时 Git 工作副本／裸远端；通过受信测试端口注入提供方元数据与本地运输。覆盖项目仓库关联保存与关窗后身份核验恢复、关联设置收起／展开、源代码管理中的提交审阅、独立写授权、实际提交推送、响应丢失后的记录查询与关窗恢复、只读核验远端提交后保留原未知回执并重新审阅（不重发）、获取远端历史并核对确切提交差异及本地 HEAD／索引／工作文件保持原样，以及 390px、浅／深色和项目／会话导航。报告与截图在 `.local/repository-push-acceptance/`，结束关闭隔离宿主并清理数据。无真实外网写入，不替代真实提供方 HTTPS／PAT、服务器工作区及 Windows 验收。
+
 ### 编程技能目录与会话选择
 
 `node scripts/acceptance/coding-skills.mjs` 使用当前 Vite 与独立 personal-local SQLite、附件目录、cookie 验证内置编程技能目录、说明、会话选择及刷新恢复；临时数据在 finally 清理，证据写到 `.local/coding-skills-acceptance/`。不连接真实模型；原生任务绑定及 Ask/Plan/执行边界另由 `tests/coding-skills-harness.test.ts` 使用 HTTP 协议替身和真实临时文件验证。

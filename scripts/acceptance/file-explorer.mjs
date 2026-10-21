@@ -268,6 +268,38 @@ try {
   const composerBox = await page.locator('.agent-input-composer:visible').boundingBox();
   assert.ok(composerBox && composerBox.y + composerBox.height >= 932, 'the composer stays at the bottom while browsing files');
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());
+  // Real virtual scrolling must survive data refresh, while explicit reveal can return to the editor.
+  await mkdir(join(repository, 'navigation'));
+  await Promise.all(Array.from({ length: 80 }, (_, index) => writeFile(join(repository, 'navigation', `entry-${String(index).padStart(3, '0')}.ts`), 'export {};\n')));
+  const rail = page.locator('.sess-tabs .file-navigation-rail');
+  await projectTree.getByText('navigation', { exact: true }).waitFor();
+  await projectTree.getByText('navigation', { exact: true }).click();
+  const holder = projectTree.locator('.ant-tree-list-holder');
+  await projectTree.getByText('entry-000.ts', { exact: true }).waitFor();
+  await holder.evaluate((element) => { element.scrollTop = 1000; element.dispatchEvent(new Event('scroll')); });
+  await page.waitForFunction(() => document.querySelector('.sess-tabs .file-navigation-rail .ant-tree-list-holder')?.scrollTop > 900);
+  const scrollBeforeRefresh = await holder.evaluate((element) => element.scrollTop);
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes('/files?prefix=navigation') && response.status() === 200),
+    rail.getByRole('button', { name: '刷新项目文件', exact: true }).click()
+  ]);
+  await page.waitForFunction(() => document.querySelector('.sess-tabs .file-navigation-rail .file-navigator')?.getAttribute('aria-busy') === 'false');
+  assert.equal(await holder.evaluate((element) => element.scrollTop), scrollBeforeRefresh);
+  await rail.getByRole('button', { name: '定位当前文件', exact: true }).click();
+  await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).waitFor();
+  await page.reload();
+  // Session visits retain tabs but intentionally start with the conversation visible.
+  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await projectTree.waitFor();
+  await projectTree.focus();
+  await projectTree.press('Home');
+  await projectTree.getByRole('treeitem', { name: 'navigation', exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-file-key="navigation"]')?.getAttribute('aria-expanded') === 'true');
+  await rm(join(repository, 'navigation'), { recursive: true });
+  await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).waitFor();
+  await projectTree.getByText('App.tsx', { exact: true }).click();
+  await page.getByRole('tab', { name: 'App.tsx', exact: true }).waitFor();
+  report.checks.push('virtual tree refresh preserves manual scroll; explicit reveal locates the editor; project expansions survive page reload through authorized directory reads');
   await page.screenshot({ path: join(evidence, 'project-tree-and-editor.png') });
   const rowGeometry = await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).evaluate((row) => {
     const icon = row.querySelector('.file-type-icon').getBoundingClientRect();

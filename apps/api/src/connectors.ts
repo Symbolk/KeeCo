@@ -1,4 +1,6 @@
-import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema, repositoryPullCreateSchema } from '@keeco/contracts';
+import { ProjectError, type ProjectRepository } from '@keeco/plugins/builtin/sessions';
+import { repositoryCompareRequestSchema, repositoryCompareFileSchema, repositoryFetchRequestSchema, projectIdSchema, projectRepositorySetSchema, type RemoteRepositoryView } from '@keeco/contracts';
+import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema, repositoryPullCreateSchema, repositoryPushListSchema, repositoryPushLookupSchema, repositoryPushReviewSchema, repositoryPushRequestSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
@@ -54,6 +56,7 @@ const STATUS_OF_CODE: Record<string, number> = {
 
 export interface ConnectorRouteOptions {
   connections: ConnectionsService;
+  projects?: ProjectRepository;
   readToken?: (request: FastifyRequest) => string | null;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -88,6 +91,9 @@ export function registerConnectorRoutes(
   };
 
   const mapConnectionError = (request: FastifyRequest, reply: FastifyReply, error: unknown) => {
+    if (error instanceof ProjectError) {
+      sendError(request, reply, error.code === 'project_conflict' ? 409 : 403, error.code, error.message); return;
+    }
     if (error instanceof DeviceTrustError) {
       sendError(request, reply, error.statusCode, error.code, error.message);
       return;
@@ -185,7 +191,39 @@ export function registerConnectorRoutes(
     catch (error) { mapConnectionError(request, reply, error); return reply; }
   });
 
+  if (options.projects) app.post('/api/v1/projects/:projectId/repository', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const id = projectIdSchema.safeParse((request.params as { projectId: string }).projectId);
+    const parsed = projectRepositorySetSchema.safeParse(request.body);
+    if (!id.success || !parsed.success) {
+      sendError(request, reply, 400, 'invalid_request', '请检查仓库关联信息。'); return reply;
+    }
+    try {
+      const project = await options.projects!.get(actor, id.data);
+      if (project.revision !== parsed.data.expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      let link = parsed.data.repository;
+      if (link) {
+        const result = await options.connections.invoke(actor.tenantId, actor.userId,
+          { connectorId: link.provider, connectionId: link.connectionId, operations: ['repository'] },
+          'repository', { owner: link.owner, repo: link.repo }) as { repository: RemoteRepositoryView };
+        const remote = result.repository;
+        if (remote.externalId !== link.externalId || remote.provider !== link.provider || remote.fullName !== `${link.owner}/${link.repo}`)
+          throw new ProjectError('project_conflict', '仓库身份已变化，请重新选择仓库。');
+        link = { provider: remote.provider, connectionId: link.connectionId, externalId: remote.externalId,
+          owner: remote.owner, repo: remote.name, branch: link.branch };
+      }
+      return { project: await options.projects!.setRepository(actor, id.data, parsed.data.expectedRevision, link) };
+    } catch (error) { mapConnectionError(request, reply, error); return reply; }
+  });
+
   for (const [path, operation, schema] of [
+    ['/api/v1/repositories/compare', 'compare', repositoryCompareRequestSchema],
+    ['/api/v1/repositories/compare-file', 'compare-file', repositoryCompareFileSchema],
+    ['/api/v1/repositories/push-review', 'push-review', repositoryPushReviewSchema],
+    ['/api/v1/repositories/push-submissions', 'push-submissions', repositoryPushListSchema],
     ['/api/v1/repositories', 'repositories', repositoryPageSchema],
     ['/api/v1/repositories/entry', 'repository', repositoryRefSchema],
     ['/api/v1/repositories/branches', 'branches', repositoryBranchesQuerySchema],
@@ -229,6 +267,48 @@ export function registerConnectorRoutes(
       // A disconnected browser is not proof that a remote write was cancelled.
       // The connector owns its bounded dispatch and persists its observed outcome.
       return await options.connections.invoke(actor.tenantId, actor.userId, { connectorId: provider, connectionId, operations: ['create-pull'] }, 'create-pull', input);
+    } catch (error) { mapConnectionError(request, reply, error); return reply; }
+  });
+
+  app.post('/api/v1/repositories/fetch', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const parsed = repositoryConnectionSchema.extend(repositoryFetchRequestSchema.shape).safeParse(request.body);
+    if (!parsed.success) { sendError(request, reply, 400, 'invalid_request', '获取请求参数不合法。'); return reply; }
+    const { provider, connectionId, ...input } = parsed.data;
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableEnded) controller.abort(); };
+    reply.raw.once('close', closed);
+    try { return await options.connections.invoke(actor.tenantId, actor.userId,
+      { connectorId: provider, connectionId, operations: ['fetch'] }, 'fetch', input, { signal: controller.signal }); }
+    catch (error) { mapConnectionError(request, reply, error); return reply; }
+    finally { reply.raw.off('close', closed); }
+  });
+  app.post('/api/v1/repositories/pushes/verify', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const parsed = repositoryConnectionSchema.extend(repositoryPushLookupSchema.shape).safeParse(request.body);
+    if (!parsed.success) { sendError(request, reply, 400, 'invalid_request', '推送核验请求不合法。'); return reply; }
+    const { provider, connectionId, ...input } = parsed.data;
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableEnded) controller.abort(); };
+    reply.raw.once('close', closed);
+    try {
+      return await options.connections.invoke(actor.tenantId, actor.userId, { connectorId: provider, connectionId, operations: ['verify-push'] }, 'verify-push', input, { signal: controller.signal });
+    } catch (error) { mapConnectionError(request, reply, error); return reply; }
+    finally { reply.raw.off('close', closed); }
+  });
+
+  app.post('/api/v1/repositories/pushes', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const parsed = repositoryConnectionSchema.extend(repositoryPushRequestSchema.shape).safeParse(request.body);
+    if (!parsed.success) { sendError(request, reply, 400, 'invalid_request', '推送请求内容不合法。'); return reply; }
+    const { provider, connectionId, ...input } = parsed.data;
+    try {
+      // Browser disconnects never justify repeating a remote write. The bounded
+      // connector persists its outcome; the owner can query push-submissions.
+      return await options.connections.invoke(actor.tenantId, actor.userId, { connectorId: provider, connectionId, operations: ['push'] }, 'push', input);
     } catch (error) { mapConnectionError(request, reply, error); return reply; }
   });
 

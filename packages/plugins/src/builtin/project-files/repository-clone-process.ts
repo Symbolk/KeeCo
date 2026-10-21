@@ -36,7 +36,13 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
   process.on('message', (message: unknown) => {
-    const input = message as { cancel?: boolean; argv?: unknown; cwd?: unknown };
+    const input = message as {
+      cancel?: boolean;
+      argv?: unknown;
+      cwd?: unknown;
+      capture?: boolean;
+      timeoutMs?: number;
+    };
     if (input?.cancel) {
       stop();
       return;
@@ -55,7 +61,29 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
       env: process.env,
       detached: process.platform !== 'win32',
       windowsHide: true,
-      stdio: ['ignore', 'ignore', 'pipe']
+      stdio: ['ignore', input.capture ? 'pipe' : 'ignore', 'pipe']
+    });
+    let stdout = '',
+      outputBytes = 0,
+      overflow = false,
+      timedOut = false;
+    const timer =
+      input.timeoutMs && Number.isFinite(input.timeoutMs)
+        ? setTimeout(
+            () => {
+              timedOut = true;
+              stop();
+            },
+            Math.max(1, Math.min(input.timeoutMs, 600_000))
+          )
+        : undefined;
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      outputBytes += Buffer.byteLength(chunk);
+      if (outputBytes > 2 * 1024 * 1024) {
+        overflow = true;
+        stop();
+      } else stdout += chunk;
     });
     let partial = '',
       authenticationFailed = false,
@@ -88,9 +116,19 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
     });
     child.once('error', () => send({ type: 'result', code: null, spawnFailed: true }));
     child.once('close', (code) => {
+      // The leader can exit before a transport helper. Reap the remaining group
+      // even when that helper ignored the initial graceful cancellation.
+      if (stopping) kill(true);
       if (force) clearTimeout(force);
+      if (timer) clearTimeout(timer);
       child = undefined;
-      const result = { type: 'result', code, authenticationFailed, diskFull };
+      const result = {
+        type: 'result',
+        code,
+        authenticationFailed,
+        diskFull,
+        ...(input.capture ? { stdout, overflow, timedOut } : {})
+      };
       if (process.connected) process.send?.(result, () => process.exit(code === 0 ? 0 : 1));
       else process.exit(code === 0 ? 0 : 1);
     });

@@ -121,4 +121,6 @@ export * from './coding-current-run-context.js';
 
 export * from './goal-model-budget.js';
 export * from './repository-git-runtime.js';
+export * from './repository-clone-runtime.js';
+export * from './repository-clone-store.js';
 export * from './project-repositories.js';

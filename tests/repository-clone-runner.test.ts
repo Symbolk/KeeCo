@@ -150,6 +150,8 @@ it('fixes DNS and HTTPS transport, isolates Git configuration, and keeps authent
   expect(clone.options.env['HTTPS_PROXY']).toBeUndefined();
   expect(clone.options.env['NODE_OPTIONS']).toBeUndefined();
   expect(state.calls[1]!.argv).toContain('--no-recurse-submodules');
+  expect(state.calls[1]!.gitEnv?.['GIT_CONFIG_VALUE_0']).toBeUndefined();
+  expect(state.calls[1]!.gitEnv?.['GIT_CONFIG_COUNT']).toBeUndefined();
   expect(request.validate).toHaveBeenCalled();
 });
 it('rejects redirected repository identities and private DNS addresses before starting Git', async () => {

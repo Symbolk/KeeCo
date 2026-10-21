@@ -1,11 +1,11 @@
 import { fork, execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir, homedir } from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { RemoteRepositoryView, RepositoryCloneView } from '@keeco/contracts';
 import { ProjectError } from '../sessions/index.js';
-import { resolveRepositoryAddress } from './repository-address.js';
+import { prepareRepositoryCloneTransport } from './repository-clone-transport.js';
 import { repositoryWorkerEnvironment } from './repository-git-process-protocol.js';
 
 export interface RepositoryCloneRunner {
@@ -22,37 +22,14 @@ export interface RepositoryCloneRunner {
 /** Fixed HTTPS Git transport. No shell, helpers, redirects, submodules or user Git configuration. */
 export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
   async run(input: Parameters<RepositoryCloneRunner['run']>[0]) {
-    const host = input.repository.provider === 'github' ? 'github.com' : 'gitee.com';
-    const expected = `https://${host}/${encodeURIComponent(input.repository.owner)}/${encodeURIComponent(input.repository.name)}.git`;
-    if (input.repository.cloneUrl !== expected)
-      throw new ProjectError('project_denied', '仓库地址与提供方不一致。');
     input.signal.throwIfAborted();
     await input.validate();
-    const address = await resolveRepositoryAddress(host, input.signal);
-    input.signal.throwIfAborted();
     const control = await mkdtemp(join(tmpdir(), 'keeco-git-transfer-'));
     try {
-      const config = join(control, 'config');
-      await writeFile(config, '', { mode: 0o600 });
-      const env: NodeJS.ProcessEnv = {
-        PATH: process.env.PATH,
-        SystemRoot: process.env.SystemRoot,
-        HOME: homedir(),
-        TMPDIR: process.env.TMPDIR,
-        TEMP: process.env.TEMP,
-        TMP: process.env.TMP,
-        XDG_CONFIG_HOME: control,
-        GIT_CONFIG_GLOBAL: config,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_TERMINAL_PROMPT: '0',
-        GCM_INTERACTIVE: 'never',
-        GIT_ATTR_NOSYSTEM: '1',
-        GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: `http.https://${host}/.extraHeader`,
-        GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`${input.login}:${input.token}`).toString('base64')}`,
-        LC_ALL: 'C',
-        LANG: 'C'
-      };
+      const { remote, flags, env, downloadEnv } = await prepareRepositoryCloneTransport({
+        ...input,
+        control
+      });
       const capabilities = await promisify(execFile)('git', ['help', '--config'], {
         env,
         timeout: 5000,
@@ -64,39 +41,7 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
           'project_unavailable',
           '当前 Git 不支持所需网络配置，请更新 Git 后重试。'
         );
-      const flags = [
-        '-c',
-        'protocol.allow=never',
-        '-c',
-        'protocol.https.allow=always',
-        '-c',
-        'http.followRedirects=false',
-        '-c',
-        `http.curloptResolve=${host}:443:${address.includes(':') ? `[${address}]` : address}`,
-        '-c',
-        'credential.helper=',
-        '-c',
-        `core.hooksPath=${control}`,
-        '-c',
-        'core.fsmonitor=false',
-        '-c',
-        `core.attributesFile=${config}`,
-        '-c',
-        'gc.auto=0',
-        '-c',
-        'maintenance.auto=false',
-        '-c',
-        'submodule.recurse=false',
-        '-c',
-        'http.sslVerify=true',
-        '-c',
-        'http.proxy=',
-        '-c',
-        'http.lowSpeedLimit=1',
-        '-c',
-        'http.lowSpeedTime=60'
-      ];
-      const run = async (args: string[]) => {
+      const run = async (args: string[], authenticated = false) => {
         await input.validate();
         input.signal.throwIfAborted();
         await new Promise<void>((resolve, reject) => {
@@ -127,7 +72,12 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
             if (input.signal.aborted) abort();
             else
               child.send(
-                { argv: [...flags, ...args], cwd: input.destination, env, timeoutMs: 600_000 },
+                {
+                  argv: [...flags, ...args],
+                  cwd: input.destination,
+                  env: authenticated ? downloadEnv : env,
+                  timeoutMs: 600_000
+                },
                 () => {}
               );
           });
@@ -176,7 +126,7 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
         await input.validate();
       };
       input.progress('receiving', null);
-      await run(['clone', '--no-checkout', '--progress', '--template=', '--', expected, '.']);
+      await run(['clone', '--no-checkout', '--progress', '--template=', '--', remote, '.'], true);
       input.progress('checkout', null);
       // An empty repository has no HEAD to check out and is still a valid new project.
       const head = await promisify(execFile)('git', [...flags, 'rev-parse', '--verify', 'HEAD'], {

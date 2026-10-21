@@ -22,8 +22,18 @@ export interface ProjectTreeTransfer {
   nodes: { path: string; kind: 'file' | 'directory'; mode: number; content?: Buffer }[];
 }
 export function validateProjectTreeTransfer(snapshot: ProjectTreeTransfer, destination: string) {
+  return validateTransfer(snapshot, destination);
+}
+/** Root import strips the transport-only root before applying project path limits. */
+export function validateProjectRootTransfer(snapshot: ProjectTreeTransfer) {
+  if (snapshot.nodes[0]?.kind !== 'directory')
+    throw new ProjectError('project_file_invalid_path', '项目导入必须是文件夹。');
+  const plan = validateTransfer(snapshot, null);
+  return { ...plan, nodes: plan.nodes.slice(1) };
+}
+function validateTransfer(snapshot: ProjectTreeTransfer, destination: string | null) {
   requireProjectTreePath(snapshot.source);
-  requireProjectTreePath(destination);
+  if (destination !== null) requireProjectTreePath(destination);
   if (
     !snapshot.nodes.length ||
     snapshot.nodes.length > 10_000 ||
@@ -34,7 +44,15 @@ export function validateProjectTreeTransfer(snapshot: ProjectTreeTransfer, desti
   let files = 0,
     bytes = 0;
   const nodes = snapshot.nodes.map((node) => {
-    requireProjectTreePath(node.path);
+    const root = node.path === snapshot.source;
+    const path =
+      destination === null
+        ? root
+          ? ''
+          : node.path.slice(snapshot.source.length + 1)
+        : destination + node.path.slice(snapshot.source.length);
+    if (destination !== null) requireProjectTreePath(node.path);
+    if (path || destination !== null) requireProjectTreePath(path);
     if (
       !projectPathContains(snapshot.source, node.path) ||
       known.has(node.path) ||
@@ -45,8 +63,6 @@ export function validateProjectTreeTransfer(snapshot: ProjectTreeTransfer, desti
     if (!Number.isInteger(node.mode) || node.mode < 0 || node.mode > 0o777)
       throw new ProjectError('project_file_invalid_path', '文件权限无效。');
     known.set(node.path, node.kind);
-    const path = destination + node.path.slice(snapshot.source.length);
-    requireProjectTreePath(path);
     if (node.kind === 'file') {
       if (!node.content || node.content.length > PROJECT_FILE_MAX_BYTES)
         throw new ProjectError('project_file_too_large', '文件超过 1 MiB 复制上限。');

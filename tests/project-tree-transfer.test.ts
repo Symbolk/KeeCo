@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   planProjectTreeImport,
   validateProjectTreeTransfer,
+  validateProjectRootTransfer,
   type ProjectTreeTransfer
 } from '../packages/plugins/src/builtin/sessions/service/src/project-tree-transfer.js';
 const snapshot: ProjectTreeTransfer = {
@@ -58,4 +59,65 @@ it('checks destination collisions, absent parents and aggregate quota before wri
       'copied'
     )
   ).toThrow('1 MiB');
+});
+
+it('imports the project root without consuming a path segment and still refuses escaping or duplicate nodes', () => {
+  const nodes: ProjectTreeTransfer['nodes'] = [
+    { path: 'transport-root', kind: 'directory', mode: 0o755 }
+  ];
+  for (let depth = 1; depth <= 16; depth++)
+    nodes.push({
+      path: 'transport-root/' + Array(depth).fill('deep').join('/'),
+      kind: depth === 16 ? 'file' : 'directory',
+      mode: 0o755,
+      ...(depth === 16 ? { content: Buffer.from('deep content') } : {})
+    });
+  const source = { source: 'transport-root', nodes };
+  const result = validateProjectRootTransfer(source);
+  expect(result.nodes).toHaveLength(16);
+  expect(result.nodes.at(-1)?.path).toBe(Array(16).fill('deep').join('/'));
+  expect(() =>
+    validateProjectRootTransfer({ ...source, nodes: [...nodes, nodes.at(-1)!] })
+  ).toThrow('结构无效');
+  expect(() =>
+    validateProjectRootTransfer({
+      ...source,
+      nodes: [
+        nodes[0]!,
+        {
+          path: 'elsewhere/file',
+          kind: 'file',
+          mode: 0o644,
+          content: Buffer.from('bad')
+        }
+      ]
+    })
+  ).toThrow();
+  expect(() =>
+    validateProjectRootTransfer({
+      ...source,
+      nodes: [
+        nodes[0]!,
+        {
+          path: 'transport-root/../outside',
+          kind: 'file',
+          mode: 0o644,
+          content: Buffer.from('bad')
+        }
+      ]
+    })
+  ).toThrow();
+  expect(() =>
+    validateProjectRootTransfer({
+      source: 'file',
+      nodes: [
+        {
+          path: 'file',
+          kind: 'file',
+          mode: 0o644,
+          content: Buffer.from('bad')
+        }
+      ]
+    })
+  ).toThrow('文件夹');
 });

@@ -1,4 +1,4 @@
-import { RepositorySubmissions } from '@keeco/connections';
+import { RepositorySubmissions, type RepositoryHostingOptions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from './goal-model-budget.js';
 import { automaticCodingContextStrategy } from './coding-current-run-context.js';
 import {
@@ -492,6 +492,10 @@ export interface ExecutionWorkerOptions {
    * catalog dispatch client entirely. Never set in production composition.
    */
   modelClient?: ModelClient;
+  /** Trusted host transport seam, never accepted from task or HTTP input. */
+  repositoryHosting?: Partial<
+    Record<'github' | 'gitee', Pick<RepositoryHostingOptions, 'transport'>>
+  >;
   /**
    * Owner-mounted capability services consumed instead of locally mounted
    * (B01 consume-refactor): the published owner composition mounts the
@@ -1015,6 +1019,7 @@ async function composeExecutionWorkerWithPool(
       {
         name: '@keeco/plugins/builtin/connections/github',
         plugin: createGitHubConnectorPlugin({
+          ...options.repositoryHosting?.github,
           submissions: new RepositorySubmissions(pool, 'postgres'),
           ...(projectRepositories ? { push: projectRepositories } : {})
         })
@@ -1022,6 +1027,7 @@ async function composeExecutionWorkerWithPool(
       {
         name: '@keeco/plugins/builtin/connections/gitee',
         plugin: createGiteeConnectorPlugin({
+          ...options.repositoryHosting?.gitee,
           submissions: new RepositorySubmissions(pool, 'postgres'),
           ...(projectRepositories ? { push: projectRepositories } : {})
         })

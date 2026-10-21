@@ -1,6 +1,7 @@
 import {
   buildProjectTreeTransfer,
   planProjectTreeImport,
+  validateProjectRootTransfer,
   type ProjectTreeTransfer
 } from './project-tree-transfer.js';
 import { createHash } from 'node:crypto';
@@ -264,11 +265,15 @@ export class PgProjectFileTree {
   async importTree(snapshot: ProjectTreeTransfer, destination: string) {
     const state = await this.state();
     const plan = planProjectTreeImport(state, snapshot, destination);
+    await this.importNodes(state, plan.nodes);
+    return { source: snapshot.source, destination, kind: plan.kind };
+  }
+  private async importNodes(state: ProjectTreeState, nodes: ProjectTreeTransfer['nodes']) {
     await this.directories(state, [
-      ...projectPathParents(destination),
-      ...plan.nodes.filter((node) => node.kind === 'directory').map((node) => node.path)
+      ...nodes.flatMap((node) => projectPathParents(node.path)),
+      ...nodes.filter((node) => node.kind === 'directory').map((node) => node.path)
     ]);
-    for (const node of plan.nodes) {
+    for (const node of nodes) {
       if (node.kind !== 'file') continue;
       const version = await this.nextVersion(node.path);
       const bytes = node.content!;
@@ -289,8 +294,16 @@ export class PgProjectFileTree {
       );
       await this.recordVersion(node.path, version);
     }
-    return { source: snapshot.source, destination, kind: plan.kind };
   }
+  /** Initial project contents, under the creator's transaction. No existing nodes may be overwritten. */
+  async importRoot(snapshot: ProjectTreeTransfer) {
+    const state = await this.state();
+    if (state.files.length || state.directories.length)
+      throw new ProjectError('project_conflict', '项目已经包含内容，不能重新导入。');
+    const plan = validateProjectRootTransfer(snapshot);
+    await this.importNodes(state, plan.nodes);
+  }
+
   async copy(input: { path: string; destination: string; expectedRevision: string }) {
     const state = await this.state();
     const plan = planProjectTreeCopy(state, input);

@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectView, ProjectCatalogView, ProjectRepositoryLink } from '@keeco/contracts';
+import {
+  projectCreateSchema,
+  projectIdSchema,
+  projectRepositorySetSchema,
+  type ProjectView,
+  type ProjectCatalogView,
+  type ProjectRepositoryLink
+} from '@keeco/contracts';
+import { PgProjectFileTree } from './project-file-tree-pg.js';
+import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
 export type ProjectActor = { tenantId: string; userId: string };
 type Query = Pick<Pool, 'query'>;
@@ -125,6 +134,54 @@ export async function admitProject(
       [input.sessionId, input.tenantId, projectId, input.userId]
     );
   return { ok: true, projectId };
+}
+
+/** Trusted import owner supplies an ID reserved before filesystem preparation.
+ * The caller's transaction also publishes its durable operation receipt. */
+export async function createImportedProject(
+  db: PoolClient,
+  actor: ProjectActor,
+  input: {
+    id: string;
+    name: string;
+    description: string;
+    commandKey: string;
+    repository: ProjectRepositoryLink;
+    snapshot: ProjectTreeTransfer;
+  }
+): Promise<ProjectView> {
+  const id = projectIdSchema.parse(input.id);
+  const fields = projectCreateSchema.parse({
+    name: input.name,
+    description: input.description,
+    commandKey: input.commandKey
+  });
+  const repository = projectRepositorySetSchema.shape.repository.parse(input.repository);
+  const account = await projectOwnerAccount(db, actor);
+  if (!account) throw new ProjectError('project_denied', '当前账号不可创建项目。');
+  const created = await db.query<Row>(
+    `INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,repository_link)
+     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [
+      id,
+      actor.tenantId,
+      account,
+      actor.userId,
+      fields.name,
+      fields.description,
+      JSON.stringify(repository)
+    ]
+  );
+  await new PgProjectFileTree(db, actor, id).importRoot(input.snapshot);
+  const digest = createHash('sha256')
+    .update(JSON.stringify([fields.name, fields.description]))
+    .digest('hex');
+  await db.query(
+    `INSERT INTO project_commands(tenant_id,owner_user_id,command_key,digest,project_id)
+     VALUES($1,$2,$3,$4,$5)`,
+    [actor.tenantId, actor.userId, fields.commandKey, digest, id]
+  );
+  return view(created.rows[0]!);
 }
 
 export class PgProjects {

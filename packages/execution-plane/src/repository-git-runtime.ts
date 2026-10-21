@@ -54,18 +54,27 @@ process.stdin.on('end', () => {
 });
 `;
 
-/** Isolated transport only. It never mounts a working tree or changes the
- * network policy of the project's ordinary code execution container. */
+/** Isolated transport only. It never mounts an existing project working tree
+ * or changes the network policy of ordinary project code execution. */
 export class ContainerRepositoryGitRuntime implements RepositoryGitRuntime {
   private readonly controls = new Map<string, { dev: number; ino: number }>();
   private constructor(
     private readonly root: string,
     private readonly objects: string,
     private readonly objectIdentity: { dev: number; ino: number },
-    private readonly image: string
+    private readonly image: string,
+    private readonly maximumTimeoutMs: number
   ) {}
 
-  static async create(input: { temporaryRoot: string; objectDirectory: string; image?: string }) {
+  static async create(input: {
+    temporaryRoot: string;
+    objectDirectory: string;
+    image?: string;
+    maximumTimeoutMs?: number;
+  }) {
+    const maximumTimeoutMs = input.maximumTimeoutMs ?? 180_000;
+    if (!Number.isInteger(maximumTimeoutMs) || maximumTimeoutMs < 1 || maximumTimeoutMs > 600_000)
+      throw unavailable();
     const root = await realpath(input.temporaryRoot);
     const objects = await realpath(input.objectDirectory);
     if (root !== input.temporaryRoot || objects !== input.objectDirectory) throw unavailable();
@@ -75,7 +84,8 @@ export class ContainerRepositoryGitRuntime implements RepositoryGitRuntime {
       root,
       objects,
       objectStat,
-      input.image ?? DEFAULT_PROJECT_IMAGE
+      input.image ?? DEFAULT_PROJECT_IMAGE,
+      maximumTimeoutMs
     );
   }
 
@@ -104,11 +114,19 @@ export class ContainerRepositoryGitRuntime implements RepositoryGitRuntime {
       objects.ino !== this.objectIdentity.ino
     )
       throw unavailable();
-    if (!Number.isInteger(input.timeoutMs) || input.timeoutMs <= 0 || input.timeoutMs > 180_000)
+    if (
+      !Number.isInteger(input.timeoutMs) ||
+      input.timeoutMs <= 0 ||
+      input.timeoutMs > this.maximumTimeoutMs
+    )
       throw unavailable();
   }
 
-  async run(input: RepositoryGitCommand): Promise<ProjectGitCommandResult> {
+  async run(
+    input: RepositoryGitCommand,
+    network: 'bridge' | 'none' = 'bridge'
+  ): Promise<ProjectGitCommandResult> {
+    if (network !== 'bridge' && network !== 'none') throw unavailable();
     await this.validate(input);
     const env: Record<string, string> = {
       PATH: '/usr/local/bin:/usr/bin:/bin',
@@ -165,7 +183,7 @@ export class ContainerRepositoryGitRuntime implements RepositoryGitRuntime {
       '--init',
       '--interactive',
       '--network',
-      'bridge',
+      network,
       '--read-only',
       '--log-driver',
       'none',

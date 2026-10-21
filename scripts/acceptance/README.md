@@ -382,11 +382,17 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 服务器仓库浏览器：Node 24 构建当前 API、更新上述运行镜像后，执行 `node scripts/acceptance/repository-server.mjs`。入口自行启动当前源码的独立 Vite，关闭该实例热更新；使用专用测试数据库临时 schema、附件、cookie、密钥、真实 Docker 与临时裸仓库，覆盖工作区文件／Git 标签、明确授权推送、获取／比较／合入、已打开编辑器刷新、390px 与深色主题，以及合入期间并发保存后的双版本核对和另存副本。报告及截图在 `.local/repository-server-acceptance/`；只有报告 `passed=true` 且 `cleaned=true` 才表示该次验收通过。提供方元数据、DNS 与 HTTPS 地址到裸仓库的映射是明确测试替身，不使用真实 PAT，不代表在线服务器部署或真实公共提供方网络验收。成功及失败均清理自有服务、浏览器、临时 schema 和目录。
 
+独立 worker 仓库任务：Node 24 构建当前 API／CLI、准备上述 Git 运行镜像后，运行 `npx vitest run tests/repository-worker.pg.test.ts`。使用专用测试数据库的临时 schema、独立附件／cookie／密钥及真实容器，验证 GitHub／Gitee 的授权绑定、持久化任务接手、比较与补丁、已审阅合入、项目文件回写，以及正常完成／回执丢失后 worker 重新装配不重复写入。初始化 API 在执行前关闭；模型与提供方元数据为协议替身，远端观察由真实 Git 预置，不访问真实 PAT 或公共提供方。worker 在同一测试进程中关闭并重建，不代表 OS 强杀恢复或真实模型长程验收。退出清理 schema、附件与工作区。
+
 服务器工作区连接池至少需要 3 个连接；执行锁最多占用连接池容量减 2，保留文件读写、凭据事务与归属检查的连接。`npx vitest run tests/project-workspace-lock.test.ts` 使用隔离临时 schema 验证 3 连接下的并发等待、跨进程占锁、取消／超时及异常连接销毁。恢复状态读取在占锁时返回 `pending`，不以空列表表示已无冲突；共享页面退避重查直到得到已核对结果，离开页面取消查询。
 
 文件树视觉与交互验收还覆盖行内菜单与 Esc 关闭、文件图标和名称对齐、200px 工具栏不重叠、系统深色主题，以及工作区标签页内的目录位置。Git 行内动作先将指针移到对应文件／目录，模拟真实可见操作，不通过透明按钮点击。
 
 仓库克隆：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-clone.mjs`。使用完整隔离 personal-local 宿主、独立 SQLite/附件/cookie/密钥、提供方协议及目录选择替身、真实临时 Git 源仓库，验证授权、克隆任务、关窗继续、项目树打开代码、取消退出确认和窄屏。报告在 `.local/repository-clone-acceptance/report.json`，结束清理数据与目录。不使用真实 PAT，不代表真实提供方私有仓库认证或 Windows 安装版验收。
+
+克隆容器执行适配：Node 24 构建 API／CLI 并准备项目运行镜像后，执行 `npx vitest run tests/repository-clone-runtime.test.ts tests/repository-clone-runner.test.ts tests/repository-git-runtime.test.ts tests/repository-clones.test.ts`。新增运行器使用真实容器和隔离目录，提供方 URL 到本地源仓库的映射为受信测试替身；验证下载／无网络检出、凭据不进入检出环境、历史与文件保留、空仓库、取消、默认分支异常和目标目录并发变化。测试退出删除临时目录与容器。服务器持久化克隆任务及项目绑定尚未装配，不能用此结果声明服务器 UI 已可克隆。
+
+服务器克隆账本与初始项目导入：构建当前 API／CLI 后，运行 `npx vitest run tests/repository-clone-store.pg.test.ts tests/project-tree-transfer.test.ts tests/project-file-tree.test.ts tests/project-tree-api.test.ts tests/project-files-isolated.pg.test.ts`。独立 TEST 临时 schema 验证双实例幂等接收、账号隔离、跨实例取消、租约失效不重跑，以及项目、文件和完成回执的同事务发布／回滚；本机文件 API 使用独立 SQLite。该入口未连接服务器下载执行器或 UI，不代表服务器克隆功能已开放。结束清理临时 schema、附件与目录。
 
 项目推送：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-push.mjs`。使用独立 personal-local SQLite、附件、cookie、密钥和临时 Git 工作副本／裸远端；通过受信测试端口注入提供方元数据与本地运输。覆盖项目仓库关联保存与关窗后身份核验恢复、关联设置收起／展开、源代码管理中的提交审阅、独立写授权、实际提交推送、响应丢失后的记录查询与关窗恢复、只读核验远端提交后保留原未知回执并重新审阅（不重发）、获取远端历史并核对确切提交差异及本地 HEAD／索引／工作文件保持原样，以及 390px、浅／深色和项目／会话导航。报告与截图在 `.local/repository-push-acceptance/`，结束关闭隔离宿主并清理数据。无真实外网写入，不替代真实提供方 HTTPS／PAT、服务器工作区及 Windows 验收。
 

@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteSessionAdmission, SqliteSessionStore } from '@keeco/session';
+import { newEntityId } from '@keeco/ids';
+import { SessionContextService, SqliteSessionAdmission, SqliteSessionStore } from '@keeco/session';
 import { unavailableSessionRunPorts } from '@keeco/plugins';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { createLocalHttpApp, mountLocalSessionRoutes } from '../apps/api/src/app-core.js';
@@ -46,6 +47,7 @@ describe('personal-local HTTP base', () => {
   let directory: string;
   let database: SqliteDatabase;
   let app: FastifyInstance;
+  let store: SqliteSessionStore;
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-local-api-'));
@@ -53,7 +55,7 @@ describe('personal-local HTTP base', () => {
     // The production A1 wiring: honest no-ledger ports over the real SQLite
     // adapters, so the refusal under test is the one users will see.
     const runPorts = unavailableSessionRunPorts();
-    const store = new SqliteSessionStore(database, runPorts.binding);
+    store = new SqliteSessionStore(database, runPorts.binding);
     await store.initialize();
     const admission = new SqliteSessionAdmission(database, runPorts.admission);
 
@@ -83,7 +85,12 @@ describe('personal-local HTTP base', () => {
       accounts,
       resolveActor: async () => ({ tenantId: TENANT, userId: 'user-1' })
     });
-    mountLocalSessionRoutes(app, { store, admission, workspaceId: 'ws-1' });
+    const context = new SessionContextService({
+      store,
+      admission,
+      runs: { getRun: async () => null }
+    });
+    mountLocalSessionRoutes(app, { store, admission, context, workspaceId: 'ws-1' });
     await app.ready();
   });
 
@@ -91,6 +98,70 @@ describe('personal-local HTTP base', () => {
     await app?.close().catch(() => undefined);
     await database?.close().catch(() => undefined);
     if (directory) await rm(directory, { recursive: true, force: true });
+  });
+
+  it('mounts context compaction over SQLite, retains history and rejects unauthorized or stale ranges', async () => {
+    const scope = { tenantId: TENANT };
+    const sessionId = newEntityId();
+    await store.createSession({
+      ...scope,
+      sessionId,
+      workspaceId: 'ws-1',
+      ownerType: 'human',
+      ownerId: 'user-1',
+      title: '临时会话',
+      now: new Date()
+    });
+    const sourceId = newEntityId();
+    await store.appendEvents(scope, sessionId, [
+      {
+        eventId: sourceId,
+        type: 'agent.message.committed',
+        actor: { type: 'service', id: 'test' },
+        source: { kind: 'test', id: sourceId, eventId: sourceId },
+        payload: { text: '需要保留的原始消息' },
+        occurredAt: new Date()
+      }
+    ]);
+    const throughSeq = await store.eventHead(scope, sessionId);
+    const headers = { host: HOST, origin: ORIGIN, cookie: `${COOKIE}=${TOKEN}` };
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${sessionId}/context/compact`,
+      headers,
+      payload: { throughSeq, summaryText: '已确认的要点' }
+    });
+    expect(response.statusCode).toBe(200);
+    const events = (await store.listEvents(scope, sessionId, { afterSeq: -1, limit: 100 })).events;
+    expect(events.some((event) => event.eventId === sourceId)).toBe(true);
+    expect(events.find((event) => event.type === 'context.compacted')?.payload).toMatchObject({
+      summary: '已确认的要点',
+      throughSeq
+    });
+    const stale = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${sessionId}/context/compact`,
+      headers,
+      payload: { throughSeq: throughSeq + 100, summaryText: '无效范围' }
+    });
+    expect(stale.statusCode).toBe(400);
+    const otherSession = newEntityId();
+    await store.createSession({
+      ...scope,
+      sessionId: otherSession,
+      workspaceId: 'ws-1',
+      ownerType: 'human',
+      ownerId: 'another-owner',
+      title: '另一会话',
+      now: new Date()
+    });
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${otherSession}/context/compact`,
+      headers,
+      payload: { throughSeq: 0, summaryText: '不应写入' }
+    });
+    expect([403, 404]).toContain(forbidden.statusCode);
   });
 
   it('publishes the auth mode and the honest capability projection', async () => {

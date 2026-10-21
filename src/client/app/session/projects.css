@@ -353,10 +353,20 @@
   line-height: 1.65;
 }
 .sess-project-context {
-  padding: 0 10px 2px;
+  padding: 0;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
-  color: var(--sess-muted);
+  color: var(--sess-text);
+}
+
+.sess-project-context .sess-project-trigger {
+  min-height: var(--composer-context-control-height, 36px);
+  max-width: 300px;
+  padding-inline: 8px;
+  font-size: var(--keeco-font-control, 14px);
+  font-weight: 400;
 }
 
 .sess-project-local-context,
@@ -385,13 +395,6 @@
   white-space: nowrap;
 }
 @container composer-project (max-width: 600px) {
-  .sess-project-context {
-    flex-wrap: nowrap;
-  }
-  .sess-project-context .sess-project-trigger {
-    flex: 0 1 42%;
-    min-width: 0;
-  }
   .sess-project-context .sess-project-trigger span {
     min-width: 0;
   }
@@ -513,22 +516,12 @@
   .sess-project-overview {
     padding: 20px 16px 12px;
   }
-  .sess-project-context {
-    padding: 0 8px 2px;
-  }
   .sess-project-context small {
     flex-basis: 100%;
   }
   .sess-project-trigger span {
     max-width: 190px;
   }
-}
-
-.sess-project-context {
-  border: 1px solid var(--sess-border);
-  border-bottom: 0;
-  border-radius: 14px 14px 0 0;
-  background: var(--sess-subtle);
 }
 
 .sess-project-breadcrumb {

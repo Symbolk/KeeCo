@@ -1,4 +1,5 @@
 import { App } from '@keeco/components/basic';
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
@@ -14,6 +15,28 @@ const view = (props: Partial<AgentInputComposerProps> = {}) => (
     <AgentInputComposer {...base} {...props} />
   </App>
 );
+
+it('keeps task selection in the extension menu and preserves the mobile draft', () => {
+  const changeMode = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState('保留这份草稿');
+    return view({
+      value,
+      onValueChange: setValue,
+      taskMode: { value: 'execute', onChange: changeMode }
+    });
+  }
+  render(<Harness />);
+  expect(screen.queryByRole('group', { name: '会话上下文' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '任务方式：执行' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /计划/ }));
+  expect(changeMode).toHaveBeenCalledWith('plan');
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留这份草稿'
+  );
+  expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+});
 
 it('caps multiline mobile drafts to one visible line without losing content', () => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
@@ -103,4 +126,17 @@ it('does not add empty options for stop-only workflow debugging', () => {
   );
   expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
   expect(screen.getByRole('button', { name: '停止当前执行' })).toBeTruthy();
+});
+
+it('opens the actual permission chooser from the mobile Add menu', async () => {
+  const onPermissionChange = vi.fn();
+  render(view({ onPermissionChange, value: '保留草稿' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '权限' }));
+  expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
+  expect(onPermissionChange).not.toHaveBeenCalled();
+  expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+    '保留草稿'
+  );
 });

@@ -11,28 +11,13 @@ function getRule(selector: string) {
   return match?.[1] ?? '';
 }
 
-describe('AgentInputComposer plus cascade', () => {
-  it('opens the plus menu and flyouts upward from the bottom composer', () => {
-    const paletteRule = getRule('.agent-home-composer-palette');
-    const flyoutRule = getRule('.agent-home-palette-flyout');
-
-    expect(paletteRule).toMatch(/bottom\s*:\s*calc\(100% \+ 10px\)/);
-    expect(flyoutRule).toMatch(/bottom\s*:\s*0/);
-    expect(flyoutRule).toMatch(/top\s*:\s*auto/);
-  });
-
-  it('bridges the hover gap between the category column and flyout submenus', () => {
-    const flyoutRule = getRule('.agent-home-palette-flyout');
-    const bridgeRule = getRule('.agent-home-palette-cascade-item.is-open::after');
-
-    // 子菜单与分类列之间留有 8px 空隙（left: calc(100% + 8px)），鼠标穿越空隙时
-    // 会触发级联容器的 mouseleave 关闭子菜单；隐形悬停桥必须完整覆盖该空隙，
-    // 且挂在分类项上（子菜单是 overflow 滚动容器，盒外伪元素会被裁剪）。
-    expect(flyoutRule).toMatch(/left\s*:\s*calc\(100% \+ 8px\)/);
-    expect(bridgeRule).toMatch(/content\s*:\s*''/);
-    expect(bridgeRule).toMatch(/position\s*:\s*absolute/);
-    expect(bridgeRule).toMatch(/left\s*:\s*100%/);
-    expect(bridgeRule).toMatch(/width\s*:\s*9px/);
+describe('AgentInputComposer add menu', () => {
+  it('opens above the input and keeps expanded sections inside the scrollable menu', () => {
+    expect(getRule('.agent-home-composer-palette')).toMatch(/bottom\s*:\s*calc\(100% \+ 10px\)/);
+    expect(getRule('.agent-home-composer-palette')).toMatch(/overflow-y\s*:\s*auto/);
+    const sections = getRule('.agent-home-composer-palette.is-cascade .agent-home-palette-flyout');
+    expect(sections).toMatch(/position\s*:\s*relative/);
+    expect(sections).toMatch(/width\s*:\s*100%/);
   });
 });
 

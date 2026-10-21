@@ -88,7 +88,28 @@
     0 0 0 2px color-mix(in srgb, var(--agent-home-blue) 18%, transparent);
 }
 
-/* Shared shoulder: attachments sit inset behind the rounded input surface. */
+/* Context selectors remain outside the input surface and waiting panels. */
+.agent-input-composer-context-bar {
+  container: composer-project / inline-size;
+  --composer-context-control-height: 36px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 0 8px;
+  color: var(--app-text, #18212f);
+  font-size: var(--keeco-font-control, 14px);
+  line-height: var(--keeco-leading-control, 20px);
+}
+
+@media (pointer: coarse) {
+  .agent-input-composer-context-bar {
+    --composer-context-control-height: 44px;
+  }
+}
+
+/* Waiting and recording panels retain their attached surface. */
 .agent-input-composer-attached {
   container: composer-project / inline-size;
   --composer-attached-line: var(--app-border, #cbd5e1);
@@ -217,12 +238,52 @@
 }
 
 .agent-home-composer-palette.is-cascade {
-  left: 12px;
-  right: auto;
-  width: 188px;
-  max-height: none;
-  padding: 8px;
-  overflow: visible;
+  max-height: min(520px, calc(100vh - 230px));
+  left: 0;
+  right: 0;
+  width: auto;
+  padding: 10px;
+  overscroll-behavior: contain;
+}
+
+.agent-home-palette-section-label {
+  margin: 2px 8px 4px;
+  color: var(--app-text-secondary);
+  font-size: var(--keeco-font-caption, 12px);
+}
+
+.agent-home-palette-category-description {
+  margin-inline-start: 12px;
+  color: var(--app-text-secondary);
+  font-size: var(--keeco-font-process, 13px);
+  font-weight: 400;
+}
+
+.agent-home-composer-palette.is-cascade .task-mode-menu {
+  max-width: none;
+  margin-top: 8px;
+}
+
+.agent-home-composer-palette.is-cascade .task-mode-menu button > span {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.agent-home-composer-palette.is-cascade .task-mode-menu small {
+  margin: 0;
+}
+
+.agent-home-composer-palette.is-cascade .agent-home-palette-flyout {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 2px 0 6px;
+  border: 0;
+  box-shadow: none;
 }
 
 .agent-home-composer-palette > header {
@@ -284,7 +345,7 @@
    mouseleave 关闭子菜单。必须挂在分类项上——子菜单自身是 overflow 滚动容器，
    挂在它上面的盒外伪元素会被裁剪掉。 */
 .agent-home-palette-cascade-item.is-open::after {
-  content: '';
+  content: none;
   position: absolute;
   top: -4px;
   bottom: -4px;
@@ -315,8 +376,11 @@
 .agent-home-palette-cascade-item.is-open > button {
   color: var(--app-heading, #0f172a);
   background: var(--app-surface-soft, #f8fafc);
-  border-color: var(--app-border-soft, #e2e8f0);
-  outline: none;
+}
+
+.agent-home-palette-cascade-item > button:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
 }
 
 .agent-home-palette-cascade-item > button > svg:first-child {
@@ -480,6 +544,7 @@
   min-width: 0;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .agent-home-palette-count {

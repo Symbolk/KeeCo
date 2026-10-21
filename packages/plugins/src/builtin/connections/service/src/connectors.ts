@@ -59,6 +59,13 @@ export type ConnectorRefreshResult =
   | { readonly kind: 'refreshed'; readonly credential: unknown; readonly expiresAt?: string | null }
   | { readonly kind: 'expired' };
 
+/** Trusted host read scope, for example the transaction publishing an operation.
+ * Carries readers only; the service still verifies every identity/grant fact. */
+export interface ConnectorAuthorityReader {
+  readonly resolveAccountId: (tenantId: string, userId: string) => Promise<string | null>;
+  readonly readRecord: CredentialStore['readRecord'];
+}
+
 /** Context handed to invoke; `signal` carries §151 cancel propagation. */
 export interface ConnectorInvokeContext {
   readonly signal?: AbortSignal;
@@ -71,7 +78,7 @@ export interface ConnectorInvokeContext {
     readonly accountId: string;
     readonly connectionId: string;
     readonly lifetime: AbortSignal;
-    readonly revalidate: () => Promise<void>;
+    readonly revalidate: (reader?: ConnectorAuthorityReader) => Promise<void>;
   };
 }
 
@@ -394,8 +401,12 @@ export class ConnectionsService {
     return adapter;
   }
 
-  private async accountId(tenantId: string, userId: string): Promise<string> {
-    const accountId = await this.options.resolveAccountId(tenantId, userId);
+  private async accountId(
+    tenantId: string,
+    userId: string,
+    reader?: ConnectorAuthorityReader
+  ): Promise<string> {
+    const accountId = await (reader ?? this.options).resolveAccountId(tenantId, userId);
     if (!isAccountReferenceIncludingLegacy(accountId))
       throw new ConnectionError('connector_unauthorized', 'Account is no longer available');
     return accountId;
@@ -404,13 +415,18 @@ export class ConnectionsService {
   private async isOwner(
     tenantId: string,
     userId: string,
-    record: ConnectionRecord
+    record: ConnectionRecord,
+    reader?: ConnectorAuthorityReader
   ): Promise<boolean> {
-    return (await this.accountId(tenantId, userId)) === record.ownerAccountId;
+    return (await this.accountId(tenantId, userId, reader)) === record.ownerAccountId;
   }
 
-  private async read(tenantId: string, connectionId: string): Promise<ConnectionRecord> {
-    const payload = await this.store.readRecord(tenantId, this.keyOf(connectionId));
+  private async read(
+    tenantId: string,
+    connectionId: string,
+    reader?: ConnectorAuthorityReader
+  ): Promise<ConnectionRecord> {
+    const payload = await (reader ?? this.store).readRecord(tenantId, this.keyOf(connectionId));
     if (payload === undefined)
       throw new ConnectionError('connector_not_found', 'Connection was not found');
     return parseRecord(payload, connectionId);
@@ -614,13 +630,14 @@ export class ConnectionsService {
     tenantId: string,
     userId: string,
     selection: ConnectorSelection,
-    record: ConnectionRecord
+    record: ConnectionRecord,
+    reader?: ConnectorAuthorityReader
   ): Promise<ConnectionUseFacts> {
     const adapter = this.requireAdapter(selection.connectorId);
-    await this.accountId(tenantId, userId);
+    await this.accountId(tenantId, userId, reader);
     if (record.connectorId !== selection.connectorId)
       throw new ConnectionError('connector_not_found', 'Connection belongs to a different service');
-    if (record.visibility === 'personal' && !(await this.isOwner(tenantId, userId, record)))
+    if (record.visibility === 'personal' && !(await this.isOwner(tenantId, userId, record, reader)))
       throw new ConnectionError(
         'connector_unauthorized',
         'This external account belongs to another user'
@@ -746,13 +763,13 @@ export class ConnectionsService {
       const authority = {
         tenantId, userId, accountId, connectionId: selection.connectionId,
         lifetime: registration.controller.signal,
-        revalidate: async () => {
+        revalidate: async (reader?: ConnectorAuthorityReader) => {
           if (registration.controller.signal.aborted || this.registrations.get(selection.connectorId) !== registration)
             throw new ConnectionError('connector_unavailable', '连接插件已停用。');
-          if (await this.accountId(tenantId, userId) !== accountId)
+          if (await this.accountId(tenantId, userId, reader) !== accountId)
             throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
-          const latest = await this.read(tenantId, selection.connectionId);
-          await this.validate(tenantId, userId, selectionForCall, latest);
+          const latest = await this.read(tenantId, selection.connectionId, reader);
+          await this.validate(tenantId, userId, selectionForCall, latest, reader);
           if (latest.credentialRevision !== record.credentialRevision)
             throw new ConnectionError('connector_expired', '凭据已更新，请重新开始操作。');
         }

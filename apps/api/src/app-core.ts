@@ -347,6 +347,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
 }
 
 export interface LocalSessionRouteOptions {
+  readonly context?: import('./sessions.js').SessionRouteOptions['context'];
   readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
   readonly projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   readonly store: SessionStore;
@@ -392,6 +393,7 @@ export function mountLocalSessionRoutes(
     admission: options.admission,
     workspaceId: options.workspaceId,
     resolveActor: (request) => request.localActor,
+    ...(options.context ? { context: options.context } : {}),
     ...(options.titles ? { titles: options.titles } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),

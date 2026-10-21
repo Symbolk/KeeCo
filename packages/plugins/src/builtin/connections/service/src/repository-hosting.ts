@@ -4,7 +4,7 @@ import {
   repositoryBranchesQuerySchema,
   repositorySegmentSchema,
   repositoryCloneRequestSchema,
-  repositoryProjectCloneRequestSchema,
+  repositoryProjectCloneOperationSchema,
   type RepositoryProjectCloneRequest,
   type RepositoryCloneRequest,
   type RepositoryCloneView,
@@ -22,6 +22,7 @@ import { repositoryWriteOperations, invokeRepositoryWrite } from './repository-c
 import type { RepositorySubmissions } from './repository-submissions.js';
 import { invokeRepositoryPush, repositoryPushOperations, repositoryFetchOperation, repositoryIntegrationOperations, repositoryComparisonOperations, type RepositoryPushHost } from './repository-pushing.js';
 import { repositoryReviewOperations, invokeRepositoryReview } from './repository-reviews.js';
+import { invokeRepositoryCloneJob, repositoryCloneJobOperations, repositoryCloneResult, type RepositoryCloneJobs } from './repository-clone-jobs.js';
 
 const endpoints = {
   github: {
@@ -46,6 +47,7 @@ export interface RepositoryHostingTransport {
   }): Promise<{ status: number; json?: unknown; headers?: Record<string, unknown> }>;
 }
 export interface RepositoryHostingOptions {
+  cloneJobs?: RepositoryCloneJobs;
   push?: RepositoryPushHost;
   submissions?: RepositorySubmissions;
   /** Trusted host test seam. No endpoint/transport override is accepted through HTTP or tool input. */
@@ -262,6 +264,7 @@ export function createRepositoryHostingConnector(
           };
     },
     operations: [
+      ...(options.cloneJobs ? repositoryCloneJobOperations : []),
       ...(options.push ? repositoryPushOperations : []),
       ...(options.push?.integrate && options.push?.integrateReview ? repositoryIntegrationOperations : []),
       ...(options.push?.fetch ? [repositoryFetchOperation] : []),
@@ -269,11 +272,11 @@ export function createRepositoryHostingConnector(
       ...repositoryReviewOperations,
       ...(options.submissions && transport.post ? repositoryWriteOperations : []),
       ...(options.clone ? [{ id: 'clone', title: '克隆仓库到已选择的本机目录', effect: 'idempotent' as const, version: '1.0.0',
-        description: 'Clone into a new child directory using a short-lived native folder selection. Returns a durable job; it never overwrites an existing directory.',
+        description: 'Clone into a new child directory using a short-lived native folder selection. Returns admission of a durable job, not completion. Use clone-status until projectReady=true. Never overwrites an existing directory; reuse the same commandKey when checking an uncertain submission.',
         inputSchema: { type: 'object', properties: { ...refProperties, directoryName: { type: 'string' }, selectionToken: { type: 'string' }, commandKey: { type: 'string' } }, required: ['owner', 'repo', 'directoryName', 'selectionToken', 'commandKey'], additionalProperties: false } }] : []),
-      ...(options.cloneProject ? [{ id: 'clone-project', title: '从仓库创建项目', effect: 'idempotent' as const, version: '1.0.0',
-        description: 'Clone a repository into a new managed project. The trusted host allocates its directory and returns a durable job. No client filesystem path is accepted.',
-        inputSchema: { type: 'object', properties: { ...refProperties, name: { type: 'string', minLength: 1, maxLength: 120 }, commandKey: { type: 'string', minLength: 8, maxLength: 160 } }, required: ['owner', 'repo', 'name', 'commandKey'], additionalProperties: false } }] : []),
+      ...(options.cloneProject ? [{ id: 'clone-project', title: '从仓库创建项目', effect: 'idempotent' as const, version: '1.1.0',
+        description: 'Clone a repository into a new managed project. The trusted host allocates its directory and returns admission of a durable job, not completion. Use clone-status until projectReady=true. Reuse the same commandKey for uncertain admission. No client filesystem path is accepted.',
+        inputSchema: { type: 'object', properties: { ...refProperties, projectName: { type: 'string', minLength: 1, maxLength: 120 }, commandKey: { type: 'string', minLength: 8, maxLength: 160 } }, required: ['owner', 'repo', 'projectName', 'commandKey'], additionalProperties: false } }] : []),
       {
         id: 'repositories',
         title: '读取可访问的仓库',
@@ -383,16 +386,21 @@ export function createRepositoryHostingConnector(
         if (!parsed.success || !options.clone || !context.authority)
           throw new ConnectorInvokeError('repository_invalid_input', '当前无法克隆仓库，请重新选择目标文件夹。');
         const result = await get(credential.token, `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`, context.signal);
-        return { clone: await options.clone({ request: parsed.data, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }) };
+        return repositoryCloneResult(await options.clone({ request: parsed.data, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }));
       }
       if (operation === 'clone-project') {
-        const parsed = repositoryProjectCloneRequestSchema.safeParse(input);
+        const parsed = repositoryProjectCloneOperationSchema.safeParse(input);
         if (!parsed.success || !options.cloneProject || !context.authority)
           throw new ConnectorInvokeError('repository_invalid_input', '当前无法从仓库创建项目，请检查项目名称和连接授权。');
         const result = await get(credential.token, `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`, context.signal);
         context.signal?.throwIfAborted();
         await context.authority.revalidate();
-        return { clone: await options.cloneProject({ request: parsed.data, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }) };
+        const { projectName, ...request } = parsed.data;
+        return repositoryCloneResult(await options.cloneProject({ request: { ...request, name: projectName }, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }));
+      }
+      if (repositoryCloneJobOperations.some(item => item.id === operation)) {
+        if (!options.cloneJobs) throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入仓库克隆任务。');
+        return invokeRepositoryCloneJob(operation, input, context, provider, options.cloneJobs);
       }
       const schema =
         operation === 'repositories'

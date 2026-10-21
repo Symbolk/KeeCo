@@ -1,9 +1,33 @@
 import { ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { TaskModeControl } from './TaskModeControl';
+import { TaskModeControl, TaskModeMenu } from './TaskModeControl';
 
 afterEach(cleanup);
+it('keeps all task actions disabled in the embedded menu while showing the reason', () => {
+  const onChange = vi.fn(),
+    onGoal = vi.fn(),
+    onClose = vi.fn();
+  render(
+    <TaskModeMenu
+      onClose={onClose}
+      control={{
+        value: 'execute',
+        onChange,
+        disabledReason: '当前追加内容沿用运行中的任务方式',
+        goal: { active: false, onSelect: onGoal }
+      }}
+    />
+  );
+  expect(screen.getByText('当前追加内容沿用运行中的任务方式')).toBeTruthy();
+  for (const option of screen.getAllByRole('menuitemradio')) {
+    expect((option as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(option);
+  }
+  expect(onChange).not.toHaveBeenCalled();
+  expect(onGoal).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
 it('supports task selection, keyboard navigation and returning focus to the trigger', async () => {
   const onChange = vi.fn();
   render(

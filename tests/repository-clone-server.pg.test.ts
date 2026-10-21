@@ -129,6 +129,11 @@ testPg.each(['github', 'gitee'] as const)(
           }
         }
       );
+      const requestErrors: unknown[] = [];
+      const errorLog = vi.spyOn(world.app.log, 'error').mockImplementation((entry) => {
+        requestErrors.push(entry);
+      });
+      cleanup.push(async () => errorLog.mockRestore());
       const register = async (email: string) => {
         const result = await world.app.inject({
           method: 'POST',
@@ -199,7 +204,7 @@ testPg.each(['github', 'gitee'] as const)(
             url: `/api/v1/repository-clones/${jobId}`,
             headers: { cookie }
           });
-          expect(result.statusCode, result.body).toBe(200);
+          expect(result.statusCode, JSON.stringify({ body: result.body, requestErrors })).toBe(200);
           const view = result.json().clone as RepositoryCloneView;
           if (!['queued', 'running', 'canceling'].includes(view.status)) return view;
           if (Date.now() > deadline) throw new Error(JSON.stringify(view));
@@ -207,7 +212,10 @@ testPg.each(['github', 'gitee'] as const)(
         }
       };
       const complete = await wait(id);
-      expect(complete, JSON.stringify(complete)).toMatchObject({ status: 'completed', destination: input.name });
+      expect(complete, JSON.stringify({ complete, requestErrors })).toMatchObject({
+        status: 'completed',
+        destination: input.name
+      });
       const file = await world.app.inject({
         url: `/api/v1/projects/${complete.projectId}/files/entry?path=.vscode/settings.json`,
         headers: { cookie }

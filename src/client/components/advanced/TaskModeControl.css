@@ -14,14 +14,15 @@
 }
 .task-mode-trigger:hover,
 .task-mode-menu button:hover {
-  background: var(--bg-hover, #f4f2f8);
+  background: color-mix(in srgb, var(--app-text, #171717) 6%, transparent);
 }
 .task-mode-trigger:focus-visible,
 .task-mode-menu button:focus-visible {
-  outline: 2px solid var(--primary-color, #7c3aed);
+  outline: 2px solid var(--app-primary, #171717);
   outline-offset: 2px;
 }
-.task-mode-trigger:disabled {
+.task-mode-trigger:disabled,
+.task-mode-menu button:disabled {
   cursor: default;
   opacity: 0.5;
 }
@@ -30,7 +31,7 @@
 }
 .task-mode-menu p {
   margin: 0 8px 8px;
-  color: var(--text-secondary, #64748b);
+  color: var(--app-text-secondary, #64748b);
   font-size: 12px;
 }
 .task-mode-menu button {
@@ -55,5 +56,5 @@
 }
 .task-mode-menu small {
   margin-top: 3px;
-  color: var(--text-secondary, #64748b);
+  color: var(--app-text-secondary, #64748b);
 }

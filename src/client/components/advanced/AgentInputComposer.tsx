@@ -39,6 +39,7 @@ import {
   Presentation,
   ShieldAlert,
   ShieldCheck,
+  Settings2,
   Sparkles,
   Square,
   TerminalSquare,
@@ -81,7 +82,7 @@ import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './Agent
 import { AgentFullAccessConfirmation } from './AgentFullAccessConfirmation';
 import './AgentInputComposer.css';
 import { RuntimeModeMenu, type RuntimeModeControl } from './RuntimeModeMenu';
-import { TaskModeControl, type TaskModeSelection } from './TaskModeControl';
+import { TaskModeMenu, type TaskModeSelection } from './TaskModeControl';
 import {
   AGENT_COMPOSER_FILE_ACCEPT,
   composerAttachmentKind,
@@ -146,7 +147,7 @@ interface ComposerTrigger {
   end: number;
 }
 
-type PlusCascadeKey = 'mode' | 'agent' | 'skill' | 'command' | `capability:${string}`;
+type PlusCascadeKey = 'agent' | 'skill' | 'command' | `capability:${string}`;
 
 const collaborationPermissionLabels: Record<AgentInputComposerPermissionMode, string> = {
   always_ask: '请求批准',
@@ -330,6 +331,9 @@ export interface AgentInputComposerCommand {
   disabled?: boolean;
   pending?: boolean;
   pendingName?: string;
+  icon?: LucideIcon;
+  /** Local UI action: execute without admitting a human message. */
+  onExecute?: () => void;
   /** Session commands are admitted only at the start of a human message. */
   placement?: 'leading';
 }
@@ -407,6 +411,8 @@ export interface AgentInputComposerProps {
   interactionContent?: ReactNode;
   /** Rendered flush on top of the input box; the two share one border line. */
   attachedTop?: ReactNode;
+  /** Lightweight context selectors above the input, separate from waiting panels. */
+  contextControls?: ReactNode;
   meetingPreparation?: { onDismiss: () => void };
   connection?: {
     status: CollaborationRuntimeStatus;
@@ -503,6 +509,7 @@ export function AgentInputComposer({
   agentsLoading = false,
   ariaLabel = '消息输入区',
   attachedTop,
+  contextControls,
   attachments = [],
   className,
   pluginControl,
@@ -514,7 +521,7 @@ export function AgentInputComposer({
   connection,
   collaborationMode = 'adaptive',
   runtimeModes,
-  commands = [],
+  commands: suppliedCommands = [],
   extensionActions = [],
   capabilities = [],
   contentReferences = [],
@@ -564,7 +571,7 @@ export function AgentInputComposer({
   onSelectedParticipantsChange,
   onSuggestionSelect,
   onSpeedChange = () => undefined,
-  onSubmit,
+  onSubmit: submitMessage,
   onThinkingChange = () => undefined,
   onValueChange,
   permission = 'on_demand',
@@ -599,10 +606,42 @@ export function AgentInputComposer({
   const fileDragDepthRef = useRef(0);
   const [fileDropActive, setFileDropActive] = useState(false);
   const [plusCascadeKey, setPlusCascadeKey] = useState<PlusCascadeKey | null>(null);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [permissionOpen, setPermissionOpen] = useState(false);
   const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const commands: readonly AgentInputComposerCommand[] = [
+    ...suppliedCommands.filter((command) => command.id !== 'permission'),
+    ...(enabled.permission
+      ? [
+          {
+            id: 'permission',
+            command: '/permission',
+            name: '权限',
+            description: '切换操作批准方式',
+            icon: ShieldCheck,
+            disabled: inputDisabled || permissionPending,
+            onExecute: () => {
+              if (mobile) setMobileOptionsOpen(true);
+              setPermissionOpen(true);
+            }
+          }
+        ]
+      : [])
+  ];
+  const localCommand = commands.find(
+    (command) =>
+      command.onExecute && value.trim() === (command.command ?? composerCommandToken(command.id))
+  );
+  function onSubmit() {
+    if (localCommand) {
+      selectComposerCommand(localCommand);
+      return;
+    }
+    return submitMessage();
+  }
+
   const foreground = useDesktopWindow()?.foreground;
   useEffect(() => {
     if (foreground === false) {
@@ -977,10 +1016,13 @@ export function AgentInputComposer({
       )
     : (activeModelProvider?.models ?? []);
 
-  const composerTrigger = enabled.extensions
-    ? findComposerTrigger(value, caretRef.current || value.length, commands)
-    : undefined;
-  const composerPaletteKind = composerTrigger?.kind;
+  const detectedComposerTrigger =
+    enabled.extensions && !plusMenuOpen
+      ? findComposerTrigger(value, caretRef.current || value.length, commands)
+      : undefined;
+  const composerTrigger =
+    detectedComposerTrigger?.kind === 'plus' ? undefined : detectedComposerTrigger;
+  const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
   const plusCascadeOpen = composerPaletteKind === 'plus' && !normalizedTriggerQuery;
   useComposerOverlayPosition(paletteRef, Boolean(composerPaletteKind));
@@ -1202,14 +1244,21 @@ export function AgentInputComposer({
   function applyComposerToken(token: string) {
     const live = composerInputRef.current?.selectionStart;
     const caret = typeof live === 'number' ? live : caretRef.current || value.length;
-    const trigger = findComposerTrigger(value, caretRef.current || caret || value.length, commands);
+    const trigger = plusMenuOpen
+      ? undefined
+      : findComposerTrigger(value, caretRef.current || caret || value.length, commands);
     const next = insertComposerToken(value, caret, token, trigger);
     caretRef.current = next.caret;
     onValueChange(next.value);
+    setPlusMenuOpen(false);
     focusComposerAt(next.value, next.caret);
   }
 
   const dismissComposerTrigger = useCallback(() => {
+    if (plusMenuOpen) {
+      setPlusMenuOpen(false);
+      return;
+    }
     if (!composerTrigger) return;
     const nextValue = `${value.slice(0, composerTrigger.start)}${value.slice(composerTrigger.end)}`;
     caretRef.current = composerTrigger.start;
@@ -1221,7 +1270,7 @@ export function AgentInputComposer({
       input.setSelectionRange(composerTrigger.start, composerTrigger.start);
       caretRef.current = composerTrigger.start;
     }, 0);
-  }, [composerInputRef, composerTrigger, onValueChange, value]);
+  }, [composerInputRef, composerTrigger, onValueChange, value, plusMenuOpen]);
 
   useEffect(() => {
     if (composerPaletteKind !== 'plus' || normalizedTriggerQuery) {
@@ -1230,12 +1279,12 @@ export function AgentInputComposer({
   }, [composerPaletteKind, normalizedTriggerQuery]);
 
   useEffect(() => {
-    if (!composerTrigger) return;
+    if (!composerPaletteKind) return;
     function onPointerDown(event: globalThis.PointerEvent) {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (paletteRef.current?.contains(target)) return;
-      if (composerInputRef.current?.contains(target)) return;
+      if (!plusMenuOpen && composerInputRef.current?.contains(target)) return;
       if (plusTriggerRef.current?.contains(target)) return;
       dismissComposerTrigger();
     }
@@ -1243,6 +1292,7 @@ export function AgentInputComposer({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       dismissComposerTrigger();
+      if (plusMenuOpen) plusTriggerRef.current?.focus();
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -1250,31 +1300,21 @@ export function AgentInputComposer({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [composerInputRef, composerTrigger, dismissComposerTrigger]);
+  }, [composerInputRef, composerPaletteKind, plusMenuOpen, dismissComposerTrigger]);
+
+  useEffect(() => {
+    if (plusMenuOpen)
+      paletteRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, [plusMenuOpen]);
 
   function activatePlusTrigger() {
-    if (composerTrigger?.kind === 'plus') {
-      dismissComposerTrigger();
+    if (plusMenuOpen) {
+      setPlusMenuOpen(false);
       return;
     }
-    const live = composerInputRef.current?.selectionStart;
-    const caret = typeof live === 'number' ? live : caretRef.current || value.length;
-    if (composerTrigger) {
-      const nextValue = `${value.slice(0, composerTrigger.start)}+${value.slice(composerTrigger.end)}`;
-      const nextCaret = composerTrigger.start + 1;
-      caretRef.current = nextCaret;
-      onValueChange(nextValue);
-      focusComposerAt(nextValue, nextCaret);
-      return;
-    }
-    const before = value.slice(0, caret);
-    const after = value.slice(caret);
-    const gap = before.length > 0 && !/\s$/u.test(before) ? ' ' : '';
-    const nextValue = `${before}${gap}+${after}`;
-    const nextCaret = before.length + gap.length + 1;
-    caretRef.current = nextCaret;
-    onValueChange(nextValue);
-    focusComposerAt(nextValue, nextCaret);
+    rememberComposerCaret();
+    setPlusCascadeKey(null);
+    setPlusMenuOpen(true);
   }
 
   function handleAttachmentSelect() {
@@ -1355,10 +1395,24 @@ export function AgentInputComposer({
   function closeRuntimeModeMenu() {
     dismissComposerTrigger();
     setPlusCascadeKey(null);
+    if (plusMenuOpen) plusTriggerRef.current?.focus();
   }
 
   function selectComposerCommand(command: AgentInputComposerCommand) {
-    if (command.disabled || command.pending) return;
+    if (command.disabled || command.pending || inputDisabled) return;
+    if (command.onExecute) {
+      if (!plusMenuOpen) {
+        if (value.trim() === (command.command ?? composerCommandToken(command.id))) {
+          onValueChange('');
+        } else if (composerTrigger) {
+          onValueChange(value.slice(0, composerTrigger.start) + value.slice(composerTrigger.end));
+        }
+      }
+      setPlusMenuOpen(false);
+      setPlusCascadeKey(null);
+      command.onExecute();
+      return;
+    }
     if (command.placement === 'leading') {
       let remaining = (
         composerTrigger
@@ -1378,6 +1432,7 @@ export function AgentInputComposer({
       }
       const next = `${command.command ?? composerCommandToken(command.id)} ${remaining}`;
       onValueChange(next);
+      setPlusMenuOpen(false);
       focusComposerAt(next, next.length);
       setPlusCascadeKey(null);
       return;
@@ -1425,6 +1480,11 @@ export function AgentInputComposer({
       return;
     }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (localCommand) {
+      event.preventDefault();
+      selectComposerCommand(localCommand);
+      return;
+    }
     if (execution?.busy && actionLayout !== 'single') {
       if (canStageComposerDraft()) {
         event.preventDefault();
@@ -1502,17 +1562,19 @@ export function AgentInputComposer({
   const unavailableSelectedAgent = agents.find(
     (agent) => agent.disabled && selectedParticipants.some((item) => item.id === agent.id)
   );
-  const normalSubmitDisabled = Boolean(
-    unavailableSelectedAgent ||
-    loadingAgentMention ||
-    unresolvedAgentMention ||
-    submitDisabled ||
-    (enabled.model && (modelsError || modelUnavailableReason) && !allowSubmitWithModelError) ||
-    submitPending ||
-    inputDisabled ||
-    !hasComposerContent ||
-    attachments.some((item) => item.state === 'uploading')
-  );
+  const normalSubmitDisabled = localCommand
+    ? Boolean(inputDisabled || submitPending || localCommand.disabled || localCommand.pending)
+    : Boolean(
+        unavailableSelectedAgent ||
+        loadingAgentMention ||
+        unresolvedAgentMention ||
+        submitDisabled ||
+        (enabled.model && (modelsError || modelUnavailableReason) && !allowSubmitWithModelError) ||
+        submitPending ||
+        inputDisabled ||
+        !hasComposerContent ||
+        attachments.some((item) => item.state === 'uploading')
+      );
   const singleActionDisabled = interruptAction
     ? !execution?.stop ||
       execution.stop.visible === false ||
@@ -1584,8 +1646,6 @@ export function AgentInputComposer({
   }
 
   const hasMobileOptions =
-    Boolean(taskMode) ||
-    enabled.extensions ||
     enabled.permission ||
     enabled.model ||
     Boolean(
@@ -1609,21 +1669,22 @@ export function AgentInputComposer({
     dismissComposerTrigger();
   }
 
+  const plusControl = enabled.extensions ? (
+    <button
+      ref={plusTriggerRef}
+      className="agent-home-circle-action agent-home-extension-trigger"
+      type="button"
+      aria-label="打开扩展菜单"
+      aria-expanded={plusMenuOpen}
+      onClick={activatePlusTrigger}
+    >
+      <Plus size={20} aria-hidden />
+    </button>
+  ) : null;
+
   const composerStartControls = (
     <>
-      {enabled.extensions ? (
-        <button
-          ref={plusTriggerRef}
-          className="agent-home-circle-action agent-home-extension-trigger"
-          type="button"
-          aria-label="打开扩展菜单"
-          aria-expanded={composerTrigger?.kind === 'plus'}
-          onClick={activatePlusTrigger}
-        >
-          <Plus size={20} aria-hidden />
-          {mobile ? <span>添加内容</span> : null}
-        </button>
-      ) : null}
+      {!mobile ? plusControl : null}
       {enabled.permission ? (
         <Popover
           open={permissionOpen}
@@ -1729,7 +1790,6 @@ export function AgentInputComposer({
           </button>
         </Popover>
       ) : null}
-      {taskMode ? <TaskModeControl control={taskMode} /> : null}
       {selectedCommand ? (
         <button
           type="button"
@@ -2413,21 +2473,23 @@ export function AgentInputComposer({
       )}
     </button>
   ) : null;
-  const composerSubmitControls =
-    actionLayout === 'single' ? (
-      singleSubmitControl
-    ) : execution?.busy ? (
-      <>
-        {queueControl}
-        {pauseControl}
-        {resumeControl}
-        {stopControl}
-      </>
-    ) : (
-      normalSubmitControl
-    );
-  const mobileSubmitControl =
-    actionLayout === 'single'
+  const composerSubmitControls = localCommand ? (
+    normalSubmitControl
+  ) : actionLayout === 'single' ? (
+    singleSubmitControl
+  ) : execution?.busy ? (
+    <>
+      {queueControl}
+      {pauseControl}
+      {resumeControl}
+      {stopControl}
+    </>
+  ) : (
+    normalSubmitControl
+  );
+  const mobileSubmitControl = localCommand
+    ? normalSubmitControl
+    : actionLayout === 'single'
       ? singleSubmitControl
       : execution?.busy
         ? hasComposerContent && execution.append
@@ -2588,6 +2650,11 @@ export function AgentInputComposer({
             })}
           </ul>
         </section>
+      ) : null}
+      {contextControls ? (
+        <div className="agent-input-composer-context-bar" role="group" aria-label="会话上下文">
+          {contextControls}
+        </div>
       ) : null}
       {attachedTop ? <div className="agent-input-composer-attached">{attachedTop}</div> : null}
       <AgentComposer
@@ -2875,6 +2942,7 @@ export function AgentInputComposer({
               onKeyUp={rememberComposerCaret}
               onSelect={rememberComposerCaret}
               onValueChange={(next) => {
+                setPlusMenuOpen(false);
                 caretRef.current = composerInputRef.current?.selectionStart ?? next.length;
                 removeDeletedInlineSelections(next);
                 onValueChange(next);
@@ -2884,6 +2952,35 @@ export function AgentInputComposer({
               <ComposerPalettePortal>
                 <div
                   ref={paletteRef}
+                  onKeyDown={(event) => {
+                    if (!plusCascadeOpen || event.defaultPrevented) return;
+                    if (
+                      event.key === 'ArrowRight' &&
+                      event.target instanceof HTMLButtonElement &&
+                      event.target.getAttribute('aria-haspopup')
+                    ) {
+                      event.preventDefault();
+                      event.target.click();
+                      return;
+                    }
+                    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                    const buttons = [
+                      ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                        'button:not(:disabled)'
+                      )
+                    ];
+                    if (!buttons.length) return;
+                    event.preventDefault();
+                    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                    const next =
+                      event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? buttons.length - 1
+                          : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) %
+                            buttons.length;
+                    buttons[next]?.focus();
+                  }}
                   className={`agent-home-composer-palette${plusCascadeOpen ? ' is-cascade' : ''}`}
                   role={plusCascadeOpen ? 'menu' : 'listbox'}
                   aria-label={
@@ -2935,6 +3032,7 @@ export function AgentInputComposer({
                     )
                   ) : plusCascadeOpen ? (
                     <ComposerPlusCascade
+                      taskMode={taskMode}
                       extensionActions={extensionActions}
                       onSelectExtension={(action) => {
                         dismissComposerTrigger();
@@ -2948,16 +3046,12 @@ export function AgentInputComposer({
                       agents={agents}
                       selectedParticipants={selectedParticipants}
                       skillsEnabled={enabled.quickCommands}
-                      runtimeModesEnabled={enabled.runtimeModes}
-                      collaborationMode={collaborationMode}
-                      runtimeModes={runtimeModes}
                       onCloseMode={closeRuntimeModeMenu}
                       commands={commands}
                       openKey={plusCascadeKey}
                       onOpenKeyChange={setPlusCascadeKey}
                       onAttach={handleAttachmentSelect}
                       onSelectAgent={selectMention}
-                      onSelectMode={selectCollaborationMode}
                       onSelectCommand={selectComposerCommand}
                       onSelectSkill={selectQuickCommand}
                     />
@@ -3150,19 +3244,22 @@ export function AgentInputComposer({
               className="agent-home-composer-actions"
               start={
                 mobile ? (
-                  hasMobileOptions ? (
-                    <button
-                      type="button"
-                      className="agent-home-circle-action"
-                      aria-label="输入选项"
-                      aria-expanded={mobileOptionsOpen}
-                      onClick={() =>
-                        mobileOptionsOpen ? closeMobileOptions() : setMobileOptionsOpen(true)
-                      }
-                    >
-                      <Plus size={20} aria-hidden />
-                    </button>
-                  ) : null
+                  <>
+                    {plusControl}
+                    {hasMobileOptions ? (
+                      <button
+                        type="button"
+                        className="agent-home-circle-action"
+                        aria-label="输入选项"
+                        aria-expanded={mobileOptionsOpen}
+                        onClick={() =>
+                          mobileOptionsOpen ? closeMobileOptions() : setMobileOptionsOpen(true)
+                        }
+                      >
+                        <Settings2 size={20} aria-hidden />
+                      </button>
+                    ) : null}
+                  </>
                 ) : (
                   <>
                     {composerStartControls}
@@ -3346,6 +3443,7 @@ export function AgentInputComposer({
 }
 
 function ComposerPlusCascade({
+  taskMode,
   extensionActions,
   onSelectExtension,
   fileVisible,
@@ -3356,19 +3454,16 @@ function ComposerPlusCascade({
   agents,
   selectedParticipants,
   skillsEnabled,
-  runtimeModesEnabled,
-  collaborationMode,
-  runtimeModes,
   onCloseMode,
   commands,
   openKey,
   onOpenKeyChange,
   onAttach,
   onSelectAgent,
-  onSelectMode,
   onSelectCommand,
   onSelectSkill
 }: {
+  taskMode?: TaskModeSelection;
   extensionActions: readonly AgentInputComposerExtensionAction[];
   onSelectExtension: (action: AgentInputComposerExtensionAction) => void;
   fileVisible: boolean;
@@ -3382,25 +3477,25 @@ function ComposerPlusCascade({
   agents: AgentInputComposerAgent[];
   selectedParticipants: AgentInputComposerParticipant[];
   skillsEnabled: boolean;
-  runtimeModesEnabled: boolean;
-  collaborationMode: AgentInputComposerCollaborationMode;
-  runtimeModes?: RuntimeModeControl;
   onCloseMode: () => void;
   commands: readonly AgentInputComposerCommand[];
   openKey: PlusCascadeKey | null;
   onOpenKeyChange: (key: PlusCascadeKey | null) => void;
   onAttach: () => void;
   onSelectAgent: (agent: AgentInputComposerAgent) => void;
-  onSelectMode: (mode: AgentInputComposerCollaborationMode) => void;
   onSelectCommand: (command: AgentInputComposerCommand) => void;
   onSelectSkill: (command: (typeof composerQuickCommands)[number]) => void;
 }) {
+  const authoringCommands = commands.filter((command) => !command.onExecute);
+  const actionCommands = commands.filter((command) => command.onExecute);
   return (
-    <div className="agent-home-palette-cascade" onMouseLeave={() => onOpenKeyChange(null)}>
+    <div className="agent-home-palette-cascade">
+      <p className="agent-home-palette-section-label">添加</p>
       {fileVisible ? (
         <ComposerPlusCategory
           icon={Paperclip}
           label="附件"
+          description="添加文件或图片"
           onHover={() => onOpenKeyChange(null)}
           onSelect={onAttach}
         />
@@ -3410,6 +3505,7 @@ function ComposerPlusCascade({
           key={action.id}
           icon={action.icon}
           label={action.label}
+          description={action.description}
           disabled={action.disabled}
           onHover={() => onOpenKeyChange(null)}
           onSelect={() => onSelectExtension(action)}
@@ -3426,6 +3522,7 @@ function ComposerPlusCascade({
             key={key}
             icon={group.icon}
             label={group.label}
+            description={group.description}
             count={count}
             multiselectable
             open={openKey === key}
@@ -3448,39 +3545,11 @@ function ComposerPlusCascade({
       {capabilities.length ? (
         <div className="agent-home-palette-separator" role="separator" />
       ) : null}
-      {runtimeModesEnabled ? (
-        <ComposerPlusCategory
-          icon={WandSparkles}
-          label="执行机制"
-          open={openKey === 'mode'}
-          onHover={() => onOpenKeyChange('mode')}
-          runtimeModeMenu={Boolean(runtimeModes)}
-        >
-          {runtimeModes ? (
-            <RuntimeModeMenu control={runtimeModes} onClose={onCloseMode} />
-          ) : (
-            <div className="agent-home-palette-options compact">
-              {collaborationModeOptions.map((option) => {
-                const CollaborationModeIcon = collaborationModeIcons[option];
-                return (
-                  <ComposerPaletteOption
-                    key={option}
-                    icon={CollaborationModeIcon}
-                    name={collaborationModeLabels[option]}
-                    description={collaborationModeDescriptions[option]}
-                    selected={collaborationMode === option}
-                    onSelect={() => onSelectMode(option)}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </ComposerPlusCategory>
-      ) : null}
       {agentsEnabled ? (
         <ComposerPlusCategory
           icon={Bot}
           label="智能体"
+          description="选择负责处理请求的智能体"
           open={openKey === 'agent'}
           onHover={() => onOpenKeyChange('agent')}
         >
@@ -3508,6 +3577,7 @@ function ComposerPlusCascade({
         <ComposerPlusCategory
           icon={Sparkles}
           label="技能"
+          description="为这次请求添加技能"
           open={openKey === 'skill'}
           onHover={() => onOpenKeyChange('skill')}
         >
@@ -3524,15 +3594,16 @@ function ComposerPlusCascade({
           </div>
         </ComposerPlusCategory>
       ) : null}
-      {commands.length ? (
+      {authoringCommands.length ? (
         <ComposerPlusCategory
           icon={TerminalSquare}
           label="指令"
+          description="使用会话快捷操作"
           open={openKey === 'command'}
           onHover={() => onOpenKeyChange('command')}
         >
           <div className="agent-home-palette-options compact">
-            {commands.map((command) => (
+            {authoringCommands.map((command) => (
               <ComposerPaletteOption
                 key={command.id}
                 icon={Sparkles}
@@ -3549,6 +3620,25 @@ function ComposerPlusCascade({
           </div>
         </ComposerPlusCategory>
       ) : null}
+      {taskMode ? (
+        <TaskModeMenu control={taskMode} onClose={onCloseMode} autoFocus={false} />
+      ) : null}
+      {actionCommands.length ? (
+        <>
+          <p className="agent-home-palette-section-label">指令</p>
+          {actionCommands.map((command) => (
+            <ComposerPlusCategory
+              key={command.id}
+              icon={command.icon ?? TerminalSquare}
+              label={command.nameZh ?? command.name}
+              description={`${command.command ?? composerCommandToken(command.id)} · ${command.description}`}
+              disabled={command.disabled || command.pending}
+              onHover={() => onOpenKeyChange(null)}
+              onSelect={() => onSelectCommand(command)}
+            />
+          ))}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -3557,6 +3647,7 @@ function ComposerPlusCategory({
   children,
   icon: Icon,
   label,
+  description,
   count = 0,
   multiselectable = false,
   open = false,
@@ -3568,6 +3659,7 @@ function ComposerPlusCategory({
   children?: ReactNode;
   icon: LucideIcon;
   label: string;
+  description?: string;
   count?: number;
   multiselectable?: boolean;
   open?: boolean;
@@ -3587,15 +3679,18 @@ function ComposerPlusCategory({
       <button
         type="button"
         role="menuitem"
+        aria-label={label}
         disabled={disabled}
         aria-haspopup={hasMenu ? (runtimeModeMenu ? 'menu' : 'listbox') : undefined}
         aria-expanded={hasMenu ? open : undefined}
-        onFocus={hasMenu ? onHover : undefined}
         onClick={hasMenu ? onHover : onSelect}
       >
         <Icon size={16} aria-hidden />
         <span>
           {label}
+          {description ? (
+            <small className="agent-home-palette-category-description">{description}</small>
+          ) : null}
           {count ? (
             <em className="agent-home-palette-count" aria-label={`已选 ${count} 项`}>
               {count}

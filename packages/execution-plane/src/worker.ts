@@ -497,6 +497,8 @@ export interface ExecutionWorkerOptions {
   repositoryHosting?: Partial<
     Record<'github' | 'gitee', Pick<RepositoryHostingOptions, 'transport'>>
   >;
+  /** Trusted runtime fixture; task arguments never select a clone runner. */
+  repositoryCloneRunner?: import('@keeco/plugins/builtin/project-files').RepositoryCloneRunner;
   /**
    * Owner-mounted capability services consumed instead of locally mounted
    * (B01 consume-refactor): the published owner composition mounts the
@@ -998,20 +1000,30 @@ async function composeExecutionWorkerWithPool(
     : null;
   if (projectRepositories)
     preparationReleases.push({ name: 'project-repositories', close: () => projectRepositories.dispose() });
-  const projectRepositoryClones = secretsBox && options.config.projects
-    ? new ProjectRepositoryClones(pool, { directory: options.config.projects.workspacesDirectory, image: options.config.projects.sandboxImage })
+  const connectionCredentials = secretsBox ? new PgCredentialStore(pool, secretsBox) : null;
+  const projectRepositoryClones = connectionCredentials && options.config.projects
+    ? new ProjectRepositoryClones(pool, {
+        directory: options.config.projects.workspacesDirectory,
+        image: options.config.projects.sandboxImage,
+        ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {}),
+        authorityReader: (db) => ({
+          resolveAccountId: async (tenantId, userId) =>
+            (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ?? null,
+          readRecord: (tenantId, key) => connectionCredentials.readRecordUsing(db, tenantId, key)
+        })
+      })
     : null;
   if (projectRepositoryClones)
     preparationReleases.push({ name: 'project-repository-clones', close: () => projectRepositoryClones.dispose() });
-  const cloneOptions: Pick<RepositoryHostingOptions, 'cloneProject'> = projectRepositoryClones
-    ? { cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request }) }
+  const cloneOptions: Pick<RepositoryHostingOptions, 'cloneProject' | 'cloneJobs'> = projectRepositoryClones
+    ? { cloneJobs: projectRepositoryClones, cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request }) }
     : {};
   const connectionScope = budgetScope.isolate('credentials').isolate('connections');
-  if (secretsBox) {
+  if (connectionCredentials) {
     const registrations = [
       {
         name: '@keeco/plugins/builtin/credentials',
-        plugin: createCredentialsPlugin(new PgCredentialStore(pool, secretsBox))
+        plugin: createCredentialsPlugin(connectionCredentials)
       },
       {
         name: '@keeco/plugins/builtin/connections',

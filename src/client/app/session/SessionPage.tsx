@@ -1513,6 +1513,13 @@ function SessionPageContent() {
                       meeting={meeting}
                       meetingControls={<MeetingControls meeting={meeting} />}
                       commands={creators.commands}
+                      onCompactContext={() => {
+                        if (!sessionId || state.role !== 'owner' || state.liveRun ||
+                            queue.length > 0 || session.submitting || state.eventHead < 0 ||
+                            state.session?.lifecycle === 'archived') return;
+                        setSummaryRange(state.eventHead);
+                        setSummaryError(undefined);
+                      }}
                       onCreatorHumanInput={async (text) =>
                         (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
                       }
@@ -1745,10 +1752,10 @@ function SessionPageContent() {
             {titleError ? <p role="alert">{titleError}</p> : null}
           </Modal>
           <Modal
-            title="保存会话摘要"
+            title="压缩会话上下文"
             open={summaryRange !== null}
             confirmLoading={savingSummary}
-            okText="保存摘要"
+            okText="保存摘要并压缩"
             cancelText="取消"
             okButtonProps={{ disabled: !summaryText.trim() }}
             onCancel={() => setSummaryRange(null)}
@@ -1769,7 +1776,7 @@ function SessionPageContent() {
             }}
           >
             <p>
-              后续任务会使用这份摘要理解此前的对话。原始消息仍保留；拥有完整历史访问权限的参与方可查看摘要。
+              请填写并确认需要保留的要点。后续任务会使用这份摘要理解此前的对话。原始消息仍保留；拥有完整历史访问权限的参与方可查看摘要。
             </p>
             <Input.TextArea
               aria-label="会话摘要"

@@ -33,7 +33,16 @@ export class PgCredentialStore implements CredentialStore {
   ) {}
 
   async readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
-    const result = await this.pool.query<RecordRow>(
+    return this.readRecordUsing(this.pool, tenantId, key);
+  }
+
+  /** Reuse the caller's transaction without acquiring a second pool connection. */
+  async readRecordUsing(
+    db: Pick<PoolClient, 'query'>,
+    tenantId: string,
+    key: CredentialKey
+  ): Promise<unknown | undefined> {
+    const result = await db.query<RecordRow>(
       `SELECT tenant_id, scope, record_id, sealed_payload
          FROM credential_records
         WHERE tenant_id = $1 AND scope = $2 AND record_id = $3`,

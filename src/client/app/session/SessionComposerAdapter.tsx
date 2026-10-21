@@ -36,7 +36,6 @@ import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
-import { moveSessionToProject } from './sessionOrganization';
 import {
   captureSessionDraft,
   sessionDraftHasContent,
@@ -48,7 +47,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { BookOpen, Crosshair, FileText, Sparkles, X } from 'lucide-react';
+import { Crosshair, FileText, Sparkles, X } from 'lucide-react';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import { sendSessionInput } from './submission';
 import { useNavigate } from 'react-router-dom';
@@ -117,6 +116,7 @@ interface SessionComposerAdapterProps {
   meeting?: UnifiedMeeting;
   meetingControls?: ReactNode;
   commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
+  onCompactContext?: () => void;
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
@@ -150,7 +150,7 @@ interface SessionComposerAdapterProps {
     /** Skill Hub「使用」: selects the installed skill for the next turn. */
     skillReference?: { skillId: string; revisionId: string; name: string };
   };
-  /** Waiting approvals/questions replace the project strip above the input box. */
+  /** Waiting approvals/questions above the input; new-draft project selection yields to them. */
   attachedTop?: ReactNode;
   /**
    * 交互面板标记的目标（§12.3）：随下一次补充（steer）发送——那是标注到
@@ -183,6 +183,7 @@ export default function SessionComposerAdapter({
   onNavigationGuard,
   commands,
   onCreatorHumanInput,
+  onCompactContext,
   renderSurface
 }: SessionComposerAdapterProps): JSX.Element {
   const {
@@ -717,7 +718,6 @@ export default function SessionComposerAdapter({
     snapshot: SessionDraftSnapshot;
     expected: SessionDraftSnapshot;
   }>();
-  const [assigningProject, setAssigningProject] = useState(false);
   const projectSwitchBlocked =
     meetingBusy ||
     session.submitting ||
@@ -812,34 +812,17 @@ export default function SessionComposerAdapter({
     }
   }
   const existingSession = session.state.session;
-  const currentProjectId = projectContext
-    ? projectContext.projectId
-    : (existingSession?.projectId ?? null);
+  const currentProjectId = projectContext?.projectId ?? null;
   const projectAssignmentBlocked =
     projectSwitchBlocked ||
-    assigningProject ||
     !!locked ||
     !!session.state.liveRun ||
     hasPendingSessionInput(session.state);
-  async function selectProject(project: ProjectView | null) {
-    if (projectAssignmentBlocked) return;
-    if (projectContext) {
-      changeProject(project);
-      return;
-    }
-    if (!existingSession || (project?.id ?? null) === currentProjectId) return;
-    setAssigningProject(true);
-    try {
-      await moveSessionToProject(existingSession.id, project?.id ?? null, currentProjectId);
-      await session.refresh();
-    } catch (cause) {
-      setNotice(projectMessage(cause));
-    } finally {
-      setAssigningProject(false);
-    }
+  function selectProject(project: ProjectView | null) {
+    if (!projectAssignmentBlocked) changeProject(project);
   }
   const projectChrome =
-    signedIn && (projectContext || existingSession) ? (
+    signedIn && projectContext && !existingSession ? (
       <div className="sess-project-context" aria-label="项目上下文">
         <ProjectPicker
           projectId={currentProjectId}
@@ -1527,13 +1510,15 @@ export default function SessionComposerAdapter({
                 : undefined
             }
             onMeetingMode={locked ? undefined : () => void openMeeting()}
+            contextControls={attachedTop ? undefined : projectChrome}
             attachedTop={
-              <>
-                {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
-                {attachedTop ? null : projectChrome}
-                {attachedTop}
-                {meetingControls}
-              </>
+              modelSetupOpen || attachedTop || meetingControls ? (
+                <>
+                  {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
+                  {attachedTop}
+                  {meetingControls}
+                </>
+              ) : undefined
             }
             agents={selectableAgents}
             agentsLoading={agents.isLoading || externalAgents.loading}
@@ -1618,15 +1603,6 @@ export default function SessionComposerAdapter({
                 ) : null}
               </>
             }
-            extensionActions={[
-              {
-                id: 'knowledge',
-                label: '知识库',
-                description: '使用指定知识来源的检索结果',
-                icon: BookOpen,
-                onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
-              }
-            ]}
             capabilities={[skillGroup]}
             pluginControl={{
               ...sessionPlugins.control,
@@ -1657,10 +1633,26 @@ export default function SessionComposerAdapter({
             submitLabel={
               busy || waitingToStart ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'
             }
-            commands={commands?.map((command) => ({
-              ...command,
-              placement: 'leading' as const
-            }))}
+            commands={[
+              ...(commands ?? []).filter((command) => !['compact', 'permission'].includes(command.id)).map((command) => ({
+                ...command,
+                placement: 'leading' as const
+              })),
+              {
+                id: 'compact',
+                command: '/compact',
+                name: '压缩',
+                description: !existingSession
+                  ? '开始会话后可压缩上下文'
+                  : busy || waitingToStart
+                    ? '任务结束后可压缩上下文'
+                    : '确认摘要，压缩此前的对话上下文',
+                disabled: !onCompactContext || !existingSession || !signedIn || Boolean(locked) ||
+                  busy || waitingToStart || session.submitting || session.state.role !== 'owner' ||
+                  session.state.eventHead < 0 || Boolean(externalProvider),
+                onExecute: () => onCompactContext?.()
+              }
+            ]}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
               Boolean(locked) ||

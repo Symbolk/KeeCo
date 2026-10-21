@@ -17,6 +17,7 @@ export {
   type ConnectionView,
   type ConnectorCatalogEntry,
   type ConnectorInvokeContext,
+  type ConnectorAuthorityReader,
   type ConnectorOperation,
   type ConnectorOperationEffect,
   type ConnectorRefreshResult,

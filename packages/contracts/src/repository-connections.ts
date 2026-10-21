@@ -122,6 +122,14 @@ export const repositoryProjectCloneRequestSchema = repositoryRefSchema
   })
   .strict();
 export type RepositoryProjectCloneRequest = z.infer<typeof repositoryProjectCloneRequestSchema>;
+/** Tool arguments cannot use the Harness routing field `name`. */
+export const repositoryProjectCloneOperationSchema = repositoryProjectCloneRequestSchema
+  .omit({ name: true })
+  .extend({ projectName: projectCreateSchema.shape.name });
+export const repositoryCloneLookupSchema = z.strictObject({ jobId: projectIdSchema });
+export const repositoryCloneStatusSchema = repositoryCloneLookupSchema.extend({
+  waitMs: z.number().int().min(0).max(20_000).default(0)
+});
 export interface RepositoryCloneView {
   id: string;
   provider: RepositoryProvider;

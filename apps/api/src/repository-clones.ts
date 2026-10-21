@@ -112,7 +112,14 @@ export function registerRepositoryCloneRoutes(
         owner.userId,
         { connectorId: provider, connectionId, operations: [operation] },
         operation,
-        input
+        'name' in input
+          ? {
+              owner: input.owner,
+              repo: input.repo,
+              projectName: input.name,
+              commandKey: input.commandKey
+            }
+          : input
       );
     })
   );

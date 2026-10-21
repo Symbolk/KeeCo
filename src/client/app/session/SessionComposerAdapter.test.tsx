@@ -146,7 +146,9 @@ vi.mock('@keeco/components/advanced', () => ({
     leadingChrome,
     inputContext,
     attachedTop,
+    contextControls,
     extensionActions,
+    commands,
     capabilities = [],
     pluginControl,
     runtimeModes: runtimeModeControl,
@@ -172,6 +174,8 @@ vi.mock('@keeco/components/advanced', () => ({
     leadingChrome?: import('react').ReactNode;
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
+    contextControls?: import('react').ReactNode;
+    commands?: readonly import('../../components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
     capabilities?: readonly {
@@ -195,6 +199,9 @@ vi.mock('@keeco/components/advanced', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
+      {commands?.filter((command) => command.onExecute).map((command) => (
+        <button key={command.id} disabled={command.disabled} onClick={command.onExecute}>{command.name}</button>
+      ))}
       <output data-testid="permission-mode">{permission}</output>
       <output data-testid="task-mode">{taskMode?.value}</output>
       <output data-testid="goal-mode">{taskMode?.goal?.active ? 'goal' : 'single'}</output>
@@ -211,6 +218,7 @@ vi.mock('@keeco/components/advanced', () => ({
       {leadingChrome}
       {inputContext}
       {attachedTop}
+      {contextControls}
       <textarea
         aria-label="message"
         value={value}
@@ -465,6 +473,7 @@ function renderWithProps(
       onChange: (id: string | null) => void;
       onRestore: () => void;
     };
+    onCompactContext?: () => void;
     onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
@@ -492,6 +501,7 @@ function renderWithProps(
             scope={scope}
             session={session}
             onSubmitted={props.onSubmitted}
+            onCompactContext={props.onCompactContext}
             projectContext={props.projectContext}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
@@ -515,6 +525,7 @@ function renderWithProps(
                 scope={next.scope ?? scope}
                 session={session}
                 onSubmitted={next.onSubmitted}
+                onCompactContext={next.onCompactContext}
                 projectContext={next.projectContext}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
@@ -1722,25 +1733,21 @@ it.each(['new', 'project:target-project', 'session:target'] as const)(
   }
 );
 
-it('keeps project selection above an existing session composer without a direct creation button', async () => {
+it('omits project selection from an existing session composer while preserving its draft', async () => {
   renderWithProps(
     hookWith(okSubmit(), {
       session: { id: 'existing-session', title: '已有会话', projectId: null, lifecycle: 'active' }
     }),
     { scope: 'session:existing-session' }
   );
-  await waitFor(() =>
-    expect((screen.getByRole('button', { name: '选择项目' }) as HTMLButtonElement).disabled).toBe(
-      false
-    )
-  );
+  expect(screen.queryByLabelText('项目上下文')).toBeNull();
+  expect(screen.queryByRole('button', { name: '选择项目' })).toBeNull();
   expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的草稿' } });
-  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
 });
 
-it('shows the waiting panel instead of the project strip and restores the same project and draft afterward', async () => {
+it('preserves an existing session project and draft when a waiting panel opens and closes', async () => {
   const submit = okSubmit();
   const session = hookWith(submit, {
     session: {
@@ -1752,7 +1759,7 @@ it('shows the waiting panel instead of the project strip and restores the same p
   });
   const props = { scope: 'session:existing-session' as const };
   const view = renderWithProps(session, props);
-  await screen.findByText('目标项目');
+  expect(screen.queryByLabelText('项目上下文')).toBeNull();
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的草稿' } });
 
   view.rerenderWith({
@@ -1765,8 +1772,7 @@ it('shows the waiting panel instead of the project strip and restores the same p
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
 
   view.rerenderWith({ ...props, attachedTop: null });
-  await screen.findByText('目标项目');
-  expect(screen.getByLabelText('项目上下文')).toBeTruthy();
+  expect(screen.queryByLabelText('项目上下文')).toBeNull();
   expect(screen.queryByRole('region', { name: '待你处理' })).toBeNull();
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
   expect(session.state.session?.projectId).toBe('target-project');
@@ -2094,4 +2100,20 @@ it('restores the original directory grant on reopen and sends directly', async (
   fireEvent.click(screen.getByText('send'));
   await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([
+  ['ready', { role: 'owner', eventHead: 4, session: { id: 's1', lifecycle: 'open' } }, true],
+  ['new', {}, false],
+  ['running', { role: 'owner', eventHead: 4, session: { id: 's1', lifecycle: 'open' }, liveRun: { id: 'run-1' } }, false],
+  ['viewer', { role: 'viewer', eventHead: 4, session: { id: 's1', lifecycle: 'open' } }, false]
+] as const)('only offers context compaction for an idle owned session: %s', async (_, state, enabled) => {
+  const submit = okSubmit();
+  const onCompactContext = vi.fn();
+  renderWithProps(hookWith(submit, state), { onCompactContext });
+  const compact = screen.getByRole('button', { name: '压缩' }) as HTMLButtonElement;
+  expect(compact.disabled).toBe(!enabled);
+  fireEvent.click(compact);
+  expect(onCompactContext).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  expect(submit).not.toHaveBeenCalled();
 });

@@ -4107,17 +4107,25 @@ async function buildAppCore(
         ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {})
       })
     : null;
-  const projectRepositoryClones = credentialStore && pool && config.projects
+  const projectRepositoryClones = sealedCredentials && pool && config.projects
     ? new ProjectRepositoryClones(pool, {
         directory: config.projects.workspacesDirectory,
         image: config.projects.sandboxImage,
+        authorityReader: (db) => ({
+          resolveAccountId: async (tenantId, userId) =>
+            (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ?? null,
+          readRecord: (tenantId, key) => sealedCredentials.readRecordUsing(db, tenantId, key)
+        }),
         ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
       }) : null;
   if (credentialStore) {
     const repositoryOptions: import('@keeco/connections').RepositoryHostingOptions = {
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
       ...(projectRepositories ? { push: projectRepositories } : {}),
-      ...(projectRepositoryClones ? { cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request }) } : {})
+      ...(projectRepositoryClones ? {
+        cloneJobs: projectRepositoryClones,
+        cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request })
+      } : {})
     };
     await composition.mount({
       name: '@keeco/plugins/builtin/connections/github',

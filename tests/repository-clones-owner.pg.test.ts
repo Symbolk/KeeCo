@@ -19,10 +19,135 @@ import { PgProjectFiles, PgProjects, projectOwnerAccount } from '@keeco/plugins/
 import type { RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
 import { accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
+import type { PoolClient } from 'pg';
+
+// These owner tests supply their own authority; real connection grants are
+// exercised by repository-clone-server.pg.test.ts.
+const authorityReader = (db: PoolClient) => ({
+  resolveAccountId: (tenantId: string, userId: string) =>
+    projectOwnerAccount(db, { tenantId, userId }),
+  readRecord: async () => undefined
+});
 
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '8.8.8.8' }] }));
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
 const execute = promisify(execFile);
+
+testPg(
+  'publication revalidates on its own connection while an account update waits in a three-connection pool',
+  async () => {
+    const cleanup: (() => Promise<unknown>)[] = [];
+    const root = await realpath(mkDockerMountableDir('clone-owner-pool'));
+    cleanup.push(() => rm(root, { recursive: true, force: true }));
+    try {
+      const world = await accountWorld(cleanup, 'clone_owner_pool');
+      world.pool.options.max = 3;
+      const registered = await world.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: { email: 'clone-pool@example.test', password: 'Isolated-clone-pool-123' }
+      });
+      expect(registered.statusCode, registered.body).toBe(201);
+      const user = (
+        await world.pool.query(
+          "SELECT id,tenant_id FROM identity_users WHERE email='clone-pool@example.test'"
+        )
+      ).rows[0]!;
+      const actor = { tenantId: String(user.tenant_id), userId: String(user.id) };
+      const accountId = (await projectOwnerAccount(world.pool, actor))!;
+      let transactionalChecks = 0,
+        accountUpdateBlocked = false;
+      let accountUpdate: Promise<void> = Promise.resolve();
+      const owner = new ProjectRepositoryClones(world.pool, {
+        directory: join(root, 'workspaces'),
+        runner: {
+          run: async ({ destination }) => {
+            await writeFile(join(destination, 'main.ts'), 'export {};');
+          }
+        },
+        authorityReader: (db) => ({
+          ...authorityReader(db),
+          resolveAccountId: async (tenantId, userId) => {
+            transactionalChecks++;
+            if (transactionalChecks === 2) {
+              // Project insertion holds an account FK lock. A real competing
+              // account update occupies the last pool connection until COMMIT.
+              const competing = await world.pool.connect();
+              const pid = (await competing.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+                .rows[0]!.pid;
+              accountUpdate = competing
+                .query('SELECT id FROM identity_accounts WHERE id=$1 FOR UPDATE', [accountId])
+                .then(() => {})
+                .finally(() => competing.release());
+              for (let attempt = 0; attempt < 100; attempt++) {
+                const waiting = await db.query<{ blocked: boolean }>(
+                  'SELECT cardinality(pg_blocking_pids($1))>0 AS blocked',
+                  [pid]
+                );
+                if (waiting.rows[0]!.blocked) {
+                  accountUpdateBlocked = true;
+                  break;
+                }
+                await delay(10);
+              }
+              expect(accountUpdateBlocked).toBe(true);
+            }
+            return projectOwnerAccount(db, { tenantId, userId });
+          }
+        })
+      });
+      cleanup.push(async () => {
+        await owner.dispose();
+        await accountUpdate;
+      });
+      const job = await owner.start({
+        name: 'Connection bounded clone',
+        commandKey: 'clone-pool-command',
+        login: 'owner',
+        token: 'fixture',
+        repository: {
+          provider: 'github',
+          externalId: '42',
+          owner: 'owner',
+          name: 'app',
+          fullName: 'owner/app',
+          description: '',
+          private: true,
+          archived: false,
+          defaultBranch: 'main',
+          updatedAt: null,
+          webUrl: 'https://github.com/owner/app',
+          cloneUrl: 'https://github.com/owner/app.git'
+        },
+        authority: {
+          ...actor,
+          accountId,
+          connectionId: newEntityId(),
+          lifetime: new AbortController().signal,
+          revalidate: async (reader) => {
+            const current = reader
+              ? await reader.resolveAccountId(actor.tenantId, actor.userId)
+              : await projectOwnerAccount(world.pool, actor);
+            expect(current).toBe(accountId);
+          }
+        }
+      });
+      await vi.waitFor(
+        async () => {
+          const state = await owner.get(actor, job.id);
+          expect(state.status).toBe('completed');
+        },
+        { timeout: 10_000, interval: 50 }
+      );
+      expect(transactionalChecks).toBe(2);
+      expect(accountUpdateBlocked).toBe(true);
+      await accountUpdate;
+    } finally {
+      for (const close of cleanup.reverse()) await close();
+    }
+  },
+  30_000
+);
 
 testPg(
   'server clone owner publishes a real Git download, preserves failed downloads and observes remote cancellation',
@@ -138,8 +263,12 @@ testPg(
         }
       });
       const directory = join(root, 'workspaces');
-      const owner = new ProjectRepositoryClones(world.pool, { directory, runner });
-      const observer = new ProjectRepositoryClones(world.pool, { directory, runner });
+      const owner = new ProjectRepositoryClones(world.pool, { directory, runner, authorityReader });
+      const observer = new ProjectRepositoryClones(world.pool, {
+        directory,
+        runner,
+        authorityReader
+      });
       cleanup.push(
         () => owner.dispose(),
         () => observer.dispose()
@@ -268,7 +397,11 @@ testPg(
           await writeFile(join(run.destination, 'large.bin'), Buffer.alloc(1_048_577));
         }
       };
-      const failing = new ProjectRepositoryClones(world.pool, { directory, runner: large });
+      const failing = new ProjectRepositoryClones(world.pool, {
+        directory,
+        runner: large,
+        authorityReader
+      });
       cleanup.push(() => failing.dispose());
       const failed = await terminal(
         failing,
@@ -297,7 +430,11 @@ testPg(
           }
         }
       };
-      const canceling = new ProjectRepositoryClones(world.pool, { directory, runner: blocking });
+      const canceling = new ProjectRepositoryClones(world.pool, {
+        directory,
+        runner: blocking,
+        authorityReader
+      });
       cleanup.push(() => canceling.dispose());
       const pending = await canceling.start({ ...input, commandKey: 'clone-owner-cancel' });
       await started;
@@ -315,6 +452,7 @@ testPg(
       });
       let revocationStopped = false;
       const revocationOwner = new ProjectRepositoryClones(world.pool, {
+        authorityReader,
         directory,
         runner: {
           run: async (run) => {
@@ -356,6 +494,7 @@ testPg(
       });
       const neverRun = vi.fn(async () => {});
       const closing = new ProjectRepositoryClones(world.pool, {
+        authorityReader,
         directory,
         runner: { run: neverRun }
       });
@@ -380,7 +519,11 @@ testPg(
       expect(neverRun).not.toHaveBeenCalled();
       // A committed publication with a lost response is still success. It must
       // not be overwritten with failure or trigger another download on retry.
-      const uncertain = new ProjectRepositoryClones(world.pool, { directory, runner });
+      const uncertain = new ProjectRepositoryClones(world.pool, {
+        directory,
+        runner,
+        authorityReader
+      });
       cleanup.push(() => uncertain.dispose());
       const publish = uncertain.store.publish.bind(uncertain.store);
       vi.spyOn(uncertain.store, 'publish').mockImplementation(async (...args) => {

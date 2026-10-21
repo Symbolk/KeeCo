@@ -244,7 +244,7 @@ describe('unified connections Cordis plugin', () => {
     f.handle.controller.rotateTokens();
     await expect(
       f.service.invoke(tenant, user, selection(account.connectionId, ['submit']), 'submit', {})
-    ).rejects.toMatchObject({ tokenExpired: true });
+    ).rejects.toMatchObject({ code: 'connector_effect_unknown', tokenExpired: false });
     expect(f.handle.controller.invokeCount()).toBe(1);
     expect(f.handle.controller.refreshCount()).toBe(0);
   });

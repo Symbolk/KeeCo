@@ -1,12 +1,12 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import {
   projectCreateSchema,
   type RemoteRepositoryView,
   type RepositoryCloneView
 } from '@keeco/contracts';
-import type { ConnectorInvokeContext } from '@keeco/connections';
+import type { ConnectorAuthorityReader, ConnectorInvokeContext } from '@keeco/connections';
 import type { RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
 import {
   createImportedProject,
@@ -37,7 +37,12 @@ export class ProjectRepositoryClones {
   readonly store: PgRepositoryCloneStore;
   constructor(
     private readonly pool: Pool,
-    private readonly options: { directory: string; image?: string; runner?: RepositoryCloneRunner }
+    private readonly options: {
+      directory: string;
+      image?: string;
+      runner?: RepositoryCloneRunner;
+      authorityReader: (db: PoolClient) => ConnectorAuthorityReader;
+    }
   ) {
     this.store = new PgRepositoryCloneStore(pool);
   }
@@ -114,9 +119,9 @@ export class ProjectRepositoryClones {
       writes = writes.then(() => this.store.save(value));
       return writes;
     };
-    const guard = async () => {
+    const guard = async (reader?: ConnectorAuthorityReader) => {
       signal.throwIfAborted();
-      await input.authority.revalidate();
+      await input.authority.revalidate(reader);
       signal.throwIfAborted();
     };
     const heartbeat = async () => {
@@ -165,8 +170,8 @@ export class ProjectRepositoryClones {
       // Exclusive creation: never reuse a prior download or overwrite another owner's files.
       await mkdir(directory, { mode: 0o700 });
       const identity = await lstat(directory);
-      const validate = async () => {
-        await guard();
+      const validate = async (reader?: ConnectorAuthorityReader) => {
+        await guard(reader);
         const current = await lstat(directory);
         if (
           !current.isDirectory() ||
@@ -210,7 +215,8 @@ export class ProjectRepositoryClones {
       await heartbeat();
       await validate();
       await this.store.publish(actor, record.id, async (db, reservedId) => {
-        await guard();
+        const reader = this.options.authorityReader(db);
+        await guard(reader);
         await createImportedProject(db, actor, {
           id: reservedId,
           name: input.name,
@@ -226,7 +232,7 @@ export class ProjectRepositoryClones {
           },
           snapshot
         });
-        await validate();
+        await validate(reader);
       });
     } catch (error) {
       await writes.catch(() => {});

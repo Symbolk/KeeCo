@@ -19,6 +19,24 @@ const key = randomBytes(32);
 const post = (url: string, payload: object, custom = headers) =>
   host.app.inject({ method: 'POST', url, payload, headers: custom });
 const get = (url: string) => host.app.inject({ url, headers });
+async function invokeJob(operation: string, input: Record<string, unknown> = {}) {
+  const actor = (
+    await host.runtime.context.sqliteDatabase.query(
+      'SELECT u.id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id'
+    )
+  ).rows[0]!;
+  return host.runtime.context.connections.service.invoke(
+    String(actor.tenant_id),
+    String(actor.id),
+    {
+      connectorId: 'github',
+      connectionId,
+      operations: ['clone-jobs', 'clone-status', 'cancel-clone']
+    },
+    operation,
+    input
+  );
+}
 async function terminal(id: string) {
   for (let attempt = 0; attempt < 150; attempt++) {
     const response = await get(`/api/v1/repository-clones/${id}`);
@@ -197,6 +215,23 @@ it('clones real content and binds one project; retries keep the same job and no 
   const config = await readFile(join(parent, 'complete', '.git', 'config'), 'utf8');
   expect(config).not.toContain(token);
   expect(config).toContain('https://github.com/fixture/source.git');
+  await expect(invokeJob('clone-status', { jobId: job.id })).rejects.toMatchObject({
+    code: 'connector_scope_insufficient'
+  });
+  const grant = await post(`/api/v1/connections/${connectionId}/operations`, {
+    operations: ['clone-jobs', 'clone-status', 'cancel-clone']
+  });
+  expect(grant.statusCode, grant.body).toBe(200);
+  expect(await invokeJob('clone-jobs')).toMatchObject({ clones: [{ id: job.id }] });
+  expect(await invokeJob('clone-status', { jobId: job.id, waitMs: 20_000 })).toMatchObject({
+    clone: { id: job.id, projectId: job.projectId },
+    projectReady: true,
+    pending: false
+  });
+  expect(await invokeJob('cancel-clone', { jobId: job.id })).toMatchObject({
+    clone: { status: 'completed' }
+  });
+  expect(starts).toBe(1);
 });
 it('refuses existing folders and preserves their files', async () => {
   await mkdir(join(parent, 'existing'));
@@ -216,7 +251,15 @@ it('reports cancellation as pending until the runner has really stopped', async 
   const cancel = await post(`/api/v1/repository-clones/${id}/cancel`, {});
   expect(cancel.json().clone.status).toBe('canceling');
   expect(stopped).toBe(false);
-  expect((await terminal(id)).status).toBe('canceled');
+  expect(await invokeJob('cancel-clone', { jobId: id })).toMatchObject({
+    pending: true,
+    projectReady: false
+  });
+  expect(await invokeJob('clone-status', { jobId: id, waitMs: 5000 })).toMatchObject({
+    clone: { status: 'canceled' },
+    pending: false,
+    projectReady: false
+  });
   expect(stopped).toBe(true);
 });
 it('stops after the destination directory is replaced without touching the replacement', async () => {

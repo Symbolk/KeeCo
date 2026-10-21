@@ -58,6 +58,85 @@ function ComposerHarness({
 describe('AgentInputComposer', () => {
   afterEach(cleanup);
 
+  it('opens permission from Add without changing the draft or granting access', async () => {
+    const onPermissionChange = vi.fn();
+    const onValueChange = vi.fn();
+    const onSubmit = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="保留 A + B"
+          onValueChange={onValueChange}
+          onSubmit={onSubmit}
+          onPermissionChange={onPermissionChange}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '权限' }));
+    expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onPermissionChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问权限/ }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(onPermissionChange).not.toHaveBeenCalled();
+  });
+
+  it.each(['Enter', 'send'])(
+    'executes /permission through %s without a model or message admission',
+    async (method) => {
+      const onSubmit = vi.fn();
+      const onValueChange = vi.fn();
+      render(
+        <AntdApp>
+          <AgentInputComposer
+            value="/permission"
+            onValueChange={onValueChange}
+            onSubmit={onSubmit}
+            modelUnavailableReason="未配置模型"
+            submitDisabled
+          />
+        </AntdApp>
+      );
+      if (method === 'Enter')
+        fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+      else fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+      expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
+      expect(onValueChange).toHaveBeenCalledWith('');
+      expect(onSubmit).not.toHaveBeenCalled();
+    }
+  );
+
+  it('routes compaction to the host action and respects unavailable commands', () => {
+    const onExecute = vi.fn();
+    const onSubmit = vi.fn();
+    const onValueChange = vi.fn();
+    const command = {
+      id: 'compact',
+      command: '/compact',
+      name: '压缩',
+      description: '确认摘要',
+      onExecute
+    };
+    const props = { value: '草稿', onValueChange, onSubmit, commands: [command] };
+    const { rerender } = render(<AgentInputComposer {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '压缩' }));
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(
+      <AgentInputComposer {...props} value="/compact" commands={[{ ...command, disabled: true }]} />
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('marks an enterprise selected model before its name and keeps a personal model unmarked', () => {
     const props = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn(), modelId: 'model-1' };
     const { rerender } = render(
@@ -744,22 +823,14 @@ describe('AgentInputComposer', () => {
     expect(
       within(panel)
         .getAllByRole('menuitem')
-        .map((item) => item.textContent)
-    ).toEqual(['附件', '执行机制', '智能体', '技能']);
+        .map((item) => item.getAttribute('aria-label'))
+    ).toEqual(['附件', '智能体', '技能', '权限']);
     expect(within(panel).queryByRole('option', { name: /顺序执行/ })).toBeNull();
 
-    fireEvent.mouseEnter(within(panel).getByRole('menuitem', { name: '执行机制' }));
-    fireEvent.click(screen.getByRole('option', { name: /顺序执行/ }));
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
-    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
-      '#顺序执行 '
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '技能' }));
     fireEvent.click(screen.getByRole('option', { name: /\/总结/ }));
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
-      '#顺序执行 /总结 '
+      '/总结 '
     );
 
     fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
@@ -768,15 +839,43 @@ describe('AgentInputComposer', () => {
     );
     expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('请求批准');
 
-    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '执行机制' }));
-    expect(screen.getByRole('option', { name: /顺序执行/ }).getAttribute('aria-selected')).toBe(
-      'true'
-    );
-    fireEvent.click(screen.getByRole('option', { name: /顺序执行/ }));
-
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens Add without editing literal plus signs, whitespace or the draft caret', () => {
+    const onValueChange = vi.fn();
+    const draft = '第一行 +\n  第二行';
+    render(
+      <AgentInputComposer
+        value={draft}
+        onValueChange={onValueChange}
+        onSubmit={vi.fn()}
+        onFilesSelected={vi.fn()}
+      />
+    );
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    input.setSelectionRange(2, 2);
+    const trigger = screen.getByRole('button', { name: '打开扩展菜单' });
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    fireEvent.click(trigger);
+    const file = screen.getByRole('menuitem', { name: '附件' });
+    expect(document.activeElement).toBe(file);
+    expect(input.value).toBe(draft);
+    expect(input.selectionStart).toBe(2);
+    fireEvent.keyDown(file, { key: 'ArrowDown' });
+    expect(document.activeElement).not.toBe(file);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(input.value).toBe(draft);
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   it('closes + and @ palettes on Escape or a click outside', () => {
@@ -925,7 +1024,7 @@ describe('AgentInputComposer', () => {
       within(palette)
         .getAllByRole('region')
         .map((section) => section.getAttribute('aria-label'))
-    ).toEqual(['执行机制', '技能']);
+    ).toEqual(['指令', '执行机制', '技能']);
     expect(
       within(palette).getByRole('option', { name: /ReAct/ }).getAttribute('aria-selected')
     ).toBe('true');
@@ -1063,6 +1162,7 @@ describe('AgentInputComposer', () => {
     expect(
       (screen.getByRole('button', { name: '当前模型：草稿模型' }) as HTMLButtonElement).disabled
     ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     expect(screen.getByRole('menuitem', { name: '附件' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: '执行机制' })).toBeNull();
   });

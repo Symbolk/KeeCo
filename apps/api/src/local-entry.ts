@@ -238,6 +238,7 @@ import { SqliteRunLedgerPort, createSqliteSessionPersistencePlugin } from '@keec
 import { SqliteBudgetReservations } from '@keeco/quota';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
+  SessionContextService,
   AccountClaimExecutor,
   DelegationBudgetReconciler,
   DelegationBudgetRecovery,
@@ -1685,6 +1686,11 @@ export async function startPersonalLocal(
         throw error;
       }
     } : undefined;
+    const cloneJobs: import('@keeco/connections').RepositoryHostingOptions['cloneJobs'] = clone ? {
+      list: actor => runtime.context.localRepositoryClones.list(actor),
+      get: (actor, id) => runtime.context.localRepositoryClones.get(actor, id),
+      cancel: (actor, id) => runtime.context.localRepositoryClones.cancel(actor, id)
+    } : undefined;
     const push: import('@keeco/connections').RepositoryPushHost | undefined = options.hostKey?.chooseProjectDirectory ? {
       review: input => runtime.context.localRepositoryPushes.review(input),
       push: input => runtime.context.localRepositoryPushes.push(input),
@@ -1696,8 +1702,8 @@ export async function startPersonalLocal(
       verify: input => runtime.context.localRepositoryPushes.verify(input),
       list: input => runtime.context.localRepositoryPushes.list(input)
     } : undefined;
-    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, submissions, ...(clone ? { clone } : {}), ...(push ? { push } : {}) }) });
-    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, submissions, ...(clone ? { clone } : {}), ...(push ? { push } : {}) }) });
+    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, submissions, ...(clone && cloneJobs ? { clone, cloneJobs } : {}), ...(push ? { push } : {}) }) });
+    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, submissions, ...(clone && cloneJobs ? { clone, cloneJobs } : {}), ...(push ? { push } : {}) }) });
   }
   const connections = runtime.context.connections.service;
   const readConnectionToken = (request: FastifyRequest): string | null => {
@@ -3326,6 +3332,16 @@ export async function startPersonalLocal(
       : undefined;
   if (sessionTitleGeneration) app.addHook('onClose', () => sessionTitleGeneration.close());
   const sessionService = mountLocalSessionRoutes(app, {
+    context: new SessionContextService({
+      store: sessions.store,
+      admission: sessions.admission,
+      runs: {
+        getRun: async (tenantId, runId) => {
+          const run = await runsLedger?.store.getRun(runId);
+          return run?.tenantId === tenantId ? { runId, output: run.output } : null;
+        }
+      }
+    }),
     projects,
     ...(nativeCatalogLinks ? { nativeSources: nativeCatalogLinks } : {}),
     store: sessions.store,

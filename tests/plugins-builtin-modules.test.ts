@@ -118,7 +118,7 @@ function permissions(scope: { kind: 'resources'; contextIds: string[] }): Capabi
 }
 
 describe('builtin module catalogue', () => {
-  it('accounts for the full 154-operation baseline without duplicate modules', () => {
+  it('accounts for the full operation baseline without duplicate modules', () => {
     expect(builtinOperationTotal()).toBe(BUILTIN_OPERATION_BASELINE);
     expect(new Set(builtinModules.map((entry) => entry.module)).size).toBe(builtinModules.length);
     expect(new Set(builtinModules.map((entry) => entry.entrypoint)).size).toBe(
@@ -374,12 +374,24 @@ describe('builtin project and session management tools', () => {
     ]);
     const git = projectGitTools(() => null);
     expect(git.map((entry) => entry.id)).toEqual([
+      'project.git.review',
+      'project.git.index_update',
+      'project.git.commit_staged',
+      'project.git.branch_change',
+      'project.git.conflict_resolve',
+      'project.git.operation',
       'project.git.status',
       'project.git.diff',
       'project.git.log',
       'project.git.commit'
     ]);
     expect(git.map((entry) => entry.sideEffect)).toEqual([
+      'none',
+      'external-unknown',
+      'external-unknown',
+      'external-unknown',
+      'external-unknown',
+      'external-unknown',
       'none',
       'none',
       'none',
@@ -412,10 +424,17 @@ describe('builtin project and session management tools', () => {
       )
     ).rejects.toThrow('project_tools_unavailable');
     await expect(
-      projectGitTools(() => ({}))[0]!.run({}, sessionRunRecord(), undefined, {
-        callId: 'call-git'
-      })
+      projectGitTools(() => ({}))
+        .find((entry) => entry.id === 'project.git.status')!
+        .run({}, sessionRunRecord(), undefined, {
+          callId: 'call-git'
+        })
     ).rejects.toThrow('project_process_tools_unavailable');
+    await expect(
+      projectGitTools(() => ({}))
+        .find((entry) => entry.id === 'project.git.review')!
+        .run({ view: 'index' }, sessionRunRecord(), undefined, { callId: 'call-review' })
+    ).rejects.toThrow('project_git_workbench_unavailable');
   });
 });
 
@@ -727,16 +746,52 @@ describe('builtin authoring command bindings', () => {
 
 describe('builtin project workspace tools', () => {
   it('reads execution history with the trusted project session without running a command', async () => {
-    const review = vi.fn(async () => ({ sourceDigest: 'current', executions: [], executionPolicy: 'isolated' }));
+    const review = vi.fn(async () => ({
+      sourceDigest: 'current',
+      executions: [],
+      nextCursor: null,
+      executionPolicy: 'isolated'
+    }));
     const run = vi.fn();
-    const tool = projectProcessNativeTools(() => ({ projectProcess: { run, review } })).find(entry => entry.id === 'project.process.review')!;
-    await expect(tool.run({}, sessionRunRecord(), undefined, { callId: 'history' })).resolves.toMatchObject({ executions: [] });
-    expect(review).toHaveBeenCalledWith({ actor: { tenantId: 'tenant-1', userId: 'user-1' }, sessionId: 'session-1' });
-    await expect(tool.run({ projectId: 'foreign' }, sessionRunRecord(), undefined, { callId: 'history' })).rejects.toThrow();
+    const tool = projectProcessNativeTools(() => ({ projectProcess: { run, review } })).find(
+      (entry) => entry.id === 'project.process.review'
+    )!;
+    await expect(
+      tool.run({}, sessionRunRecord(), undefined, { callId: 'history' })
+    ).resolves.toMatchObject({ executions: [] });
+    expect(review).toHaveBeenCalledWith({
+      actor: { tenantId: 'tenant-1', userId: 'user-1' },
+      sessionId: 'session-1'
+    });
+    await expect(
+      tool.run({ projectId: 'foreign' }, sessionRunRecord(), undefined, { callId: 'history' })
+    ).rejects.toThrow();
     const controller = new AbortController();
     controller.abort();
-    await expect(tool.run({}, sessionRunRecord(), controller.signal, { callId: 'history' })).rejects.toThrow();
+    await expect(
+      tool.run({}, sessionRunRecord(), controller.signal, { callId: 'history' })
+    ).rejects.toThrow();
     expect(review).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+    const id = '019a0000-0000-7000-8000-000000000001';
+    for (const query of [{ before: id }, { executionId: id }]) {
+      await tool.run(query, sessionRunRecord(), undefined, { callId: 'history-page' });
+      expect(review).toHaveBeenLastCalledWith({
+        ...query,
+        actor: { tenantId: 'tenant-1', userId: 'user-1' },
+        sessionId: 'session-1'
+      });
+    }
+    for (const query of [
+      { before: 'invalid' },
+      { executionId: 'invalid' },
+      { before: id, executionId: id },
+      { before: id, sessionId: 'forged' }
+    ])
+      await expect(
+        tool.run(query, sessionRunRecord(), undefined, { callId: 'invalid-page' })
+      ).rejects.toThrow();
+    expect(review).toHaveBeenCalledTimes(3);
     expect(run).not.toHaveBeenCalled();
   });
   it('keeps project-workspace operations and declares every mutation side effect', () => {
@@ -780,9 +835,11 @@ describe('builtin project workspace tools', () => {
     await expect(files[0]!.run({}, runRecord())).rejects.toThrow('session_tool_context_required');
     expect(list).not.toHaveBeenCalled();
     const process = projectProcessNativeTools(() => ({ projectProcess: { run } }) as never);
-    await expect(process.find(tool => tool.id === 'project.process.run')!.run({ command: ['true'] }, runRecord())).rejects.toThrow(
-      'session_tool_context_required'
-    );
+    await expect(
+      process
+        .find((tool) => tool.id === 'project.process.run')!
+        .run({ command: ['true'] }, runRecord())
+    ).rejects.toThrow('session_tool_context_required');
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -793,9 +850,11 @@ describe('builtin project workspace tools', () => {
     ).rejects.toThrow('project_file_tools_unavailable');
     const process = projectProcessNativeTools(() => ({}));
     await expect(
-      process.find(tool => tool.id === 'project.process.run')!.run({ command: ['true'] }, sessionRunRecord(), undefined, {
-        callId: 'call-process'
-      })
+      process
+        .find((tool) => tool.id === 'project.process.run')!
+        .run({ command: ['true'] }, sessionRunRecord(), undefined, {
+          callId: 'call-process'
+        })
     ).rejects.toThrow('project_process_tools_unavailable');
   });
 });

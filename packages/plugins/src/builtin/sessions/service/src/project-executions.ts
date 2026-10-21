@@ -1,11 +1,15 @@
 import type { Pool } from 'pg';
-import type { ProjectExecutionRecord } from '@keeco/contracts';
+import {
+  projectExecutionQuerySchema,
+  type ProjectExecutionRecord,
+  type ProjectExecutionQuery
+} from '@keeco/contracts';
 import { ProjectError, readOwnedProject, type ProjectActor } from './projects-pg.js';
 
 /** Written only while the execution owner holds the project workspace lock. */
 export class PgProjectExecutions {
   constructor(private readonly db: Pick<Pool, 'query'>) {}
-  private async authorize(actor: ProjectActor, projectId: string) {
+  async assertAccess(actor: ProjectActor, projectId: string) {
     if (!(await readOwnedProject(this.db, actor, projectId)))
       throw new ProjectError('project_denied', '项目不存在或不可访问。');
   }
@@ -15,7 +19,7 @@ export class PgProjectExecutions {
     requestDigest: string,
     identity?: { runId: string; callId: string }
   ) {
-    await this.authorize(actor, record.projectId);
+    await this.assertAccess(actor, record.projectId);
     const inserted = await this.db.query(
       `INSERT INTO project_command_executions(id,tenant_id,project_id,session_id,run_id,call_id,request_digest,record)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(run_id,call_id) DO NOTHING RETURNING id`,
@@ -55,7 +59,7 @@ export class PgProjectExecutions {
   }
   /** No command can still be live: caller owns the workspace lock and has reaped its containers. */
   async interrupt(actor: ProjectActor, projectId: string) {
-    await this.authorize(actor, projectId);
+    await this.assertAccess(actor, projectId);
     await this.db.query(
       `UPDATE project_command_executions SET record=record || $3::jsonb
        WHERE tenant_id=$1 AND project_id=$2 AND record->>'status'='running'`,
@@ -71,19 +75,27 @@ export class PgProjectExecutions {
     );
   }
   async finish(actor: ProjectActor, record: ProjectExecutionRecord) {
-    await this.authorize(actor, record.projectId);
+    await this.assertAccess(actor, record.projectId);
     const saved = await this.db.query(
       `UPDATE project_command_executions SET record=$4 WHERE tenant_id=$1 AND project_id=$2 AND id=$3 AND record->>'status'='running' RETURNING id`,
       [actor.tenantId, record.projectId, record.id, JSON.stringify(record)]
     );
     if (saved.rows.length !== 1) throw new Error('project_execution_receipt_changed');
   }
-  async list(actor: ProjectActor, projectId: string) {
-    await this.authorize(actor, projectId);
+  async list(actor: ProjectActor, projectId: string, input: ProjectExecutionQuery = {}) {
+    const query = projectExecutionQuerySchema.parse(input);
+    await this.assertAccess(actor, projectId);
     const rows = await this.db.query<{ record: ProjectExecutionRecord }>(
-      'SELECT record FROM project_command_executions WHERE tenant_id=$1 AND project_id=$2 ORDER BY id DESC LIMIT 20',
-      [actor.tenantId, projectId]
+      `SELECT record FROM project_command_executions WHERE tenant_id=$1 AND project_id=$2
+       ${query.executionId ? 'AND id=$3' : query.before ? 'AND id<$3' : ''}
+       ORDER BY id DESC LIMIT 21`,
+      [
+        actor.tenantId,
+        projectId,
+        ...(query.executionId || query.before ? [query.executionId ?? query.before] : [])
+      ]
     );
-    return rows.rows.map((row) => row.record);
+    const executions = rows.rows.slice(0, 20).map((row) => row.record);
+    return { executions, nextCursor: rows.rows.length > 20 ? executions.at(-1)!.id : null };
   }
 }

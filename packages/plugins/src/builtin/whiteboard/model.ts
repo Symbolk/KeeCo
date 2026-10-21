@@ -177,10 +177,10 @@ export function objectSvg(o: BoardObject, objects: readonly BoardObject[]) {
   if (o.kind === 'stroke' && o.brush) {
     const outline = getStroke(o.points, {
       size: o.lineWidth,
-      thinning: 0.35,
-      smoothing: 0.6,
-      streamline: 0.35,
-      simulatePressure: o.brush === 'mouse',
+      thinning: o.brush === 'pen' ? 0.45 : 0,
+      smoothing: 0.5,
+      streamline: 0.2,
+      simulatePressure: false,
       last: true
     });
     const first = outline[0];

@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Pencil, FolderOpen } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { Modal } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
@@ -27,7 +27,6 @@ export class WhiteboardUIRegistry extends Service {
     command: string;
     name: string;
     description: string;
-    create: boolean;
   }[] = [];
   load?: () => Promise<typeof import('./Editor')>;
   constructor(ctx: Context) {
@@ -48,8 +47,7 @@ export async function createWhiteboardUI() {
             id: 'whiteboard',
             command: '/whiteboard',
             name: '白板',
-            description: '绘制草图',
-            create: true
+            description: '绘制草图'
           }
         ];
         return () => {
@@ -112,8 +110,12 @@ export function WhiteboardDialog({
     <Modal
       open
       title="白板"
-      overlaySize="full"
+      overlaySize="square"
       bodyLayout="canvas"
+      headerHidden
+      centered
+      transitionName=""
+      maskTransitionName=""
       footer={null}
       destroyOnHidden
       mask={{ closable: false }}
@@ -127,6 +129,7 @@ export function WhiteboardDialog({
         boardId={currentId}
         sessionId={sessionId}
         tabKey="whiteboard-dialog"
+        presentation="dialog"
         registerGuard={registerGuard}
         onOpen={(id) => setCurrentId(id)}
         onAsk={(text, files) => {
@@ -185,12 +188,8 @@ export function useWhiteboardCommands({
       controller.abort();
     };
   }, [enabled, scope]);
-  const open = (create: boolean) => {
+  const open = () => {
     if (!enabled || !available || !registry?.load || creating.current) return;
-    if (!create) {
-      onOpen();
-      return;
-    }
     creating.current = true;
     setPending(true);
     const startedIn = scope;
@@ -211,11 +210,11 @@ export function useWhiteboardCommands({
     enabled && available
       ? (registry?.commands ?? []).map((definition) => ({
           ...definition,
-          icon: definition.create ? Pencil : FolderOpen,
-          pending: definition.create && pending,
+          icon: Pencil,
+          pending,
           pendingName: '正在打开…',
           disabled: pending,
-          onExecute: () => open(definition.create)
+          onExecute: open
         }))
       : [];
   return { available: enabled && available && Boolean(registry?.load), commands, open };

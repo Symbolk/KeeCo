@@ -118,6 +118,23 @@
   padding: 16px 0;
   border-top: 1px solid var(--border-color, #e5e7eb);
 }
+.workspace-executions > nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-block: 8px;
+  background: var(--app-surface, #fff);
+}
+.workspace-executions > nav > span {
+  flex: 1;
+  text-align: center;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
 .workspace-executions h3 {
   font-size: 14px;
   overflow-wrap: anywhere;

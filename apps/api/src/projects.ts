@@ -1,5 +1,6 @@
 import {
   projectRecoveryResolveSchema,
+  projectExecutionQuerySchema,
   projectGitConflictResolveSchema,
   projectGitOperationActionSchema,
   projectGitBranchChangeSchema,
@@ -151,14 +152,22 @@ export function registerProjectRoutes(
     };
   const idOf = (request: FastifyRequest) =>
     projectIdSchema.parse((request.params as { projectId: string }).projectId);
-  app.get('/api/v1/projects/:projectId/workspace/executions', use(async (actor, request, reply) => {
-    const projectId = idOf(request);
-    if (localCoding && localFolders && await localFolders.has(actor, projectId))
-      return localCoding.execution.review(actor, projectId);
-    if (workspace) return workspace.executionReview(actor, projectId);
-    await projects.get(actor, projectId);
-    return reply.code(503).send({ error: { code: 'project_workspace_unavailable', message: '项目执行环境尚未配置。' } });
-  }));
+  app.get(
+    '/api/v1/projects/:projectId/workspace/executions',
+    use(async (actor, request, reply) => {
+      const projectId = idOf(request);
+      const query = projectExecutionQuerySchema.parse(request.query);
+      if (localCoding && localFolders && (await localFolders.has(actor, projectId)))
+        return localCoding.execution.review(actor, projectId, query);
+      if (workspace) return workspace.executionReview(actor, projectId, undefined, query);
+      await projects.get(actor, projectId);
+      return reply
+        .code(503)
+        .send({
+          error: { code: 'project_workspace_unavailable', message: '项目执行环境尚未配置。' }
+        });
+    })
+  );
   app.get(
     '/api/v1/projects',
     use(async (actor, request) => {

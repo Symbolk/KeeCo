@@ -45,6 +45,7 @@ import { exportBoard, exportNote, exportPng, printPdf, renderPng } from './expor
 import './Whiteboard.css';
 
 export interface WhiteboardEditorProps {
+  presentation?: 'dialog' | 'workspace';
   boardId?: string;
   sessionId?: string;
   tabKey: string;
@@ -87,6 +88,7 @@ const colors = [
 const primaryTools = ['select', 'stroke', 'text', 'erase', 'hand'];
 const message = (e: unknown) => (e instanceof Error ? e.message : '操作未完成，请重试。');
 export default function WhiteboardEditor({
+  presentation = 'workspace',
   boardId,
   sessionId,
   tabKey,
@@ -99,11 +101,12 @@ export default function WhiteboardEditor({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [interacting, setInteracting] = useState(false);
   const [failed, setFailed] = useState<BoardCommand>();
   const [selected, setSelected] = useState<string[]>([]);
   const [tool, setTool] = useState<DrawingTool>('stroke');
   const [color, setColor] = useState('#111111');
-  const [lineWidth, setLineWidth] = useState(2);
+  const [lineWidth, setLineWidth] = useState(4);
   const [editing, setEditing] = useState<BoardObject>();
   const [editText, setEditText] = useState('');
   const [noteId, setNoteId] = useState<string>();
@@ -120,6 +123,7 @@ export default function WhiteboardEditor({
     busy = useRef(false);
   const dirty = useRef(false);
   dirty.current =
+    interacting ||
     saving ||
     sharing ||
     Boolean(failed) ||
@@ -445,6 +449,7 @@ export default function WhiteboardEditor({
     );
   const historyActions = drawingHistory(board.operations);
   const blocked =
+    interacting ||
     saving ||
     sharing ||
     Boolean(failed) ||
@@ -467,7 +472,7 @@ export default function WhiteboardEditor({
   };
   return (
     <section
-      className="wb-editor"
+      className={`wb-editor${presentation === 'dialog' ? ' wb-editor-dialog' : ''}`}
       aria-label="白板编辑器"
       onKeyDown={(e) => {
         if ((e.target as HTMLElement).matches('input,textarea,[contenteditable]') || blocked)
@@ -765,6 +770,7 @@ export default function WhiteboardEditor({
             lineWidth={lineWidth}
             busy={blocked}
             commit={commit}
+            onInteracting={setInteracting}
             onEdit={edit}
           />
           <div className="wb-tools" role="toolbar" aria-label="绘图工具">

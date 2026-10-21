@@ -685,6 +685,84 @@ it('copies observed trees between local directories and database projects withou
   }
 }, 30000);
 
+it('pages durable execution history without repeating rows when newer records arrive and reads an older receipt by ID', async () => {
+  const me = (await get('/api/v1/me')).json();
+  const actor = { tenantId: me.tenantId, userId: me.id };
+  const files = runtime.runtime.context.localCoding.files;
+  const execution = runtime.runtime.context.localCoding.execution;
+  const snapshot = await files.snapshot(actor, projectId);
+  const sessionId = newEntityId();
+  const seed = async () => {
+    // Historical read fixtures only; no command is represented as successful.
+    const record = {
+      id: newEntityId(),
+      projectId,
+      sessionId,
+      command: ['node', '--test'],
+      cwd: '',
+      sourceDigest: snapshot.digest,
+      sourceSnapshotVersion: snapshot.version,
+      excluded: [],
+      status: 'interrupted',
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+      result: null,
+      error: 'isolated history fixture'
+    };
+    await files.db.query('INSERT INTO local_code_executions VALUES(?,?,?,?,?,?,?)', [
+      record.id,
+      projectId,
+      sessionId,
+      newEntityId(),
+      'history-fixture',
+      'fixture',
+      JSON.stringify(record)
+    ]);
+    return record.id;
+  };
+  const ids: string[] = [];
+  for (let index = 0; index < 45; index++) ids.push(await seed());
+  const base = `/api/v1/projects/${projectId}/workspace/executions`;
+  let page = (await get(base)).json();
+  expect(page.executions).toHaveLength(20);
+  expect(page.nextCursor).toBe(page.executions.at(-1).id);
+  const newer = await seed();
+  const seen: string[] = [];
+  for (let pages = 0; pages < 10; pages++) {
+    seen.push(...page.executions.map((record: { id: string }) => record.id));
+    if (!page.nextCursor) break;
+    const response = await get(`${base}?before=${page.nextCursor}`);
+    expect(response.statusCode, response.body).toBe(200);
+    page = response.json();
+  }
+  expect(page.nextCursor).toBeNull();
+  expect(new Set(seen).size).toBe(seen.length);
+  expect(seen).toEqual(expect.arrayContaining(ids));
+  expect(seen).not.toContain(newer);
+  expect((await execution.review(actor, projectId)).executions[0]!.id).toBe(newer);
+  const exact = (await get(`${base}?executionId=${ids[0]}`)).json();
+  expect(exact.executions).toHaveLength(1);
+  expect(exact.executions[0]).toMatchObject({ id: ids[0], sourceCurrent: true });
+  expect(exact.nextCursor).toBeNull();
+  expect((await get(`${base}?executionId=${newEntityId()}`)).json().executions).toEqual([]);
+  expect((await get(`${base}?before=not-an-id`)).statusCode).toBe(400);
+  expect((await get(`${base}?before=${ids[0]}&executionId=${ids[0]}`)).statusCode).toBe(400);
+  await expect(
+    execution.review({ tenantId: actor.tenantId, userId: newEntityId() }, projectId, {
+      executionId: ids[0]!
+    })
+  ).rejects.toThrow();
+  try {
+    await writeFile(join(directory, 'history-source.ts'), 'changed after history snapshot');
+    expect(
+      (await execution.review(actor, projectId, { executionId: ids[0]! })).executions[0]!
+        .sourceCurrent
+    ).toBe(false);
+  } finally {
+    await rm(join(directory, 'history-source.ts'), { force: true });
+  }
+});
+
 it('persists bindings after restart and fences replaced directories and disposed plugins', async () => {
   const previous = runtime.runtime.context.localProjectFolders;
   const code = runtime.runtime.context.localCoding.files;

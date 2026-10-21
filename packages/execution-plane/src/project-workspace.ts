@@ -49,7 +49,12 @@ import {
   type ProjectGitCommit,
   type ProjectGitChange
 } from '@keeco/contracts';
-import type { ProjectExecutionRecord, ProjectExecutionReview } from '@keeco/contracts';
+import {
+  projectExecutionQuerySchema,
+  type ProjectExecutionQuery,
+  type ProjectExecutionRecord,
+  type ProjectExecutionReview
+} from '@keeco/contracts';
 import {
   cleanupProjectSandboxes,
   createProjectSandbox,
@@ -449,10 +454,12 @@ export class ProjectWorkspaceManager {
   async executionReview(
     actor: ProjectActor,
     projectId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    input: ProjectExecutionQuery = {}
   ): Promise<ProjectExecutionReview> {
+    const query = projectExecutionQuerySchema.parse(input);
     // Checking the owner before touching a path prevents a guessed ID from causing cleanup.
-    await this.executions.list(actor, projectId);
+    await this.executions.assertAccess(actor, projectId);
     const lock = await acquireProjectWorkspaceLock(
       this.pool,
       `keeco-project-workspace:${actor.tenantId}:${projectId}`,
@@ -478,11 +485,13 @@ export class ProjectWorkspaceManager {
     }
     signal?.throwIfAborted();
     const sourceDigest = await this.currentExecutionSource(actor, projectId);
+    const page = await this.executions.list(actor, projectId, query);
     return {
       sourceDigest,
+      nextCursor: page.nextCursor,
       executionPolicy:
         '隔离容器执行；项目文件按版本条件回写，冲突或未完整同步的结果需另行核对。退出码只代表该命令的执行结果。',
-      executions: (await this.executions.list(actor, projectId)).map((record) => ({
+      executions: page.executions.map((record) => ({
         ...record,
         sourceCurrent:
           record.sourceSnapshotVersion === 'managed-code-tree-v1'
@@ -559,7 +568,9 @@ export class ProjectWorkspaceManager {
         async (_value, sync) => {
           if (!record) throw new Error('project_execution_receipt_missing');
           record.sourceCurrent =
-            record.sourceDigest === (await this.currentExecutionSource(actor, projectId));
+            record.sourceSnapshotVersion === 'managed-code-tree-v1'
+              ? record.sourceDigest === (await this.currentExecutionSource(actor, projectId))
+              : null;
           if (!created) return;
           if (record.result) record.result.workspace = sync;
           record.status = 'completed';

@@ -108,7 +108,7 @@ function HomeSession(props: DesktopHomeProps) {
         onChange: (id) => {
           if (id) navigate('/session?project=' + encodeURIComponent(id));
         },
-        onRestore: () => setGeneration((current) => current + 1)
+        onRestore: () => { setDrawingPrefill(undefined); setGeneration((current) => current + 1); }
       }}
       renderSurface={(surface) => (
         <DesktopHomeShell

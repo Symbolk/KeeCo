@@ -4,7 +4,9 @@ import {
   projectFileMoveSchema,
   projectFileCopySchema,
   projectDirectoryCreateSchema,
-  projectFileNodeRemoveSchema
+  projectFileNodeRemoveSchema,
+  projectExecutionQuerySchema,
+  type ProjectExecutionQuery
 } from '@keeco/contracts';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
@@ -76,7 +78,9 @@ export interface ProjectProcessCall {
 }
 
 export interface ProjectProcessToolsPort {
-  review?(input: ProjectFileCall): Promise<import('@keeco/contracts').ProjectExecutionReview>;
+  review?(
+    input: ProjectFileCall & ProjectExecutionQuery
+  ): Promise<import('@keeco/contracts').ProjectExecutionReview>;
   run(
     input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
   ): Promise<unknown>;
@@ -345,15 +349,23 @@ export function projectProcessNativeTools(
     {
       id: 'project.process.review',
       sideEffect: 'none',
-      description: 'Read the latest 20 durable command execution records for this session project without starting or replaying a command. Inspect status, actual exit code, cancellation, timeout, truncated output, sourceCurrent and workspace sync conflicts. running/interrupted or a missing result is not success. sourceCurrent only compares the recorded source snapshot, not semantic correctness. Records are historical evidence; recheck current files and authorization before continuing work.',
-      schema: z.strictObject({}),
+      description:
+        'Read durable command execution records for this session project without starting or replaying a command. With no arguments, return the newest 20 records. Pass nextCursor as before to read older pages, or pass a recorded executionId to retrieve that one receipt; do not combine them. A null nextCursor marks the end. Inspect status, actual exit code, cancellation, timeout, truncated output, sourceCurrent and workspace sync conflicts. running/interrupted or a missing result is not success. sourceCurrent compares the recorded source snapshot, not semantic correctness. Recheck current files and authorization before continuing work.',
+      schema: projectExecutionQuerySchema,
       async run(input, run, signal, dispatch) {
-        z.strictObject({}).parse(input);
+        const query = projectExecutionQuerySchema.parse(input);
         const ctx = sessionToolContext(run, dispatch);
         signal?.throwIfAborted();
         const review = resolve()?.projectProcess;
         if (!review?.review) throw new Error('project_execution_review_unavailable');
-        return { ...await review.review({ actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id }, sessionId: ctx.sessionId, ...(signal ? { signal } : {}) }) };
+        return {
+          ...(await review.review({
+            ...query,
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            ...(signal ? { signal } : {})
+          }))
+        };
       }
     },
     {

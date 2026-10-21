@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { cleanupProjectSandboxes } from '../packages/execution-plane/src/project-sandbox.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -956,7 +956,11 @@ describePg('project workspace: materialization, process sync-back, git and facts
       const reviewedCommand = {
         ...call,
         ...executionIdentity,
-        command: ['node', '-e', "process.stdout.write('verified output')"]
+        command: [
+          'node',
+          '-e',
+          "const fs=require('node:fs');const p='.keeco/review-command-count';fs.writeFileSync(p,String(Number(fs.existsSync(p)?fs.readFileSync(p,'utf8'):0)+1));process.stdout.write('verified output')"
+        ]
       };
       expect((await access.run(reviewedCommand)).stdout.text).toBe('verified output');
       const firstExecution = (await access.review(call)).executions[0]!;
@@ -967,6 +971,7 @@ describePg('project workspace: materialization, process sync-back, git and facts
       });
       expect((await access.run(reviewedCommand)).stdout.text).toBe('verified output');
       expect((await access.review(call)).executions[0]!.id).toBe(firstExecution.id);
+      expect(await readFile(resolve(tree, '.keeco/review-command-count'), 'utf8')).toBe('1');
       await expect(
         access.run({ ...reviewedCommand, command: ['node', '--version'] })
       ).rejects.toThrow('execution_invocation_conflict');
@@ -988,6 +993,23 @@ describePg('project workspace: materialization, process sync-back, git and facts
         (await access.review(call)).executions.find((row) => row.id === firstExecution.id)
           ?.sourceCurrent
       ).toBe(false);
+      expect(await access.run(reviewedCommand)).toMatchObject({ sourceCurrent: false });
+      // Matching bytes alone cannot upgrade an older receipt's snapshot coverage.
+      const currentDigest = (await access.review(call)).sourceDigest;
+      await pool.query('UPDATE project_command_executions SET record=$2 WHERE id=$1', [
+        firstExecution.id,
+        JSON.stringify({
+          ...firstExecution,
+          sourceSnapshotVersion: undefined,
+          sourceDigest: currentDigest
+        })
+      ]);
+      expect(await access.run(reviewedCommand)).toMatchObject({ sourceCurrent: null });
+      expect(
+        (await access.review(call)).executions.find((row) => row.id === firstExecution.id)
+          ?.sourceCurrent
+      ).toBeNull();
+      expect(await readFile(resolve(tree, '.keeco/review-command-count'), 'utf8')).toBe('1');
       await expect(
         manager.withWorkspace(owner.actor, project.id, async (workspace) => {
           const result = await workspace.runCommand([
@@ -1010,14 +1032,22 @@ describePg('project workspace: materialization, process sync-back, git and facts
       expect(await readFile(resolve(tree, 'interrupted.txt'), 'utf8')).toBe('callback output');
       expect((await recoveryResolve('interrupted.txt')).statusCode).toBe(200);
 
+      const crashInvocation = {
+        runId: newEntityId(),
+        callId: 'crash-command',
+        command: [
+          'node',
+          '-e',
+          "const fs=require('node:fs');fs.writeFileSync('interrupted.txt','crash output');fs.writeFileSync('.keeco/crash-started','ready');setTimeout(()=>fs.writeFileSync('must-not-finish.txt','bad'),60000)"
+        ]
+      };
       const childSource = `
         import { createPool } from '@keeco/storage';
         import { createProjectProcessToolsAccess } from '@keeco/execution-plane';
-        const { database, actor, sessionId, directory, runId } = JSON.parse(process.env.KEECO_CRASH_TEST_INPUT);
+        const { database, actor, sessionId, directory, invocation } = JSON.parse(process.env.KEECO_CRASH_TEST_INPUT);
         const pool = createPool(database, () => {});
         const access = createProjectProcessToolsAccess(pool, { directory });
-        await access.run({ actor, sessionId, runId, callId: 'crash-command', command: ['node', '-e',
-            "const fs=require('node:fs');fs.writeFileSync('interrupted.txt','crash output');fs.writeFileSync('.keeco/crash-started','ready');setTimeout(()=>fs.writeFileSync('must-not-finish.txt','bad'),60000)"] });
+        await access.run({ actor, sessionId, ...invocation });
         await pool.end();
       `;
       const child = spawn(process.execPath, ['--input-type=module', '-e', childSource], {
@@ -1030,7 +1060,7 @@ describePg('project workspace: materialization, process sync-back, git and facts
             database,
             actor: owner.actor,
             sessionId,
-            runId: newEntityId(),
+            invocation: crashInvocation,
             directory: workspaceRoot
           })
         }
@@ -1109,6 +1139,16 @@ describePg('project workspace: materialization, process sync-back, git and facts
           (await recoveryResolve('interrupted.txt', 'use-execution', { expectedVersion: 1 }))
             .statusCode
         ).toBe(200);
+        await rm(resolve(tree, '.keeco/crash-started'));
+        await expect(
+          access.run({ ...call, ...crashInvocation, signal: AbortSignal.timeout(10_000) })
+        ).rejects.toThrow('project_execution_result_unconfirmed');
+        expect(existsSync(resolve(tree, '.keeco/crash-started'))).toBe(false);
+        expect((await access.review(call)).executions[0]).toMatchObject({
+          id: interrupted.id,
+          status: 'interrupted',
+          result: null
+        });
         expect(
           (
             await access.run({
@@ -1142,6 +1182,76 @@ describePg('project workspace: materialization, process sync-back, git and facts
           command: [execPath, '--version']
         })
       ).rejects.toThrow(/project_session_required/);
+      const seedHistory = async () => {
+        // Synthetic historical records exercise reads, not command execution.
+        const record = {
+          id: newEntityId(),
+          projectId: project.id,
+          sessionId,
+          command: ['node', '--test'],
+          cwd: '',
+          sourceDigest: 'fixture',
+          excluded: [],
+          status: 'interrupted',
+          startedAt: new Date().toISOString(),
+          completedAt: null,
+          result: null,
+          error: 'isolated history fixture'
+        };
+        await pool.query(
+          `INSERT INTO project_command_executions
+          (id,tenant_id,project_id,session_id,request_digest,record) VALUES($1,$2,$3,$4,$5,$6)`,
+          [
+            record.id,
+            owner.actor.tenantId,
+            project.id,
+            sessionId,
+            'fixture',
+            JSON.stringify(record)
+          ]
+        );
+        return record.id;
+      };
+      const ids: string[] = [];
+      for (let index = 0; index < 45; index++) ids.push(await seedHistory());
+      let page = await access.review(call);
+      expect(page.executions).toHaveLength(20);
+      expect(page.nextCursor).toBe(page.executions.at(-1)!.id);
+      const newer = await seedHistory();
+      const seen: string[] = [];
+      for (let pages = 0; pages < 10; pages++) {
+        seen.push(...page.executions.map((record) => record.id));
+        if (!page.nextCursor) break;
+        const response = await app.inject({
+          url: `${executionsUrl}?before=${page.nextCursor}`,
+          headers: owner.headers
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        page = response.json();
+      }
+      expect(page.nextCursor).toBeNull();
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen).toEqual(expect.arrayContaining(ids));
+      expect(seen).not.toContain(newer);
+      expect((await access.review(call)).executions[0]!.id).toBe(newer);
+      const exact = await access.review({ ...call, executionId: ids[0]! });
+      expect(exact.executions).toHaveLength(1);
+      expect(exact.executions[0]).toMatchObject({ id: ids[0], sourceCurrent: null });
+      expect(exact.nextCursor).toBeNull();
+      expect((await access.review({ ...call, executionId: newEntityId() })).executions).toEqual([]);
+      for (const query of ['before=not-an-id', `before=${ids[0]}&executionId=${ids[0]}`])
+        expect(
+          (await app.inject({ url: `${executionsUrl}?${query}`, headers: owner.headers }))
+            .statusCode
+        ).toBe(400);
+      expect(
+        (
+          await app.inject({
+            url: `${executionsUrl}?executionId=${ids[0]}`,
+            headers: other.headers
+          })
+        ).statusCode
+      ).toBe(403);
       await pool.query("UPDATE projects SET lifecycle='archived' WHERE id=$1", [project.id]);
       const archivedCommit = await app.inject({
         method: 'POST',

@@ -186,9 +186,19 @@ export const getProjectWorkspaceLog = (id: string, limit = 20) =>
   );
 
 export type { ProjectExecutionReview } from '@keeco/contracts';
-import type { ProjectExecutionReview } from '@keeco/contracts';
-export const getProjectExecutions = (id: string) =>
-  apiGet<ProjectExecutionReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/executions`);
+import type { ProjectExecutionReview, ProjectExecutionQuery } from '@keeco/contracts';
+export const getProjectExecutions = (
+  id: string,
+  signal?: AbortSignal,
+  query: ProjectExecutionQuery = {}
+) =>
+  apiGet<ProjectExecutionReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/executions`,
+    {
+      query,
+      ...(signal ? { signal } : {})
+    }
+  );
 
 export const observeProjectFileNode = (id: string, path: string, signal?: AbortSignal) =>
   apiGet<import('@keeco/contracts').ProjectFileNodeObservation>(

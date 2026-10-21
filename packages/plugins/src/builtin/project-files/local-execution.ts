@@ -5,6 +5,11 @@ import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import { LocalCodeFiles, allowedCodePath } from './local-files.js';
+import {
+  projectExecutionQuerySchema,
+  type ProjectExecutionQuery,
+  type ProjectExecutionReview
+} from '@keeco/contracts';
 
 import type {
   ProjectCommandResult as CodeCommandResult,
@@ -37,13 +42,28 @@ export class LocalCodeExecution {
   ) {}
   async initialize() {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await this.db.migrate('local-code-executions', 1, [
-      {
-        sql: `CREATE TABLE local_code_executions(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+    await this.db.coordinate('initialize-local-code-executions', async () => {
+      const version = Number(
+        (
+          await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+            'local-code-executions'
+          ])
+        ).rows[0]?.version ?? 0
+      );
+      if (version < 2)
+        await this.db.migrate('local-code-executions', 1, [
+          {
+            sql: `CREATE TABLE local_code_executions(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
         session_id TEXT NOT NULL,run_id TEXT NOT NULL,call_id TEXT NOT NULL,digest TEXT NOT NULL,record TEXT NOT NULL,
         UNIQUE(run_id,call_id))`
-      }
-    ]);
+          }
+        ]);
+      await this.db.migrate('local-code-executions', 2, [
+        {
+          sql: 'CREATE INDEX local_code_executions_project_order ON local_code_executions(project_id,id DESC)'
+        }
+      ]);
+    });
     for (const entry of await readdir(this.directory, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^run-[0-9a-f-]{36}$/.test(entry.name)) continue;
       const directory = join(this.directory, entry.name);
@@ -227,17 +247,28 @@ export class LocalCodeExecution {
       return record;
     });
   }
-  async review(actor: ProjectActor, projectId: string) {
+  async review(
+    actor: ProjectActor,
+    projectId: string,
+    input: ProjectExecutionQuery = {}
+  ): Promise<ProjectExecutionReview> {
+    const query = projectExecutionQuerySchema.parse(input);
     const current = await this.files.snapshot(actor, projectId);
     const rows = (
       await this.db.query(
-        'SELECT record FROM local_code_executions WHERE project_id=? ORDER BY id DESC LIMIT 20',
-        [projectId]
+        `SELECT record FROM local_code_executions WHERE project_id=?
+         ${query.executionId ? 'AND id=?' : query.before ? 'AND id<?' : ''}
+         ORDER BY id DESC LIMIT 21`,
+        [
+          projectId,
+          ...(query.executionId || query.before ? [query.executionId ?? query.before!] : [])
+        ]
       )
     ).rows;
     return {
       sourceDigest: current.digest,
-      executions: rows.map((row) => {
+      nextCursor: rows.length > 20 ? (JSON.parse(String(rows[19]!.record)).id as string) : null,
+      executions: rows.slice(0, 20).map((row) => {
         const record = JSON.parse(String(row.record)) as CodeExecutionRecord;
         return {
           ...record,

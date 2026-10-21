@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 export interface ProjectCommandOutput {
   text: string;
   totalBytes: number;
@@ -40,4 +42,16 @@ export interface ProjectExecutionReview {
   sourceDigest: string;
   executionPolicy: string;
   executions: ProjectExecutionRecord[];
+  /** Opaque position for the next, older page. Owned records remain independently authorized. */
+  nextCursor: string | null;
 }
+const executionId = z.uuidv7().refine((value) => value === value.toLowerCase());
+export const projectExecutionQuerySchema = z
+  .strictObject({
+    before: executionId.optional(),
+    executionId: executionId.optional()
+  })
+  .refine((query) => !(query.before && query.executionId), {
+    message: '分页位置与指定执行记录不能同时使用。'
+  });
+export type ProjectExecutionQuery = z.infer<typeof projectExecutionQuerySchema>;

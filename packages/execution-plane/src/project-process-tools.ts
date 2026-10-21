@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { projectFilePathSchema } from '@keeco/contracts';
+import { projectFilePathSchema, type ProjectExecutionQuery } from '@keeco/contracts';
 import type { ProjectGitWorkbenchPort } from '@keeco/plugins/builtin/projects';
 import {
   ProjectWorkspaceManager,
@@ -27,7 +27,9 @@ export interface ProjectProcessCall {
 }
 
 export interface ProjectProcessToolsAccess {
-  review(input: ProjectProcessCall): Promise<import('@keeco/contracts').ProjectExecutionReview>;
+  review(
+    input: ProjectProcessCall & ProjectExecutionQuery
+  ): Promise<import('@keeco/contracts').ProjectExecutionReview>;
   gitWorkbench: ProjectGitWorkbenchPort;
   run(
     input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
@@ -92,7 +94,10 @@ export function createProjectProcessToolsAccess(
   return {
     async review(input) {
       const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
-      return manager.executionReview(input.actor, projectId, input.signal);
+      return manager.executionReview(input.actor, projectId, input.signal, {
+        ...(input.before ? { before: input.before } : {}),
+        ...(input.executionId ? { executionId: input.executionId } : {})
+      });
     },
     gitWorkbench: {
       async review(input) {

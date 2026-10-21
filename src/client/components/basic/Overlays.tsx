@@ -12,8 +12,10 @@ import {
 import './Overlays.css';
 
 /** Business callers choose a content capacity, never a viewport calculation. */
-export type OverlaySize = 'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen';
+export type OverlaySize =
+  'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
 const widths: Record<OverlaySize, string> = {
+  square: '52rem',
   screen: '100%',
   navigation: '20rem',
   compact: '30rem',
@@ -23,6 +25,8 @@ const widths: Record<OverlaySize, string> = {
 };
 export function overlayWidth(size: OverlaySize = 'compact', kind: 'modal' | 'drawer' = 'modal') {
   if (size === 'screen') return '100%';
+  if (size === 'square' && kind === 'modal')
+    return 'min(52rem, calc(100dvh - 48px), calc(100% - var(--keeco-overlay-gutter, 2rem)))';
   return kind === 'drawer'
     ? `var(--keeco-drawer-width, min(${widths[size]}, 100%))`
     : `min(${widths[size]}, calc(100% - var(--keeco-overlay-gutter, 2rem)))`;
@@ -72,6 +76,7 @@ function ResponsiveModal({
         [
           className,
           overlaySize === 'screen' && 'keeco-overlay-screen',
+          overlaySize === 'square' && 'keeco-overlay-square',
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',
           bodyLayout === 'fixed' && 'keeco-overlay-fixed',
           headerHidden && 'keeco-overlay-header-hidden'

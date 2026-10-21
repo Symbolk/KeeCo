@@ -15,7 +15,12 @@ import {
   type BoardBatch
 } from '../model';
 
-const penCursor = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M3 25l2-8L19 3q2-2 4 0l2 2q2 2 0 4L11 23z" fill="white" stroke="#222" stroke-width="1.6"/><path d="M5 17l6 6M17 5l6 6M3 25l5-1-4-4z" fill="#222" stroke="#222" stroke-width="1.2"/></svg>')}") 3 25, default`;
+function brushCursor(color: string, width: number) {
+  const size = Math.min(32, Math.max(12, Math.round(width + 4))),
+    center = size / 2;
+  const image = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><circle cx="${center}" cy="${center}" r="${center - 1}" fill="white" stroke="#777"/><circle cx="${center}" cy="${center}" r="${center - 2.5}" fill="${color}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(image)}") ${center} ${center}, default`;
+}
 
 export type DrawingTool = 'select' | 'hand' | 'erase' | ObjectBody['kind'];
 export function WhiteboardCanvas({
@@ -27,6 +32,7 @@ export function WhiteboardCanvas({
   lineWidth,
   busy,
   commit,
+  onInteracting,
   onEdit
 }: {
   objects: BoardObject[];
@@ -37,6 +43,7 @@ export function WhiteboardCanvas({
   lineWidth: number;
   busy: boolean;
   commit: (batch: Omit<BoardBatch, 'key'>) => Promise<void>;
+  onInteracting: (active: boolean) => void;
   onEdit: (id: string) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -81,10 +88,13 @@ export function WhiteboardCanvas({
   const viewRef = useRef(view);
   viewRef.current = view;
   const point = (e: { clientX: number; clientY: number }) => {
-    const r = svg.current!.getBoundingClientRect();
+    const matrix = svg.current!.getScreenCTM();
+    const local = matrix
+      ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+      : new DOMPoint(0, 0);
     return {
-      x: viewRef.current.x + (e.clientX - r.left) / viewRef.current.scale,
-      y: viewRef.current.y + (e.clientY - r.top) / viewRef.current.scale
+      x: viewRef.current.x + local.x / viewRef.current.scale,
+      y: viewRef.current.y + local.y / viewRef.current.scale
     };
   };
   useEffect(() => {
@@ -192,7 +202,10 @@ export function WhiteboardCanvas({
           : {})
       });
     }
-    if (gesture.current) e.currentTarget.setPointerCapture(e.pointerId);
+    if (gesture.current) {
+      onInteracting(true);
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
   };
   const move = (e: ReactPointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
@@ -260,7 +273,11 @@ export function WhiteboardCanvas({
   const up = async (e: ReactPointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
     if (!g || g.pointer !== e.pointerId) return;
-    if (g.kind === 'draw') move(e);
+    if (
+      g.kind === 'draw' &&
+      (tool === 'stroke' || Math.hypot(e.clientX - g.clientX, e.clientY - g.clientY) >= 3)
+    )
+      move(e);
     const finalDraft = draftRef.current;
     gesture.current = undefined;
     e.currentTarget.releasePointerCapture(e.pointerId);
@@ -275,6 +292,7 @@ export function WhiteboardCanvas({
         onEdit(id);
       } else lastTap.current = { id, at: e.timeStamp };
       setMoves([]);
+      onInteracting(false);
       return;
     }
     if (g.kind === 'box') {
@@ -291,6 +309,7 @@ export function WhiteboardCanvas({
             .map((o) => o.id)
         );
       setBox(undefined);
+      onInteracting(false);
       return;
     }
     try {
@@ -322,6 +341,7 @@ export function WhiteboardCanvas({
     } catch {
       /* Parent retains the exact failed command and offers retry or discard. */
     } finally {
+      onInteracting(false);
       setMoves([]);
       updateDraft(undefined);
     }
@@ -355,6 +375,7 @@ export function WhiteboardCanvas({
         onPointerMove={move}
         onPointerUp={(e) => void up(e)}
         onPointerCancel={() => {
+          onInteracting(false);
           gesture.current = undefined;
           setMoves([]);
           updateDraft(undefined);
@@ -369,7 +390,7 @@ export function WhiteboardCanvas({
         style={{
           cursor:
             tool === 'stroke'
-              ? penCursor
+              ? brushCursor(color, lineWidth * view.scale)
               : tool === 'hand'
                 ? 'grab'
                 : tool === 'text'

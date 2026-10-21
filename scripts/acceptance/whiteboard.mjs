@@ -62,7 +62,7 @@ try {
   await writeFile(
     entry,
     `import React, {useState,useCallback} from 'react';import{createRoot}from'react-dom/client';import{WhiteboardSurface,WhiteboardDialog,useWhiteboardCommands}from'@keeco/plugins/builtin/whiteboard/client';import{AgentInputComposer}from'@keeco/components/advanced/AgentInputComposer';
-    function DialogHarness(){const[board,setBoard]=useState();const[value,setValue]=useState('保留我的需求');const[files,setFiles]=useState([]);const plugin=useWhiteboardCommands({enabled:true,scope:'dialog-test',onOpen:setBoard,onError:e=>{throw Error(e)}});return <><AgentInputComposer value={value} onValueChange={setValue} onSubmit={()=>{window.__submitted=true}} commands={plugin.commands} features={{files:false,agents:false,quickCommands:false,runtimeModes:false}}/>{board&&<WhiteboardDialog boardId={board.id} onClose={()=>setBoard(undefined)} onAsk={(text,files)=>{setFiles(files??[])}}/>}<output aria-label="草图附件">{files.map(f=>f.name).join(',')}</output></>}
+    function DialogHarness(){const[board,setBoard]=useState();const[value,setValue]=useState('保留我的需求');const[files,setFiles]=useState([]);const plugin=useWhiteboardCommands({enabled:true,scope:'dialog-test',onOpen:b=>{setBoard(b);window.__dialogBoard=b.id},onError:e=>{throw Error(e)}});return <><AgentInputComposer value={value} onValueChange={setValue} onSubmit={()=>{window.__submitted=true}} commands={plugin.commands} features={{files:false,agents:false,quickCommands:false,runtimeModes:false}}/>{board&&<WhiteboardDialog boardId={board.id} onClose={()=>setBoard(undefined)} onAsk={(text,files)=>{setFiles(files??[])}}/>}<output aria-label="草图附件">{files.map(f=>f.name).join(',')}</output></>}
     function App(){const[dialogMode,setDialogMode]=useState(false);window.__dialog=()=>setDialogMode(true);const[id,setId]=useState();const[asked,setAsked]=useState('');const[sid,setSid]=useState('${sessionId}');window.__newDraft=()=>setSid(undefined);const guard=useCallback((key,g)=>{window.__guard=g},[]);if(dialogMode)return <DialogHarness/>;return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><div role="tablist" style={{padding:10,borderBottom:'1px solid #ddd'}}>工作区 / 白板</div><div style={{flex:1,minHeight:0}}><WhiteboardSurface boardId={id} tabKey={'whiteboard:'+id} sessionId={sid} onOpen={(id)=>{setId(id);window.__boardId=id}} onAsk={(text,files)=>{setAsked(text);window.__fileSizes=files?.map(f=>f.size)}} registerGuard={guard}/></div><output style={{padding:12,fontSize:12,borderTop:'1px solid #ddd'}}>{asked}</output></div>}createRoot(document.getElementById('root')).render(<App/>);`
   );
   const html = `<html><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
@@ -145,7 +145,7 @@ try {
     await page.mouse.down();
     await page.mouse.move(rect.x + x + dx, rect.y + y + dy, { steps: 15 });
     await page.mouse.up();
-    await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+    await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   };
   await stroke('矩形', 180, 180, 200, 110);
   await page.getByRole('button', { name: '选择', exact: true }).click();
@@ -154,7 +154,7 @@ try {
     .getByRole('textbox', { name: '编辑文字', exact: true })
     .fill('需求：人和智能体共同创作\n最后整理成图文笔记');
   await page.getByRole('button', { name: '保存文字', exact: true }).click();
-  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   await stroke('画笔', 220, 400, 180, -60);
   assert.equal(await canvas.locator('[data-object-id]').count(), 2);
   checks.push('手写、图形、中文文字及后端保存');
@@ -256,7 +256,7 @@ try {
     .getByLabel('笔记正文')
     .fill('# 我的图文笔记\n\n人机共同编辑，原白板保留。\n\n![白板图示](whiteboard.svg)');
   await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出图文包', exact: true }).click();
   const zip = await downloaded;
@@ -325,19 +325,37 @@ try {
   await dialog.waitFor();
   await canvas.waitFor();
   assert.equal(await page.getByRole('option', { name: /draw/ }).count(), 0);
+  await dialog.evaluate(async (el) => {
+    await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished));
+  });
   const drawRect = await canvas.boundingBox();
-  assert.match(await canvas.evaluate((el) => getComputedStyle(el).cursor), /data:image\/svg/);
+  assert.ok(Math.abs(drawRect.width - drawRect.height) < 2, 'square drawing surface');
+  assert.match(
+    await canvas.evaluate((el) => window.getComputedStyle(el).cursor),
+    /data:image\/svg/
+  );
   await page.mouse.move(drawRect.x + 180, drawRect.y + 220);
   await page.mouse.down();
   for (let i = 0; i < 60; i++)
     await page.mouse.move(drawRect.x + 180 + i * 5, drawRect.y + 220 + Math.sin(i / 8) * 50);
   await page.mouse.up();
-  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   assert.match(await canvas.locator('[data-object-id] path').first().getAttribute('d'), /Q/);
-  await page.screenshot({ path: join(output, 'dialog.png') });
+  const drawingSnapshot = await root.whiteboard.read(
+    { accountId, source: 'human' },
+    await page.evaluate(() => window.__dialogBoard)
+  );
+  assert.equal(drawingSnapshot.objects[0].width, 295);
+  assert.equal(drawingSnapshot.objects[0].x, 140);
+  assert.equal(drawingSnapshot.objects[0].lineWidth, 4);
+  assert.equal(await canvas.evaluate((el) => window.getComputedStyle(el).outlineStyle), 'none');
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="文字"]').disabled);
+  await page.screenshot({ path: join(output, 'dialog.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: join(output, 'dialog-narrow.png') });
+  await page.screenshot({ path: join(output, 'dialog-narrow.png'), animations: 'disabled' });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
+  const narrowCanvas = await canvas.boundingBox();
+  assert.ok(Math.abs(narrowCanvas.width - narrowCanvas.height) < 2);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: '文字', exact: true }).click();
   await page.mouse.click(drawRect.x + 200, drawRect.y + 340);
@@ -347,13 +365,13 @@ try {
   assert.equal(await dialog.count(), 1);
   await page.getByRole('alert').filter({ hasText: '尚有未保存内容' }).waitFor();
   await page.getByRole('button', { name: '保存文字', exact: true }).click();
-  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   await page.getByRole('button', { name: '添加到输入框', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('textbox', { name: '消息输入' }).inputValue(), '保留我的需求');
   assert.match(await page.getByLabel('草图附件').textContent(), /png/);
   assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
-  checks.push('统一指令打开共享弹窗；笔尖光标、平滑笔迹、窄屏、未保存关闭保护与回填草稿');
+  checks.push('统一指令打开正方形弹窗；圆点光标、稳定落点、无激活框、窄屏、关闭保护与回填草稿');
   const composer = page.getByRole('textbox', { name: '消息输入' });
   await composer.fill('/whiteboard');
   await composer.press('Enter');

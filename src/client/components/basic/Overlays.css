@@ -106,6 +106,24 @@
   height: auto;
 }
 
+/* Drawing and other square surfaces use the same viewport and safe-area owner. */
+.keeco-overlay-square.ant-modal .ant-modal-container {
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  padding: 0;
+  border-radius: 24px;
+}
+.keeco-overlay-square.ant-modal .ant-modal-body {
+  flex: 1;
+  height: auto;
+  overflow: hidden;
+}
+.keeco-overlay-square.ant-modal .ant-modal-close {
+  inset-inline-start: 16px;
+  inset-inline-end: auto;
+  top: 16px;
+}
+
 /* Stable dialog capacity; shared shell owns viewport fitting and inner scrolling. */
 .keeco-overlay-fixed.ant-modal .ant-modal-container {
   height: min(42rem, calc(100dvh - 48px));

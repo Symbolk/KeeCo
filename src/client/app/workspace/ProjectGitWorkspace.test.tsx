@@ -8,13 +8,20 @@ import {
   getProjectWorkspaceLog,
   getProjectGitIndex,
   updateProjectGitIndex,
-  getProjectGitConflict
+  getProjectGitConflict,
+  getProjectExecutions
 } from '../session/projectApi';
 vi.mock('../session/projectApi', () => ({
-  getProjectRecovery: async () => ({ available: false, revision: '', entries: [], truncated: false }),
+  getProjectRecovery: async () => ({
+    available: false,
+    revision: '',
+    entries: [],
+    truncated: false
+  }),
   getProjectGitOperation: vi.fn(),
   actProjectGitOperation: vi.fn(),
   getProjectWorkspace: vi.fn(),
+  getProjectExecutions: vi.fn(),
   getProjectWorkspaceDiff: vi.fn(),
   getProjectWorkspaceLog: vi.fn(),
   getProjectGitIndex: vi.fn(),
@@ -109,6 +116,28 @@ it('reports unavailable Git without claiming a clean repository', async () => {
   expect(screen.queryByText('没有已跟踪文件的未暂存差异')).toBeNull();
 });
 
+it('keeps execution records accessible when Git is unavailable', async () => {
+  vi.mocked(getProjectWorkspace).mockRejectedValue(new Error('当前项目尚无可读取的 Git 仓库。'));
+  vi.mocked(getProjectExecutions).mockResolvedValue({
+    sourceDigest: 'current',
+    nextCursor: null,
+    executionPolicy: '隔离执行',
+    executions: []
+  });
+  const actions = document.createElement('div');
+  document.body.append(actions);
+  const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={actions} />);
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: '执行记录' }));
+  await screen.findByText('还没有执行记录。可在项目会话中让智能体运行测试。');
+  expect(getProjectExecutions).toHaveBeenCalledWith('p', expect.any(AbortSignal), {});
+  fireEvent.click(screen.getByRole('button', { name: '返回差异' }));
+  expect(screen.getByRole('alert').textContent).toBe('当前项目尚无可读取的 Git 仓库。');
+  expect(getProjectWorkspaceDiff).not.toHaveBeenCalled();
+  view.unmount();
+  actions.remove();
+});
+
 it('refreshes an open diff after saving a file in the same project', async () => {
   vi.mocked(getProjectWorkspace).mockResolvedValue({
     state: null,
@@ -153,6 +182,12 @@ it('omits empty groups and gives history the whole content area', async () => {
     exitCode: 0,
     entries: ['abc123 saved file']
   });
+  vi.mocked(getProjectExecutions).mockResolvedValue({
+    sourceDigest: 'current',
+    nextCursor: null,
+    executionPolicy: '隔离执行',
+    executions: []
+  });
   const actions = document.createElement('div');
   document.body.append(actions);
   const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={actions} />);
@@ -161,7 +196,9 @@ it('omits empty groups and gives history the whole content area', async () => {
   fireEvent.click(screen.getByRole('button', { name: '提交历史' }));
   await screen.findByText('abc123 saved file');
   expect(screen.queryByRole('navigation', { name: 'Git 变更文件' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '查看差异' }));
+  fireEvent.click(screen.getByRole('button', { name: '执行记录' }));
+  await screen.findByText('还没有执行记录。可在项目会话中让智能体运行测试。');
+  fireEvent.click(screen.getByRole('button', { name: '返回差异' }));
   await screen.findByText('file change');
   expect(screen.getByRole('navigation', { name: 'Git 变更文件' })).toBeTruthy();
   view.unmount();

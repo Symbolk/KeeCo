@@ -267,16 +267,17 @@ function ProjectGitView({
             >
               <Cloud size={16} />
             </Button>
-            {status && (
-              <Button
-                htmlType="button"
-                aria-label={executions ? '返回差异' : '执行记录'}
-                title={executions ? '返回差异' : '执行记录'}
-                onClick={() => setExecutions((value) => !value)}
-              >
-                <Terminal size={16} />
-              </Button>
-            )}
+            <Button
+              htmlType="button"
+              aria-label={executions ? '返回差异' : '执行记录'}
+              title={executions ? '返回差异' : '执行记录'}
+              onClick={() => {
+                setHistory(false);
+                setExecutions((value) => !value);
+              }}
+            >
+              <Terminal size={16} />
+            </Button>
             <Button
               htmlType="button"
               aria-label="刷新 Git"
@@ -291,7 +292,15 @@ function ProjectGitView({
           </>
         }
       />
-      <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} project={{ id: projectId, branch: status?.branch ?? undefined, local: !!status?.localFolder }} />
+      <RepositoryBrowserDialog
+        open={repositoriesOpen}
+        onClose={() => setRepositoriesOpen(false)}
+        project={{
+          id: projectId,
+          branch: status?.branch ?? undefined,
+          local: !!status?.localFolder
+        }}
+      />
       <ProjectGitBranchDialog
         projectId={projectId}
         open={branchOpen}

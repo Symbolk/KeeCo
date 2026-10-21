@@ -5,7 +5,9 @@
 ## 结果
 
 - 白板默认空白、画笔可直接使用，移除网格、空态说明、重复标题和常驻对象／笔记操作。浮动工具栏、底部色板、侧边笔宽、撤销重做、勾选回填；其余能力收纳于菜单，既有数据保留。
-- Cordis UI 插件贡献 `/draw`、`/whiteboard` 和编辑器。首页和会话共享输入区均可调用；首页导航到共享会话工作区的白板标签。未装配白板服务的后端不显示入口。
+- Cordis UI 插件贡献唯一的 `/whiteboard` 指令和编辑器。首页和会话输入区打开正方形圆角弹窗，关闭或回填均留在原页面；工作区保留已有白板标签。未装配服务的后端不显示入口。
+- 圆点光标反映笔色与笔宽，移除画布整圈激活边框及可见标题。共享 Modal 管理 square 容量与安全区域，不在应用端计算弹窗尺寸。
+- 固定 `perfect-freehand@1.2.3` 用于新笔迹，默认 4px，鼠标保持稳定线宽、触控笔使用采样压力，旧笔迹保持原渲染。画板不使用缩放入场动画，SVG 坐标换算解决开窗起笔偏移；真实浏览器断言绘制 295px 横向范围并实际保存为 295px。
 - 新会话可直接添加图片附件，无需预先发消息；已有会话沿用受控选区授权。添加不会自动发送，原草稿由共享输入框保留。
 - 同一对象连续编辑后的撤销／重做追踪受信补偿链；独立修改即使文字相同仍触发冲突，不据内容相等绕过版本校验。
 
@@ -17,13 +19,13 @@
 | 客户端类型检查 | 通过 |
 | 客户端 Vite production build（独立输出） | 通过；既有依赖 eval／大块提示保留 |
 | 白板及相关入口 ESLint、diff whitespace | 通过 |
-| `tests/whiteboard.test.ts` | 12 项通过 |
-| `DesktopHome`、`SessionPage`、`SessionComposerAdapter`、`WhiteboardCommands` | 117 项通过 |
-| 真实编辑器／API／Cordis 隔离浏览器 | 13 项通过，页面错误 0，`cleaned=true` |
+| `tests/whiteboard.test.ts` | 13 项通过 |
+| `DesktopHome`、`SessionPage`、`SessionComposerAdapter`、`WhiteboardCommands`、`Overlays` | 122 项通过 |
+| 真实编辑器／API／Cordis 隔离浏览器 | 15 项通过，页面错误 0，`cleaned=true` |
 
-浏览器入口：`node --import tsx scripts/acceptance/whiteboard.mjs`，使用临时 SQLite、临时 UI 入口和独立 Cookie，不连接日常库。涵盖空画布、中文／手写、撤销重做、HMR、截图附件、工具选区授权、图形修改、笔记 ZIP／PDF、PNG、刷新、390px 布局和无会话附件。证据位于 `.local/whiteboard-acceptance/`，其中 `blank.png`、`board.png`、`narrow.png` 为本轮界面截图。
+浏览器入口：`node --import tsx scripts/acceptance/whiteboard.mjs`，使用临时 SQLite、临时 UI 入口和独立 Cookie，不连接日常库。涵盖空画布、中文／手写、撤销重做、HMR、截图附件、工具选区授权、图形修改、笔记 ZIP／PDF、PNG、刷新、390px 布局和无会话附件。证据位于 `.local/whiteboard-acceptance/`，其中 `dialog.png`、`dialog-narrow.png` 为最新弹窗截图，`blank.png`、`board.png`、`narrow.png` 为工作区截图。
 
-浏览器用真实编辑器但共享宿主是专用验收壳；首页导航与共享输入框行为由组件测试覆盖，不把它表述为完整桌面端浏览器验收。浏览器脚本初轮遇到重名定位器和已移入菜单的旧按钮定位，修正定位后重新完整运行通过。
+浏览器用真实编辑器但共享宿主是专用验收壳；首页弹窗集成由组件测试覆盖，浏览器额外使用真实输入组件验证斜杠／添加入口与弹窗回填，不把它表述为完整桌面端浏览器验收。浏览器额外断言宽高相等、390px 宽高相等且不溢出、无整圈激活边框、起笔无跳点、未保存关闭保护、保留草稿与不发送消息。
 
 日常运行只读核验：后端工作目录仍为当前 KeeCo 工作区；8080 返回 200，页面含 `/@vite/client` 和 `/app/main.tsx`；未认证白板能力 API 返回 401。现有 `scripts/dev.ts` 已编译并由桌面宿主加载当前后端，未切换检出目录或配置。
 
